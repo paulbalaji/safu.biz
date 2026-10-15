@@ -124,12 +124,19 @@ describe("read-only Worker API", () => {
     "refuses unsupported Safe version %s",
     async (version) => {
       const { app } = fixture({ version });
-      for (const response of [
-        await app.request(safePath, {}, environment),
-        await app.request("/api/proposal/inspect", inspectRequest(proposal), environment),
-      ]) {
+      const responses = await Promise.all([
+        app.request(safePath, {}, environment),
+        app.request("/api/proposal/inspect", inspectRequest(proposal), environment),
+      ]);
+      const errors = await Promise.all(
+        responses.map(async (response) => ({
+          status: response.status,
+          code: apiErrorSchema.parse(await json(response)).error.code,
+        })),
+      );
+      for (const response of errors) {
         expect(response.status).toBe(422);
-        expect(apiErrorSchema.parse(await json(response)).error.code).toBe("unsupported_safe");
+        expect(response.code).toBe("unsupported_safe");
       }
     },
   );

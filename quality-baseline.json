@@ -1,13 +1,16 @@
 {
   "version": 1,
-  "policyHash": "bd2edba2a070a14df71d0e5e655b00e8bead00c0822fe7fce87b5d990b9c5069",
+  "policyHash": "8ce863c4e1d23e40836bb4fea0c16ee4f526108d6e80ad441717ec10b4a7df2c",
   "scope": [
     "apps/app/src/App.tsx",
     "apps/app/src/api.ts",
+    "apps/app/src/components/TransactionFields.tsx",
     "apps/app/src/main.tsx",
     "apps/app/src/proposals.ts",
+    "apps/app/src/saved-safes.ts",
     "apps/app/src/wallet.ts",
     "apps/app/test/proposals.test.ts",
+    "apps/app/test/saved-safes.test.ts",
     "apps/app/test/signing.test.ts",
     "apps/app/vite.config.ts",
     "apps/cli/src/index.ts",
@@ -26,16 +29,24 @@
     "apps/site/src/pages/index.astro",
     "apps/site/src/pages/roadmap.astro",
     "apps/site/src/pages/security.astro",
+    "contracts/scripts/solc-0.7.6.mjs",
     "contracts/test/SafeExecution.t.sol",
+    "contracts/test/SafeReleaseMatrix.t.sol",
     "contracts/test/fixtures/TestToken.sol",
+    "packages/core/src/balance.test.ts",
+    "packages/core/src/balance.ts",
+    "packages/core/src/execution.ts",
     "packages/core/src/index.ts",
     "packages/core/src/rpc.test.ts",
     "packages/core/src/rpc.ts",
+    "packages/core/src/versions.ts",
+    "packages/core/test/execution.test.ts",
     "packages/core/test/proposal.test.ts",
     "scripts/app-smoke.ts",
     "scripts/check-quality.mjs",
     "scripts/check-quality.test.mjs",
-    "scripts/demo.ts"
+    "scripts/demo.ts",
+    "scripts/safe-versions.ts"
   ],
   "findings": {}
 }

@@ -78,10 +78,13 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 
 ## Browser app and service
 
-The app imports an existing Safe from the four supported versions, composes a single call or imports a complete
-proposal, checks its hash and account state against a pinned block, and requests
+The app saves named bookmarks for existing Safes from the four supported versions.
+Its account overview reads the native balance, owners, and threshold. A guided
+Send → Review → Approval flow prepares a single call; advanced import preserves
+a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
-and signature JSON used by the CLI. Signing does not execute a transaction.
+and signature JSON used by the CLI. Saved bookmarks contain only network, address,
+and name in browser storage; no signing material or authority state is persisted. Signing does not execute a transaction.
 Pending proposals are exchanged as files until onchain publication and discovery
 are implemented; the app does not display a fabricated pending queue.
 
@@ -127,7 +130,9 @@ remain separate gates.
 `safu.biz` serves all product pages. The application is configured for `app.safu.biz`. There is no separate docs site. Start the site locally with
 `pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
 Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
-dependency is required. Source builds do not fetch live application data.
+dependency is required. Source builds do not fetch live application data. The proposed generic transaction
+reader is described in [transaction decoding](docs/transaction-decoding.md); it is
+not implemented yet.
 
 Turbo uses local caching explicitly. Contract dependencies come from committed
 Soldeer pins; normal installation refuses changes to accepted manifests/locks.

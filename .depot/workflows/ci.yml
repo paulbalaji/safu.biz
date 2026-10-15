@@ -16,8 +16,8 @@ env:
   TURBO_TEAM: ""
   TURBO_TEAMID: ""
   TURBO_TELEMETRY_DISABLED: "1"
-  # Reviewed migration: exclude only the new Worker generated build directory; tracked source is still refused.
-  SAFU_QUALITY_POLICY_MIGRATION: "59614ef01ea125766d48eb7d192b595943dfb7976c59881db48e6190a115e17b:bd2edba2a070a14df71d0e5e655b00e8bead00c0822fe7fce87b5d990b9c5069"
+  # Reviewed migration: pin four Safe releases and their isolated Solidity 0.7.6 build profiles; retain zero findings and unchanged scan coverage.
+  SAFU_QUALITY_POLICY_MIGRATION: "bd2edba2a070a14df71d0e5e655b00e8bead00c0822fe7fce87b5d990b9c5069:8ce863c4e1d23e40836bb4fea0c16ee4f526108d6e80ad441717ec10b4a7df2c"
 jobs:
   verify:
     name: verify
