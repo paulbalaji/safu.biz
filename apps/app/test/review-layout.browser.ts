@@ -211,7 +211,16 @@ async function inspect(
       const connect = page
         .locator("[data-testid=owner-approval], .approval-sidebar")
         .getByRole("button", { name: "Connect wallet", exact: true });
-      if (await connect.isVisible()) await connect.click();
+      if (await connect.isVisible()) {
+        await connect.click();
+        const chooser = page.getByTestId("wallet-chooser");
+        if (mode === "candidate") await chooser.waitFor();
+        if (await chooser.isVisible())
+          await chooser
+            .getByTestId("wallet-option")
+            .filter({ hasText: "Legacy browser wallet" })
+            .click();
+      }
       await page
         .waitForFunction(
           () =>

@@ -55,8 +55,7 @@ export function WalletChooser({
         </button>
       </div>
       <p id="wallet-choice-disclaimer">
-        Names are reported by wallet extensions. Safu does not verify their publishers. Choosing a
-        wallet never switches its network.
+        Wallet names are supplied by extensions and aren’t verified by Safu.
       </p>
       {busy && (
         <p className="wallet-choice-warning" role="status">
@@ -111,8 +110,7 @@ export function WalletChooser({
         Refresh wallets
       </button>
       <p className="wallet-choice-footnote">
-        Only the wallet you choose receives a connection request. Wallet details stay in this page;
-        no icons or wallet inventory are sent to a server.
+        Only the wallet you choose receives a connection request.
       </p>
     </dialog>
   );

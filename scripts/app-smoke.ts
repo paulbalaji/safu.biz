@@ -201,8 +201,15 @@ async function headingFocused(page: Page, title: string) {
   }, title);
 }
 
+async function requestWalletConnection(page: Page, target: "connect-wallet" | "discover-wallet") {
+  await page.getByTestId(target).click();
+  const chooser = page.getByTestId("wallet-chooser");
+  await chooser.waitFor();
+  await chooser.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
+}
+
 async function connectWallet(page: Page) {
-  await page.getByTestId("connect-wallet").click();
+  await requestWalletConnection(page, "connect-wallet");
   await page
     .getByTestId("status-message")
     .filter({ hasText: /Owner wallet connected/i })
@@ -702,7 +709,7 @@ async function main() {
       await newLoad.promise;
       await route.continue();
     });
-    await page.getByTestId("connect-wallet").click();
+    await requestWalletConnection(page, "connect-wallet");
     await page.waitForFunction(
       () => Reflect.get(globalThis, "__safuSmokeAccountsWaiting") === true,
     );
@@ -1075,7 +1082,7 @@ async function main() {
     const signaturesBeforePayerChange = signingRequests.length;
     walletAccount = deployer.address;
     await emitWalletEvent(page, "accountsChanged", [walletAccount]);
-    await page.getByTestId("connect-wallet").click();
+    await requestWalletConnection(page, "connect-wallet");
     await page
       .getByTestId("status-message")
       .filter({ hasText: /Wallet connected as network fee payer/i })
@@ -1587,7 +1594,7 @@ async function main() {
       page.locator(`[data-testid="discovery-row"][data-safe-id="31337:${address}"]`);
     const signaturesBeforeDiscovery = signingRequests.length;
     await clearImports();
-    await page.getByTestId("discover-wallet").click();
+    await requestWalletConnection(page, "discover-wallet");
     await discoveryRow(safe).waitFor({ state: "visible" });
     assert.equal(
       await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
@@ -1651,7 +1658,7 @@ async function main() {
 
     sourceMode = "unavailable";
     await clearImports();
-    await page.getByTestId("discover-wallet").click();
+    await requestWalletConnection(page, "discover-wallet");
     await page
       .getByTestId("discovery-partial")
       .filter({ hasText: /incomplete/i })
@@ -1671,7 +1678,7 @@ async function main() {
     sourceRequested = false;
     sourceReturned = false;
     await home();
-    await page.getByTestId("discover-wallet").click();
+    await requestWalletConnection(page, "discover-wallet");
     await eventually(async () => assert.equal(sourceRequested, true), Date.now() + 5000);
     await emitWalletEvent(page, "accountsChanged", [owners[1].address]);
     await page.getByTestId("discovery-view").waitFor({ state: "detached" });
@@ -1686,7 +1693,7 @@ async function main() {
 
     sourceMode = "normal";
     await home();
-    await page.getByTestId("discover-wallet").click();
+    await requestWalletConnection(page, "discover-wallet");
     await discoveryRow(safe).waitFor();
     await discoveryRow(safe).getByRole("checkbox").check();
     const oldImport = gate();
@@ -1761,7 +1768,7 @@ async function main() {
       retryMode = mode;
       retryRequests.length = 0;
       await clearImports();
-      await page.getByTestId("discover-wallet").click();
+      await requestWalletConnection(page, "discover-wallet");
       await page.getByTestId("discovery-view").waitFor();
     }
     await beginRetrySearch("transient");
@@ -1940,7 +1947,7 @@ async function main() {
         buffer: Buffer.from(JSON.stringify(localApprovals)),
       });
       await approvalCount("2 / 2");
-      await page.getByTestId("connect-wallet").click();
+      await requestWalletConnection(page, "connect-wallet");
       await page
         .getByTestId("status-message")
         .filter({ hasText: /connected/i })
