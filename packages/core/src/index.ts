@@ -125,6 +125,18 @@ export {
   type SafeBalanceSnapshot,
 } from "./balance.js";
 
+export {
+  readSafeToken,
+  safeTokenReferenceSchema,
+  safeTokenSnapshotSchema,
+  createTokenTransferProposal,
+  type SafeTokenReference,
+  type SafeTokenSnapshot,
+  type SafeTokenClient,
+  type SafeTokenReadOptions,
+  type TokenTransferInput,
+} from "./tokens.js";
+
 const UINT256_MAX = (1n << 256n) - 1n;
 const SECP256K1_HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
 export const MAX_CALLDATA_BYTES = 128 * 1024;

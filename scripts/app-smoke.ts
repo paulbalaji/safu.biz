@@ -2187,13 +2187,228 @@ async function main() {
       signaturesBeforeExecution,
       "Executing collected approvals never requests another owner signature",
     );
+    // Real same-origin Worker/ERC20 consumer proof. A successful Safe call to
+    // a false-return token must not be presented as verified token delivery.
+    await page.getByTestId("acknowledge-submission").click();
+    await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
+    const tokenSafe = await officialSafe("Safe");
+    const tokenAbi = parseAbi([
+      "constructor(address holder, uint256 amount, bool returnFalse)",
+      "function balanceOf(address holder) view returns (uint256)",
+      "function changeMetadata(uint8 nextDecimals, string nextSymbol)",
+      "function transfer(address recipient, uint256 amount) returns (bool)",
+    ]);
+    const supply = 10_000_000n;
+    async function deployToken(returnFalse: boolean) {
+      const tokenReceipt = await client.waitForTransactionReceipt({
+        hash: await wallet.deployContract({
+          abi: tokenAbi,
+          bytecode: await bytecode("GuidedTransferToken.sol/GuidedTransferToken.json"),
+          args: [tokenSafe.address, supply, returnFalse],
+        }),
+      });
+      assert.equal(tokenReceipt.status, "success");
+      assert.ok(tokenReceipt.contractAddress);
+      return getAddress(tokenReceipt.contractAddress);
+    }
+    const regularToken = await deployToken(false);
+    const falseToken = await deployToken(true);
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.30" });
+    await addBookmark(page, "Token treasury", tokenSafe.address);
+    const tokenRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/token") tokenRequests.push(request.url());
+    });
+    async function trackToken(address: Address) {
+      await page.getByTestId("add-token-address").click();
+      await page.getByTestId("token-address").fill(address);
+      await page.getByTestId("track-token").click();
+      const row = page.locator(`[data-testid="token-row"][data-token="${address}"]`);
+      await row.getByTestId("send-token").waitFor();
+      await eventually(async () => {
+        assert.equal(await row.getByTestId("send-token").isEnabled(), true);
+        assert.equal((await row.getByTestId("token-balance").textContent())?.trim(), "10");
+      }, Date.now() + 10_000);
+      return row;
+    }
+    const regularRow = await trackToken(regularToken);
+    const falseRow = await trackToken(falseToken);
+    assert.equal(tokenRequests.length, 2, "Adding a second token retains the first settled read");
+    assert.equal(await regularRow.getByTestId("send-token").isEnabled(), true);
+    assert.equal(await falseRow.getByTestId("send-token").isEnabled(), true);
+    await responsiveView(page, "token-assets");
+    await [regularToken, falseToken].reduce(async (previous, tokenAddress, tokenIndex) => {
+      await previous;
+      if (tokenIndex > 0) {
+        await home();
+        await openSavedSafe(tokenSafe.address);
+        await page.getByTestId("account-overview").waitFor();
+      }
+      const row = page.locator(`[data-testid="token-row"][data-token="${tokenAddress}"]`);
+      await row.getByTestId("send-token").click();
+      await page.getByTestId("send-view").waitFor();
+      assert.ok(
+        (await page.getByTestId("send-token-context").textContent())?.includes(tokenAddress),
+      );
+      await page.getByTestId("transaction-to").fill(recipient);
+      await page.getByTestId("transaction-value").fill("1.0000001");
+      await page.getByTestId("compose-proposal").click();
+      await errorVisible(page, /precision|fractional|decimals/i);
+      assert.equal(await page.getByTestId("transaction-review").count(), 0);
+      await page.getByTestId("transaction-value").fill("1.25");
+      await page.getByTestId("compose-proposal").click();
+      await page.getByTestId("transaction-review").waitFor();
+      const review = page.getByTestId("token-transfer-review");
+      assert.equal(
+        (await review.getByTestId("token-review-contract").textContent())?.trim(),
+        tokenAddress,
+      );
+      assert.equal(
+        (await review.getByTestId("token-review-recipient").textContent())?.trim(),
+        recipient,
+      );
+      assert.equal(
+        (await review.getByTestId("token-review-units").textContent())?.trim(),
+        "1250000",
+      );
+      assert.equal((await review.getByTestId("token-review-decimals").textContent())?.trim(), "6");
+      await responsiveView(page, tokenIndex === 0 ? "token-review" : "false-token-review");
+      // A live metadata change cannot silently reinterpret a prepared proposal.
+      await client.waitForTransactionReceipt({
+        hash: await wallet.writeContract({
+          address: tokenAddress,
+          abi: tokenAbi,
+          functionName: "changeMetadata",
+          args: [18, "CHANGED"],
+        }),
+      });
+      assert.equal((await review.getByTestId("token-review-decimals").textContent())?.trim(), "6");
+      assert.equal(
+        (await review.getByTestId("token-review-units").textContent())?.trim(),
+        "1250000",
+      );
+      const current = createProposal({
+        chainId: 31337,
+        safe: tokenSafe.address,
+        transaction: {
+          to: tokenAddress,
+          value: "0",
+          operation: 0,
+          data: encodeFunctionData({
+            abi: tokenAbi,
+            functionName: "transfer",
+            args: [recipient, 1_250_000n],
+          }),
+          nonce: String(tokenIndex),
+          safeTxGas: "0",
+          baseGas: "0",
+          gasPrice: "0",
+          gasToken: zeroAddress,
+          refundReceiver: zeroAddress,
+        },
+      });
+      const tokenOracle = await client.readContract({
+        address: tokenSafe.address,
+        abi: safeAbi,
+        functionName: "getTransactionHash",
+        args: [...safeTransactionArgs(current.transaction), BigInt(tokenIndex)],
+      });
+      assert.equal(current.safeTxHash, tokenOracle);
+      assert.equal(
+        (await page.getByTestId("proposal-hash").textContent())?.trim(),
+        current.safeTxHash,
+      );
+      const exported = page.waitForEvent("download");
+      await page.getByTestId("export-proposal").click();
+      const path = join(directory, `token-proposal-${tokenIndex}.json`);
+      await (await exported).saveAs(path);
+      assert.deepEqual(parseProposal(JSON.parse(await readFile(path, "utf8"))), current);
+      const signatures = await Promise.all(
+        owners.slice(0, 2).map(async (owner) => ({
+          owner: owner.address,
+          signature: await owner.signTypedData(safeTypedData(current)),
+        })),
+      );
+      await page.getByTestId("approval-files").setInputFiles({
+        name: "token-quorum.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(signatures)),
+      });
+      await approvalCount("2 / 2");
+      await requestWalletConnection(page, "connect-wallet");
+      await page
+        .getByTestId("status-message")
+        .filter({ hasText: /connected/i })
+        .waitFor();
+      const tokenPacked = await validateAndPackSignatures(
+        current,
+        signatures,
+        owners.map((owner) => owner.address),
+        2,
+      );
+      await simulateExecution(tokenSafe, current, tokenPacked);
+      const sendsBeforeToken = submittedHashes.length;
+      await page.getByTestId("execute-transaction").click();
+      await eventually(
+        async () => assert.equal(submittedHashes.length, sendsBeforeToken + 1),
+        Date.now() + 10_000,
+      );
+      const accepted = submittedHashes.at(-1);
+      assert.ok(accepted);
+      const tokenReceipt = await client.waitForTransactionReceipt({ hash: accepted });
+      assertSafeExecutionReceipt(current, "1.5.0", tokenReceipt);
+      assert.equal(
+        await client.readContract({
+          address: tokenSafe.address,
+          abi: safeAbi,
+          functionName: "nonce",
+        }),
+        BigInt(tokenIndex + 1),
+      );
+      assert.equal(
+        await client.readContract({
+          address: tokenAddress,
+          abi: tokenAbi,
+          functionName: "balanceOf",
+          args: [recipient],
+        }),
+        tokenIndex === 0 ? 1_250_000n : 0n,
+      );
+      assert.equal(
+        await client.readContract({
+          address: tokenAddress,
+          abi: tokenAbi,
+          functionName: "balanceOf",
+          args: [tokenSafe.address],
+        }),
+        tokenIndex === 0 ? supply - 1_250_000n : supply,
+      );
+      await page.getByTestId("check-submission").click();
+      await page
+        .getByTestId("submission-status")
+        .filter({ hasText: "Safe execution verified" })
+        .waitFor();
+      assert.ok(
+        (await page.getByTestId("submitted-transaction").textContent())?.includes(
+          "not every claimed token or balance change",
+        ),
+      );
+      assert.ok((await review.textContent())?.includes("does not confirm how many tokens arrive"));
+      await page.getByTestId("acknowledge-submission").click();
+      await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
+    }, Promise.resolve());
+    assert.equal(
+      signingRequests.length,
+      signaturesBeforeExecution,
+      "Token quorum execution never requests another owner signature",
+    );
     assert.deepEqual(
       browserErrors,
       expectedBrowserErrors,
       "Browser must have no unexpected console errors or uncaught errors",
     );
     console.log(
-      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, official Safe/SafeL2 browser quorum simulation/execution with receipt and balance proof, single-send rejection, accepted late hash/reload recovery, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, official Safe/SafeL2 browser quorum simulation/execution with receipt and balance proof, single-send rejection, accepted late hash/reload recovery, guided ERC20 standard/false-return balances, frozen metadata, exact precision/export and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
     );
   } catch (error) {
     if (worker) process.stderr.write(worker.logs());

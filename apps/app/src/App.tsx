@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Icon } from "./Icon.js";
 import {
   decodeProposal,
+  createTokenTransferProposal,
+  type SafeTokenSnapshot,
   browserExecutionPolicyReason,
   readSafeExecutionOutcome,
   type ConfiguredChains,
@@ -10,7 +12,7 @@ import {
   type SafeProposal,
   type SafeStateSnapshot,
 } from "@safu/core";
-import { formatUnits, type EIP1193Provider } from "viem";
+import { decodeFunctionData, erc20Abi, formatUnits, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import {
   callProposal,
@@ -53,6 +55,12 @@ import {
   type WalletDiscoverySnapshot,
 } from "./wallet-providers.js";
 import { WalletChooser } from "./components/WalletChooser.js";
+import {
+  TrackedTokens,
+  TokenTransferReview,
+  useTrackedTokenPreferences,
+  type TokenReadCache,
+} from "./components/TrackedTokens.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
 type Pending = "safe" | "inspection" | "wallet" | "signature";
@@ -82,12 +90,24 @@ interface ConnectionFocus {
 }
 
 export function App() {
+  const trackedTokenPreferences = useTrackedTokenPreferences();
   const [chains, setChains] = useState<ConfiguredChains["chains"]>([]);
   const [chainsLoading, setChainsLoading] = useState(true);
   const [chainId, setChainId] = useState("");
   const [address, setAddress] = useState("");
   const [safe, setSafe] = useState<SafeStateSnapshot>();
+  const tokenReadCache = useMemo<TokenReadCache>(
+    () => ({ results: {} }),
+    [safe?.chainId, safe?.safe],
+  );
   const [draft, setDraft] = useState<CallDraft>(initialDraft);
+  const [sendToken, setSendToken] = useState<SafeTokenSnapshot>();
+  const [tokenReview, setTokenReview] = useState<{
+    hash: string;
+    snapshot: SafeTokenSnapshot;
+    recipient: string;
+    baseUnits: string;
+  }>();
   const [proposal, setProposal] = useState<SafeProposal>();
   const [inspection, setInspection] = useState<ProposalInspectionSnapshot>();
   const [wallet, setWallet] = useState<WalletIdentity>();
@@ -203,6 +223,7 @@ export function App() {
   }, []);
 
   function clearProposal() {
+    setTokenReview(undefined);
     setProposal(undefined);
     setPeerCollection(undefined);
   }
@@ -345,6 +366,8 @@ export function App() {
   }, [walletBusy, view, provider]);
 
   function changeAccount(nextChain: string, nextAddress: string) {
+    setSendToken(undefined);
+    setDraft(initialDraft);
     invalidate(true);
     setChainId(nextChain);
     setAddress(nextAddress);
@@ -359,6 +382,8 @@ export function App() {
     setInspection(undefined);
   }
   function goHome() {
+    setSendToken(undefined);
+    setDraft(initialDraft);
     invalidate(true);
     setView("home");
     setSafe(undefined);
@@ -368,6 +393,8 @@ export function App() {
     setActiveId(undefined);
   }
   function addSafe() {
+    setSendToken(undefined);
+    setDraft(initialDraft);
     invalidate(true);
     setView("add");
     setSafe(undefined);
@@ -396,6 +423,8 @@ export function App() {
     name: string,
     remember: boolean,
   ) {
+    setSendToken(undefined);
+    setDraft(initialDraft);
     const token = invalidate(true);
     setSafe(undefined);
     clearProposal();
@@ -459,10 +488,24 @@ export function App() {
     void openAccount(saved.chainId, saved.safe, saved.name, false);
   }
   function navigate(next: View) {
+    if (next !== "send") {
+      if (sendToken) setDraft(initialDraft);
+      setSendToken(undefined);
+    }
     invalidate(true);
     clearProposal();
     setInspection(undefined);
     setView(next);
+  }
+  function startNativeSend() {
+    setSendToken(undefined);
+    navigate("send");
+  }
+  function startTokenSend(snapshot: SafeTokenSnapshot) {
+    if (!safe || snapshot.chainId !== safe.chainId || snapshot.safe !== safe.safe) return;
+    setSendToken({ ...snapshot });
+    setDraft(initialDraft);
+    navigate("send");
   }
   function manageSafes() {
     navigate("manage");
@@ -577,18 +620,52 @@ export function App() {
     event.preventDefault();
     if (!safe || !selectedChain) return;
     try {
-      const next = callProposal(safe, draft, selectedChain);
+      const next = sendToken
+        ? createTokenTransferProposal({
+            safe: {
+              chainId: safe.chainId,
+              safe: safe.safe,
+              version: safe.version,
+              blockNumber: safe.blockNumber,
+              nonce: safe.nonce,
+              owners: safe.owners,
+              threshold: safe.threshold,
+            },
+            token: sendToken,
+            recipient: draft.to,
+            amount: draft.amount,
+          })
+        : callProposal(safe, draft, selectedChain);
+      if (sendToken) {
+        const decoded = decodeFunctionData({ abi: erc20Abi, data: next.transaction.data });
+        if (decoded.functionName !== "transfer")
+          throw new AppError("Could not prepare this token transfer.");
+        setTokenReview({
+          hash: next.safeTxHash,
+          snapshot: { ...sendToken },
+          recipient: decoded.args[0],
+          baseUnits: decoded.args[1].toString(),
+        });
+      } else setTokenReview(undefined);
       setProposalSource("compose");
       void inspect(next);
     } catch (failure) {
       invalidate(true);
-      setError(failure instanceof AppError ? failure.message : "Check the transaction fields.");
+      setError(
+        sendToken
+          ? "Check the token recipient and amount. Use a positive plain decimal within the observed token precision; mixed-case addresses need a valid checksum."
+          : failure instanceof AppError
+            ? failure.message
+            : "Check the transaction fields.",
+      );
     }
   }
 
   function importJson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
+      setSendToken(undefined);
+      setTokenReview(undefined);
       const next = importProposal(importText);
       setProposalSource("import");
       if (!chains.some((chain) => chain.chainId === next.chainId))
@@ -1797,7 +1874,7 @@ export function App() {
                         className="button button-dark"
                         data-testid="send-transaction"
                         type="button"
-                        onClick={() => navigate("send")}
+                        onClick={startNativeSend}
                       >
                         <span>
                           <Icon name="arrowUpRight" /> Send
@@ -1829,6 +1906,14 @@ export function App() {
                       </p>
                     </section>
                   </div>
+                  <TrackedTokens
+                    key={`${safe.chainId}:${safe.safe}`}
+                    safe={safe}
+                    disabled={busy || walletBusy}
+                    onSend={startTokenSend}
+                    preferences={trackedTokenPreferences}
+                    readCache={tokenReadCache}
+                  />
                   <section className="account-details">
                     <div className="section-heading">
                       <h2>Account details</h2>
@@ -1943,6 +2028,13 @@ export function App() {
                 From {accountName} <span className="chain-tag">{selectedChain?.name}</span>
               </p>
               <form className="flow-surface send-form" onSubmit={compose}>
+                {sendToken && (
+                  <div className="token-send-asset" data-testid="send-token-context">
+                    <span className="eyebrow">TOKEN</span>
+                    <strong>{sendToken.symbol ?? "Token transfer"}</strong>
+                    <code>{sendToken.token}</code>
+                  </div>
+                )}
                 <label htmlFor="transaction-to">Recipient address</label>
                 <input
                   id="transaction-to"
@@ -1955,7 +2047,7 @@ export function App() {
                   maxLength={42}
                 />
                 <label htmlFor="transaction-value">Amount</label>
-                <div className="amount-input">
+                <div className={`amount-input${sendToken ? " token-amount-input" : ""}`}>
                   <input
                     id="transaction-value"
                     data-testid="transaction-value"
@@ -1966,31 +2058,43 @@ export function App() {
                     autoComplete="off"
                     maxLength={120}
                   />
-                  <span>{selectedChain?.nativeCurrencySymbol}</span>
+                  <span>
+                    {sendToken
+                      ? (sendToken.symbol ?? "token units")
+                      : selectedChain?.nativeCurrencySymbol}
+                  </span>
                 </div>
-                {balanceState === "ready" && balance && selectedChain && (
+                {sendToken && sendToken.balance !== null && sendToken.decimals !== null && (
+                  <p className="available-balance">
+                    Observed balance: {formatUnits(BigInt(sendToken.balance), sendToken.decimals)}{" "}
+                    {sendToken.symbol ?? "token units"} at block {sendToken.blockNumber}
+                  </p>
+                )}
+                {!sendToken && balanceState === "ready" && balance && selectedChain && (
                   <p className="available-balance">
                     Account balance:{" "}
                     {formatUnits(BigInt(balance.balance), selectedChain.nativeCurrencyDecimals)}{" "}
                     {selectedChain.nativeCurrencySymbol}
                   </p>
                 )}
-                <details className="advanced-fields">
-                  <summary>Add contract calldata</summary>
-                  <label htmlFor="transaction-data">Raw calldata</label>
-                  <textarea
-                    id="transaction-data"
-                    data-testid="transaction-data"
-                    value={draft.data}
-                    onChange={(event) => changeDraft({ ...draft, data: event.target.value })}
-                    rows={4}
-                    spellCheck={false}
-                    maxLength={262146}
-                  />
-                  <p className="field-note">
-                    Sending calldata may call a contract. Review the complete hex before signing.
-                  </p>
-                </details>
+                {!sendToken && (
+                  <details className="advanced-fields">
+                    <summary>Add contract calldata</summary>
+                    <label htmlFor="transaction-data">Raw calldata</label>
+                    <textarea
+                      id="transaction-data"
+                      data-testid="transaction-data"
+                      value={draft.data}
+                      onChange={(event) => changeDraft({ ...draft, data: event.target.value })}
+                      rows={4}
+                      spellCheck={false}
+                      maxLength={262146}
+                    />
+                    <p className="field-note">
+                      Sending calldata may call a contract. Review the complete hex before signing.
+                    </p>
+                  </details>
+                )}
                 <div className="send-note">
                   <span aria-hidden="true">
                     <Icon name="device" />
@@ -2124,12 +2228,20 @@ export function App() {
                   </div>
                 </aside>
                 <div className="review-main">
-                  {explanation && (
-                    <TransactionExplanation
-                      key={explanation.safeTxHash}
-                      explanation={explanation}
-                      nativeCurrency={proposalChain}
+                  {tokenReview?.hash === proposal.safeTxHash ? (
+                    <TokenTransferReview
+                      snapshot={tokenReview.snapshot}
+                      recipient={tokenReview.recipient}
+                      baseUnits={tokenReview.baseUnits}
                     />
+                  ) : (
+                    explanation && (
+                      <TransactionExplanation
+                        key={explanation.safeTxHash}
+                        explanation={explanation}
+                        nativeCurrency={proposalChain}
+                      />
+                    )
                   )}
                   <TransactionFields proposal={proposal} />
                   <div className="proposal-hash">
