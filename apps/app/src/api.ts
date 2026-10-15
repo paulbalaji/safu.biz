@@ -169,9 +169,7 @@ export const api = {
         state.nativeBatchRuntime,
       );
     } catch {
-      throw new AppError(
-        "The batch helper code could not be verified for this account check. No approval was requested.",
-      );
+      throw new AppError("The batch helper code could not be verified for this account check.");
     }
     return state;
   },

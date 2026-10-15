@@ -1,6 +1,8 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { formatUnits, type Hex } from "viem";
+import { formatUnits, type Hex, type EIP1193Provider } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { safeTypedData } from "@safu/core";
 import {
   createNativeBatchProposal,
   NATIVE_BATCH_HELPER,
@@ -8,6 +10,7 @@ import {
 } from "@safu/core/native-batch";
 import { nativeAmount } from "../src/proposals.js";
 import { api } from "../src/api.js";
+import { signOwnerProposal } from "../src/wallet.js";
 import {
   NativeBatchComposer,
   NativeBatchReview,
@@ -47,6 +50,51 @@ const inspection = {
 };
 afterEach(() => vi.unstubAllGlobals());
 describe("native batch form boundaries", () => {
+  it.each(["missing", "invalid"])(
+    "discards a successful wallet signature when post-sign helper evidence is %s",
+    async (failure) => {
+      // Public synthetic local test account; no external provider or device.
+      const owner = privateKeyToAccount(`0x${"11".repeat(32)}`);
+      const signature = await owner.signTypedData(safeTypedData(batch.proposal));
+      const current = { ...inspection, owners: [owner.address] };
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ ...current, nativeBatchRuntime: proof }))
+        .mockResolvedValueOnce(
+          Response.json({
+            ...current,
+            ...(failure === "invalid"
+              ? { nativeBatchRuntime: { ...proof, blockNumber: "124" } }
+              : {}),
+          }),
+        );
+      vi.stubGlobal("fetch", fetch);
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce([owner.address])
+        .mockResolvedValueOnce("0x7a69")
+        .mockResolvedValueOnce(signature);
+      const provider: EIP1193Provider = { request, on: vi.fn(), removeListener: vi.fn() };
+      const retained = vi.fn();
+      const pending = signOwnerProposal({
+        provider,
+        proposal: batch.proposal,
+        wallet: { account: owner.address, chainId: 31337 },
+        inspect: () => api.inspect(batch.proposal, new AbortController().signal),
+        isCurrent: () => true,
+      }).then(retained);
+      await expect(pending).rejects.toThrow(
+        failure === "missing" ? "batch helper code" : "unexpected account data",
+      );
+      expect(retained).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls.map(([call]) => call.method)).toEqual([
+        "eth_accounts",
+        "eth_chainId",
+        "eth_signTypedData_v4",
+      ]);
+    },
+  );
   it("keeps inspection proof requirements bound to the request captured before await", async () => {
     let release: ((response: Response) => void) | undefined;
     const fetch = vi.fn(
