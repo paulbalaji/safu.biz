@@ -317,13 +317,13 @@ async function main() {
         zeroAddress,
       ],
     });
-    async function createSafe(salt: bigint) {
+    async function createSafe(salt: bigint, setupData = initializer) {
       const creation = await client.waitForTransactionReceipt({
         hash: await wallet.writeContract({
           address: factory,
           abi: factoryAbi,
           functionName: "createProxyWithNonce",
-          args: [singleton, initializer, salt],
+          args: [singleton, setupData, salt],
         }),
       });
       const [created] = parseEventLogs({
@@ -379,6 +379,7 @@ async function main() {
     // The smoke uses only its owned Anvil instance, including on developer hosts
     // that already have credentials in their shell environment.
     delete workerEnvironment.ALCHEMY_API_KEY;
+    delete workerEnvironment.SAFE_API_KEY;
     worker = start(
       "pnpm",
       [
@@ -948,6 +949,195 @@ async function main() {
       "Failed persistence retains session bookmarks across another mutation",
     );
     await sessionTab.close();
+    // Only the optional index is mocked. Ownership checks still use the actual
+    // Worker and independently deployed Safe contracts on the owned local chain.
+    const foreignSafe = await createSafe(
+      3n,
+      encodeFunctionData({
+        abi: setupAbi,
+        functionName: "setup",
+        args: [
+          [deployer.address],
+          1n,
+          zeroAddress,
+          "0x",
+          zeroAddress,
+          zeroAddress,
+          0n,
+          zeroAddress,
+        ],
+      }),
+    );
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.5" });
+    const placeholders = Array.from({ length: 18 }, (_, index) =>
+      getAddress(toHex(index + 1000, { size: 20 })),
+    );
+    let sourceMode: "normal" | "unavailable" | "hold" = "normal";
+    let heldDiscovery: ReturnType<typeof gate> | undefined;
+    let sourceRequested = false;
+    let sourceReturned = false;
+    const discoveryPages: number[] = [];
+    await page.route("**/api/discovery/chains", (route) =>
+      route.fulfill({ json: { chainIds: [31337] } }),
+    );
+    await page.route("**/api/discovery?**", async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      assert.equal(query.get("owner"), owners[0].address);
+      const offset = Number(query.get("offset"));
+      discoveryPages.push(offset);
+      sourceRequested = true;
+      if (heldDiscovery) await heldDiscovery.promise;
+      await route.fulfill({
+        json: {
+          owner: owners[0].address,
+          chainId: 31337,
+          status: sourceMode === "unavailable" ? "unavailable" : "ok",
+          safes:
+            sourceMode === "unavailable"
+              ? []
+              : offset === 0
+                ? [safe, otherSafe, ...placeholders]
+                : [foreignSafe],
+          nextOffset: sourceMode === "unavailable" || offset !== 0 ? null : 20,
+        },
+      });
+      sourceReturned = true;
+    });
+    async function clearImports() {
+      await page.evaluate(() => localStorage.removeItem("safu.saved-safes.v1"));
+      await page.reload();
+      await page.getByTestId("home-view").waitFor({ state: "visible" });
+    }
+    const discoveryRow = (address: Address) =>
+      page.locator(`[data-testid="discovery-row"][data-safe-id="31337:${address}"]`);
+    const signaturesBeforeDiscovery = signingRequests.length;
+    await clearImports();
+    await page.getByTestId("discover-wallet").click();
+    await discoveryRow(safe).waitFor({ state: "visible" });
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+      null,
+      "Connecting/discovery must not automatically save accounts",
+    );
+    await responsiveView(page, "discovery");
+    await page.getByRole("button", { name: "Load more on Local Anvil" }).click();
+    await discoveryRow(foreignSafe).waitFor({ state: "visible" });
+    assert.deepEqual(
+      discoveryPages,
+      [0, 20],
+      "Discovery pagination uses the requested bounded offset",
+    );
+    await discoveryRow(safe).getByRole("textbox").fill("Discovered treasury");
+    await discoveryRow(otherSafe).getByRole("textbox").fill("Discovered operations");
+    await discoveryRow(safe).getByRole("checkbox").check();
+    await discoveryRow(otherSafe).getByRole("checkbox").check();
+    await discoveryRow(foreignSafe).getByRole("checkbox").check();
+    await page.getByTestId("import-selected").click();
+    await page
+      .getByTestId("discovery-error")
+      .filter({ hasText: /no longer an owner/i })
+      .waitFor();
+    const importedBookmarks: unknown = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("safu.saved-safes.v1") ?? "null"),
+    );
+    assert.ok(record(importedBookmarks) && Array.isArray(importedBookmarks.safes));
+    assert.equal(
+      importedBookmarks.safes.length,
+      2,
+      "Only selected accounts with real current membership are imported",
+    );
+    assert.equal(JSON.stringify(importedBookmarks).includes(foreignSafe), false);
+    await discoveryRow(safe).getByRole("textbox").fill("Discovery treasury renamed");
+    await discoveryRow(safe).getByRole("button", { name: "Save name" }).click();
+    await home();
+    await page
+      .getByTestId("saved-safe-card")
+      .filter({ hasText: "Discovery treasury renamed" })
+      .waitFor();
+    const readsBeforeManaging = safeReads.length;
+    await page.getByTestId("manage-safes").click();
+    await page.getByTestId("manage-safes-view").waitFor();
+    const managed = page.locator(`[data-testid="manage-safe-row"][data-safe-address="${safe}"]`);
+    await managed.getByTestId("edit-safe-name").click();
+    await managed.getByTestId("managed-safe-name").fill("Managed treasury");
+    await managed.getByTestId("managed-safe-name").press("Enter");
+    await managed.getByRole("heading", { name: "Managed treasury" }).waitFor();
+    await page
+      .locator(`[data-testid="manage-safe-row"][data-safe-address="${otherSafe}"]`)
+      .getByTestId("remove-managed-safe")
+      .click();
+    assert.equal(await page.getByTestId("manage-safe-row").count(), 1);
+    assert.equal(
+      safeReads.length,
+      readsBeforeManaging,
+      "Local list management must not require account RPC",
+    );
+
+    sourceMode = "unavailable";
+    await clearImports();
+    await page.getByTestId("discover-wallet").click();
+    await page
+      .getByTestId("discovery-partial")
+      .filter({ hasText: /incomplete/i })
+      .waitFor();
+    await page
+      .getByTestId("discovery-progress")
+      .filter({ hasText: "Checked 0 of 1 networks" })
+      .waitFor();
+    await page.getByText(/could not check any networks/i).waitFor();
+    assert.equal(
+      await page.getByText(/No Safes found on the networks checked/).count(),
+      0,
+      "An unavailable source is not an ordinary empty result",
+    );
+    sourceMode = "hold";
+    heldDiscovery = gate();
+    sourceRequested = false;
+    sourceReturned = false;
+    await home();
+    await page.getByTestId("discover-wallet").click();
+    await eventually(async () => assert.equal(sourceRequested, true), Date.now() + 5000);
+    await emitWalletEvent(page, "accountsChanged", [owners[1].address]);
+    await page.getByTestId("discovery-view").waitFor({ state: "detached" });
+    heldDiscovery.release();
+    await eventually(async () => assert.equal(sourceReturned, true), Date.now() + 5000);
+    assert.equal(
+      await page.getByTestId("discovery-row").count(),
+      0,
+      "A late index response cannot repopulate a changed wallet",
+    );
+    heldDiscovery = undefined;
+
+    sourceMode = "normal";
+    await home();
+    await page.getByTestId("discover-wallet").click();
+    await discoveryRow(safe).waitFor();
+    await discoveryRow(safe).getByRole("checkbox").check();
+    const oldImport = gate();
+    let verificationStarted = false;
+    let verificationReleased = false;
+    await page.route("**/api/import/verify", async (route) => {
+      verificationStarted = true;
+      await oldImport.promise;
+      await route.continue();
+      verificationReleased = true;
+    });
+    await page.getByTestId("import-selected").click();
+    await eventually(async () => assert.equal(verificationStarted, true), Date.now() + 5000);
+    await home();
+    oldImport.release();
+    await eventually(async () => assert.equal(verificationReleased, true), Date.now() + 5000);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+      null,
+      "Navigating away discards a held import verification result",
+    );
+    assert.equal(
+      signingRequests.length,
+      signaturesBeforeDiscovery,
+      "Discovery, import verification and alias management must not request signatures",
+    );
+    await page.unroute("**/api/import/verify");
     assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
     console.log(
       "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, canonical exports/signing, real transfer effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",

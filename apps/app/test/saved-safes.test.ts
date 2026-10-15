@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAddress, numberToHex } from "viem";
 import {
   loadSavedSafes,
+  mergeImportedSafes,
   MAX_SAVED_SAFES,
   MAX_SAVED_SAFES_BYTES,
   removeSavedSafe,
@@ -33,6 +34,17 @@ afterEach(() => {
 });
 
 describe("Safe bookmarks", () => {
+  it("keeps a fresh cross-tab alias when a delayed discovery import finishes", () => {
+    const pending = { ...input, name: "Safe from discovery" };
+    const fresh = upsertSavedSafe([], { ...input, name: "New treasury alias" });
+    const merged = mergeImportedSafes(fresh, [
+      pending,
+      { ...input, chainId: 8453, name: "Base treasury" },
+    ]);
+    expect(merged.find((entry) => entry.chainId === 1)?.name).toBe("New treasury alias");
+    expect(merged.find((entry) => entry.chainId === 8453)?.name).toBe("Base treasury");
+    expect(fresh).toHaveLength(1);
+  });
   it("deduplicates checksum-normalized account identities while keeping networks separate", () => {
     const first = upsertSavedSafe([], { ...input, safe: safe.toLowerCase(), name: "  Treasury  " });
     const renamed = upsertSavedSafe(first, { ...input, name: "Shared treasury" });

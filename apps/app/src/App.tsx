@@ -28,6 +28,7 @@ import {
   SAVED_SAFES_KEY,
   loadSavedSafes,
   saveSavedSafes,
+  mergeImportedSafes,
   upsertSavedSafe,
   renameSavedSafe,
   removeSavedSafe,
@@ -597,15 +598,7 @@ export function App() {
     const identity = await walletIdentity(provider);
     if (token !== revision.current || identity.account !== owner)
       throw new AppError("Your wallet changed. The import was discarded.");
-    updateSafes((current) =>
-      entries.reduce(
-        (result, entry) =>
-          result.some((saved) => saved.chainId === entry.chainId && saved.safe === entry.safe)
-            ? result
-            : upsertSavedSafe(result, entry),
-        [...current],
-      ),
-    );
+    updateSafes((current) => mergeImportedSafes(current, entries));
   }
 
   async function sign() {
