@@ -2375,6 +2375,7 @@ export function App() {
                     proposal={proposal}
                     inspection={inspection}
                     ownSignature={signature}
+                    connectedOwner={wallet?.account}
                     entries={peerEntries}
                     onEntriesChange={changeApprovals}
                     disabled={pending !== undefined || walletBusy}

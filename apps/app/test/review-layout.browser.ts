@@ -197,7 +197,6 @@ async function inspect(
     await page.goto(preview.url);
     await page.getByTestId("saved-safe-card").click();
     await page.getByTestId("account-overview").waitFor();
-    await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
     const measurements: unknown[] = [];
     await scenarios.reduce<Promise<void>>(async (previous, scenario) => {
