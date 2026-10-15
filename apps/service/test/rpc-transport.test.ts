@@ -43,37 +43,40 @@ describe("real HTTP transport boundaries", () => {
     expect(await response.json()).toMatchObject({ blockNumber: "123", balance: "1" });
     expect(methods).toEqual(["eth_chainId", "eth_blockNumber", "eth_getBalance"]);
   });
-  it("refuses oversized streamed RPC bodies despite a small declared length and cancels reading", async () => {
-    let cancelled = false;
-    const methods = mockRpc((id, method) => {
-      if (method !== "eth_getBalance") return rpcResult(id, method);
-      return new Response(
-        new ReadableStream<Uint8Array>(
-          {
-            start(controller) {
-              const json = JSON.stringify({ jsonrpc: "2.0", id, result: "0x1" });
-              controller.enqueue(new TextEncoder().encode(json + " ".repeat(1_048_577)));
+  it.each(["2", "1048577"])(
+    "refuses oversized streamed RPC bodies and cancels reading (declared bytes: %s)",
+    async (declaredBytes) => {
+      let cancelled = false;
+      const methods = mockRpc((id, method) => {
+        if (method !== "eth_getBalance") return rpcResult(id, method);
+        return new Response(
+          new ReadableStream<Uint8Array>(
+            {
+              start(controller) {
+                const json = JSON.stringify({ jsonrpc: "2.0", id, result: "0x1" });
+                controller.enqueue(new TextEncoder().encode(json + " ".repeat(1_048_577)));
+              },
+              pull(controller) {
+                controller.close();
+              },
+              cancel() {
+                cancelled = true;
+              },
             },
-            pull(controller) {
-              controller.close();
-            },
-            cancel() {
-              cancelled = true;
-            },
-          },
-          { highWaterMark: 0 },
-        ),
-        { headers: { "Content-Type": "application/json", "Content-Length": "2" } },
-      );
-    });
-    const response = await createApp().request(path, {}, environment);
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({
-      error: { code: "rpc_read_failed", message: "RPC read failed" },
-    });
-    expect(cancelled).toBe(true);
-    expect(methods).toEqual(["eth_chainId", "eth_blockNumber", "eth_getBalance"]);
-  });
+            { highWaterMark: 0 },
+          ),
+          { headers: { "Content-Type": "application/json", "Content-Length": declaredBytes } },
+        );
+      });
+      const response = await createApp().request(path, {}, environment);
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({
+        error: { code: "rpc_read_failed", message: "RPC read failed" },
+      });
+      expect(cancelled).toBe(true);
+      expect(methods).toEqual(["eth_chainId", "eth_blockNumber", "eth_getBalance"]);
+    },
+  );
   it("never follows contract-selected CCIP URLs or retries a callback at another block", async () => {
     const address = "0x4444444444444444444444444444444444444444";
     const origins: string[] = [];

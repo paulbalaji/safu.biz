@@ -425,6 +425,14 @@ export function createApp(options: AppOptions = {}) {
           timeout: 5000,
           retryCount: 0,
           maxResponseBodySize: MAX_BODY_BYTES,
+          onFetchResponse: async (response) => {
+            // viem's declared-size fast refusal runs before obtaining a reader.
+            // Cancel that body explicitly; its streamed-size path already cancels.
+            if (Number(response.headers.get("content-length")) > MAX_BODY_BYTES) {
+              await response.body?.cancel();
+              throw new Error("RPC response exceeds size limit");
+            }
+          },
           fetchOptions: { signal, redirect: "manual" },
           methods: { include: ["eth_chainId", "eth_blockNumber", "eth_getBalance", "eth_call"] },
         }),
