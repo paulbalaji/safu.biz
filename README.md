@@ -73,12 +73,12 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 | `packages/core` | Versioned proposal schema, Safe hashing, EOA validation, signature packing |
 | `apps/cli`      | Local propose, inspect, sign, simulate, and execute commands               |
 | `contracts`     | Locked public upstream sources and execution/refusal fixtures              |
-| `apps/site`     | Astro marketing and docs, with separate static Worker outputs              |
+| `apps/site`     | Astro product website: overview, architecture, security, roadmap           |
 | `scripts`       | Local end-to-end demo and zero-debt quality checks                         |
 | `docs`          | Architecture, provenance, quality policy, and current state                |
 
-`safu.biz` is the marketing hostname, `docs.safu.biz` serves documentation, and
-`app.safu.biz` is reserved for the future application. Start the site locally with
+`safu.biz` serves all product pages. `app.safu.biz` is reserved for the future
+application. There is no separate docs site. Start the site locally with
 `pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
 Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
 dependency is required. Source builds do not fetch live application data.

@@ -29,8 +29,6 @@ export const SCAN_POLICY = {
     "contracts/cache",
     "contracts/broadcast",
     "contracts/forge-cache",
-    "apps/site/.output",
-    "apps/site/deploy/docs/.cloudflare",
     "apps/site/deploy/marketing/.cloudflare",
   ],
   oxlintArguments: [
@@ -189,15 +187,26 @@ export function parseBaseline(source) {
   return baseline;
 }
 
-export function assertBasePolicy(base, current, currentPolicyHash) {
-  if (base.policyHash !== currentPolicyHash || current.policyHash !== currentPolicyHash) {
-    throw new Error("Quality policy/tool configuration changed relative to the merge base");
+export function assertBasePolicy(base, current, currentPolicyHash, migrationPair = "") {
+  if (current.policyHash !== currentPolicyHash) {
+    throw new Error("Quality policy/tool configuration does not match the current baseline");
+  }
+  if (base.policyHash !== currentPolicyHash) {
+    const expectedPair = `${base.policyHash}:${currentPolicyHash}`;
+    if (migrationPair !== expectedPair) {
+      throw new Error("Quality policy/tool configuration changed relative to the merge base");
+    }
+    if (Object.keys(current.findings).length) {
+      throw new Error("A reviewed quality policy migration must retain zero accepted findings");
+    }
+    return true;
   }
   if (JSON.stringify(base) !== JSON.stringify(current)) {
     throw new Error(
       "Quality baseline changed relative to the merge base; do not refresh away findings",
     );
   }
+  return false;
 }
 
 function run(command, args, root) {
@@ -312,9 +321,15 @@ export function main(
     throw new Error("Pull-request checks require SAFU_QUALITY_BASE or GITHUB_BASE_REF");
   }
   const previous = baseRef ? baseBaseline(root, baseRef) : undefined;
+  let migratingPolicy = false;
   if (previous) {
     if (!baseline) throw new Error("The merge-base quality baseline was removed");
-    assertBasePolicy(previous, baseline, currentPolicyHash);
+    migratingPolicy = assertBasePolicy(
+      previous,
+      baseline,
+      currentPolicyHash,
+      process.env.SAFU_QUALITY_POLICY_MIGRATION,
+    );
     assertPreviousScope(previous.scope, paths, (path) => existsSync(join(root, path)));
   }
   if (baseline) {
@@ -361,7 +376,7 @@ export function main(
       `Wrote zero-debt baseline: ${javascript.length} JS/TS, ${solidity.length} Solidity, and ${astro.length} Astro files.`,
     );
   } else {
-    assertNoNewFindings(baseline.findings, counts);
+    assertNoNewFindings(migratingPolicy ? {} : baseline.findings, counts);
     console.log(
       `Quality checks passed: ${javascript.length} JS/TS, ${solidity.length} Solidity, and ${astro.length} Astro files; ${report.diagnostics.length} diagnostics.`,
     );

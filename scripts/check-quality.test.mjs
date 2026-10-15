@@ -40,6 +40,7 @@ function command(root, executable, args, env = {}) {
     env: {
       ...process.env,
       SAFU_QUALITY_BASE: "",
+      SAFU_QUALITY_POLICY_MIGRATION: "",
       GITHUB_BASE_REF: "",
       GITHUB_EVENT_NAME: "",
       ...env,
@@ -108,6 +109,41 @@ test("merge-base comparison rejects weakened policy and refreshed finding counts
   assert.throws(
     () => parseBaseline(JSON.stringify({ ...original, findings: { finding: -1 } })),
     /Malformed/u,
+  );
+});
+
+test("policy migrations require the exact reviewed hash pair and cannot accept debt", () => {
+  const oldHash = "a".repeat(64);
+  const newHash = "b".repeat(64);
+  const base = { version: 1, policyHash: oldHash, scope: ["example.ts"], findings: {} };
+  const current = { ...base, policyHash: newHash };
+  assert.equal(assertBasePolicy(base, current, newHash, `${oldHash}:${newHash}`), true);
+  for (const pair of ["", "*", `${newHash}:${newHash}`, `${oldHash}:${oldHash}`]) {
+    assert.throws(() => assertBasePolicy(base, current, newHash, pair), /policy\/tool/u);
+  }
+  assert.throws(
+    () => assertBasePolicy(base, base, newHash, `${oldHash}:${newHash}`),
+    /current baseline/u,
+  );
+  assert.throws(
+    () =>
+      assertBasePolicy(
+        base,
+        { ...current, findings: findingCounts([diagnostic()]) },
+        newHash,
+        `${oldHash}:${newHash}`,
+      ),
+    /zero accepted findings/u,
+  );
+  assert.throws(
+    () =>
+      assertBasePolicy(
+        base,
+        { ...base, findings: findingCounts([diagnostic()]) },
+        oldHash,
+        `${oldHash}:${oldHash}`,
+      ),
+    /baseline changed/u,
   );
 });
 
@@ -235,5 +271,47 @@ test("real merge-base check refuses laundering, policy weakening, and tracked ex
     writeFileSync(join(root, "dist/hidden.ts"), "export const hidden = 1;\n");
     git(root, ["add", "dist/hidden.ts"]);
     assert.match(quality(root, [], env).stderr, /hidden under an excluded directory/u);
+  });
+});
+
+test("native findings still fail during an exact reviewed policy migration", () => {
+  withRepository((root) => {
+    assert.equal(quality(root, ["--write-baseline"]).status, 0);
+    const baselinePath = join(root, "quality-baseline.json");
+    const oldHash = parseBaseline(readFileSync(baselinePath, "utf8")).policyHash;
+    git(root, [
+      "add",
+      "scripts",
+      ".oxlintrc.json",
+      "package.json",
+      "example.ts",
+      "quality-baseline.json",
+    ]);
+    git(root, [
+      "-c",
+      "user.name=Quality Test",
+      "-c",
+      "user.email=quality@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "test: establish migration base",
+    ]);
+    const base = git(root, ["rev-parse", "HEAD"]);
+    // A real configuration-byte change requires a newly computed policy fingerprint.
+    writeFileSync(join(root, ".oxlintrc.json"), `${config}\n`);
+    assert.equal(quality(root, ["--write-baseline"]).status, 0);
+    const newHash = parseBaseline(readFileSync(baselinePath, "utf8")).policyHash;
+    const env = { SAFU_QUALITY_BASE: base, SAFU_QUALITY_POLICY_MIGRATION: `${oldHash}:${newHash}` };
+    assert.notEqual(quality(root, [], { SAFU_QUALITY_BASE: base }).status, 0);
+    assert.equal(quality(root, [], env).status, 0);
+    writeFileSync(join(root, "example.ts"), "export const example: any = 1;\n");
+    const result = quality(root, [], env);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /New native diagnostics/u);
+    const changed = parseBaseline(readFileSync(baselinePath, "utf8"));
+    changed.findings = findingCounts([diagnostic()]);
+    writeFileSync(baselinePath, JSON.stringify(changed));
+    assert.match(quality(root, [], env).stderr, /zero accepted findings/u);
   });
 });

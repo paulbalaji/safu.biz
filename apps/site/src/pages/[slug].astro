@@ -1,13 +1,13 @@
 ---
 import type { MarkdownInstance } from "astro";
-import Docs from "../../layouts/Docs.astro";
+import Page from "../layouts/Page.astro";
 interface Frontmatter {
   title: string;
   description: string;
   slug: string;
 }
 export function getStaticPaths() {
-  const entries = import.meta.glob<MarkdownInstance<Frontmatter>>("../../content/docs/**/*.md", {
+  const entries = import.meta.glob<MarkdownInstance<Frontmatter>>("../content/pages/*.md", {
     eager: true,
   });
   return Object.values(entries).map((entry) => ({
@@ -23,6 +23,6 @@ const { title, description, slug } = entry.frontmatter;
 const Content = entry.Content;
 ---
 
-<Docs {title} {description} {slug}>
+<Page {title} {description} {slug}>
   <Content />
-</Docs>
+</Page>

@@ -1,7 +1,5 @@
 ---
 import Base from "../layouts/Base.astro";
-const docsHome = import.meta.env.PROD ? "https://docs.safu.biz/" : "/docs/";
-const docsLink = (path: string) => `${docsHome}${path}/`;
 ---
 
 <Base>
@@ -11,31 +9,16 @@ const docsLink = (path: string) => `${docsHome}${path}/`;
         <p class="eyebrow">
           <span class="status-dot" aria-hidden="true"></span> SAFE TRANSACTION COORDINATION
         </p>
-        <h1 id="hero-title">
-          Your Safe.
-          <br />
-          Your{" "}
-          <span class="rules">
-            rules
-            <svg viewBox="0 0 300 15" aria-hidden="true">
-              <path d="M3 9C77 1 193 2 297 8M8 13C106 6 196 6 286 11" />
-            </svg>
-          </span>
-          .
-        </h1>
-        <p class="hero-intro">
-          Agents propose. Owners approve.
-          <br />
-          Your Safe stays in charge.
-        </p>
+        <h1 id="hero-title">Safu</h1>
+        <p class="hero-intro">Safe transactions for humans and agents.</p>
         <p class="hero-detail">
-          A simpler way to prepare, review, and coordinate Safe transactions — built around the
-          authority you already have.
+          Prepare transactions, collect owner approvals, and execute through your Safe. Built to
+          work without Safe’s hosted transaction service.
         </p>
-        <a class="button button-dark" href={docsHome}>
-          Explore the project <span aria-hidden="true">↗</span>
+        <a class="button button-dark" href="/architecture/">
+          How it works <span aria-hidden="true">↗</span>
         </a>
-        <p class="caption">Early development. Follow the proof, then the product.</p>
+        <p class="caption">In development. The app is not live yet.</p>
       </div>
       <div
         class="transaction-scene"
@@ -52,7 +35,7 @@ const docsLink = (path: string) => `${docsHome}${path}/`;
             </div>
             <div>
               <strong>Studio Safe</strong>
-              <span>Local development · chain 31337</span>
+              <span>Example account</span>
             </div>
             <span class="tx-state">Proposed</span>
           </div>
@@ -62,7 +45,7 @@ const docsLink = (path: string) => `${docsHome}${path}/`;
               Send <strong>0.01 ETH</strong>
             </p>
             <div class="tx-recipient">
-              <span aria-hidden="true">↳</span> To test recipient <code>0x7099…79C8</code>
+              <span aria-hidden="true">↳</span> To recipient <code>0x7099…79C8</code>
             </div>
           </div>
           <dl class="tx-fields">
@@ -129,18 +112,10 @@ const docsLink = (path: string) => `${docsHome}${path}/`;
         <span>DIRECT EXECUTION</span>
       </div>
     </div>
-    <section class="workflow-section shell" aria-labelledby="workflow-title">
+    <section class="workflow-section shell" id="how-it-works" aria-labelledby="workflow-title">
       <div class="section-intro">
-        <p class="eyebrow">A CLEAR PATH FROM INTENT TO OUTCOME</p>
-        <h2 id="workflow-title">
-          Every step.
-          <br />
-          Accounted for.
-        </h2>
-        <p>
-          A proposal is not an approval.
-          <br />A signature is not a receipt.
-        </p>
+        <h2 id="workflow-title">How it works</h2>
+        <p>Prepare a transaction. Collect approvals. Check the result.</p>
       </div>
       <ol class="workflow">
         <li>
@@ -148,8 +123,8 @@ const docsLink = (path: string) => `${docsHome}${path}/`;
           <div>
             <h3>Prepare</h3>
             <p>
-              Build one canonical transaction. Keep the chain, Safe, nonce, calldata, and hash
-              together.
+              Prepare a transfer or batch of actions for your Safe. Keep the complete transaction
+              together, ready for review.
             </p>
           </div>
         </li>
@@ -172,49 +147,34 @@ const docsLink = (path: string) => `${docsHome}${path}/`;
     <section class="building-section" id="building" aria-labelledby="building-title">
       <div class="shell building-inner">
         <div>
-          <p class="eyebrow">DESIGNED FOR INDEPENDENT OPERATION</p>
           <h2 id="building-title">
-            Small surface.
+            Use the Safe
             <br />
-            Strong foundations.
+            you already have.
           </h2>
         </div>
         <div class="building-content">
           <p>
-            Safu starts with a shared transaction core, a CLI, and reproducible local Safe
-            execution.
+            Safu coordinates proposals and owner approvals. Funds stay in your Safe, and execution
+            follows its existing rules.
           </p>
           <p>
-            Passkey signing, a hosted coordinator, and the browser app are next. Physical-device
-            signing and recovery need their own proof before we call them supported.
+            The local prototype supports transfers and batches. Browser coordination and passkey
+            approvals are planned next.
           </p>
-          <a class="text-link" href={docsLink("scope")}>
-            See what’s supported <span aria-hidden="true">↗</span>
+          <a class="text-link" href="/roadmap/">
+            Roadmap <span aria-hidden="true">↗</span>
           </a>
           <div class="app-reservation">
             <span class="status-dot" aria-hidden="true"></span>
             <span>
               <strong>app.safu.biz</strong>
               <br />
-              The future home of the app. Not live yet.
+              App coming later.
             </span>
           </div>
         </div>
       </div>
-    </section>
-    <section class="closing-section shell">
-      <p class="eyebrow">START WITH THE DETAILS</p>
-      <h2>
-        The transaction is yours.
-        <br />
-        So is the final say.
-      </h2>
-      <a class="button button-dark" href={docsHome}>
-        Read the documentation <span aria-hidden="true">↗</span>
-      </a>
-      <a class="quiet-link" href={docsLink("security")}>
-        Security & recovery
-      </a>
     </section>
   </main>
 </Base>
