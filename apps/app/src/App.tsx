@@ -10,7 +10,7 @@ import {
   type SafeProposal,
   type SafeStateSnapshot,
 } from "@safu/core";
-import { formatUnits } from "viem";
+import { formatUnits, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import {
   callProposal,
@@ -71,6 +71,15 @@ interface TrackedSubmission {
   message?: string;
 }
 
+interface ConnectionFocus {
+  trigger: HTMLButtonElement;
+  provider: EIP1193Provider;
+  scope: number;
+  view: View;
+  claimed: boolean;
+  release(): void;
+}
+
 export function App() {
   const [chains, setChains] = useState<ConfiguredChains["chains"]>([]);
   const [chainsLoading, setChainsLoading] = useState(true);
@@ -86,6 +95,8 @@ export function App() {
   const [selectedWallet, setSelectedWallet] = useState<InstalledWallet>();
   const selectedWalletRef = useRef<InstalledWallet | undefined>(undefined);
   const [walletChoice, setWalletChoice] = useState<"safe" | "import">();
+  const walletChoiceTrigger = useRef<HTMLButtonElement | undefined>(undefined);
+  const connectionFocus = useRef<ConnectionFocus | undefined>(undefined);
   const [importOwner, setImportOwner] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
   const [collectingApprovals, setCollectingApprovals] = useState(false);
@@ -169,6 +180,8 @@ export function App() {
     if (scopeChanged) {
       scopeRevision.current++;
       setWalletChoice(undefined);
+      connectionFocus.current?.release();
+      connectionFocus.current = undefined;
     }
     controller.current?.abort();
     if (scopeChanged) setSignature(undefined);
@@ -214,6 +227,8 @@ export function App() {
       });
     return () => {
       control.abort();
+      connectionFocus.current?.release();
+      connectionFocus.current = undefined;
       controller.current?.abort();
       outcomeController.current?.abort();
       outcomeRevision.current++;
@@ -307,6 +322,23 @@ export function App() {
       provider.removeListener("disconnect", disconnected);
     };
   }, [provider, invalidate]);
+
+  useEffect(() => {
+    const target = connectionFocus.current;
+    if (!target || walletBusy) return;
+    connectionFocus.current = undefined;
+    target.release();
+    if (
+      target.scope === scopeRevision.current &&
+      target.view === view &&
+      selectedWalletRef.current?.provider === target.provider &&
+      !target.claimed &&
+      document.activeElement === document.body &&
+      target.trigger.isConnected &&
+      !target.trigger.disabled
+    )
+      target.trigger.focus();
+  }, [walletBusy, view, provider]);
 
   function changeAccount(nextChain: string, nextAddress: string) {
     invalidate(true);
@@ -594,6 +626,8 @@ export function App() {
   }
 
   function openWalletChooser(intent: "safe" | "import") {
+    walletChoiceTrigger.current =
+      document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined;
     setWalletChoice(intent);
     discovery.current?.request();
   }
@@ -609,6 +643,8 @@ export function App() {
 
   function chooseWallet(choice: InstalledWallet) {
     const intent = walletChoice;
+    connectionFocus.current?.release();
+    connectionFocus.current = undefined;
     setWalletChoice(undefined);
     invalidate();
     scopeRevision.current++;
@@ -626,9 +662,38 @@ export function App() {
     else if (intent === "import") void connectSelectedForImport(choice);
   }
 
+  function retainConnectionFocus(choice: InstalledWallet) {
+    const trigger = walletChoiceTrigger.current;
+    if (!trigger) return;
+    // Closing the dialog cannot focus a disabled Connect button. Remember only
+    // this attempt, and yield permanently to any subsequent page interaction.
+    const target: ConnectionFocus = {
+      trigger,
+      provider: choice.provider,
+      scope: scopeRevision.current,
+      view,
+      claimed: false,
+      release() {
+        document.removeEventListener("pointerdown", claim, true);
+        document.removeEventListener("keydown", claim, true);
+        document.removeEventListener("focusin", claim, true);
+      },
+    };
+    function claim(event: Event) {
+      if (event.type === "focusin" && (event.target === document.body || event.target === trigger))
+        return;
+      target.claimed = true;
+    }
+    document.addEventListener("pointerdown", claim, true);
+    document.addEventListener("keydown", claim, true);
+    document.addEventListener("focusin", claim, true);
+    connectionFocus.current = target;
+  }
+
   async function connectSelectedWallet(choice: InstalledWallet) {
     const selectedProvider = choice.provider;
     if (!safe || walletRequestOpen.current || collectingApprovals) return;
+    retainConnectionFocus(choice);
     const target = safe;
     const scope = scopeRevision.current;
     invalidate();
@@ -675,6 +740,7 @@ export function App() {
   async function connectSelectedForImport(choice: InstalledWallet) {
     const selectedProvider = choice.provider;
     if (walletRequestOpen.current) return;
+    retainConnectionFocus(choice);
     const scope = scopeRevision.current;
     invalidate();
     setImportOwner(undefined);

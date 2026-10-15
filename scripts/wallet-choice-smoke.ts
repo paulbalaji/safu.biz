@@ -158,7 +158,10 @@ await once(server, "listening");
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true }).catch(async (failure: unknown) => {
+  await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
+  throw failure;
+});
 const errors: string[] = [];
 const methods: { provider: string; method: string }[] = [];
 let held: { provider: string; method: string; gate: ReturnType<typeof gate> } | undefined;
@@ -586,6 +589,72 @@ try {
     methods.every((entry) => entry.provider === "B"),
     "B alone receives connection, identity, signing and submission requests",
   );
+
+  // Returning from the selected extension must preserve the page's keyboard position.
+  async function connectionFocus(
+    claim: "none" | "reject" | "pointer" | "focus" | "navigate" | "provider",
+  ) {
+    const target = await newPage();
+    await addSafe(target);
+    const permission = gate();
+    held = { provider: "B", method: "eth_requestAccounts", gate: permission };
+    const before = methods.filter(
+      (entry) => entry.provider === "B" && entry.method === "eth_requestAccounts",
+    ).length;
+    if (claim === "reject") reject = "eth_requestAccounts";
+    await target.getByTestId("connect-wallet").press("Enter");
+    await target.getByTestId("wallet-option").filter({ hasText: "Wallet B" }).press("Enter");
+    await requested("B", "eth_requestAccounts", before + 1);
+    await target.getByTestId("wallet-chooser").waitFor({ state: "detached" });
+    assert.equal(await target.evaluate(() => document.activeElement === document.body), true);
+    if (claim === "pointer")
+      await target
+        .getByText("2 owner approvals are required to execute a transaction.", { exact: true })
+        .click();
+    if (claim === "focus") {
+      await target.getByTestId("change-wallet").focus();
+      await target.getByTestId("change-wallet").evaluate((element) => {
+        if (element instanceof HTMLElement) element.blur();
+      });
+    }
+    if (claim === "navigate") await target.getByTestId("account-home").click();
+    if (claim === "provider") {
+      await target.getByTestId("change-wallet").click();
+      await select(target, "Wallet A");
+    }
+    permission.release();
+    held = undefined;
+    const trigger = claim === "navigate" ? "discover-wallet" : "connect-wallet";
+    await target.waitForFunction(
+      (testid) => !document.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.disabled,
+      trigger,
+    );
+    if (claim === "none" || claim === "reject") {
+      await target.waitForFunction(
+        () => document.activeElement?.getAttribute("data-testid") === "connect-wallet",
+      );
+      await target.keyboard.press("Tab");
+      assert.equal(
+        await target
+          .getByTestId("change-wallet")
+          .evaluate((element) => document.activeElement === element),
+        true,
+      );
+    } else {
+      assert.equal(
+        await target.getByTestId(trigger).evaluate((element) => document.activeElement === element),
+        false,
+        `${claim} must prevent delayed focus restoration`,
+      );
+    }
+    await target.context().close();
+  }
+  await connectionFocus("none");
+  await connectionFocus("reject");
+  await connectionFocus("pointer");
+  await connectionFocus("focus");
+  await connectionFocus("navigate");
+  await connectionFocus("provider");
 
   // Navigating while permission is held discards the result without auto-connecting again.
   const permissionPage = await newPage();
