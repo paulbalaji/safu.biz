@@ -48,6 +48,11 @@ verification gates. It does not attest a deployed public-chain account.
 - [Guided token transfers](token-transfers.md) use address-only local tracking,
   bounded block-hash reads, exact decimal/base-unit preparation and frozen review
   metadata. Missing values stay unavailable; Safe success does not prove token delivery.
+- [Guided contract interactions](contract-interactions.md) use the existing explicit
+  source-associated ABI lookup and shared bounded scalar encoder. The form prepares
+  a zero-native-value CALL, retains its source evidence through Review/Edit and
+  reuses the complete proposal, approval and execution checks. ABI association
+  does not establish proxy dispatch, mutability, intent or effects.
 - Explicit installed-wallet choice uses bounded EIP-6963 discovery with a legacy
   option. Only the selected provider receives permission requests. Changing wallets
   preserves genuine approvals and accepted submission references, refuses stale

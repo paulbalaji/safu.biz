@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Icon } from "./Icon.js";
+import type { EncodedContractCall } from "@safu/core/contract-call";
+import { ContractInteraction } from "./components/ContractInteraction.js";
+import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import {
   decodeProposal,
   createTokenTransferProposal,
   type SafeTokenSnapshot,
+  type ContractAbiEvidence,
   browserExecutionPolicyReason,
   readSafeExecutionOutcome,
   type ConfiguredChains,
@@ -63,7 +67,16 @@ import {
   type TokenReadCache,
 } from "./components/TrackedTokens.js";
 
-type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
+type View =
+  | "home"
+  | "manage"
+  | "add"
+  | "overview"
+  | "send"
+  | "contract"
+  | "review"
+  | "import"
+  | "discover";
 type ImportOrigin =
   | { view: "home" }
   | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
@@ -112,6 +125,15 @@ export function App() {
     recipient: string;
     baseUnits: string;
   }>();
+  const [contractDraft, setContractDraft] = useState<ContractDraft>(emptyContractDraft);
+  const [contractReview, setContractReview] = useState<{
+    hash: string;
+    chainId: number;
+    target: string;
+    data: string;
+    evidence: ContractAbiEvidence;
+  }>();
+  useEffect(() => setContractDraft(emptyContractDraft()), [safe?.chainId, safe?.safe]);
   const [proposal, setProposal] = useState<SafeProposal>();
   const [inspection, setInspection] = useState<ProposalInspectionSnapshot>();
   const [wallet, setWallet] = useState<WalletIdentity>();
@@ -157,7 +179,9 @@ export function App() {
   const outcomeController = useRef<AbortController | undefined>(undefined);
   const outcomeRevision = useRef(0);
   const [view, setView] = useState<View>("home");
-  const [proposalSource, setProposalSource] = useState<"compose" | "import">("compose");
+  const [proposalSource, setProposalSource] = useState<"compose" | "contract" | "import">(
+    "compose",
+  );
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
   const [storageWarning, setStorageWarning] = useState<string>();
   const [activeId, setActiveId] = useState<string>();
@@ -263,6 +287,7 @@ export function App() {
   }, []);
 
   function clearProposal() {
+    setContractReview(undefined);
     setDownloadedApprovals(undefined);
     setTokenReview(undefined);
     setProposal(undefined);
@@ -422,6 +447,12 @@ export function App() {
     clearProposal();
     setInspection(undefined);
   }
+  function changeContractDraft(next: ContractDraft) {
+    invalidate(true);
+    setContractDraft(next);
+    clearProposal();
+    setInspection(undefined);
+  }
   function goHome() {
     setSendToken(undefined);
     setDraft(initialDraft);
@@ -569,6 +600,7 @@ export function App() {
     openSaved(target);
   }
   function navigate(next: View) {
+    if (next !== "contract") setContractDraft(emptyContractDraft());
     if (next !== "send") {
       if (sendToken) setDraft(initialDraft);
       setSendToken(undefined);
@@ -609,6 +641,33 @@ export function App() {
     else {
       setView("overview");
       void openAccount(origin.chainId, origin.safe, name, false);
+    }
+  }
+  function startContractInteraction() {
+    setContractDraft(emptyContractDraft());
+    navigate("contract");
+  }
+  function reviewContract(call: EncodedContractCall) {
+    if (!safe || !selectedChain || busy || walletBusy || call.chainId !== safe.chainId) return;
+    try {
+      const next = callProposal(
+        safe,
+        { to: call.address, amount: "0", data: call.data },
+        selectedChain,
+      );
+      setTokenReview(undefined);
+      setContractDraft((previous) => ({ ...previous, evidence: call.evidence }));
+      setContractReview({
+        hash: next.safeTxHash,
+        chainId: next.chainId,
+        target: call.address,
+        data: call.data,
+        evidence: call.evidence,
+      });
+      setProposalSource("contract");
+      void inspect(next);
+    } catch {
+      setError("Could not prepare this contract call. Check the account and function inputs.");
     }
   }
   function startNativeSend() {
@@ -1381,7 +1440,8 @@ export function App() {
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
   const home = view === "home";
-  const pickerVisible = view === "overview" || view === "send" || view === "review";
+  const pickerVisible =
+    view === "overview" || view === "send" || view === "contract" || view === "review";
   const accountNameControl = (
     <>
       <span className="safe-picker-desktop-name">{accountName}</span>
@@ -2101,6 +2161,14 @@ export function App() {
                         >
                           Open transaction
                         </button>
+                        <button
+                          className="button button-light"
+                          data-testid="interact-with-contract"
+                          type="button"
+                          onClick={startContractInteraction}
+                        >
+                          Interact with contract
+                        </button>
                       </div>
                     </section>
                     <section className="quorum-surface">
@@ -2218,6 +2286,30 @@ export function App() {
                   )}
                 </div>
               )}
+            </section>
+          ) : view === "contract" && safe ? (
+            <section>
+              <button
+                className="back-link"
+                data-testid="contract-back"
+                type="button"
+                onClick={() => navigate("overview")}
+              >
+                <Icon name="arrowLeft" /> Back to account
+              </button>
+              <h1 tabIndex={-1}>Interact with contract</h1>
+              <p className="subtitle">
+                From {accountNameControl} <span className="chain-tag">{selectedChain?.name}</span>
+              </p>
+              <ContractInteraction
+                key={`${safe.chainId}:${safe.safe}`}
+                safe={safe}
+                draft={contractDraft}
+                disabled={busy || walletBusy}
+                onChange={changeContractDraft}
+                onLookupResult={setContractDraft}
+                onReview={reviewContract}
+              />
             </section>
           ) : view === "send" ? (
             <section className="flow-page" data-testid="send-view">
@@ -2390,7 +2482,15 @@ export function App() {
                 className="back-link"
                 data-testid="edit-transaction"
                 type="button"
-                onClick={() => navigate(proposalSource === "import" ? "import" : "send")}
+                onClick={() =>
+                  navigate(
+                    proposalSource === "import"
+                      ? "import"
+                      : proposalSource === "contract"
+                        ? "contract"
+                        : "send",
+                  )
+                }
               >
                 <Icon name="arrowLeft" />{" "}
                 {proposalSource === "import" ? "Back to import" : "Edit transaction"}
@@ -2457,6 +2557,14 @@ export function App() {
                         key={explanation.safeTxHash}
                         explanation={explanation}
                         nativeCurrency={proposalChain}
+                        frozenContractEvidence={
+                          contractReview?.hash === proposal.safeTxHash &&
+                          contractReview.chainId === proposal.chainId &&
+                          contractReview.target === proposal.transaction.to &&
+                          contractReview.data === proposal.transaction.data
+                            ? contractReview.evidence
+                            : undefined
+                        }
                       />
                     )
                   )}

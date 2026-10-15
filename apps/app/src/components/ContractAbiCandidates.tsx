@@ -7,12 +7,14 @@ import {
 } from "@safu/core";
 import { keccak256, zeroAddress, type Address, type Hex } from "viem";
 import { api, AppError } from "../api.js";
+import { functionArgumentText } from "../function-argument.js";
 import "./ContractAbiCandidates.css";
 
 interface Props {
   chainId: number;
   proposalHash: Hex;
   call: ProposalExplanation["root"];
+  frozenEvidence?: ContractAbiEvidence | undefined;
 }
 interface LookupProps {
   chainId: number;
@@ -20,6 +22,7 @@ interface LookupProps {
   data: Hex;
   nested: boolean;
   operation: 0 | 1;
+  frozenEvidence?: ContractAbiEvidence | undefined;
 }
 interface Result {
   evidence: ContractAbiEvidence;
@@ -28,9 +31,10 @@ interface Result {
 
 // A fresh keyed instance contains display evidence only. It receives no wallet,
 // proposal mutation, approval collection, simulation or execution callbacks.
-export function ContractAbiCandidates({ chainId, proposalHash, call }: Props) {
+export function ContractAbiCandidates({ chainId, proposalHash, call, frozenEvidence }: Props) {
   const dataHash = useMemo(() => keccak256(call.data), [call.data]);
-  const scope = `${proposalHash}:${call.path.join(".")}:${chainId}:${call.to}:${dataHash}`;
+  const seed = call.path.length === 0 ? frozenEvidence : undefined;
+  const scope = `${proposalHash}:${call.path.join(".")}:${chainId}:${call.to}:${dataHash}:${seed?.abiDigest ?? ""}:${seed?.blockHash ?? ""}`;
   return (
     <ContractAbiLookup
       key={scope}
@@ -39,12 +43,28 @@ export function ContractAbiCandidates({ chainId, proposalHash, call }: Props) {
       data={call.data}
       nested={call.path.length > 0}
       operation={call.operation}
+      frozenEvidence={seed}
     />
   );
 }
 
-function ContractAbiLookup({ chainId, address, data, nested, operation }: LookupProps) {
-  const [result, setResult] = useState<Result>();
+function ContractAbiLookup({
+  chainId,
+  address,
+  data,
+  nested,
+  operation,
+  frozenEvidence,
+}: LookupProps) {
+  const [result, setResult] = useState<Result | undefined>(() => {
+    if (!frozenEvidence) return undefined;
+    try {
+      const decoded = decodeContractAbiCandidates({ chainId, address, data }, frozenEvidence);
+      return { evidence: frozenEvidence, decoded };
+    } catch {
+      return undefined;
+    }
+  });
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
@@ -109,40 +129,50 @@ function ContractAbiLookup({ chainId, address, data, nested, operation }: Lookup
 
   return (
     <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
-      <div className="contract-abi-actions">
-        <button
-          ref={lookupButton}
-          type="button"
-          className="text-button"
-          data-testid="lookup-contract-abi"
-          disabled={unavailable || pending}
-          onClick={() => void lookup()}
-        >
-          {pending
-            ? "Looking up contract ABI…"
-            : result
-              ? "Refresh contract ABI"
-              : "Look up contract ABI"}
-        </button>
-        {pending && (
+      {!frozenEvidence && (
+        <div className="contract-abi-actions">
           <button
-            ref={cancelButton}
+            ref={lookupButton}
             type="button"
             className="text-button"
-            data-testid="cancel-contract-abi"
-            onClick={cancel}
+            data-testid="lookup-contract-abi"
+            disabled={unavailable || pending}
+            onClick={() => void lookup()}
           >
-            Cancel ABI lookup
+            {pending
+              ? "Looking up contract ABI…"
+              : result
+                ? "Refresh contract ABI"
+                : "Look up contract ABI"}
           </button>
-        )}
-      </div>
+          {pending && (
+            <button
+              ref={cancelButton}
+              type="button"
+              className="text-button"
+              data-testid="cancel-contract-abi"
+              onClick={cancel}
+            >
+              Cancel ABI lookup
+            </button>
+          )}
+        </div>
+      )}
       <p className="contract-abi-note">
-        {unavailable
-          ? address === zeroAddress
-            ? "The encoded zero target has no direct ABI lookup. Its execution context is unresolved."
-            : "A function selector is needed for ABI lookup."
-          : "This lookup shares only the chain and target address with Sourcify through Safu, without sending calldata."}
+        {frozenEvidence
+          ? "ABI evidence was captured when preparing this transaction. Edit the transaction to refresh it."
+          : unavailable
+            ? address === zeroAddress
+              ? "The encoded zero target has no direct ABI lookup. Its execution context is unresolved."
+              : "A function selector is needed for ABI lookup."
+            : "This lookup shares only the chain and target address with Sourcify through Safu, without sending calldata."}
       </p>
+      {frozenEvidence && !result && (
+        <p className="contract-abi-caution">
+          This saved ABI evidence does not match the reviewed call. Review the exact signed fields
+          below.
+        </p>
+      )}
       {nested && (
         <p className="contract-abi-caution">
           This is the encoded target inside an unverified batch. It does not establish which code
@@ -211,11 +241,7 @@ function ContractAbiLookup({ chainId, address, data, nested, operation }: Lookup
                                 <code>{argument.type}</code>
                               </dt>
                               <dd>
-                                <pre>
-                                  {typeof argument.value === "string"
-                                    ? argument.value
-                                    : JSON.stringify(argument.value, null, 2)}
-                                </pre>
+                                <pre>{functionArgumentText(argument)}</pre>
                               </dd>
                             </div>
                           ))}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProposalExplanation } from "@safu/core";
+import type { ProposalExplanation, ContractAbiEvidence } from "@safu/core";
 import { formatUnits } from "viem";
 import { Icon } from "../Icon.js";
 import type { NativeCurrency } from "../proposals.js";
@@ -14,6 +14,7 @@ type Argument = Candidate["arguments"][number];
 interface Props {
   explanation: ProposalExplanation;
   nativeCurrency?: NativeCurrency | undefined;
+  frozenContractEvidence?: ContractAbiEvidence | undefined;
 }
 
 function nativeValue(value: string, currency: NativeCurrency | undefined) {
@@ -171,10 +172,12 @@ function CallDetails({
   call,
   currency,
   explanation,
+  frozenContractEvidence,
 }: {
   call: Call;
   currency: NativeCurrency | undefined;
   explanation: ProposalExplanation;
+  frozenContractEvidence?: ContractAbiEvidence | undefined;
 }) {
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
@@ -252,6 +255,7 @@ function CallDetails({
           chainId={explanation.chainId}
           proposalHash={explanation.safeTxHash}
           call={call}
+          frozenEvidence={call.path.length === 0 ? frozenContractEvidence : undefined}
         />
       )}
       {call.children !== undefined && (
@@ -271,7 +275,11 @@ function CallDetails({
   );
 }
 
-export function TransactionExplanation({ explanation, nativeCurrency }: Props) {
+export function TransactionExplanation({
+  explanation,
+  nativeCurrency,
+  frozenContractEvidence,
+}: Props) {
   const call = explanation.root;
   return (
     <section
@@ -301,7 +309,12 @@ export function TransactionExplanation({ explanation, nativeCurrency }: Props) {
           {call.operation === 1 ? "DELEGATECALL" : "CALL"}
         </span>
       </div>
-      <CallDetails call={call} currency={nativeCurrency} explanation={explanation} />
+      <CallDetails
+        call={call}
+        currency={nativeCurrency}
+        explanation={explanation}
+        frozenContractEvidence={frozenContractEvidence}
+      />
       <p className="explanation-footnote">
         This explains the calldata, not an execution result. The exact signed fields follow below.
       </p>

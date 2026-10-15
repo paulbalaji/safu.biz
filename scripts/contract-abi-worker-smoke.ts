@@ -21,9 +21,19 @@ import {
 } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
-import { contractAbiEvidenceSchema, safeStateSchema } from "@safu/core";
+import {
+  assertSafeExecutionReceipt,
+  contractAbiEvidenceSchema,
+  safeAbi,
+  safeStateSchema,
+  safeTransactionArgs,
+  safeTypedData,
+} from "@safu/core";
 import { z } from "zod";
-import { runContractAbiWorkerBrowser } from "../apps/app/test/contract-abi-worker.browser.js";
+import {
+  runContractAbiWorkerBrowser,
+  runGuidedContractWorkerBrowser,
+} from "../apps/app/test/contract-abi-worker.browser.js";
 
 // Owned Anvil only. The source response alone is mocked; Worker/RPC/browser are real.
 const account = mnemonicToAccount("test test test test test test test test test test test junk");
@@ -37,7 +47,10 @@ const artifactSchema = z.object({
   bytecode: z.object({ object: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/) }),
   abi: z.array(z.unknown()),
 });
-const officialSchema = z.object({ bytecode: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/) });
+const officialSchema = z.object({
+  bytecode: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/),
+  deployedBytecode: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/),
+});
 const tokenConstructor = parseAbi(["constructor(address holder,uint256 amount,bool returnFalse)"]);
 const setupAbi = parseAbi([
   "function setup(address[] owners,uint256 threshold,address to,bytes data,address fallbackHandler,address paymentToken,uint256 payment,address paymentReceiver)",
@@ -137,6 +150,12 @@ async function main() {
           "eth_getBalance",
           "eth_blockNumber",
           "eth_call",
+          "eth_getStorageAt",
+          "eth_estimateGas",
+          "eth_gasPrice",
+          "eth_getBlockByHash",
+          "eth_getTransactionByHash",
+          "eth_getTransactionReceipt",
         ].includes(packet.method),
       );
       ledger.push(packet);
@@ -227,6 +246,14 @@ async function main() {
       }),
     });
     assert.equal(setup.status, "success");
+    const singletonCode = await client.getCode({ address: singleton });
+    const proxyCode = await client.getCode({ address: safe });
+    assert.ok(singletonCode && proxyCode);
+    assert.equal(
+      keccak256(singletonCode),
+      keccak256(`0x${safeArtifact.deployedBytecode.slice(2)}`),
+    );
+    assert.equal(keccak256(proxyCode), keccak256(`0x${proxyArtifact.deployedBytecode.slice(2)}`));
     const tokenArtifact = artifactSchema.parse(
       JSON.parse(
         await readFile(
@@ -386,6 +413,71 @@ async function main() {
       token,
       { blockHash: browserReport.blockHash, requireCanonical: true },
     ]);
+    const browserRpc = ledger.splice(0);
+    await delay(1100);
+    const metadataAbi = parseAbi([
+      "function decimals() view returns(uint8)",
+      "function symbol() view returns(string)",
+    ]);
+    const initialMetadata = {
+      decimals: await client.readContract({
+        address: token,
+        abi: metadataAbi,
+        functionName: "decimals",
+      }),
+      symbol: await client.readContract({
+        address: token,
+        abi: metadataAbi,
+        functionName: "symbol",
+      }),
+    };
+    assert.deepEqual(initialMetadata, { decimals: 6, symbol: "LOCAL" });
+    const guidedPage = await browser.newPage({ acceptDownloads: true });
+    const guided = await runGuidedContractWorkerBrowser(guidedPage, {
+      expectedEvidence: evidence,
+      origin,
+      safe,
+      token,
+      chainId: 31337,
+      reportDirectory,
+      payer: account.address,
+      rpcCalls: () => ledger,
+      approvals: async (proposal) => {
+        const contractHash = await client.readContract({
+          address: safe,
+          abi: safeAbi,
+          functionName: "getTransactionHash",
+          args: [...safeTransactionArgs(proposal.transaction), BigInt(proposal.transaction.nonce)],
+        });
+        assert.equal(contractHash, proposal.safeTxHash);
+        return Promise.all(
+          owners.slice(0, 2).map(async (owner) => ({
+            owner: owner.address,
+            signature: await owner.signTypedData(safeTypedData(proposal)),
+          })),
+        );
+      },
+      submit: (transaction) =>
+        wallet.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
+    });
+    const execution = await client.waitForTransactionReceipt({ hash: guided.transactionHash });
+    assertSafeExecutionReceipt(guided.proposal, "1.5.0", execution);
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      1n,
+    );
+    const decimals = await client.readContract({
+      address: token,
+      abi: metadataAbi,
+      functionName: "decimals",
+    });
+    const symbol = await client.readContract({
+      address: token,
+      abi: metadataAbi,
+      functionName: "symbol",
+    });
+    assert.equal(decimals, 8);
+    assert.equal(symbol, "NEXT");
     const report = {
       qualification:
         "Owned local Anvil, actual local Wrangler Worker/default RPC and browser. Sourcify response ONLY is mocked; no public verification/deployment/network compatibility claim.",
@@ -397,7 +489,16 @@ async function main() {
       normalState: state,
       normalRpc,
       browserReport,
-      browserRpc: ledger,
+      browserRpc,
+      guided: {
+        ...guided,
+        initialMetadata,
+        rpc: ledger,
+        receiptGasUsed: execution.gasUsed.toString(),
+        nonce: "1",
+        decimals,
+        symbol,
+      },
     };
     if (reportPath) {
       await mkdir(dirname(reportPath), { recursive: true });
