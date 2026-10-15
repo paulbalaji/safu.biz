@@ -1949,7 +1949,7 @@ export function App() {
                     <Icon name="check" />
                   </span>
                   <div>
-                    <h2>Your owner signature is verified.</h2>
+                    <h2>Owner signature verified for {short(signature.owner)}.</h2>
                     <p>
                       This is one of {safe?.threshold ?? "the required"} approvals. Submission and
                       the Safe outcome are shown separately.
@@ -2020,7 +2020,9 @@ export function App() {
                         <p className="eyebrow">OWNER APPROVAL</p>
                         <h2 id="owner-approval-heading">Your approval</h2>
                       </div>
-                      {signature && <span className="quiet-badge">Signature verified</span>}
+                      {signature && (
+                        <span className="quiet-badge">Signed by {short(signature.owner)}</span>
+                      )}
                     </div>
                     <div className="wallet-status">
                       <span className={`connection-dot${wallet ? " connected" : ""}`} />

@@ -234,11 +234,17 @@ async function inspect(
           const element = page.getByTestId(`review-${field}`);
           assert.equal(await element.isVisible(), true, `Signed ${field} stays visible`);
           if (field === "data") assert.equal(await element.inputValue(), value);
-          else
-            assert.ok(
-              (await element.textContent())?.includes(String(value)),
+          else {
+            const expected =
+              field === "operation"
+                ? `${value} · ${value === 0 ? "CALL" : "DELEGATECALL"}`
+                : String(value);
+            assert.equal(
+              (await element.textContent())?.trim(),
+              expected,
               `Exact ${field} stays unchanged`,
             );
+          }
         }),
       );
       assert.equal((await page.locator(".review-safe-address").textContent())?.trim(), safe);
