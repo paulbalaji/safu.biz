@@ -202,6 +202,26 @@ describe("bounded unverified function candidates", () => {
       ).candidates[0]?.arguments[0]?.value,
     ).toHaveLength(64);
   });
+  it("accepts mixed tuple and array nesting at the shared depth-four boundary", () => {
+    // Independent ABI words: two outer arrays, one tuple, one inner array.
+    const result = explain("f((uint256[])[][])", [32, 1, 32, 1, 32, 32, 1, 7].map(word).join(""));
+    expect(result.candidates).toHaveLength(1);
+    expect(result.complete).toBe(true);
+    expect(decodeFunctionData).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["f((uint256[][])[][])", [32, 1, 32, 1, 32, 32, 1, 32, 1, 7]],
+    ["f((uint256[][][])[][][][])", [32, 1, 32, 1, 32, 1, 32, 1, 32, 32, 1, 32, 1, 32, 1, 7]],
+  ])(
+    "rejects mixed tuple and array nesting beyond the shared depth cap: %s",
+    (signature, words) => {
+      const result = explain(signature, words.map(word).join(""));
+      expect(result.candidates).toEqual([]);
+      expect(result.complete).toBe(false);
+      expect(result.issues.join(" ")).toContain("Type complexity limit");
+      expect(decodeFunctionData).not.toHaveBeenCalled();
+    },
+  );
   it("rejects trailing bytes, noncanonical bool/int padding and dynamic padding", () => {
     expect(
       decodeFunctionCandidates(`${transfer}00`, packet("0xa9059cbb", ["transfer(address,uint256)"]))

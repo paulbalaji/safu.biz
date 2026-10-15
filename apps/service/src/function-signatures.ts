@@ -12,18 +12,15 @@ const MAX_CACHE_ENTRIES = 64;
 const MAX_RATE_ENTRIES = 512;
 const TIMEOUT_MS = 3000;
 const querySchema = z.strictObject({ selector: z.tuple([functionSelectorSchema]) });
+const recordSchema = z.object({
+  id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  text_signature: z.string().min(1).max(FUNCTION_SIGNATURE_LIMITS.signatureBytes),
+  hex_signature: functionSelectorSchema,
+});
 const pageSchema = z.object({
   count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   next: z.string().max(2048).nullable(),
-  results: z
-    .array(
-      z.object({
-        id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-        text_signature: z.string().min(1).max(FUNCTION_SIGNATURE_LIMITS.signatureBytes),
-        hex_signature: functionSelectorSchema,
-      }),
-    )
-    .max(FUNCTION_SIGNATURE_LIMITS.records),
+  results: z.array(z.unknown()).max(FUNCTION_SIGNATURE_LIMITS.records),
 });
 
 export class FunctionSignatureLookupError extends Error {
@@ -157,17 +154,26 @@ export function createFunctionSignatureLookup(options: {
           ),
         ),
       );
-      if (page.results.some((record) => record.hex_signature !== selector)) throw unavailable();
+      const signatures: FunctionSignatures["signatures"] = [];
+      let omitted = false;
+      for (const input of page.results) {
+        const record = recordSchema.safeParse(input);
+        if (!record.success || record.data.hex_signature !== selector) {
+          omitted = true;
+          continue;
+        }
+        signatures.push({
+          signature: record.data.text_signature,
+          sourceRecordId: String(record.data.id),
+        });
+      }
       const value = functionSignaturesSchema.parse({
         schemaVersion: "safu.function-signatures.v1",
         selector,
         source: "4byte.directory",
         retrievedAt: new Date(options.now()).toISOString(),
-        complete: page.next === null && page.count === page.results.length,
-        signatures: page.results.map((record) => ({
-          signature: record.text_signature,
-          sourceRecordId: String(record.id),
-        })),
+        complete: !omitted && page.next === null && page.count === page.results.length,
+        signatures,
       });
       const storedBytes = new TextEncoder().encode(JSON.stringify(value)).byteLength;
       const old = cache.get(selector);

@@ -10,7 +10,7 @@ const env = {
   }),
 };
 const record = { id: 1, text_signature: "transfer(address,uint256)", hex_signature: "0xa9059cbb" };
-const page = (input = [record], extra: Record<string, unknown> = {}) =>
+const page = (input: readonly unknown[] = [record], extra: Record<string, unknown> = {}) =>
   Response.json({ count: input.length, next: null, results: input, ...extra });
 const headers = (ip: string) => ({ headers: { "CF-Connecting-IP": ip } });
 afterEach(() => {
@@ -114,33 +114,50 @@ describe("optional selector-only function lookup", () => {
     },
   );
   it.each([
-    "wrong-selector",
-    "too-many",
-    "too-long",
-    "bad-id",
-    "invalid-json",
-    "invalid-utf8",
-    "html",
-  ])("refuses malformed source %s without source details", async (variant) => {
-    const variants: Record<string, () => Response> = {
-      "wrong-selector": () => page([{ ...record, hex_signature: "0x095ea7b3" }]),
-      "too-many": () => page(Array(101).fill(record)),
-      "too-long": () => page([{ ...record, text_signature: "X".repeat(513) }]),
-      "bad-id": () => page([{ ...record, id: -1 }]),
-      "invalid-json": () =>
-        new Response("PRIVATE_DETAIL", { headers: { "Content-Type": "application/json" } }),
-      "invalid-utf8": () =>
-        new Response(new Uint8Array([0xff]), { headers: { "Content-Type": "application/json" } }),
-      html: () => new Response("PRIVATE_DETAIL", { headers: { "Content-Type": "text/html" } }),
-    };
-    const factory = variants[variant];
-    expect(factory).toBeDefined();
-    if (!factory) throw new Error("Missing test fixture");
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(factory());
-    const response = await createApp({ functionSignaturesFetch: fetcher }).request(path, {}, env);
-    expect(response.status).toBe(502);
-    expect(await response.text()).not.toContain("PRIVATE_DETAIL");
+    { name: "over-budget signature", bad: { ...record, text_signature: "f".repeat(513) + "()" } },
+    { name: "invalid ID", bad: { ...record, id: -1 } },
+    { name: "foreign selector", bad: { ...record, hex_signature: "0x095ea7b3" } },
+    { name: "missing record", bad: null },
+  ])("keeps valid candidates when one source record has $name", async ({ bad }) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(page([bad, record]));
+    const app = createApp({ functionSignaturesFetch: fetcher, now: () => 0 });
+    const response = await app.request(path, {}, env);
+    expect(response.status).toBe(200);
+    const result = functionSignaturesSchema.parse(await response.json());
+    expect(result.complete).toBe(false);
+    expect(result.signatures).toEqual([{ signature: record.text_signature, sourceRecordId: "1" }]);
+    const cached = await app.request(path, {}, env);
+    expect(await cached.json()).toEqual(result);
+    expect(fetcher).toHaveBeenCalledOnce();
+    const onlyBad = await createApp({
+      functionSignaturesFetch: vi.fn<typeof fetch>().mockResolvedValue(page([bad])),
+    }).request(path, {}, env);
+    expect(onlyBad.status).toBe(200);
+    expect(functionSignaturesSchema.parse(await onlyBad.json())).toMatchObject({
+      complete: false,
+      signatures: [],
+    });
   });
+  it.each(["too-many", "invalid-json", "invalid-utf8", "html"])(
+    "refuses malformed source %s without source details",
+    async (variant) => {
+      const variants: Record<string, () => Response> = {
+        "too-many": () => page(Array(101).fill(record)),
+        "invalid-json": () =>
+          new Response("PRIVATE_DETAIL", { headers: { "Content-Type": "application/json" } }),
+        "invalid-utf8": () =>
+          new Response(new Uint8Array([0xff]), { headers: { "Content-Type": "application/json" } }),
+        html: () => new Response("PRIVATE_DETAIL", { headers: { "Content-Type": "text/html" } }),
+      };
+      const factory = variants[variant];
+      expect(factory).toBeDefined();
+      if (!factory) throw new Error("Missing test fixture");
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(factory());
+      const response = await createApp({ functionSignaturesFetch: fetcher }).request(path, {}, env);
+      expect(response.status).toBe(502);
+      expect(await response.text()).not.toContain("PRIVATE_DETAIL");
+    },
+  );
   it("cancels a stalled stream at3seconds and releases admission", async () => {
     vi.useFakeTimers();
     const cancel = vi.fn();

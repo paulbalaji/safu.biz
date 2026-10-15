@@ -65,9 +65,10 @@ remain explicit even when only one interpretation survives. A source failure or
 late response cannot change the proposal, approvals or execution checks.
 
 The service accepts at most 100 directory records in 64 KiB of actual streamed
-bytes. Core examines at most 32 distinct signatures, each at most 512 ASCII
+bytes. Unsupported records are omitted without discarding valid neighbors; any
+omission makes the result incomplete. Core examines at most 32 distinct signatures, each at most 512 ASCII
 bytes, 16 arguments per tuple/list, 64 type nodes, type depth four, and static
-array expansion at most 64 leaves. Dynamic arrays are bounded to 64 entries;
+array expansion at most 64 leaves per array type. Dynamic arrays are bounded to 64 entries;
 dynamic byte/string arguments to 8 KiB each. Before viem decoding, one lookup
 shares limits of 1,024 visited values, 32 KiB conservatively estimated display
 output and 256 KiB of decode/re-encode calldata work. The canonical input cap

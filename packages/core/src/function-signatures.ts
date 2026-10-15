@@ -164,6 +164,14 @@ function parseSignature(signature: string): { abi: AbiFunction; shapes: Shape[] 
   }
   const shapes = sequence(0);
   if (cursor !== signature.length) throw new Error("Trailing signature text");
+  // Array suffixes are parsed after their tuple contents. Check the complete
+  // tree so outer arrays and nested tuple fields share one depth budget.
+  function assertDepth(item: Shape, depth: number): void {
+    if (depth > FUNCTION_SIGNATURE_LIMITS.depth) throw new CandidateLimit("Type complexity limit");
+    if (item.kind === "array") assertDepth(item.item, depth + 1);
+    else if (item.kind === "tuple") for (const child of item.items) assertDepth(child, depth + 1);
+  }
+  for (const item of shapes) assertDepth(item, 0);
   return {
     abi: {
       type: "function",
