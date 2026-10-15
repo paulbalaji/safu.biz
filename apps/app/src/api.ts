@@ -1,6 +1,7 @@
 import {
   apiErrorSchema,
   configuredChainsSchema,
+  functionSignaturesSchema,
   proposalInspectionSchema,
   safeStateSchema,
   safeBalanceSchema,
@@ -82,6 +83,12 @@ async function request<T>(
 }
 
 export const api = {
+  functionSignatures: (selector: string, signal: AbortSignal) =>
+    request(
+      `/api/function-signatures?${new URLSearchParams({ selector })}`,
+      functionSignaturesSchema,
+      signal,
+    ),
   simulate: (body: BrowserSimulationRequest, signal: AbortSignal) =>
     request("/api/proposal/simulate", browserSimulationResponseSchema, signal, body),
   execution: (reference: ExecutionReference, signal: AbortSignal) =>

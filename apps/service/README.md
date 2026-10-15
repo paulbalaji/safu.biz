@@ -46,6 +46,7 @@ override it for a development fixture. The combined configuration is capped at
 | `GET /api/discovery?chainId=1&owner=…&offset=0`         | Up to 20 candidate Safe addresses and local pagination offset                           |
 | `POST /api/import/verify`                               | Fresh owner membership for at most four selected accounts                               |
 | `GET /api/health`                                       | `{ "status": "ok" }`                                                                    |
+| `GET /api/function-signatures?selector=0xa9059cbb`      | Optional unverified public function signatures for exactly one selector                 |
 | `GET /api/chains`                                       | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
 | `GET /api/safe?chainId=1&address=…`                     | Safe state at one fetched block                                                         |
 | `GET /api/balance?chainId=1&address=…`                  | Native balance and its fetched block, in exact base units                               |
@@ -79,6 +80,32 @@ global provider quota. API responses are not cached. Errors return sanitized
 The Worker adds a restrictive content security policy and other browser headers
 to API and asset responses. Unknown API paths remain JSON errors; they never
 fall through to the browser application.
+
+## Optional function signatures
+
+The lookup route sends only an exact four-byte selector to the fixed
+`https://www.4byte.directory/api/v1/signatures/` origin. It accepts no target,
+calldata, chain, provider URL or pagination URL. Repeated/extra query parameters
+are rejected. This route does not use RPC, credentials, owner authority or the
+simulation endpoints. Core/client decoding independently recomputes selectors and
+checks complete calldata encodings; the service response never asserts intent.
+
+Actual response bytes are capped at 64 KiB before JSON parsing. Declared oversize
+and streaming overflow both cancel upstream bodies. Redirects are not followed;
+requests are not retried, and the total lookup deadline is three seconds with
+cancellation. Two lookup slots are separate from the eight RPC/discovery slots.
+Uncached starts are limited to two per second, with six attempts per minute per
+client IP and at most 512 rate entries in each isolate. Invalid queries and cache
+hits count as attempts. These are local resource limits, not global quotas.
+
+The source packet includes provider, retrieval time and completeness. The cache
+is limited to 64 entries and 512 KiB of serialized responses; nonempty results
+expire after one hour and empty results after one minute. Retrieval time is not
+refreshed on cache hits. Upstream429/5xx Retry-After applies an isolate-local
+cooldown of one second to one hour. No upstream pagination is followed; additional
+pages or inconsistent counts mark the packet incomplete. Sanitized errors leave
+the browser's original transaction review available. No source/ABI lookup is
+ever automatic on proposal import or required to sign/export/execute.
 
 ## Verification
 

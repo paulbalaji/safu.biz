@@ -29,6 +29,10 @@ import {
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 
 import { discoverSafes, discoveryChainPrefixes } from "./discovery.js";
+import {
+  createFunctionSignatureLookup,
+  FunctionSignatureLookupError,
+} from "./function-signatures.js";
 
 interface Assets {
   fetch(request: Request): Promise<Response>;
@@ -311,6 +315,7 @@ const configurationSchema = z
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
+  functionSignaturesFetch?: typeof fetch;
   discoveryFetch?: typeof fetch;
   discoveryChainPrefixes?: Readonly<Record<number, string>>;
   clientFactory?: (
@@ -424,6 +429,10 @@ async function readJson(request: Request): Promise<unknown> {
 export function createApp(options: AppOptions = {}) {
   const app = new Hono<{ Bindings: ServiceBindings }>();
   const now = options.now ?? Date.now;
+  const lookupFunctionSignatures = createFunctionSignatureLookup({
+    fetcher: options.functionSignaturesFetch ?? fetch,
+    now,
+  });
   const clientFactory =
     options.clientFactory ??
     ((chain, signal) =>
@@ -542,6 +551,8 @@ export function createApp(options: AppOptions = {}) {
     );
   });
   app.onError((error, context) => {
+    if (error instanceof FunctionSignatureLookupError)
+      return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof ApiError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof UnsupportedSafeRuntimeError)
@@ -572,6 +583,15 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.get("/api/health", (context) => context.json({ status: "ok" }));
+  app.get("/api/function-signatures", async (context) => {
+    return context.json(
+      await lookupFunctionSignatures(
+        context.req.queries(),
+        context.req.header("CF-Connecting-IP") ?? "local",
+        context.req.raw.signal,
+      ),
+    );
+  });
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
     return context.json(configuredChainsSchema.parse({ chains }));
