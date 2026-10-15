@@ -24,6 +24,7 @@ import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import {
   assertSafeExecutionReceipt,
+  createProposal,
   safeAbi,
   safeStateSchema,
   safeTransactionArgs,
@@ -422,6 +423,7 @@ async function main() {
       submit: (transaction) =>
         payer.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
     });
+    assert.ok(result.simulation);
     const execution = await client.waitForTransactionReceipt({ hash: result.transactionHash });
     assertSafeExecutionReceipt(result.proposal, "1.5.0", execution);
     assert.equal(
@@ -473,6 +475,91 @@ async function main() {
       await client.readContract({ address: safe, abi: safeAbi, functionName: "getThreshold" }),
       2n,
     );
+    // Controlled local gas comparison only: different Safe/hash/blocks and signature bytes.
+    // These direct fixture transactions are not browser sends and do not alter its one-send oracle.
+    const singlesFunding = await client.waitForTransactionReceipt({
+      hash: await wallet.sendTransaction({ to: otherSafe, value: 3n * 10n ** 16n }),
+    });
+    assert.equal(singlesFunding.status, "success");
+    const baselineBefore = await Promise.all(
+      [first, second].map((address) => client.getBalance({ address })),
+    );
+    const singles: {
+      hash: Hex;
+      gasUsed: string;
+      calldataBytes: number;
+      nonce: string;
+      recipient: Address;
+      value: string;
+    }[] = [];
+    await [
+      { to: first, value: 10n ** 16n },
+      { to: second, value: 2n * 10n ** 16n },
+    ].reduce(async (previous, payment, index) => {
+      await previous;
+      const single = createProposal({
+        chainId: 31337,
+        safe: otherSafe,
+        transaction: {
+          to: payment.to,
+          value: payment.value.toString(),
+          data: "0x",
+          operation: 0,
+          safeTxGas: "0",
+          baseGas: "0",
+          gasPrice: "0",
+          gasToken: zeroAddress,
+          refundReceiver: zeroAddress,
+          nonce: String(index),
+        },
+      });
+      assert.equal(
+        await client.readContract({
+          address: otherSafe,
+          abi: safeAbi,
+          functionName: "getTransactionHash",
+          args: [...safeTransactionArgs(single.transaction), BigInt(index)],
+        }),
+        single.safeTxHash,
+      );
+      const signatures = await Promise.all(
+        [signer, peer].map(async (owner) => ({
+          owner: owner.address,
+          signature: await owner.signTypedData(safeTypedData(single)),
+        })),
+      );
+      const signatureBytes = await validateAndPackSignatures(single, signatures, state.owners, 2);
+      const data = encodeExecuteTransaction(single, signatureBytes);
+      const hash = await payer.sendTransaction({
+        to: otherSafe,
+        data,
+        value: 0n,
+        gas: 1_000_000n,
+        type: "legacy",
+        gasPrice: 2_000_000_000n,
+      });
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      assertSafeExecutionReceipt(single, "1.5.0", receipt);
+      assert.equal(
+        await client.readContract({ address: otherSafe, abi: safeAbi, functionName: "nonce" }),
+        BigInt(index + 1),
+      );
+      singles.push({
+        hash,
+        gasUsed: receipt.gasUsed.toString(),
+        calldataBytes: (data.length - 2) / 2,
+        nonce: String(index),
+        recipient: payment.to,
+        value: payment.value.toString(),
+      });
+    }, Promise.resolve());
+    const baselineAfter = await Promise.all(
+      [first, second].map((address) => client.getBalance({ address })),
+    );
+    assert.equal(baselineAfter[0], (baselineBefore[0] ?? 0n) + 10n ** 16n);
+    assert.equal(baselineAfter[1], (baselineBefore[1] ?? 0n) + 2n * 10n ** 16n);
+    assert.equal(await client.getBalance({ address: otherSafe }), 0n);
+    const singleGas = singles.reduce((sum, row) => sum + BigInt(row.gasUsed), 0n);
     const helperReads = ledger.filter(
       (packet) => packet.method === "eth_getCode" && packet.params?.[0] === helper,
     );
@@ -502,6 +589,19 @@ async function main() {
         nonce: "1",
         rejectedByBrowser: true,
       },
+      controlledSinglesComparison: {
+        qualification:
+          "Owned local EVM, same official Safe release/2-of-3 owners, recipients, values and payer. Different Safe addresses, hashes, signature bytes and block contexts; not a universal savings guarantee or network fee quote. Two direct fixture sends are separate from the one browser send and deliberate rollback transaction.",
+        safe: otherSafe,
+        receipts: singles,
+        beforeBalances: baselineBefore.map(String),
+        afterBalances: baselineAfter.map(String),
+        totalGasUsed: singleGas.toString(),
+        batchGasUsed: execution.gasUsed.toString(),
+        gasDifference: (singleGas - execution.gasUsed).toString(),
+        batchCalldataBytes: (result.simulation.data.length - 2) / 2,
+        finalNonce: "2",
+      },
       rpc: ledger,
       methodCounts: Object.fromEntries(
         [...new Set(ledger.map((row) => row.method))].map((method) => [
@@ -520,6 +620,7 @@ async function main() {
         qualification: report.qualification,
         success: report.success,
         rollback: report.rollback,
+        controlledSinglesComparison: report.controlledSinglesComparison,
         methodCounts: report.methodCounts,
         reportPath,
       }),
