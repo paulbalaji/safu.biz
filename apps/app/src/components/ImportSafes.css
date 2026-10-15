@@ -1,0 +1,138 @@
+.discovery-view {
+  max-width: 1100px;
+  margin-inline: auto;
+}
+.import-wallet-choice {
+  margin-block: 26px;
+}
+.import-wallet-choice .button {
+  width: 100%;
+}
+.import-wallet-choice p {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.discovery-view h1 {
+  margin-block: 10px 18px;
+}
+.discovery-owner {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.discovery-intro {
+  color: var(--muted);
+  line-height: 1.6;
+  max-width: 600px;
+}
+.discovery-toolbar,
+.discovery-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-block: 28px;
+}
+.discovery-toolbar p,
+.discovery-actions p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.discovery-list {
+  border-top: 1px solid var(--line);
+}
+.discovery-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1.3fr) minmax(170px, 1fr);
+  align-items: center;
+  gap: 20px;
+  padding-block: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.discovery-row > input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+.discovery-account {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.discovery-account strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.discovery-account code {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.discovery-account > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.discovery-alias {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.discovery-alias label {
+  color: var(--muted);
+  font-size: 11px;
+}
+.discovery-alias input {
+  width: 100%;
+  padding: 12px;
+  font-size: 14px;
+}
+.discovery-alias button {
+  justify-self: start;
+}
+.discovery-more {
+  margin: 16px 20px 0 0;
+}
+.discovery-empty {
+  padding-block: 24px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.discovery-coverage {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+  margin-top: 32px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.discovery-coverage p {
+  line-height: 1.7;
+  max-width: 700px;
+}
+.discovery-coverage ul {
+  padding: 0;
+  list-style: none;
+  max-width: 650px;
+}
+.discovery-coverage li {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 720px) {
+  .discovery-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .discovery-alias {
+    grid-column: 2;
+  }
+  .discovery-toolbar,
+  .discovery-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .discovery-coverage li {
+    font-size: 11px;
+  }
+}

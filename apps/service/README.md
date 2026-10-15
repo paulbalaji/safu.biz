@@ -1,8 +1,9 @@
 # Safu read API
 
 This Worker serves the browser assets and a read-only Safe inspection API. It
-does not hold owner keys, sign, submit transactions, persist proposals, or use
-Safe's hosted transaction service.
+does not hold owner keys, sign, submit transactions, or persist proposals.
+Optional account discovery uses Safe's hosted index only to suggest import
+candidates; state, membership, proposal inspection and signing checks use RPC.
 
 ## RPC configuration
 
@@ -39,13 +40,16 @@ override it for a development fixture. The combined configuration is capped at
 
 ## API
 
-| Route                                  | Result                                                                                  |
-| -------------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET /api/health`                      | `{ "status": "ok" }`                                                                    |
-| `GET /api/chains`                      | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
-| `GET /api/safe?chainId=1&address=…`    | Safe state at one fetched block                                                         |
-| `GET /api/balance?chainId=1&address=…` | Native balance and its fetched block, in exact base units                               |
-| `POST /api/proposal/inspect`           | Canonical proposal inspection at one fetched block                                      |
+| Route                                           | Result                                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /api/discovery/chains`                     | Configured chain IDs with optional candidate-index coverage                             |
+| `GET /api/discovery?chainId=1&owner=…&offset=0` | Up to 20 candidate Safe addresses and local pagination offset                           |
+| `POST /api/import/verify`                       | Fresh owner membership for at most four selected accounts                               |
+| `GET /api/health`                               | `{ "status": "ok" }`                                                                    |
+| `GET /api/chains`                               | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
+| `GET /api/safe?chainId=1&address=…`             | Safe state at one fetched block                                                         |
+| `GET /api/balance?chainId=1&address=…`          | Native balance and its fetched block, in exact base units                               |
+| `POST /api/proposal/inspect`                    | Canonical proposal inspection at one fetched block                                      |
 
 Balance reads pin `eth_getBalance` to a fetched block after checking the provider chain ID.
 They are refreshed independently from account state and never establish signing readiness.
@@ -78,3 +82,43 @@ fall through to the browser application.
 Run the package typecheck and tests after building the shared core. The root
 build produces browser assets before the Worker bundle. Local tests, a Worker
 build, remote CI, deployment, and live readback are separate verification gates.
+
+## Optional account discovery
+
+Discovery is an import convenience, not a pending proposal store or authorization
+source. A fixed reviewed map covers 25 of the 31 Alchemy networks. Soneium, Blast,
+Arbitrum Sepolia, OP Sepolia, Polygon Amoy, and HyperEVM Testnet currently have no
+configured Safe index coverage. `/api/discovery/chains` intersects that map with
+the Worker's configured RPC chains. Manual import remains available everywhere
+RPC is configured.
+
+Candidate pages use Safe's paginated owner API with a fixed page size of 20.
+The response contains `owner`, `chainId`, `status`, `safes`, and `nextOffset`.
+Statuses are `ok`, `unsupported`, `unavailable`, and `rate_limited`; an unavailable
+search never implies the owner has no accounts. Candidates can be stale or
+unsolicited. Choosing one must trigger fresh RPC verification before saving it.
+There is no candidate cache or automatic account import.
+
+`POST /api/import/verify` accepts `{ owner, safes: [{ chainId, safe }] }`, with
+one to four distinct references. It runs at most two account reads concurrently
+and returns each reference with `verified`, `not_owner`, `unsupported`, or
+`unavailable`. Only a verified result includes its fresh `state`. Every Safe read
+uses the existing chain/version/quorum validation and one pinned block. A verified
+membership result does not attest bytecode or establish future signing readiness.
+
+The optional `SAFE_API_KEY` binding sends a Bearer token only to the fixed Safe API
+origin. Keep production keys in server-side Cloudflare secrets. Without it,
+discovery is best-effort exploration: Safe currently documents anonymous limits
+of two requests per second and 5,000 per month. Production quotas and reliable
+access require a suitable authenticated plan; see [Safe authentication](https://docs.safe.global/core-api/how-to-use-api-keys).
+Authentication failures and exhausted quotas preserve manual import.
+
+Source requests refuse redirects and user-selected URLs, bound actual streamed
+responses to 128 KiB, use a ten-second action deadline, and never retry. Pagination
+is derived locally rather than following upstream URLs, with a maximum offset of
+10,000. Discovery has a separate thirty-attempt-per-minute IP bucket from RPC,
+plus two source starts per rolling second per isolate without queueing. These
+bounds are local admission controls, not a global upstream quota. Selected import
+verification uses the RPC bucket and the same ten-second deadline; cancellation
+stops queued account reads. Responses and logs never include API keys or provider
+connection strings.

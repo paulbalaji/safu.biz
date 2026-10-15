@@ -3,6 +3,13 @@ import { createPublicClient, http } from "viem";
 import { z } from "zod";
 import {
   configuredChainsSchema,
+  discoveryChainsSchema,
+  discoveryResponseSchema,
+  importVerifyRequestSchema,
+  importVerifyResponseSchema,
+  MAX_DISCOVERY_OFFSET,
+  safeTransactionSchema,
+  type ImportVerifyResponse,
   inspectProposal,
   parseProposal,
   readSafeState,
@@ -15,12 +22,15 @@ import {
   type SafeBalanceClient,
 } from "@safu/core";
 
+import { discoverSafes, discoveryChainPrefixes } from "./discovery.js";
+
 interface Assets {
   fetch(request: Request): Promise<Response>;
 }
 
 export interface ServiceBindings {
   ALCHEMY_API_KEY?: string;
+  SAFE_API_KEY?: string;
   SAFU_RPC_URLS_JSON?: string;
   ASSETS?: Assets;
 }
@@ -291,7 +301,9 @@ const configurationSchema = z
   .refine((value) => Object.keys(value).length <= 32);
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
-interface AppOptions {
+export interface AppOptions {
+  discoveryFetch?: typeof fetch;
+  discoveryChainPrefixes?: Readonly<Record<number, string>>;
   clientFactory?: (
     chain: ConfiguredChain,
     signal: AbortSignal,
@@ -411,12 +423,18 @@ export function createApp(options: AppOptions = {}) {
       }));
   let activeReads = 0;
   // Isolate-local admission control bounds provider work. It is not a global quota.
-  const rates = new Map<string, { start: number; count: number }>();
+  const rpcRates = new Map<string, { start: number; count: number }>();
+  const discoveryRates = new Map<string, { start: number; count: number }>();
+  const discoveryStarts: number[] = [];
+  const prefixes = options.discoveryChainPrefixes ?? discoveryChainPrefixes;
 
   async function withRead(
     context: ServiceContext,
     action: (signal: AbortSignal) => Promise<Response>,
+    category: "rpc" | "discovery" = "rpc",
+    onTimeout?: () => Response,
   ) {
+    const rates = category === "rpc" ? rpcRates : discoveryRates;
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
     const previous = rates.get(ip);
@@ -437,19 +455,24 @@ export function createApp(options: AppOptions = {}) {
     );
     activeReads += 1;
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    context.req.raw.signal.addEventListener("abort", abort, { once: true });
+    if (context.req.raw.signal.aborted) controller.abort();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         action(controller.signal),
-        new Promise<never>((_, reject) => {
+        new Promise<Response>((resolve, reject) => {
           timer = setTimeout(() => {
             controller.abort();
-            reject(new ApiError(504, "rpc_timeout", "RPC read timed out"));
+            if (onTimeout) resolve(onTimeout());
+            else reject(new ApiError(504, "rpc_timeout", "RPC read timed out"));
           }, REQUEST_TIMEOUT_MS);
         }),
       ]);
     } finally {
       clearTimeout(timer);
+      context.req.raw.signal.removeEventListener("abort", abort);
       activeReads -= 1;
     }
   }
@@ -487,6 +510,131 @@ export function createApp(options: AppOptions = {}) {
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
     return context.json(configuredChainsSchema.parse({ chains }));
+  });
+  app.get("/api/discovery/chains", (context) => {
+    const chainIds = configuredChains(context.env)
+      .filter((chain) => prefixes[chain.chainId] !== undefined)
+      .map((chain) => chain.chainId);
+    return context.json(discoveryChainsSchema.parse({ chainIds }));
+  });
+  app.get("/api/discovery", async (context) => {
+    const query = z
+      .strictObject({
+        owner: safeTransactionSchema.shape.to,
+        chainId: chainKey.transform(Number),
+        offset: z
+          .string()
+          .regex(/^(0|[1-9][0-9]*)$/)
+          .transform(Number)
+          .pipe(z.number().int().min(0).max(MAX_DISCOVERY_OFFSET))
+          .default(0),
+      })
+      .parse(context.req.query());
+    const empty = (status: "unsupported" | "unavailable" | "rate_limited") =>
+      context.json(
+        discoveryResponseSchema.parse({
+          owner: query.owner,
+          chainId: query.chainId,
+          status,
+          safes: [],
+          nextOffset: null,
+        }),
+      );
+    const prefix = prefixes[query.chainId];
+    if (
+      prefix === undefined ||
+      !configuredChains(context.env).some((chain) => chain.chainId === query.chainId)
+    )
+      return empty("unsupported");
+    const time = now();
+    while (discoveryStarts.length && time - (discoveryStarts[0] ?? time) >= 1000)
+      discoveryStarts.shift();
+    if (discoveryStarts.length >= 2) return empty("rate_limited");
+    try {
+      return await withRead(
+        context,
+        async (signal) => {
+          discoveryStarts.push(time);
+          const result = await discoverSafes({
+            ...query,
+            prefix,
+            signal,
+            fetcher: options.discoveryFetch ?? fetch,
+            ...(context.env.SAFE_API_KEY === undefined ? {} : { apiKey: context.env.SAFE_API_KEY }),
+          });
+          return context.json(result);
+        },
+        "discovery",
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) return empty("rate_limited");
+      return empty("unavailable");
+    }
+  });
+  app.post("/api/import/verify", (context) => {
+    let input: z.infer<typeof importVerifyRequestSchema> | undefined;
+    const results: ImportVerifyResponse["results"] = [];
+    return withRead(
+      context,
+      async (signal) => {
+        const parsed = importVerifyRequestSchema.parse(await readJson(context.req.raw));
+        input = parsed;
+        const chains = configuredChains(context.env);
+        let next = 0;
+        async function worker(): Promise<void> {
+          if (next < parsed.safes.length) {
+            const index = next;
+            next += 1;
+            const reference = parsed.safes[index];
+            if (reference === undefined) return;
+            if (signal.aborted) {
+              results[index] = { ...reference, status: "unavailable" };
+              return worker();
+            }
+            const chain = chains.find((entry) => entry.chainId === reference.chainId);
+            if (chain === undefined) {
+              results[index] = { ...reference, status: "unsupported" };
+              return worker();
+            }
+            try {
+              const state = await readSafeState(reference, clientFactory(chain, signal));
+              results[index] = signal.aborted
+                ? { ...reference, status: "unavailable" }
+                : state.owners.includes(parsed.owner)
+                  ? { ...reference, status: "verified", state: serializeSafeState(state) }
+                  : { ...reference, status: "not_owner" };
+            } catch (error) {
+              results[index] = {
+                ...reference,
+                status:
+                  error instanceof SafeReadError && error.code === "unsupported_safe"
+                    ? "unsupported"
+                    : "unavailable",
+              };
+            }
+            return worker();
+          }
+        }
+        await Promise.all([worker(), worker()]);
+        return context.json(importVerifyResponseSchema.parse({ owner: parsed.owner, results }));
+      },
+      "rpc",
+      () => {
+        if (input === undefined)
+          return context.json(
+            { error: { code: "rpc_timeout", message: "Import verification timed out" } },
+            504,
+          );
+        return context.json(
+          importVerifyResponseSchema.parse({
+            owner: input.owner,
+            results: input.safes.map(
+              (reference, index) => results[index] ?? { ...reference, status: "unavailable" },
+            ),
+          }),
+        );
+      },
+    );
   });
   app.get("/api/safe", (context) =>
     withRead(context, async (signal) => {
