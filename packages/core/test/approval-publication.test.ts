@@ -149,6 +149,7 @@ function rpcFixture(
   options: {
     chainId?: number;
     removedOwner?: boolean;
+    sharedReceipt?: boolean;
     nonce?: bigint;
     version?: string;
     reorgHeight?: number;
@@ -158,6 +159,13 @@ function rpcFixture(
   } = {},
 ) {
   const input = fixture();
+  if (options.sharedReceipt) {
+    const first = input.approvals[0];
+    if (!first) throw new Error("Missing fixture receipt");
+    first.receipt.logs.push(approvalLog(sigB, 22, 2));
+    input.approvals = [first];
+    input.manifest.approvals[1] = { ...first.reference, logIndex: 2 };
+  }
   const entries = [input.original, ...input.approvals];
   const requests: { method: string; params: unknown }[] = [];
   const headerCounts = new Map<number, number>();
@@ -485,6 +493,40 @@ describe("receipt/source refusal and collection evidence", () => {
     const recovered = await recoverPublishedEoaSignatures(offlineInput(input));
     expect(recovered.signatures).toHaveLength(2);
     expect(recovered.evidence.receipts).toHaveLength(2);
+  });
+  it("fetches a shared wrapper receipt/header once and rechecks its height after inspection", async () => {
+    const local = rpcFixture({ sharedReceipt: true });
+    const result = await readPublishedEoaSignatures(local.manifest, local.client);
+    expect(result.signatures).toHaveLength(2);
+    expect(result.evidence.receipts).toHaveLength(2);
+    expect(
+      local.requests.filter((request) => request.method === "eth_getTransactionReceipt"),
+    ).toHaveLength(2);
+    expect(
+      local.requests
+        .filter((request) => request.method === "eth_getBlockByNumber")
+        .map((request) => request.params),
+    ).toEqual([
+      ["0x15", false],
+      ["0x16", false],
+      ["0x15", false],
+      ["0x16", false],
+    ]);
+  });
+  it("clones a fetched receipt before a later header request can mutate its source object", async () => {
+    const local = rpcFixture({
+      onRequest(method, params) {
+        if (method !== "eth_getBlockByNumber" || JSON.stringify(params) !== '["0x16",false]')
+          return;
+        const original = local.input.approvals[0]?.receipt.logs[0];
+        if (!original) throw new Error("Missing fixture log");
+        original.topics.splice(0);
+        original.data = "0x";
+      },
+    });
+    const result = await readPublishedEoaSignatures(local.manifest, local.client);
+    expect(result.signatures).toContainEqual(sigA);
+    expect(result.evidence.receipts[1]?.receipt.logs[0]?.data).toBe(approvalLog(sigA).data);
   });
   it("checks every receipt log, even an unselected one", async () => {
     const input = selected();
