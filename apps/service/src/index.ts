@@ -29,6 +29,11 @@ import {
   UnsupportedSafeRuntimeError,
   SafeExecutionPreparationError,
 } from "@safu/core";
+import {
+  attestNativeBatchRuntime,
+  requiresNativeBatchRuntime,
+  UnsupportedNativeBatchRuntimeError,
+} from "@safu/core/native-batch";
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
 import { tokenDiscoveryQuerySchema } from "@safu/core/token-discovery";
@@ -592,6 +597,17 @@ export function createApp(options: AppOptions = {}) {
     );
   });
   app.onError((error, context) => {
+    if (error instanceof UnsupportedNativeBatchRuntimeError)
+      return context.json(
+        {
+          error: {
+            code: error.code,
+            message:
+              "The batch helper is not recognized on this network. Use a single payment instead.",
+          },
+        },
+        422,
+      );
     if (error instanceof TokenDiscoveryError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof ContractAbiLookupError || error instanceof FunctionSignatureLookupError)
@@ -884,7 +900,32 @@ export function createApp(options: AppOptions = {}) {
     withRead(context, async (signal) => {
       const proposal = parseProposal(await readJson(context.req.raw));
       const chain = selectedChain(context, proposal.chainId);
-      const state = await inspectProposal(proposal, clientFactory(chain, signal));
+      const client = clientFactory(chain, signal);
+      const state = await inspectProposal(proposal, client);
+      signal.throwIfAborted();
+      if (requiresNativeBatchRuntime(proposal)) {
+        const block = await client.getBlock({ blockNumber: state.blockNumber });
+        signal.throwIfAborted();
+        if (
+          block.number !== state.blockNumber ||
+          typeof block.hash !== "string" ||
+          !/^0x[0-9a-fA-F]{64}$/.test(block.hash)
+        )
+          throw new ApiError(502, "rpc_read_failed", "RPC read failed");
+        const nativeBatchRuntime = await attestNativeBatchRuntime({
+          client,
+          chainId: state.chainId,
+          blockNumber: state.blockNumber,
+          blockHash: block.hash,
+          signal,
+        });
+        signal.throwIfAborted();
+        const finalBlock = await client.getBlock({ blockNumber: state.blockNumber });
+        signal.throwIfAborted();
+        if (finalBlock.number !== block.number || finalBlock.hash !== block.hash)
+          throw new ApiError(502, "rpc_read_failed", "RPC read failed");
+        return context.json({ ...serializeProposalInspection(state), nativeBatchRuntime });
+      }
       return context.json(serializeProposalInspection(state));
     }),
   );
@@ -904,6 +945,7 @@ export function createApp(options: AppOptions = {}) {
           if (
             error instanceof ApiError ||
             error instanceof UnsupportedSafeRuntimeError ||
+            error instanceof UnsupportedNativeBatchRuntimeError ||
             error instanceof SafeExecutionPreparationError ||
             error instanceof SafeReadError ||
             error instanceof z.ZodError
