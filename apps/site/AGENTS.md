@@ -6,7 +6,7 @@ third-party licenses and provenance.
 
 - This package owns the four product pages at safu.biz: overview, architecture,
   security, and roadmap. Keep developer/contributor instructions and personal
-  engineering notes off the website. app.safu.biz belongs to the future app.
+  engineering notes off the website. app.safu.biz belongs to the app and service workspace.
 - Use personal accounts and public dependencies only. Never copy private company
   links, credentials, operational data, handoffs, or AI transcripts into Git.
 - Use Node from the root .nvmrc and pnpm from the root packageManager. Pin dependency versions and
