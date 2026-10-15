@@ -19,13 +19,7 @@ import {
   safeAddress,
   type CallDraft,
 } from "./proposals.js";
-import {
-  injectedProvider,
-  signOwnerProposal,
-  walletIdentity,
-  walletMessage,
-  type WalletIdentity,
-} from "./wallet.js";
+import { signOwnerProposal, walletIdentity, walletMessage, type WalletIdentity } from "./wallet.js";
 
 import {
   SAVED_SAFES_KEY,
@@ -51,6 +45,13 @@ import {
   type BrowserExecutionPlan,
 } from "./execution.js";
 import { loadSubmission, saveSubmission, type SubmissionRecord } from "./submission.js";
+import {
+  discoverWallets,
+  type InstalledWallet,
+  type WalletDiscovery,
+  type WalletDiscoverySnapshot,
+} from "./wallet-providers.js";
+import { WalletChooser } from "./components/WalletChooser.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
 type Pending = "safe" | "inspection" | "wallet" | "signature";
@@ -80,6 +81,11 @@ export function App() {
   const [proposal, setProposal] = useState<SafeProposal>();
   const [inspection, setInspection] = useState<ProposalInspectionSnapshot>();
   const [wallet, setWallet] = useState<WalletIdentity>();
+  const [walletDiscovery, setWalletDiscovery] = useState<WalletDiscoverySnapshot>({ wallets: [] });
+  const discovery = useRef<WalletDiscovery | undefined>(undefined);
+  const [selectedWallet, setSelectedWallet] = useState<InstalledWallet>();
+  const selectedWalletRef = useRef<InstalledWallet | undefined>(undefined);
+  const [walletChoice, setWalletChoice] = useState<"safe" | "import">();
   const [importOwner, setImportOwner] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
   const [collectingApprovals, setCollectingApprovals] = useState(false);
@@ -130,7 +136,7 @@ export function App() {
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
   const sessionBookmarks = useRef(false);
-  const provider = injectedProvider();
+  const provider = selectedWallet?.provider;
   const mainElement = useRef<HTMLElement | null>(null);
   const focusedView = useRef<string | undefined>(undefined);
   const managedNameInput = useRef<HTMLInputElement | null>(null);
@@ -160,7 +166,10 @@ export function App() {
 
   const invalidate = useCallback((scopeChanged = false) => {
     revision.current++;
-    if (scopeChanged) scopeRevision.current++;
+    if (scopeChanged) {
+      scopeRevision.current++;
+      setWalletChoice(undefined);
+    }
     controller.current?.abort();
     if (scopeChanged) setSignature(undefined);
     setExecutionPlan(undefined);
@@ -261,22 +270,41 @@ export function App() {
   }, [safe?.chainId, safe?.safe, balanceRevision]);
 
   useEffect(() => {
-    if (!provider || typeof provider.on !== "function") return;
+    const current = discoverWallets(window, () => window.ethereum, setWalletDiscovery);
+    discovery.current = current;
+    return () => {
+      current.stop();
+      discovery.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !provider ||
+      typeof provider.on !== "function" ||
+      typeof provider.removeListener !== "function"
+    )
+      return;
     const changed = () => {
+      // The old provider may emit before React detaches its listeners after selection.
+      if (selectedWalletRef.current?.provider !== provider) return;
       invalidate();
       setWallet(undefined);
       setImportOwner(undefined);
-      setFeedback("Wallet changed. Reconnect the current owner account before signing.");
+      setFeedback("Wallet changed. Reconnect your selected wallet before continuing.");
+    };
+    const disconnected = () => {
+      if (selectedWalletRef.current?.provider !== provider) return;
+      scopeRevision.current++;
+      changed();
     };
     provider.on("accountsChanged", changed);
     provider.on("chainChanged", changed);
-    provider.on("disconnect", changed);
+    provider.on("disconnect", disconnected);
     return () => {
-      if (typeof provider.removeListener === "function") {
-        provider.removeListener("accountsChanged", changed);
-        provider.removeListener("chainChanged", changed);
-        provider.removeListener("disconnect", changed);
-      }
+      provider.removeListener("accountsChanged", changed);
+      provider.removeListener("chainChanged", changed);
+      provider.removeListener("disconnect", disconnected);
     };
   }, [provider, invalidate]);
 
@@ -565,11 +593,41 @@ export function App() {
     }
   }
 
-  async function connectWallet() {
-    if (!provider) {
-      setError("No injected wallet found. Open this app in a browser with an Ethereum wallet.");
+  function openWalletChooser(intent: "safe" | "import") {
+    setWalletChoice(intent);
+    discovery.current?.request();
+  }
+
+  function connectWallet() {
+    if (!safe || collectingApprovals) return;
+    openWalletChooser("safe");
+  }
+
+  function connectForImport() {
+    openWalletChooser("import");
+  }
+
+  function chooseWallet(choice: InstalledWallet) {
+    const intent = walletChoice;
+    setWalletChoice(undefined);
+    invalidate();
+    scopeRevision.current++;
+    selectedWalletRef.current = choice;
+    setSelectedWallet(choice);
+    setWallet(undefined);
+    setImportOwner(undefined);
+    if (walletRequestOpen.current) {
+      setFeedback(
+        "Wallet selected. Finish the open wallet request, then connect your selected wallet. Nothing is queued.",
+      );
       return;
     }
+    if (intent === "safe") void connectSelectedWallet(choice);
+    else if (intent === "import") void connectSelectedForImport(choice);
+  }
+
+  async function connectSelectedWallet(choice: InstalledWallet) {
+    const selectedProvider = choice.provider;
     if (!safe || walletRequestOpen.current || collectingApprovals) return;
     const target = safe;
     const scope = scopeRevision.current;
@@ -579,18 +637,18 @@ export function App() {
     setWalletBusy(true);
     let token: number | undefined;
     try {
-      await provider.request({ method: "eth_requestAccounts" });
+      await selectedProvider.request({ method: "eth_requestAccounts" });
       if (scope !== scopeRevision.current) return;
       // Initial wallet permission may emit accountsChanged. Read the actual identity afterward.
       token = revision.current;
-      const connected = await walletIdentity(provider);
+      const connected = await walletIdentity(selectedProvider);
       if (scope !== scopeRevision.current || token !== revision.current) return;
       if (connected.chainId !== target.chainId)
         throw new AppError(
           `Switch your wallet to chain ${target.chainId}, then reconnect. Safu will not switch networks automatically.`,
         );
       const state = await api.safe(target.chainId, target.safe, requestSignal());
-      const current = await walletIdentity(provider);
+      const current = await walletIdentity(selectedProvider);
       if (scope !== scopeRevision.current || token !== revision.current) return;
       if (state.safe !== target.safe || state.chainId !== target.chainId)
         throw new AppError("The account check does not match the selected Safe.");
@@ -614,13 +672,8 @@ export function App() {
     }
   }
 
-  async function connectForImport() {
-    if (!provider) {
-      setError(
-        "No wallet found. Open Safu in a browser with an Ethereum wallet, or import by address.",
-      );
-      return;
-    }
+  async function connectSelectedForImport(choice: InstalledWallet) {
+    const selectedProvider = choice.provider;
     if (walletRequestOpen.current) return;
     const scope = scopeRevision.current;
     invalidate();
@@ -630,10 +683,10 @@ export function App() {
     setWalletBusy(true);
     let token: number | undefined;
     try {
-      await provider.request({ method: "eth_requestAccounts" });
+      await selectedProvider.request({ method: "eth_requestAccounts" });
       if (scope !== scopeRevision.current) return;
       token = revision.current;
-      const identity = await walletIdentity(provider);
+      const identity = await walletIdentity(selectedProvider);
       if (scope !== scopeRevision.current || token !== revision.current) return;
       setImportOwner(identity);
       setSafe(undefined);
@@ -1032,29 +1085,52 @@ export function App() {
         <a className="header-about" href="https://safu.biz/security/">
           Security <Icon name="arrowUpRight" />
         </a>
-        {safe ? (
+        <button
+          className="wallet-button"
+          type="button"
+          data-testid={safe ? "connect-wallet" : "discover-wallet"}
+          onClick={() => (safe ? connectWallet() : connectForImport())}
+          disabled={walletBusy || busy || (!safe && chainsLoading)}
+        >
+          {safe && <span className={`connection-dot${wallet ? " connected" : ""}`} />}
+          {selectedWallet ? (
+            <span className="wallet-choice-identity">
+              <span
+                className="wallet-choice-trigger-name"
+                data-testid="selected-wallet"
+                title={selectedWallet.name}
+              >
+                {selectedWallet.name}
+              </span>
+              <span className="wallet-choice-account">
+                {wallet ? short(wallet.account) : "Connect wallet"}
+              </span>
+            </span>
+          ) : (
+            "Connect wallet"
+          )}
+        </button>
+        {selectedWallet && (
           <button
-            className="wallet-button"
+            className="text-button wallet-choice-change"
             type="button"
-            data-testid="connect-wallet"
-            onClick={() => void connectWallet()}
-            disabled={walletBusy || busy}
+            data-testid="change-wallet"
+            onClick={() => openWalletChooser(safe ? "safe" : "import")}
           >
-            <span className={`connection-dot${wallet ? " connected" : ""}`} />
-            {wallet ? short(wallet.account) : "Connect wallet"}
-          </button>
-        ) : (
-          <button
-            className="wallet-button"
-            type="button"
-            data-testid="discover-wallet"
-            onClick={() => void connectForImport()}
-            disabled={walletBusy || busy || chainsLoading}
-          >
-            Connect wallet
+            Change wallet
           </button>
         )}
       </header>
+      {walletChoice && (
+        <WalletChooser
+          {...walletDiscovery}
+          selected={selectedWallet?.id}
+          busy={walletBusy}
+          onSelect={chooseWallet}
+          onClose={() => setWalletChoice(undefined)}
+          onRefresh={() => discovery.current?.request()}
+        />
+      )}
       <div className="app-shell">
         <aside className="sidebar">
           <button
