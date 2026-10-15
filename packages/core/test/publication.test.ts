@@ -323,6 +323,8 @@ function rpcFixture(
     reorg?: boolean;
     cancel?: (method: string) => void;
     receiptHash?: Hex;
+    recheckHash?: Hex;
+    recheckNumber?: bigint;
   } = {},
 ) {
   const input = fixture();
@@ -356,8 +358,11 @@ function rpcFixture(
           if (method === "eth_getBlockByNumber") {
             headers++;
             return {
-              number: "0x15",
-              hash: headers > 1 && options.reorg ? `0x${"cc".repeat(32)}` : blockHash,
+              number: headers > 1 ? numberToHex(options.recheckNumber ?? 21n) : "0x15",
+              hash:
+                headers > 1
+                  ? (options.recheckHash ?? (options.reorg ? `0x${"cc".repeat(32)}` : blockHash))
+                  : blockHash,
               transactions: [],
             };
           }
@@ -408,6 +413,52 @@ describe("fresh publication RPC recovery", () => {
       }),
     );
   });
+  it("normalizes equivalent recheck hashes", async () => {
+    const equivalent = rpcFixture({ recheckHash: `0x${"BB".repeat(32)}` });
+    await expect(
+      readPublishedProposal(equivalent.reference, equivalent.client),
+    ).resolves.toMatchObject({
+      status: "included",
+      inclusion: { blockNumber: "21", blockHash },
+    });
+  });
+  it("refuses a different recheck height despite the same hash", async () => {
+    const wrong = rpcFixture({ recheckNumber: 999n });
+    await expect(readPublishedProposal(wrong.reference, wrong.client)).rejects.toThrow(
+      /block changed/i,
+    );
+  });
+  it.each(["chain", "block", "state"] as const)(
+    "stops avoidable inspection RPCs after cancellation during %s",
+    async (phase) => {
+      const controller = new AbortController();
+      let chains = 0;
+      let reads = 0;
+      const { client, calls, reference } = rpcFixture({
+        cancel: (method) => {
+          if (method === "eth_chainId") chains += 1;
+          if (method === "eth_call") reads += 1;
+          if (
+            (phase === "chain" && method === "eth_chainId" && chains === 2) ||
+            (phase === "block" && method === "eth_blockNumber") ||
+            (phase === "state" && reads === 4)
+          )
+            controller.abort();
+        },
+      });
+      await expect(
+        readPublishedProposal(reference, client, { signal: controller.signal }),
+      ).rejects.toThrow();
+      expect(calls).toEqual([
+        "eth_chainId",
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+        "eth_chainId",
+        ...(phase === "chain" ? [] : ["eth_blockNumber"]),
+        ...(phase === "state" ? Array(4).fill("eth_call") : []),
+      ]);
+    },
+  );
   it("stops queued receipt work after cancellation", async () => {
     const controller = new AbortController();
     const { client, calls, reference } = rpcFixture({ cancel: () => controller.abort() });

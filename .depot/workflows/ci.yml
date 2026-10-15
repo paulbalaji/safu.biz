@@ -16,8 +16,8 @@ env:
   TURBO_TEAM: ""
   TURBO_TEAMID: ""
   TURBO_TELEMETRY_DISABLED: "1"
-  # Reviewed migration: pin four Safe releases and their isolated Solidity 0.7.6 build profiles; retain zero findings and unchanged scan coverage.
-  SAFU_QUALITY_POLICY_MIGRATION: "bd2edba2a070a14df71d0e5e655b00e8bead00c0822fe7fce87b5d990b9c5069:8ce863c4e1d23e40836bb4fea0c16ee4f526108d6e80ad441717ec10b4a7df2c"
+  # Reviewed migration: isolate release compiler roots and native lint artifacts; retain zero findings, rules and complete owned-source coverage.
+  SAFU_QUALITY_POLICY_MIGRATION: "8ce863c4e1d23e40836bb4fea0c16ee4f526108d6e80ad441717ec10b4a7df2c:ddb4a6a1d9a7236d523b6ce1eef9a07ed11d4e19701f254f40958056848b0386"
 jobs:
   verify:
     name: verify

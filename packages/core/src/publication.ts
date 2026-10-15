@@ -277,10 +277,29 @@ export async function readPublishedProposal(
   options.signal?.throwIfAborted();
   const publication = recoverProposalPublication({ reference, receipt, block });
   options.signal?.throwIfAborted();
-  const inspection = await inspectProposal(publication.proposal, client);
+  const guarded: SafeRpcClient = {
+    getChainId: async (...args) => {
+      options.signal?.throwIfAborted();
+      return client.getChainId(...args);
+    },
+    getBlockNumber: async (...args) => {
+      options.signal?.throwIfAborted();
+      return client.getBlockNumber(...args);
+    },
+    readContract: async (args) => {
+      options.signal?.throwIfAborted();
+      return client.readContract(args);
+    },
+  };
+  const inspection = await inspectProposal(publication.proposal, guarded);
   options.signal?.throwIfAborted();
-  const currentBlock = await client.getBlock({ blockNumber: receipt.blockNumber });
-  if (currentBlock.hash !== block.hash)
+  const currentHeader = await client.getBlock({ blockNumber: header.blockNumber });
+  options.signal?.throwIfAborted();
+  const currentBlock = blockSchema.parse(currentHeader);
+  if (
+    currentBlock.hash !== publication.inclusion.blockHash ||
+    currentBlock.number !== header.blockNumber
+  )
     throw new Error(
       "Publication block changed during recovery; read again without submitting anything",
     );
