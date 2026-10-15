@@ -1,29 +1,23 @@
 # Safu website
 
-The independent marketing and documentation website for Safu, a transaction
-coordinator for Safe accounts. This package lives in the single
-`paulbalaji/safu.biz` monorepo alongside the transaction core, CLI, and contracts.
+One static website at `safu.biz`, with four pages:
 
-- `safu.biz`: marketing.
-- `docs.safu.biz`: documentation.
-- `app.safu.biz`: reserved for the application; this website package does not own it.
+- `/`: product overview.
+- `/architecture/`: transaction flow and authority model.
+- `/security/`: approval, security, and recovery boundaries.
+- `/roadmap/`: current, in-progress, and future features.
 
-The repository starts private and is prepared for public release. First-party
-code is MIT licensed. No audit, production signing, physical-device acceptance,
-or recovery proof is implied by this website.
+There is no separate docs website. Developer instructions live in the repository;
+personal engineering lessons stay in the research gist. `app.safu.biz` is reserved
+for the future application.
 
 ## Development
 
+Use the root Node/pnpm pins, then:
+
 ```sh
-nvm use
 pnpm install --frozen-lockfile
 pnpm --filter @safu/site dev
-```
-
-Local development routes: `/` and `/docs/`. For the final split routes, use
-`pnpm --filter @safu/site preview` (marketing on port 8789) or `pnpm --filter @safu/site preview:docs` (docs on port 8788).
-
-```sh
 pnpm --filter @safu/site check
 pnpm --filter @safu/site lint
 pnpm --filter @safu/site format:check
@@ -31,47 +25,22 @@ pnpm --filter @safu/site build
 pnpm --filter @safu/site verify
 ```
 
-Astro renders committed content without live network data. The build splits into
-ignored `apps/site/.output/marketing/` and `apps/site/.output/docs/` asset directories, each with shared
-hashed assets and security headers. No client JavaScript, cookies, analytics, or
-backend is needed.
+The build renders committed Astro and Markdown into `dist/`, with no live data
+fetches or client JavaScript. Oxfmt covers Astro with `astro: true` and the pinned
+`@astrojs/compiler-rs` dependency. Only Astro's checker retains compatible TS6;
+the transaction packages use TS7.
 
-Oxfmt formats all website source, including Astro via the explicit
-`@astrojs/compiler-rs` dependency and `astro: true` configuration. Oxlint checks
-the supported source syntax; Astro diagnostics cover the components. The site
-retains TypeScript 6 for `astro check` compatibility while the transaction
-packages use the root TypeScript 7 toolchain.
+## Deployment
 
-## Cloudflare
-
-The pinned `cf` CLI uses `cloudflare.config.ts` in each deploy folder; the pinned
-Wrangler package supplies only the static-assets build backend. `cf` and Wrangler
-have separate login stores; the scripts use `cf`.
-
-After the build, validate the targets without publishing:
+The single Worker serves the complete `dist/` tree. The existing internal Worker
+name is `safu-marketing`. Use personal Cloudflare authentication:
 
 ```sh
-cd apps/site/deploy/marketing
-pnpm exec cf build --mode prod
-pnpm exec cf deploy --dry-run --mode prod
+pnpm deploy
 ```
 
-Repeat in `apps/site/deploy/docs`. Default builds use route-less preview Workers. Only
-explicit `prod` mode configures the custom domains. Deployment commands publish
-resources and require the correct personal Cloudflare account:
-
-```sh
-pnpm --filter @safu/site deploy:marketing
-pnpm --filter @safu/site deploy:docs
-```
-
-Depot CI verifies the monorepo without Cloudflare credentials; GitHub Actions
-is not used. Deployment
-is explicit; no production secrets reach untrusted PRs. Read the root implementation state and
-[website state](docs/STATE.md) for verification status.
-
-## Contributions
-
-Read [AGENTS.md](AGENTS.md), keep feature claims tied to current evidence, use
-synthetic examples, and preserve public-safe history. Website content is under
-`src/content/docs/`; the landing page is `src/pages/index.astro`.
+For a local Worker preview, use `pnpm --filter @safu/site preview`. Default Worker
+mode has no custom domains; explicit `prod` mode binds `safu.biz`. The pinned `cf`
+CLI uses `cloudflare.config.ts`; Wrangler supplies its static-assets build backend.
+Depot CI checks source without Cloudflare or wallet credentials. Publication is
+an explicit operator step, followed by live page and asset verification.

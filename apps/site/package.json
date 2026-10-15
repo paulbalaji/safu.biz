@@ -10,14 +10,12 @@
     "lint": "oxlint --deny-warnings .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "build": "astro build && node scripts/split-build.mjs",
+    "build": "astro build",
     "preview": "pnpm build && cd deploy/marketing && cf dev --port 8789",
     "verify": "node scripts/verify-build.mjs",
-    "deploy:marketing": "pnpm build && cd deploy/marketing && cf deploy --mode prod",
-    "deploy:docs": "pnpm build && cd deploy/docs && cf deploy --mode prod",
-    "preview:docs": "pnpm build && cd deploy/docs && cf dev --port 8788",
     "typecheck": "astro check",
-    "test": "node scripts/verify-build.mjs"
+    "test": "node scripts/verify-build.mjs",
+    "deploy": "pnpm build && cd deploy/marketing && cf deploy --mode prod"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.10",

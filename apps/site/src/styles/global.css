@@ -1,4 +1,4 @@
-@import url("./docs.css");
+@import url("./pages.css");
 :root {
   --paper: #f4f3eb;
   --ink: #17372e;
@@ -688,5 +688,23 @@ h2 {
     scroll-behavior: auto !important;
     animation: none !important;
     transition: none !important;
+  }
+}
+
+@media (max-width: 740px) {
+  .site-header nav {
+    gap: 16px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .site-header {
+    flex-wrap: wrap;
+    gap: 22px;
+    padding-block: 22px;
+  }
+  .site-header nav {
+    width: 100%;
+    justify-content: space-between;
   }
 }

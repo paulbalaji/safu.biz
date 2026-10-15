@@ -19,8 +19,8 @@ verification gates. It does not attest a deployed public-chain account.
   source and independent Foundry success/refusal/fuzz fixtures.
 - Isolated Anvil CLI demo for native/ERC-20/MultiSend effects and nonce replay
   refusal, plus TypeScript-to-contract hash oracle cases.
-- Static Astro marketing/docs source, deterministic builds, separate deployment
-  outputs, accessible responsive layout, and no client JavaScript in initial pages.
+- Static Astro product website with overview, architecture, security, and roadmap
+  pages on safu.biz, one deployment, and no client JavaScript.
 - Zero-debt quality baseline, owned-source inventory, merge-base checks,
   refusal-path/lifecycle tests, pinned Depot CI steps, and complete-history secret scan.
 

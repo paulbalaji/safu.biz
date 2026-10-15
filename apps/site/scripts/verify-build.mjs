@@ -13,47 +13,41 @@ const pages = async (directory) => {
   return nested.flat();
 };
 
-const counts = await Promise.all(
-  [
-    ["marketing", "https://safu.biz"],
-    ["docs", "https://docs.safu.biz"],
-  ].map(async ([target, origin]) => {
-    const root = resolve(`.output/${target}`);
-    const files = await pages(root);
-    assert.ok(files.length > 0, `${target} must contain pages`);
+const root = resolve("dist");
+const origin = "https://safu.biz";
+const files = await pages(root);
+const routes = files.map((file) => `/${relative(root, file).replace(/index\.html$/, "")}`).sort();
+assert.deepEqual(routes, ["/", "/architecture/", "/roadmap/", "/security/"]);
+await Promise.all(
+  files.map(async (file) => {
+    const html = await readFile(file, "utf8");
+    const path = `/${relative(root, file).replace(/index\.html$/, "")}`;
+    assert.ok(!/<script[\s>]/i.test(html), `${file} must ship no client scripts`);
+    assert.ok(html.includes('href="#main"'), `${file} needs a skip link`);
+    assert.ok(
+      html.includes(`rel="canonical" href="${origin}${path}"`),
+      `${file} needs its own canonical URL`,
+    );
+    assert.ok(!html.includes("docs.safu.biz"), `${file} links to the retired docs host`);
+    const pageUrl = new URL(path, origin);
     await Promise.all(
-      files.map(async (file) => {
-        const html = await readFile(file, "utf8");
-        assert.ok(!/<script[\s>]/i.test(html), `${file} must ship no client scripts`);
-        assert.ok(html.includes('href="#main"'), `${file} needs a skip link`);
-        assert.ok(
-          html.includes(`rel="canonical" href="${origin}/`),
-          `${file} needs its own canonical origin`,
-        );
-        const pageUrl = new URL(relative(root, file).replace(/index\.html$/, ""), `${origin}/`);
-        await Promise.all(
-          [...html.matchAll(/(?:href|src)="([^"#?]+)"/g)].map(async (match) => {
-            const path = match[1];
-            if (!path) return;
-            const url = new URL(path, pageUrl);
-            if (url.origin !== origin) return;
-            assert.ok(
-              !url.pathname.startsWith("/docs/"),
-              `${file} contains a development-only route`,
-            );
-            const targetFile = url.pathname.endsWith("/")
-              ? `${url.pathname}index.html`
-              : url.pathname;
-            await access(resolve(root, `.${targetFile}`));
-          }),
-        );
+      [...html.matchAll(/(?:href|src)="([^"?]+)"/g)].map(async (match) => {
+        const url = new URL(match[1], pageUrl);
+        if (url.origin !== origin) return;
+        const targetFile = url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname;
+        const target = resolve(root, `.${targetFile}`);
+        await access(target);
+        if (url.hash) {
+          const targetHtml = await readFile(target, "utf8");
+          assert.ok(
+            targetHtml.includes(`id="${url.hash.slice(1)}"`),
+            `${file} has a missing anchor ${url.href}`,
+          );
+        }
       }),
     );
-    return files.length;
   }),
 );
-const count = counts.reduce((total, value) => total + value, 0);
-assert.equal(count, 8, "Update expected output routes intentionally when adding pages");
 console.log(
-  `Verified ${count} HTML pages, canonical origins, local links/assets, and zero client scripts.`,
+  `Verified ${files.length} HTML pages, canonical URLs, local links/assets/anchors, and zero client scripts.`,
 );

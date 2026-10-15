@@ -230,15 +230,6 @@ importers:
         specifier: 4.151.0
         version: 4.151.0(@types/node@26.6.5)
 
-  apps/site/deploy/docs:
-    devDependencies:
-      cf:
-        specifier: 1.0.0-beta.17
-        version: 1.0.0-beta.17(@types/node@26.6.5)
-      wrangler:
-        specifier: 4.151.0
-        version: 4.151.0(@types/node@26.6.5)
-
   apps/site/deploy/marketing:
     devDependencies:
       cf:

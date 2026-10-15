@@ -43,15 +43,15 @@ pnpm --filter @safu/site format:check
 ```
 
 The first command runs Astro's diagnostics; the second uses the site's formatter
-and its Astro-aware Prettier plugin. Each project command runs once for the whole
+with Oxfmt’s Astro support enabled. Each project command runs once for the whole
 Astro inventory, rather than once per component. A failed command fails the
 ratchet. Standalone `pnpm lint` runs both gates; components are not silently
 counted as linted JavaScript. Astro source outside this checked root and Vue or
 Svelte source require another dedicated check before being accepted.
 
-The explicitly generated site `.output/` tree and the two deployment packages'
-`.cloudflare/` type directories are excluded. Actual website scripts, Astro
-configuration, and both Cloudflare deployment configurations remain in the
+The marketing deployment package’s generated `.cloudflare/` type directory is
+excluded. Actual website scripts, Astro configuration, and the Cloudflare
+deployment configuration remain in the
 independent JavaScript/TypeScript scan. No website-wide quality exclusion exists.
 This ratchet is not a claim that Markdown, YAML, shell scripts, or all future
 languages have native lint coverage.
@@ -83,9 +83,17 @@ baseline still has to match the current policy and native diagnostics.
 `pnpm quality:baseline` is an explicit initialization/migration command. It can
 write only when **zero** diagnostics exist; it cannot accept new debt. Once a
 merge base contains the baseline, ordinary CI also refuses baseline or policy
-changes. A future intentional policy migration needs its own reviewed change
-and a deliberate update to the trusted CI policy; do not disable a rule, narrow
-the scan, add a suppression, or refresh the baseline to make feature CI pass.
+changes. An intentional policy migration needs its own reviewed change and an
+exact `SAFU_QUALITY_POLICY_MIGRATION=oldHash:newHash` pair in the Depot workflow.
+Both hashes must match the actual merge-base and computed current policy, and
+the current baseline must match the computed policy exactly. A migration also
+requires an empty accepted-finding multiset and zero current native diagnostics.
+Existing-file scope checks and native language checks remain mandatory. Missing,
+wildcard, stale, or mismatched pairs cannot authorize another policy change;
+a pair has no effect when the policy is unchanged, and cannot excuse a changed
+baseline in that case. Remove the pair after the migration lands when convenient.
+Do not disable a rule, narrow the scan, add a suppression, or refresh the baseline
+to make feature CI pass.
 The repository check is a development guardrail, not a substitute for reviewing
 changes to the check or workflow itself.
 
@@ -102,4 +110,6 @@ line shifts, merge-base laundering, rule weakening, actual source deletion,
 tracked excluded files, ignore bypass, unsupported Vue, and suppression
 refusal. Astro coverage tests verify both package gates run once, uncovered
 components refuse, incomplete inventory fails, and native-check failures
-propagate. They contain no personal or production fixtures.
+propagate. Migration tests cover exact/mismatched hash pairs, baseline laundering,
+and real native findings during an authorized policy transition. They contain no
+personal or production fixtures.

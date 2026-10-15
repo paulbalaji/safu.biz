@@ -17,8 +17,7 @@
     "demo": "pnpm build && tsx scripts/demo.ts",
     "safu": "node apps/cli/dist/index.js",
     "dev": "pnpm --filter @safu/site dev",
-    "deploy:marketing": "pnpm --filter @safu/site deploy:marketing",
-    "deploy:docs": "pnpm --filter @safu/site deploy:docs"
+    "deploy": "pnpm --filter @safu/site deploy"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",

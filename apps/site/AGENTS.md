@@ -4,8 +4,9 @@ Safu is Paul Balaji’s independent personal project. Keep this repository ready
 public release from the first commit. First-party code is MIT licensed. Preserve
 third-party licenses and provenance.
 
-- This package owns marketing at safu.biz and docs at docs.safu.biz. It must not
-  own app.safu.biz or signing flows; those belong to future application packages.
+- This package owns the four product pages at safu.biz: overview, architecture,
+  security, and roadmap. Keep developer/contributor instructions and personal
+  engineering notes off the website. app.safu.biz belongs to the future app.
 - Use personal accounts and public dependencies only. Never copy private company
   links, credentials, operational data, handoffs, or AI transcripts into Git.
 - Use Node from the root .nvmrc and pnpm from the root packageManager. Pin dependency versions and
@@ -14,7 +15,7 @@ third-party licenses and provenance.
   integrations, persistence, and packages only for a concrete visitor need.
 - Keep planned capabilities visibly distinct from verified behavior. No invented
   audits, testimonials, stats, device compatibility, or production-readiness claims.
-- Shared hashed assets must accompany both deploy outputs. Keep generated output,
+- Publish the complete dist asset tree. Keep generated output,
   local state, secrets, and screenshots ignored.
 - Check mobile layout, semantic structure, contrast, focus, reduced motion, and
   links after meaningful presentation changes.

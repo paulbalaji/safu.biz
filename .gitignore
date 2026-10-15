@@ -17,7 +17,6 @@ contracts/broadcast/
 contracts/forge-cache/
 *.log
 
-apps/site/.output/
 apps/site/dist/
 apps/site/.astro/
 apps/site/.wrangler/
@@ -25,4 +24,3 @@ apps/site/node_modules/
 apps/site/tmp/
 
 apps/site/deploy/marketing/.cloudflare/
-apps/site/deploy/docs/.cloudflare/
