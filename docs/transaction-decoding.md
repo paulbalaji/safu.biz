@@ -2,8 +2,9 @@
 
 Safu implements a pure, offline transaction reader in `@safu/core`, consumed by
 the browser review and `safu decode --proposal <file>`. Browser review also offers
-an explicit, optional public selector lookup. Code-associated ABI discovery,
-proxy resolution and token metadata remain future work.
+explicit, optional public selector and [code-associated ABI lookups](contract-abi.md).
+Proxy implementation resolution remains future work. Guided token transfers
+have a separate [block-bound metadata read](token-transfers.md).
 
 The goal is to explain the exact transaction owners are reviewing while keeping
 its raw fields available. An explanation does not authorize execution, establish
@@ -88,6 +89,11 @@ These resource bounds do not prove Cloudflare Free CPU compatibility. The
 existing browser-execution deployment budget and billing gate remain unchanged.
 
 ## Evidence and ambiguity
+
+The optional contract lookup associates a Sourcify ABI with the target's own
+runtime bytes at a named block. It does not resolve proxy implementations,
+establish batch dispatch, or replace the independent directory candidates. See
+[contract ABI lookup](contract-abi.md) for its privacy, resource and evidence limits.
 
 Keep the following evidence distinct:
 

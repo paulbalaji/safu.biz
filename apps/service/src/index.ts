@@ -31,6 +31,13 @@ import {
 } from "@safu/core";
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
+import {
+  createContractAbiClient,
+  createContractAbiLookup,
+  contractAbiReferenceSchema,
+  ContractAbiLookupError,
+  type ContractAbiClient,
+} from "./contract-abi.js";
 
 import { discoverSafes, discoveryChainPrefixes } from "./discovery.js";
 import {
@@ -320,6 +327,8 @@ const configurationSchema = z
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
   functionSignaturesFetch?: typeof fetch;
+  contractAbiFetch?: typeof fetch;
+  contractAbiClientFactory?: (chain: ConfiguredChain, signal: AbortSignal) => ContractAbiClient;
   discoveryFetch?: typeof fetch;
   discoveryChainPrefixes?: Readonly<Record<number, string>>;
   clientFactory?: (
@@ -476,6 +485,13 @@ export function createApp(options: AppOptions = {}) {
       }));
   const tokenClientFactory =
     options.tokenClientFactory ?? ((chain, signal) => createTokenClient(chain.rpcUrl, signal));
+  const lookupContractAbi = createContractAbiLookup({
+    fetcher: options.contractAbiFetch ?? fetch,
+    now,
+  });
+  const contractAbiClientFactory =
+    options.contractAbiClientFactory ??
+    ((chain, signal) => createContractAbiClient(chain.rpcUrl, signal));
   let activeReads = 0;
   let activeDiscovery = 0;
   let activeSimulations = 0;
@@ -558,7 +574,7 @@ export function createApp(options: AppOptions = {}) {
     );
   });
   app.onError((error, context) => {
-    if (error instanceof FunctionSignatureLookupError)
+    if (error instanceof ContractAbiLookupError || error instanceof FunctionSignatureLookupError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof ApiError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
@@ -596,6 +612,26 @@ export function createApp(options: AppOptions = {}) {
         context.req.queries(),
         context.req.header("CF-Connecting-IP") ?? "local",
         context.req.raw.signal,
+      ),
+    );
+  });
+  app.get("/api/contract-abi", (context) => {
+    const query = z
+      .strictObject({
+        chainId: z.tuple([chainKey]).transform(([value]) => Number(value)),
+        address: z.tuple([z.string()]).transform(([value]) => value),
+      })
+      .parse(context.req.queries());
+    const reference = contractAbiReferenceSchema.parse(query);
+    const chain = selectedChain(context, reference.chainId);
+    return withRead(context, async (signal) =>
+      context.json(
+        await lookupContractAbi(
+          reference,
+          context.req.header("CF-Connecting-IP") ?? "local",
+          signal,
+          (requestSignal) => contractAbiClientFactory(chain, requestSignal),
+        ),
       ),
     );
   });

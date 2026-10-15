@@ -94,8 +94,10 @@ simulation, cached readiness, or a proposal does not grant authority.
 
 The [transaction reader](transaction-decoding.md) now explains canonical proposals
 offline in the browser and CLI, with conditional token interpretations and bounded
-MultiSend expansion. Raw signed fields remain available and unchanged. Code-bound
-ABI evidence, proxy resolution and metadata remain future work. An optional
+MultiSend expansion. Raw signed fields remain available and unchanged. Optional
+[contract ABI lookup](contract-abi.md) associates Sourcify function definitions
+with the target's own runtime at a named block, retaining ambiguity and unknown
+calls. Proxy implementation resolution remains future work. An optional
 per-call selector lookup now displays bounded, unverified public function
 candidates separately from the proposal. It sends only a selector and preserves
 ambiguity, source time, incomplete coverage and raw fields; no lookup is eager

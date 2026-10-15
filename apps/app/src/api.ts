@@ -2,6 +2,7 @@ import {
   apiErrorSchema,
   configuredChainsSchema,
   functionSignaturesSchema,
+  contractAbiEvidenceSchema,
   proposalInspectionSchema,
   safeStateSchema,
   safeBalanceSchema,
@@ -84,6 +85,12 @@ async function request<T>(
 }
 
 export const api = {
+  contractAbi: (chainId: number, address: string, signal: AbortSignal) =>
+    request(
+      `/api/contract-abi?${new URLSearchParams({ chainId: String(chainId), address })}`,
+      contractAbiEvidenceSchema,
+      signal,
+    ),
   token: (chainId: number, address: string, token: string, signal: AbortSignal) =>
     request(
       `/api/token?${new URLSearchParams({ chainId: String(chainId), address, token })}`,

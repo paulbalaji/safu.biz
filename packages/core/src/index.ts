@@ -23,6 +23,16 @@ export {
 } from "./function-signatures.js";
 
 export {
+  contractAbiEvidenceSchema,
+  normalizeContractAbi,
+  decodeContractAbiCandidates,
+  CONTRACT_ABI_LIMITS,
+  type ContractAbiEvidence,
+  type ContractAbiCandidates,
+  type NormalizedContractAbi,
+} from "./contract-abi.js";
+
+export {
   encodeProposalEnvelope,
   decodeProposalEnvelope,
   encodeProposalPublication,
