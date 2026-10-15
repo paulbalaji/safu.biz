@@ -87,16 +87,19 @@ export async function runContractAbiWorkerBrowser(
     await page.getByTestId("safe-name").fill("ABI fixture treasury");
     await page.getByTestId("chain-select").selectOption(String(input.chainId));
     await page.getByTestId("safe-address").fill(input.safe);
-    const stateResponse = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === "/api/safe",
-    );
     await page.getByTestId("load-safe").click();
-    const state = safeStateSchema.parse(await (await stateResponse).json());
+    await page.getByTestId("account-overview").waitFor();
+    // Read the fixture oracle independently: Chromium may discard an app-fetch
+    // response body when the account transition cancels its request context.
+    const stateResponse = await page.request.get(
+      `${origin}/api/safe?${new URLSearchParams({ chainId: String(input.chainId), address: input.safe })}`,
+    );
+    assert.equal(stateResponse.status(), 200);
+    const state = safeStateSchema.parse(await stateResponse.json());
     assert.equal(state.chainId, input.chainId);
     assert.equal(state.safe, input.safe);
     assert.equal(state.threshold, 2);
     assert.equal(state.owners.length, 3);
-    await page.getByTestId("account-overview").waitFor();
     await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
     const proposal = createProposal({
