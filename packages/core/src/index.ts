@@ -126,6 +126,22 @@ export {
 } from "./balance.js";
 
 export {
+  encodeEoaSignaturePublication,
+  recoverEoaSignaturePublication,
+  readPublishedEoaSignatures,
+  recoverPublishedEoaSignatures,
+  eoaSignaturePublisherAbi,
+  approvalReferencesSchema,
+  MAX_APPROVAL_PUBLICATION_RECEIPTS,
+  MAX_APPROVAL_PUBLICATION_LOGS,
+  MAX_APPROVAL_RECEIPT_DATA_BYTES,
+  MAX_APPROVAL_EVIDENCE_BYTES,
+  type ApprovalReferences,
+  type ApprovalPublicationEvidence,
+  type ApprovalReadOptions,
+} from "./approval-publication.js";
+
+export {
   readSafeToken,
   safeTokenReferenceSchema,
   safeTokenSnapshotSchema,
