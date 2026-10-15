@@ -4,7 +4,7 @@ import Base from "../layouts/Base.astro";
 
 <Base
   title="Safu architecture"
-  description="Moving proposals and approvals onchain to reduce reliance on Safe Transaction Service, while keeping authority with your Safe."
+  description="A planned coordination layer for Safe: complete pending proposals, discoverable approval records, and a queue that compatible clients can reconstruct onchain."
   canonical="https://safu.biz/architecture/"
   active="architecture"
 >
@@ -20,9 +20,9 @@ import Base from "../layouts/Base.astro";
       </div>
       <div class="intro-description">
         <p>
-          Safu aims to reduce reliance on Safe Transaction Service by moving proposals and approvals
-          onchain. Compatible clients should be able to reconstruct coordination and continue
-          through Safe.
+          Safu aims to make pending proposals and approval records discoverable onchain, so
+          compatible clients can rebuild the queue without depending on the Safe Transaction Service
+          database.
         </p>
       </div>
     </section>
@@ -62,8 +62,8 @@ import Base from "../layouts/Base.astro";
             </div>
             <h2>Publish coordination</h2>
             <p>
-              Make complete proposals and owner approvals available onchain, beyond one hosted
-              service.
+              Make complete pending proposals and their approval records available onchain for
+              discovery and reconstruction.
             </p>
             <span class="flow-connector" aria-hidden="true">
               →
@@ -90,8 +90,8 @@ import Base from "../layouts/Base.astro";
             </div>
             <h2>Read independently</h2>
             <p>
-              Rebuild proposal and approval state from public records. Review the exact payload in a
-              compatible client.
+              Discover pending proposals and rebuild the queue and coordination history from onchain
+              records.
             </p>
             <span class="flow-connector" aria-hidden="true">
               →
@@ -100,7 +100,7 @@ import Base from "../layouts/Base.astro";
           <li class="flow-card execute-card">
             <div class="stage-meta">
               <span>03</span>
-              <span>SAFE ACCOUNT</span>
+              <span>EXISTING SAFE</span>
             </div>
             <div class="safe-visual" aria-hidden="true">
               <span class="safe-orbit orbit-outer"></span>
@@ -113,12 +113,13 @@ import Base from "../layouts/Base.astro";
                 </svg>
               </div>
             </div>
-            <h2>Execute & verify</h2>
+            <h2>Safe execution</h2>
             <p>
-              The Safe checks current authority and nonce. Submit directly and confirm the result.
+              Existing Safe contracts enforce owners, threshold, signatures, and nonce. Compatible
+              executors submit the authorized transaction.
             </p>
             <div class="authority-tag">
-              <span aria-hidden="true">↳</span> AUTHORITY STAYS HERE
+              <span aria-hidden="true">↳</span> EXISTING AUTHORITY
             </div>
           </li>
         </ol>
@@ -133,28 +134,29 @@ import Base from "../layouts/Base.astro";
             </p>
           </div>
           <p class="safe-boundary">
-            Current owners and threshold.
+            Authorization and execution.
             <br />
-            <strong>Checked by Safe.</strong>
+            <strong>Provided by Safe.</strong>
           </p>
         </div>
         <p class="design-status">
-          Planned coordination model. Proposals and approvals should be usable independently of any
-          hosted service.
+          Planned coordination model. Publication and reconstruction are still being researched; no
+          coordination contract design has been selected.
         </p>
       </figure>
     </section>
 
     <section class="authority-section shell" aria-labelledby="authority-title">
       <div class="authority-heading">
-        <p class="eyebrow">SAFE AUTHORITY</p>
+        <p class="eyebrow">THE COORDINATION LAYER</p>
         <h2 id="authority-title">
-          Coordination
+          Make proposals
           <br />
-          without custody.
+          discoverable.
         </h2>
         <p>
-          Safu helps a transaction move forward. It does not gain permission to move your funds.
+          Safe already provides onchain authorization and <code>approveHash</code>. A hash alone
+          does not reveal a pending transaction’s full contents or its coordination history.
         </p>
         <a class="architecture-link" href="/security/">
           Explore the security model <span aria-hidden="true">↗</span>
@@ -162,24 +164,27 @@ import Base from "../layouts/Base.astro";
       </div>
       <div class="authority-principles">
         <article>
-          <span class="principle-index">01 / ACCOUNT</span>
-          <h3>Keep your Safe.</h3>
-          <p>Your address, assets, owners, and threshold stay with your existing account.</p>
-        </article>
-        <article>
-          <span class="principle-index">02 / PAYLOAD</span>
-          <h3>Approve the exact transaction.</h3>
+          <span class="principle-index">01 / PUBLICATION</span>
+          <h3>Keep the full proposal available.</h3>
           <p>
-            Signatures commit to the transaction fields, chain, Safe address, and nonce. A summary
-            is there to help you review.
+            Publish the full pending transaction, so a client can inspect its contents and
+            reconstruct its hash before execution.
           </p>
         </article>
         <article>
-          <span class="principle-index">03 / EXECUTION</span>
-          <h3>Go directly to Safe.</h3>
+          <span class="principle-index">02 / APPROVAL RECORDS</span>
+          <h3>Find approvals with the proposal.</h3>
           <p>
-            An authorized transaction can be submitted without Safe’s hosted transaction service.
-            The account decides what can execute.
+            Make approval records and any required signature data discoverable alongside the
+            proposal. Safe continues to decide which approvals authorize execution.
+          </p>
+        </article>
+        <article>
+          <span class="principle-index">03 / RECONSTRUCTION</span>
+          <h3>Rebuild the queue and history.</h3>
+          <p>
+            Let another client reconstruct pending proposals, approval records, and execution
+            outcomes without relying on one service’s database or index.
           </p>
         </article>
       </div>
@@ -191,10 +196,11 @@ import Base from "../layouts/Base.astro";
           <p class="eyebrow">
             <span class="status-dot" aria-hidden="true"></span> DESIGN GOAL
           </p>
-          <h2 id="implementation-title">Read it in another client.</h2>
+          <h2 id="implementation-title">Reconstruct the queue.</h2>
           <p>
-            Public proposal and approval data should let compatible clients reconstruct
-            coordination, verify the signed payload, and continue execution through Safe.
+            Onchain records should support independent proposal discovery and coordination history.
+            Indexes can help clients read them, while the data remains available beyond any one
+            index.
           </p>
         </div>
         <a class="roadmap-card" href="/roadmap/">

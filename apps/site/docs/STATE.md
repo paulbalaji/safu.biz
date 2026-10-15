@@ -7,7 +7,12 @@ the research gist.
 
 Content describes the mission, design goals, and major milestones rather than
 routine repository changes. Architecture, security, and roadmap have their own
-visual diagrams and cards. The footer credits "a pbio project".
+visual diagrams and cards. Public branding is standalone, with no personal project credit.
+
+Safe already supplies account authorization, execution, and onchain hash approval.
+Safu’s planned contribution is complete pending proposal data, discoverable approval
+records, and independent reconstruction without the hosted transaction service.
+Public pending intent is an explicit privacy tradeoff.
 
 The initial separate docs deployment and build splitting have been retired.
 Astro builds one `dist/` asset tree for the personal `safu-marketing` Worker.

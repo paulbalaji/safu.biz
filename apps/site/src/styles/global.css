@@ -533,15 +533,7 @@ h2 {
 .footer-identity .wordmark {
   font-size: 30px;
 }
-.project-credit {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--muted);
-  text-decoration: none;
-}
-.project-credit:hover {
-  text-decoration: underline;
-}
+
 .site-footer nav {
   display: flex;
   flex-wrap: wrap;

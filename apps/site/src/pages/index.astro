@@ -12,10 +12,11 @@ import Base from "../layouts/Base.astro";
         <h1 id="hero-title" class="product-title">
           Safu
         </h1>
-        <p class="hero-intro">Safe transactions for humans and agents.</p>
+        <p class="hero-intro">Onchain coordination for Safe accounts.</p>
         <p class="hero-detail">
-          An independent way to coordinate Safe transactions. The goal is to move proposals and
-          approvals onchain and remove reliance on Safe Transaction Service.
+          Pending transactions should be available beyond one service’s database. Safu aims to put
+          complete proposals and approval records onchain, removing reliance on Safe Transaction
+          Service.
         </p>
         <a class="button button-dark" href="/architecture/">
           How it works <span aria-hidden="true">↗</span>
@@ -24,11 +25,11 @@ import Base from "../layouts/Base.astro";
       </div>
       <div
         class="transaction-scene"
-        aria-label="Illustrative transaction review. Not a live transaction."
+        aria-label="Illustration of a planned onchain proposal record. Not a live transaction."
       >
         <div class="scene-label">
-          <span>TRANSACTION / 001</span>
-          <span>ILLUSTRATION</span>
+          <span>PROPOSAL RECORD / 001</span>
+          <span>PLANNED</span>
         </div>
         <div class="tx-window">
           <div class="tx-header">
@@ -61,11 +62,11 @@ import Base from "../layouts/Base.astro";
             </div>
             <div>
               <dt>Transaction hash</dt>
-              <dd>Verified against Safe</dd>
+              <dd>Linked to approval records</dd>
             </div>
           </dl>
           <div class="approval-heading">
-            <strong>Owner approvals</strong>
+            <strong>Discoverable approvals</strong>
             <span>0 / 2</span>
           </div>
           <div class="approval-track" aria-hidden="true">
@@ -73,7 +74,7 @@ import Base from "../layouts/Base.astro";
             <span></span>
           </div>
           <div class="tx-foot">
-            <span class="status-dot muted" aria-hidden="true"></span>Awaiting owner signatures{" "}
+            <span class="status-dot muted" aria-hidden="true"></span>Readable by independent clients{" "}
             <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
               <path
                 d="M5 8V5a4 4 0 0 1 8 0v3M3 8h14v9H3z"
@@ -93,7 +94,7 @@ import Base from "../layouts/Base.astro";
               stroke-width="1.6"
             />
           </svg>
-          <p>Approvals are checked by the Safe contract.</p>
+          <p>The full proposal should remain available to other clients.</p>
         </div>
         <span class="scene-corner corner-one" aria-hidden="true">
           +
@@ -105,39 +106,45 @@ import Base from "../layouts/Base.astro";
     </section>
     <div class="principles-strip">
       <div class="shell">
-        <span>EXISTING SAFE ACCOUNTS</span>
-        <span>EXPLICIT OWNER APPROVAL</span>
-        <span>DIRECT EXECUTION</span>
+        <span>COMPLETE PROPOSALS</span>
+        <span>SHARED APPROVAL RECORDS</span>
+        <span>INDEPENDENT CLIENTS</span>
       </div>
     </div>
     <section class="workflow-section shell" id="how-it-works" aria-labelledby="workflow-title">
       <div class="section-intro">
         <h2 id="workflow-title">How it works</h2>
-        <p>Prepare a transaction. Collect approvals. Check the result.</p>
+        <p>Publish the proposal. Share approvals. Rebuild the queue.</p>
       </div>
       <ol class="workflow">
         <li>
           <span class="step-number">01</span>
           <div>
-            <h3>Prepare</h3>
+            <h3>Publish</h3>
             <p>
-              Prepare a transfer or batch of actions for your Safe. Keep the complete transaction
-              together, ready for review.
+              Make the full pending transaction available onchain. A hash alone cannot tell another
+              client what owners are being asked to approve.
             </p>
           </div>
         </li>
         <li>
           <span class="step-number">02</span>
           <div>
-            <h3>Review & approve</h3>
-            <p>Inspect the exact payload. Owners sign within the Safe’s existing threshold.</p>
+            <h3>Collect approvals</h3>
+            <p>
+              Link discoverable approval records to the proposal, building on Safe’s existing
+              approval mechanisms.
+            </p>
           </div>
         </li>
         <li>
           <span class="step-number">03</span>
           <div>
-            <h3>Execute & verify</h3>
-            <p>Check current onchain authority, submit directly, and confirm the result.</p>
+            <h3>Continue anywhere</h3>
+            <p>
+              Let another client reconstruct pending work from chain records, without the original
+              service’s database.
+            </p>
           </div>
         </li>
       </ol>
@@ -146,20 +153,20 @@ import Base from "../layouts/Base.astro";
       <div class="shell building-inner">
         <div>
           <h2 id="building-title">
-            Use the Safe
+            Keep coordination
             <br />
-            you already have.
+            within reach.
           </h2>
         </div>
         <div class="building-content">
           <p>
-            Safe accounts should be usable without depending on one offchain coordination service.
-            We want proposals and approvals published onchain, so other clients can read the same
-            data and continue the workflow.
+            Safe already handles account authorization and execution. Today, pending transaction
+            payloads and collected signatures commonly depend on Safe Transaction Service. That
+            coordination dependency is what Safu aims to remove.
           </p>
           <p>
-            Your account keeps its owners and threshold. Coordination should be usable from
-            different clients, without giving any service control over funds.
+            The goal is a shared record that humans, agents, and independent clients can read and
+            reconstruct. Onchain publication and independent discovery are still being designed.
           </p>
           <a class="text-link" href="/roadmap/">
             Roadmap <span aria-hidden="true">↗</span>

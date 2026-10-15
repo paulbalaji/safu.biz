@@ -4,7 +4,7 @@ import Base from "../layouts/Base.astro";
 
 <Base
   title="Safu roadmap"
-  description="What works today, what we are exploring, and what comes next for Safu."
+  description="The path to onchain proposal publication, independent discovery, and a pending queue any client can reconstruct."
   canonical="https://safu.biz/roadmap/"
   active="roadmap"
 >
@@ -16,8 +16,8 @@ import Base from "../layouts/Base.astro";
           Roadmap
         </h1>
         <p class="roadmap-intro">
-          We’re building independent Safe coordination, with proposals and approvals available
-          onchain.
+          The goal is a shared onchain record of pending proposals and approvals, readable without
+          Safe’s hosted transaction service or Safu’s database.
         </p>
       </div>
       <div class="roadmap-route" aria-label="Development stages">
@@ -26,7 +26,7 @@ import Base from "../layouts/Base.astro";
           <span class="roadmap-route-marker" aria-hidden="true">
             ✓
           </span>
-          <span>Transaction model</span>
+          <span>Proposal foundation</span>
           <span class="roadmap-route-state">Working</span>
         </div>
         <div class="roadmap-route-stop">
@@ -36,7 +36,7 @@ import Base from "../layouts/Base.astro";
         </div>
         <div class="roadmap-route-stop">
           <span class="roadmap-route-marker roadmap-route-marker-future" aria-hidden="true"></span>
-          <span>Browser & devices</span>
+          <span>Clients & devices</span>
           <span class="roadmap-route-state">Planned</span>
         </div>
       </div>
@@ -53,22 +53,23 @@ import Base from "../layouts/Base.astro";
           </span>
         </div>
         <h2 id="current-title">
-          The transaction
+          A portable
           <br />
-          foundation.
+          proposal format.
         </h2>
         <p class="roadmap-stage-copy">
-          A working local prototype establishes the transaction and owner approval model.
+          The local prototype packages proposals and owner signatures for exchange. Onchain
+          publication comes next.
         </p>
         <div class="roadmap-stage-content">
-          <ul class="roadmap-transfer-list" aria-label="Transaction foundation">
+          <ul class="roadmap-transfer-list" aria-label="Local proposal foundation">
             <li>
               <span class="roadmap-transfer-symbol" aria-hidden="true">
                 ↗
               </span>
               <div>
-                <h3>Portable transactions</h3>
-                <p>Keep the full transaction together for review.</p>
+                <h3>Complete proposals</h3>
+                <p>Keep all transaction fields in one portable format.</p>
               </div>
               <span class="roadmap-verified" aria-label="Verified locally">
                 ✓
@@ -79,8 +80,8 @@ import Base from "../layouts/Base.astro";
                 ◈
               </span>
               <div>
-                <h3>Owner authority</h3>
-                <p>Your Safe keeps its owners and approval rules.</p>
+                <h3>Proposal exchange</h3>
+                <p>Export proposals and owner signatures.</p>
               </div>
               <span class="roadmap-verified" aria-label="Verified locally">
                 ✓
@@ -91,8 +92,8 @@ import Base from "../layouts/Base.astro";
                 ≡
               </span>
               <div>
-                <h3>Independent execution</h3>
-                <p>Submit transactions directly through the Safe.</p>
+                <h3>Proposal integrity</h3>
+                <p>Check a proposal against its transaction hash.</p>
               </div>
               <span class="roadmap-verified" aria-label="Verified locally">
                 ✓
@@ -100,7 +101,7 @@ import Base from "../layouts/Base.astro";
             </li>
           </ul>
         </div>
-        <p class="roadmap-stage-foot">Working locally. The browser application is not live yet.</p>
+        <p class="roadmap-stage-foot">Local prototype. No onchain proposal store yet.</p>
       </article>
 
       <article class="roadmap-stage roadmap-stage-research" aria-labelledby="research-title">
@@ -113,17 +114,17 @@ import Base from "../layouts/Base.astro";
           </span>
         </div>
         <h2 id="research-title">
-          Put coordination
+          Rebuild the
           <br />
-          onchain.
+          pending queue.
         </h2>
         <p class="roadmap-stage-copy">
-          Researching onchain proposal and approval publication, so coordination can work without
-          Safe’s hosted transaction service.
+          Publish complete pending proposals and readable approval records onchain. Let clients
+          discover and reconstruct the queue without Safu’s database.
         </p>
         <div class="roadmap-stage-content">
           <div class="roadmap-review-sketch" aria-label="Onchain coordination research concept">
-            <p class="roadmap-sketch-label">ONCHAIN COORDINATION / RESEARCH</p>
+            <p class="roadmap-sketch-label">ONCHAIN RECORD / RESEARCH</p>
             <div class="roadmap-sketch-proposal">
               <span class="roadmap-document" aria-hidden="true">
                 <span></span>
@@ -131,17 +132,17 @@ import Base from "../layouts/Base.astro";
                 <span></span>
               </span>
               <div>
-                <strong>Proposals & approvals</strong>
-                <span>Available beyond one service</span>
+                <strong>Full pending proposals</strong>
+                <span>Transaction + approval records</span>
               </div>
             </div>
             <div class="roadmap-sketch-connector" aria-hidden="true">
               ↓
             </div>
             <div class="roadmap-sketch-owners">
-              <span>Publish</span>
+              <span>Discover</span>
               <span aria-hidden="true">→</span>
-              <span>Reconstruct independently</span>
+              <span>Reconstruct the queue</span>
             </div>
           </div>
           <div class="roadmap-research-note">
@@ -149,8 +150,8 @@ import Base from "../layouts/Base.astro";
               +
             </span>
             <p>
-              Publish enough information for another client to read proposals, verify approvals, and
-              rebuild coordination history.
+              Safe already supports onchain hash approvals. This work makes the complete pending
+              proposal and its approval record discoverable.
             </p>
           </div>
         </div>
@@ -169,13 +170,13 @@ import Base from "../layouts/Base.astro";
           </span>
         </div>
         <h2 id="future-title">
-          The browser
+          Use the queue
           <br />
-          application.
+          from any client.
         </h2>
         <p class="roadmap-stage-copy">
-          A browser application for people and agents, with independent coordination and owner
-          authority kept explicit.
+          A browser interface and agent tools can share the same public record. New signing methods
+          are a separate track.
         </p>
         <div class="roadmap-stage-content">
           <div class="roadmap-app-address">
@@ -189,20 +190,20 @@ import Base from "../layouts/Base.astro";
           </div>
           <ul class="roadmap-future-list">
             <li>
-              <h3>Browser coordination</h3>
-              <p>Review proposals and exchange approvals in one place.</p>
+              <h3>Multiple clients</h3>
+              <p>Read one proposal record from different applications.</p>
             </li>
             <li>
-              <h3>Device approvals</h3>
-              <p>Use passkeys alongside other owner signing methods.</p>
+              <h3>Agent tools</h3>
+              <p>Discover pending work through the shared public record.</p>
+            </li>
+            <li>
+              <h3>Optional device approvals</h3>
+              <p>Explore passkeys alongside existing signing methods.</p>
             </li>
             <li>
               <h3>Independent recovery</h3>
-              <p>Recover with the Safu domain and original devices unavailable.</p>
-            </li>
-            <li>
-              <h3>Interoperable clients</h3>
-              <p>Use proposals across clients, including tools for agents.</p>
+              <p>Test access without Safu’s domain or the original devices.</p>
             </li>
           </ul>
         </div>
@@ -220,8 +221,8 @@ import Base from "../layouts/Base.astro";
             release.
           </h2>
           <p>
-            Security review, physical device testing, and deployment verification determine when
-            planned features are ready.
+            Verify independent discovery and reconstruction before releasing the coordination layer.
+            Test new signing methods on their own track.
           </p>
           <a href="/security/">
             Our security approach <span aria-hidden="true">↗</span>
@@ -231,22 +232,22 @@ import Base from "../layouts/Base.astro";
           <li>
             <span aria-hidden="true">01</span>
             <div>
-              <h3>Use real devices</h3>
-              <p>Prove signing on the devices people will actually use.</p>
+              <h3>Rebuild without Safu</h3>
+              <p>Find pending proposals and approval records with a fresh client.</p>
             </div>
           </li>
           <li>
             <span aria-hidden="true">02</span>
             <div>
-              <h3>Test recovery</h3>
-              <p>Keep proposals usable independently and test recovery without Safu’s domain.</p>
+              <h3>Test missing services</h3>
+              <p>Keep coordination usable when a hosted index is unavailable.</p>
             </div>
           </li>
           <li>
             <span aria-hidden="true">03</span>
             <div>
-              <h3>Check the result</h3>
-              <p>Verify the released experience and the actual transaction outcome.</p>
+              <h3>Review new signers</h3>
+              <p>Test device approvals and recovery separately as those features arrive.</p>
             </div>
           </li>
         </ol>
