@@ -53,6 +53,10 @@ verification gates. It does not attest a deployed public-chain account.
   a zero-native-value CALL, retains its source evidence through Review/Edit and
   reuses the complete proposal, approval and execution checks. ABI association
   does not establish proxy dispatch, mutability, intent or effects.
+- [Token suggestions](token-discovery.md) explicitly query one selected Safe's
+  provider index, with bounded optional symbol labels and manual continuation.
+  Tracking uses the existing address preference and fresh token-read path;
+  indexed metadata never seeds Send units, balances or signing authority.
 - Explicit installed-wallet choice uses bounded EIP-6963 discovery with a legacy
   option. Only the selected provider receives permission requests. Changing wallets
   preserves genuine approvals and accepted submission references, refuses stale

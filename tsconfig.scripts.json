@@ -14,6 +14,8 @@
     "apps/app/test/contract-abi.browser.ts",
     "apps/app/test/contract-abi-worker.browser.ts",
     "scripts/contract-abi-worker-smoke.ts",
+    "scripts/token-discovery-worker-smoke.ts",
+    "apps/app/test/token-discovery.browser.ts",
     "scripts/safe-versions.ts",
     "scripts/publication.ts",
     "scripts/approval-publication.ts",

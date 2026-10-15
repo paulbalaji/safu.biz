@@ -20,6 +20,7 @@ import {
   updateTrackedTokens,
 } from "../tracked-tokens.js";
 import "./TrackedTokens.css";
+import { TokenDiscovery } from "./TokenDiscovery.js";
 
 type TokenResult = { snapshot: SafeTokenSnapshot } | { unavailable: string };
 /** Only settled display observations for the current Safe; never authority or persisted metadata. */
@@ -211,6 +212,18 @@ export function TrackedTokens({
           </button>
         </div>
       </div>
+      <TokenDiscovery
+        safe={safe}
+        tracked={tokens}
+        disabled={disabled}
+        onCloseFocus={() => heading.current?.focus()}
+        onTrack={(token) => {
+          mutate((current) =>
+            addTrackedToken(current, { chainId: safe.chainId, safe: safe.safe, token }),
+          );
+          setError(undefined);
+        }}
+      />
       {tokens.length >= MAX_TRACKED_TOKENS && (
         <p className="field-note">Tracking 8 tokens. Remove one to track another.</p>
       )}

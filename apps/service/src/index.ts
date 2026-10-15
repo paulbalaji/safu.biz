@@ -31,6 +31,8 @@ import {
 } from "@safu/core";
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
+import { tokenDiscoveryQuerySchema } from "@safu/core/token-discovery";
+import { discoverTokens, supportsTokenDiscovery, TokenDiscoveryError } from "./token-discovery.js";
 import {
   createContractAbiClient,
   createContractAbiLookup,
@@ -61,6 +63,7 @@ const MAX_CONCURRENT_READS = 8;
 const MAX_CONCURRENT_DISCOVERY = 2;
 const MAX_CONCURRENT_SIMULATIONS = 2;
 const MAX_SIMULATIONS_PER_MINUTE = 6;
+const MAX_TOKEN_DISCOVERY_PER_MINUTE = 6;
 const MAX_READS_PER_MINUTE = 30;
 const MAX_RATE_ENTRIES = 512;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -326,6 +329,7 @@ const configurationSchema = z
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
+  tokenDiscoveryFetch?: typeof fetch;
   functionSignaturesFetch?: typeof fetch;
   contractAbiFetch?: typeof fetch;
   contractAbiClientFactory?: (chain: ConfiguredChain, signal: AbortSignal) => ContractAbiClient;
@@ -498,19 +502,33 @@ export function createApp(options: AppOptions = {}) {
   // Isolate-local admission control bounds provider work. It is not a global quota.
   const rpcRates = new Map<string, { start: number; count: number }>();
   const discoveryRates = new Map<string, { start: number; count: number }>();
+  const tokenDiscoveryRates = new Map<string, { start: number; count: number }>();
   const simulationRates = new Map<string, { start: number; count: number }>();
   const discoveryStarts: number[] = [];
+  const tokenDiscoveryStarts: number[] = [];
   const prefixes = options.discoveryChainPrefixes ?? discoveryChainPrefixes;
 
   async function withRead(
     context: ServiceContext,
     action: (signal: AbortSignal) => Promise<Response>,
-    category: "rpc" | "discovery" | "simulation" = "rpc",
+    category: "rpc" | "discovery" | "token-discovery" | "simulation" = "rpc",
     onTimeout?: () => Response,
   ) {
     const rates =
-      category === "rpc" ? rpcRates : category === "discovery" ? discoveryRates : simulationRates;
-    const limit = category === "simulation" ? MAX_SIMULATIONS_PER_MINUTE : MAX_READS_PER_MINUTE;
+      category === "rpc"
+        ? rpcRates
+        : category === "discovery"
+          ? discoveryRates
+          : category === "token-discovery"
+            ? tokenDiscoveryRates
+            : simulationRates;
+    const limit =
+      category === "simulation"
+        ? MAX_SIMULATIONS_PER_MINUTE
+        : category === "token-discovery"
+          ? MAX_TOKEN_DISCOVERY_PER_MINUTE
+          : MAX_READS_PER_MINUTE;
+    const indexed = category === "discovery" || category === "token-discovery";
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
     const previous = rates.get(ip);
@@ -519,7 +537,7 @@ export function createApp(options: AppOptions = {}) {
     }
     if (
       activeReads >= MAX_CONCURRENT_READS ||
-      (category === "discovery" && activeDiscovery >= MAX_CONCURRENT_DISCOVERY) ||
+      (indexed && activeDiscovery >= MAX_CONCURRENT_DISCOVERY) ||
       (category === "simulation" && activeSimulations >= MAX_CONCURRENT_SIMULATIONS)
     )
       throw new ApiError(429, "busy", "Service is busy; try again shortly");
@@ -534,7 +552,7 @@ export function createApp(options: AppOptions = {}) {
         : { start: time, count: 1 },
     );
     activeReads += 1;
-    if (category === "discovery") activeDiscovery += 1;
+    if (indexed) activeDiscovery += 1;
     if (category === "simulation") activeSimulations += 1;
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -556,7 +574,7 @@ export function createApp(options: AppOptions = {}) {
       clearTimeout(timer);
       context.req.raw.signal.removeEventListener("abort", abort);
       activeReads -= 1;
-      if (category === "discovery") activeDiscovery -= 1;
+      if (indexed) activeDiscovery -= 1;
       if (category === "simulation") activeSimulations -= 1;
     }
   }
@@ -574,6 +592,8 @@ export function createApp(options: AppOptions = {}) {
     );
   });
   app.onError((error, context) => {
+    if (error instanceof TokenDiscoveryError)
+      return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof ContractAbiLookupError || error instanceof FunctionSignatureLookupError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof ApiError)
@@ -638,6 +658,50 @@ export function createApp(options: AppOptions = {}) {
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
     return context.json(configuredChainsSchema.parse({ chains }));
+  });
+  app.get("/api/token-discovery", (context) => {
+    const query = z
+      .strictObject({
+        chainId: z.tuple([chainKey]).transform(([value]) => Number(value)),
+        safe: z.tuple([z.string()]).transform(([value]) => value),
+        pageKey: z
+          .tuple([z.string()])
+          .transform(([value]) => value)
+          .optional(),
+      })
+      .parse(context.req.queries());
+    const reference = tokenDiscoveryQuerySchema.parse(query);
+    const chain = selectedChain(context, reference.chainId);
+    if (!supportsTokenDiscovery(chain.chainId, chain.rpcUrl))
+      throw new ApiError(
+        404,
+        "token_discovery_unsupported",
+        "Token suggestions are not supported on this network. You can still track a token by address.",
+      );
+    const time = now();
+    while (tokenDiscoveryStarts.length && time - (tokenDiscoveryStarts[0] ?? time) >= 1000)
+      tokenDiscoveryStarts.shift();
+    if (tokenDiscoveryStarts.length >= 2)
+      throw new ApiError(
+        429,
+        "rate_limited",
+        "Too many token suggestion requests; try again shortly",
+      );
+    return withRead(
+      context,
+      async (signal) => {
+        tokenDiscoveryStarts.push(time);
+        return context.json(
+          await discoverTokens(reference, {
+            rpcUrl: chain.rpcUrl,
+            signal,
+            fetcher: options.tokenDiscoveryFetch ?? fetch,
+            now,
+          }),
+        );
+      },
+      "token-discovery",
+    );
   });
   app.get("/api/discovery/chains", (context) => {
     const chainIds = configuredChains(context.env)
