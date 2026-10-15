@@ -16,7 +16,8 @@ Public pending intent is an explicit privacy tradeoff.
 
 The initial separate docs deployment and build splitting have been retired.
 Astro builds one `dist/` asset tree for the personal `safu-marketing` Worker.
-`app.safu.biz` remains reserved for the application.
+The separate browser application is available at `app.safu.biz`; the overview
+links to its early prototype.
 
 Verification covers all four output routes, their canonical URLs, local links,
 assets, anchors, zero client scripts, Astro diagnostics, native quality checks,
