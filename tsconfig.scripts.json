@@ -11,6 +11,9 @@
     "scripts/app-smoke.ts",
     "scripts/wallet-choice-smoke.ts",
     "apps/app/test/token-send.browser.ts",
+    "apps/app/test/contract-abi.browser.ts",
+    "apps/app/test/contract-abi-worker.browser.ts",
+    "scripts/contract-abi-worker-smoke.ts",
     "scripts/safe-versions.ts",
     "scripts/publication.ts",
     "scripts/approval-publication.ts"

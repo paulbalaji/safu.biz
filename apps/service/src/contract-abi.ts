@@ -66,9 +66,11 @@ const sourceSchema = z.object({
 
 export class ContractAbiLookupError extends Error {
   constructor(
-    readonly status: 429 | 502 | 504,
+    readonly status: 404 | 409 | 429 | 502 | 504,
     readonly code:
       | "contract_abi_unavailable"
+      | "contract_abi_not_found"
+      | "contract_abi_code_mismatch"
       | "contract_abi_rate_limited"
       | "contract_abi_timeout",
     message: string,
@@ -174,6 +176,14 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
           await response.body?.cancel();
           sourceController.signal.throwIfAborted();
         }
+        if (response.status === 404) {
+          await response.body?.cancel();
+          throw new ContractAbiLookupError(
+            404,
+            "contract_abi_not_found",
+            "Sourcify has no verified contract record for this address. The call remains unknown.",
+          );
+        }
         if (response.status === 429 || response.status >= 500) {
           const value = response.headers.get("retry-after");
           const seconds =
@@ -265,7 +275,12 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
           params: [reference.address, { blockHash: header.hash, requireCanonical: true }],
         }),
       );
-      if (code !== source.runtimeBytecode.onchainBytecode) throw unavailable();
+      if (code !== source.runtimeBytecode.onchainBytecode)
+        throw new ContractAbiLookupError(
+          409,
+          "contract_abi_code_mismatch",
+          "The inspected code differs from Sourcify’s stored runtime. This ABI cannot explain the call.",
+        );
       const finalHeader = headerSchema.parse(
         await request({
           method: "eth_getBlockByNumber",

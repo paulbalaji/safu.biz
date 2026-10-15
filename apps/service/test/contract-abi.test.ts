@@ -155,6 +155,54 @@ afterEach(() => {
 });
 
 describe("explicit code-associated ABI lookup", () => {
+  it("distinguishes a missing Sourcify record without claiming no source exists elsewhere", async () => {
+    const source = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(packet()));
+    const factory = vi.fn(() =>
+      createContractAbiClient("http://127.0.0.1:8545", new AbortController().signal),
+    );
+    const ledger = mockRpc();
+    const app = createApp({
+      contractAbiFetch: source,
+      contractAbiClientFactory: factory,
+      now: () => 0,
+    });
+    const missing = await app.request(path, {}, env);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      error: {
+        code: "contract_abi_not_found",
+        message:
+          "Sourcify has no verified contract record for this address. The call remains unknown.",
+      },
+    });
+    expect(factory).not.toHaveBeenCalled();
+    expect(ledger).toHaveLength(0);
+    expect((await app.request(path, {}, env)).status).toBe(200);
+  });
+  it("reports differing source/runtime bytes without returning ABI evidence or retrying", async () => {
+    const ledger = mockRpc((rpc) =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: rpc.id,
+        result: rpc.method === "eth_getCode" ? "0x6001" : reply(rpc),
+      }),
+    );
+    const response = await createApp({
+      contractAbiFetch: async () => Response.json(packet()),
+    }).request(path, {}, env);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: "contract_abi_code_mismatch",
+        message:
+          "The inspected code differs from Sourcify’s stored runtime. This ABI cannot explain the call.",
+      },
+    });
+    expect(ledger).toHaveLength(3);
+  });
   it.each(["exact_match", "match"])(
     "binds %s source ABI to one named canonical RPC block, without stronger match claims",
     async (runtimeMatch) => {
@@ -401,7 +449,7 @@ describe("explicit code-associated ABI lookup", () => {
       const response = await createApp({
         contractAbiFetch: async () => Response.json(packet()),
       }).request(path, {}, env);
-      expect(response.status).toBe(502);
+      expect(response.status).toBe(variant === "different" ? 409 : 502);
       expect(await response.text()).not.toContain("PRIVATE");
       expect(ledger.length).toBe(
         variant === "chain"
