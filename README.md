@@ -24,6 +24,7 @@ pnpm test
 pnpm demo
 pnpm safe:versions
 pnpm publication:demo
+pnpm approval:demo
 ```
 
 The demo starts an isolated Anvil instance on a free loopback port, deploys the
@@ -78,8 +79,9 @@ variants, with **EIP-712 EOA signatures**. Receipt verification uses the selecte
 release's event layout: 1.3.0 stores the transaction hash in event data; later
 releases index it. A successful outer receipt alone is insufficient.
 Contract-owner signatures, passkeys and owner enrollment remain planned.
-Local-only proposal publication and exact-receipt import/recovery now have a
-[working CLI slice](docs/proposal-publication.md); no publisher is publicly deployed.
+Local-only full-proposal publication and separately relayed EOA signatures have
+[exact-receipt import and offline recovery](docs/approval-publication.md).
+No publisher is publicly deployed.
 Checking `VERSION()` and hash agreement does not attest
 an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)
 and [contract provenance](docs/contracts.md) before extending the supported scope.

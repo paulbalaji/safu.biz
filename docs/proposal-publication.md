@@ -2,8 +2,9 @@
 
 This milestone makes a complete unsigned Safe proposal recoverable from one
 explicit publication receipt. It is a local prototype: no publisher is deployed
-on a public network, no approvals are published, and no pending-history scanner
-or hosted proposal database is introduced.
+on a public network, and no pending-history scanner or hosted proposal database
+is introduced. [Separate EOA signature publication](approval-publication.md) extends
+this format without changing its envelope or event.
 
 `contracts/src/ProposalPublisher.sol` is original MIT code. It has no constructor
 arguments, storage writes, external calls, owner/module status, executor, payable
@@ -62,8 +63,7 @@ pnpm safu publication-import --chain-id 31337 --publisher <address> \
 pnpm safu publication-recover --evidence evidence.json --out offline.json
 ```
 
-`publication-publish` is the only
-new write command: it requires an HTTP loopback root URL without credentials,
+`publication-publish` is a local write command: it requires an HTTP loopback root URL without credentials,
 query, fragment or path, proposal/RPC chain 31337, and an Anvil client identity.
 It rejects public RPCs even when `SAFU_PRIVATE_KEY` is present. It checks the Safe
 hash oracle without requiring the current nonce or owner membership, publishes
@@ -145,7 +145,7 @@ Temporary chain/file state is removed on success and failure.
 
 ## Remaining gates
 
-No approvals publisher, native `approveHash` packing, contract-owner assertions,
+No public publisher deployment, native `approveHash` packing, contract-owner assertions,
 passkeys, broad history discovery, spam-resistant inbox, reorg cursor, archival
 service, public deployment or chain-independent finality policy is implemented.
 Full logs allow wrapper recovery but require retained canonical chain history
