@@ -7,6 +7,9 @@ export default defineConfig(({ mode }) => ({
     compatibilityDate: "2026-10-15",
     workersDev: true,
     previewUrls: false,
+    // This execution workload requires Workers Paid. Free-plan uploads reject
+    // an explicit CPU budget rather than silently relying on burst tolerance.
+    limits: { cpuMs: 250 },
     domains: mode === "prod" ? ["app.safu.biz"] : [],
     assets: { runWorkerFirst: true, notFoundHandling: "single-page-application" },
     env: {

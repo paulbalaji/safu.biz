@@ -96,3 +96,12 @@ attested Safe call rather than repeating expensive JavaScript curve recovery.
 Node microbenchmarks and local Workers tests do not prove a deployed plan's CPU
 allowance; resource measurements and production readback must be reported with
 their actual environment and limits.
+
+## Deployment CPU budget
+
+The Worker configuration requires an explicit 250 ms CPU limit. Cloudflare rejects
+this setting on Workers Free; enabling a paid plan is a separate billing action.
+The runtime probe exceeded the published Free budget even after duplicate hashes
+were removed. Successful probe HTTP responses alone did not establish capacity.
+Do not remove the explicit budget to bypass that deployment check. Local tests and
+Node benchmarks are not production CPU qualification.

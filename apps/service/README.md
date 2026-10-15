@@ -168,3 +168,9 @@ returns at most 64 selected Safe outcome logs without truncating evidence.
 Missing transactions or receipts remain pending; inconsistent or oversized
 evidence is explicitly unverified. Neither endpoint establishes finality or
 authorizes a wallet request.
+
+The execution Worker requires Workers Paid and configures a 250 ms CPU limit.
+Cloudflare rejects that setting on Free, preventing an accidental rollout that
+relies on temporary CPU overage tolerance. A paid subscription and its usage
+charges require owner approval; deploying configuration does not authorize a
+billing change. See [execution resource limits](../../docs/browser-execution.md).
