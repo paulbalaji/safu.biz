@@ -70,6 +70,9 @@ describe("saved Safe picker", () => {
     expect(markup).toContain('data-testid="stay-on-safe"');
     expect(markup).toContain('data-testid="switch-safe"');
     expect(markup).toContain("clears the approvals collected here");
+    expect(markup).toContain("Base");
+    expect(markup).toContain(address);
+    expect(markup).not.toContain("Ethereum");
     expect(markup).not.toContain('data-testid="safe-picker-option"');
   });
   it("does not keep a stale deleted confirmation target or invent a saved-account list", () => {

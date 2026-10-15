@@ -79,6 +79,13 @@ export function SafePicker(props: SafePickerProps) {
             Switching to <strong>{pending.name}</strong> clears the approvals collected here. Stay
             to download them first, or switch and clear this review.
           </p>
+          <p className="safe-picker-description" data-testid="safe-picker-confirm-target">
+            <small>
+              {props.chains.find((chain) => chain.chainId === pending.chainId)?.name ??
+                `Chain ${pending.chainId}`}
+            </small>
+            <code>{pending.safe}</code>
+          </p>
           <div>
             <button
               className="button button-light"
