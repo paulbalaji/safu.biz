@@ -149,7 +149,7 @@ describe("optional candidate discovery", () => {
     expect(String(url)).toBe(
       `https://api.safe.global/tx-service/fixture/api/v2/owners/${owner}/safes/?limit=20&offset=0`,
     );
-    expect(init?.redirect).toBe("error");
+    expect(init?.redirect).toBe("manual");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic.key");
   });
   it("derives pagination locally and never fetches a supplied next URL", async () => {
@@ -200,7 +200,7 @@ describe("optional candidate discovery", () => {
     ).toBe("unsupported");
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it.each([401, 403, 404, 429, 502])(
+  it.each([301, 302, 303, 307, 308, 401, 403, 404, 429, 502])(
     "keeps upstream HTTP %i failures honest and never retries",
     async (status) => {
       const { app, fetcher } = discovery(
