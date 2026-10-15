@@ -34,6 +34,10 @@ Solidity must be within Foundry's `contracts/src/`, `contracts/test/`, or
 `contracts/script/` roots. Compiler and Soldeer configuration participate in the
 policy hash. Downloaded upstream contracts retain their own notices and are not
 classified as first-party code.
+Lint writes to `contracts/cache/lint/out` with its own compiler cache. Foundry1.5
+lint can overwrite shared build artifacts with ABI-only output when it recompiles
+changed source; subsequent builds/tests can silently skip those executable tests.
+The separate generated paths preserve deployment bytecode and test discovery.
 
 Astro components under `apps/site/src/` have a dedicated gate:
 
@@ -122,3 +126,23 @@ build profiles. Its Depot workflow records the exact previous/current hash pair.
 The scanner, exclusions, lint rules, and zero accepted findings remain unchanged.
 The root formatter now includes the first-party JavaScript compiler bridge; only
 Solidity and generated/vendor contract paths are excluded from Oxfmt.
+
+The first-party proposal publisher adds an actual Solidity 0.8.30 source consumer.
+Its policy migration changes the four old-release `src` roots from `src`
+to `releases/<version>/src`; explicit upstream entrypoints still build on 0.7.6.
+Keeping the shared root would compile the publisher with the wrong compiler;
+moving it outside the checked first-party roots would omit required coverage.
+Neither alternative is used. The native lint command also isolates its generated
+artifacts/cache, with an actual build→lint→test regression witness. Locks,
+compiler settings, source inventory, exclusions, lint rules and accepted finding
+counts remain unchanged. The exact reviewed
+configuration transition is:
+
+```text
+8ce863c4e1d23e40836bb4fea0c16ee4f526108d6e80ad441717ec10b4a7df2c
+ddb4a6a1d9a7236d523b6ce1eef9a07ed11d4e19701f254f40958056848b0386
+```
+
+The integration owner activates that old:new pair through the existing reviewed
+policy-migration process. This is a configuration migration, not permission to
+accept or refresh lint debt.

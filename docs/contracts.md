@@ -1,6 +1,8 @@
 # Contract provenance and execution fixtures
 
-Safu has no production contracts. Local fixtures exercise Safe 1.3.0, 1.4.0,
+Safu has no publicly deployed first-party contracts. An original MIT stateless
+proposal publisher now has a local receipt/recovery consumer; it grants no Safe
+authority. Local fixtures exercise Safe 1.3.0, 1.4.0,
 1.4.1, and 1.5.0, each as the base account and SafeL2 variant: eight released
 implementations, factory-created proxies, and three EOA owners at threshold two.
 The coordinator gains no owner or module authority.
@@ -38,6 +40,15 @@ Cancun output. Tests deploy the older compiler's artifacts rather than importing
 older implementations into their 0.8.30 compilation. Generated artifacts and
 dependencies stay out of Git. Future upstream changes need explicit, documented
 overrides; never edit fetched source.
+
+The new publisher retains the default 0.8.30/Cancun compiler. Each 0.7.6 release
+profile has its own empty source root and explicit upstream entrypoints so it
+does not accidentally compile the first-party publisher. No upstream pin,
+compiler, output setting or native first-party check changes. Its constructor
+takes no arguments; the artifact is
+`contracts/out/ProposalPublisher.sol/ProposalPublisher.json`. See
+[proposal publication](proposal-publication.md) for its flat versioned encoding,
+untrusted claimed hash, client validation and receipt measurements.
 
 ## Local runtime interfaces
 

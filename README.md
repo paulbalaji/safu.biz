@@ -23,6 +23,7 @@ pnpm check
 pnpm test
 pnpm demo
 pnpm safe:versions
+pnpm publication:demo
 ```
 
 The demo starts an isolated Anvil instance on a free loopback port, deploys the
@@ -76,8 +77,10 @@ The CLI supports **Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0**, including their L2
 variants, with **EIP-712 EOA signatures**. Receipt verification uses the selected
 release's event layout: 1.3.0 stores the transaction hash in event data; later
 releases index it. A successful outer receipt alone is insufficient.
-Contract-owner signatures, passkeys, owner enrollment, and onchain proposal
-publication are planned. Checking `VERSION()` and hash agreement does not attest
+Contract-owner signatures, passkeys and owner enrollment remain planned.
+Local-only proposal publication and exact-receipt import/recovery now have a
+[working CLI slice](docs/proposal-publication.md); no publisher is publicly deployed.
+Checking `VERSION()` and hash agreement does not attest
 an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)
 and [contract provenance](docs/contracts.md) before extending the supported scope.
 
@@ -98,8 +101,8 @@ is local to the open review and is lost on leaving or reloading, so download fir
 Files are limited to 16 and 1 MiB total per import, with at most 256 entries.
 Saved bookmarks contain only network, address,
 and name in browser storage; no signing material or authority state is persisted. A separate, explicit execution action submits a complete owner quorum through the connected wallet.
-Pending proposals are exchanged as files until onchain publication and discovery
-are implemented; the app does not display a fabricated pending queue.
+The browser still exchanges pending proposals as files; it does not display a
+fabricated pending queue or integrate the local publication CLI yet.
 
 Review explains standard-shaped token transfers and approvals, preserves ambiguous
 interpretations, and expands possible MultiSend batches within fixed bounds. Raw
@@ -163,7 +166,7 @@ including Astro templates, runs through Oxfmt.
 
 ## Contribute
 
-Run `pnpm check`, `pnpm test`, `pnpm demo`, `pnpm safe:versions`, and
+Run `pnpm check`, `pnpm test`, `pnpm demo`, `pnpm safe:versions`, `pnpm publication:demo`, and
 `pnpm app:smoke` before a behavior-changing PR.
 Quality policy and diagnostic fingerprints are checked against the merge base;
 ordinary CI cannot refresh a baseline to hide findings. See

@@ -46,7 +46,16 @@ export const SCAN_POLICY = {
   ],
   solidityCommands: [
     ["forge", "fmt", "--check"],
-    ["forge", "lint", "--deny", "notes"],
+    [
+      "forge",
+      "lint",
+      "--deny",
+      "notes",
+      "--out",
+      "cache/lint/out",
+      "--cache-path",
+      "cache/lint/cache",
+    ],
   ],
 };
 

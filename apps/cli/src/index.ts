@@ -12,9 +12,16 @@ import {
   MAX_EXECUTION_GAS,
   MAX_OWNER_SIGNATURES,
   SUPPORTED_SAFE_VERSIONS,
+  publicationReferenceSchema,
   type OwnerSignature,
 } from "@safu/core";
 import { connect, executeProposal, localAccount, signProposal } from "./runtime.js";
+import {
+  importPublishedProposal,
+  localPublicationUrl,
+  publishLocalProposal,
+  recoverPublicationFile,
+} from "./publication.js";
 
 const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
 Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
@@ -26,10 +33,17 @@ Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2
   safu sign --proposal <file> --rpc-url <url> --out <signature-file>
   safu simulate --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
   safu execute --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
+  safu publication-publish --proposal <file> --publisher <address> --rpc-url <local-anvil-url>
+  safu publication-import --chain-id <id> --publisher <address> --transaction-hash <hash>
+                          --log-index <n> --rpc-url <url> --out <proposal-file>
+  safu publication-recover --evidence <file> --out <proposal-file>
 
 decode explains a proposal offline; contract behavior remains unverified.
 sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
 execute broadcasts after a fresh quorum check and successful simulation.
+publication-publish is local Anvil only (HTTP loopback, chain31337); it grants no approval.
+publication-import reads an exact receipt, canonical header and fresh Safe hash oracle.
+publication-recover checks exported bytes offline; chain inclusion remains unverified.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
@@ -86,6 +100,10 @@ async function main() {
       signatures: { type: "string" },
       "rpc-url": { type: "string" },
       "gas-limit": { type: "string" },
+      publisher: { type: "string" },
+      "transaction-hash": { type: "string" },
+      "log-index": { type: "string" },
+      evidence: { type: "string" },
       out: { type: "string" },
     },
   });
@@ -105,6 +123,38 @@ async function main() {
     gasLimit = BigInt(value);
   }
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
+  if (command === "publication-recover") {
+    const recovered = recoverPublicationFile(await readJson(required(values, "evidence")));
+    await saveJson(required(values, "out"), recovered.proposal);
+    process.stdout.write(`${JSON.stringify(recovered, null, 2)}\n`);
+    return;
+  }
+  if (command === "publication-import") {
+    const reference = publicationReferenceSchema.parse({
+      chainId: Number(required(values, "chain-id")),
+      publisher: required(values, "publisher"),
+      transactionHash: required(values, "transaction-hash"),
+      logIndex: Number(required(values, "log-index")),
+    });
+    const recovered = await importPublishedProposal(reference, required(values, "rpc-url"));
+    await saveJson(required(values, "out"), recovered.proposal);
+    process.stdout.write(
+      `${JSON.stringify(recovered, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value), 2)}\n`,
+    );
+    return;
+  }
+  if (command === "publication-publish") {
+    const rpcUrl = localPublicationUrl(required(values, "rpc-url"));
+    const proposal = parseProposal(await readJson(required(values, "proposal")));
+    const publisher = publicationReferenceSchema.shape.publisher.parse(
+      required(values, "publisher"),
+    );
+    const result = await publishLocalProposal(proposal, publisher, rpcUrl, privateKey());
+    process.stdout.write(
+      `${JSON.stringify(result, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value), 2)}\n`,
+    );
+    return;
+  }
   if (command === "propose") {
     const operation = values.operation ?? "0";
     if (operation !== "0" && operation !== "1") throw new Error("--operation must be 0 or 1");

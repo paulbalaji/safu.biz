@@ -7,7 +7,7 @@
     "deps": "sh scripts/deps.sh",
     "build": "sh scripts/build.sh",
     "test": "forge test",
-    "lint": "forge fmt --check && forge lint",
+    "lint": "forge fmt --check && forge lint --deny notes --out cache/lint/out --cache-path cache/lint/cache",
     "format": "forge fmt",
     "format:check": "forge fmt --check"
   },
