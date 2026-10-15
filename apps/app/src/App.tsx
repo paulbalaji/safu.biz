@@ -1226,7 +1226,12 @@ export function App() {
         isCurrent: () => token === revision.current,
       });
       if (token !== revision.current) return;
-      setInspection(plan.simulation.state);
+      setInspection({
+        ...plan.simulation.state,
+        ...(plan.simulation.nativeBatchRuntime
+          ? { nativeBatchRuntime: plan.simulation.nativeBatchRuntime }
+          : {}),
+      });
       setSafe(plan.simulation.state);
       setExecutionPlan(plan);
       setExecutionPhase("checked");
@@ -1290,7 +1295,12 @@ export function App() {
       );
       if (result.status === "changed") {
         if (token !== revision.current) return;
-        setInspection(result.plan.simulation.state);
+        setInspection({
+          ...result.plan.simulation.state,
+          ...(result.plan.simulation.nativeBatchRuntime
+            ? { nativeBatchRuntime: result.plan.simulation.nativeBatchRuntime }
+            : {}),
+        });
         setSafe(result.plan.simulation.state);
         setExecutionPlan(result.plan);
         setExecutionPhase("checked");

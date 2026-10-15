@@ -294,7 +294,11 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
         assert.equal(simulation.data, encodeExecuteTransaction(reviewed, packed));
         assert.equal(simulation.state.contractHash, reviewed.safeTxHash);
         assert.equal(simulation.sender, input.owner);
-        assertNativeBatchRuntimeProof(reviewed, simulation.state, simulation.nativeBatchRuntime);
+        assertNativeBatchRuntimeProof(
+          reviewed,
+          { ...simulation.state, blockHash: simulation.blockHash },
+          simulation.nativeBatchRuntime,
+        );
         await page.getByTestId("simulation-summary").waitFor();
         assert.equal(
           await page.getByTestId("native-batch-proof").count(),
@@ -584,6 +588,15 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       clearTimeout(submittedTimer);
     }
     await page.getByTestId("pending-submission").waitFor();
+    assert.equal(
+      await page.getByTestId("native-batch-proof").count(),
+      1,
+      "The checked helper identity must remain visible while the wallet submission is pending",
+    );
+    assert.match(
+      (await page.getByTestId("native-batch-proof").textContent()) ?? "",
+      new RegExp(NATIVE_BATCH_HELPER.codeHash),
+    );
     await page.getByTestId("account-home").click();
     await page
       .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.otherSafe}"]`)

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -221,11 +222,25 @@ async function main() {
     const proxyArtifact = officialSchema.parse(
       JSON.parse(await readFile(resolve("contracts/artifacts/safe-1.5.0/SafeProxy.json"), "utf8")),
     );
-    const helperArtifact = officialSchema.parse(
-      JSON.parse(
-        await readFile(resolve("contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json"), "utf8"),
-      ),
+    const helperProvenance = z
+      .object({
+        artifact: z.object({
+          path: z.literal("contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json"),
+          bytes: z.number().int().positive(),
+          sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        }),
+      })
+      .parse(
+        JSON.parse(await readFile(resolve("docs/native-batch-runtime-provenance.json"), "utf8")),
+      );
+    const helperBytes = await readFile(resolve(helperProvenance.artifact.path));
+    assert.equal(helperBytes.byteLength, helperProvenance.artifact.bytes);
+    assert.equal(
+      createHash("sha256").update(helperBytes).digest("hex"),
+      helperProvenance.artifact.sha256,
+      "The helper artifact must match its pristine upstream provenance",
     );
+    const helperArtifact = officialSchema.parse(JSON.parse(helperBytes.toString("utf8")));
     const helper = getAddress("0x9641d764fc13c8B624c04430C7356C1C7C8102e2");
     const helperCode: Hex = `0x${helperArtifact.deployedBytecode.slice(2)}`;
     assert.equal((helperCode.length - 2) / 2, 410);
