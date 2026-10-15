@@ -12,7 +12,9 @@ export default defineConfig(({ mode }) => ({
     env: {
       ASSETS: bindings.assets(),
       ALCHEMY_API_KEY: bindings.secret(),
-      SAFE_API_KEY: bindings.secret(),
+      ...(process.env.SAFU_AUTHENTICATED_DISCOVERY === "1"
+        ? { SAFE_API_KEY: bindings.secret() }
+        : {}),
       SAFU_RPC_URLS_JSON: bindings.text(process.env.SAFU_RPC_URLS_JSON ?? "{}"),
     },
   },

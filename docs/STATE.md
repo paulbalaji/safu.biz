@@ -29,6 +29,11 @@ verification gates. It does not attest a deployed public-chain account.
   state before and after the wallet prompt and rejects stale proposal/account results.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
+- Optional wallet discovery suggests direct-owner accounts through Safe's index
+  only during import. Explicit selections receive fresh RPC ownership verification
+  before browser-local bookmarks are created. Manual address import remains available;
+  index failures and partial coverage are visible, with bounded retries and manual resume.
+  Saved account names can be edited in discovery or Manage Safes without account RPC.
 - Static Astro product website with overview, architecture, security, and roadmap
   pages on safu.biz, one deployment, and no client JavaScript.
 - Zero-debt quality baseline, owned-source inventory, merge-base checks,

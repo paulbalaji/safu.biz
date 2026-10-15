@@ -1047,6 +1047,7 @@ async function main() {
       "Only selected accounts with real current membership are imported",
     );
     assert.equal(JSON.stringify(importedBookmarks).includes(foreignSafe), false);
+    await discoveryRow(safe).getByText("Saved in this browser", { exact: true }).waitFor();
     await discoveryRow(safe).getByRole("textbox").fill("Discovery treasury renamed");
     await discoveryRow(safe).getByRole("button", { name: "Save name" }).click();
     await home();
@@ -1138,6 +1139,139 @@ async function main() {
       "Discovery, import verification and alias management must not request signatures",
     );
     await page.unroute("**/api/import/verify");
+    // Retry behavior uses synthetic candidate sources and network metadata only.
+    // The real Worker/Anvil ownership checks above remain untouched.
+    await page.unroute("**/api/discovery/chains");
+    await page.unroute("**/api/discovery?**");
+    const retryChainIds = [31337, 31338, 31339];
+    const retryRequests: number[] = [];
+    let retryMode: "transient" | "persistent" | "normal" = "transient";
+    await page.route("**/api/chains", (route) =>
+      route.fulfill({
+        json: {
+          chains: retryChainIds.map((chainId) => ({
+            chainId,
+            name: `Discovery fixture ${chainId}`,
+            nativeCurrencySymbol: "ETH",
+            nativeCurrencyDecimals: 18,
+          })),
+        },
+      }),
+    );
+    await page.route("**/api/discovery/chains", (route) =>
+      route.fulfill({ json: { chainIds: retryChainIds } }),
+    );
+    await page.route("**/api/discovery?**", async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      assert.equal(query.get("owner"), owners[0].address);
+      assert.equal(query.get("offset"), "0");
+      const chainId = Number(query.get("chainId"));
+      assert.ok(retryChainIds.includes(chainId), "Retry stays within configured networks");
+      retryRequests.push(chainId);
+      const attempts = retryRequests.filter((requested) => requested === chainId).length;
+      const limited =
+        chainId === 31338 &&
+        (retryMode === "persistent" || (retryMode === "transient" && attempts <= 2));
+      await route.fulfill({
+        json: {
+          owner: owners[0].address,
+          chainId,
+          status: limited ? "rate_limited" : "ok",
+          safes: limited ? [] : [safe],
+          nextOffset: null,
+        },
+      });
+    });
+    async function beginRetrySearch(mode: typeof retryMode) {
+      retryMode = mode;
+      retryRequests.length = 0;
+      await clearImports();
+      await page.getByTestId("discover-wallet").click();
+      await page.getByTestId("discovery-view").waitFor();
+    }
+    await beginRetrySearch("transient");
+    await page
+      .getByTestId("discovery-progress")
+      .filter({ hasText: "Checked 3 of 3 networks" })
+      .waitFor();
+    assert.deepEqual(
+      retryRequests,
+      [31337, 31338, 31338, 31338, 31339],
+      "Two transient limits retry the same network and do not skip the next one",
+    );
+    assert.equal(await page.getByTestId("discovery-row").count(), 3);
+
+    await beginRetrySearch("persistent");
+    await page
+      .getByTestId("discovery-progress")
+      .filter({ hasText: "Checked 1 of 3 networks" })
+      .waitFor();
+    await page
+      .getByTestId("discovery-partial")
+      .filter({ hasText: "2 networks remain unchecked" })
+      .waitFor();
+    assert.deepEqual(
+      retryRequests,
+      [31337, 31338, 31338, 31338],
+      "A persistent limit stops after at most two automatic retries",
+    );
+    const retainedRow = page.locator(`[data-testid="discovery-row"][data-safe-id="31337:${safe}"]`);
+    await retainedRow.getByRole("textbox").fill("Keep this discovery alias");
+    retryMode = "normal";
+    await page.getByTestId("discovery-retry").click();
+    await page
+      .getByTestId("discovery-progress")
+      .filter({ hasText: "Checked 3 of 3 networks" })
+      .waitFor();
+    assert.deepEqual(
+      retryRequests,
+      [31337, 31338, 31338, 31338, 31338, 31339],
+      "Manual resume retries failed/unvisited networks without refetching successful ones",
+    );
+    assert.equal(
+      await page.getByTestId("discovery-row").count(),
+      3,
+      "Resume does not duplicate candidate rows",
+    );
+    assert.equal(await retainedRow.getByRole("textbox").inputValue(), "Keep this discovery alias");
+    assert.equal(await page.getByTestId("discovery-partial").count(), 0);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+      null,
+      "Retry and resume never automatically save candidate accounts",
+    );
+
+    await beginRetrySearch("persistent");
+    await page.getByText("Network coverage and discovery", { exact: true }).click();
+    await page.getByText("Discovery limit reached", { exact: true }).waitFor();
+    assert.deepEqual(retryRequests, [31337, 31338]);
+    await home();
+    await delay(2000);
+    assert.deepEqual(
+      retryRequests,
+      [31337, 31338],
+      "Home during retry backoff stops queued discovery requests",
+    );
+    assert.equal(await page.getByTestId("discovery-view").count(), 0);
+
+    await beginRetrySearch("persistent");
+    await page.getByText("Network coverage and discovery", { exact: true }).click();
+    await page.getByText("Discovery limit reached", { exact: true }).waitFor();
+    assert.deepEqual(retryRequests, [31337, 31338]);
+    await emitWalletEvent(page, "accountsChanged", [owners[1].address]);
+    await page.getByTestId("discovery-view").waitFor({ state: "detached" });
+    await delay(2000);
+    assert.deepEqual(
+      retryRequests,
+      [31337, 31338],
+      "Wallet changes during retry backoff stop queued discovery requests",
+    );
+    assert.equal(await page.getByTestId("discovery-row").count(), 0);
+    assert.equal(
+      signingRequests.length,
+      signaturesBeforeDiscovery,
+      "Discovery retries and resume never request signatures",
+    );
     assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
     console.log(
       "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, canonical exports/signing, real transfer effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",

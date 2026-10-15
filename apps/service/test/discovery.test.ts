@@ -94,10 +94,12 @@ describe("optional candidate discovery", () => {
         const controller = new AbortController();
         controllers.push(controller);
         requests.push(
-          app.request(
-            new Request(`https://fixture.test${path}`, { signal: controller.signal }),
-            {},
-            env,
+          Promise.resolve(
+            app.request(
+              new Request(`https://fixture.test${path}`, { signal: controller.signal }),
+              {},
+              env,
+            ),
           ),
         );
         await new Promise<void>((resolve) => setTimeout(resolve, 0));

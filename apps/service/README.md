@@ -113,12 +113,21 @@ of two requests per second and 5,000 per month. Production quotas and reliable
 access require a suitable authenticated plan; see [Safe authentication](https://docs.safe.global/core-api/how-to-use-api-keys).
 Authentication failures and exhausted quotas preserve manual import.
 
+After provisioning a dedicated Safe API secret, build and deploy with
+`SAFU_AUTHENTICATED_DISCOVERY=1` to require that binding. The default deployment
+does not require a Safe account or token. Never set the token as a plaintext
+configuration variable or a browser build variable.
+
 Source requests refuse redirects and user-selected URLs, bound actual streamed
 responses to 128 KiB, use a ten-second action deadline, and never retry. Pagination
 is derived locally rather than following upstream URLs, with a maximum offset of
 10,000. Discovery has a separate thirty-attempt-per-minute IP bucket from RPC,
 plus two source starts per rolling second per isolate without queueing. These
-bounds are local admission controls, not a global upstream quota. Selected import
+bounds are local admission controls, not a global upstream quota. Discovery can
+occupy at most two of the eight active read slots, preserving RPC capacity.
+The browser retries a rate-limited network twice with bounded delays and offers
+an explicit action to resume failed or unvisited networks. It does not retry
+automatically forever. Selected import
 verification uses the RPC bucket and the same ten-second deadline; cancellation
 stops queued account reads. Responses and logs never include API keys or provider
 connection strings.

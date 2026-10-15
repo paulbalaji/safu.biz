@@ -25,6 +25,54 @@ const MAX_DISCOVERY_ROWS = 1000;
 const requestSignal = (signal: AbortSignal) =>
   AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
 
+function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new AppError("Discovery stopped."));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, milliseconds);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function scanNetworks(
+  ids: number[],
+  owner: string,
+  signal: AbortSignal,
+  onPage: (page: DiscoveryResponse) => void,
+): Promise<void> {
+  async function visit(index: number): Promise<void> {
+    if (signal.aborted) return;
+    const chainId = ids[index];
+    if (chainId === undefined) return;
+    const networkSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    async function attempt(targetChain: number, retries: number): Promise<DiscoveryResponse> {
+      networkSignal.throwIfAborted();
+      const result = await api.discover(targetChain, owner, 0, requestSignal(networkSignal));
+      networkSignal.throwIfAborted();
+      if (result.owner !== owner || result.chainId !== targetChain)
+        throw new AppError("The discovery result does not match this wallet or network.");
+      onPage(result);
+      if (result.status === "rate_limited" && retries < 2) {
+        await pause(retries === 0 ? 1500 : 2500, networkSignal);
+        return attempt(targetChain, retries + 1);
+      }
+      return result;
+    }
+    const result = await attempt(chainId, 0);
+    // Persistent limits can be a monthly quota. Stop rather than spend it on every chain.
+    if (result.status === "rate_limited") return;
+    await pause(600, signal);
+    return visit(index + 1);
+  }
+  await visit(0);
+}
+
 export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual }: Props) {
   const [pages, setPages] = useState<Record<number, DiscoveryResponse>>({});
   const [networks, setNetworks] = useState<number[]>([]);
@@ -38,10 +86,22 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
   const importControl = useRef<AbortController | undefined>(undefined);
   const pageControls = useRef<Set<AbortController>>(new Set());
   const [loadingPage, setLoadingPage] = useState<number>();
+  const searchRunning = useRef(false);
+  const [metadataRetry, setMetadataRetry] = useState(0);
 
   useEffect(() => {
     const control = new AbortController();
     searchControl.current = control;
+    searchRunning.current = true;
+    setSearching(true);
+    setPages({});
+    setNetworks([]);
+    setSelected(new Set());
+    setNames({});
+    setMessage(undefined);
+    setError(undefined);
+    setLoadingPage(undefined);
+    setImporting(false);
     async function search() {
       try {
         const supported = await api.discoveryChains(requestSignal(control.signal));
@@ -49,31 +109,10 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
         const ids = supported.chainIds.filter((id) => chains.some((chain) => chain.chainId === id));
         ids.sort((a, b) => Number(b === owner.chainId) - Number(a === owner.chainId));
         setNetworks(ids);
-        async function visit(index: number): Promise<void> {
-          if (control.signal.aborted) return;
-          const chainId = ids[index];
-          if (chainId === undefined) return;
-          const result = await api.discover(
-            chainId,
-            owner.account,
-            0,
-            requestSignal(control.signal),
-          );
-          if (control.signal.aborted) return;
-          if (result.owner !== owner.account || result.chainId !== chainId)
-            throw new AppError("The discovery result does not match this wallet or network.");
-          setPages((previous) => ({ ...previous, [chainId]: result }));
-          if (result.status === "rate_limited") {
-            setMessage(
-              "Discovery has reached its limit. Your results are still available; you can also import by address.",
-            );
-            return;
-          }
-          // One in-flight page, paced below the public index's request limit.
-          await new Promise<void>((resolve) => setTimeout(resolve, 600));
-          return visit(index + 1);
-        }
-        await visit(0);
+        await scanNetworks(ids, owner.account, control.signal, (result) => {
+          if (!control.signal.aborted)
+            setPages((previous) => ({ ...previous, [result.chainId]: result }));
+        });
       } catch (failure) {
         if (!control.signal.aborted)
           setError(
@@ -82,16 +121,21 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
               : "Discovery is unavailable. You can still import by address.",
           );
       } finally {
-        if (!control.signal.aborted) setSearching(false);
+        if (!control.signal.aborted) {
+          searchRunning.current = false;
+          setSearching(false);
+        }
       }
     }
     void search();
     return () => {
       control.abort();
+      searchControl.current?.abort();
+      searchRunning.current = false;
       importControl.current?.abort();
       for (const request of pageControls.current) request.abort();
     };
-  }, [owner.account, owner.chainId, chains]);
+  }, [owner.account, owner.chainId, chains, metadataRetry]);
 
   const candidates = new Map<string, Candidate>();
   for (const page of Object.values(pages))
@@ -101,11 +145,50 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
   for (const entry of saved) candidates.set(entry.id, entry);
   const rows = [...candidates.values()];
   const checkedNetworks = Object.values(pages).filter((page) => page.status === "ok").length;
-  const failedNetworks = Object.values(pages).filter((page) => page.status !== "ok").length;
+  const failedNetworks = searching
+    ? Object.values(pages).filter((page) => page.status !== "ok").length
+    : networks.length - checkedNetworks;
+  const canRetry =
+    !searching && (failedNetworks > 0 || (networks.length === 0 && error !== undefined));
   const savedById = new Map(saved.map((entry) => [entry.id, entry]));
   const nameFor = (entry: Candidate) =>
     names[identify(entry)] ?? savedById.get(identify(entry))?.name ?? `Safe ${short(entry.safe)}`;
   const remaining = MAX_SAVED_SAFES - saved.length;
+
+  async function retryRemaining() {
+    if (searchRunning.current || importing || loadingPage !== undefined) return;
+    if (networks.length === 0) {
+      setMetadataRetry((previous) => previous + 1);
+      return;
+    }
+    const ids = networks.filter((id) => pages[id]?.status !== "ok");
+    if (!ids.length) return;
+    const control = new AbortController();
+    searchControl.current?.abort();
+    searchControl.current = control;
+    searchRunning.current = true;
+    setSearching(true);
+    setError(undefined);
+    setMessage(undefined);
+    try {
+      await scanNetworks(ids, owner.account, control.signal, (result) => {
+        if (!control.signal.aborted)
+          setPages((previous) => ({ ...previous, [result.chainId]: result }));
+      });
+    } catch (failure) {
+      if (!control.signal.aborted)
+        setError(
+          failure instanceof AppError
+            ? failure.message
+            : "Discovery is unavailable. You can still import by address.",
+        );
+    } finally {
+      if (!control.signal.aborted) {
+        searchRunning.current = false;
+        setSearching(false);
+      }
+    }
+  }
 
   async function more(chainId: number, offset: number) {
     if (rows.length >= MAX_DISCOVERY_ROWS) {
@@ -252,9 +335,19 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
       )}
       {failedNetworks > 0 && (
         <p className="message" role="status" data-testid="discovery-partial">
-          {failedNetworks} {failedNetworks === 1 ? "network could" : "networks could"} not be
-          checked. Results are incomplete. You can still import by address.
+          {failedNetworks} {failedNetworks === 1 ? "network remains" : "networks remain"} unchecked.
+          Results are incomplete. You can still import by address.
         </p>
+      )}
+      {canRetry && (
+        <button
+          className="text-button discovery-retry"
+          data-testid="discovery-retry"
+          disabled={importing || loadingPage !== undefined}
+          onClick={() => void retryRemaining()}
+        >
+          Retry remaining networks
+        </button>
       )}
       {message && (
         <p className="message" role="status">
@@ -291,7 +384,9 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
               <div className="discovery-account">
                 <strong>{network}</strong>
                 <code>{entry.safe}</code>
-                <span>{existing ? "Imported" : "Ownership checked when you import"}</span>
+                <span>
+                  {existing ? "Saved in this browser" : "Ownership checked when you import"}
+                </span>
               </div>
               <div className="discovery-alias">
                 <label htmlFor={`alias-${id}`}>Safe name</label>
