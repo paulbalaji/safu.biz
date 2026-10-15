@@ -126,3 +126,37 @@ Retained receipt bytes permit offline reconstruction even after the original
 files disappear. They do not prove canonical history; pruned logs require an
 independent retained copy. A published executable quorum may be usable by another
 executor. Hiding a record does not revoke a genuine signature.
+
+## Local acceptance evidence
+
+The isolated fixture uses official pinned Safe 1.5.0 singleton/proxy bytecode,
+three public development owners, threshold two, and an unrelated payer. Actual
+CLI signing and separate publication transactions precede deletion of the
+original proposal/signature files. A fresh process reconstructs the full proposal
+and quorum solely from the reference manifest and RPC receipts; the unchanged
+execution command consumes the nonce and produces the matching Safe event and
+recipient balance effect. Publication itself changes no Safe owners, threshold,
+nonce, balance, or native approval flags.
+
+A second case publishes genuine future-nonce signatures, then removes one owner
+through a separate authorized transaction. Recovery retains that historical
+signature. Execution refuses the removed owner while the proposal nonce matches,
+without a submission or recipient effect. After Anvil stops, fresh offline CLI
+processes recover both collections without claiming current authority.
+
+Initial measured receipt gas on owned Anvil 1.5.0 with Osaka rules:
+
+| Operation                         | Gas used |
+| --------------------------------- | -------: |
+| Full proposal, empty inner data   |   33,978 |
+| First separate 65-byte signature  |   27,890 |
+| Second separate 65-byte signature |   27,830 |
+| Existing Safe execution, 2 owners |   82,354 |
+
+These are exact local fixture inputs, including outer transaction costs; signature
+bytes affect calldata gas. They are not public-network fee estimates, native
+`approveHash` costs, L2 data fees or a contract audit. Set `SAFU_APPROVAL_REPORT`
+to an absolute path outside the repository to retain source hashes, receipt
+references, transactions and combined evidence. Owned processes and temporary
+files are removed after the run. The older eight-release proposal publication
+fixture remains separate and unchanged.
