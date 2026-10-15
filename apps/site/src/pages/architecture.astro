@@ -1,0 +1,796 @@
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base
+  title="Safu architecture"
+  description="Moving proposals and approvals onchain to reduce reliance on Safe Transaction Service, while keeping authority with your Safe."
+  canonical="https://safu.biz/architecture/"
+  active="architecture"
+>
+  <main id="main" class="architecture-page">
+    <section class="architecture-intro shell" aria-labelledby="architecture-title">
+      <div>
+        <p class="eyebrow">
+          <span class="intro-marker" aria-hidden="true"></span> ARCHITECTURE
+        </p>
+        <h1 id="architecture-title">Architecture</h1>
+      </div>
+      <div class="intro-description">
+        <p>
+          Safu aims to reduce reliance on Safe Transaction Service by moving proposals and approvals
+          onchain. Compatible clients should be able to reconstruct coordination and continue
+          through Safe.
+        </p>
+      </div>
+    </section>
+
+    <section class="flow-section shell" aria-labelledby="flow-title">
+      <figure class="transaction-flow">
+        <figcaption class="flow-heading" id="flow-title">
+          <span>ONCHAIN COORDINATION GOAL</span>
+          <span class="illustration-label">PLANNED</span>
+        </figcaption>
+        <ol class="flow-grid">
+          <li class="flow-card prepare-card">
+            <div class="stage-meta">
+              <span>01</span>
+              <span>PROPOSALS + APPROVALS</span>
+            </div>
+            <div class="payload-visual" aria-hidden="true">
+              <span class="payload-corner"></span>
+              <span class="payload-heading">TRANSACTION RECORD</span>
+              <span class="payload-row">
+                <span>To</span>
+                <i></i>
+              </span>
+              <span class="payload-row">
+                <span>Value</span>
+                <i></i>
+              </span>
+              <span class="payload-row">
+                <span>Data</span>
+                <i></i>
+              </span>
+              <span class="payload-hash">
+                0x<span></span>
+                <span></span>
+                <span></span>
+              </span>
+            </div>
+            <h2>Publish coordination</h2>
+            <p>
+              Make complete proposals and owner approvals available onchain, beyond one hosted
+              service.
+            </p>
+            <span class="flow-connector" aria-hidden="true">
+              →
+            </span>
+          </li>
+          <li class="flow-card approve-card">
+            <div class="stage-meta">
+              <span>02</span>
+              <span>COMPATIBLE CLIENT</span>
+            </div>
+            <div class="rebuild-visual" aria-hidden="true">
+              <div class="record-sheet source-sheet">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+              <span class="record-arrow">→</span>
+              <div class="record-sheet reconstructed-sheet">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+              <span class="record-caption">READ · RECONSTRUCT · VERIFY</span>
+            </div>
+            <h2>Read independently</h2>
+            <p>
+              Rebuild proposal and approval state from public records. Review the exact payload in a
+              compatible client.
+            </p>
+            <span class="flow-connector" aria-hidden="true">
+              →
+            </span>
+          </li>
+          <li class="flow-card execute-card">
+            <div class="stage-meta">
+              <span>03</span>
+              <span>SAFE ACCOUNT</span>
+            </div>
+            <div class="safe-visual" aria-hidden="true">
+              <span class="safe-orbit orbit-outer"></span>
+              <span class="safe-orbit orbit-inner"></span>
+              <div class="safe-symbol">
+                <svg viewBox="0 0 48 48">
+                  <rect x="8" y="8" width="32" height="32" rx="5" />
+                  <circle cx="24" cy="24" r="7" />
+                  <path d="M24 13v4m0 14v4M13 24h4m14 0h4m-10-10 4 4m-18 18 4-4" />
+                </svg>
+              </div>
+            </div>
+            <h2>Execute & verify</h2>
+            <p>
+              The Safe checks current authority and nonce. Submit directly and confirm the result.
+            </p>
+            <div class="authority-tag">
+              <span aria-hidden="true">↳</span> AUTHORITY STAYS HERE
+            </div>
+          </li>
+        </ol>
+        <div class="boundary-row">
+          <div class="coordinator-boundary">
+            <span class="boundary-bracket" aria-hidden="true"></span>
+            <span class="boundary-label">COORDINATION RECORDS</span>
+            <p>
+              Readable beyond one hosted index.
+              <br />
+              No owner or module authority.
+            </p>
+          </div>
+          <p class="safe-boundary">
+            Current owners and threshold.
+            <br />
+            <strong>Checked by Safe.</strong>
+          </p>
+        </div>
+        <p class="design-status">
+          Planned coordination model. Proposals and approvals should be usable independently of any
+          hosted service.
+        </p>
+      </figure>
+    </section>
+
+    <section class="authority-section shell" aria-labelledby="authority-title">
+      <div class="authority-heading">
+        <p class="eyebrow">SAFE AUTHORITY</p>
+        <h2 id="authority-title">
+          Coordination
+          <br />
+          without custody.
+        </h2>
+        <p>
+          Safu helps a transaction move forward. It does not gain permission to move your funds.
+        </p>
+        <a class="architecture-link" href="/security/">
+          Explore the security model <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      <div class="authority-principles">
+        <article>
+          <span class="principle-index">01 / ACCOUNT</span>
+          <h3>Keep your Safe.</h3>
+          <p>Your address, assets, owners, and threshold stay with your existing account.</p>
+        </article>
+        <article>
+          <span class="principle-index">02 / PAYLOAD</span>
+          <h3>Approve the exact transaction.</h3>
+          <p>
+            Signatures commit to the transaction fields, chain, Safe address, and nonce. A summary
+            is there to help you review.
+          </p>
+        </article>
+        <article>
+          <span class="principle-index">03 / EXECUTION</span>
+          <h3>Go directly to Safe.</h3>
+          <p>
+            An authorized transaction can be submitted without Safe’s hosted transaction service.
+            The account decides what can execute.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="implementation-section" aria-labelledby="implementation-title">
+      <div class="implementation-inner shell">
+        <div class="implementation-copy">
+          <p class="eyebrow">
+            <span class="status-dot" aria-hidden="true"></span> DESIGN GOAL
+          </p>
+          <h2 id="implementation-title">Read it in another client.</h2>
+          <p>
+            Public proposal and approval data should let compatible clients reconstruct
+            coordination, verify the signed payload, and continue execution through Safe.
+          </p>
+        </div>
+        <a class="roadmap-card" href="/roadmap/">
+          <span class="eyebrow">WHAT COMES NEXT</span>
+          <span class="roadmap-card-title">Roadmap</span>
+          <span class="roadmap-card-bottom">
+            View the roadmap <span aria-hidden="true">↗</span>
+          </span>
+        </a>
+      </div>
+    </section>
+  </main>
+</Base>
+
+<style>
+  .architecture-intro {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 72px;
+    align-items: end;
+    padding-block: 78px 58px;
+  }
+  .architecture-intro .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 27px;
+  }
+  .intro-marker {
+    width: 8px;
+    height: 8px;
+    border: 1px solid currentColor;
+    background: var(--green);
+  }
+  .architecture-intro h1 {
+    font-size: clamp(54px, 6.2vw, 84px);
+    letter-spacing: -4.5px;
+    line-height: 1.04;
+    margin: 0;
+  }
+  .intro-description {
+    padding-bottom: 5px;
+    max-width: 340px;
+  }
+  .intro-description > p {
+    font-size: 20px;
+    line-height: 1.55;
+    letter-spacing: -0.4px;
+    margin-bottom: 28px;
+  }
+  .flow-section {
+    padding-bottom: 82px;
+  }
+  .transaction-flow {
+    margin: 0;
+    padding: 25px 27px 28px;
+    border: 1px solid var(--line);
+    background-color: var(--wash);
+    background-image: radial-gradient(#aab69b55 0.65px, transparent 0.65px);
+    background-size: 12px 12px;
+  }
+  .flow-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    margin-bottom: 25px;
+  }
+  .illustration-label {
+    color: var(--muted);
+    font-size: 8px;
+  }
+  .flow-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .flow-card {
+    position: relative;
+    min-width: 0;
+    padding: 20px 20px 24px;
+    border: 1px solid #c9cebb;
+    background: #fffef8;
+  }
+  .stage-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 0.4px;
+  }
+  .stage-meta > span:first-child {
+    font-size: 11px;
+    color: #728460;
+  }
+  .flow-card h2 {
+    font-size: clamp(21px, 2.2vw, 28px);
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: -0.85px;
+    margin: 0 0 13px;
+  }
+  .flow-card > p {
+    font-size: 12px;
+    line-height: 1.75;
+    color: var(--muted);
+    margin: 0;
+  }
+  .flow-connector {
+    position: absolute;
+    right: -19px;
+    top: 44%;
+    z-index: 1;
+    font-family: var(--mono);
+    font-size: 22px;
+    line-height: 1;
+  }
+  .payload-visual,
+  .rebuild-visual,
+  .safe-visual {
+    height: 140px;
+    margin-block: 22px 25px;
+  }
+  .payload-visual {
+    position: relative;
+    width: 146px;
+    max-width: 100%;
+    margin-inline: auto;
+    padding: 15px 14px;
+    border: 1px solid #cbd2bc;
+    background: var(--paper);
+    box-shadow: 5px 5px 0 #eceddf;
+  }
+  .payload-corner {
+    position: absolute;
+    right: -1px;
+    top: -1px;
+    width: 19px;
+    height: 19px;
+    background: linear-gradient(45deg, #e4e8d7 49%, #cbd2bc 50%, #fffef8 54%);
+  }
+  .payload-heading {
+    display: block;
+    font-family: var(--mono);
+    font-size: 7px;
+    margin-bottom: 17px;
+  }
+  .payload-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 9px;
+    font-family: var(--mono);
+    color: var(--muted);
+    font-size: 7px;
+  }
+  .payload-row > span {
+    width: 28px;
+  }
+  .payload-row i {
+    height: 3px;
+    flex: 1;
+    background: #c6ceb7;
+  }
+  .payload-row:nth-of-type(4) i {
+    max-width: 39px;
+  }
+  .payload-hash {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+    border-top: 1px solid var(--line);
+    padding-top: 9px;
+    margin-top: 11px;
+    font-family: var(--mono);
+    font-size: 7px;
+    color: var(--muted);
+  }
+  .payload-hash > span {
+    height: 3px;
+    width: 19px;
+    background: #d5dac8;
+  }
+  .rebuild-visual {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding-bottom: 18px;
+  }
+  .record-sheet {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 9px;
+    width: 54px;
+    height: 72px;
+    padding: 13px 11px;
+    border: 1px solid #b9c5a8;
+    background: var(--paper);
+  }
+  .source-sheet {
+    transform: rotate(-6deg);
+  }
+  .reconstructed-sheet {
+    border-color: #8fa46e;
+    background: #e6efce;
+    transform: rotate(5deg);
+  }
+  .record-sheet > span {
+    height: 3px;
+    background: #afbea0;
+  }
+  .record-sheet > span:last-child {
+    width: 60%;
+  }
+  .record-arrow {
+    color: #6c8551;
+    font-size: 23px;
+  }
+  .record-caption {
+    position: absolute;
+    bottom: 10px;
+    font-family: var(--mono);
+    font-size: 7px;
+    color: var(--muted);
+    letter-spacing: 0.2px;
+  }
+  .execute-card {
+    color: var(--paper);
+    background: var(--ink);
+    border-color: var(--ink);
+  }
+  .execute-card .stage-meta,
+  .execute-card .stage-meta > span:first-child {
+    color: #bdd0b2;
+  }
+  .execute-card > p {
+    color: #d0d9cc;
+  }
+  .safe-visual {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .safe-orbit {
+    position: absolute;
+    border: 1px solid #6c886057;
+    border-radius: 50%;
+  }
+  .orbit-outer {
+    width: 140px;
+    height: 140px;
+  }
+  .orbit-inner {
+    width: 108px;
+    height: 108px;
+    border-style: dashed;
+  }
+  .safe-symbol {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    border: 1px solid #73875a;
+    border-radius: 15px;
+    color: var(--green);
+    background: #294b36;
+    transform: rotate(-7deg);
+  }
+  .safe-symbol svg {
+    width: 49px;
+    height: 49px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    transform: rotate(7deg);
+  }
+  .authority-tag {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 21px;
+    padding-top: 14px;
+    border-top: 1px solid #47614f;
+    font-family: var(--mono);
+    color: var(--green);
+    font-size: 7px;
+    letter-spacing: 0.5px;
+  }
+  .authority-tag > span {
+    font-size: 15px;
+  }
+  .boundary-row {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 22px;
+    margin-top: 16px;
+  }
+  .coordinator-boundary {
+    text-align: center;
+  }
+  .boundary-bracket {
+    display: block;
+    height: 9px;
+    border: 1px solid #96a783;
+    border-top: 0;
+    margin: 0 3px 13px;
+  }
+  .boundary-label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 0.8px;
+    margin-bottom: 7px;
+  }
+  .coordinator-boundary p,
+  .safe-boundary {
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.6;
+    margin: 0;
+  }
+  .safe-boundary {
+    padding-top: 9px;
+    text-align: center;
+  }
+  .safe-boundary strong {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .design-status {
+    margin: 22px 0 0;
+    padding-top: 17px;
+    border-top: 1px solid #c9cebb;
+    font-size: 10px;
+    line-height: 1.7;
+    color: var(--muted);
+    text-align: center;
+  }
+  .authority-section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 94px;
+    padding-block: 5px 88px;
+  }
+  .authority-heading h2 {
+    font-size: clamp(36px, 4vw, 50px);
+    line-height: 1.1;
+    margin-block: 20px 23px;
+    letter-spacing: -2px;
+  }
+  .authority-heading > p:not(.eyebrow) {
+    max-width: 320px;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--muted);
+    margin-bottom: 27px;
+  }
+  .architecture-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 25px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .authority-principles article {
+    border-top: 1px solid var(--line);
+    padding-block: 23px 24px;
+  }
+  .principle-index {
+    font-family: var(--mono);
+    font-size: 8px;
+    color: #607251;
+    letter-spacing: 0.6px;
+  }
+  .authority-principles h3 {
+    font-size: 21px;
+    letter-spacing: -0.6px;
+    font-weight: 500;
+    margin-block: 12px 10px;
+  }
+  .authority-principles p {
+    max-width: 390px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+    margin: 0;
+  }
+  .implementation-section {
+    background: #e5e9d9;
+    border-top: 1px solid var(--line);
+  }
+  .implementation-inner {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 88px;
+    align-items: center;
+    padding-block: 55px;
+  }
+  .implementation-copy .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .implementation-copy h2 {
+    font-size: 34px;
+    line-height: 1.15;
+    letter-spacing: -1.1px;
+    margin-block: 20px 18px;
+  }
+  .implementation-copy > p:last-child {
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--muted);
+    margin: 0;
+    max-width: 460px;
+  }
+  .roadmap-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #a7b397;
+    padding: 23px 24px;
+    text-decoration: none;
+    background: #f4f3eb66;
+  }
+  .roadmap-card:hover {
+    background: #f4f3eb;
+  }
+  .roadmap-card > .eyebrow {
+    font-size: 8px;
+  }
+  .roadmap-card-title {
+    font-size: 30px;
+    font-weight: 400;
+    letter-spacing: -1px;
+    margin-block: 20px 28px;
+  }
+  .roadmap-card-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11px;
+  }
+  .roadmap-card-bottom > span {
+    font-size: 20px;
+  }
+  @media (max-width: 1000px) {
+    .architecture-intro {
+      gap: 40px;
+    }
+    .architecture-intro h1 {
+      font-size: 65px;
+      letter-spacing: -3.5px;
+    }
+    .flow-card {
+      padding-inline: 15px;
+    }
+    .rebuild-visual {
+      gap: 5px;
+    }
+    .authority-section {
+      gap: 50px;
+    }
+    .implementation-inner {
+      gap: 45px;
+    }
+  }
+  @media (max-width: 740px) {
+    .architecture-intro {
+      grid-template-columns: 1fr;
+      gap: 27px;
+      padding-block: 48px 38px;
+    }
+    .architecture-intro h1 {
+      font-size: clamp(42px, 10vw, 68px);
+      letter-spacing: -3px;
+    }
+    .intro-description {
+      max-width: 390px;
+      padding: 0;
+    }
+    .intro-description > p {
+      font-size: 17px;
+      line-height: 1.65;
+      margin-bottom: 15px;
+    }
+    .flow-section {
+      padding-bottom: 48px;
+    }
+    .transaction-flow {
+      padding: 21px 19px 22px;
+    }
+    .flow-heading {
+      font-size: 8px;
+      margin-bottom: 20px;
+    }
+    .illustration-label {
+      font-size: 7px;
+    }
+    .flow-grid {
+      grid-template-columns: 1fr;
+      gap: 24px;
+    }
+    .flow-card {
+      padding: 19px 23px 22px;
+    }
+    .flow-card h2 {
+      font-size: 25px;
+    }
+    .flow-card > p {
+      font-size: 13px;
+    }
+    .flow-connector {
+      top: auto;
+      right: calc(50% - 10px);
+      bottom: -22px;
+      transform: rotate(90deg);
+      font-size: 24px;
+    }
+    .payload-visual,
+    .rebuild-visual,
+    .safe-visual {
+      height: 132px;
+      margin-block: 20px 22px;
+    }
+    .payload-visual {
+      width: 146px;
+      height: 140px;
+    }
+    .rebuild-visual {
+      gap: 13px;
+    }
+    .boundary-row {
+      grid-template-columns: 1fr;
+      gap: 19px;
+      margin-top: 21px;
+    }
+    .boundary-bracket {
+      display: none;
+    }
+    .coordinator-boundary {
+      padding-bottom: 18px;
+      border-bottom: 1px solid #c9cebb;
+    }
+    .safe-boundary {
+      padding: 0;
+    }
+    .authority-section {
+      grid-template-columns: 1fr;
+      gap: 31px;
+      padding-bottom: 48px;
+    }
+    .authority-heading h2 {
+      font-size: 39px;
+    }
+    .authority-heading > p:not(.eyebrow) {
+      max-width: 390px;
+    }
+    .authority-principles article {
+      padding-block: 21px;
+    }
+    .implementation-inner {
+      grid-template-columns: 1fr;
+      gap: 29px;
+      padding-block: 40px;
+    }
+    .implementation-copy h2 {
+      font-size: 30px;
+    }
+    .roadmap-card {
+      max-width: 390px;
+    }
+  }
+  @media (max-width: 370px) {
+    .transaction-flow {
+      padding-inline: 13px;
+    }
+    .flow-heading {
+      font-size: 7px;
+      letter-spacing: 0.5px;
+    }
+    .flow-card {
+      padding-inline: 17px;
+    }
+    .architecture-intro h1 {
+      font-size: 43px;
+      letter-spacing: -2px;
+    }
+  }
+</style>

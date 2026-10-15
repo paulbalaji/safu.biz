@@ -1,0 +1,748 @@
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base
+  title="Safu roadmap"
+  description="What works today, what we are exploring, and what comes next for Safu."
+  canonical="https://safu.biz/roadmap/"
+  active="roadmap"
+>
+  <main id="main" class="roadmap-page">
+    <section class="roadmap-heading shell" aria-labelledby="roadmap-title">
+      <div>
+        <p class="roadmap-eyebrow">THE ROAD AHEAD</p>
+        <h1 id="roadmap-title">Roadmap</h1>
+        <p class="roadmap-intro">
+          We’re building independent Safe coordination, with proposals and approvals available
+          onchain.
+        </p>
+      </div>
+      <div class="roadmap-route" aria-label="Development stages">
+        <div class="roadmap-route-line" aria-hidden="true"></div>
+        <div class="roadmap-route-stop roadmap-route-stop-current">
+          <span class="roadmap-route-marker" aria-hidden="true">
+            ✓
+          </span>
+          <span>Transaction model</span>
+          <span class="roadmap-route-state">Working</span>
+        </div>
+        <div class="roadmap-route-stop">
+          <span class="roadmap-route-marker roadmap-route-marker-open" aria-hidden="true"></span>
+          <span>Onchain coordination</span>
+          <span class="roadmap-route-state">Design</span>
+        </div>
+        <div class="roadmap-route-stop">
+          <span class="roadmap-route-marker roadmap-route-marker-future" aria-hidden="true"></span>
+          <span>Browser & devices</span>
+          <span class="roadmap-route-state">Planned</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="roadmap-board shell" aria-label="Current work and future plans">
+      <article class="roadmap-stage roadmap-stage-current" aria-labelledby="current-title">
+        <div class="roadmap-stage-top">
+          <p class="roadmap-eyebrow">
+            <span class="roadmap-dot" aria-hidden="true"></span> CURRENT
+          </p>
+          <span class="roadmap-stage-number" aria-hidden="true">
+            01
+          </span>
+        </div>
+        <h2 id="current-title">
+          The transaction
+          <br />
+          foundation.
+        </h2>
+        <p class="roadmap-stage-copy">
+          A working local prototype establishes the transaction and owner approval model.
+        </p>
+
+        <ul class="roadmap-transfer-list" aria-label="Transaction foundation">
+          <li>
+            <span class="roadmap-transfer-symbol" aria-hidden="true">
+              ↗
+            </span>
+            <div>
+              <h3>Portable transactions</h3>
+              <p>Keep the full transaction together for review.</p>
+            </div>
+            <span class="roadmap-verified" aria-label="Verified locally">
+              ✓
+            </span>
+          </li>
+          <li>
+            <span class="roadmap-transfer-symbol" aria-hidden="true">
+              ◈
+            </span>
+            <div>
+              <h3>Owner authority</h3>
+              <p>Your Safe keeps its owners and approval rules.</p>
+            </div>
+            <span class="roadmap-verified" aria-label="Verified locally">
+              ✓
+            </span>
+          </li>
+          <li>
+            <span class="roadmap-transfer-symbol" aria-hidden="true">
+              ≡
+            </span>
+            <div>
+              <h3>Independent execution</h3>
+              <p>Submit transactions directly through the Safe.</p>
+            </div>
+            <span class="roadmap-verified" aria-label="Verified locally">
+              ✓
+            </span>
+          </li>
+        </ul>
+        <p class="roadmap-stage-foot">Working locally. The browser application is not live yet.</p>
+      </article>
+
+      <article class="roadmap-stage roadmap-stage-research" aria-labelledby="research-title">
+        <div class="roadmap-stage-top">
+          <p class="roadmap-eyebrow">
+            <span class="roadmap-dot roadmap-dot-open" aria-hidden="true"></span> IN PROGRESS
+          </p>
+          <span class="roadmap-stage-number" aria-hidden="true">
+            02
+          </span>
+        </div>
+        <h2 id="research-title">
+          Put coordination
+          <br />
+          onchain.
+        </h2>
+        <p class="roadmap-stage-copy">
+          Researching onchain proposal and approval publication, so coordination can work without
+          Safe’s hosted transaction service.
+        </p>
+
+        <div class="roadmap-review-sketch" aria-label="Onchain coordination research concept">
+          <p class="roadmap-sketch-label">ONCHAIN COORDINATION / RESEARCH</p>
+          <div class="roadmap-sketch-proposal">
+            <span class="roadmap-document" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+            </span>
+            <div>
+              <strong>Proposals & approvals</strong>
+              <span>Available beyond one service</span>
+            </div>
+          </div>
+          <div class="roadmap-sketch-connector" aria-hidden="true">
+            ↓
+          </div>
+          <div class="roadmap-sketch-owners">
+            <span>Publish</span>
+            <span aria-hidden="true">→</span>
+            <span>Reconstruct independently</span>
+          </div>
+        </div>
+        <div class="roadmap-research-note">
+          <span class="roadmap-cross" aria-hidden="true">
+            +
+          </span>
+          <p>
+            Publish enough information for another client to read proposals, verify approvals, and
+            rebuild coordination history.
+          </p>
+        </div>
+        <p class="roadmap-stage-foot">
+          Design and research. The onchain format and publication model remain open.
+        </p>
+      </article>
+
+      <article class="roadmap-stage roadmap-stage-future" aria-labelledby="future-title">
+        <div class="roadmap-stage-top">
+          <p class="roadmap-eyebrow">
+            <span class="roadmap-dot roadmap-dot-future" aria-hidden="true"></span> FUTURE
+          </p>
+          <span class="roadmap-stage-number" aria-hidden="true">
+            03
+          </span>
+        </div>
+        <h2 id="future-title">
+          The browser
+          <br />
+          application.
+        </h2>
+        <p class="roadmap-stage-copy">
+          A browser application for people and agents, with independent coordination and owner
+          authority kept explicit.
+        </p>
+
+        <div class="roadmap-app-address">
+          <span class="roadmap-app-icon" aria-hidden="true">
+            ↗
+          </span>
+          <div>
+            <strong>app.safu.biz</strong>
+            <span>Planned application. Not live yet.</span>
+          </div>
+        </div>
+        <ul class="roadmap-future-list">
+          <li>
+            <h3>Browser coordination</h3>
+            <p>Review proposals and exchange approvals in one place.</p>
+          </li>
+          <li>
+            <h3>Device approvals</h3>
+            <p>Use passkeys alongside other owner signing methods.</p>
+          </li>
+          <li>
+            <h3>Independent recovery</h3>
+            <p>Recover with the Safu domain and original devices unavailable.</p>
+          </li>
+          <li>
+            <h3>Interoperable clients</h3>
+            <p>Use proposals across clients, including tools for agents.</p>
+          </li>
+        </ul>
+        <p class="roadmap-stage-foot">Planned capabilities. No release dates yet.</p>
+      </article>
+    </section>
+
+    <section class="roadmap-readiness" aria-labelledby="readiness-title">
+      <div class="roadmap-readiness-inner shell">
+        <div class="roadmap-readiness-copy">
+          <p class="roadmap-eyebrow">BEFORE THE NEXT STEP</p>
+          <h2 id="readiness-title">
+            Before
+            <br />
+            release.
+          </h2>
+          <p>
+            Security review, physical device testing, and deployment verification determine when
+            planned features are ready.
+          </p>
+          <a href="/security/">
+            Our security approach <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <ol class="roadmap-readiness-list">
+          <li>
+            <span aria-hidden="true">01</span>
+            <div>
+              <h3>Use real devices</h3>
+              <p>Prove signing on the devices people will actually use.</p>
+            </div>
+          </li>
+          <li>
+            <span aria-hidden="true">02</span>
+            <div>
+              <h3>Test recovery</h3>
+              <p>Keep proposals usable independently and test recovery without Safu’s domain.</p>
+            </div>
+          </li>
+          <li>
+            <span aria-hidden="true">03</span>
+            <div>
+              <h3>Check the result</h3>
+              <p>Verify the released experience and the actual transaction outcome.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+</Base>
+
+<style>
+  .roadmap-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr);
+    align-items: center;
+    gap: 88px;
+    padding-block: 88px 72px;
+  }
+  .roadmap-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1.6;
+    letter-spacing: 1.3px;
+    margin: 0;
+  }
+  .roadmap-heading h1 {
+    font-size: clamp(64px, 7.5vw, 104px);
+    font-weight: 400;
+    letter-spacing: -5.5px;
+    margin-block: 24px;
+  }
+  .roadmap-intro {
+    max-width: 420px;
+    font-size: 20px;
+    line-height: 1.5;
+    letter-spacing: -0.4px;
+    margin: 0;
+  }
+  .roadmap-route {
+    position: relative;
+    padding: 24px;
+    border: 1px solid var(--line);
+    background: var(--wash);
+  }
+  .roadmap-route-line {
+    position: absolute;
+    top: 47px;
+    bottom: 47px;
+    left: 35px;
+    border-left: 1px solid #a8b59b;
+  }
+  .roadmap-route-stop {
+    position: relative;
+    display: grid;
+    grid-template-columns: 23px minmax(0, 1fr) auto;
+    gap: 13px;
+    align-items: center;
+    min-height: 48px;
+    font-size: 13px;
+  }
+  .roadmap-route-marker {
+    display: grid;
+    place-items: center;
+    width: 23px;
+    height: 23px;
+    border: 1px solid var(--ink);
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--green);
+    font-size: 11px;
+  }
+  .roadmap-route-marker-open {
+    background: var(--wash);
+    border: 6px solid var(--wash);
+    outline: 1px solid #6b8059;
+    outline-offset: -1px;
+    box-shadow: inset 0 0 0 2px #6b8059;
+  }
+  .roadmap-route-marker-future {
+    background: var(--wash);
+    border: 1px dashed #87917a;
+  }
+  .roadmap-route-state {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+  }
+  .roadmap-route-stop-current .roadmap-route-state {
+    color: var(--ink);
+  }
+  .roadmap-board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 88px;
+  }
+  .roadmap-stage {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 27px 25px 23px;
+    border: 1px solid var(--line);
+  }
+  .roadmap-stage-current {
+    background: #eef2e1;
+    border-top: 3px solid #688744;
+    padding-top: 25px;
+  }
+  .roadmap-stage-research {
+    background: #e8eadd;
+  }
+  .roadmap-stage-future {
+    border-style: dashed;
+  }
+  .roadmap-stage-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 35px;
+  }
+  .roadmap-stage-number {
+    color: #7b886d;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .roadmap-dot {
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: #688744;
+  }
+  .roadmap-dot-open {
+    background: transparent;
+    border: 1px solid #688744;
+  }
+  .roadmap-dot-future {
+    background: #929a84;
+  }
+  .roadmap-stage h2 {
+    font-size: clamp(26px, 2.5vw, 35px);
+    font-weight: 400;
+    letter-spacing: -1.2px;
+    line-height: 1.12;
+    margin: 0 0 19px;
+  }
+  .roadmap-stage-copy {
+    min-height: 89px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--muted);
+    margin-bottom: 25px;
+  }
+  .roadmap-transfer-list,
+  .roadmap-future-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 28px;
+  }
+  .roadmap-transfer-list li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-block: 19px;
+    border-top: 1px solid #d1d8c2;
+  }
+  .roadmap-transfer-list li:last-child {
+    border-bottom: 1px solid #d1d8c2;
+  }
+  .roadmap-transfer-symbol {
+    display: grid;
+    place-items: center;
+    width: 31px;
+    height: 31px;
+    flex-shrink: 0;
+    border: 1px solid #c4cfb3;
+    background: #e1e9ce;
+    font-size: 20px;
+  }
+  .roadmap-transfer-list h3,
+  .roadmap-future-list h3 {
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 500;
+    letter-spacing: -0.2px;
+    margin-bottom: 5px;
+  }
+  .roadmap-transfer-list p,
+  .roadmap-future-list p {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.6;
+    margin: 0;
+  }
+  .roadmap-verified {
+    margin-left: auto;
+    font-size: 12px;
+    color: #536e34;
+  }
+  .roadmap-stage-foot {
+    padding-top: 20px;
+    margin: auto 0 0;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    line-height: 1.7;
+  }
+  .roadmap-review-sketch {
+    padding: 18px 15px;
+    border: 1px solid #c9cebb;
+    background: #f4f3eb;
+  }
+  .roadmap-sketch-label {
+    font-family: var(--mono);
+    color: var(--muted);
+    font-size: 7px;
+    letter-spacing: 0.7px;
+    margin-bottom: 21px;
+  }
+  .roadmap-sketch-proposal {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 13px;
+  }
+  .roadmap-document {
+    display: grid;
+    align-content: center;
+    gap: 5px;
+    width: 29px;
+    height: 36px;
+    padding: 7px;
+    border: 1px solid #91a17e;
+    background: #e6ecd9;
+  }
+  .roadmap-document span {
+    border-top: 1px solid #789060;
+  }
+  .roadmap-document span:last-child {
+    width: 60%;
+  }
+  .roadmap-sketch-proposal strong {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+  .roadmap-sketch-proposal div > span {
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .roadmap-sketch-connector {
+    text-align: center;
+    color: #7b886d;
+    padding-block: 12px;
+    font-size: 19px;
+  }
+  .roadmap-sketch-owners {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+  .roadmap-sketch-owners span:first-child,
+  .roadmap-sketch-owners span:last-child {
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    background: #fffef8;
+  }
+  .roadmap-research-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding-block: 21px 27px;
+  }
+  .roadmap-cross {
+    color: #6b8059;
+    font-size: 20px;
+    line-height: 1.2;
+  }
+  .roadmap-research-note p {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.65;
+    margin: 0;
+  }
+  .roadmap-app-address {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-block: 1px solid var(--line);
+    padding-block: 17px;
+    margin-bottom: 7px;
+  }
+  .roadmap-app-icon {
+    display: grid;
+    place-items: center;
+    width: 31px;
+    height: 31px;
+    flex-shrink: 0;
+    border: 1px dashed #b4bea5;
+    font-size: 18px;
+  }
+  .roadmap-app-address strong {
+    display: block;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 400;
+    margin-bottom: 5px;
+  }
+  .roadmap-app-address div > span {
+    color: var(--muted);
+    font-size: 9px;
+    line-height: 1.5;
+  }
+  .roadmap-future-list li {
+    padding-top: 17px;
+  }
+  .roadmap-readiness {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .roadmap-readiness-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 88px;
+    padding-block: 72px;
+  }
+  .roadmap-readiness-copy > .roadmap-eyebrow {
+    color: #c2d4af;
+  }
+  .roadmap-readiness h2 {
+    font-size: clamp(34px, 4vw, 49px);
+    font-weight: 400;
+    letter-spacing: -2px;
+    line-height: 1.1;
+    margin-block: 20px;
+  }
+  .roadmap-readiness-copy > p:not(.roadmap-eyebrow) {
+    max-width: 370px;
+    font-size: 14px;
+    line-height: 1.7;
+    color: #d0d9cc;
+    margin-bottom: 25px;
+  }
+  .roadmap-readiness a {
+    display: inline-flex;
+    align-items: center;
+    gap: 25px;
+    font-size: 12px;
+    color: var(--green);
+  }
+  .roadmap-readiness-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .roadmap-readiness-list li {
+    display: flex;
+    gap: 22px;
+    padding-block: 23px;
+    border-top: 1px solid #47614f;
+  }
+  .roadmap-readiness-list li > span {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #bed3a6;
+    line-height: 2;
+  }
+  .roadmap-readiness-list h3 {
+    font-size: 18px;
+    font-weight: 400;
+    letter-spacing: -0.4px;
+    margin-bottom: 8px;
+  }
+  .roadmap-readiness-list p {
+    color: #d0d9cc;
+    font-size: 12px;
+    line-height: 1.65;
+    margin: 0;
+  }
+  @media (max-width: 1100px) {
+    .roadmap-heading,
+    .roadmap-readiness-inner {
+      gap: 40px;
+    }
+    .roadmap-stage {
+      padding-inline: 18px;
+    }
+    .roadmap-stage h2 {
+      font-size: 27px;
+    }
+    .roadmap-stage-copy {
+      min-height: 107px;
+    }
+    .roadmap-sketch-owners {
+      gap: 6px;
+      font-size: 7px;
+    }
+    .roadmap-sketch-owners span:first-child,
+    .roadmap-sketch-owners span:last-child {
+      padding: 8px 6px;
+    }
+  }
+  @media (max-width: 900px) {
+    .roadmap-board {
+      grid-template-columns: 1fr;
+      gap: 20px;
+      max-width: 600px;
+    }
+    .roadmap-stage {
+      padding: 28px;
+    }
+    .roadmap-stage-current {
+      padding-top: 26px;
+    }
+    .roadmap-stage-top {
+      margin-bottom: 27px;
+    }
+    .roadmap-stage h2 {
+      font-size: 36px;
+    }
+    .roadmap-stage-copy {
+      min-height: 0;
+      max-width: 390px;
+    }
+    .roadmap-sketch-owners {
+      gap: 12px;
+      font-size: 9px;
+    }
+    .roadmap-sketch-owners span:first-child,
+    .roadmap-sketch-owners span:last-child {
+      padding: 10px 15px;
+    }
+    .roadmap-review-sketch {
+      max-width: 390px;
+    }
+    .roadmap-stage-foot {
+      margin-top: 0;
+    }
+  }
+  @media (max-width: 740px) {
+    .roadmap-heading {
+      grid-template-columns: 1fr;
+      gap: 35px;
+      padding-block: 52px 36px;
+    }
+    .roadmap-heading h1 {
+      font-size: 72px;
+      letter-spacing: -4.5px;
+      margin-block: 21px;
+    }
+    .roadmap-intro {
+      font-size: 19px;
+      max-width: 350px;
+    }
+    .roadmap-route {
+      max-width: 440px;
+      width: 100%;
+    }
+    .roadmap-board {
+      margin-bottom: 52px;
+    }
+    .roadmap-readiness-inner {
+      grid-template-columns: 1fr;
+      gap: 35px;
+      padding-block: 52px;
+    }
+    .roadmap-readiness h2 {
+      font-size: 39px;
+    }
+  }
+  @media (max-width: 370px) {
+    .roadmap-heading h1 {
+      font-size: 62px;
+      letter-spacing: -3.5px;
+    }
+    .roadmap-route {
+      padding-inline: 17px;
+    }
+    .roadmap-route-line {
+      left: 28px;
+    }
+    .roadmap-route-stop {
+      gap: 9px;
+      font-size: 12px;
+    }
+    .roadmap-route-state {
+      font-size: 8px;
+    }
+    .roadmap-stage {
+      padding-inline: 20px;
+    }
+    .roadmap-stage h2 {
+      font-size: 32px;
+    }
+  }
+</style>

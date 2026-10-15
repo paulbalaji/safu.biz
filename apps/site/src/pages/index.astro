@@ -12,8 +12,8 @@ import Base from "../layouts/Base.astro";
         <h1 id="hero-title">Safu</h1>
         <p class="hero-intro">Safe transactions for humans and agents.</p>
         <p class="hero-detail">
-          Prepare transactions, collect owner approvals, and execute through your Safe. Built to
-          work without Safe’s hosted transaction service.
+          An independent way to coordinate Safe transactions. The goal is to move proposals and
+          approvals onchain and remove reliance on Safe Transaction Service.
         </p>
         <a class="button button-dark" href="/architecture/">
           How it works <span aria-hidden="true">↗</span>
@@ -91,11 +91,7 @@ import Base from "../layouts/Base.astro";
               stroke-width="1.6"
             />
           </svg>
-          <p>
-            Coordination is a convenience.
-            <br />
-            <strong>Authority stays with your Safe.</strong>
-          </p>
+          <p>Approvals are checked by the Safe contract.</p>
         </div>
         <span class="scene-corner corner-one" aria-hidden="true">
           +
@@ -155,12 +151,13 @@ import Base from "../layouts/Base.astro";
         </div>
         <div class="building-content">
           <p>
-            Safu coordinates proposals and owner approvals. Funds stay in your Safe, and execution
-            follows its existing rules.
+            Safe accounts should be usable without depending on one offchain coordination service.
+            We want proposals and approvals published onchain, so other clients can read the same
+            data and continue the workflow.
           </p>
           <p>
-            The local prototype supports transfers and batches. Browser coordination and passkey
-            approvals are planned next.
+            Your account keeps its owners and threshold. Coordination should be usable from
+            different clients, without giving any service control over funds.
           </p>
           <a class="text-link" href="/roadmap/">
             Roadmap <span aria-hidden="true">↗</span>

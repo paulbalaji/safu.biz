@@ -1,4 +1,3 @@
-@import url("./pages.css");
 :root {
   --paper: #f4f3eb;
   --ink: #17372e;
@@ -506,17 +505,38 @@ h2 {
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid var(--line);
-  padding-block: 31px;
-  gap: 20px;
+  padding-block: 40px;
+  gap: 32px;
 }
-.site-footer > .wordmark {
-  font-size: 27px;
+.footer-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
 }
-.site-footer p,
-.site-footer > a:last-child {
+.footer-identity .wordmark {
+  font-size: 30px;
+}
+.project-credit {
+  font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
-  margin: 0;
+  text-decoration: none;
+}
+.project-credit:hover {
+  text-decoration: underline;
+}
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+  font-size: 13px;
+}
+.site-footer nav a {
+  text-decoration: none;
+}
+.site-footer nav a:hover {
+  text-decoration: underline;
 }
 .site-footer .wordmark-dot {
   margin-left: -8px;
@@ -654,13 +674,13 @@ h2 {
     font-size: 35px;
   }
   .site-footer {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 23px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 28px;
   }
-  .site-footer p {
-    order: 3;
-    flex-basis: 100%;
+  .site-footer nav {
+    gap: 16px 22px;
+    font-size: 12px;
   }
 }
 @media (max-width: 370px) {
@@ -707,4 +727,9 @@ h2 {
     width: 100%;
     justify-content: space-between;
   }
+}
+
+.site-header a[aria-current="page"] {
+  text-decoration: underline;
+  text-decoration-color: #7c9452;
 }
