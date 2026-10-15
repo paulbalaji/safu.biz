@@ -55,6 +55,7 @@ import {
   type WalletDiscoverySnapshot,
 } from "./wallet-providers.js";
 import { WalletChooser } from "./components/WalletChooser.js";
+import { SafePicker } from "./components/SafePicker.js";
 import {
   TrackedTokens,
   TokenTransferReview,
@@ -124,6 +125,13 @@ export function App() {
   const [importOwner, setImportOwner] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
   const [collectingApprovals, setCollectingApprovals] = useState(false);
+  const [downloadedApprovals, setDownloadedApprovals] = useState<{
+    hash: string;
+    records: string[];
+  }>();
+  const [safePickerOpen, setSafePickerOpen] = useState(false);
+  const [safePickerPendingId, setSafePickerPendingId] = useState<string>();
+  const [safePickerWarning, setSafePickerWarning] = useState<string>();
   const [peerCollection, setPeerCollection] = useState<{
     hash: string;
     entries: OwnerSignature[];
@@ -186,6 +194,17 @@ export function App() {
   const previousSavedEdit = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    if (
+      safePickerOpen &&
+      safePickerPendingId &&
+      !savedSafes.some((saved) => saved.id === safePickerPendingId)
+    ) {
+      setSafePickerPendingId(undefined);
+      setSafePickerWarning("That Safe was removed from this browser. Choose another account.");
+    }
+  }, [safePickerOpen, safePickerPendingId, savedSafes]);
+
+  useEffect(() => {
     if (editingSavedId) {
       managedNameInput.current?.focus();
       managedNameInput.current?.select();
@@ -212,6 +231,8 @@ export function App() {
     if (scopeChanged) {
       scopeRevision.current++;
       setWalletChoice(undefined);
+      setSafePickerOpen(false);
+      setSafePickerPendingId(undefined);
       connectionFocus.current?.release();
       connectionFocus.current = undefined;
     }
@@ -227,6 +248,7 @@ export function App() {
   }, []);
 
   function clearProposal() {
+    setDownloadedApprovals(undefined);
     setTokenReview(undefined);
     setProposal(undefined);
     setPeerCollection(undefined);
@@ -490,6 +512,46 @@ export function App() {
     setChainId(String(saved.chainId));
     setView("overview");
     void openAccount(saved.chainId, saved.safe, saved.name, false);
+  }
+  function openSafePicker() {
+    setSafePickerPendingId(undefined);
+    setSafePickerWarning(undefined);
+    setSafePickerOpen(true);
+  }
+  function closeSafePicker() {
+    setSafePickerOpen(false);
+    setSafePickerPendingId(undefined);
+    setSafePickerWarning(undefined);
+  }
+  function chooseSavedSafe(id: string, confirmed = false) {
+    if (!safePickerOpen) return;
+    // Re-read local bookmarks at the action boundary: a queued storage event or
+    // stale confirmation must never revive an account removed in another tab.
+    const persisted = loadSavedSafes();
+    if (persisted.warning && !sessionBookmarks.current) {
+      setSafePickerPendingId(undefined);
+      setSafePickerWarning("Saved accounts could not be checked. Close this picker and try again.");
+      return;
+    }
+    const latest = sessionBookmarks.current ? savedSafes : persisted.safes;
+    if (!sessionBookmarks.current) setSavedSafes(latest);
+    const target = latest.find((entry) => entry.id === id);
+    if (!target) {
+      setSafePickerPendingId(undefined);
+      setSafePickerWarning("That Safe was removed from this browser. Choose another account.");
+      return;
+    }
+    if (target.chainId === Number(chainId) && target.safe.toLowerCase() === address.toLowerCase()) {
+      closeSafePicker();
+      return;
+    }
+    if (hasUndownloadedApprovals && !confirmed) {
+      setSafePickerWarning(undefined);
+      setSafePickerPendingId(target.id);
+      return;
+    }
+    closeSafePicker();
+    openSaved(target);
   }
   function navigate(next: View) {
     if (next !== "send") {
@@ -942,6 +1004,21 @@ export function App() {
     setSubmissionWarning(saveSubmission(next?.record).warning);
   }
 
+  function recordApprovalExport(entries: readonly OwnerSignature[]) {
+    if (!proposal) return;
+    const retained = [...(signature ? [signature] : []), ...peerEntries];
+    const identities = new Set(retained.map((entry) => `${entry.owner}:${entry.signature}`));
+    setDownloadedApprovals((previous) => ({
+      hash: proposal.safeTxHash,
+      records: [
+        ...new Set([
+          ...(previous?.hash === proposal.safeTxHash ? previous.records : []),
+          ...entries.map((entry) => `${entry.owner}:${entry.signature}`),
+        ]),
+      ].filter((identity) => identities.has(identity)),
+    }));
+  }
+
   function changeApprovals(entries: OwnerSignature[]) {
     if (!proposal) return;
     invalidate();
@@ -1226,6 +1303,17 @@ export function App() {
 
   const peerEntries =
     proposal && peerCollection?.hash === proposal.safeTxHash ? peerCollection.entries : [];
+  const retainedApprovals = [
+    ...(signature ? [signature] : []),
+    ...peerEntries.filter((entry) => entry.owner !== signature?.owner),
+  ];
+  const hasUndownloadedApprovals =
+    proposal !== undefined &&
+    retainedApprovals.some(
+      (entry) =>
+        downloadedApprovals?.hash !== proposal.safeTxHash ||
+        !downloadedApprovals.records.includes(`${entry.owner}:${entry.signature}`),
+    );
   const currentOwners = inspection?.owners ?? [];
   const executionSignatures = [
     ...(signature ? [signature] : []),
@@ -1255,6 +1343,25 @@ export function App() {
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
   const home = view === "home";
+  const pickerVisible = view === "overview" || view === "send" || view === "review";
+  const accountNameControl = (
+    <>
+      <span className="safe-picker-desktop-name">{accountName}</span>
+      <button
+        type="button"
+        className="safe-picker-mobile-trigger"
+        data-testid="safe-picker-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={safePickerOpen}
+        onClick={openSafePicker}
+      >
+        <span>{accountName}</span>
+        <span className="safe-picker-chevron" aria-hidden="true">
+          ⌄
+        </span>
+      </button>
+    </>
+  );
   const explanation = useMemo(() => (proposal ? decodeProposal(proposal) : undefined), [proposal]);
 
   return (
@@ -1316,6 +1423,19 @@ export function App() {
           onSelect={chooseWallet}
           onClose={() => setWalletChoice(undefined)}
           onRefresh={() => discovery.current?.request()}
+        />
+      )}
+      {safePickerOpen && pickerVisible && (
+        <SafePicker
+          safes={savedSafes}
+          chains={chains}
+          currentChainId={Number(chainId)}
+          currentSafe={address}
+          pendingId={safePickerPendingId}
+          warning={safePickerWarning}
+          onSelect={(id) => chooseSavedSafe(id)}
+          onConfirm={(id) => chooseSavedSafe(id, true)}
+          onClose={closeSafePicker}
         />
       )}
       <div className="app-shell">
@@ -1845,7 +1965,7 @@ export function App() {
                 </span>
                 <div>
                   <p className="eyebrow">SAFE ACCOUNT</p>
-                  <h1 tabIndex={-1}>{accountName}</h1>
+                  <h1 tabIndex={-1}>{accountNameControl}</h1>
                   <div className="account-meta">
                     <span className="chain-tag">{selectedChain?.name ?? `Chain ${chainId}`}</span>
                     <button
@@ -2078,7 +2198,7 @@ export function App() {
               </div>
               <h1 tabIndex={-1}>Send</h1>
               <p className="subtitle">
-                From {accountName} <span className="chain-tag">{selectedChain?.name}</span>
+                From {accountNameControl} <span className="chain-tag">{selectedChain?.name}</span>
               </p>
               <form className="flow-surface send-form" onSubmit={compose}>
                 {sendToken && (
@@ -2276,7 +2396,7 @@ export function App() {
                   data-testid="review-account-summary"
                 >
                   <p className="eyebrow">FROM ACCOUNT</p>
-                  <h2 id="review-account-heading">{accountName}</h2>
+                  <h2 id="review-account-heading">{accountNameControl}</h2>
                   <span className="chain-tag">{proposalChain?.name}</span>
                   <code className="review-safe-address">{proposal.safe}</code>
                   <div className="approval-rule">
@@ -2409,6 +2529,7 @@ export function App() {
                     disabled={pending !== undefined || walletBusy}
                     onBusyChange={setCollectingApprovals}
                     onMessage={setFeedback}
+                    onExport={recordApprovalExport}
                     onError={setError}
                   />
                   <ExecutionActions

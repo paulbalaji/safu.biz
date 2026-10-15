@@ -22,6 +22,7 @@ export interface ApprovalCollectionProps {
   disabled?: boolean | undefined;
   onBusyChange?: (busy: boolean) => void;
   onMessage?: (message: string) => void;
+  onExport?: (entries: readonly OwnerSignature[]) => void;
   onError?: (message: string) => void;
 }
 
@@ -154,6 +155,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       )
         return;
       downloadJson(`safu-approvals-${hash.slice(2, 10)}.json`, verified);
+      live.current.onExport?.(verified);
       tellMessage("Approval file downloaded. This does not execute the transaction.");
     } catch {
       if (mounted.current && token === revision.current)
