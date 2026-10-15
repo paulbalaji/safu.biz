@@ -19,6 +19,11 @@ verification gates. It does not attest a deployed public-chain account.
   source and independent Foundry success/refusal/fuzz fixtures.
 - Isolated Anvil CLI demo for native/ERC-20/MultiSend effects and nonce replay
   refusal, plus TypeScript-to-contract hash oracle cases.
+- Browser app for Safe state, single-call composition, canonical proposal import/review,
+  injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
+  state before and after the wallet prompt and rejects stale proposal/account results.
+- Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
+  Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Static Astro product website with overview, architecture, security, and roadmap
   pages on safu.biz, one deployment, and no client JavaScript.
 - Zero-debt quality baseline, owned-source inventory, merge-base checks,
@@ -41,8 +46,9 @@ simulation, cached readiness, or a proposal does not grant authority.
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
 2. Compare a minimal publisher/direct execution flow with the zero-delay OZ queue
    experiment, then implement reconstructible proposal/assertion coordination.
-3. Add the application at `app.safu.biz` using the shared domain core. Qualify
-   Workers/runtime/database consistency before adopting hosted persistence.
+3. Extend the browser workflow with signature collection, simulation, and explicit
+   execution/outcome verification using the shared core. Qualify any hosted
+   indexing against independently reconstructible onchain records.
 4. Evaluate native Secure Enclave/PIV signing separately, with review of any new
    owner adapter. Preserve one logical vote per human in team configurations.
 
@@ -66,3 +72,25 @@ The same checks passed on Linux in the personal Depot organization at source
 `a8cda8c62d96c935902b2ae36fbf90ba47d3492f`: workflow
 [`hfd0ml0hcx`](https://depot.dev/orgs/btnr1wk3ww/workflows/hfd0ml0hcx). Both
 `ci / verify` and `ci / secrets` reported success from Depot Code Access.
+
+## First browser slice
+
+The first browser/service slice passed local builds, format/native quality/type
+checks, 36 core tests, 23 app tests, 21 service tests, 8 CLI tests, 15 Foundry tests,
+and 11 quality lifecycle tests. The unchanged CLI demo again verified native,
+ERC-20, MultiSend, replay refusal, and 16 contract hash oracle cases.
+
+The Playwright fixture runs a same-origin Worker against an owned Anvil Safe.
+It verifies every signed field, compose/import/export, a recovered browser EOA
+signature, a second owner’s signature, and real Safe execution effects. It refuses
+forged proposals, invalid checksums before RPC, mismatched wallet chains, rejected
+signing without fallback, consumed nonces, and a stale connection interrupting a
+newer load. It checks browser errors and overflow at 1280, 768, 390, and 320px.
+This is synthetic wallet and local-chain evidence, not a physical wallet test or
+public-chain transaction proof. Remote CI and deployment need their own readback.
+
+The dedicated Safu Alchemy project has 24 selected mainnets and seven testnets.
+Their HTTP endpoints were queried for chain IDs and matched the configured IDs;
+this establishes RPC access, not Safe bytecode compatibility on every network.
+Only the Node API product is configured; no webhook or WebSocket consumer is
+part of this slice. The production API key belongs in a Cloudflare secret.

@@ -28,11 +28,16 @@ pnpm build
 pnpm check
 pnpm test
 pnpm demo
+pnpm exec playwright install --with-deps chromium
+pnpm app:smoke
 ```
 
 The build installs the accepted Soldeer contract dependencies and produces the
 local execution artifacts. The demo uses an isolated Anvil chain and the CLI,
-checking the on-chain transaction hash and resulting destination effects. These
+checking the on-chain transaction hash and resulting destination effects.
+The browser fixture starts its own Anvil and local Worker, reviews a real Safe
+proposal, and tests injected-wallet signing and refusal paths. The RPC key remains
+a production Worker secret and is not available to these jobs. These
 are local execution checks; they do not establish physical-device approval,
 recovery, public-chain execution, or a production deployment.
 

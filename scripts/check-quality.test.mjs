@@ -13,6 +13,7 @@ import {
   assertPreviousScope,
   assertTrackedScope,
   checkAstro,
+  excluded,
   findingCounts,
   inventory,
   parseBaseline,
@@ -187,6 +188,18 @@ test("independent inventory scans ignored owned code and refuses unsupported Vue
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /dedicated native check.*page\.vue/u);
   });
+});
+
+test("Worker build output exclusion stays narrow and rejects tracked generated code", () => {
+  assert.equal(excluded("apps/service/.cloudflare/output/worker/index.js"), true);
+  assert.equal(excluded("apps/service/src/index.ts"), false);
+  assert.equal(excluded("apps/service/cloudflare.config.ts"), false);
+  assert.equal(excluded("apps/app/src/App.tsx"), false);
+  assert.equal(excluded("apps/other/.cloudflare/hidden.ts"), false);
+  assert.throws(
+    () => assertTrackedScope(["apps/service/.cloudflare/hidden.ts"]),
+    /hidden under an excluded directory/u,
+  );
 });
 
 test("Astro coverage invokes real package checks once and propagates failures", () => {

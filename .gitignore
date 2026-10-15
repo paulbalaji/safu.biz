@@ -24,3 +24,5 @@ apps/site/node_modules/
 apps/site/tmp/
 
 apps/site/deploy/marketing/.cloudflare/
+
+apps/service/.cloudflare/

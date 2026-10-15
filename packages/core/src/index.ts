@@ -11,6 +11,24 @@ import {
 } from "viem";
 import { z } from "zod";
 
+export {
+  apiErrorSchema,
+  configuredChainsSchema,
+  inspectProposal,
+  MAX_SAFE_OWNERS,
+  proposalInspectionSchema,
+  readSafeState,
+  SafeReadError,
+  safeStateSchema,
+  serializeProposalInspection,
+  serializeSafeState,
+  type ConfiguredChains,
+  type ProposalInspectionSnapshot,
+  type SafeRpcClient,
+  type SafeState,
+  type SafeStateSnapshot,
+} from "./rpc.js";
+
 const UINT256_MAX = (1n << 256n) - 1n;
 const SECP256K1_HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
 export const MAX_CALLDATA_BYTES = 128 * 1024;

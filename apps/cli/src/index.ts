@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { BaseError, zeroAddress } from "viem";
 import {
   createProposal,
+  inspectProposal,
   ownerSignatureSchema,
   parseProposal,
   type OwnerSignature,
@@ -11,7 +12,6 @@ import {
 import {
   connect,
   executeProposal,
-  inspectProposal,
   localAccount,
   prepareExecution,
   signProposal,

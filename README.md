@@ -4,7 +4,7 @@ Independent transaction coordination for Safe accounts. Agents propose, owners
 approve, and the Safe enforces its current authorization rules.
 
 This is the single monorepo for the transaction core, CLI, contracts, marketing
-website, and documentation. It is a personal project, private during early
+website, browser app, read-only service, and documentation. It is a personal project, private during early
 development and prepared for public release. First-party code is MIT licensed.
 
 ## Run the prototype
@@ -61,24 +61,59 @@ prints an accepted transaction hash before waiting for inclusion. A timeout is
 not evidence that a broadcast failed; inspect that hash before retrying.
 
 The current CLI supports **Safe 1.5.0 and EIP-712 EOA signatures**. Contract-owner
-signatures, passkeys, owner enrollment, the hosted coordinator, and the browser
-application are planned. Checking `VERSION()` and hash agreement does not attest
+signatures, passkeys, owner enrollment, and onchain proposal publication are planned. Checking `VERSION()` and hash agreement does not attest
 an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)
 and [contract provenance](docs/contracts.md) before extending the supported scope.
+
+## Browser app and service
+
+The app imports an existing Safe 1.5.0, composes a single call or imports a complete
+proposal, checks its hash and account state against a pinned block, and requests
+an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
+and signature JSON used by the CLI. Signing does not execute a transaction.
+Pending proposals are exchanged as files until onchain publication and discovery
+are implemented; the app does not display a fabricated pending queue.
+
+```sh
+pnpm build
+pnpm dev:service   # Worker and built app on localhost:8787
+# For browser hot reload in a second terminal:
+pnpm dev:app       # Vite proxies /api to localhost:8787
+```
+
+The service supports the configured major Alchemy EVM networks through the
+dedicated Safu Alchemy project, including Ethereum, Base, Arbitrum, Optimism,
+Polygon, HyperEVM, Robinhood, BNB Chain, and Avalanche. Store its API key as
+an `ALCHEMY_API_KEY` Cloudflare Worker secret, never a browser environment variable.
+No RPC key, production secret, or live endpoint response is needed to build or run
+CI. See [service configuration](apps/service/README.md). Cloudflare and Depot use
+personal accounts; the explicitly approved Alchemy project is the RPC exception.
+
+```sh
+pnpm exec playwright install chromium
+pnpm app:smoke
+```
+
+The browser smoke fixture owns a local Anvil chain and Worker, deploys the pinned
+Safe, exercises proposal review and signing with a synthetic injected wallet, and
+checks refusal paths. It sends no public-chain transaction. Physical wallet and
+device acceptance, live bytecode attestation, audits, and onchain coordination
+remain separate gates.
 
 ## Repository
 
 | Path            | Purpose                                                                    |
 | --------------- | -------------------------------------------------------------------------- |
 | `packages/core` | Versioned proposal schema, Safe hashing, EOA validation, signature packing |
+| `apps/app`      | React browser app for Safe state, proposal review, and wallet approval     |
+| `apps/service`  | Hono Worker with bounded read-only Alchemy RPC and same-origin app assets  |
 | `apps/cli`      | Local propose, inspect, sign, simulate, and execute commands               |
 | `contracts`     | Locked public upstream sources and execution/refusal fixtures              |
 | `apps/site`     | Astro product website: overview, architecture, security, roadmap           |
 | `scripts`       | Local end-to-end demo and zero-debt quality checks                         |
 | `docs`          | Architecture, provenance, quality policy, and current state                |
 
-`safu.biz` serves all product pages. `app.safu.biz` is reserved for the future
-application. There is no separate docs site. Start the site locally with
+`safu.biz` serves all product pages. The application is configured for `app.safu.biz`. There is no separate docs site. Start the site locally with
 `pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
 Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
 dependency is required. Source builds do not fetch live application data.
@@ -94,7 +129,7 @@ including Astro templates, runs through Oxfmt.
 
 ## Contribute
 
-Run `pnpm check`, `pnpm test`, and `pnpm demo` before a behavior-changing PR.
+Run `pnpm check`, `pnpm test`, `pnpm demo`, and `pnpm app:smoke` before a behavior-changing PR.
 Quality policy and diagnostic fingerprints are checked against the merge base;
 ordinary CI cannot refresh a baseline to hide findings. See
 [quality checks](docs/quality.md), [CI](docs/ci.md), [contribution guidance](CONTRIBUTING.md),

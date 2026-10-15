@@ -1,9 +1,11 @@
 # Working on Safu
 
 Safu coordinates transactions for existing Safe accounts. This single `safu.biz`
-monorepo owns the core, CLI, contracts, marketing, docs, and future app. It is Paul Balaji's
+monorepo owns the core, CLI, contracts, marketing, docs, browser app, and read-only service. It is Paul Balaji's
 personal project. Keep it independent of Hyperlane accounts, private packages,
-infrastructure, credentials, and operational data.
+infrastructure, credentials, and operational data, except the explicitly authorized
+Safu Alchemy project for EVM RPC. Keep that project’s API key in a server-side
+Cloudflare secret; Cloudflare and Depot remain on personal accounts.
 
 ## Scope and authority
 
