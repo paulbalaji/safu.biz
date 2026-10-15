@@ -97,7 +97,7 @@ describe("optional candidate discovery", () => {
           Promise.resolve(
             app.request(
               new Request(`https://fixture.test${path}`, { signal: controller.signal }),
-              {},
+              undefined,
               env,
             ),
           ),

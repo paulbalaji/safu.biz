@@ -22,7 +22,10 @@ export function connect(rpcUrl: string): PublicClient<HttpTransport, undefined> 
   const url = new URL(rpcUrl);
   if (!["http:", "https:"].includes(url.protocol))
     throw new Error("RPC URL must use HTTP or HTTPS");
-  return createPublicClient({ transport: http(rpcUrl, { timeout: 15_000, retryCount: 1 }) });
+  return createPublicClient({
+    ccipRead: false,
+    transport: http(rpcUrl, { timeout: 15_000, retryCount: 1 }),
+  });
 }
 
 export type SafeClient = ReturnType<typeof connect>;
