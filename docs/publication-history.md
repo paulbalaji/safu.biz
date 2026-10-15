@@ -66,10 +66,17 @@ header, malformed/out-of-scope log, receipt mismatch, transport failure, resourc
 limit or cancellation fails the whole page without a successful page/cursor.
 Semantically invalid canonical publications are counted separately. Reduce the
 range when a page exceeds its budget; do not treat a refused page as empty.
+The publishers are permissionless: spam or legitimate activity can exceed a
+budget within a single block, where shrinking the range cannot help. This reader
+cannot discover that block; independently obtained exact receipt/log references
+can still be supplied to the existing importer, within its separate limits.
+There is no automatic fallback or claim that the missing block was covered.
 
 Each page permits at most 32 matching logs, eight distinct receipts including the
 selected proposal, 3 MiB aggregate receipt data, and 1 MiB compact result data.
-Existing per-receipt limits also apply. The CLI additionally bounds each actual
+These data limits are not total process-memory limits: retained hex strings,
+metadata and temporary parsing/output buffers also consume memory. Existing
+per-receipt limits also apply. The CLI additionally bounds each actual
 HTTP response to 3 MiB, each request to ten seconds and the whole operation to
 30 seconds, yielding between cryptographic records. Pretty JSON must also fit
 1 MiB. Calls are sequential and cancellation prevents avoidable later work.

@@ -70,6 +70,7 @@ publication-scan reads one explicit 1–10 block page; it never reads a signing 
 Without --proposal-reference, --out contains the proposal page; with it, --out is the existing
 approval-reference manifest. Zero approvals writes no file. Coverage/counts are on stderr.
 RPC-reported coverage is finite/unfinalized; publisher code and current Safe authority are unverified.
+Even one block can exceed scan limits; use independently obtained exact references with the importer.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;

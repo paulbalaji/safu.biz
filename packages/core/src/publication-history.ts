@@ -349,7 +349,10 @@ async function begin(
   return { base, logs, context, source, finish, check, yieldRecord };
 }
 
-/** One explicit bounded page. RPC-reported history is neither finality nor current authority. */
+/**
+ * One explicit bounded page. RPC-reported history is neither finality nor current authority.
+ * A single busy/spammed block can exceed limits; exact-reference import remains separate.
+ */
 export async function scanPublishedProposals(
   input: unknown,
   client: PublicationHistoryClient,
@@ -388,7 +391,10 @@ export async function scanPublishedProposals(
   return result;
 }
 
-/** Select a full proposal explicitly; discover and validate EOA records without inventing owner authority. */
+/**
+ * Select a full proposal explicitly; discover EOA records without inventing owner authority.
+ * A single busy/spammed block can exceed limits; exact-reference import remains separate.
+ */
 export async function scanPublishedEoaSignatures(
   input: unknown,
   client: PublicationHistoryClient,
