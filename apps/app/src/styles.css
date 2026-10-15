@@ -365,7 +365,11 @@ button {
 }
 .safe-door i {
   position: absolute;
-  inset: 35% 34%;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
   border: 2px solid #537046;
   border-radius: 50%;
 }
@@ -643,6 +647,11 @@ select {
   margin: 0;
 }
 .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
   border: 0;
   background: none;
   padding: 0;
@@ -1718,4 +1727,10 @@ summary {
 }
 .loading-account .remove-button {
   margin-inline: auto;
+}
+
+.ui-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
 }
