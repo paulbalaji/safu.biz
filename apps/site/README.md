@@ -25,7 +25,7 @@ pnpm --filter @safu/site build
 pnpm --filter @safu/site verify
 ```
 
-The build renders committed Astro and Markdown into `dist/`, with no live data
+The build renders committed Astro pages into `dist/`, with no live data
 fetches or client JavaScript. Oxfmt covers Astro with `astro: true` and the pinned
 `@astrojs/compiler-rs` dependency. Only Astro's checker retains compatible TS6;
 the transaction packages use TS7.

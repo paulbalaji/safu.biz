@@ -13,6 +13,14 @@ third-party licenses and provenance.
   preserve the frozen lockfile during CI.
 - Prefer static Astro components and committed Markdown. Add client JavaScript,
   integrations, persistence, and packages only for a concrete visitor need.
+- Use plain page titles and copy. Avoid dash-separated titles, slogans, and
+  developer/contributor content on product pages. The footer credit is "a pbio project".
+- State the project goal clearly: remove reliance on Safe Transaction Service and
+  move more proposal and approval coordination onchain. Keep planned onchain
+  publication distinct from the current local CLI.
+- Keep the website about the mission, design, and major milestones. Avoid code-level
+  progress reports, tool versions, CLI command lists, test counts, or other copy
+  that needs updating with routine repository changes.
 - Keep planned capabilities visibly distinct from verified behavior. No invented
   audits, testimonials, stats, device compatibility, or production-readiness claims.
 - Publish the complete dist asset tree. Keep generated output,

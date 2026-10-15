@@ -53,13 +53,20 @@ const pages = [
     </header>
     <slot />
     <footer class="site-footer shell">
-      <a class="wordmark" href="/">
-        safu<span class="wordmark-dot">.</span>
-      </a>
-      <p>
-        An independent project by <a href="https://pbio.xyz/">Paul Balaji</a>.
-      </p>
-      <a href="/security/">Security</a>
+      <div class="footer-identity">
+        <a class="wordmark" href="/">
+          safu<span class="wordmark-dot">.</span>
+        </a>
+        <a class="project-credit" href="https://pbio.xyz/">
+          a pbio project
+        </a>
+      </div>
+      <nav aria-label="Footer navigation">
+        <a href="/">Overview</a>
+        {pages.map((page) => (
+          <a href={`/${page.slug}/`}>{page.title}</a>
+        ))}
+      </nav>
     </footer>
   </body>
 </html>

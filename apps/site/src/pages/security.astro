@@ -1,0 +1,972 @@
+---
+import Base from "../layouts/Base.astro";
+const reviewFields = [
+  {
+    number: "01",
+    title: "Account",
+    fields: ["Chain", "Safe address"],
+    detail: "Approve for the intended account and network.",
+  },
+  {
+    number: "02",
+    title: "Action",
+    fields: ["Destination", "Value", "Calldata", "Operation"],
+    detail: "Check what the transaction will actually do.",
+  },
+  {
+    number: "03",
+    title: "Nonce",
+    fields: ["Safe nonce"],
+    detail: "Tie the approval to the account’s transaction sequence.",
+  },
+  {
+    number: "04",
+    title: "Fees",
+    fields: ["Gas fields", "Refund terms"],
+    detail: "Keep execution costs and refund instructions in the signed payload.",
+  },
+];
+---
+
+<Base
+  title="Safu security"
+  description="How Safu handles owner approval, account authority, and recovery."
+  canonical="https://safu.biz/security/"
+  active="security"
+>
+  <main id="main" class="security-page">
+    <section class="security-hero shell" aria-labelledby="security-title">
+      <div class="security-intro">
+        <p class="eyebrow">SAFU / SECURITY</p>
+        <h1 id="security-title">Security</h1>
+        <p class="security-lead">Your Safe’s owners decide what can execute.</p>
+        <p class="security-copy">
+          Safu coordinates proposals and approvals. It does not become an owner, lower your
+          threshold, or grant an agent permission to move funds.
+        </p>
+        <a href="#transaction-review" class="security-link">
+          What to check before approval <span aria-hidden="true">↘</span>
+        </a>
+        <p class="security-stage">Early-stage project. No security audit completed.</p>
+      </div>
+      <figure class="authority-model">
+        <figcaption class="model-heading">
+          <span>ACCOUNT AUTHORITY</span>
+          <span>ONCHAIN</span>
+        </figcaption>
+        <div
+          class="authority-path"
+          role="img"
+          aria-label="Owners approve a transaction. The current threshold must be met. The Safe enforces its account rules."
+        >
+          <div class="authority-node">
+            <div class="owner-symbols" aria-hidden="true">
+              <span>A</span>
+              <span>B</span>
+              <span>C</span>
+            </div>
+            <strong>Owners</strong>
+            <span>Approve the payload</span>
+          </div>
+          <span class="path-connector" aria-hidden="true">
+            →
+          </span>
+          <div class="authority-node">
+            <div class="threshold-symbol" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="32" height="32">
+                <path d="m8 16 5 5 11-12" />
+              </svg>
+            </div>
+            <strong>Threshold</strong>
+            <span>Required approvals</span>
+          </div>
+          <span class="path-connector" aria-hidden="true">
+            →
+          </span>
+          <div class="authority-node">
+            <div class="safe-symbol" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="32" height="32">
+                <rect x="5" y="5" width="22" height="22" rx="2" />
+                <circle cx="16" cy="16" r="5" />
+                <path d="M16 8v3m0 10v3m-8-8h3m10 0h3" />
+              </svg>
+            </div>
+            <strong>Safe</strong>
+            <span>Enforces the rules</span>
+          </div>
+        </div>
+        <div class="coordinator-boundary">
+          <span class="boundary-label">OUTSIDE ACCOUNT AUTHORITY</span>
+          <div>
+            <span class="coordinator-mark" aria-hidden="true">
+              S
+            </span>
+            <p>
+              <strong>Safu</strong>
+              <span>Prepares and exchanges proposals and approvals.</span>
+            </p>
+          </div>
+        </div>
+      </figure>
+    </section>
+    <div class="security-status shell" aria-label="Security principles">
+      <div>
+        <span>ACCOUNT AUTHORITY</span>
+        <strong>Safe owners</strong>
+      </div>
+      <div>
+        <span>COORDINATION</span>
+        <strong>No additional signing authority</strong>
+      </div>
+      <div>
+        <span>PROPOSAL DATA</span>
+        <strong>Public when published onchain</strong>
+      </div>
+    </div>
+
+    <section id="transaction-review" class="review-section shell" aria-labelledby="review-title">
+      <div class="review-intro">
+        <p class="eyebrow">TRANSACTION REVIEW</p>
+        <h2 id="review-title">Check the full transaction.</h2>
+        <p>
+          Names and summaries help explain an action. Review the complete payload before signing,
+          including the account, action, and execution terms.
+        </p>
+        <p>A simulation helps with review. It cannot replace valid owner approval.</p>
+      </div>
+      <div class="review-fields">
+        {reviewFields.map((field) => (
+          <div class="review-field">
+            <div class="field-heading">
+              <span>{field.number}</span>
+              <h3>{field.title}</h3>
+            </div>
+            <p>{field.detail}</p>
+            <ul aria-label={`${field.title} fields`}>
+              {field.fields.map((label) => (
+                <li>{label}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="submission-section shell" aria-labelledby="submission-title">
+      <div class="submission-heading">
+        <p class="eyebrow">SUBMISSION & OUTCOME</p>
+        <h2 id="submission-title">Check again at execution.</h2>
+      </div>
+      <ol class="submission-steps">
+        <li>
+          <span class="submission-number">01</span>
+          <h3>Read current state</h3>
+          <p>Recheck the chain, owners, threshold, and nonce before submission.</p>
+        </li>
+        <li>
+          <span class="submission-number">02</span>
+          <h3>Validate approvals</h3>
+          <p>Check the signatures and simulate the exact transaction.</p>
+        </li>
+        <li>
+          <span class="submission-number">03</span>
+          <h3>Verify the result</h3>
+          <p>
+            Inspect the receipt and matching Safe execution event. An included transaction can
+            contain a failed action.
+          </p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="publication-section shell" aria-labelledby="publication-title">
+      <div>
+        <p class="eyebrow">PLANNED COORDINATION</p>
+        <h2 id="publication-title">Proposals onchain</h2>
+      </div>
+      <div class="publication-copy">
+        <p>
+          Publish proposals and approvals onchain so another client can reconstruct the coordination
+          state without Safe’s hosted transaction service.
+        </p>
+        <p>
+          Published data is public. Coordination does not change the Safe’s owners, threshold, or
+          execution rules.
+        </p>
+        <p class="publication-stage">
+          Onchain publication and independent reconstruction are part of the design. Publishing a
+          proposal does not authorize its execution.
+        </p>
+      </div>
+    </section>
+
+    <section class="recovery-section" aria-labelledby="recovery-title">
+      <div class="shell recovery-inner">
+        <div class="recovery-intro">
+          <span class="planned-label">
+            <span aria-hidden="true"></span>PLANNED
+          </span>
+          <h2 id="recovery-title">Passkeys and recovery</h2>
+          <p>
+            Device-based approval changes how owners sign. Enrollment, lost devices, and the loss of
+            Safu’s website all need to be accounted for.
+          </p>
+          <p>Device-based approval and independent recovery remain design goals.</p>
+        </div>
+        <div class="recovery-plans">
+          <div>
+            <span class="recovery-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24">
+                <circle cx="9" cy="9" r="5" />
+                <path d="m13 13 7 7m-3-3 3-3m-6 0 3-3" />
+              </svg>
+            </span>
+            <div>
+              <h3>Owner enrollment</h3>
+              <p>Verify which device can approve and how it affects the account’s threshold.</p>
+            </div>
+          </div>
+          <div>
+            <span class="recovery-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24">
+                <path d="M5 9a7 7 0 1 1-1 8M5 4v5h5" />
+                <path d="M12 8v5l3 2" />
+              </svg>
+            </span>
+            <div>
+              <h3>Independent recovery owners</h3>
+              <p>Keep a recovery route when an original signing device is lost or unavailable.</p>
+            </div>
+          </div>
+          <div>
+            <span class="recovery-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24">
+                <rect x="3" y="4" width="18" height="16" rx="1" />
+                <path d="M3 9h18M8 14l-2 2 2 2m8-4 2 2-2 2" />
+              </svg>
+            </span>
+            <div>
+              <h3>Recovery without the website</h3>
+              <p>Exercise recovery with Safu’s domain unavailable, using an independent client.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="security-evidence shell" aria-labelledby="evidence-title">
+      <div>
+        <p class="eyebrow">VERIFICATION</p>
+        <h2 id="evidence-title">Test approval and recovery together.</h2>
+        <p>
+          Review needs to cover the full transaction flow. Device testing should include rejected
+          approvals, lost devices, and unavailable services, alongside successful execution.
+        </p>
+      </div>
+      <a href="/roadmap/" class="security-link">
+        See the roadmap <span aria-hidden="true">↗</span>
+      </a>
+    </section>
+  </main>
+</Base>
+
+<style>
+  .security-page h1 {
+    font-size: clamp(58px, 6.8vw, 88px);
+    letter-spacing: -4.5px;
+    line-height: 1;
+    margin-bottom: 27px;
+  }
+  .security-page h2 {
+    font-size: clamp(32px, 3.4vw, 44px);
+    letter-spacing: -1.8px;
+    line-height: 1.12;
+    font-weight: 400;
+  }
+  .security-page h3 {
+    font-weight: 500;
+  }
+  .security-hero {
+    display: grid;
+    grid-template-columns: 0.95fr 1.05fr;
+    gap: 64px;
+    align-items: center;
+    padding-block: 78px 65px;
+  }
+  .security-intro > .eyebrow {
+    color: var(--muted);
+    margin-bottom: 26px;
+  }
+  .security-lead {
+    font-size: 23px;
+    line-height: 1.4;
+    letter-spacing: -0.5px;
+    max-width: 360px;
+    margin-bottom: 20px;
+  }
+  .security-copy {
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.7;
+    max-width: 385px;
+    margin-bottom: 28px;
+  }
+  .security-link {
+    display: inline-flex;
+    gap: 24px;
+    align-items: center;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .security-stage {
+    margin: 16px 0 0;
+    font-size: 10px;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+  .authority-model {
+    margin: 0;
+    padding: 25px 26px;
+    background: var(--wash);
+    border: 1px solid #d6dbc8;
+    position: relative;
+  }
+  .authority-model::before,
+  .authority-model::after {
+    content: "+";
+    position: absolute;
+    font-family: var(--mono);
+    font-size: 18px;
+    color: #839477;
+  }
+  .authority-model::before {
+    top: -13px;
+    right: -6px;
+  }
+  .authority-model::after {
+    bottom: -12px;
+    left: -6px;
+  }
+  .model-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+  }
+  .authority-path {
+    display: grid;
+    grid-template-columns: 1fr 18px 1fr 18px 1fr;
+    align-items: start;
+    padding-block: 34px 29px;
+    border-bottom: 1px solid #ccd3bf;
+  }
+  .authority-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    min-width: 0;
+  }
+  .authority-node > strong {
+    font-weight: 500;
+    font-size: 13px;
+    margin-top: 14px;
+    margin-bottom: 6px;
+  }
+  .authority-node > span {
+    font-size: 8px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .owner-symbols {
+    display: flex;
+    height: 48px;
+    align-items: center;
+    padding-left: 9px;
+  }
+  .owner-symbols span {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin-left: -9px;
+    background: #f7f8f0;
+    border: 1px solid #9ead89;
+    border-radius: 50%;
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+  .owner-symbols span:nth-child(2) {
+    transform: translateY(-6px);
+    background: #d7e8b7;
+  }
+  .owner-symbols span:nth-child(3) {
+    background: #f0f3e4;
+  }
+  .threshold-symbol,
+  .safe-symbol {
+    height: 48px;
+    width: 48px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #a5b58a;
+    background: #f4f6eb;
+  }
+  .threshold-symbol {
+    border-radius: 50%;
+  }
+  .safe-symbol {
+    background: var(--ink);
+    color: var(--green);
+    border-color: var(--ink);
+  }
+  .authority-path svg,
+  .recovery-icon svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: square;
+  }
+  .path-connector {
+    padding-top: 15px;
+    font-family: var(--mono);
+    font-size: 16px;
+    color: #82956b;
+    text-align: center;
+  }
+  .coordinator-boundary {
+    margin-top: 20px;
+    border: 1px dashed #a9b498;
+    padding: 13px 14px;
+  }
+  .boundary-label {
+    font-family: var(--mono);
+    font-size: 7px;
+    letter-spacing: 0.7px;
+    color: var(--muted);
+  }
+  .coordinator-boundary > div {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-top: 12px;
+  }
+  .coordinator-mark {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid #b8c1aa;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .coordinator-boundary p {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .coordinator-boundary strong {
+    font-weight: 500;
+    font-size: 11px;
+  }
+  .coordinator-boundary p > span {
+    font-size: 9px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .security-status {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr 1fr;
+    padding-block: 23px;
+    border-block: 1px solid var(--line);
+  }
+  .security-status > div {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-right: 20px;
+  }
+  .security-status > div + div {
+    padding-left: 30px;
+    border-left: 1px solid var(--line);
+  }
+  .security-status span {
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+  }
+  .security-status strong {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+  }
+  .review-section {
+    display: grid;
+    grid-template-columns: 0.85fr 1.15fr;
+    gap: 80px;
+    padding-block: 83px 68px;
+    scroll-margin-top: 30px;
+  }
+  .review-intro > .eyebrow {
+    color: var(--muted);
+  }
+  .review-intro h2 {
+    max-width: 310px;
+    margin-top: 21px;
+  }
+  .review-intro > p:not(.eyebrow) {
+    font-size: 15px;
+    line-height: 1.75;
+    color: var(--muted);
+    max-width: 350px;
+  }
+  .review-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .review-field {
+    padding: 21px 19px 19px;
+    background: #f8f8f1;
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+  }
+  .field-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 13px;
+  }
+  .field-heading > span {
+    font-family: var(--mono);
+    font-size: 8px;
+    color: #7b8b67;
+  }
+  .field-heading h3 {
+    font-size: 17px;
+    letter-spacing: -0.3px;
+    margin: 0;
+  }
+  .review-field > p {
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--muted);
+    margin-bottom: 18px;
+  }
+  .review-field ul {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: auto 0 0;
+    padding: 0;
+  }
+  .review-field li {
+    padding: 5px 6px;
+    background: #e9eddf;
+    font-family: var(--mono);
+    font-size: 7px;
+    line-height: 1.3;
+  }
+  .submission-section {
+    border-top: 1px solid var(--line);
+    padding-block: 38px 78px;
+  }
+  .submission-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    align-items: baseline;
+    margin-bottom: 32px;
+  }
+  .submission-heading > .eyebrow {
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .submission-heading h2 {
+    font-size: 28px;
+    letter-spacing: -0.8px;
+    margin: 0;
+  }
+  .submission-steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 40px;
+  }
+  .submission-number {
+    display: block;
+    width: 29px;
+    height: 29px;
+    border: 1px solid #bac5aa;
+    font-family: var(--mono);
+    font-size: 9px;
+    line-height: 27px;
+    text-align: center;
+    margin-bottom: 18px;
+    background: #ecf0df;
+  }
+  .submission-steps h3 {
+    font-size: 17px;
+    letter-spacing: -0.3px;
+    margin-bottom: 10px;
+  }
+  .submission-steps p {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.65;
+    margin: 0;
+    max-width: 290px;
+  }
+  .recovery-section {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .publication-section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 80px;
+    border-top: 1px solid var(--line);
+    padding-block: 45px 65px;
+  }
+  .publication-section .eyebrow {
+    color: var(--muted);
+  }
+  .publication-section h2 {
+    margin-top: 20px;
+  }
+  .publication-copy > p {
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.75;
+  }
+  .publication-copy > .publication-stage {
+    font-size: 11px;
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+    margin-bottom: 0;
+  }
+  .recovery-inner {
+    padding-block: 70px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 80px;
+  }
+  .planned-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--green);
+  }
+  .planned-label > span {
+    width: 6px;
+    height: 6px;
+    border: 1px solid var(--green);
+    border-radius: 50%;
+  }
+  .recovery-intro h2 {
+    max-width: 350px;
+    margin-block: 24px;
+  }
+  .recovery-intro > p {
+    color: #ced8c8;
+    font-size: 14px;
+    line-height: 1.75;
+    max-width: 365px;
+  }
+  .recovery-intro > p:last-child {
+    font-size: 12px;
+    color: #aebfa5;
+    margin-bottom: 0;
+  }
+  .recovery-plans > div {
+    display: flex;
+    gap: 20px;
+    padding-block: 24px;
+    border-top: 1px solid #49614d;
+  }
+  .recovery-plans > div:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .recovery-plans > div:last-child {
+    padding-bottom: 0;
+  }
+  .recovery-icon {
+    color: var(--green);
+    width: 36px;
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+  .recovery-plans h3 {
+    font-size: 17px;
+    letter-spacing: -0.3px;
+    margin-bottom: 10px;
+  }
+  .recovery-plans p {
+    font-size: 13px;
+    line-height: 1.65;
+    color: #ced8c8;
+    margin: 0;
+    max-width: 345px;
+  }
+  .security-evidence {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 60px;
+    padding-block: 65px;
+  }
+  .security-evidence > .security-link {
+    flex-shrink: 0;
+  }
+  .security-evidence .eyebrow {
+    color: var(--muted);
+  }
+  .security-evidence h2 {
+    font-size: 31px;
+    letter-spacing: -1px;
+    margin-block: 16px;
+  }
+  .security-evidence p:not(.eyebrow) {
+    max-width: 700px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.75;
+    margin-bottom: 0;
+  }
+  @media (max-width: 1050px) {
+    .security-hero {
+      gap: 35px;
+    }
+    .authority-model {
+      padding-inline: 20px;
+    }
+    .review-section,
+    .recovery-inner {
+      gap: 42px;
+    }
+    .review-field {
+      padding-inline: 15px;
+    }
+    .submission-steps {
+      gap: 26px;
+    }
+  }
+  @media (max-width: 740px) {
+    .publication-section {
+      grid-template-columns: 1fr;
+      gap: 10px;
+      padding-block: 35px 42px;
+    }
+    .publication-copy > p {
+      font-size: 13px;
+    }
+    .security-hero {
+      grid-template-columns: 1fr;
+      gap: 37px;
+      padding-block: 46px 43px;
+    }
+    .security-page h1 {
+      font-size: 64px;
+      letter-spacing: -3.5px;
+      margin-bottom: 23px;
+    }
+    .security-intro > .eyebrow {
+      margin-bottom: 23px;
+    }
+    .security-lead {
+      font-size: 22px;
+    }
+    .security-copy {
+      font-size: 14px;
+      max-width: 430px;
+    }
+    .authority-model {
+      padding: 22px 20px;
+    }
+    .authority-node > span {
+      font-size: 8px;
+    }
+    .security-status {
+      grid-template-columns: 1fr 1.35fr 0.85fr;
+      padding-block: 18px;
+    }
+    .security-status > div {
+      padding-right: 10px;
+    }
+    .security-status > div + div {
+      padding-left: 13px;
+    }
+    .security-status span {
+      font-size: 7px;
+      letter-spacing: 0.4px;
+    }
+    .security-status strong {
+      font-size: 10px;
+    }
+    .review-section {
+      grid-template-columns: 1fr;
+      gap: 22px;
+      padding-block: 49px 42px;
+    }
+    .review-intro h2 {
+      max-width: 330px;
+    }
+    .review-intro > p:not(.eyebrow) {
+      max-width: none;
+      font-size: 14px;
+    }
+    .review-field {
+      padding: 20px 15px 17px;
+    }
+    .review-fields {
+      gap: 10px;
+    }
+    .field-heading {
+      gap: 9px;
+    }
+    .field-heading h3 {
+      font-size: 16px;
+    }
+    .review-field > p {
+      font-size: 11px;
+    }
+    .review-field li {
+      font-size: 7px;
+    }
+    .submission-section {
+      padding-block: 29px 47px;
+    }
+    .submission-heading {
+      display: block;
+      margin-bottom: 27px;
+    }
+    .submission-heading h2 {
+      font-size: 28px;
+      max-width: 330px;
+      margin-top: 18px;
+    }
+    .submission-steps {
+      grid-template-columns: 1fr;
+      gap: 23px;
+    }
+    .submission-steps li {
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      column-gap: 15px;
+    }
+    .submission-number {
+      grid-row: 1/3;
+      margin: 0;
+    }
+    .submission-steps h3 {
+      font-size: 16px;
+      margin-block: 3px 8px;
+    }
+    .submission-steps p {
+      grid-column: 2;
+      max-width: 430px;
+      font-size: 12px;
+    }
+    .recovery-inner {
+      grid-template-columns: 1fr;
+      padding-block: 47px;
+      gap: 32px;
+    }
+    .security-page h2 {
+      font-size: 35px;
+      letter-spacing: -1.5px;
+    }
+    .recovery-intro h2 {
+      max-width: 300px;
+      margin-top: 20px;
+    }
+    .recovery-intro > p {
+      font-size: 14px;
+      max-width: 420px;
+    }
+    .recovery-plans > div {
+      gap: 14px;
+    }
+    .recovery-plans h3 {
+      font-size: 16px;
+    }
+    .recovery-plans p {
+      font-size: 12px;
+    }
+    .security-evidence {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 24px;
+      padding-block: 43px;
+    }
+    .security-evidence h2 {
+      font-size: 29px;
+    }
+    .security-evidence p:not(.eyebrow) {
+      font-size: 12px;
+    }
+  }
+  @media (max-width: 370px) {
+    .authority-model {
+      padding-inline: 13px;
+    }
+    .authority-path {
+      grid-template-columns: 1fr 12px 1fr 12px 1fr;
+    }
+    .authority-node > strong {
+      font-size: 11px;
+    }
+    .authority-node > span {
+      font-size: 7px;
+    }
+    .owner-symbols span {
+      width: 25px;
+      height: 25px;
+    }
+    .review-fields {
+      grid-template-columns: 1fr;
+    }
+    .review-field > p {
+      max-width: 250px;
+    }
+    .security-status {
+      grid-template-columns: 1fr 1.5fr;
+      row-gap: 18px;
+    }
+    .security-status > div:last-child {
+      grid-column: 1/-1;
+      border-left: 0;
+      padding-left: 0;
+      padding-top: 13px;
+      border-top: 1px solid var(--line);
+      flex-direction: row;
+      align-items: baseline;
+      gap: 15px;
+    }
+    .security-status > div:last-child > strong {
+      font-size: 10px;
+    }
+    .model-heading {
+      font-size: 7px;
+    }
+    .security-page h1 {
+      font-size: 58px;
+    }
+    .boundary-label {
+      font-size: 6px;
+    }
+  }
+</style>

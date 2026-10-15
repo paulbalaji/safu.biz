@@ -5,6 +5,10 @@ and roadmap. Main navigation links these pages directly. Technical setup and
 contributor instructions live in the repository; personal-site lessons remain in
 the research gist.
 
+Content describes the mission, design goals, and major milestones rather than
+routine repository changes. Architecture, security, and roadmap have their own
+visual diagrams and cards. The footer credits "a pbio project".
+
 The initial separate docs deployment and build splitting have been retired.
 Astro builds one `dist/` asset tree for the personal `safu-marketing` Worker.
 `app.safu.biz` remains reserved for the application.
