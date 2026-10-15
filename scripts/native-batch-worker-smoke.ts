@@ -1,0 +1,549 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+import {
+  createPublicClient,
+  createTestClient,
+  createWalletClient,
+  encodeFunctionData,
+  getAddress,
+  http,
+  keccak256,
+  parseAbi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import { foundry } from "viem/chains";
+import {
+  assertSafeExecutionReceipt,
+  safeAbi,
+  safeStateSchema,
+  safeTransactionArgs,
+  safeTypedData,
+  encodeExecuteTransaction,
+  validateAndPackSignatures,
+} from "@safu/core";
+import { z } from "zod";
+import { runNativeBatchWorkerBrowser } from "../apps/app/test/native-batch-worker.browser.js";
+
+// Owned Anvil only. Worker, browser, RPC, signatures and transfers are real.
+// anvil_setCode installs official helper runtime locally; no public deployment is claimed.
+const account = mnemonicToAccount("test test test test test test test test test test test junk");
+const owners = [1, 2, 3].map((addressIndex) =>
+  mnemonicToAccount("test test test test test test test test test test test junk", {
+    addressIndex,
+  }),
+);
+const rpcPacket = z.object({ method: z.string(), params: z.array(z.unknown()).optional() });
+const artifactSchema = z.object({
+  bytecode: z.object({ object: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/) }),
+  abi: z.array(z.unknown()),
+});
+const officialSchema = z.object({
+  bytecode: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/),
+  deployedBytecode: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/),
+});
+const setupAbi = parseAbi([
+  "function setup(address[] owners,uint256 threshold,address to,bytes data,address fallbackHandler,address paymentToken,uint256 payment,address paymentReceiver)",
+]);
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+async function freePort() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  await new Promise<void>((done, reject) =>
+    server.close((error) => (error ? reject(error) : done())),
+  );
+  return address.port;
+}
+function start(command: string, args: string[], env = process.env) {
+  const child = spawn(command, args, {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
+  let output = "";
+  let failure: Error | undefined;
+  child.on("error", (error) => {
+    failure = error;
+  });
+  const collect = (chunk: Buffer) => {
+    output = `${output}${chunk.toString()}`.slice(-12_000);
+  };
+  child.stdout.on("data", collect);
+  child.stderr.on("data", collect);
+  return {
+    child,
+    healthy() {
+      if (failure) throw failure;
+      if (child.exitCode !== null) throw new Error(`${command} exited: ${output}`);
+    },
+  };
+}
+async function stop(child: ChildProcess) {
+  if (child.exitCode !== null || child.pid === undefined) return;
+  const pid = child.pid;
+  function signal(kind: NodeJS.Signals) {
+    try {
+      if (process.platform === "win32") child.kill(kind);
+      else process.kill(-pid, kind);
+    } catch (error) {
+      if (!record(error) || error.code !== "ESRCH") throw error;
+    }
+  }
+  const exited = once(child, "exit");
+  signal("SIGTERM");
+  if (!(await Promise.race([exited.then(() => true), delay(3000).then(() => false)]))) {
+    signal("SIGKILL");
+    await exited;
+  }
+}
+async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
+  try {
+    await check();
+  } catch (error) {
+    if (Date.now() >= deadline)
+      throw new Error("Local native batch smoke did not become ready", { cause: error });
+    await delay(100);
+    await eventually(check, deadline);
+  }
+}
+async function main() {
+  const reportPath = process.env.SAFU_NATIVE_BATCH_REPORT;
+  if (
+    reportPath &&
+    (!isAbsolute(reportPath) || !relative(resolve(), reportPath).startsWith(`..${sep}`))
+  )
+    throw new Error("SAFU_NATIVE_BATCH_REPORT must be absolute and outside the repository");
+  const directory = await mkdtemp(join(tmpdir(), "safu-native-batch-"));
+  const rpcUrl = `http://127.0.0.1:${await freePort()}`;
+  const origin = `http://127.0.0.1:${await freePort()}`;
+  const ledger: z.infer<typeof rpcPacket>[] = [];
+  const proxy = createServer(async (request, response) => {
+    try {
+      assert.equal(request.method, "POST");
+      let body = "";
+      for await (const chunk of request) {
+        assert.ok(Buffer.isBuffer(chunk));
+        body += chunk.toString("utf8");
+        assert.ok(Buffer.byteLength(body) <= 1024 * 1024);
+      }
+      const packet = rpcPacket.parse(JSON.parse(body));
+      assert.ok(
+        [
+          "eth_chainId",
+          "eth_getBlockByNumber",
+          "eth_getCode",
+          "eth_getBalance",
+          "eth_blockNumber",
+          "eth_call",
+          "eth_getStorageAt",
+          "eth_estimateGas",
+          "eth_gasPrice",
+          "eth_getBlockByHash",
+          "eth_getTransactionByHash",
+          "eth_getTransactionReceipt",
+        ].includes(packet.method),
+      );
+      ledger.push(packet);
+      const upstream = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal: AbortSignal.timeout(5000),
+      });
+      const text = await upstream.text();
+      assert.ok(Buffer.byteLength(text) <= 1024 * 1024);
+      response.writeHead(upstream.status, { "Content-Type": "application/json" });
+      response.end(text);
+    } catch {
+      response.writeHead(502);
+      response.end("Local witness RPC failed");
+    }
+  });
+  let anvil: ReturnType<typeof start> | undefined;
+  let worker: ReturnType<typeof start> | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    anvil = start("anvil", [
+      "--host",
+      "127.0.0.1",
+      "--port",
+      new URL(rpcUrl).port,
+      "--chain-id",
+      "31337",
+      "--hardfork",
+      "osaka",
+      "--silent",
+    ]);
+    const runningAnvil = anvil;
+    const client = createPublicClient({
+      chain: foundry,
+      transport: http(rpcUrl, { retryCount: 0 }),
+      cacheTime: 0,
+    });
+    const wallet = createWalletClient({
+      chain: foundry,
+      account,
+      transport: http(rpcUrl, { retryCount: 0 }),
+    });
+    const control = createTestClient({
+      chain: foundry,
+      mode: "anvil",
+      transport: http(rpcUrl, { retryCount: 0 }),
+    });
+    await eventually(async () => {
+      runningAnvil.healthy();
+      assert.equal(await client.getChainId(), 31337);
+    }, Date.now() + 10_000);
+    async function deployed(hash: Hex): Promise<Address> {
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      assert.equal(receipt.status, "success");
+      assert.ok(receipt.contractAddress);
+      return getAddress(receipt.contractAddress);
+    }
+    const safeArtifact = officialSchema.parse(
+      JSON.parse(await readFile(resolve("contracts/artifacts/safe-1.5.0/Safe.json"), "utf8")),
+    );
+    const proxyArtifact = officialSchema.parse(
+      JSON.parse(await readFile(resolve("contracts/artifacts/safe-1.5.0/SafeProxy.json"), "utf8")),
+    );
+    const helperArtifact = officialSchema.parse(
+      JSON.parse(
+        await readFile(resolve("contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json"), "utf8"),
+      ),
+    );
+    const helper = getAddress("0x9641d764fc13c8B624c04430C7356C1C7C8102e2");
+    const helperCode: Hex = `0x${helperArtifact.deployedBytecode.slice(2)}`;
+    assert.equal((helperCode.length - 2) / 2, 410);
+    assert.equal(
+      keccak256(helperCode),
+      "0xecd5bd14a08c5d2122379900b2f272bdf107a7e92423c10dd5fe3254386c9939",
+    );
+    await control.setCode({ address: helper, bytecode: helperCode });
+    await control.mine({ blocks: 1 });
+    const singleton = await deployed(
+      await wallet.deployContract({ abi: [], bytecode: `0x${safeArtifact.bytecode.slice(2)}` }),
+    );
+    async function newSafe() {
+      const address = await deployed(
+        await wallet.deployContract({
+          abi: parseAbi(["constructor(address singleton)"]),
+          bytecode: `0x${proxyArtifact.bytecode.slice(2)}`,
+          args: [singleton],
+        }),
+      );
+      const receipt = await client.waitForTransactionReceipt({
+        hash: await wallet.sendTransaction({
+          to: address,
+          data: encodeFunctionData({
+            abi: setupAbi,
+            functionName: "setup",
+            args: [
+              owners.map((owner) => owner.address),
+              2n,
+              zeroAddress,
+              "0x",
+              zeroAddress,
+              zeroAddress,
+              0n,
+              zeroAddress,
+            ],
+          }),
+        }),
+      });
+      assert.equal(receipt.status, "success");
+      assert.equal(
+        keccak256((await client.getCode({ address })) ?? "0x"),
+        keccak256(`0x${proxyArtifact.deployedBytecode.slice(2)}`),
+      );
+      return address;
+    }
+    const safe = await newSafe();
+    const otherSafe = await newSafe();
+    assert.equal(
+      keccak256((await client.getCode({ address: singleton })) ?? "0x"),
+      keccak256(`0x${safeArtifact.deployedBytecode.slice(2)}`),
+    );
+    const funded = await client.waitForTransactionReceipt({
+      hash: await wallet.sendTransaction({ to: safe, value: 5n * 10n ** 18n }),
+    });
+    assert.equal(funded.status, "success");
+    const recipientArtifact = artifactSchema.parse(
+      JSON.parse(
+        await readFile(
+          resolve("contracts/out/NativeBatchRecipient.sol/NativeBatchRecipient.json"),
+          "utf8",
+        ),
+      ),
+    );
+    const reverting = await deployed(
+      await wallet.deployContract({
+        abi: [],
+        bytecode: `0x${recipientArtifact.bytecode.object.slice(2)}`,
+      }),
+    );
+    const recipients = [4, 5].map(
+      (addressIndex) =>
+        mnemonicToAccount("test test test test test test test test test test test junk", {
+          addressIndex,
+        }).address,
+    );
+    const first = recipients[0];
+    const second = recipients[1];
+    const signer = owners[0];
+    const peer = owners[1];
+    assert.ok(first && second && signer && peer);
+    const initialBalances = await Promise.all(
+      [first, second].map((address) => client.getBalance({ address })),
+    );
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const proxyAddress = proxy.address();
+    assert.ok(proxyAddress && typeof proxyAddress !== "string");
+    const rpcMap = JSON.stringify({
+      "31337": {
+        name: "Local Anvil",
+        nativeCurrencySymbol: "ETH",
+        nativeCurrencyDecimals: 18,
+        rpcUrl: `http://127.0.0.1:${proxyAddress.port}`,
+      },
+    });
+    await writeFile(
+      join(directory, "wrangler.json"),
+      JSON.stringify({
+        name: "safu-native-batch-local-smoke",
+        main: resolve("apps/service/src/index.ts"),
+        compatibility_date: "2026-10-15",
+        vars: { SAFU_RPC_URLS_JSON: rpcMap },
+        assets: {
+          directory: resolve("apps/app/dist"),
+          binding: "ASSETS",
+          run_worker_first: true,
+          not_found_handling: "single-page-application",
+        },
+      }),
+    );
+    const environment: NodeJS.ProcessEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };
+    delete environment.ALCHEMY_API_KEY;
+    delete environment.SAFE_API_KEY;
+    delete environment.SAFU_PRIVATE_KEY;
+    worker = start(
+      "pnpm",
+      [
+        "--filter",
+        "@safu/service",
+        "exec",
+        "wrangler",
+        "dev",
+        "--config",
+        join(directory, "wrangler.json"),
+        "--local",
+        "--ip",
+        "127.0.0.1",
+        "--port",
+        new URL(origin).port,
+        "--persist-to",
+        join(directory, "worker-state"),
+      ],
+      environment,
+    );
+    const runningWorker = worker;
+    await eventually(async () => {
+      runningWorker.healthy();
+      assert.equal((await fetch(`${origin}/api/health`)).status, 200);
+    }, Date.now() + 30_000);
+    const stateResponse = await fetch(`${origin}/api/safe?chainId=31337&address=${safe}`);
+    assert.equal(stateResponse.status, 200);
+    const state = safeStateSchema.parse(await stateResponse.json());
+    assert.equal(state.version, "1.5.0");
+    assert.equal(state.threshold, 2);
+    assert.equal(state.nonce, "0");
+    assert.deepEqual(state.owners.slice().sort(), owners.map((owner) => owner.address).sort());
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ acceptDownloads: true });
+    const payer = createWalletClient({
+      chain: foundry,
+      account: signer,
+      transport: http(rpcUrl, { retryCount: 0 }),
+    });
+    const result = await runNativeBatchWorkerBrowser(page, {
+      origin,
+      safe,
+      otherSafe,
+      recipients: [first, second],
+      reverting,
+      owner: signer.address,
+      owners: state.owners,
+      reportDirectory: reportPath ? dirname(reportPath) : directory,
+      rpcCalls: () => ledger,
+      oracle: async (proposal) => {
+        assert.equal(
+          await client.readContract({
+            address: safe,
+            abi: safeAbi,
+            functionName: "getTransactionHash",
+            args: [
+              ...safeTransactionArgs(proposal.transaction),
+              BigInt(proposal.transaction.nonce),
+            ],
+          }),
+          proposal.safeTxHash,
+        );
+      },
+      sign: (proposal) => signer.signTypedData(safeTypedData(proposal)),
+      peer: async (proposal) => ({
+        owner: peer.address,
+        signature: await peer.signTypedData(safeTypedData(proposal)),
+      }),
+      setRuntime: async (kind) => {
+        const bytecode: Hex =
+          kind === "missing"
+            ? "0x"
+            : kind === "mutated"
+              ? `0x${helperCode.slice(2, -2)}${helperCode.endsWith("00") ? "01" : "00"}`
+              : helperCode;
+        await control.setCode({ address: helper, bytecode });
+        await control.mine({ blocks: 1 });
+        assert.equal((await client.getCode({ address: helper })) ?? "0x", bytecode);
+      },
+      submit: (transaction) =>
+        payer.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
+    });
+    const execution = await client.waitForTransactionReceipt({ hash: result.transactionHash });
+    assertSafeExecutionReceipt(result.proposal, "1.5.0", execution);
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      1n,
+    );
+    const finalBalances = await Promise.all(
+      [first, second].map((address) => client.getBalance({ address })),
+    );
+    assert.equal(finalBalances[0], (initialBalances[0] ?? 0n) + 10n ** 16n);
+    assert.equal(finalBalances[1], (initialBalances[1] ?? 0n) + 2n * 10n ** 16n);
+    const beforeRollback = await client.getBalance({ address: first });
+    const rollbackSignatures = await Promise.all(
+      [signer, peer].map(async (owner) => ({
+        owner: owner.address,
+        signature: await owner.signTypedData(safeTypedData(result.revertedProposal)),
+      })),
+    );
+    const rollbackPacked = await validateAndPackSignatures(
+      result.revertedProposal,
+      rollbackSignatures,
+      state.owners,
+      2,
+    );
+    // Deliberate owned fixture broadcast despite the browser's correct simulation refusal.
+    const rollbackHash = await payer.sendTransaction({
+      to: safe,
+      value: 0n,
+      data: encodeExecuteTransaction(result.revertedProposal, rollbackPacked),
+      gas: 1_000_000n,
+      type: "legacy",
+      gasPrice: 2_000_000_000n,
+    });
+    const rollbackReceipt = await client.waitForTransactionReceipt({ hash: rollbackHash });
+    assert.equal(rollbackReceipt.status, "reverted");
+    assert.equal(await client.getBalance({ address: first }), beforeRollback);
+    assert.equal(await client.getBalance({ address: reverting }), 0n);
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      1n,
+    );
+    assert.deepEqual(
+      (await client.readContract({ address: safe, abi: safeAbi, functionName: "getOwners" }))
+        .slice()
+        .sort(),
+      state.owners.slice().sort(),
+    );
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "getThreshold" }),
+      2n,
+    );
+    const helperReads = ledger.filter(
+      (packet) => packet.method === "eth_getCode" && packet.params?.[0] === helper,
+    );
+    assert.ok(helperReads.length >= 8);
+    helperReads.forEach((packet) => {
+      assert.ok(record(packet.params?.[1]));
+      assert.equal(packet.params[1].requireCanonical, true);
+      assert.match(String(packet.params[1].blockHash), /^0x[0-9a-f]{64}$/);
+    });
+    const report = {
+      qualification:
+        "Owned local Osaka Anvil, actual Wrangler/default RPC/browser, official Safe1.5 runtime/proxy and genuine EOA quorum. Official1.4.1 helper installed at canonical address using anvil_setCode, NOT a deployment/network-presence claim. Browser sends once; rollback receipt is a separate deliberately failing local fixture transaction. No public writes, API mocks or physical wallet proof.",
+      helper: { address: helper, codeHash: keccak256(helperCode), runtimeBytes: 410 },
+      browser: result,
+      success: {
+        hash: execution.transactionHash,
+        gasUsed: execution.gasUsed.toString(),
+        nonce: "1",
+        initialBalances: initialBalances.map(String),
+        finalBalances: finalBalances.map(String),
+      },
+      rollback: {
+        hash: rollbackHash,
+        status: rollbackReceipt.status,
+        gasUsed: rollbackReceipt.gasUsed.toString(),
+        firstRecipientUnchanged: true,
+        nonce: "1",
+        rejectedByBrowser: true,
+      },
+      rpc: ledger,
+      methodCounts: Object.fromEntries(
+        [...new Set(ledger.map((row) => row.method))].map((method) => [
+          method,
+          ledger.filter((row) => row.method === method).length,
+        ]),
+      ),
+    };
+    if (reportPath) {
+      await mkdir(dirname(reportPath), { recursive: true });
+      await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, { flag: "wx" });
+    }
+    console.log(
+      JSON.stringify({
+        status: "passed",
+        qualification: report.qualification,
+        success: report.success,
+        rollback: report.rollback,
+        methodCounts: report.methodCounts,
+        reportPath,
+      }),
+    );
+  } finally {
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        if (worker) await stop(worker.child);
+      } finally {
+        try {
+          if (anvil) await stop(anvil.child);
+        } finally {
+          if (proxy.listening) {
+            proxy.closeAllConnections();
+            await new Promise<void>((done, reject) =>
+              proxy.close((error) => (error ? reject(error) : done())),
+            );
+          }
+          await rm(directory, { recursive: true, force: true });
+        }
+      }
+    }
+  }
+}
+await main();
