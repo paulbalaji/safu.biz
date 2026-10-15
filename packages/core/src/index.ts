@@ -11,6 +11,13 @@ import {
 } from "viem";
 import { z } from "zod";
 
+export { SUPPORTED_SAFE_VERSIONS, safeVersionSchema, type SafeVersion } from "./versions.js";
+export {
+  assertSafeExecutionReceipt,
+  safeExecutionEventsAbi,
+  type SafeExecutionReceipt,
+} from "./execution.js";
+
 export {
   apiErrorSchema,
   configuredChainsSchema,

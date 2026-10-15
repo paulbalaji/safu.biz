@@ -12,13 +12,17 @@ verification gates. It does not attest a deployed public-chain account.
 - EOA signature recovery, duplicate/current-owner checks, low-s validation,
   deterministic owner sorting, and current-threshold packing.
 - CLI proposal export, block-pinned chain/hash/quorum inspection, local signing,
-  simulation, and direct Safe execution. Success requires a matching Safe event,
+  simulation, and direct Safe execution. Success requires a matching, version-correct Safe event,
   not merely a successful outer receipt. Accepted hashes are reported before
   receipt waiting. Inclusion is distinct from finality.
-- Pinned released Safe 1.5.0 and forge-std through Soldeer, with pristine upstream
-  source and independent Foundry success/refusal/fuzz fixtures.
+- Pinned released Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0 plus forge-std through
+  Soldeer, with pristine upstream source. Both Safe and SafeL2 variants have
+  independent Foundry success/refusal/fuzz fixtures compiled with Solidity 0.7.6.
 - Isolated Anvil CLI demo for native/ERC-20/MultiSend effects and nonce replay
   refusal, plus TypeScript-to-contract hash oracle cases.
+- `pnpm safe:versions` exercises the actual CLI against all eight release fixtures,
+  including canonical hashes, owner signing, simulation, execution effects, event
+  layouts, and nonowner/insufficient-quorum/replay refusal.
 - Browser app for Safe state, single-call composition, canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
   state before and after the wallet prompt and rejects stale proposal/account results.
@@ -31,11 +35,24 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Supported transaction scope
 
-The initial transaction fixture is Safe 1.5.0 with EOA owners. The CLI constructs
+Supported releases are Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0, including their L2
+variants, with EOA owners. The CLI constructs
 zero-refund transactions by default. Imported proposals retain all signed fields
 and must simulate successfully before broadcast. A caller supplies the target
 Safe and RPC; the client does not yet attest live singleton/proxy bytecode.
 Arbitrary ERC-20 behavior and external target semantics need their own analysis.
+
+Receipt verification requires a unique matching success event from the selected
+Safe and rejects matching failure, removed, duplicate, or incorrectly encoded outcomes.
+Safe 1.3.0 uses a nonindexed execution hash; 1.4.0, 1.4.1, and 1.5.0 index it.
+SafeL2 inherits its release's layout. An inner failure can consume the nonce
+despite an outer successful receipt.
+
+The release matrix uses official Solidity 0.7.6 with Istanbul output, optimizer
+200 runs, and metadata bytecode hash disabled. First-party tests and the original
+1.5.0 demo fixture retain Solidity 0.8.30/Cancun. Locally compiled release sources,
+version checks, and hash agreement do not attest production bytecode identity.
+See [contract provenance](contracts.md) for exact pins and artifact paths.
 
 The Safe itself checks live authority during execution. API-side policy,
 simulation, cached readiness, or a proposal does not grant authority.
@@ -103,3 +120,23 @@ Cloudflare listed `ALCHEMY_API_KEY` as `secret_text`. A public example Safe read
 reached the provider and correctly returned `unsupported_safe` for its older
 version. This establishes deployed read access, not public-chain signing or
 execution. Main and PR verification included the isolated browser/Anvil fixture.
+
+## Local Safe version matrix
+
+The expanded contract suite passes 144 tests: 16 against each of eight released
+Safe/SafeL2 variants, plus 16 against the original 1.5.0 fixture. Each suite runs
+256 generated cases for independent EIP-712 hash agreement and 256 for signed
+field mutation refusal. Native/token/MultiSend effects, exact success/failure
+event layouts, L2 events, changing quorum, replay, wrong chain/Safe/nonce, and
+signature refusals are covered. A fresh Soldeer reinstall preserved the manifest
+and lock; build, native formatting, and first-party Solidity lint passed.
+
+After the core and CLI build, `pnpm exec tsx scripts/safe-versions.ts` passed
+against all eight released variants on an isolated Anvil instance. It verified
+canonical contract hashes, reversed owner input ordering, nonowner and
+insufficient-quorum refusal, simulation, version-correct execution events, native
+balance effects, nonce one, and replay refusal. Its local chain was cleaned up.
+
+This records local fixture and CLI evidence. The earlier deployment record above
+remains historical; remote CI and deployment of expanded version support require
+their own verification.

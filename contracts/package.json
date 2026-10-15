@@ -5,10 +5,13 @@
   "license": "MIT",
   "scripts": {
     "deps": "sh scripts/deps.sh",
-    "build": "forge build",
+    "build": "sh scripts/build.sh",
     "test": "forge test",
     "lint": "forge fmt --check && forge lint",
     "format": "forge fmt",
     "format:check": "forge fmt --check"
+  },
+  "devDependencies": {
+    "solc": "0.7.6"
   }
 }

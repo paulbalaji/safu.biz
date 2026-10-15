@@ -1,10 +1,10 @@
 # Contract execution fixtures
 
-This workspace builds pristine, pinned Safe contracts for local execution tests.
+This workspace builds pristine, pinned Safe releases for local execution tests.
 It contains **no Safu production contract**, module, custom Safe, or privileged
 queue. First-party tests and fixtures use MIT; upstream licenses are separate.
 
-Install Foundry **1.5.0**, then run from the repository root:
+Use the repository's pinned Node/pnpm and Foundry **1.5.0**, then run from the root:
 
 ```sh
 pnpm --filter @safu/contracts deps
@@ -18,10 +18,90 @@ change. It uses immutable Git revisions rather than mutable branches. To verify 
 fresh reinstall, run `pnpm --filter @safu/contracts deps -- --clean` or
 `cd contracts && sh scripts/deps.sh --clean` and review the unchanged lock.
 
-The compiler is pinned to Solidity **0.8.30**, with Cancun EVM output. These locally
-compiled fixtures do not claim bytecode identity with Safe's released deployment
-artifacts (upstream defaults to Solidity 0.7.6). Production support must identify
-the actual deployed code and configuration separately.
+## Release matrix
 
-See [contract provenance and fixture interfaces](../docs/contracts.md) and
-[third-party notices](../THIRD_PARTY_NOTICES.md).
+Each release builds both the base account and its additional-event L2 variant,
+plus its own proxy factory and MultiSendCallOnly. The eight released fixtures are
+compiled with upstream's default Solidity **0.7.6**, Istanbul output, optimizer
+200 runs, and metadata bytecode hash disabled. These local builds do **not** claim
+bytecode identity with a production deployment or every upstream build setting.
+
+| Release | Immutable source revision                  | Base / L2 contract names  | Factory                |
+| ------- | ------------------------------------------ | ------------------------- | ---------------------- |
+| 1.3.0   | `186a21a74b327f17fc41217a927dea7064f74604` | GnosisSafe / GnosisSafeL2 | GnosisSafeProxyFactory |
+| 1.4.0   | `e870f514ad34cd9654c72174d6d4a839e3c6639f` | Safe / SafeL2             | SafeProxyFactory       |
+| 1.4.1   | `bf943f80fec5ac647159d26161446ac5d716a294` | Safe / SafeL2             | SafeProxyFactory       |
+| 1.5.0   | `dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be` | Safe / SafeL2             | SafeProxyFactory       |
+
+Manifest, lock, and explicit remappings live in this workspace. Older releases
+use distinct Soldeer dependency names so their source trees cannot overwrite one
+another. The release profiles compile explicit upstream entrypoints, leaving
+upstream source and licenses unchanged. No generated artifacts are committed.
+
+The official npm `solc@0.7.6` distribution provides the same compiler on Apple
+Silicon and Linux. `scripts/solc-0.7.6.mjs` checks its exact compiler version and
+bridges only Forge's version and standard JSON requests. Forge supplies the source
+contents; the bridge has no import callback or source rewriting. This avoids
+relying on an Intel-only native compiler on Apple Silicon.
+
+First-party Solidity tests remain on **0.8.30** with Cancun output and native
+Forge formatting/lint checks. They deploy release bytecode using `vm.getCode`;
+they do not import older implementations into a newer compiler. The existing
+`out/Safe.sol/Safe.json` 1.5.0 fixture compiled with 0.8.30 remains available for
+the original local demo; the matrix uses `out/releases/` exclusively.
+
+## Artifact interfaces
+
+Build before reading artifact JSON. Each artifact contains `abi` and
+`bytecode.object` (hex with `0x` prefix). Paths relative to this workspace:
+
+```text
+out/releases/1.3.0/GnosisSafe.sol/GnosisSafe.json
+out/releases/1.3.0/GnosisSafeL2.sol/GnosisSafeL2.json
+out/releases/1.3.0/GnosisSafeProxyFactory.sol/GnosisSafeProxyFactory.json
+out/releases/1.3.0/MultiSendCallOnly.sol/MultiSendCallOnly.json
+
+out/releases/<1.4.0|1.4.1|1.5.0>/Safe.sol/Safe.json
+out/releases/<1.4.0|1.4.1|1.5.0>/SafeL2.sol/SafeL2.json
+out/releases/<1.4.0|1.4.1|1.5.0>/SafeProxyFactory.sol/SafeProxyFactory.json
+out/releases/<1.4.0|1.4.1|1.5.0>/MultiSendCallOnly.sol/MultiSendCallOnly.json
+
+out/TestToken.sol/TestToken.json
+```
+
+All singleton, factory, and MultiSend constructors take no arguments. TestToken
+uses `(address holder, uint256 amount)` and lives under `test/fixtures/`; it is a
+local transfer fixture, not a production token implementation.
+
+For each account variant, deploy its singleton and matching factory, then encode
+`setup(owners, 2, address(0), hex"", address(0), address(0), 0, address(0))` as the
+initializer passed to `createProxyWithNonce(singleton, initializer, saltNonce)`.
+Initialization is atomic. Read the proxy address using that factory artifact's
+ABI: **1.3.0 ProxyCreation has no indexed proxy argument; later releases do**.
+Use the proxy for account reads, hash calculation, and execution.
+
+EOA hashing and signature packing are identical across this matrix: all ten Safe
+transaction fields plus chain ID and proxy address, EIP-712 signatures in
+ascending recovered owner address order. MultiSendCallOnly is invoked through an
+outer Safe DelegateCall; inner operations are Call only.
+
+**1.3.0 ExecutionSuccess and ExecutionFailure have a nonindexed transaction
+hash** (one topic, hash and payment in data). **1.4.0, 1.4.1, and 1.5.0 index that
+hash** (two topics, payment in data). SafeL2 inherits its release's layout and adds
+SafeMultiSigTransaction. An outer successful receipt can still contain
+ExecutionFailure, consume the nonce, and leave the destination unchanged.
+
+## Evidence and limits
+
+`SafeReleaseMatrix.t.sol` runs the same behavior suite against all eight released
+variants. `SafeExecution.t.sol` also retains the original 1.5.0 build. Coverage
+includes native/token transfers, atomic MultiSend, exact success/failure event
+layouts and L2 events, initial and changed quorum, insufficient/duplicate/nonowner
+signatures, wrong nonce/chain/Safe, replay, and inner failure with a consumed nonce.
+Each suite fuzzes a complete EIP-712 hash against an independent high-level
+encoder and checks that changing any signed field invalidates the signatures.
+
+These tests prove local EOA behavior. They do not establish deployed bytecode
+identity, passkey/device compatibility, recovery, an audit, public-chain execution,
+or a deployed coordinator. See the [general fixture interfaces](../docs/contracts.md)
+and [third-party notices](../THIRD_PARTY_NOTICES.md) for provenance and boundaries.
