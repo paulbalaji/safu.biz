@@ -19,6 +19,14 @@ const hash = `0x${"aa".repeat(32)}` as const;
 const provider = new BaseError(reflected, { details: reflected, metaMessages: [reflected] });
 
 describe("public CLI errors", () => {
+  it.each([new SyntaxError(reflected), new TypeError(reflected), new RangeError(reflected)])(
+    "sanitizes native parsing exceptions as well as provider error wrappers",
+    (error) => {
+      expect(publicErrorMessage(error)).toBe(
+        "Data could not be interpreted. Check input files and RPC configuration. Inspect any accepted transaction before retrying.",
+      );
+    },
+  );
   it.each([undefined, null, {}, reflected, "0x11", `0x${"z".repeat(64)}`])(
     "refuses malformed submission results without reflecting them",
     (input) => {

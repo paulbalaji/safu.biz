@@ -28,6 +28,10 @@ export function submittedTransactionHash(input: unknown): Hex {
 
 /** Provider messages, including shortMessage, may contain credentials or terminal escapes. */
 export function publicErrorMessage(error: unknown): string {
+  // viem's successful-response formatters may throw native exceptions containing
+  // the raw value, for example BigInt(receipt.gasUsed), outside BaseError.
+  if (error instanceof SyntaxError || error instanceof TypeError || error instanceof RangeError)
+    return `Data could not be interpreted. Check input files and RPC configuration. ${inspectSubmission}`;
   if (!(error instanceof BaseError))
     return error instanceof Error ? error.message : "Unknown failure";
 

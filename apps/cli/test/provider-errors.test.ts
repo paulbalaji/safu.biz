@@ -132,7 +132,12 @@ function argsFor(command: NetworkCommand): string[] {
 
 /** Native viem creates the actual error objects; every fetch is handled locally. */
 async function provider(
-  mode: "contract-check" | "after-submit" | "invalid-hash" | "invalid-receipt",
+  mode:
+    | "contract-check"
+    | "after-submit"
+    | "invalid-hash"
+    | "invalid-receipt"
+    | "invalid-receipt-gas",
 ) {
   await writeFile(
     preload,
@@ -161,7 +166,7 @@ globalThis.fetch=async (_input,init)=>{
  }
  else if(method==='eth_getTransactionReceipt') {
   if(mode==='after-submit') return failure();
-  result={transactionHash:mode==='invalid-receipt'?${JSON.stringify(reflected)}:${JSON.stringify(transactionHash)},blockHash:${JSON.stringify(blockHash)},blockNumber:'0xa',status:mode==='invalid-receipt'?'0x0':'0x1',gasUsed:'0x100',cumulativeGasUsed:'0x100',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:mode==='invalid-receipt'?[]:[${JSON.stringify(proposalLog)}]};
+  result={transactionHash:mode==='invalid-receipt'?${JSON.stringify(reflected)}:${JSON.stringify(transactionHash)},blockHash:${JSON.stringify(blockHash)},blockNumber:'0xa',status:mode.startsWith('invalid-receipt')?'0x0':'0x1',gasUsed:mode==='invalid-receipt-gas'?${JSON.stringify(reflected)}:'0x100',cumulativeGasUsed:'0x100',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:mode.startsWith('invalid-receipt')?[]:[${JSON.stringify(proposalLog)}]};
  }
  else if(mode!=='contract-check'&&method==='eth_estimateGas') result='0xc350';
  else if(mode!=='contract-check'&&method==='eth_gasPrice') result='0x1';
@@ -234,6 +239,28 @@ describe("provider errors at real CLI process boundaries", () => {
     expectNoProviderText(result.stdout, result.stderr);
     expect(result.stderr).toContain(`Submitted transaction ${transactionHash}\n`);
     expect(result.stderr).toContain("inspect the submitted transaction before retrying");
+  });
+  it("sanitizes native formatter exceptions after an accepted approval publication", async () => {
+    await provider("invalid-receipt-gas");
+    const result = run([
+      "approval-publication-publish",
+      "--proposal",
+      proposalFile,
+      "--signature",
+      signatureFile,
+      "--publisher",
+      publisher,
+      "--rpc-url",
+      "http://127.0.0.1:8545",
+    ]);
+    const calls = await methods();
+    expect(calls.filter((method) => method === "eth_sendRawTransaction")).toHaveLength(1);
+    expect(calls).toContain("eth_getTransactionReceipt");
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expectNoProviderText(result.stdout, result.stderr);
+    expect(result.stderr).toContain(`Submitted local approval publication ${transactionHash}\n`);
+    expect(result.stderr).toContain("Data could not be interpreted");
   });
   it.each(commands)(
     "%s does not forward reflected credentials or terminal controls",
