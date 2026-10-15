@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { open, readFile, stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { BaseError, zeroAddress } from "viem";
+import { zeroAddress } from "viem";
 import {
   createProposal,
   decodeProposal,
@@ -16,6 +16,7 @@ import {
   type OwnerSignature,
 } from "@safu/core";
 import { connect, executeProposal, localAccount, signProposal } from "./runtime.js";
+import { publicErrorMessage } from "./errors.js";
 import {
   importPublishedProposal,
   publishLocalProposal,
@@ -101,37 +102,42 @@ async function readSignatures(filename: string): Promise<OwnerSignature[]> {
   return input.map((entry: unknown) => ownerSignatureSchema.parse(entry));
 }
 
-function approvalFailure(error: unknown): never {
-  if (error instanceof BaseError)
-    throw new Error("Approval request failed. Inspect any accepted transaction before retrying.");
-  throw error;
+// This boundary reads local command-line arguments, never provider data.
+function commandLineArguments() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        help: { type: "boolean", short: "h" },
+        "chain-id": { type: "string" },
+        safe: { type: "string" },
+        to: { type: "string" },
+        nonce: { type: "string" },
+        value: { type: "string" },
+        data: { type: "string" },
+        operation: { type: "string" },
+        proposal: { type: "string" },
+        signatures: { type: "string" },
+        signature: { type: "string" },
+        references: { type: "string" },
+        "rpc-url": { type: "string" },
+        "gas-limit": { type: "string" },
+        publisher: { type: "string" },
+        "transaction-hash": { type: "string" },
+        "log-index": { type: "string" },
+        evidence: { type: "string" },
+        out: { type: "string" },
+      },
+    });
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : "Invalid command-line arguments", {
+      cause: error,
+    });
+  }
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h" },
-      "chain-id": { type: "string" },
-      safe: { type: "string" },
-      to: { type: "string" },
-      nonce: { type: "string" },
-      value: { type: "string" },
-      data: { type: "string" },
-      operation: { type: "string" },
-      proposal: { type: "string" },
-      signatures: { type: "string" },
-      signature: { type: "string" },
-      references: { type: "string" },
-      "rpc-url": { type: "string" },
-      "gas-limit": { type: "string" },
-      publisher: { type: "string" },
-      "transaction-hash": { type: "string" },
-      "log-index": { type: "string" },
-      evidence: { type: "string" },
-      out: { type: "string" },
-    },
-  });
+  const { values, positionals } = commandLineArguments();
   const [command] = positionals;
   if (values.help || !command) {
     process.stdout.write(HELP);
@@ -156,12 +162,12 @@ async function main() {
         ? await recoverApprovalsFile(
             await readApprovalJson(required(values, "evidence"), signal),
             signal,
-          ).catch(approvalFailure)
+          )
         : await importPublishedApprovals(
             await readApprovalJson(required(values, "references"), signal),
             required(values, "rpc-url"),
             signal,
-          ).catch(approvalFailure);
+          );
     signal.throwIfAborted();
     const text = approvalResultJson(result);
     await saveJson(output, result.signatures);
@@ -182,7 +188,7 @@ async function main() {
       rpcUrl,
       privateKey,
       signal,
-    ).catch(approvalFailure);
+    );
     signal.throwIfAborted();
     process.stdout.write(approvalResultJson(result));
     return;
@@ -284,12 +290,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  const message =
-    error instanceof BaseError
-      ? error.shortMessage
-      : error instanceof Error
-        ? error.message
-        : "Unknown failure";
-  process.stderr.write(`safu: ${message}\n`);
+  process.stderr.write(`safu: ${publicErrorMessage(error)}\n`);
   process.exitCode = 1;
 });

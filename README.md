@@ -73,6 +73,9 @@ and quoted gas price must return Safe success before submission.
 owners, threshold, all supplied signatures, and a successful simulation. It
 prints an accepted transaction hash before waiting for inclusion. A timeout is
 not evidence that a broadcast failed; inspect that hash before retrying.
+Provider failures use fixed categories for timeouts, authentication, rate limits,
+reverts and transaction errors. Raw provider reasons, URLs and request details
+are not printed; providers can reflect credentials in those strings.
 
 The CLI supports **Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0**, including their L2
 variants, with **EIP-712 EOA signatures**. Receipt verification uses the selected

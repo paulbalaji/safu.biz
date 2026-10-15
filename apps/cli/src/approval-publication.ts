@@ -19,6 +19,7 @@ import {
 } from "@safu/core";
 import { getAbiItem, toEventSelector, TransactionReceiptNotFoundError } from "viem";
 import { localAccount } from "./runtime.js";
+import { submittedTransactionHash } from "./errors.js";
 import { localPublicationUrl, publicationClient } from "./publication-transport.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -43,7 +44,13 @@ export async function readApprovalJson(filename: string, signal: AbortSignal): P
     size += chunk.byteLength;
   }
   signal.throwIfAborted();
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size)));
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
+  } catch {
+    throw new Error("Input file is not valid UTF-8 encoded data");
+  }
+  return JSON.parse(text);
 }
 
 export function onePublishedSignature(input: unknown): OwnerSignature {
@@ -138,7 +145,7 @@ export async function publishLocalApproval(
   signal.throwIfAborted();
   // Pinned viem buildRequest and HTTP both use retryCount0. No wallet action, fill,
   // nonce-manager retry or fallback can issue a second send after an ambiguous result.
-  const transactionHash = publicationReferenceSchema.shape.transactionHash.parse(
+  const transactionHash = submittedTransactionHash(
     await client.request(
       { method: "eth_sendRawTransaction", params: [serialized] },
       { retryCount: 0 },
