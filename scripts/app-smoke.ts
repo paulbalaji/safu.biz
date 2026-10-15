@@ -938,7 +938,7 @@ async function main() {
     await releaseApprovalFile();
     await page
       .getByTestId("approval-message")
-      .filter({ hasText: "pending import was stopped" })
+      .filter({ hasText: "pending file action was stopped" })
       .waitFor();
     await approvalCount("1 / 2");
     assert.equal(await page.getByTestId("collected-approval").count(), 1);
@@ -1078,6 +1078,74 @@ async function main() {
     await page.getByTestId("approval-stale").waitFor();
     assert.equal(await page.getByTestId("approval-count").textContent(), "0 / 2");
     assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+    // Use a real authorized owner change, not a mocked membership response.
+    // Older signatures stay inspectable but removed owners no longer count/export.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.7" });
+    await page.getByTestId("approval-files").setInputFiles({
+      ...peerFile,
+      buffer: Buffer.from(JSON.stringify(collectedApprovals)),
+    });
+    await approvalCount("2 / 2");
+    const removeOwner = createProposal({
+      chainId: proposal.chainId,
+      safe,
+      transaction: {
+        ...proposal.transaction,
+        to: safe,
+        value: "0",
+        data: encodeFunctionData({
+          abi: parseAbi([
+            "function removeOwner(address prevOwner,address owner,uint256 threshold)",
+          ]),
+          functionName: "removeOwner",
+          args: [owners[0].address, owners[1].address, 2n],
+        }),
+        nonce: "1",
+      },
+    });
+    const removalSignatures = await Promise.all(
+      owners.slice(0, 2).map(async (owner) => ({
+        owner: owner.address,
+        signature: await owner.signTypedData(safeTypedData(removeOwner)),
+      })),
+    );
+    const removalPacked = await validateAndPackSignatures(
+      removeOwner,
+      removalSignatures,
+      owners.map((owner) => owner.address),
+      2,
+    );
+    const removalReceipt = await client.waitForTransactionReceipt({
+      hash: await wallet.sendTransaction({
+        to: safe,
+        data: encodeExecuteTransaction(removeOwner, removalPacked),
+      }),
+    });
+    assert.equal(removalReceipt.status, "success");
+    assert.deepEqual(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "getOwners" }),
+      [owners[0].address, owners[2].address],
+    );
+    await page.getByRole("button", { name: "Refresh account check" }).click();
+    await approvalCount("1 / 2");
+    await page
+      .getByText("Imported approval · Not a current owner; excluded", { exact: true })
+      .waitFor();
+    assert.equal(await page.getByTestId("collected-approval").count(), 2);
+    await page.getByTestId("approval-stale").waitFor();
+    const remainingDownload = page.waitForEvent("download");
+    await page.getByTestId("export-signature").click();
+    const remainingPath = join(directory, "remaining-owner-approval.json");
+    await (await remainingDownload).saveAs(remainingPath);
+    assert.deepEqual(JSON.parse(await readFile(remainingPath, "utf8")), [first]);
+    await page.getByTestId("approval-files").setInputFiles(peerFile);
+    await page.getByTestId("approval-error").filter({ hasText: "non-owner" }).waitFor();
+    await approvalCount("1 / 2");
+    assert.equal(
+      signingRequests.length,
+      signatureCount,
+      "File actions and owner refresh never prompt the browser wallet",
+    );
     // Bookmark management must work even when the account's RPC is unavailable.
     // Use another document so its deliberate network error stays separate from
     // the successful main workflow's console-error assertion.
@@ -1541,7 +1609,7 @@ async function main() {
     );
     assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
     console.log(
-      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, canonical exports/signing, real transfer effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
     );
   } catch (error) {
     if (worker) process.stderr.write(worker.logs());

@@ -174,4 +174,36 @@ describe("atomic local approval verification", () => {
       verifyApprovalFiles(proposal, [file([second])], [one.address], () => true),
     ).rejects.toThrow(/non-owner/);
   });
+  it("allows queued cancellation before verifying the next parsed file", async () => {
+    // Warm the real recovery module so a lazy import cannot accidentally yield.
+    await verifyApprovalFiles(proposal, [file([first])], owners, () => true);
+    const changed = createProposal({
+      chainId: proposal.chainId + 1,
+      safe: proposal.safe,
+      transaction: proposal.transaction,
+    });
+    const invalid: OwnerSignature = {
+      owner: one.address,
+      signature: await one.signTypedData(safeTypedData(changed)),
+    };
+    let active = true;
+    let cancellation: ReturnType<typeof setTimeout> | undefined;
+    const later = file([invalid], "should-not-be-verified.json");
+    const last: ApprovalFile = {
+      ...later,
+      text: async () => {
+        cancellation = setTimeout(() => {
+          active = false;
+        }, 0);
+        return later.text();
+      },
+    };
+    try {
+      await expect(
+        verifyApprovalFiles(proposal, [file([first]), last], owners, () => active),
+      ).rejects.toThrow(/no longer active/);
+    } finally {
+      clearTimeout(cancellation);
+    }
+  });
 });

@@ -112,6 +112,12 @@ export async function verifyApprovalFiles(
     }
     ensureCurrent(isCurrent);
     result = mergeApprovalEntries(result, verified);
+    if (index + 1 < parsed.length) {
+      // Signature recovery can resolve entirely through microtasks. Let browser
+      // events cancel this action before starting another file's crypto work.
+      await new Promise<void>((finished) => setTimeout(finished, 0));
+      ensureCurrent(isCurrent);
+    }
     return verify(index + 1);
   }
   await verify(0);

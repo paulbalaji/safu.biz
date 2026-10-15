@@ -132,7 +132,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     setError(undefined);
     tellMessage(
       stopped
-        ? "Approval removed. The pending import was stopped; choose its files again to retry."
+        ? "Approval removed. The pending file action was stopped; try again to continue."
         : "Imported approval removed from this collection.",
     );
   }
