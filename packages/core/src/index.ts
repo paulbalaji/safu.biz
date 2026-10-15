@@ -4,12 +4,12 @@ import {
   hashTypedData,
   isAddress,
   parseAbi,
-  recoverAddress,
   type Address,
   type Hex,
 } from "viem";
 import { z } from "zod";
 import { encodeCanonicalExecuteTransaction } from "./rpc.js";
+import { assertCanonicalEoaSignature, recoverCanonicalEoaSigner } from "./ecdsa.js";
 
 export {
   decodeFunctionCandidates,
@@ -126,6 +126,22 @@ export {
 } from "./balance.js";
 
 export {
+  encodeEoaSignaturePublication,
+  recoverEoaSignaturePublication,
+  readPublishedEoaSignatures,
+  recoverPublishedEoaSignatures,
+  eoaSignaturePublisherAbi,
+  approvalReferencesSchema,
+  MAX_APPROVAL_PUBLICATION_RECEIPTS,
+  MAX_APPROVAL_PUBLICATION_LOGS,
+  MAX_APPROVAL_RECEIPT_DATA_BYTES,
+  MAX_APPROVAL_EVIDENCE_BYTES,
+  type ApprovalReferences,
+  type ApprovalPublicationEvidence,
+  type ApprovalReadOptions,
+} from "./approval-publication.js";
+
+export {
   readSafeToken,
   safeTokenReferenceSchema,
   safeTokenSnapshotSchema,
@@ -138,7 +154,6 @@ export {
 } from "./tokens.js";
 
 const UINT256_MAX = (1n << 256n) - 1n;
-const SECP256K1_HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
 export const MAX_CALLDATA_BYTES = 128 * 1024;
 export const MAX_OWNER_SIGNATURES = 256;
 
@@ -332,20 +347,12 @@ export async function validateOwnerSignatures(
     if (!ownerSet.has(entry.owner))
       throw new Error(`Signer is not a current Safe owner: ${entry.owner}`);
     if (seen.has(entry.owner)) throw new Error(`Duplicate signer: ${entry.owner}`);
-    const r = BigInt(`0x${entry.signature.slice(2, 66)}`);
-    const s = BigInt(`0x${entry.signature.slice(66, 130)}`);
-    const v = entry.signature.slice(130, 132);
-    if ((v !== "1b" && v !== "1c") || r === 0n || s === 0n || s > SECP256K1_HALF_ORDER) {
-      throw new Error("Expected a canonical low-s EIP-712 signature with v = 27 or 28");
-    }
+    assertCanonicalEoaSignature(entry.signature);
     seen.add(entry.owner);
   }
   await Promise.all(
     entries.map(async (entry) => {
-      const recovered = await recoverAddress({
-        hash: canonical.safeTxHash,
-        signature: entry.signature,
-      });
+      const recovered = await recoverCanonicalEoaSigner(canonical.safeTxHash, entry.signature);
       if (getAddress(recovered) !== entry.owner) {
         throw new Error(`Signature does not match proposal and owner: ${entry.owner}`);
       }

@@ -29,7 +29,12 @@ verification gates. It does not attest a deployed public-chain account.
   hash is distinct from the Safe hash; current Safe authority is unchanged.
   `pnpm publication:demo` reconstructs and executes across all eight release
   fixtures, with wrapper/false-hash/future/stale cases and actual local gas.
-  No public deployment, approvals publisher or broad history scanner exists.
+  No public deployment or broad history scanner exists.
+- [Separate EOA signature publication](approval-publication.md) recovers complete
+  proposals and signature bytes from explicit receipts. Historical cryptographic
+  validity is separate from fresh Safe membership and nonce. Offline recovery
+  leaves history and current authority explicitly unverified. The publishers
+  grant no Safe authority; browser and service paths remain separate.
 - Browser app with named local Safe bookmarks, a real native balance overview,
   guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
@@ -98,10 +103,9 @@ or part of signing authority. Local tests and rollout evidence remain separate.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
-2. Extend the [local proposal publication slice](proposal-publication.md) with
-   independently reconstructible approval data, bounded history discovery and
-   explicit chain finality/availability policy after reviewing the first receipt
-   consumer. No authority-bearing queue is required by this milestone.
+2. Qualify the [local approval recovery slice](approval-publication.md) before
+   public deployment, then evaluate bounded history discovery and an explicit
+   chain finality/availability policy. No authority-bearing queue is required.
 3. Qualify browser execution with physical wallets and public-chain acceptance,
    then any hosted indexing against independently reconstructible onchain records.
    Read [browser execution](browser-execution.md) for the bounded local workflow

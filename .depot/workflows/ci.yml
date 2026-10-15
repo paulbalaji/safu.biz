@@ -69,6 +69,8 @@ jobs:
         run: pnpm safe:versions
       - name: Reconstruct full proposal publications and execute them on an owned local chain
         run: pnpm publication:demo
+      - name: Recover separately published EOA approvals and execute without the original files
+        run: pnpm approval:demo
       - name: Install the pinned browser and test the app against an isolated local chain
         run: |
           pnpm exec playwright install --with-deps chromium
