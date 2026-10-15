@@ -1958,6 +1958,22 @@ export function App() {
                 </div>
               )}
               <div className="review-grid">
+                <aside
+                  className="review-account-summary"
+                  aria-labelledby="review-account-heading"
+                  data-testid="review-account-summary"
+                >
+                  <p className="eyebrow">FROM ACCOUNT</p>
+                  <h2 id="review-account-heading">{accountName}</h2>
+                  <span className="chain-tag">{proposalChain?.name}</span>
+                  <code className="review-safe-address">{proposal.safe}</code>
+                  <div className="approval-rule">
+                    <span>
+                      {safe?.threshold ?? "?"} of {safe?.owners.length ?? "?"}
+                    </span>
+                    <p>owner approvals required</p>
+                  </div>
+                </aside>
                 <div className="review-main">
                   {explanation && (
                     <TransactionExplanation
@@ -1994,6 +2010,67 @@ export function App() {
                       Refresh account check <Icon name="refresh" />
                     </button>
                   </div>
+                  <section
+                    className="owner-approval"
+                    aria-labelledby="owner-approval-heading"
+                    data-testid="owner-approval"
+                  >
+                    <div className="owner-approval-heading">
+                      <div>
+                        <p className="eyebrow">OWNER APPROVAL</p>
+                        <h2 id="owner-approval-heading">Your approval</h2>
+                      </div>
+                      {signature && <span className="quiet-badge">Signature verified</span>}
+                    </div>
+                    <div className="wallet-status">
+                      <span className={`connection-dot${wallet ? " connected" : ""}`} />
+                      <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
+                    </div>
+                    {walletWrongChain && (
+                      <p className="inline-error">Your wallet is on another network.</p>
+                    )}
+                    {walletNotOwner && (
+                      <p className="inline-error">
+                        This wallet can pay network fees, but cannot approve as an owner.
+                      </p>
+                    )}
+                    {walletBusy && pending === undefined && (
+                      <p className="field-note">
+                        A previous wallet request is still open. Finish or reject it before starting
+                        another.
+                      </p>
+                    )}
+                    <div className="owner-approval-buttons">
+                      {!wallet && (
+                        <button
+                          className="button button-light full-width"
+                          type="button"
+                          onClick={() => void connectWallet()}
+                          disabled={walletBusy || busy}
+                        >
+                          Connect wallet
+                        </button>
+                      )}
+                      {!signature && (
+                        <button
+                          className="button button-dark full-width"
+                          data-testid="sign-proposal"
+                          type="button"
+                          disabled={signBlocked}
+                          onClick={() => void sign()}
+                        >
+                          Approve in wallet{" "}
+                          <span>
+                            <Icon name="arrowUpRight" />
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="field-note">
+                      Approval signs the exact fields shown here. It does not send funds or execute
+                      this transaction.
+                    </p>
+                  </section>
                   <ApprovalCollection
                     key={proposal.safeTxHash}
                     proposal={proposal}
@@ -2028,64 +2105,6 @@ export function App() {
                     onExecute={() => void executeTransaction()}
                   />
                 </div>
-                <aside className="approval-sidebar">
-                  <p className="eyebrow">FROM ACCOUNT</p>
-                  <h2>{accountName}</h2>
-                  <span className="chain-tag">{proposalChain?.name}</span>
-                  <code className="review-safe-address">{proposal.safe}</code>
-                  <div className="approval-rule">
-                    <span>
-                      {safe?.threshold ?? "?"} of {safe?.owners.length ?? "?"}
-                    </span>
-                    <p>owner approvals required</p>
-                  </div>
-                  <div className="wallet-status">
-                    <span className={`connection-dot${wallet ? " connected" : ""}`} />
-                    <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
-                  </div>
-                  {!wallet && (
-                    <button
-                      className="button button-light full-width"
-                      type="button"
-                      onClick={() => void connectWallet()}
-                      disabled={walletBusy || busy}
-                    >
-                      Connect wallet
-                    </button>
-                  )}
-                  {walletWrongChain && (
-                    <p className="inline-error">Your wallet is on another network.</p>
-                  )}
-                  {walletNotOwner && (
-                    <p className="inline-error">
-                      This wallet can pay network fees, but cannot approve as an owner.
-                    </p>
-                  )}
-                  {!signature && (
-                    <button
-                      className="button button-dark full-width"
-                      data-testid="sign-proposal"
-                      type="button"
-                      disabled={signBlocked}
-                      onClick={() => void sign()}
-                    >
-                      Approve in wallet{" "}
-                      <span>
-                        <Icon name="arrowUpRight" />
-                      </span>
-                    </button>
-                  )}
-                  <p className="field-note">
-                    Approval signs the exact fields shown here. It does not send funds or execute
-                    this transaction.
-                  </p>
-                  {walletBusy && pending === undefined && (
-                    <p className="field-note">
-                      A previous wallet request is still open. Finish or reject it before starting
-                      another.
-                    </p>
-                  )}
-                </aside>
               </div>
             </section>
           ) : null}
