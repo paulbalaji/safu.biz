@@ -32,9 +32,6 @@
 .docs-sidebar a:hover {
   background: var(--wash);
 }
-.docs-sidebar .sidebar-group {
-  margin-top: 27px;
-}
 .docs-main {
   min-width: 0;
 }
@@ -184,9 +181,6 @@
   .docs-sidebar a {
     padding: 8px 10px;
     font-size: 11px;
-  }
-  .docs-sidebar .sidebar-group {
-    margin-top: 15px;
   }
   .docs-main h1 {
     font-size: 40px;

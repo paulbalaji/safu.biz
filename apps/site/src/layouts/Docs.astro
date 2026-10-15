@@ -36,15 +36,6 @@ const pages = [
           </a>
         ))}
       </nav>
-      <p class="eyebrow sidebar-group">ENGINEERING NOTES</p>
-      <nav aria-label="Engineering">
-        <a
-          href={`${base}engineering/personal-site-lessons/`}
-          aria-current={slug === "engineering/personal-site-lessons" ? "page" : undefined}
-        >
-          Personal site lessons
-        </a>
-      </nav>
     </aside>
     <main class="docs-main" id="main">
       <p class="eyebrow">SAFU / {slug ? slug.replaceAll("-", " ").toUpperCase() : "OVERVIEW"}</p>

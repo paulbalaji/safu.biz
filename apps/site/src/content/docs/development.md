@@ -53,4 +53,4 @@ Use Conventional Commits. Make small changes, run the checks, inspect the built 
 
 Static Astro output keeps the website independent of the application runtime. The site builds from committed Markdown and components without live data fetching. Two small asset-only Workers avoid request-time hostname rewrites, databases, and duplicated content sources.
 
-The website is one package inside the pnpm/Turbo monorepo. It has its own Astro checks and formatter, while the root owns workspace configuration, the shared lockfile, and dependency-aware tasks. It remains independent of the application runtime. See [lessons from the personal site](../engineering/personal-site-lessons/) for the operational choices behind this setup.
+The website is one package inside the pnpm/Turbo monorepo. It has its own Astro checks and formatter, while the root owns workspace configuration, the shared lockfile, and dependency-aware tasks. It remains independent of the application runtime.

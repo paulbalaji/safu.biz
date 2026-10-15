@@ -5,12 +5,12 @@ As of 15 October 2026, the website package is under `apps/site` in the single
 
 The website source and deployment targets were rechecked after the package move:
 
-- Static Astro marketing page and seven documentation pages implemented.
+- Static Astro marketing page and six documentation pages implemented.
 - Zero client JavaScript; no wallet integration, analytics, cookies, or backend.
 - Marketing and docs split into independent static Workers asset outputs.
 - MIT first-party license, pinned tool versions, frozen pnpm lockfile, public-safe
   contribution/security guidance, read-only Depot CI configuration, and ignored generated state.
-- Personal-site engineering lessons written from current source inspection.
+- Product documentation excludes personal-site engineering notes; those remain in the research gist.
 - Oxfmt covers all five Astro source files with `astro: true` and the pinned
   `@astrojs/compiler-rs` dependency; separate Prettier tooling was removed.
   Astro diagnostics retain the compatible package-local TypeScript 6.
@@ -20,7 +20,7 @@ The website source and deployment targets were rechecked after the package move:
 Passed `pnpm --filter @safu/site check` (zero errors/warnings/hints),
 `pnpm --filter @safu/site lint`, `pnpm --filter @safu/site format:check`,
 `pnpm --filter @safu/site build`, and `pnpm --filter @safu/site verify`
-(eight HTML pages, canonical origins, all local links/assets, and zero scripts).
+(seven HTML pages, canonical origins, all local links/assets, and zero scripts).
 
 Both Cloudflare target folders passed `pnpm exec cf build --mode prod` and
 `pnpm exec cf deploy --dry-run --mode prod`. These uploaded nothing.

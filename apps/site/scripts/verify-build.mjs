@@ -53,7 +53,7 @@ const counts = await Promise.all(
   }),
 );
 const count = counts.reduce((total, value) => total + value, 0);
-assert.equal(count, 8, "Update expected output routes intentionally when adding pages");
+assert.equal(count, 7, "Update expected output routes intentionally when adding pages");
 console.log(
   `Verified ${count} HTML pages, canonical origins, local links/assets, and zero client scripts.`,
 );

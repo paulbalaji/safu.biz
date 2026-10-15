@@ -7,14 +7,9 @@ interface Frontmatter {
   slug: string;
 }
 export function getStaticPaths() {
-  const entries = {
-    ...import.meta.glob<MarkdownInstance<Frontmatter>>("../../content/docs/**/*.md", {
-      eager: true,
-    }),
-    ...import.meta.glob<MarkdownInstance<Frontmatter>>("../../../docs/engineering/*.md", {
-      eager: true,
-    }),
-  };
+  const entries = import.meta.glob<MarkdownInstance<Frontmatter>>("../../content/docs/**/*.md", {
+    eager: true,
+  });
   return Object.values(entries).map((entry) => ({
     params: { slug: entry.frontmatter.slug },
     props: { entry },
