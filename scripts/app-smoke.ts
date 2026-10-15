@@ -523,7 +523,7 @@ async function main() {
     assert.equal(new URL(page.url()).origin, appUrl, "Logo must stay on the current app origin");
     await responsiveView(page, "home");
     await page.getByTestId("add-safe").click();
-    await headingFocused(page, "Add an existing Safe");
+    await headingFocused(page, "Import an existing Safe");
     await page.getByTestId("safe-name").fill("Treasury");
     await page.getByTestId("chain-select").selectOption("31337");
     const malformed = [...safe]

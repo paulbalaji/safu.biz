@@ -395,7 +395,13 @@ h1 {
   letter-spacing: 1px;
 }
 .principles-strip span::before {
-  content: "✳";
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+  vertical-align: middle;
   margin-right: 11px;
   color: #729441;
 }

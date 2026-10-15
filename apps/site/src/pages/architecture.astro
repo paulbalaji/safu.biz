@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
 const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
 ---
 
@@ -67,7 +68,7 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
               discovery and reconstruction.
             </p>
             <span class="flow-connector" aria-hidden="true">
-              →
+              <Icon name="arrowRight" />
             </span>
           </li>
           <li class="flow-card approve-card">
@@ -81,7 +82,9 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
                 <span></span>
                 <span></span>
               </div>
-              <span class="record-arrow">→</span>
+              <span class="record-arrow">
+                <Icon name="arrowRight" />
+              </span>
               <div class="record-sheet reconstructed-sheet">
                 <span></span>
                 <span></span>
@@ -95,7 +98,7 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
               records.
             </p>
             <span class="flow-connector" aria-hidden="true">
-              →
+              <Icon name="arrowRight" />
             </span>
           </li>
           <li class="flow-card execute-card">
@@ -110,7 +113,7 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
                 <svg viewBox="0 0 48 48">
                   <rect x="8" y="8" width="32" height="32" rx="5" />
                   <circle cx="24" cy="24" r="7" />
-                  <path d="M24 13v4m0 14v4M13 24h4m14 0h4m-10-10 4 4m-18 18 4-4" />
+                  <path d="M24 13V17 M24 31V35 M13 24H17 M31 24H35" />
                 </svg>
               </div>
             </div>
@@ -120,7 +123,10 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
               executors submit the authorized transaction.
             </p>
             <div class="authority-tag">
-              <span aria-hidden="true">↳</span> EXISTING AUTHORITY
+              <span aria-hidden="true">
+                <Icon name="turnRight" />
+              </span>{" "}
+              EXISTING AUTHORITY
             </div>
           </li>
         </ol>
@@ -160,7 +166,10 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
           does not reveal a pending transaction’s full contents or its coordination history.
         </p>
         <a class="architecture-link" href="/security/">
-          Explore the security model <span aria-hidden="true">↗</span>
+          Explore the security model{" "}
+          <span aria-hidden="true">
+            <Icon name="arrowUpRight" />
+          </span>
         </a>
       </div>
       <div class="authority-principles">
@@ -243,7 +252,10 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
           <span class="eyebrow">WHAT COMES NEXT</span>
           <span class="roadmap-card-title">Roadmap</span>
           <span class="roadmap-card-bottom">
-            View the roadmap <span aria-hidden="true">↗</span>
+            View the roadmap{" "}
+            <span aria-hidden="true">
+              <Icon name="arrowUpRight" />
+            </span>
           </span>
         </a>
       </div>
@@ -432,7 +444,6 @@ const safeVersions = ["1.3.0", "1.4.0", "1.4.1", "1.5.0"];
     padding: 15px 14px;
     border: 1px solid #cbd2bc;
     background: var(--paper);
-    box-shadow: 5px 5px 0 #eceddf;
   }
   .payload-corner {
     position: absolute;
