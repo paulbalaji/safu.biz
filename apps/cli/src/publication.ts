@@ -11,6 +11,7 @@ import {
 import { createWalletClient, defineChain, getAddress, parseEventLogs, type Address } from "viem";
 import { z } from "zod";
 import { localAccount } from "./runtime.js";
+import { submittedTransactionHash } from "./errors.js";
 import {
   localPublicationUrl,
   publicationClient,
@@ -68,14 +69,16 @@ export async function publishLocalProposal(
     rpcUrls: { default: { http: [localUrl] } },
   });
   const wallet = createWalletClient({ account, chain, transport: publicationTransport(localUrl) });
-  const transactionHash = await wallet.sendTransaction({
-    to: publisher,
-    data,
-    value: 0n,
-    gas,
-    gasPrice,
-    type: "legacy",
-  });
+  const transactionHash = submittedTransactionHash(
+    await wallet.sendTransaction({
+      to: publisher,
+      data,
+      value: 0n,
+      gas,
+      gasPrice,
+      type: "legacy",
+    }),
+  );
   // Accepted hashes survive later read/receipt failures. Never automatically resubmit.
   process.stderr.write(`Submitted local publication ${transactionHash}\n`);
   const receipt = await client.waitForTransactionReceipt({

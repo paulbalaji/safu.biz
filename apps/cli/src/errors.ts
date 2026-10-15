@@ -9,9 +9,22 @@ import {
   TimeoutError,
   TransactionReceiptNotFoundError,
   WaitForTransactionReceiptTimeoutError,
+  isHash,
+  type Hex,
 } from "viem";
 
 const inspectSubmission = "Inspect any accepted transaction before retrying.";
+
+/** A typed RPC result is still untrusted, including after a possible broadcast. */
+export function submittedTransactionHash(input: unknown): Hex {
+  if (typeof input === "string" && input.length === 66) {
+    const normalized = input.toLowerCase();
+    if (isHash(normalized)) return normalized;
+  }
+  throw new Error(
+    "RPC returned an invalid transaction hash. Submission may have occurred; inspect the payer account before retrying.",
+  );
+}
 
 /** Provider messages, including shortMessage, may contain credentials or terminal escapes. */
 export function publicErrorMessage(error: unknown): string {

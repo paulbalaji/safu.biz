@@ -16,6 +16,7 @@ import {
   type HttpTransport,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { submittedTransactionHash } from "./errors.js";
 
 export function connect(rpcUrl: string): PublicClient<HttpTransport, undefined> {
   const url = new URL(rpcUrl);
@@ -89,14 +90,16 @@ export async function executeProposal(
     transport: http(rpcUrl, { timeout: 15_000, retryCount: 0 }),
   });
   options.signal?.throwIfAborted();
-  const transactionHash = await wallet.sendTransaction({
-    to: proposal.safe,
-    data,
-    gas,
-    gasPrice,
-    value: 0n,
-    type: "legacy",
-  });
+  const transactionHash = submittedTransactionHash(
+    await wallet.sendTransaction({
+      to: proposal.safe,
+      data,
+      gas,
+      gasPrice,
+      value: 0n,
+      type: "legacy",
+    }),
+  );
   // Persist/report the accepted hash before waiting: a timeout does not imply failure.
   process.stderr.write(`Submitted transaction ${transactionHash}\n`);
   const receipt = await client.waitForTransactionReceipt({

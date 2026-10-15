@@ -35,6 +35,17 @@ const proposal = createProposal({
     nonce: "7",
   },
 });
+
+it.each(["https://rpc.example/private-value\u001b[2J", `0x${"z".repeat(64)}`, undefined])(
+  "does not reflect an unvalidated failed-receipt transaction reference",
+  (reference) => {
+    const evidence = { status: "reverted" as const, transactionHash, logs: [] };
+    Object.defineProperty(evidence, "transactionHash", { value: reference });
+    expect(() => assertSafeExecutionReceipt(proposal, "1.5.0", evidence)).toThrow(
+      "Safe execution failed or success evidence is missing; inspect the submitted transaction before retrying",
+    );
+  },
+);
 type EvidenceLog = SafeExecutionReceipt["logs"][number];
 
 // Layouts are constructed directly from the pinned release event declarations,

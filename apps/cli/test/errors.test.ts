@@ -12,13 +12,29 @@ import {
   WaitForTransactionReceiptTimeoutError,
 } from "viem";
 import { SafeReadError } from "@safu/core";
-import { publicErrorMessage } from "../src/errors.js";
+import { publicErrorMessage, submittedTransactionHash } from "../src/errors.js";
 
 const reflected = "https://rpc.example/private-value\u001b[2J";
 const hash = `0x${"aa".repeat(32)}` as const;
 const provider = new BaseError(reflected, { details: reflected, metaMessages: [reflected] });
 
 describe("public CLI errors", () => {
+  it.each([undefined, null, {}, reflected, "0x11", `0x${"z".repeat(64)}`])(
+    "refuses malformed submission results without reflecting them",
+    (input) => {
+      expect(() => submittedTransactionHash(input)).toThrow(
+        "Submission may have occurred; inspect the payer account before retrying.",
+      );
+    },
+  );
+  it("normalizes genuine hash references without changing their bytes", () => {
+    for (let value = 0; value < 256; value += 1) {
+      const lower = `0x${value.toString(16).padStart(2, "0").repeat(32)}`;
+      const mixed = `0x${lower.slice(2).toUpperCase()}`;
+      expect(submittedTransactionHash(mixed)).toBe(lower);
+      expect(submittedTransactionHash(submittedTransactionHash(mixed))).toBe(lower);
+    }
+  });
   it.each([
     { error: new TimeoutError({ url: reflected, body: { data: reflected } }), label: "timed out" },
     { error: new WaitForTransactionReceiptTimeoutError({ hash }), label: "timed out" },

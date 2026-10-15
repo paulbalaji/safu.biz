@@ -131,7 +131,9 @@ function argsFor(command: NetworkCommand): string[] {
 }
 
 /** Native viem creates the actual error objects; every fetch is handled locally. */
-async function provider(mode: "contract-check" | "after-submit") {
+async function provider(
+  mode: "contract-check" | "after-submit" | "invalid-hash" | "invalid-receipt",
+) {
   await writeFile(
     preload,
     `
@@ -154,17 +156,17 @@ globalThis.fetch=async (_input,init)=>{
  else if(method==='eth_call') {
   if(mode==='contract-check') return failure();
   const {functionName}=decodeFunctionData({abi:safeAbi,data:params[0].data});
-  const values={VERSION:'1.5.0',nonce:0n,getOwners:[${JSON.stringify(account.address)}],getThreshold:1n,getTransactionHash:${JSON.stringify(proposal.safeTxHash)}};
+  const values={VERSION:'1.5.0',nonce:0n,getOwners:[${JSON.stringify(account.address)}],getThreshold:1n,getTransactionHash:${JSON.stringify(proposal.safeTxHash)},execTransaction:true};
   result=encodeFunctionResult({abi:safeAbi,functionName,result:values[functionName]});
  }
  else if(method==='eth_getTransactionReceipt') {
   if(mode==='after-submit') return failure();
-  result={transactionHash:${JSON.stringify(transactionHash)},blockHash:${JSON.stringify(blockHash)},blockNumber:'0xa',status:'0x1',gasUsed:'0x100',cumulativeGasUsed:'0x100',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:[${JSON.stringify(proposalLog)}]};
+  result={transactionHash:mode==='invalid-receipt'?${JSON.stringify(reflected)}:${JSON.stringify(transactionHash)},blockHash:${JSON.stringify(blockHash)},blockNumber:'0xa',status:mode==='invalid-receipt'?'0x0':'0x1',gasUsed:'0x100',cumulativeGasUsed:'0x100',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:mode==='invalid-receipt'?[]:[${JSON.stringify(proposalLog)}]};
  }
- else if(mode==='after-submit'&&method==='eth_estimateGas') result='0xc350';
- else if(mode==='after-submit'&&method==='eth_gasPrice') result='0x1';
- else if(mode==='after-submit'&&method==='eth_getTransactionCount') result='0x0';
- else if(mode==='after-submit'&&method==='eth_sendRawTransaction') result=${JSON.stringify(transactionHash)};
+ else if(mode!=='contract-check'&&method==='eth_estimateGas') result='0xc350';
+ else if(mode!=='contract-check'&&method==='eth_gasPrice') result='0x1';
+ else if(mode!=='contract-check'&&method==='eth_getTransactionCount') result='0x0';
+ else if(mode!=='contract-check'&&method==='eth_sendRawTransaction') result=mode==='invalid-hash'?${JSON.stringify(reflected)}:${JSON.stringify(transactionHash)};
  else throw new Error('Unexpected fixture RPC');
  return Response.json({jsonrpc:'2.0',id,result});
 };
@@ -207,6 +209,32 @@ function expectNoProviderText(stdout: string, stderr: string) {
 }
 
 describe("provider errors at real CLI process boundaries", () => {
+  it.each(["execute", "publication-publish"] as const)(
+    "%s refuses a malformed submitted hash without displaying it or sending again",
+    async (command) => {
+      await provider("invalid-hash");
+      const result = run(argsFor(command));
+      const calls = await methods();
+      expect(calls.filter((method) => method === "eth_sendRawTransaction")).toHaveLength(1);
+      expect(calls).not.toContain("eth_getTransactionReceipt");
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expectNoProviderText(result.stdout, result.stderr);
+      expect(result.stderr).toContain("Submission may have occurred");
+    },
+  );
+  it("does not reflect a malformed failed-receipt hash after execution submission", async () => {
+    await provider("invalid-receipt");
+    const result = run(argsFor("execute"));
+    const calls = await methods();
+    expect(calls.filter((method) => method === "eth_sendRawTransaction")).toHaveLength(1);
+    expect(calls).toContain("eth_getTransactionReceipt");
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expectNoProviderText(result.stdout, result.stderr);
+    expect(result.stderr).toContain(`Submitted transaction ${transactionHash}\n`);
+    expect(result.stderr).toContain("inspect the submitted transaction before retrying");
+  });
   it.each(commands)(
     "%s does not forward reflected credentials or terminal controls",
     async (command) => {

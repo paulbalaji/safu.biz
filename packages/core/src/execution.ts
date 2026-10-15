@@ -1,6 +1,7 @@
 import {
   decodeEventLog,
   getAddress,
+  isHash,
   parseAbi,
   toEventSelector,
   type Address,
@@ -121,8 +122,14 @@ export function assertSafeExecutionReceipt(
   receipt: SafeExecutionReceipt,
 ): void {
   if (readSafeExecutionOutcome(input, version, receipt).status !== "included") {
+    const reference =
+      typeof receipt.transactionHash === "string" &&
+      receipt.transactionHash.length === 66 &&
+      isHash(receipt.transactionHash)
+        ? receipt.transactionHash
+        : "the submitted transaction";
     throw new Error(
-      `Safe execution failed or success evidence is missing; inspect ${receipt.transactionHash} before retrying`,
+      `Safe execution failed or success evidence is missing; inspect ${reference} before retrying`,
     );
   }
 }

@@ -147,6 +147,7 @@ async function rpcFixture(
     | "chain"
     | "node"
     | "send-error"
+    | "send-malformed-hash"
     | "receipt-error"
     | "pending"
     | "online"
@@ -206,7 +207,7 @@ globalThis.fetch=async (_url,init)=>{
   const tx=parseTransaction(params[0]);
   appendFileSync(${JSON.stringify(ledger)},JSON.stringify({outer:{to:tx.to,value:String(tx.value??0n),gas:String(tx.gas),chainId:tx.chainId,type:tx.type,data:tx.data}})+'\\n');
   if(mode==='send-error') throw Error('Ambiguous transport failure');
-  result=${JSON.stringify(transactionHash)};
+  result=mode==='send-malformed-hash'?'https://rpc.example/SYNTHETIC_PRIVATE_API_KEY':${JSON.stringify(transactionHash)};
  }
  else if(method==='eth_getTransactionReceipt') {
   if(mode==='receipt-error') return Response.json({jsonrpc:'2.0',id,error:{code:-32000,message:'Provider receipt failure'}});
@@ -335,6 +336,18 @@ describe("approval publication CLI boundaries", () => {
       }
     },
   );
+  it("keeps a malformed submission result private and stops after one send", async () => {
+    await rpcFixture("send-malformed-hash");
+    const result = run(await files());
+    const calls = await methods();
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).not.toMatch(/rpc\.example|SYNTHETIC_PRIVATE_API_KEY/);
+    expect(result.stderr).toContain("Submission may have occurred");
+    expect(result.stderr).not.toContain("Submitted local approval publication");
+    expect(calls.filter((method) => method === "eth_sendRawTransaction")).toHaveLength(1);
+    expect(calls.at(-1)).toBe("eth_sendRawTransaction");
+  });
   it("confirms the exact requested signature record after one publication", async () => {
     await rpcFixture("published");
     const result = run(await files());

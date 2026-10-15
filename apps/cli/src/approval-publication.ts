@@ -19,6 +19,7 @@ import {
 } from "@safu/core";
 import { getAbiItem, toEventSelector, TransactionReceiptNotFoundError } from "viem";
 import { localAccount } from "./runtime.js";
+import { submittedTransactionHash } from "./errors.js";
 import { localPublicationUrl, publicationClient } from "./publication-transport.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -138,7 +139,7 @@ export async function publishLocalApproval(
   signal.throwIfAborted();
   // Pinned viem buildRequest and HTTP both use retryCount0. No wallet action, fill,
   // nonce-manager retry or fallback can issue a second send after an ambiguous result.
-  const transactionHash = publicationReferenceSchema.shape.transactionHash.parse(
+  const transactionHash = submittedTransactionHash(
     await client.request(
       { method: "eth_sendRawTransaction", params: [serialized] },
       { retryCount: 0 },
