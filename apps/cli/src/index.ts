@@ -18,10 +18,18 @@ import {
 import { connect, executeProposal, localAccount, signProposal } from "./runtime.js";
 import {
   importPublishedProposal,
-  localPublicationUrl,
   publishLocalProposal,
   recoverPublicationFile,
 } from "./publication.js";
+import { localPublicationUrl } from "./publication-transport.js";
+import {
+  approvalResultJson,
+  importPublishedApprovals,
+  onePublishedSignature,
+  publishLocalApproval,
+  readApprovalJson,
+  recoverApprovalsFile,
+} from "./approval-publication.js";
 
 const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
 Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
@@ -37,6 +45,10 @@ Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2
   safu publication-import --chain-id <id> --publisher <address> --transaction-hash <hash>
                           --log-index <n> --rpc-url <url> --out <proposal-file>
   safu publication-recover --evidence <file> --out <proposal-file>
+  safu approval-publication-publish --proposal <file> --signature <file> --publisher <address>
+                                    --rpc-url <local-anvil-url>
+  safu approval-publication-import --references <file> --rpc-url <url> --out <signature-file>
+  safu approval-publication-recover --evidence <file> --out <signature-file>
 
 decode explains a proposal offline; contract behavior remains unverified.
 sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
@@ -44,6 +56,11 @@ execute broadcasts after a fresh quorum check and successful simulation.
 publication-publish is local Anvil only (HTTP loopback, chain31337); it grants no approval.
 publication-import reads an exact receipt, canonical header and fresh Safe hash oracle.
 publication-recover checks exported bytes offline; chain inclusion remains unverified.
+approval-publication-publish relays one existing EOA signature on local Anvil; it never signs a Safe approval.
+approval-publication-import uses exact full-proposal and approval receipt references (32 receipts/256 logs).
+approval-publication-recover validates combined evidence offline; history/current state remain unverified.
+Recovered proposal and evidence are returned on stdout; --out writes the approval array, never overwriting.
+Approval input/evidence files are limited to 1 MiB; operations stop after 30 seconds.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
@@ -98,6 +115,8 @@ async function main() {
       operation: { type: "string" },
       proposal: { type: "string" },
       signatures: { type: "string" },
+      signature: { type: "string" },
+      references: { type: "string" },
       "rpc-url": { type: "string" },
       "gas-limit": { type: "string" },
       publisher: { type: "string" },
@@ -123,6 +142,44 @@ async function main() {
     gasLimit = BigInt(value);
   }
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
+  if (command === "approval-publication-recover" || command === "approval-publication-import") {
+    const signal = AbortSignal.timeout(30_000);
+    const result =
+      command === "approval-publication-recover"
+        ? await recoverApprovalsFile(
+            await readApprovalJson(required(values, "evidence"), signal),
+            signal,
+          )
+        : await importPublishedApprovals(
+            await readApprovalJson(required(values, "references"), signal),
+            required(values, "rpc-url"),
+            signal,
+          );
+    signal.throwIfAborted();
+    const text = approvalResultJson(result);
+    await saveJson(required(values, "out"), result.signatures);
+    process.stdout.write(text);
+    return;
+  }
+  if (command === "approval-publication-publish") {
+    const rpcUrl = localPublicationUrl(required(values, "rpc-url"));
+    const signal = AbortSignal.timeout(30_000);
+    const proposal = parseProposal(await readApprovalJson(required(values, "proposal"), signal));
+    const signature = onePublishedSignature(
+      await readApprovalJson(required(values, "signature"), signal),
+    );
+    const result = await publishLocalApproval(
+      proposal,
+      signature,
+      required(values, "publisher"),
+      rpcUrl,
+      privateKey,
+      signal,
+    );
+    signal.throwIfAborted();
+    process.stdout.write(approvalResultJson(result));
+    return;
+  }
   if (command === "publication-recover") {
     const recovered = recoverPublicationFile(await readJson(required(values, "evidence")));
     await saveJson(required(values, "out"), recovered.proposal);
