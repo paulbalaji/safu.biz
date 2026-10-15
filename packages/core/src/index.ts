@@ -11,6 +11,17 @@ import {
 } from "viem";
 import { z } from "zod";
 
+export {
+  DISCOVERY_PAGE_SIZE,
+  MAX_DISCOVERY_OFFSET,
+  discoveryResponseSchema,
+  discoveryChainsSchema,
+  importVerifyRequestSchema,
+  importVerifyResponseSchema,
+  type DiscoveryResponse,
+  type ImportVerifyResponse,
+} from "./discovery.js";
+
 export { SUPPORTED_SAFE_VERSIONS, safeVersionSchema, type SafeVersion } from "./versions.js";
 export {
   assertSafeExecutionReceipt,

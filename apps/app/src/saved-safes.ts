@@ -93,6 +93,21 @@ export function removeSavedSafe(safes: readonly SavedSafe[], id: string): SavedS
   return currentSafes(safes).filter((bookmark) => bookmark.id !== id);
 }
 
+export function mergeImportedSafes(
+  safes: readonly SavedSafe[],
+  inputs: readonly SavedSafeInput[],
+): SavedSafe[] {
+  const parsed = bookmarksSchema.safeParse(inputs);
+  if (!parsed.success) throw new AppError("Selected Safe names or addresses are invalid.");
+  return parsed.data.reduce(
+    (result, entry) =>
+      result.some((saved) => saved.chainId === entry.chainId && saved.safe === entry.safe)
+        ? result
+        : upsertSavedSafe(result, entry),
+    currentSafes(safes),
+  );
+}
+
 function browserStorage(storage?: BookmarkStorage): BookmarkStorage {
   if (storage) return storage;
   if (typeof window === "undefined") throw new Error("Browser storage is unavailable");
