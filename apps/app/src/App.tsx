@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Icon } from "./Icon.js";
 import {
   type ConfiguredChains,
   type OwnerSignature,
@@ -674,7 +675,7 @@ export function App() {
         </a>
         <span className="header-label">YOUR SAFE ACCOUNTS</span>
         <a className="header-about" href="https://safu.biz/security/">
-          Security ↗
+          Security <Icon name="arrowUpRight" />
         </a>
         {safe ? (
           <button
@@ -707,7 +708,10 @@ export function App() {
             data-testid="account-home"
             onClick={goHome}
           >
-            <span aria-hidden="true">▦</span>Your Safes <span>{savedSafes.length}</span>
+            <span aria-hidden="true">
+              <Icon name="grid" />
+            </span>
+            Your Safes <span>{savedSafes.length}</span>
           </button>
           <p className="sidebar-caption">SAVED IN THIS BROWSER</p>
           <nav aria-label="Saved Safes">
@@ -739,7 +743,7 @@ export function App() {
             type="button"
             onClick={addSafe}
           >
-            ＋ Add existing Safe
+            Import existing Safe
           </button>
           <button
             className={`manage-sidebar${view === "manage" ? " selected" : ""}`}
@@ -751,10 +755,12 @@ export function App() {
           </button>
           <div className="sidebar-bottom">
             <span className="privacy-mark" aria-hidden="true">
-              ⌑
+              <Icon name="device" />
             </span>
             <p>Your saved account list stays in this browser. Your Safe stays onchain.</p>
-            <a href="https://safu.biz/">About Safu ↗</a>
+            <a href="https://safu.biz/">
+              About Safu <Icon name="arrowUpRight" />
+            </a>
           </div>
         </aside>
         <main id="main" ref={mainElement} className={`main-content view-${view}`}>
@@ -795,7 +801,7 @@ export function App() {
                       Manage Safes
                     </button>
                     <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
-                      ＋ Add existing Safe
+                      Import existing Safe
                     </button>
                   </div>
                 )}
@@ -807,16 +813,21 @@ export function App() {
                       <span></span>
                       <i></i>
                     </div>
-                    <div className="illustration-key">＋</div>
+                    <div className="illustration-key">
+                      <Icon name="import" size={22} />
+                    </div>
                   </div>
                   <p className="eyebrow">START WITH AN EXISTING SAFE</p>
-                  <h2>Add your first Safe.</h2>
+                  <h2>Import your first Safe.</h2>
                   <p>
-                    Add a Safe address to see its balance, prepare a payment, and collect an owner
-                    approval.
+                    Import a Safe address to see its balance, prepare a payment, and collect an
+                    owner approval.
                   </p>
                   <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
-                    Add existing Safe <span>→</span>
+                    Import existing Safe{" "}
+                    <span>
+                      <Icon name="arrowRight" />
+                    </span>
                   </button>
                   <small>No new account. No change to your owners or funds.</small>
                 </div>
@@ -841,13 +852,16 @@ export function App() {
                               `Chain ${saved.chainId}`}
                           </span>
                           <span className="card-arrow" aria-hidden="true">
-                            ↗
+                            <Icon name="arrowUpRight" />
                           </span>
                         </span>
                         <strong>{saved.name}</strong>
                         <code>{saved.safe}</code>
                         <span className="card-bottom">
-                          Open account <span aria-hidden="true">→</span>
+                          Open account{" "}
+                          <span aria-hidden="true">
+                            <Icon name="arrowRight" />
+                          </span>
                         </span>
                       </button>
                     ))}
@@ -1021,10 +1035,10 @@ export function App() {
           ) : view === "add" ? (
             <section className="flow-page add-page">
               <button className="back-link" type="button" onClick={goHome}>
-                ← Your Safes
+                <Icon name="arrowLeft" /> Your Safes
               </button>
-              <p className="eyebrow">ADD ACCOUNT</p>
-              <h1 tabIndex={-1}>Add an existing Safe</h1>
+              <p className="eyebrow">IMPORT ACCOUNT</p>
+              <h1 tabIndex={-1}>Import an existing Safe</h1>
               <p className="subtitle">
                 Give it a name you’ll recognise. We’ll check the account onchain.
               </p>
@@ -1082,7 +1096,7 @@ export function App() {
                   maxLength={42}
                 />
                 <p className="field-note">
-                  This adds a bookmark. It doesn’t deploy a Safe, move funds, or change who can
+                  This saves a bookmark. It doesn’t deploy a Safe, move funds, or change who can
                   sign.
                 </p>
                 <button
@@ -1090,7 +1104,10 @@ export function App() {
                   data-testid="load-safe"
                   disabled={busy || chainsLoading || !chainId || !address}
                 >
-                  Add Safe <span>→</span>
+                  Import Safe{" "}
+                  <span>
+                    <Icon name="arrowRight" />
+                  </span>
                 </button>
                 {!chainsLoading && chains.length === 0 && (
                   <p className="field-note">No networks are configured for this app.</p>
@@ -1100,7 +1117,7 @@ export function App() {
           ) : view === "overview" ? (
             <section data-testid={safe ? "account-overview" : "account-loading"}>
               <button className="back-link mobile-home" type="button" onClick={goHome}>
-                ← Your Safes
+                <Icon name="arrowLeft" /> Your Safes
               </button>
               <div className="account-heading">
                 <span className="safe-icon large" aria-hidden="true">
@@ -1117,7 +1134,10 @@ export function App() {
                       onClick={() => void copyAddress(address)}
                       aria-label="Copy Safe address"
                     >
-                      <code>{short(address)}</code> <span aria-hidden="true">⧉</span>
+                      <code>{short(address)}</code>{" "}
+                      <span aria-hidden="true">
+                        <Icon name="copy" />
+                      </span>
                     </button>
                     {activeId && (
                       <button
@@ -1155,7 +1175,7 @@ export function App() {
                           onClick={() => setBalanceRevision((value) => value + 1)}
                           aria-label="Refresh balance"
                         >
-                          ↻
+                          <Icon name="refresh" />
                         </button>
                       </div>
                       <div
@@ -1187,7 +1207,12 @@ export function App() {
                         type="button"
                         onClick={() => navigate("send")}
                       >
-                        ↗ Send <span aria-hidden="true">→</span>
+                        <span>
+                          <Icon name="arrowUpRight" /> Send
+                        </span>
+                        <span aria-hidden="true">
+                          <Icon name="arrowRight" />
+                        </span>
                       </button>
                     </section>
                     <section className="quorum-surface">
@@ -1314,7 +1339,7 @@ export function App() {
                 type="button"
                 onClick={() => navigate("overview")}
               >
-                ← {accountName}
+                <Icon name="arrowLeft" /> {accountName}
               </button>
               <div className="step-label">
                 <span className="active">1. Details</span>
@@ -1375,7 +1400,9 @@ export function App() {
                   </p>
                 </details>
                 <div className="send-note">
-                  <span aria-hidden="true">⌑</span>
+                  <span aria-hidden="true">
+                    <Icon name="device" />
+                  </span>
                   <p>
                     You’ll review the transaction before your wallet is asked to approve anything.
                   </p>
@@ -1385,14 +1412,17 @@ export function App() {
                   data-testid="compose-proposal"
                   disabled={busy || !safe || !draft.to || !draft.amount}
                 >
-                  Review transaction <span>→</span>
+                  Review transaction{" "}
+                  <span>
+                    <Icon name="arrowRight" />
+                  </span>
                 </button>
               </form>
             </section>
           ) : view === "import" ? (
             <section className="flow-page">
               <button className="back-link" type="button" onClick={() => navigate("overview")}>
-                ← {accountName}
+                <Icon name="arrowLeft" /> {accountName}
               </button>
               <p className="eyebrow">ADVANCED</p>
               <h1 tabIndex={-1}>Import a proposal</h1>
@@ -1434,7 +1464,10 @@ export function App() {
                   data-testid="import-proposal"
                   disabled={busy || !importText}
                 >
-                  Review imported proposal <span>→</span>
+                  Review imported proposal{" "}
+                  <span>
+                    <Icon name="arrowRight" />
+                  </span>
                 </button>
               </form>
             </section>
@@ -1446,7 +1479,8 @@ export function App() {
                 type="button"
                 onClick={() => navigate(proposalSource === "import" ? "import" : "send")}
               >
-                ← {proposalSource === "import" ? "Back to import" : "Edit transaction"}
+                <Icon name="arrowLeft" />{" "}
+                {proposalSource === "import" ? "Back to import" : "Edit transaction"}
               </button>
               <div className="step-label">
                 <span>1. Details</span>
@@ -1469,7 +1503,7 @@ export function App() {
               {signature && (
                 <div className="approval-success">
                   <span className="success-icon" aria-hidden="true">
-                    ✓
+                    <Icon name="check" />
                   </span>
                   <div>
                     <h2>Your owner signature is verified.</h2>
@@ -1488,7 +1522,10 @@ export function App() {
                       ])
                     }
                   >
-                    Download approval <span>↓</span>
+                    Download approval{" "}
+                    <span>
+                      <Icon name="arrowDown" />
+                    </span>
                   </button>
                 </div>
               )}
@@ -1496,7 +1533,7 @@ export function App() {
                 <div className="review-main">
                   <div className="payment-summary">
                     <span className="transfer-icon" aria-hidden="true">
-                      ↗
+                      <Icon name="arrowUpRight" />
                     </span>
                     <div>
                       <p>{proposal.transaction.operation === 0 ? "Send" : "Delegatecall"}</p>
@@ -1525,7 +1562,7 @@ export function App() {
                         )
                       }
                     >
-                      Download proposal ↓
+                      Download proposal <Icon name="arrowDown" />
                     </button>
                     <button
                       className="text-button"
@@ -1533,7 +1570,7 @@ export function App() {
                       disabled={busy}
                       onClick={() => void inspect(proposal)}
                     >
-                      Refresh account check ↻
+                      Refresh account check <Icon name="refresh" />
                     </button>
                   </div>
                 </div>
@@ -1576,7 +1613,10 @@ export function App() {
                       disabled={signBlocked}
                       onClick={() => void sign()}
                     >
-                      Approve in wallet <span>↗</span>
+                      Approve in wallet{" "}
+                      <span>
+                        <Icon name="arrowUpRight" />
+                      </span>
                     </button>
                   )}
                   <p className="field-note">

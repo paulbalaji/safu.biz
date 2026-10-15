@@ -57,7 +57,7 @@ function storedFields(safes: readonly SavedSafe[]) {
 function currentSafes(safes: readonly SavedSafe[]): SavedSafe[] {
   const parsed = bookmarksSchema.safeParse(storedFields(safes));
   if (!parsed.success)
-    throw new AppError("Saved Safe details are invalid. Reload and add the Safe again.");
+    throw new AppError("Saved Safe details are invalid. Reload and import the Safe again.");
   return deduplicate(parsed.data);
 }
 
@@ -74,7 +74,7 @@ export function upsertSavedSafe(safes: readonly SavedSafe[], input: SavedSafeInp
   const index = existing.findIndex((bookmark) => bookmark.id === next.id);
   if (index >= 0) return existing.map((bookmark) => (bookmark.id === next.id ? next : bookmark));
   if (existing.length >= MAX_SAVED_SAFES)
-    throw new AppError("You can save up to 32 Safes. Remove one before adding another.");
+    throw new AppError("You can save up to 32 Safes. Remove one before importing another.");
   return [...existing, next];
 }
 
@@ -117,7 +117,7 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
     return {
       safes: [],
       warning:
-        "Saved Safes were not loaded because the stored data is too large. Add your bookmarks again.",
+        "Saved Safes were not loaded because the stored data is too large. Import your Safes again.",
     };
   }
   let input: unknown;
@@ -127,7 +127,7 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
     return {
       safes: [],
       warning:
-        "Saved Safes were not loaded because the stored data is invalid. Add your bookmarks again.",
+        "Saved Safes were not loaded because the stored data is invalid. Import your Safes again.",
     };
   }
   const parsed = storedSafesSchema.safeParse(input);
@@ -135,7 +135,7 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
     return {
       safes: [],
       warning:
-        "Saved Safes were not loaded because the stored data is invalid. Add your bookmarks again.",
+        "Saved Safes were not loaded because the stored data is invalid. Import your Safes again.",
     };
   return { safes: deduplicate(parsed.data.safes) };
 }

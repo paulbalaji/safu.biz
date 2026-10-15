@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
 ---
 
 <Base
@@ -24,7 +25,7 @@ import Base from "../layouts/Base.astro";
         <div class="roadmap-route-line" aria-hidden="true"></div>
         <div class="roadmap-route-stop roadmap-route-stop-current">
           <span class="roadmap-route-marker" aria-hidden="true">
-            ✓
+            <Icon name="check" />
           </span>
           <span>Proposal foundation</span>
           <span class="roadmap-route-state">Working</span>
@@ -65,38 +66,38 @@ import Base from "../layouts/Base.astro";
           <ul class="roadmap-transfer-list" aria-label="Local proposal foundation">
             <li>
               <span class="roadmap-transfer-symbol" aria-hidden="true">
-                ↗
+                <Icon name="arrowUpRight" />
               </span>
               <div>
                 <h3>Complete proposals</h3>
                 <p>Keep all transaction fields in one portable format.</p>
               </div>
-              <span class="roadmap-verified" aria-label="Verified locally">
-                ✓
+              <span class="roadmap-verified" role="img" aria-label="Verified locally">
+                <Icon name="check" />
               </span>
             </li>
             <li>
               <span class="roadmap-transfer-symbol" aria-hidden="true">
-                ◈
+                <Icon name="exchange" />
               </span>
               <div>
                 <h3>Proposal exchange</h3>
                 <p>Export proposals and owner signatures.</p>
               </div>
-              <span class="roadmap-verified" aria-label="Verified locally">
-                ✓
+              <span class="roadmap-verified" role="img" aria-label="Verified locally">
+                <Icon name="check" />
               </span>
             </li>
             <li>
               <span class="roadmap-transfer-symbol" aria-hidden="true">
-                ≡
+                <Icon name="list" />
               </span>
               <div>
                 <h3>Proposal integrity</h3>
                 <p>Check a proposal against its transaction hash.</p>
               </div>
-              <span class="roadmap-verified" aria-label="Verified locally">
-                ✓
+              <span class="roadmap-verified" role="img" aria-label="Verified locally">
+                <Icon name="check" />
               </span>
             </li>
           </ul>
@@ -137,17 +138,19 @@ import Base from "../layouts/Base.astro";
               </div>
             </div>
             <div class="roadmap-sketch-connector" aria-hidden="true">
-              ↓
+              <Icon name="arrowDown" />
             </div>
             <div class="roadmap-sketch-owners">
               <span>Discover</span>
-              <span aria-hidden="true">→</span>
+              <span aria-hidden="true">
+                <Icon name="arrowRight" />
+              </span>
               <span>Reconstruct the queue</span>
             </div>
           </div>
           <div class="roadmap-research-note">
             <span class="roadmap-cross" aria-hidden="true">
-              +
+              <Icon name="plus" size={14} />
             </span>
             <p>
               Safe already supports onchain hash approvals. This work makes the complete pending
@@ -181,11 +184,11 @@ import Base from "../layouts/Base.astro";
         <div class="roadmap-stage-content">
           <div class="roadmap-app-address">
             <span class="roadmap-app-icon" aria-hidden="true">
-              ↗
+              <Icon name="arrowUpRight" />
             </span>
             <div>
               <strong>app.safu.biz</strong>
-              <span>Planned application. Not live yet.</span>
+              <span>Browser prototype available. Shared coordination is planned.</span>
             </div>
           </div>
           <ul class="roadmap-future-list">
@@ -225,7 +228,10 @@ import Base from "../layouts/Base.astro";
             Test new signing methods on their own track.
           </p>
           <a href="/security/">
-            Our security approach <span aria-hidden="true">↗</span>
+            Our security approach{" "}
+            <span aria-hidden="true">
+              <Icon name="arrowUpRight" />
+            </span>
           </a>
         </div>
         <ol class="roadmap-readiness-list">
