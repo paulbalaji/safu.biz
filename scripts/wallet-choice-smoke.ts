@@ -182,7 +182,10 @@ const walletDeclarations = [
     rdns: "org.example.b",
   },
 ];
-async function newPage(fixtureMode: "multi" | "legacy" | "none" = "multi") {
+async function newPage(
+  fixtureMode: "multi" | "legacy" | "none" = "multi",
+  fixtureHooks?: "getter" | "registration" | "cleanup" | "missing",
+) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
@@ -240,7 +243,7 @@ async function newPage(fixtureMode: "multi" | "legacy" | "none" = "multi") {
     return JSON.stringify({ ok: true, value });
   });
   await page.addInitScript(
-    ({ mode, declarations }) => {
+    ({ mode, declarations, hooks }) => {
       const providers = new Map<
         string,
         {
@@ -283,6 +286,33 @@ async function newPage(fixtureMode: "multi" | "legacy" | "none" = "multi") {
               return [...listeners.values()].reduce((total, entries) => total + entries.size, 0);
             },
           };
+          if (id === "B") {
+            if (hooks === "getter")
+              Object.defineProperty(value, "on", {
+                get() {
+                  throw new Error("fixture getter failure");
+                },
+              });
+            if (hooks === "registration") {
+              const original = value.on;
+              Object.defineProperty(value, "on", {
+                value(event: string, listener: () => void) {
+                  original.call(value, event, listener);
+                  throw new Error("fixture registration failure");
+                },
+              });
+            }
+            if (hooks === "cleanup")
+              Object.defineProperty(value, "removeListener", {
+                value() {
+                  throw new Error("fixture cleanup failure");
+                },
+              });
+            if (hooks === "missing") {
+              Object.defineProperty(value, "on", { value: undefined });
+              Object.defineProperty(value, "removeListener", { value: undefined });
+            }
+          }
           providers.set(id, value);
           return value;
         },
@@ -341,7 +371,7 @@ async function newPage(fixtureMode: "multi" | "legacy" | "none" = "multi") {
         );
       });
     },
-    { mode: fixtureMode, declarations: walletDeclarations },
+    { mode: fixtureMode, declarations: walletDeclarations, hooks: fixtureHooks },
   );
   await page.goto(origin);
   await page.getByTestId("home-view").waitFor();
@@ -691,6 +721,65 @@ try {
   await select(legacy, "Legacy browser wallet");
   await legacy.getByRole("heading", { name: "Import Safes" }).waitFor();
   assert.equal(await legacy.getByTestId("selected-wallet").textContent(), "Legacy browser wallet");
+  async function brokenHooks(hooks: "getter" | "registration" | "cleanup") {
+    const target = await newPage("multi", hooks);
+    await addSafe(target);
+    await target.getByTestId("connect-wallet").click();
+    await select(target, "Wallet B");
+    if (hooks === "cleanup") {
+      await connected(target);
+      await target.getByTestId("change-wallet").click();
+      await select(target, "Wallet A");
+      await connected(target);
+      await emitWalletEvent(target, "B", "accountsChanged");
+      assert.equal(await target.getByTestId("selected-wallet").textContent(), "Wallet A");
+      assert.ok(
+        (await target.getByTestId("connect-wallet").textContent())?.includes(
+          ownerA.address.slice(0, 6),
+        ),
+      );
+    }
+    await target
+      .getByTestId("app-error")
+      .filter({ hasText: /Wallet notifications failed/ })
+      .waitFor();
+    assert.ok(await target.locator("#root").textContent());
+    if (hooks !== "cleanup") {
+      await target.waitForFunction(
+        () =>
+          !document.querySelector<HTMLButtonElement>('[data-testid="connect-wallet"]')?.disabled,
+      );
+      await target.getByTestId("connect-wallet").click();
+      await select(target, "Wallet B");
+      await connected(target);
+    }
+    await target.context().close();
+  }
+  await brokenHooks("getter");
+  await brokenHooks("registration");
+  await brokenHooks("cleanup");
+  const noHooks = await newPage("multi", "missing");
+  await addSafe(noHooks);
+  await noHooks.getByTestId("connect-wallet").click();
+  await select(noHooks, "Wallet B");
+  await connected(noHooks);
+  await review(noHooks);
+  const beforeMissingHooksSign = methods.filter(
+    (entry) => entry.method === "eth_signTypedData_v4",
+  ).length;
+  chain = "0x1";
+  await noHooks.getByTestId("sign-proposal").click();
+  await noHooks
+    .getByTestId("app-error")
+    .filter({ hasText: /wallet account or network changed/ })
+    .waitFor();
+  assert.equal(
+    methods.filter((entry) => entry.method === "eth_signTypedData_v4").length,
+    beforeMissingHooksSign,
+    "Fresh identity checks must protect providers without event callbacks",
+  );
+  chain = "0x7a69";
+  await noHooks.context().close();
   assert.equal(errors.length, 0, errors.join("\n"));
   await writeFile(
     join(artifacts, "result.json"),

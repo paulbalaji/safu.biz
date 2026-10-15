@@ -121,22 +121,22 @@ export function discoverWallets(
         typeof detail !== "object" ||
         detail === null ||
         !("provider" in detail) ||
-        !("info" in detail) ||
-        !isProvider(detail.provider)
+        !("info" in detail)
       ) {
         warn(
           "Some wallet announcements could not be displayed. You can refresh wallets or import by address.",
         );
         return;
       }
+      const provider: unknown = detail.provider;
       const parsed = infoSchema.safeParse(detail.info);
-      if (!parsed.success) {
+      if (!isProvider(provider) || !parsed.success) {
         warn(
           "Some wallet announcements could not be displayed. You can refresh wallets or import by address.",
         );
         return;
       }
-      add(detail.provider, parsed.data);
+      add(provider, parsed.data);
     } catch {
       // Accessors on injected, untrusted objects can throw before schema parsing.
       warn(
@@ -163,4 +163,56 @@ export function discoverWallets(
       target.removeEventListener("eip6963:announceProvider", announced);
     },
   };
+}
+
+/** Keep injected hooks outside React's effect error path, including partial setup. */
+export function listenToWallet(
+  provider: EIP1193Provider,
+  changed: () => void,
+  disconnected: () => void,
+  failed: () => void,
+): () => void {
+  let active = true;
+  let reported = false;
+  let remove: EIP1193Provider["removeListener"] | undefined;
+  const subscriptions: {
+    event: "accountsChanged" | "chainChanged" | "disconnect";
+    listener: () => void;
+  }[] = [];
+  const report = () => {
+    if (!reported) {
+      reported = true;
+      failed();
+    }
+  };
+  function stop() {
+    if (!active) return;
+    active = false;
+    for (const { event, listener } of subscriptions) {
+      try {
+        remove?.call(provider, event, listener);
+      } catch {
+        report();
+      }
+    }
+    subscriptions.length = 0;
+  }
+  try {
+    // Snapshot once and preserve the provider receiver. Hooks may be accessors.
+    const subscribe = provider.on;
+    remove = provider.removeListener;
+    if (typeof subscribe !== "function" || typeof remove !== "function") return stop;
+    for (const event of ["accountsChanged", "chainChanged", "disconnect"] as const) {
+      const listener = () => {
+        if (active) (event === "disconnect" ? disconnected : changed)();
+      };
+      // A throwing hook can have registered its listener before throwing.
+      subscriptions.push({ event, listener });
+      subscribe.call(provider, event, listener);
+    }
+  } catch {
+    stop();
+    report();
+  }
+  return stop;
 }

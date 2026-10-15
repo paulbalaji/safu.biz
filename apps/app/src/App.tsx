@@ -47,6 +47,7 @@ import {
 import { loadSubmission, saveSubmission, type SubmissionRecord } from "./submission.js";
 import {
   discoverWallets,
+  listenToWallet,
   type InstalledWallet,
   type WalletDiscovery,
   type WalletDiscoverySnapshot,
@@ -294,12 +295,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (
-      !provider ||
-      typeof provider.on !== "function" ||
-      typeof provider.removeListener !== "function"
-    )
-      return;
+    if (!provider) return;
     const changed = () => {
       // The old provider may emit before React detaches its listeners after selection.
       if (selectedWalletRef.current?.provider !== provider) return;
@@ -313,14 +309,15 @@ export function App() {
       scopeRevision.current++;
       changed();
     };
-    provider.on("accountsChanged", changed);
-    provider.on("chainChanged", changed);
-    provider.on("disconnect", disconnected);
-    return () => {
-      provider.removeListener("accountsChanged", changed);
-      provider.removeListener("chainChanged", changed);
-      provider.removeListener("disconnect", disconnected);
-    };
+    return listenToWallet(provider, changed, disconnected, () => {
+      if (selectedWalletRef.current?.provider === provider) {
+        scopeRevision.current++;
+        changed();
+      }
+      setError(
+        "Wallet notifications failed. Reconnect to recheck your account. Safu will not choose a different wallet.",
+      );
+    });
   }, [provider, invalidate]);
 
   useEffect(() => {
