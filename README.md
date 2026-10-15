@@ -122,6 +122,12 @@ tuples, conflicting definitions and known selector collisions remain unavailable
 in this form. See [contract interactions](docs/contract-interactions.md) for limits
 and what the ABI evidence establishes.
 
+**Find tokens** requests a small page of Alchemy suggestions for the selected
+Safe. Labels are unverified; tracking stores an address and independently reads
+its current balance and units. Suggestions never supply Send metadata or signing
+state. Manual tracking remains available. See [token suggestions](docs/token-discovery.md)
+for coverage, paging and resource limits.
+
 Review explains standard-shaped token transfers and approvals, preserves ambiguous
 interpretations, and expands possible MultiSend batches within fixed bounds. Raw
 signed fields remain visible. These explanations do not attest contract behavior

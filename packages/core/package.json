@@ -18,6 +18,10 @@
     "./contract-call": {
       "types": "./dist/contract-call.d.ts",
       "import": "./dist/contract-call.js"
+    },
+    "./token-discovery": {
+      "types": "./dist/token-discovery.d.ts",
+      "import": "./dist/token-discovery.js"
     }
   },
   "scripts": {

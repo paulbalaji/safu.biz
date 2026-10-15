@@ -18,9 +18,21 @@ import {
   type SafeProposal,
 } from "@safu/core";
 import { z } from "zod";
+import {
+  tokenDiscoveryQuerySchema,
+  tokenDiscoveryResponseSchema,
+  type TokenDiscoveryQuery,
+} from "@safu/core/token-discovery";
 
 export const MAX_JSON_BYTES = 1024 * 1024;
-export class AppError extends Error {}
+export class AppError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 async function readBody(response: Response): Promise<unknown> {
   if (!response.body) throw new AppError("Safu returned an empty response. Try again.");
@@ -77,6 +89,7 @@ async function request<T>(
       parsed.success
         ? parsed.data.error.message
         : "Safu could not complete that request. Try again.",
+      parsed.success ? parsed.data.error.code : undefined,
     );
   }
   const parsed = schema.safeParse(data);
@@ -85,6 +98,12 @@ async function request<T>(
 }
 
 export const api = {
+  tokenDiscovery: (input: TokenDiscoveryQuery, signal: AbortSignal) => {
+    const query = tokenDiscoveryQuerySchema.parse(input);
+    const params = new URLSearchParams({ chainId: String(query.chainId), safe: query.safe });
+    if (query.pageKey !== undefined) params.set("pageKey", query.pageKey);
+    return request(`/api/token-discovery?${params}`, tokenDiscoveryResponseSchema, signal);
+  },
   contractAbi: (chainId: number, address: string, signal: AbortSignal) =>
     request(
       `/api/contract-abi?${new URLSearchParams({ chainId: String(chainId), address })}`,

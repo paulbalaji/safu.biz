@@ -50,12 +50,18 @@ override it for a development fixture. The combined configuration is capped at
 | `GET /api/chains`                                       | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
 | `GET /api/safe?chainId=1&address=…`                     | Safe state at one fetched block                                                         |
 | `GET /api/balance?chainId=1&address=…`                  | Native balance and its fetched block, in exact base units                               |
+| `GET /api/token-discovery?chainId=1&safe=…&pageKey=…`   | Explicit bounded token suggestions with unverified symbol labels                        |
 | `POST /api/proposal/simulate`                           | Bounded exact-quorum simulation with recognized runtime identity                        |
 | `GET /api/execution?chainId=1&safe=…&transactionHash=…` | Read-only transaction and canonical receipt evidence                                    |
 | `POST /api/proposal/inspect`                            | Canonical proposal inspection at one fetched block                                      |
 
 Balance reads pin `eth_getBalance` to a fetched block after checking the provider chain ID.
 They are refreshed independently from account state and never establish signing readiness.
+
+Token suggestions use the same server-only RPC configuration and a separate
+discovery attempt budget. They return addresses and optional labels, never token
+balance/decimal snapshots or authority. See [token suggestions](../../docs/token-discovery.md)
+for supported networks, transport/paging limits and the local fixture's source mocks.
 
 State responses contain `chainId`, `safe`, decimal-string `blockNumber` and
 `nonce`, `version`, `owners`, and `threshold`. Proposal inspection additionally
