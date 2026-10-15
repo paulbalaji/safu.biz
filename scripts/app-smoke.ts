@@ -6,13 +6,14 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type Route } from "playwright";
 import {
   createPublicClient,
   createWalletClient,
   encodeFunctionData,
   getAddress,
   http,
+  keccak256,
   parseAbi,
   parseEther,
   parseEventLogs,
@@ -27,6 +28,8 @@ import {
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import {
+  assertSafeExecutionReceipt,
+  browserSimulationResponseSchema,
   createProposal,
   encodeExecuteTransaction,
   ownerSignatureSchema,
@@ -36,6 +39,7 @@ import {
   safeTransactionArgs,
   safeTypedData,
   validateAndPackSignatures,
+  type BrowserSimulationResponse,
   type SafeProposal,
 } from "@safu/core";
 
@@ -153,6 +157,26 @@ async function bytecode(path: string): Promise<Hex> {
     throw new Error(`Missing built contract artifact: ${path}`);
   }
   return `0x${artifact.bytecode.object.slice(2)}`;
+}
+
+async function officialArtifact(
+  name: "Safe" | "SafeL2" | "SafeProxy",
+): Promise<{ bytecode: Hex; runtime: Hex }> {
+  const artifact: unknown = JSON.parse(
+    await readFile(resolve("contracts/artifacts/safe-1.5.0", `${name}.json`), "utf8"),
+  );
+  assert.ok(record(artifact));
+  assert.ok(
+    typeof artifact.bytecode === "string" && /^0x(?:[0-9a-fA-F]{2})+$/.test(artifact.bytecode),
+  );
+  assert.ok(
+    typeof artifact.deployedBytecode === "string" &&
+      /^0x(?:[0-9a-fA-F]{2})+$/.test(artifact.deployedBytecode),
+  );
+  return {
+    bytecode: `0x${artifact.bytecode.slice(2)}`,
+    runtime: `0x${artifact.deployedBytecode.slice(2)}`,
+  };
 }
 
 async function emitWalletEvent(page: Page, event: string, payload: unknown) {
@@ -452,6 +476,7 @@ async function main() {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     const browserErrors: string[] = [];
+    const expectedBrowserErrors: string[] = [];
     const safeReads: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     page.on("console", (message) => {
@@ -463,6 +488,13 @@ async function main() {
     const signingRequests: string[] = [];
     const walletMethods: string[] = [];
     let walletChainId = 31337;
+    let walletAccount: Address = owners[0].address;
+    let rejectNextExecution = false;
+    let executionGate: Promise<void> | undefined;
+    let executionExpected:
+      | { proposal: SafeProposal; simulation: BrowserSimulationResponse }
+      | undefined;
+    const submittedHashes: Hex[] = [];
     let rejectNextSignature = false;
     let accountsGate: Promise<void> | undefined;
     let signatureGate: Promise<void> | undefined;
@@ -473,9 +505,9 @@ async function main() {
       switch (request.method) {
         case "eth_accounts":
           if (accountsGate) await accountsGate;
-          return JSON.stringify([owners[0].address]);
+          return JSON.stringify([walletAccount]);
         case "eth_requestAccounts":
-          return JSON.stringify([owners[0].address]);
+          return JSON.stringify([walletAccount]);
         case "eth_chainId":
           return JSON.stringify(toHex(walletChainId));
         case "eth_signTypedData_v4": {
@@ -497,6 +529,45 @@ async function main() {
           if (signatureGate) await signatureGate;
           return JSON.stringify(await owners[0].signTypedData(safeTypedData(proposal)));
         }
+        case "eth_sendTransaction": {
+          assert.ok(
+            executionExpected,
+            "Only an explicitly checked local execution may request submission",
+          );
+          assert.equal(walletChainId, 31337);
+          const expected = executionExpected;
+          assert.deepEqual(
+            request.params,
+            [
+              {
+                from: deployer.address,
+                to: expected.proposal.safe,
+                data: expected.simulation.data,
+                value: "0x0",
+                gas: toHex(BigInt(expected.simulation.gas)),
+                gasPrice: toHex(BigInt(expected.simulation.gasPrice)),
+                chainId: "0x7a69",
+                type: "0x0",
+              },
+            ],
+            "Browser must submit the exact freshly simulated outer transaction once",
+          );
+          if (rejectNextExecution) {
+            rejectNextExecution = false;
+            return JSON.stringify({ smokeRejection: true });
+          }
+          if (executionGate) await executionGate;
+          const accepted = await wallet.sendTransaction({
+            to: expected.proposal.safe,
+            data: expected.simulation.data,
+            value: 0n,
+            gas: BigInt(expected.simulation.gas),
+            gasPrice: BigInt(expected.simulation.gasPrice),
+            type: "legacy",
+          });
+          submittedHashes.push(accepted);
+          return JSON.stringify(accepted);
+        }
         default:
           throw new Error(`Unexpected wallet method: ${request.method}`);
       }
@@ -511,6 +582,8 @@ async function main() {
             Reflect.set(globalThis, "__safuSmokeAccountsWaiting", true);
           if (args.method === "eth_signTypedData_v4")
             Reflect.set(globalThis, "__safuSmokeSigningWaiting", true);
+          if (args.method === "eth_sendTransaction")
+            Reflect.set(globalThis, "__safuSmokeSubmissionWaiting", true);
           const reply: unknown = await bridge(JSON.stringify(args));
           if (args.method === "eth_accounts")
             Reflect.set(globalThis, "__safuSmokeAccountsReturned", true);
@@ -1607,9 +1680,346 @@ async function main() {
       signaturesBeforeDiscovery,
       "Discovery retries and resume never request signatures",
     );
-    assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
+    // Genuine browser submission uses pristine official runtime metadata. Keep
+    // the source-compiled semantic fixtures above unchanged and outside the
+    // production runtime allowlist.
+    await page.unroute("**/api/chains");
+    await page.unroute("**/api/discovery/chains");
+    await page.unroute("**/api/discovery?**");
+    const signaturesBeforeExecution = signingRequests.length;
+    walletAccount = deployer.address; // A nonowner payer submits the owner quorum.
+    await emitWalletEvent(page, "accountsChanged", [walletAccount]);
+    await page.reload();
+    await page.getByTestId("home-view").waitFor();
+    const officialProxy = await officialArtifact("SafeProxy");
+    async function officialSafe(variant: "Safe" | "SafeL2") {
+      const artifact = await officialArtifact(variant);
+      const implementation = await client.waitForTransactionReceipt({
+        hash: await wallet.deployContract({ abi: [], bytecode: artifact.bytecode }),
+      });
+      assert.equal(implementation.status, "success");
+      assert.ok(implementation.contractAddress);
+      const deployed = await client.waitForTransactionReceipt({
+        hash: await wallet.deployContract({
+          abi: parseAbi(["constructor(address singleton)"]),
+          bytecode: officialProxy.bytecode,
+          args: [implementation.contractAddress],
+        }),
+      });
+      assert.equal(deployed.status, "success");
+      assert.ok(deployed.contractAddress);
+      const address = getAddress(deployed.contractAddress);
+      const setup = await client.waitForTransactionReceipt({
+        hash: await wallet.writeContract({
+          address,
+          abi: setupAbi,
+          functionName: "setup",
+          args: [
+            owners.map((owner) => owner.address),
+            2n,
+            zeroAddress,
+            "0x",
+            zeroAddress,
+            zeroAddress,
+            0n,
+            zeroAddress,
+          ],
+        }),
+      });
+      assert.equal(setup.status, "success");
+      await client.waitForTransactionReceipt({
+        hash: await wallet.sendTransaction({ to: address, value: parseEther("1") }),
+      });
+      const proxyRuntime = await client.getCode({ address });
+      const singletonRuntime = await client.getCode({ address: implementation.contractAddress });
+      assert.ok(proxyRuntime && singletonRuntime);
+      assert.equal(keccak256(proxyRuntime), keccak256(officialProxy.runtime));
+      assert.equal(keccak256(singletonRuntime), keccak256(artifact.runtime));
+      return {
+        address,
+        implementation: getAddress(implementation.contractAddress),
+        variant,
+        artifact,
+      };
+    }
+    const officialBase = await officialSafe("Safe");
+    const officialL2 = await officialSafe("SafeL2");
+    async function executionReview(fixture: typeof officialBase, name: string, ip: string) {
+      await page.setExtraHTTPHeaders({ "CF-Connecting-IP": ip });
+      await addBookmark(page, name, fixture.address);
+      await send();
+      await page.getByTestId("transaction-to").fill(recipient);
+      await page.getByTestId("transaction-value").fill("0.002");
+      await fillCalldata(page, "0x");
+      await page.getByTestId("compose-proposal").click();
+      await page.getByTestId("transaction-review").waitFor();
+      const current = createProposal({
+        chainId: 31337,
+        safe: fixture.address,
+        transaction: { ...proposal.transaction, value: parseEther("0.002").toString() },
+      });
+      assert.ok(
+        (await page.getByTestId("proposal-hash").textContent())?.includes(current.safeTxHash),
+      );
+      const localApprovals = await Promise.all(
+        owners.slice(0, 2).map(async (owner) => ({
+          owner: owner.address,
+          signature: await owner.signTypedData(safeTypedData(current)),
+        })),
+      );
+      await page.getByTestId("approval-files").setInputFiles({
+        name: "local-quorum.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(localApprovals)),
+      });
+      await approvalCount("2 / 2");
+      await page.getByTestId("connect-wallet").click();
+      await page
+        .getByTestId("status-message")
+        .filter({ hasText: /connected/i })
+        .waitFor();
+      return {
+        current,
+        packed: await validateAndPackSignatures(
+          current,
+          localApprovals,
+          owners.map((owner) => owner.address),
+          2,
+        ),
+      };
+    }
+    async function simulateExecution(
+      fixture: typeof officialBase,
+      current: SafeProposal,
+      executionPacked: Hex,
+    ) {
+      // Read the real Worker response before handing it to Chromium. CDP can
+      // evict a consumed/aborted streamed response body before getResponseBody.
+      let resolveCapture: ((value: { status: number; text: string }) => void) | undefined;
+      let rejectCapture: ((failure: unknown) => void) | undefined;
+      const captured = new Promise<{ status: number; text: string }>((done, fail) => {
+        resolveCapture = done;
+        rejectCapture = fail;
+      });
+      const pattern = `${appUrl}/api/proposal/simulate`;
+      let captureCount = 0;
+      const capture = async (route: Route) => {
+        captureCount++;
+        try {
+          assert.equal(route.request().method(), "POST");
+          const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 15_000 });
+          const bytes = await response.body();
+          assert.ok(bytes.byteLength <= 1_048_576, "Simulation response must remain bounded");
+          await route.fulfill({ response, body: bytes });
+          assert.ok(resolveCapture);
+          resolveCapture({ status: response.status(), text: bytes.toString("utf8") });
+        } catch (failure) {
+          rejectCapture?.(failure);
+          await route.abort();
+        }
+      };
+      await page.route(pattern, capture);
+      const captureTimer = setTimeout(
+        () => rejectCapture?.(new Error("Manual simulation did not complete within 20 seconds")),
+        20_000,
+      );
+      let simulation: BrowserSimulationResponse;
+      try {
+        const [, received] = await Promise.all([
+          page.getByTestId("simulate-execution").click(),
+          captured,
+        ]);
+        assert.equal(captureCount, 1, "Manual simulation must issue exactly one request");
+        assert.equal(received.status, 200, received.text);
+        simulation = browserSimulationResponseSchema.parse(JSON.parse(received.text));
+      } finally {
+        clearTimeout(captureTimer);
+        await page.unroute(pattern, capture);
+      }
+      assert.equal(simulation.attestation.singleton, fixture.implementation);
+      assert.equal(simulation.attestation.variant, fixture.variant);
+      assert.equal(simulation.attestation.proxyCodeHash, keccak256(officialProxy.runtime));
+      assert.equal(simulation.attestation.singletonCodeHash, keccak256(fixture.artifact.runtime));
+      assert.equal(simulation.state.contractHash, current.safeTxHash);
+      assert.equal(simulation.sender, deployer.address);
+      assert.equal(simulation.data, encodeExecuteTransaction(current, executionPacked));
+      await page.getByTestId("simulation-summary").waitFor();
+      await page.getByTestId("execute-transaction").click({ trial: true });
+      executionExpected = { proposal: current, simulation };
+    }
+    async function includedExecution(
+      fixture: typeof officialBase,
+      current: SafeProposal,
+      recipientBalance: bigint,
+    ) {
+      const accepted = submittedHashes.at(-1);
+      assert.ok(accepted);
+      await page.waitForFunction(
+        (expected) =>
+          document.querySelector<HTMLTextAreaElement>('[data-testid="submission-hash"]')?.value ===
+          expected,
+        accepted,
+      );
+      assert.equal(await page.getByTestId("submission-hash").inputValue(), accepted);
+      const included = await client.waitForTransactionReceipt({ hash: accepted });
+      assertSafeExecutionReceipt(current, "1.5.0", included);
+      assert.equal(
+        await client.readContract({
+          address: fixture.address,
+          abi: safeAbi,
+          functionName: "nonce",
+        }),
+        1n,
+      );
+      assert.equal(
+        await client.getBalance({ address: recipient }),
+        recipientBalance + BigInt(current.transaction.value),
+      );
+      await page.getByTestId("check-submission").click();
+      await page
+        .getByTestId("submission-status")
+        .filter({ hasText: "Safe execution verified" })
+        .waitFor();
+      assert.ok(
+        (await page.getByTestId("submitted-transaction").textContent())?.includes(fixture.address),
+      );
+      return accepted;
+    }
+    const baseExecution = await executionReview(officialBase, "Official base", "192.0.2.20");
+    await simulateExecution(officialBase, baseExecution.current, baseExecution.packed);
+    const sendsBeforeRejection = walletMethods.filter(
+      (method) => method === "eth_sendTransaction",
+    ).length;
+    rejectNextExecution = true;
+    await page.getByTestId("execute-transaction").click();
+    await page
+      .getByTestId("execution-error")
+      .filter({ hasText: /declined/i })
+      .waitFor();
+    assert.equal(
+      walletMethods.filter((method) => method === "eth_sendTransaction").length,
+      sendsBeforeRejection + 1,
+    );
+    assert.equal(submittedHashes.length, 0, "Rejected execution must not broadcast or retry");
+    await simulateExecution(officialBase, baseExecution.current, baseExecution.packed);
+    const baseBefore = await client.getBalance({ address: recipient });
+    await page.getByTestId("execute-transaction").click();
+    await page.getByTestId("submission-hash").waitFor();
+    await includedExecution(officialBase, baseExecution.current, baseBefore);
+    await responsiveView(page, "execution-included");
+    async function missingInclusion(lookup: "pending" | "unverified" | "unavailable") {
+      await page.route("**/api/execution?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        await route.fulfill({
+          status: lookup === "unavailable" ? 503 : 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            lookup === "unavailable"
+              ? { error: { code: "busy", message: "Status fixture unavailable" } }
+              : {
+                  chainId: 31337,
+                  safe: officialBase.address,
+                  transactionHash: query.get("transactionHash"),
+                  status: lookup,
+                  ...(lookup === "unverified" ? { reason: "inconsistent_receipt" } : {}),
+                },
+          ),
+        });
+      });
+      const previousErrors = browserErrors.length;
+      await page.getByTestId("check-submission").click();
+      await page
+        .getByTestId("submission-status")
+        .filter({
+          hasText: lookup === "pending" ? "Transaction submitted" : "Safe outcome unverified",
+        })
+        .waitFor();
+      if (lookup === "unavailable") {
+        // Chromium reports the deliberately fulfilled HTTP503 to its console.
+        // Require exactly this one scoped resource error; all others still fail.
+        await eventually(
+          async () => assert.equal(browserErrors.length, previousErrors + 1),
+          Date.now() + 1000,
+        );
+        const expectedError = browserErrors[previousErrors];
+        assert.ok(expectedError && /Failed to load resource.*503/.test(expectedError));
+        expectedBrowserErrors.push(expectedError);
+      }
+
+      assert.equal(
+        await page
+          .getByTestId("submitted-transaction")
+          .getByText("Inclusion block", { exact: true })
+          .count(),
+        0,
+        "A pending, inconsistent or failed lookup must clear stale inclusion metadata",
+      );
+      await page.unroute("**/api/execution?*");
+      await page.getByTestId("check-submission").click();
+      await page
+        .getByTestId("submission-status")
+        .filter({ hasText: "Safe execution verified" })
+        .waitFor();
+    }
+    await missingInclusion("pending");
+    await missingInclusion("unverified");
+    await missingInclusion("unavailable");
+    await page.getByTestId("acknowledge-submission").click();
+    await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
+
+    const l2Execution = await executionReview(officialL2, "Official L2", "192.0.2.21");
+    await simulateExecution(officialL2, l2Execution.current, l2Execution.packed);
+    const l2Before = await client.getBalance({ address: recipient });
+    const heldExecution = gate();
+    executionGate = heldExecution.promise;
+    await page.evaluate(() => Reflect.set(globalThis, "__safuSmokeSubmissionWaiting", false));
+    await page.getByTestId("execute-transaction").click();
+    await page.waitForFunction(
+      () => Reflect.get(globalThis, "__safuSmokeSubmissionWaiting") === true,
+    );
+    await home();
+    await openSavedSafe(officialBase.address);
+    heldExecution.release();
+    await eventually(async () => assert.equal(submittedHashes.length, 2), Date.now() + 10_000);
+    const lateHash = await includedExecution(officialL2, l2Execution.current, l2Before);
+    executionGate = undefined;
+    assert.ok(
+      (await page.getByTestId("account-overview").textContent())?.includes(officialBase.address),
+      "Late wallet result must not replace the newly viewed account",
+    );
+    assert.equal(
+      walletMethods.filter((method) => method === "eth_sendTransaction").length,
+      sendsBeforeRejection + 3,
+      "Each rejection/submission receives exactly one wallet send request",
+    );
+    assert.ok(
+      !walletMethods.includes("wallet_sendTransaction") && !walletMethods.includes("personal_sign"),
+    );
+    await page.reload();
+    await page.getByTestId("submission-hash").waitFor();
+    assert.equal(
+      await page.getByTestId("submission-hash").inputValue(),
+      lateHash,
+      "Accepted hash survives document reload",
+    );
+    assert.equal(
+      await page.getByTestId("submission-status").textContent(),
+      "Safe outcome unverified",
+      "Reload without original execution context must not claim verified outcome",
+    );
+    assert.equal(submittedHashes.length, 2, "Reload never resubmits the transaction");
+    assert.equal(
+      signingRequests.length,
+      signaturesBeforeExecution,
+      "Executing collected approvals never requests another owner signature",
+    );
+    assert.deepEqual(
+      browserErrors,
+      expectedBrowserErrors,
+      "Browser must have no unexpected console errors or uncaught errors",
+    );
     console.log(
-      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, official Safe/SafeL2 browser quorum simulation/execution with receipt and balance proof, single-send rejection, accepted late hash/reload recovery, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
     );
   } catch (error) {
     if (worker) process.stderr.write(worker.logs());

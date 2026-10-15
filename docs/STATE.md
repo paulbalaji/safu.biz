@@ -51,7 +51,9 @@ Supported releases are Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0, including their L2
 variants, with EOA owners. The CLI constructs
 zero-refund transactions by default. Imported proposals retain all signed fields
 and must simulate successfully before broadcast. A caller supplies the target
-Safe and RPC; the client does not yet attest live singleton/proxy bytecode.
+Safe and RPC. CLI execution remains a local prototype without mandatory runtime
+attestation. Browser execution separately requires recognized official proxy and
+singleton runtime bytes at the simulation block.
 Arbitrary ERC-20 behavior and external target semantics need their own analysis.
 
 Receipt verification requires a unique matching success event from the selected
@@ -80,9 +82,10 @@ ABI evidence, selector lookup, proxy resolution and metadata remain future work.
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
 2. Compare a minimal publisher/direct execution flow with the zero-delay OZ queue
    experiment, then implement reconstructible proposal/assertion coordination.
-3. Extend the browser workflow with simulation and explicit
-   execution/outcome verification using the shared core. Qualify any hosted
-   indexing against independently reconstructible onchain records.
+3. Qualify browser execution with physical wallets and public-chain acceptance,
+   then any hosted indexing against independently reconstructible onchain records.
+   Read [browser execution](browser-execution.md) for the bounded local workflow
+   and remaining gates.
 4. Evaluate native Secure Enclave/PIV signing separately, with review of any new
    owner adapter. Preserve one logical vote per human in team configurations.
 
@@ -163,7 +166,7 @@ their own verification.
 The app stores only named account bookmarks locally; owners, quorum, nonce, and
 balance are read onchain. Native balance reads pin the fetched block and preserve
 base units. They are independent of signing readiness. No hosted pending queue or
-fiat valuation is inferred. Browser approval exports remain separate from execution.
+fiat valuation is inferred. Browser approval export and explicit wallet execution are separate actions.
 
 The expanded browser fixture checks saved-account reload/reopen, guided review,
 all signed fields, draft preservation, same-origin home navigation, and both held
@@ -193,4 +196,6 @@ The shared core accepts partial collections independently of threshold packing a
 recovers each signature against one recomputed canonical hash. Packing still checks
 all supplied signatures and requires the actual current threshold. This does not
 add ERC-1271 support, execution authority, hosted persistence or an onchain queue.
-Browser collection and CLI execution remain separate operations.
+Browser collection, simulation and wallet submission remain separate operations.
+The shared execution preparation also serves the CLI; browser execution and
+receipt tracking are described in [execution checks](browser-execution.md).

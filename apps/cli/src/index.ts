@@ -8,16 +8,13 @@ import {
   inspectProposal,
   ownerSignatureSchema,
   parseProposal,
+  prepareSafeExecution,
+  MAX_EXECUTION_GAS,
+  MAX_OWNER_SIGNATURES,
   SUPPORTED_SAFE_VERSIONS,
   type OwnerSignature,
 } from "@safu/core";
-import {
-  connect,
-  executeProposal,
-  localAccount,
-  prepareExecution,
-  signProposal,
-} from "./runtime.js";
+import { connect, executeProposal, localAccount, signProposal } from "./runtime.js";
 
 const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
 Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
@@ -27,12 +24,13 @@ Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2
   safu decode --proposal <file>
   safu inspect --proposal <file> --rpc-url <url>
   safu sign --proposal <file> --rpc-url <url> --out <signature-file>
-  safu simulate --proposal <file> --signatures <file> --rpc-url <url>
-  safu execute --proposal <file> --signatures <file> --rpc-url <url>
+  safu simulate --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
+  safu execute --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
 
 decode explains a proposal offline; contract behavior remains unverified.
 sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
 execute broadcasts after a fresh quorum check and successful simulation.
+--gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
 
@@ -67,8 +65,8 @@ function privateKey(): string {
 
 async function readSignatures(filename: string): Promise<OwnerSignature[]> {
   const input = await readJson(filename);
-  if (!Array.isArray(input) || input.length > 1024)
-    throw new Error("Expected an array of at most 1024 owner signatures");
+  if (!Array.isArray(input) || input.length > MAX_OWNER_SIGNATURES)
+    throw new Error(`Expected an array of at most ${MAX_OWNER_SIGNATURES} owner signatures`);
   return input.map((entry: unknown) => ownerSignatureSchema.parse(entry));
 }
 
@@ -87,6 +85,7 @@ async function main() {
       proposal: { type: "string" },
       signatures: { type: "string" },
       "rpc-url": { type: "string" },
+      "gas-limit": { type: "string" },
       out: { type: "string" },
     },
   });
@@ -96,6 +95,16 @@ async function main() {
     return;
   }
   if (positionals.length !== 1) throw new Error("Expected one command");
+  let gasLimit: bigint | undefined;
+  if (values["gas-limit"] !== undefined) {
+    if (command !== "simulate" && command !== "execute")
+      throw new Error("--gas-limit is only supported for simulate and execute");
+    const value = values["gas-limit"];
+    if (!/^[1-9][0-9]{0,7}$/.test(value) || BigInt(value) > MAX_EXECUTION_GAS)
+      throw new Error(`--gas-limit must be a decimal integer between 1 and ${MAX_EXECUTION_GAS}`);
+    gasLimit = BigInt(value);
+  }
+  const executionOptions = gasLimit === undefined ? {} : { gasLimit };
   if (command === "propose") {
     const operation = values.operation ?? "0";
     if (operation !== "0" && operation !== "1") throw new Error("--operation must be 0 or 1");
@@ -142,13 +151,19 @@ async function main() {
     const signatures = await readSignatures(required(values, "signatures"));
     if (command === "simulate") {
       const account = localAccount(privateKey());
-      const { state } = await prepareExecution(proposal, signatures, client, account.address);
+      const { state, gas, gasPrice, blockHash } = await prepareSafeExecution(
+        proposal,
+        signatures,
+        client,
+        account.address,
+        executionOptions,
+      );
       process.stdout.write(
-        `${JSON.stringify({ safeTxHash: proposal.safeTxHash, blockNumber: state.blockNumber.toString(), simulation: "success" })}\n`,
+        `${JSON.stringify({ safeTxHash: proposal.safeTxHash, blockNumber: state.blockNumber.toString(), simulation: "success", gas: gas.toString(), gasPrice: gasPrice.toString(), blockHash })}\n`,
       );
     } else {
       process.stdout.write(
-        `${JSON.stringify(await executeProposal(proposal, signatures, rpcUrl, privateKey()), null, 2)}\n`,
+        `${JSON.stringify(await executeProposal(proposal, signatures, rpcUrl, privateKey(), executionOptions), null, 2)}\n`,
       );
     }
   }

@@ -63,6 +63,10 @@ arrays exported by the selected owners, or collect and download them through the
 browser. Output files from the CLI are created exclusively
 with owner-only permissions and are never overwritten.
 
+`simulate` and `execute` share block-pinned execution preparation. An optional
+`--gas-limit <decimal>` selects a bounded outer gas limit; that exact gas limit
+and quoted gas price must return Safe success before submission.
+
 `execute` broadcasts after checking the chain, canonical hash, current nonce,
 owners, threshold, all supplied signatures, and a successful simulation. It
 prints an accepted transaction hash before waiting for inclusion. A timeout is
@@ -93,7 +97,7 @@ account snapshot, not a promise of execution; refresh before continuing. Collect
 is local to the open review and is lost on leaving or reloading, so download first.
 Files are limited to 16 and 1 MiB total per import, with at most 256 entries.
 Saved bookmarks contain only network, address,
-and name in browser storage; no signing material or authority state is persisted. Signing does not execute a transaction.
+and name in browser storage; no signing material or authority state is persisted. A separate, explicit execution action submits a complete owner quorum through the connected wallet.
 Pending proposals are exchanged as files until onchain publication and discovery
 are implemented; the app does not display a fabricated pending queue.
 
@@ -126,8 +130,9 @@ pnpm app:smoke
 The browser smoke fixture owns a local Anvil chain and Worker, deploys the pinned
 Safe, exercises proposal review and signing with a synthetic injected wallet, and
 checks refusal paths. It sends no public-chain transaction. Physical wallet and
-device acceptance, live bytecode attestation, audits, and onchain coordination
-remain separate gates.
+device acceptance, public-chain execution, audits, and onchain coordination
+remain separate gates. Browser execution attests recognized official Safe runtimes;
+see [execution checks and limits](docs/browser-execution.md).
 
 ## Repository
 
@@ -145,9 +150,7 @@ remain separate gates.
 `safu.biz` serves all product pages. The application is configured for `app.safu.biz`. There is no separate docs site. Start the site locally with
 `pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
 Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
-dependency is required. Source builds do not fetch live application data. The proposed generic transaction
-reader is described in [transaction decoding](docs/transaction-decoding.md); it is
-not implemented yet.
+dependency is required. Source builds do not fetch live application data. The bounded transaction reader is described in [transaction decoding](docs/transaction-decoding.md).
 
 Turbo uses local caching explicitly. Contract dependencies come from committed
 Soldeer pins; normal installation refuses changes to accepted manifests/locks.

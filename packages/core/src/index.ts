@@ -1,6 +1,5 @@
 import {
   concatHex,
-  encodeFunctionData,
   getAddress,
   hashTypedData,
   isAddress,
@@ -10,6 +9,7 @@ import {
   type Hex,
 } from "viem";
 import { z } from "zod";
+import { encodeCanonicalExecuteTransaction } from "./rpc.js";
 
 export {
   decodeProposal,
@@ -35,9 +35,44 @@ export {
 export { SUPPORTED_SAFE_VERSIONS, safeVersionSchema, type SafeVersion } from "./versions.js";
 export {
   assertSafeExecutionReceipt,
+  readSafeExecutionOutcome,
   safeExecutionEventsAbi,
   type SafeExecutionReceipt,
+  type SafeExecutionOutcome,
 } from "./execution.js";
+
+export {
+  prepareSafeExecution,
+  simulatePackedSafeExecution,
+  simulateBrowserSafeExecution,
+  type BrowserSafeExecutionOptions,
+  SafeExecutionPreparationError,
+  MAX_EXECUTION_GAS,
+  type SafeExecutionClient,
+  type SafeExecutionOptions,
+} from "./execution-preparation.js";
+
+export {
+  attestSafeRuntime,
+  UnsupportedSafeRuntimeError,
+  type SafeRuntimeClient,
+  type SafeRuntimeAttestation,
+  type SafeRuntimeAttestationInput,
+} from "./attestation.js";
+
+export {
+  browserExecutionPolicyReason,
+  browserSimulationRequestSchema,
+  browserSimulationResponseSchema,
+  executionReferenceSchema,
+  executionLookupResponseSchema,
+  executionDataSchema,
+  MAX_EXECUTION_DATA_BYTES,
+  type BrowserSimulationRequest,
+  type BrowserSimulationResponse,
+  type ExecutionReference,
+  type ExecutionLookupResponse,
+} from "./browser-execution.js";
 
 export {
   apiErrorSchema,
@@ -315,14 +350,5 @@ export function safeTransactionArgs(input: SafeTransaction) {
 }
 
 export function encodeExecuteTransaction(proposal: SafeProposal, packedSignatures: Hex): Hex {
-  const { transaction } = parseProposal(proposal);
-  const signatures = bytesSchema.parse(packedSignatures);
-  if (signatures === "0x" || (signatures.length - 2) % 130 !== 0) {
-    throw new Error("Expected packed 65-byte EOA signatures");
-  }
-  return encodeFunctionData({
-    abi: safeAbi,
-    functionName: "execTransaction",
-    args: [...safeTransactionArgs(transaction), signatures],
-  });
+  return encodeCanonicalExecuteTransaction(parseProposal(proposal), packedSignatures);
 }

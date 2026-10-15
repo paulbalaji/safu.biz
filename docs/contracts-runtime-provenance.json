@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "scope": "Exact released EVM runtime identity, including metadata; not account configuration, official deployment address, chain finality or execution authorization.",
+  "registry": {
+    "package": "@safe-global/safe-deployments",
+    "version": "1.37.63",
+    "tarball": "https://registry.npmjs.org/@safe-global/safe-deployments/-/safe-deployments-1.37.63.tgz",
+    "integrity": "sha512-dH4V3iHH5tZdxx3DBvvBzmnlOZpKMXUx6CBFGUwlARnUa9MEVVyg8Sbpc3DplsaPB5fLh0J97+WB5ylxhLWCRA==",
+    "sourceCommit": "7b1fb6d615ab2d2999550ec9166554b180e813e5",
+    "licensePath": "package/LICENSE",
+    "license": "MIT"
+  },
+  "packages": [
+    {
+      "package": "@gnosis.pm/safe-contracts",
+      "version": "1.3.0",
+      "tarball": "https://registry.npmjs.org/@gnosis.pm/safe-contracts/-/safe-contracts-1.3.0.tgz",
+      "integrity": "sha512-1p+1HwGvxGUVzVkFjNzglwHrLNA67U/axP0Ct85FzzH8yhGJb4t9jDjPYocVMzLorDoWAfKicGy1akPY9jXRVw==",
+      "sourceCommit": "186a21a74b327f17fc41217a927dea7064f74604",
+      "licensePath": "package/LICENSE",
+      "license": "LGPL-3.0",
+      "sourceAgreement": "Packaged Safe, SafeL2 and proxy source bytes match the pinned upstream release source; singleton runtime hashes independently match registry canonical entries."
+    },
+    {
+      "package": "@safe-global/safe-contracts",
+      "version": "1.4.1",
+      "tarball": "https://registry.npmjs.org/@safe-global/safe-contracts/-/safe-contracts-1.4.1.tgz",
+      "integrity": "sha512-fP1jewywSwsIniM04NsqPyVRFKPMAuirC3ftA/TA4X3Zc5EnwQp/UCJUU2PL/37/z/jMo8UUaJ+pnFNWmMU7dQ==",
+      "sourceCommit": "bf943f80fec5ac647159d26161446ac5d716a294",
+      "licensePath": "package/LICENSE",
+      "license": "LGPL-3.0",
+      "sourceAgreement": "Packaged Safe, SafeL2 and proxy source bytes match the pinned upstream release source; singleton runtime hashes independently match registry canonical entries."
+    },
+    {
+      "package": "@safe-global/safe-smart-account",
+      "version": "1.5.0",
+      "tarball": "https://registry.npmjs.org/@safe-global/safe-smart-account/-/safe-smart-account-1.5.0.tgz",
+      "integrity": "sha512-VIMWxoeY/kNuZVsQVvAeOFKcQS3eojCXg0ecGnesBSLn5ypYshmBhVEEU5XiurJJGTs/MrcoLTbTxhs9W9GvdQ==",
+      "sourceCommit": "dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be",
+      "licensePath": "package/LICENSE",
+      "license": "LGPL-3.0",
+      "sourceAgreement": "Packaged Safe, SafeL2 and proxy source bytes match the pinned upstream release source; singleton runtime hashes independently match registry canonical entries."
+    }
+  ],
+  "runtimes": [
+    {
+      "package": "@gnosis.pm/safe-contracts",
+      "version": "1.3.0",
+      "contract": "GnosisSafe",
+      "path": "package/build/artifacts/contracts/GnosisSafe.sol/GnosisSafe.json",
+      "runtimeBytes": 22958,
+      "runtimeCodeHash": "0xbba688fbdb21ad2bb58bc320638b43d94e7d100f6f3ebaab0a4e4de6304b1c2e",
+      "artifactSha256": "2d4f8c43a0318f6522cb64bc3365dacfe6c69f7105c78960f299d6f2a4ba8c83",
+      "artifactField": "deployedBytecode",
+      "registryAsset": "src/assets/v1.3.0/gnosis_safe.json",
+      "registryDeploymentType": "canonical"
+    },
+    {
+      "package": "@gnosis.pm/safe-contracts",
+      "version": "1.3.0",
+      "contract": "GnosisSafeL2",
+      "path": "package/build/artifacts/contracts/GnosisSafeL2.sol/GnosisSafeL2.json",
+      "runtimeBytes": 23800,
+      "runtimeCodeHash": "0x21842597390c4c6e3c1239e434a682b054bd9548eee5e9b1d6a4482731023c0f",
+      "artifactSha256": "1e0b8f7e373a4e0568375a4038edd48dbc1611a2f8d8ddb556c7c3032a6fdeea",
+      "artifactField": "deployedBytecode",
+      "registryAsset": "src/assets/v1.3.0/gnosis_safe_l2.json",
+      "registryDeploymentType": "canonical"
+    },
+    {
+      "package": "@gnosis.pm/safe-contracts",
+      "version": "1.3.0",
+      "contract": "GnosisSafeProxy",
+      "path": "package/build/artifacts/contracts/proxies/GnosisSafeProxy.sol/GnosisSafeProxy.json",
+      "runtimeBytes": 171,
+      "runtimeCodeHash": "0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000",
+      "artifactSha256": "c471f8d4ab81d290c7872cae0c8d1ac55fb5e47476f6e01225b8bcfa07421ddf",
+      "artifactField": "deployedBytecode",
+      "runtime": "0x608060405273ffffffffffffffffffffffffffffffffffffffff600054167fa619486e0000000000000000000000000000000000000000000000000000000060003514156050578060005260206000f35b3660008037600080366000845af43d6000803e60008114156070573d6000fd5b3d6000f3fea2646970667358221220d1429297349653a4918076d650332de1a1068c5f3e07c5c82360c277770b955264736f6c63430007060033"
+    },
+    {
+      "package": "@safe-global/safe-contracts",
+      "version": "1.4.1",
+      "contract": "Safe",
+      "path": "package/build/artifacts/contracts/Safe.sol/Safe.json",
+      "runtimeBytes": 23579,
+      "runtimeCodeHash": "0x1fe2df852ba3299d6534ef416eefa406e56ced995bca886ab7a553e6d0c5e1c4",
+      "artifactSha256": "c36a5e99bc3f25c2d75ac5f7920b679200b3ce617c0d26e674b1321dbc6b0bdf",
+      "artifactField": "deployedBytecode",
+      "registryAsset": "src/assets/v1.4.1/safe.json",
+      "registryDeploymentType": "canonical"
+    },
+    {
+      "package": "@safe-global/safe-contracts",
+      "version": "1.4.1",
+      "contract": "SafeL2",
+      "path": "package/build/artifacts/contracts/SafeL2.sol/SafeL2.json",
+      "runtimeBytes": 24421,
+      "runtimeCodeHash": "0xb1f926978a0f44a2c0ec8fe822418ae969bd8c3f18d61e5103100339894f81ff",
+      "artifactSha256": "a57d54c0d757ca7fb86693480797de69c880878690b67061f6f9624e11def8bd",
+      "artifactField": "deployedBytecode",
+      "registryAsset": "src/assets/v1.4.1/safe_l2.json",
+      "registryDeploymentType": "canonical"
+    },
+    {
+      "package": "@safe-global/safe-contracts",
+      "version": "1.4.1",
+      "contract": "SafeProxy",
+      "path": "package/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json",
+      "runtimeBytes": 171,
+      "runtimeCodeHash": "0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c",
+      "artifactSha256": "b05eaeaf7278097e52a9e9b38410de2a812c23fa3622373473e73eaa19646ecd",
+      "artifactField": "deployedBytecode",
+      "runtime": "0x608060405273ffffffffffffffffffffffffffffffffffffffff600054167fa619486e0000000000000000000000000000000000000000000000000000000060003514156050578060005260206000f35b3660008037600080366000845af43d6000803e60008114156070573d6000fd5b3d6000f3fea264697066735822122003d1488ee65e08fa41e58e888a9865554c535f2c77126a82cb4c0f917f31441364736f6c63430007060033"
+    },
+    {
+      "package": "@safe-global/safe-smart-account",
+      "version": "1.5.0",
+      "contract": "Safe",
+      "path": "package/build/artifacts/contracts/Safe.sol/Safe.json",
+      "runtimeBytes": 21451,
+      "runtimeCodeHash": "0xdda019cbd7c867a533a2a86e5c53434fdc50b13122b5a5ddb4a8df61b31c20f2",
+      "artifactSha256": "6bf7c1e86f9c6af3e70e96538002258aeb89846dffd73cf04906d622872cc2e5",
+      "artifactField": "deployedBytecode",
+      "registryAsset": "src/assets/v1.5.0/safe.json",
+      "registryDeploymentType": "canonical"
+    },
+    {
+      "package": "@safe-global/safe-smart-account",
+      "version": "1.5.0",
+      "contract": "SafeL2",
+      "path": "package/build/artifacts/contracts/SafeL2.sol/SafeL2.json",
+      "runtimeBytes": 22231,
+      "runtimeCodeHash": "0x180193227186ccb85316c94db1f0d156ed932b14712cfaac78901899178572dc",
+      "artifactSha256": "3286096d8c4c205304c184951ff72d4fb8901c56258c614340968989fe41bd52",
+      "artifactField": "deployedBytecode",
+      "registryAsset": "src/assets/v1.5.0/safe_l2.json",
+      "registryDeploymentType": "canonical"
+    },
+    {
+      "package": "@safe-global/safe-smart-account",
+      "version": "1.5.0",
+      "contract": "SafeProxy",
+      "path": "package/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json",
+      "runtimeBytes": 123,
+      "runtimeCodeHash": "0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f",
+      "artifactSha256": "43a43cf56d550a0596ef461dadffc2721bd998f8cd74df0ef1ca5685b8f93851",
+      "artifactField": "deployedBytecode",
+      "runtime": "0x608060405260005463a619486e60003560e01c14156024578060601b606c5260206060f35b3660008037600080366000845af43d6000803e806040573d6000fd5b3d6000f3fea2646970667358221220e61834ebd2d8cd909d362bf67c47ef58fd665df38e6dd036ce65611101d072e964736f6c63430007060033"
+    }
+  ],
+  "unsupported": [
+    "1.4.0: no current official deployment asset or exact released npm artifact found; existing interface support is unchanged.",
+    "ZKsync-specific runtime variants: not included in this EVM runtime set."
+  ]
+}

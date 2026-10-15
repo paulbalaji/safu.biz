@@ -1,6 +1,12 @@
-import { getAddress, type PublicClient } from "viem";
+import { encodeFunctionData, getAddress, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
-import { parseProposal, safeAbi, safeTransactionArgs, safeTransactionSchema } from "./index.js";
+import {
+  parseProposal,
+  safeAbi,
+  safeTransactionArgs,
+  safeTransactionSchema,
+  type SafeProposal,
+} from "./index.js";
 import { safeVersionSchema, SUPPORTED_SAFE_VERSIONS } from "./versions.js";
 
 export const MAX_SAFE_OWNERS = 256;
@@ -108,8 +114,34 @@ export async function readSafeState(
   return { ...parsed.data, blockNumber, nonce };
 }
 
+/** Module-internal composition type; public entry points must first parse a fresh local clone. */
+export type CanonicalProposal = Readonly<Omit<SafeProposal, "transaction">> & {
+  readonly transaction: Readonly<SafeProposal["transaction"]>;
+};
+
+/** Internal only: proposal was already canonically checked by the public entry point. */
+export function encodeCanonicalExecuteTransaction(
+  proposal: CanonicalProposal,
+  packedSignatures: Hex,
+): Hex {
+  const signatures = safeTransactionSchema.shape.data.parse(packedSignatures);
+  if (signatures === "0x" || (signatures.length - 2) % 130 !== 0)
+    throw new Error("Expected packed 65-byte EOA signatures");
+  return encodeFunctionData({
+    abi: safeAbi,
+    functionName: "execTransaction",
+    args: [...safeTransactionArgs(proposal.transaction), signatures],
+  });
+}
+
 export async function inspectProposal(input: unknown, client: SafeRpcClient) {
-  const proposal = parseProposal(input);
+  const parsed = parseProposal(input);
+  const proposal = Object.freeze({ ...parsed, transaction: Object.freeze(parsed.transaction) });
+  return inspectCanonicalProposal(proposal, client);
+}
+
+/** Internal only: retain the public wrapper's canonical parse without rehashing calldata. */
+export async function inspectCanonicalProposal(proposal: CanonicalProposal, client: SafeRpcClient) {
   const state = await readSafeState({ chainId: proposal.chainId, safe: proposal.safe }, client);
   const contractHash = await client.readContract({
     address: proposal.safe,

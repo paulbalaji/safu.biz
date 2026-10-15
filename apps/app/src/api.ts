@@ -8,6 +8,10 @@ import {
   discoveryChainsSchema,
   importVerifyRequestSchema,
   importVerifyResponseSchema,
+  browserSimulationResponseSchema,
+  executionLookupResponseSchema,
+  type BrowserSimulationRequest,
+  type ExecutionReference,
   type SafeProposal,
 } from "@safu/core";
 import { z } from "zod";
@@ -42,7 +46,7 @@ async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   signal: AbortSignal,
-  body?: SafeProposal | z.input<typeof importVerifyRequestSchema>,
+  body?: SafeProposal | z.input<typeof importVerifyRequestSchema> | BrowserSimulationRequest,
 ): Promise<T> {
   let response: Response;
   try {
@@ -78,6 +82,14 @@ async function request<T>(
 }
 
 export const api = {
+  simulate: (body: BrowserSimulationRequest, signal: AbortSignal) =>
+    request("/api/proposal/simulate", browserSimulationResponseSchema, signal, body),
+  execution: (reference: ExecutionReference, signal: AbortSignal) =>
+    request(
+      `/api/execution?${new URLSearchParams({ chainId: String(reference.chainId), safe: reference.safe, transactionHash: reference.transactionHash })}`,
+      executionLookupResponseSchema,
+      signal,
+    ),
   discoveryChains: (signal: AbortSignal) =>
     request("/api/discovery/chains", discoveryChainsSchema, signal),
   discover: (chainId: number, owner: string, offset: number, signal: AbortSignal) =>

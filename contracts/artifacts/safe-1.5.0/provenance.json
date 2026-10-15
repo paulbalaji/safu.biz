@@ -1,0 +1,26 @@
+{
+  "package": "@safe-global/safe-smart-account",
+  "version": "1.5.0",
+  "sourceCommit": "dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be",
+  "tarball": "https://registry.npmjs.org/@safe-global/safe-smart-account/-/safe-smart-account-1.5.0.tgz",
+  "integrity": "sha512-VIMWxoeY/kNuZVsQVvAeOFKcQS3eojCXg0ecGnesBSLn5ypYshmBhVEEU5XiurJJGTs/MrcoLTbTxhs9W9GvdQ==",
+  "license": "LGPL-3.0-only",
+  "licensePath": "contracts/licenses/Safe-LGPL-3.0.txt",
+  "artifacts": [
+    {
+      "path": "Safe.json",
+      "upstreamPath": "build/artifacts/contracts/Safe.sol/Safe.json",
+      "sha256": "6bf7c1e86f9c6af3e70e96538002258aeb89846dffd73cf04906d622872cc2e5"
+    },
+    {
+      "path": "SafeL2.json",
+      "upstreamPath": "build/artifacts/contracts/SafeL2.sol/SafeL2.json",
+      "sha256": "3286096d8c4c205304c184951ff72d4fb8901c56258c614340968989fe41bd52"
+    },
+    {
+      "path": "SafeProxy.json",
+      "upstreamPath": "build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json",
+      "sha256": "43a43cf56d550a0596ef461dadffc2721bd998f8cd74df0ef1ca5685b8f93851"
+    }
+  ]
+}
