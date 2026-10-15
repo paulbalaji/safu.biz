@@ -115,6 +115,13 @@ and name in browser storage; no signing material or authority state is persisted
 The browser still exchanges pending proposals as files; it does not display a
 fabricated pending queue or integrate the local publication CLI yet.
 
+**Interact with contract** looks up a source-associated ABI for an explicit target,
+then prepares a zero-native-value call from named, typed inputs. It enters the same
+complete Review and owner-approval flow. Flat scalar inputs are supported; arrays,
+tuples, conflicting definitions and known selector collisions remain unavailable
+in this form. See [contract interactions](docs/contract-interactions.md) for limits
+and what the ABI evidence establishes.
+
 Review explains standard-shaped token transfers and approvals, preserves ambiguous
 interpretations, and expands possible MultiSend batches within fixed bounds. Raw
 signed fields remain visible. These explanations do not attest contract behavior
