@@ -28,6 +28,7 @@ pnpm build
 pnpm check
 pnpm test
 pnpm demo
+pnpm safe:versions
 pnpm exec playwright install --with-deps chromium
 pnpm app:smoke
 ```
@@ -35,6 +36,7 @@ pnpm app:smoke
 The build installs the accepted Soldeer contract dependencies and produces the
 local execution artifacts. The demo uses an isolated Anvil chain and the CLI,
 checking the on-chain transaction hash and resulting destination effects.
+The version matrix executes against all four supported Safe releases and both base/L2 variants, including version-specific execution receipt validation.
 The browser fixture starts its own Anvil and local Worker, reviews a real Safe
 proposal, and tests injected-wallet signing and refusal paths. The RPC key remains
 a production Worker secret and is not available to these jobs. These

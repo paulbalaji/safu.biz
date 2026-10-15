@@ -29,6 +29,13 @@ export {
   type SafeStateSnapshot,
 } from "./rpc.js";
 
+export {
+  readSafeBalance,
+  safeBalanceSchema,
+  type SafeBalanceClient,
+  type SafeBalanceSnapshot,
+} from "./balance.js";
+
 const UINT256_MAX = (1n << 256n) - 1n;
 const SECP256K1_HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
 export const MAX_CALLDATA_BYTES = 128 * 1024;

@@ -13,6 +13,7 @@ import {
   createProposal,
   proposalInspectionSchema,
   safeStateSchema,
+  safeBalanceSchema,
 } from "@safu/core";
 import { createApp, supportedChains } from "../src/index.js";
 
@@ -53,6 +54,10 @@ function fixture(
         if (method === "eth_chainId")
           return options.wait ?? `0x${(options.chainId ?? 31337).toString(16)}`;
         if (method === "eth_blockNumber") return "0x7b";
+        if (method === "eth_getBalance") {
+          expect(params).toEqual([safe, "0x7b"]);
+          return "0xde0b6b3a7640000";
+        }
         if (method !== "eth_call") throw new Error("Unexpected RPC write or method");
         const [call] = z.tuple([z.object({ data: z.string() }), z.string()]).parse(params);
         const selector = call.data.slice(0, 10);
@@ -328,6 +333,37 @@ describe("read-only Worker API", () => {
     expect(result.status).toBe(400);
     expect(apiErrorSchema.parse(await json(result)).error.code).toBe("body_timeout");
     expect(cancel).toHaveBeenCalledOnce();
+    expect(methods).toHaveLength(0);
+  });
+
+  it("serves a pinned native balance without exposing the provider", async () => {
+    const { app, methods } = fixture();
+    const response = await app.request(
+      `/api/balance?chainId=31337&address=${safe}`,
+      {},
+      environment,
+    );
+    expect(response.status).toBe(200);
+    expect(safeBalanceSchema.parse(await json(response))).toEqual({
+      chainId: 31337,
+      safe,
+      blockNumber: "123",
+      balance: "1000000000000000000",
+    });
+    expect(methods).toEqual(["eth_chainId", "eth_blockNumber", "eth_getBalance"]);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("rejects unconfigured and malformed balance requests before any RPC", async () => {
+    const { app, methods } = fixture();
+    const missing = await app.request(`/api/balance?chainId=1&address=${safe}`, {}, environment);
+    expect(missing.status).toBe(404);
+    const invalid = await app.request(
+      "/api/balance?chainId=31337&address=not-an-address",
+      {},
+      environment,
+    );
+    expect(invalid.status).toBe(400);
     expect(methods).toHaveLength(0);
   });
 

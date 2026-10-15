@@ -39,12 +39,16 @@ override it for a development fixture. The combined configuration is capped at
 
 ## API
 
-| Route                               | Result                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET /api/health`                   | `{ "status": "ok" }`                                                                    |
-| `GET /api/chains`                   | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
-| `GET /api/safe?chainId=1&address=…` | Safe state at one fetched block                                                         |
-| `POST /api/proposal/inspect`        | Canonical proposal inspection at one fetched block                                      |
+| Route                                  | Result                                                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /api/health`                      | `{ "status": "ok" }`                                                                    |
+| `GET /api/chains`                      | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
+| `GET /api/safe?chainId=1&address=…`    | Safe state at one fetched block                                                         |
+| `GET /api/balance?chainId=1&address=…` | Native balance and its fetched block, in exact base units                               |
+| `POST /api/proposal/inspect`           | Canonical proposal inspection at one fetched block                                      |
+
+Balance reads pin `eth_getBalance` to a fetched block after checking the provider chain ID.
+They are refreshed independently from account state and never establish signing readiness.
 
 State responses contain `chainId`, `safe`, decimal-string `blockNumber` and
 `nonce`, `version`, `owners`, and `threshold`. Proposal inspection additionally
@@ -52,7 +56,7 @@ returns `contractHash` and `nonceMatches`. Shared response schemas live in
 `@safu/core`. A stale nonce is reported as `nonceMatches: false`; inspection
 does not authorize signing or execution.
 
-Only Safe 1.5.0 is supported. All state reads and the contract hash use the same
+Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0 are supported, including base and L2 variants. All state reads and the contract hash use the same
 block number, after checking the provider chain ID. Owner sets and thresholds
 are bounded to 256. Version/hash checks do not attest arbitrary deployment
 bytecode or the meaning of arbitrary transaction targets.
