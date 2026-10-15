@@ -276,6 +276,12 @@ function readCall(raw: RawCall, path: number[], budget: Budget): CallExplanation
       "batch_context",
       "Possible MultiSend: the implementation is unverified. General MultiSend requires delegatecall; MultiSendCallOnly permits only CALL entries.",
     );
+    if (raw.operation === 0)
+      issue(
+        node,
+        "batch_call_context",
+        "This possible batch uses CALL. General MultiSend rejects ordinary CALL; MultiSendCallOnly would make inner calls from the batcher's execution address, not the account calling it.",
+      );
     const packed = batch.arguments[0]?.value;
     if (path.length >= DECODING_LIMITS.depth && packed !== "0x") {
       incomplete(

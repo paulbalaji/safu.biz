@@ -315,8 +315,19 @@ describe("strict conditional Safe MultiSend packed format", () => {
       expect(root.issues.find((issue) => issue.code === "batch_context")?.message).toContain(
         "General MultiSend requires delegatecall",
       );
+      expect(codes(root).includes("batch_call_context")).toBe(operation === 0);
+      if (operation === 0)
+        expect(root.issues.find((issue) => issue.code === "batch_call_context")?.message).toContain(
+          "not the account calling it",
+        );
     },
   );
+  it("states the changed execution context for a nested ordinary CALL batch", () => {
+    const root = call(batch(entry(0, B, 0n, batch(entry(0, A, 0n, transfer)))), 1);
+    expect(codes(root)).not.toContain("batch_call_context");
+    expect(codes(root.children?.[0] ?? root)).toContain("batch_call_context");
+    expect(root.children?.[0]?.children?.[0]?.data).toBe(transfer);
+  });
   it("preserves readable siblings around unknown or malformed child calldata", () => {
     const root = call(
       batch(

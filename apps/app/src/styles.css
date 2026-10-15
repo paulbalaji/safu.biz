@@ -970,55 +970,6 @@ summary {
   border: 1px solid var(--line);
   min-width: 0;
 }
-.payment-summary {
-  display: flex;
-  align-items: start;
-  gap: 18px;
-  background: #e9efdc;
-  padding: 26px;
-  border-bottom: 1px solid var(--line);
-}
-.transfer-icon {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  background: #dce7c4;
-  border: 1px solid #bdcba3;
-  flex-shrink: 0;
-  font-size: 23px;
-}
-.payment-summary > div {
-  min-width: 0;
-}
-.payment-summary p {
-  font-size: 11px;
-  line-height: 1.7;
-  margin-bottom: 7px;
-  color: var(--muted);
-}
-.payment-summary strong {
-  display: block;
-  font: 28px/1.4 var(--mono);
-  letter-spacing: -1px;
-  margin-bottom: 10px;
-  overflow-wrap: anywhere;
-}
-.payment-summary strong > span {
-  font:
-    16px Arial,
-    Helvetica,
-    sans-serif;
-  letter-spacing: 0;
-  color: var(--muted);
-}
-.payment-summary p:last-child {
-  margin: 0;
-}
-.payment-summary code {
-  font-size: 10px;
-  color: var(--ink);
-}
 .exact-fields {
   padding: 25px;
 }
@@ -1550,18 +1501,6 @@ summary {
     flex-direction: column;
     gap: 17px;
   }
-  .payment-summary {
-    padding: 21px;
-    gap: 13px;
-  }
-  .payment-summary strong {
-    font-size: 25px;
-  }
-  .transfer-icon {
-    width: 34px;
-    height: 34px;
-    font-size: 21px;
-  }
   .exact-fields {
     padding: 21px;
   }
@@ -1685,12 +1624,6 @@ summary {
   .amount-input > span {
     font-size: 11px;
     padding-right: 12px;
-  }
-  .payment-summary {
-    padding: 18px;
-  }
-  .payment-summary strong {
-    font-size: 23px;
   }
   .exact-fields {
     padding: 18px;
