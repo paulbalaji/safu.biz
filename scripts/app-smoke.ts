@@ -509,10 +509,10 @@ async function savedSafePicker(
     await page.getByTestId("safe-picker-confirm").waitFor();
     const confirmation = await page.getByTestId("safe-picker-confirm").innerText();
     assert.ok(confirmation.includes("Local Anvil"), "Confirmation identifies the target network");
-    assert.ok(
-      confirmation.includes(otherSafe) ||
-        confirmation.includes(`${otherSafe.slice(0, 6)}…${otherSafe.slice(-4)}`),
-      "Duplicate-name confirmation identifies the selected target address",
+    assert.equal(
+      await page.getByTestId("safe-picker-confirm-target").locator("code").innerText(),
+      otherSafe,
+      "Duplicate-name confirmation preserves the full selected target address",
     );
     assert.equal(requests.length, beforeApprovalCancel, "Confirmation starts no API work");
     if (screenshots !== undefined)
