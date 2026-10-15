@@ -36,6 +36,21 @@ Hyperlane private packages, contracts, or fixtures are included.
   and check released runtime identity, including metadata. The formatter
   excludes only these three exact upstream JSON files to preserve their bytes.
 
+## Official MultiSendCallOnly 1.4.1 compiled artifact
+
+- Package: `@safe-global/safe-contracts@1.4.1`, public immutable
+  [tarball](https://registry.npmjs.org/@safe-global/safe-contracts/-/safe-contracts-1.4.1.tgz).
+- Source: the v1.4.1 commit pinned above. The original Hardhat artifact is retained
+  byte-for-byte at `contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json`.
+- License: **LGPL-3.0-only**; the retained
+  [upstream license](contracts/licenses/Safe-LGPL-3.0.txt) is byte-identical to the
+  package license. This artifact is not first-party MIT code.
+- Package integrity, artifact SHA256, exact runtime hash and the public MIT Safe
+  deployment registry reference are recorded in
+  [runtime provenance](docs/native-batch-runtime-provenance.json).
+- Usage: an exact-code oracle and owned local-chain fixtures. Local installation
+  at the canonical address does not establish deployment on any public chain.
+
 ## Solidity compiler JavaScript distribution v0.7.6
 
 - Package: [`solc@0.7.6`](https://www.npmjs.com/package/solc/v/0.7.6), pinned with

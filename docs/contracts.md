@@ -86,6 +86,15 @@ value `uint256`, data length `uint256`, and raw data. Encode
 `MultiSendCallOnly.multiSend(packedCalls)` and use an outer Safe DelegateCall to
 that release's independently deployed MultiSendCallOnly. Inner calls are Call only.
 
+The exact official 1.4.1 helper artifact is separately retained at
+`contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json`. Its package integrity,
+unchanged artifact bytes, license and full runtime identity are recorded in
+[native batch runtime provenance](native-batch-runtime-provenance.json).
+It is independent of the source-compiled release fixtures above. The helper
+release need not match the Safe singleton release. Local Anvil installation of
+its runtime at the canonical address is fixture setup, not evidence that a public
+network has that deployment. Keep the upstream JSON bytes unchanged.
+
 ## Execution outcomes
 
 `execTransaction` uses the Safe's current nonce; it has no explicit nonce argument.
