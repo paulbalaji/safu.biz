@@ -149,6 +149,13 @@ export function App() {
   const walletRequestOpen = useRef(false);
   const sessionBookmarks = useRef(false);
   const provider = selectedWallet?.provider;
+  const displayWallet =
+    walletDiscovery.wallets.find((entry) => entry.provider === provider) ?? selectedWallet;
+  const walletChoiceBlocked =
+    collectingApprovals ||
+    pending === "safe" ||
+    pending === "inspection" ||
+    (!safe && chainsLoading);
   const mainElement = useRef<HTMLElement | null>(null);
   const focusedView = useRef<string | undefined>(undefined);
   const managedNameInput = useRef<HTMLInputElement | null>(null);
@@ -623,6 +630,7 @@ export function App() {
   }
 
   function openWalletChooser(intent: "safe" | "import") {
+    if (walletChoiceBlocked) return;
     walletChoiceTrigger.current =
       document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined;
     setWalletChoice(intent);
@@ -639,6 +647,7 @@ export function App() {
   }
 
   function chooseWallet(choice: InstalledWallet) {
+    if (walletChoiceBlocked) return;
     const intent = walletChoice;
     connectionFocus.current?.release();
     connectionFocus.current = undefined;
@@ -1156,14 +1165,14 @@ export function App() {
           disabled={walletBusy || busy || (!safe && chainsLoading)}
         >
           {safe && <span className={`connection-dot${wallet ? " connected" : ""}`} />}
-          {selectedWallet ? (
+          {displayWallet ? (
             <span className="wallet-choice-identity">
               <span
                 className="wallet-choice-trigger-name"
                 data-testid="selected-wallet"
-                title={selectedWallet.name}
+                title={displayWallet.name}
               >
-                {selectedWallet.name}
+                {displayWallet.name}
               </span>
               <span className="wallet-choice-account">
                 {wallet ? short(wallet.account) : "Connect wallet"}
@@ -1178,6 +1187,7 @@ export function App() {
             className="text-button wallet-choice-change"
             type="button"
             data-testid="change-wallet"
+            disabled={walletChoiceBlocked}
             onClick={() => openWalletChooser(safe ? "safe" : "import")}
           >
             Change wallet

@@ -66,6 +66,9 @@ function gate() {
     },
   };
 }
+let safeReadGate: ReturnType<typeof gate> | undefined;
+let inspectReadGate: ReturnType<typeof gate> | undefined;
+let approvalReadGate: ReturnType<typeof gate> | undefined;
 const server = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? "/", "http://localhost");
@@ -84,7 +87,10 @@ const server = createServer((request, response) => {
           },
         ],
       });
-    if (url.pathname === "/api/safe") return json(state);
+    if (url.pathname === "/api/safe") {
+      if (safeReadGate) await safeReadGate.promise;
+      return json(state);
+    }
     if (url.pathname === "/api/balance")
       return json({
         chainId: state.chainId,
@@ -108,6 +114,7 @@ const server = createServer((request, response) => {
       }
       const body: unknown = JSON.parse(text);
       if (url.pathname.endsWith("inspect")) {
+        if (inspectReadGate) await inspectReadGate.promise;
         assert.deepEqual(parseProposal(body), proposal);
         return json(inspection);
       }
@@ -163,6 +170,7 @@ const browser = await chromium.launch({ headless: true }).catch(async (failure: 
   throw failure;
 });
 const errors: string[] = [];
+const unexpectedOrigins: string[] = [];
 const methods: { provider: string; method: string }[] = [];
 let held: { provider: string; method: string; gate: ReturnType<typeof gate> } | undefined;
 let reject: string | undefined;
@@ -190,12 +198,15 @@ async function newPage(
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("request", (request) => {
-    assert.equal(
-      new URL(request.url()).origin,
-      origin,
-      "No remote wallet icons or inventory request is permitted",
-    );
+  await context.route("**/*", async (route) => {
+    const requestedOrigin = new URL(route.request().url()).origin;
+    if (requestedOrigin !== origin) {
+      if (unexpectedOrigins.length < 16) unexpectedOrigins.push(requestedOrigin.slice(0, 200));
+      await route.abort();
+    } else await route.continue();
+  });
+  await page.exposeFunction("__safuHoldApprovalFile", async () => {
+    if (approvalReadGate) await approvalReadGate.promise;
   });
   await page.exposeFunction("__safuWalletChoice", async (serialized: string) => {
     const input: unknown = JSON.parse(serialized);
@@ -709,6 +720,81 @@ try {
   assert.equal(await permissionPage.getByTestId("selected-wallet").textContent(), "Wallet A");
   assert.equal(methods.filter((entry) => entry.provider === "A").length, 0);
 
+  // Changing wallets must not abort account reads, inspection or approval-file validation.
+  const blocked = await newPage();
+  await addSafe(blocked);
+  await blocked.getByTestId("connect-wallet").click();
+  await select(blocked, "Wallet B");
+  await connected(blocked);
+  await blocked.getByTestId("account-home").click();
+  safeReadGate = gate();
+  await blocked.getByTestId("saved-safe-card").click();
+  await blocked
+    .getByTestId("status-message")
+    .filter({ hasText: /Reading the Safe/ })
+    .waitFor();
+  assert.equal(
+    await blocked.getByTestId("change-wallet").isDisabled(),
+    true,
+    "Change wallet must remain blocked during a Safe read",
+  );
+  safeReadGate.release();
+  safeReadGate = undefined;
+  await blocked.getByTestId("account-overview").waitFor();
+  await review(blocked);
+  inspectReadGate = gate();
+  await blocked.getByRole("button", { name: "Refresh account check" }).click();
+  await blocked
+    .getByTestId("status-message")
+    .filter({ hasText: /Checking the transaction/ })
+    .waitFor();
+  assert.equal(
+    await blocked.getByTestId("change-wallet").isDisabled(),
+    true,
+    "Change wallet must remain blocked during proposal inspection",
+  );
+  inspectReadGate.release();
+  inspectReadGate = undefined;
+  await blocked.waitForFunction(
+    () => !document.querySelector<HTMLButtonElement>('[data-testid="change-wallet"]')?.disabled,
+  );
+  await blocked.evaluate(() => {
+    const original = File.prototype.text;
+    Object.defineProperty(File.prototype, "text", {
+      async value(this: File) {
+        if (this.name === "held-approval.json") {
+          const wait: unknown = Reflect.get(window, "__safuHoldApprovalFile");
+          if (typeof wait !== "function") throw new Error("Missing approval read gate");
+          await wait();
+        }
+        return original.call(this);
+      },
+    });
+  });
+  approvalReadGate = gate();
+  await blocked.getByTestId("approval-files").setInputFiles({
+    name: "held-approval.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify([
+        { owner: ownerA.address, signature: await ownerA.signTypedData(safeTypedData(proposal)) },
+      ]),
+    ),
+  });
+  await blocked.waitForFunction(
+    () => document.querySelector<HTMLInputElement>('[data-testid="approval-files"]')?.disabled,
+  );
+  assert.equal(
+    await blocked.getByTestId("change-wallet").isDisabled(),
+    true,
+    "Change wallet must remain blocked while validating approval files",
+  );
+  approvalReadGate.release();
+  approvalReadGate = undefined;
+  await blocked.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+  assert.equal(await blocked.getByTestId("change-wallet").isDisabled(), false);
+  await blocked.context().close();
+
   const empty = await newPage("none");
   await empty.getByTestId("discover-wallet").click();
   await empty.getByTestId("no-installed-wallets").waitFor();
@@ -721,6 +807,22 @@ try {
   await select(legacy, "Legacy browser wallet");
   await legacy.getByRole("heading", { name: "Import Safes" }).waitFor();
   assert.equal(await legacy.getByTestId("selected-wallet").textContent(), "Legacy browser wallet");
+  const beforeLegacyAnnouncement = methods.length;
+  await announceWallet(
+    legacy,
+    "legacy",
+    "00000000-0000-4000-8000-000000000004",
+    "Announced legacy wallet",
+  );
+  await legacy
+    .getByTestId("selected-wallet")
+    .filter({ hasText: "Announced legacy wallet" })
+    .waitFor();
+  assert.equal(
+    methods.length,
+    beforeLegacyAnnouncement,
+    "Late display metadata must not reconnect or query its provider",
+  );
   async function brokenHooks(hooks: "getter" | "registration" | "cleanup") {
     const target = await newPage("multi", hooks);
     await addSafe(target);
@@ -780,6 +882,7 @@ try {
   );
   chain = "0x7a69";
   await noHooks.context().close();
+  assert.deepEqual(unexpectedOrigins, [], "Remote wallet icons/inventory must never be requested");
   assert.equal(errors.length, 0, errors.join("\n"));
   await writeFile(
     join(artifacts, "result.json"),
@@ -806,6 +909,9 @@ try {
   throw failure;
 } finally {
   held?.gate.release();
+  safeReadGate?.release();
+  inspectReadGate?.release();
+  approvalReadGate?.release();
   await browser.close();
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
 }
