@@ -1,0 +1,139 @@
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { formatUnits, type Hex } from "viem";
+import {
+  createNativeBatchProposal,
+  NATIVE_BATCH_HELPER,
+  type NativeBatchRuntimeProof,
+} from "@safu/core/native-batch";
+import { nativeAmount } from "../src/proposals.js";
+import { api } from "../src/api.js";
+import {
+  NativeBatchComposer,
+  NativeBatchReview,
+  NativeBatchProof,
+  initialNativePayments,
+} from "../src/components/NativeBatch.js";
+const safe = "0x1111111111111111111111111111111111111111";
+const recipient = "0x2222222222222222222222222222222222222222";
+const hash: Hex = `0x${"12".repeat(32)}`;
+const currency = { nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 };
+const batch = createNativeBatchProposal({
+  chainId: 31337,
+  safe,
+  nonce: "7",
+  payments: [
+    { to: recipient, value: "1" },
+    { to: safe, value: "2000000000000000000" },
+  ],
+});
+const proof: NativeBatchRuntimeProof = {
+  chainId: 31337,
+  address: NATIVE_BATCH_HELPER.address,
+  codeHash: NATIVE_BATCH_HELPER.codeHash,
+  blockNumber: "123",
+  blockHash: hash,
+};
+const inspection = {
+  chainId: 31337,
+  safe,
+  version: "1.5.0",
+  nonce: "7",
+  owners: [safe],
+  threshold: 1,
+  blockNumber: "123",
+  contractHash: batch.proposal.safeTxHash,
+  nonceMatches: true,
+};
+afterEach(() => vi.unstubAllGlobals());
+describe("native batch form boundaries", () => {
+  it("keeps inspection proof requirements bound to the request captured before await", async () => {
+    let release: ((response: Response) => void) | undefined;
+    const fetch = vi.fn(
+      () =>
+        new Promise<Response>((done) => {
+          release = done;
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const caller = structuredClone(batch.proposal);
+    const pending = api.inspect(caller, new AbortController().signal);
+    caller.transaction.to = recipient;
+    if (!release) throw new Error("No pending inspection");
+    release(Response.json(inspection));
+    await expect(pending).rejects.toThrow("batch helper code");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it("converts the complete configured decimal domain exactly without rounding", () => {
+    for (let decimals = 0; decimals <= 36; decimals++) {
+      const context = { nativeCurrencySymbol: "TEST", nativeCurrencyDecimals: decimals };
+      expect(nativeAmount("0", context)).toBe("0");
+      const amount = decimals === 0 ? "2" : `2.${"0".repeat(decimals - 1)}1`;
+      expect(nativeAmount(amount, context)).toBe(
+        (2n * 10n ** BigInt(decimals) + (decimals ? 1n : 0n)).toString(),
+      );
+      expect(formatUnits(BigInt(nativeAmount(amount, context)), decimals)).toBe(amount);
+      expect(() => nativeAmount(`0.${"0".repeat(decimals)}1`, context)).toThrow("decimal places");
+    }
+  });
+  it.each(["-1", "1e6", "01", ".5", "1.", " 1", "1\n", "NaN", "Infinity"])(
+    "refuses ambiguous text %s",
+    (amount) => expect(() => nativeAmount(amount, currency)).toThrow(),
+  );
+  it("starts with two stable rows and renders no wallet or network work", () => {
+    const unexpected = () => {
+      throw new Error("Unexpected action");
+    };
+    vi.stubGlobal("fetch", unexpected);
+    const initial = initialNativePayments();
+    expect(new Set(initial.map((row) => row.id)).size).toBe(2);
+    const html = renderToStaticMarkup(
+      <NativeBatchComposer
+        payments={initial}
+        currency={currency}
+        disabled={false}
+        onChange={unexpected}
+        onAdd={unexpected}
+        onReview={unexpected}
+      />,
+    );
+    expect(html.match(/data-testid="native-payment-row"/g)).toHaveLength(2);
+    expect(html).toContain("Complete the amounts");
+    expect(html).not.toContain("maxLength");
+  });
+  it("shows full ordered identities, requested totals and snapshot-qualified code evidence", () => {
+    const html = renderToStaticMarkup(
+      <>
+        <NativeBatchReview payments={batch.payments} total={batch.total} currency={currency} />
+        <NativeBatchProof proof={proof} />
+      </>,
+    );
+    expect(html.indexOf(recipient)).toBeLessThan(html.indexOf(safe));
+    expect(html).toContain("2000000000000000000");
+    expect(html).toContain("2.000000000000000001 ETH");
+    expect(html).toContain(NATIVE_BATCH_HELPER.codeHash);
+    expect(html).toContain("not a guarantee");
+    expect(html).toContain("not Safe authority");
+  });
+  it.each([
+    { nativeBatchRuntime: undefined, error: "batch helper code" },
+    { nativeBatchRuntime: { ...proof, chainId: 1 }, error: "unexpected account data" },
+    { nativeBatchRuntime: { ...proof, blockNumber: "124" }, error: "unexpected account data" },
+  ])(
+    "refuses missing or wrong-context imported batch proof ($error)",
+    async ({ nativeBatchRuntime, error }) => {
+      vi.stubGlobal("fetch", async () =>
+        Response.json({ ...inspection, ...(nativeBatchRuntime ? { nativeBatchRuntime } : {}) }),
+      );
+      await expect(api.inspect(batch.proposal, new AbortController().signal)).rejects.toThrow(
+        error,
+      );
+    },
+  );
+  it("admits an imported batch only with context-bound helper evidence", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ ...inspection, nativeBatchRuntime: proof }));
+    expect(
+      (await api.inspect(batch.proposal, new AbortController().signal)).nativeBatchRuntime,
+    ).toEqual(proof);
+  });
+});

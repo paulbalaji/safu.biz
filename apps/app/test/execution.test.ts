@@ -14,6 +14,11 @@ import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { AppError } from "../src/api.js";
 import {
+  createNativeBatchProposal,
+  NATIVE_BATCH_HELPER,
+  type NativeBatchRuntimeProof,
+} from "@safu/core/native-batch";
+import {
   prepareBrowserExecution,
   submitBrowserExecution,
   WalletSubmissionError,
@@ -606,5 +611,94 @@ describe("single wallet submission and accepted hash lifecycle", () => {
   it("does not expose raw provider messages in either submission error class", () => {
     expect(new WalletSubmissionError("unknown").message).not.toMatch(/private/);
     expect(new WalletSubmissionError("rejected")).toBeInstanceOf(AppError);
+  });
+});
+
+async function nativeBatchFixture() {
+  const f = fixture();
+  const batch = createNativeBatchProposal({
+    chainId: proposal.chainId,
+    safe: proposal.safe,
+    nonce: "7",
+    payments: [
+      { to: ownerB.address, value: "1" },
+      { to: ownerC.address, value: "2" },
+    ],
+  });
+  const proof: NativeBatchRuntimeProof = {
+    chainId: proposal.chainId,
+    address: NATIVE_BATCH_HELPER.address,
+    codeHash: NATIVE_BATCH_HELPER.codeHash,
+    blockNumber: "123",
+    blockHash: `0x${"12".repeat(32)}`,
+  };
+  f.context.proposal = batch.proposal;
+  f.context.signatures = await Promise.all(
+    [ownerA, ownerB].map(async (owner) => ({
+      owner: owner.address,
+      signature: await owner.signTypedData(safeTypedData(batch.proposal)),
+    })),
+  );
+  f.setState({ ...state, contractHash: batch.proposal.safeTxHash, nativeBatchRuntime: proof });
+  f.simulate.mockImplementation(async (body) => ({
+    ...f.response(body),
+    nativeBatchRuntime: proof,
+  }));
+  return { ...f, proof, batch };
+}
+
+describe("native batch browser execution evidence", () => {
+  it("requires inspection helper evidence before simulation and does not request a send", async () => {
+    const f = await nativeBatchFixture();
+    f.setState({ ...state, contractHash: f.batch.proposal.safeTxHash });
+    await expect(prepareBrowserExecution(f.context)).rejects.toThrow("batch helper code");
+    expect(f.simulate).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it("requires simulation helper evidence even with a valid inspection proof", async () => {
+    const f = await nativeBatchFixture();
+    f.simulate.mockImplementation(async (body) => ({
+      ...f.response(body),
+      state: { ...state, contractHash: f.batch.proposal.safeTxHash },
+    }));
+    await expect(prepareBrowserExecution(f.context)).rejects.toThrow("batch helper code");
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it("refuses a mismatched helper block instead of admitting another context", async () => {
+    const f = await nativeBatchFixture();
+    f.simulate.mockImplementation(async (body) => ({
+      ...f.response(body),
+      nativeBatchRuntime: { ...f.proof, blockHash: `0x${"34".repeat(32)}` },
+    }));
+    await expect(prepareBrowserExecution(f.context)).rejects.toThrow(
+      "invalid execution simulation",
+    );
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it("allows fresh proof blocks with identical helper identity and sends exactly once with outer value zero", async () => {
+    const f = await nativeBatchFixture();
+    const plan = await prepareBrowserExecution(f.context);
+    const nextProof: NativeBatchRuntimeProof = {
+      ...f.proof,
+      blockNumber: "124",
+      blockHash: `0x${"34".repeat(32)}`,
+    };
+    f.setState({
+      ...state,
+      contractHash: f.batch.proposal.safeTxHash,
+      blockNumber: "124",
+      nativeBatchRuntime: nextProof,
+    });
+    f.simulate.mockImplementation(async (body) => ({
+      ...f.response(body),
+      blockHash: nextProof.blockHash,
+      nativeBatchRuntime: nextProof,
+    }));
+    const result = await submitBrowserExecution(f.context, plan, vi.fn());
+    expect(result.status).toBe("submitted");
+    expect(f.send).toHaveBeenCalledOnce();
+    const sent = sendCalls(f.calls);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ params: [{ to: proposal.safe, value: "0x0" }] });
   });
 });
