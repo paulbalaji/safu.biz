@@ -59,7 +59,8 @@ pnpm safu execute --proposal proposal.json --signatures signatures.json \
 Signing and submission use `SAFU_PRIVATE_KEY` from the local process environment;
 keys are never command-line arguments or sent to a coordination service. The
 signature file contains an array of `{ owner, signature }` records. Combine the
-arrays exported by the selected owners. Output files are created exclusively
+arrays exported by the selected owners, or collect and download them through the
+browser. Output files from the CLI are created exclusively
 with owner-only permissions and are never overwritten.
 
 `execute` broadcasts after checking the chain, canonical hash, current nonce,
@@ -86,7 +87,12 @@ Its account overview reads the native balance, owners, and threshold. A guided
 Send → Review → Approval flow prepares a single call; advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
-and signature JSON used by the CLI. Saved bookmarks contain only network, address,
+and signature JSON used by the CLI. Import other owners’ approval files to verify,
+deduplicate, remove and download a combined collection. Counts reflect the displayed
+account snapshot, not a promise of execution; refresh before continuing. Collection
+is local to the open review and is lost on leaving or reloading, so download first.
+Files are limited to 16 and 1 MiB total per import, with at most 256 entries.
+Saved bookmarks contain only network, address,
 and name in browser storage; no signing material or authority state is persisted. Signing does not execute a transaction.
 Pending proposals are exchanged as files until onchain publication and discovery
 are implemented; the app does not display a fabricated pending queue.

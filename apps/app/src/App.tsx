@@ -39,6 +39,7 @@ import {
 import { TransactionFields } from "./components/TransactionFields.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import { ImportSafes } from "./components/ImportSafes.js";
+import { ApprovalCollection } from "./components/ApprovalCollection.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
 type Pending = "safe" | "inspection" | "wallet" | "signature";
@@ -63,6 +64,7 @@ export function App() {
   const [wallet, setWallet] = useState<WalletIdentity>();
   const [importOwner, setImportOwner] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
+  const [collectingApprovals, setCollectingApprovals] = useState(false);
   const [view, setView] = useState<View>("home");
   const [proposalSource, setProposalSource] = useState<"compose" | "import">("compose");
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
@@ -414,6 +416,7 @@ export function App() {
   }
 
   async function inspect(next: SafeProposal) {
+    const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const token = invalidate(true);
     setProposal(next);
     setInspection(undefined);
@@ -430,6 +433,10 @@ export function App() {
       setSafe(state);
       setView("review");
       setInspection(state);
+      // An already verified EOA approval still binds the same canonical hash.
+      // Retain it only when the fresh account snapshot still admits that owner/nonce.
+      if (previousSignature && state.nonceMatches && state.owners.includes(previousSignature.owner))
+        setSignature(previousSignature);
       setChainId(String(next.chainId));
       setAddress(next.safe);
       setFeedback(
@@ -510,7 +517,7 @@ export function App() {
       setError("No injected wallet found. Open this app in a browser with an Ethereum wallet.");
       return;
     }
-    if (!safe || walletRequestOpen.current) return;
+    if (!safe || walletRequestOpen.current || collectingApprovals) return;
     const target = safe;
     const scope = scopeRevision.current;
     invalidate();
@@ -604,7 +611,8 @@ export function App() {
   }
 
   async function sign() {
-    if (!provider || !proposal || !wallet || walletRequestOpen.current) return;
+    if (!provider || !proposal || !wallet || walletRequestOpen.current || collectingApprovals)
+      return;
     const token = invalidate();
     setPending("signature");
     walletRequestOpen.current = true;
@@ -646,9 +654,10 @@ export function App() {
     walletWrongChain ||
     walletNotOwner ||
     walletBusy ||
+    collectingApprovals ||
     pending !== undefined ||
     inspection?.nonceMatches === false;
-  const busy = pending !== undefined;
+  const busy = pending !== undefined || collectingApprovals;
 
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
@@ -1504,21 +1513,6 @@ export function App() {
                       has not been executed.
                     </p>
                   </div>
-                  <button
-                    className="button button-dark"
-                    data-testid="export-signature"
-                    type="button"
-                    onClick={() =>
-                      downloadJson(`safu-approval-${proposal.safeTxHash.slice(2, 10)}.json`, [
-                        signature,
-                      ])
-                    }
-                  >
-                    Download approval{" "}
-                    <span>
-                      <Icon name="arrowDown" />
-                    </span>
-                  </button>
                 </div>
               )}
               <div className="review-grid">
@@ -1557,6 +1551,16 @@ export function App() {
                       Refresh account check <Icon name="refresh" />
                     </button>
                   </div>
+                  <ApprovalCollection
+                    key={proposal.safeTxHash}
+                    proposal={proposal}
+                    inspection={inspection}
+                    ownSignature={signature}
+                    disabled={pending !== undefined || walletBusy}
+                    onBusyChange={setCollectingApprovals}
+                    onMessage={setFeedback}
+                    onError={setError}
+                  />
                 </div>
                 <aside className="approval-sidebar">
                   <p className="eyebrow">FROM ACCOUNT</p>
@@ -1615,18 +1619,6 @@ export function App() {
                   )}
                 </aside>
               </div>
-              {signature && (
-                <details className="approval-export-details">
-                  <summary>View signature data</summary>
-                  <textarea
-                    data-testid="signature-output"
-                    aria-label="Verified owner signature JSON"
-                    readOnly
-                    rows={6}
-                    value={JSON.stringify([signature], null, 2)}
-                  />
-                </details>
-              )}
             </section>
           ) : null}
           <footer className="workspace-footer">

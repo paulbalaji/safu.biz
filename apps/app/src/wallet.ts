@@ -1,7 +1,7 @@
 import {
   ownerSignatureSchema,
   safeTypedData,
-  validateAndPackSignatures,
+  validateOwnerSignatures,
   type SafeProposal,
   type ProposalInspectionSnapshot,
 } from "@safu/core";
@@ -92,7 +92,7 @@ export async function signOwnerProposal(context: SignContext) {
   assertInspection(context.proposal, after);
   assertWallet(context.wallet, await walletIdentity(context.provider), context.proposal, after);
   const signature = ownerSignatureSchema.parse({ owner: context.wallet.account, signature: raw });
-  await validateAndPackSignatures(context.proposal, [signature], after.owners, 1);
+  await validateOwnerSignatures(context.proposal, [signature], after.owners);
   ensureCurrent();
   return { signature, inspection: after };
 }

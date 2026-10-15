@@ -5,7 +5,7 @@ import {
   hashTypedData,
   isAddress,
   parseAbi,
-  recoverTypedDataAddress,
+  recoverAddress,
   type Address,
   type Hex,
 } from "viem";
@@ -223,30 +223,39 @@ export const ownerSignatureSchema = z.strictObject({
 
 export type OwnerSignature = z.infer<typeof ownerSignatureSchema>;
 
-/** Validate every supplied signature against current owners, then pack the quorum. */
-export async function validateAndPackSignatures(
+const currentOwnersSchema = z
+  .array(addressSchema)
+  .min(1, "Current Safe must have at least one owner")
+  .max(MAX_OWNER_SIGNATURES, `At most ${MAX_OWNER_SIGNATURES} current Safe owners are supported`)
+  .refine((owners) => new Set(owners).size === owners.length, "Current owners contain duplicates");
+
+function parseCurrentOwners(input: readonly Address[]): Address[] {
+  if (Array.isArray(input) && input.length > MAX_OWNER_SIGNATURES)
+    throw new Error(`At most ${MAX_OWNER_SIGNATURES} current Safe owners are supported`);
+  return currentOwnersSchema.parse(input);
+}
+
+/** Validate a complete collection without requiring or granting a quorum. */
+export async function validateOwnerSignatures(
   proposal: SafeProposal,
   signatures: readonly OwnerSignature[],
   currentOwners: readonly Address[],
-  threshold: number,
-): Promise<Hex> {
-  const signingData = safeTypedData(proposal);
-  const owners = currentOwners.map((owner) => addressSchema.parse(owner));
+): Promise<OwnerSignature[]> {
+  // parseProposal independently recomputes the complete EIP-712 digest. Recover
+  // against that verified hash once, rather than rehashing calldata per owner.
+  const canonical = parseProposal(proposal);
+  const owners = parseCurrentOwners(currentOwners);
   const ownerSet = new Set(owners);
-  if (ownerSet.size !== owners.length) throw new Error("Current owners contain duplicates");
-  if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > owners.length) {
-    throw new Error("Invalid current Safe threshold");
-  }
-  if (signatures.length > MAX_OWNER_SIGNATURES) {
+  if (Array.isArray(signatures) && signatures.length > MAX_OWNER_SIGNATURES)
     throw new Error(`At most ${MAX_OWNER_SIGNATURES} owner signatures are supported`);
-  }
-  if (signatures.length > owners.length) throw new Error("Too many signatures");
-  if (signatures.length < threshold)
-    throw new Error("Insufficient signatures for current threshold");
+  const entries = z
+    .array(ownerSignatureSchema)
+    .max(MAX_OWNER_SIGNATURES, `At most ${MAX_OWNER_SIGNATURES} owner signatures are supported`)
+    .parse(signatures);
+  if (entries.length > owners.length) throw new Error("Too many signatures");
 
   const seen = new Set<Address>();
-  const validated = signatures.map((input) => {
-    const entry = ownerSignatureSchema.parse(input);
+  for (const entry of entries) {
     if (!ownerSet.has(entry.owner))
       throw new Error(`Signer is not a current Safe owner: ${entry.owner}`);
     if (seen.has(entry.owner)) throw new Error(`Duplicate signer: ${entry.owner}`);
@@ -257,12 +266,11 @@ export async function validateAndPackSignatures(
       throw new Error("Expected a canonical low-s EIP-712 signature with v = 27 or 28");
     }
     seen.add(entry.owner);
-    return entry;
-  });
+  }
   await Promise.all(
-    validated.map(async (entry) => {
-      const recovered = await recoverTypedDataAddress({
-        ...signingData,
+    entries.map(async (entry) => {
+      const recovered = await recoverAddress({
+        hash: canonical.safeTxHash,
         signature: entry.signature,
       });
       if (getAddress(recovered) !== entry.owner) {
@@ -270,7 +278,23 @@ export async function validateAndPackSignatures(
       }
     }),
   );
-  validated.sort((left, right) => (BigInt(left.owner) < BigInt(right.owner) ? -1 : 1));
+  return entries.sort((left, right) => (BigInt(left.owner) < BigInt(right.owner) ? -1 : 1));
+}
+
+/** Validate every supplied signature against current owners, then pack the quorum. */
+export async function validateAndPackSignatures(
+  proposal: SafeProposal,
+  signatures: readonly OwnerSignature[],
+  currentOwners: readonly Address[],
+  threshold: number,
+): Promise<Hex> {
+  const owners = parseCurrentOwners(currentOwners);
+  if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > owners.length) {
+    throw new Error("Invalid current Safe threshold");
+  }
+  const validated = await validateOwnerSignatures(proposal, signatures, owners);
+  if (validated.length < threshold)
+    throw new Error("Insufficient signatures for current threshold");
   return concatHex(validated.slice(0, threshold).map((entry) => entry.signature));
 }
 

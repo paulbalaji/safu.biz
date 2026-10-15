@@ -227,10 +227,43 @@ async function responsiveView(page: Page, stage: string) {
   await sizes.reduce(async (previous, [label, width]) => {
     await previous;
     await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(
+      () =>
+        new Promise<void>((finished) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => finished())),
+        ),
+    );
     const dimensions = await page.locator("html").evaluate((element) => ({
       viewport: element.clientWidth,
       content: element.scrollWidth,
     }));
+    if (dimensions.content > dimensions.viewport) {
+      console.error(
+        await page.locator("body *").evaluateAll((elements) =>
+          elements
+            .flatMap((element) => {
+              const rect = element.getBoundingClientRect();
+              return rect.right > innerWidth
+                ? [
+                    {
+                      tag: element.tagName,
+                      class: element.className,
+                      width: rect.width,
+                      right: rect.right,
+                    },
+                  ]
+                : [];
+            })
+            .slice(0, 20),
+        ),
+      );
+      if (screenshots !== undefined)
+        await page.screenshot({
+          path: join(screenshots, `${stage}-${label}-overflow.png`),
+          fullPage: true,
+        });
+    }
     assert.ok(
       dimensions.content <= dimensions.viewport,
       `Horizontal overflow at ${width}px: ${dimensions.content} > ${dimensions.viewport}`,
@@ -821,7 +854,138 @@ async function main() {
       ),
       first.owner,
     );
+    // Approval files are local data, not a reason to request the wallet again.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.6" });
+    const peer = {
+      owner: owners[1].address,
+      signature: await owners[1].signTypedData(safeTypedData(proposal)),
+    };
+    const approvalWalletCalls = walletMethods.length;
+    const peerFile = {
+      name: "peer-approval.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify([peer])),
+    };
+    async function approvalCount(expected: string) {
+      await page.getByTestId("approval-count").filter({ hasText: expected }).waitFor();
+    }
+    await approvalCount("1 / 2");
+    await page.getByTestId("approval-files").setInputFiles(peerFile);
+    await approvalCount("2 / 2");
+    assert.equal(await page.getByTestId("collected-approval").count(), 2);
+    await page.getByTestId("approval-files").setInputFiles([peerFile, peerFile]);
+    await page
+      .getByTestId("approval-message")
+      .filter({ hasText: "1 owner approval checked" })
+      .waitFor();
+    await approvalCount("2 / 2");
+    const otherProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, value: "2" },
+    });
+    const wrongPeer = {
+      owner: peer.owner,
+      signature: await owners[1].signTypedData(safeTypedData(otherProposal)),
+    };
+    await page.getByTestId("approval-files").setInputFiles({
+      ...peerFile,
+      buffer: Buffer.from(JSON.stringify([wrongPeer])),
+    });
+    await page
+      .getByTestId("approval-error")
+      .filter({ hasText: /wrong-proposal/ })
+      .waitFor();
+    await approvalCount("2 / 2");
+    // Refreshing the same canonical transaction must preserve the verified own
+    // signature and peer collection while taking a new pinned account snapshot.
+    await page.getByRole("button", { name: "Refresh account check" }).click();
+    await approvalCount("2 / 2");
+    assert.equal(await page.getByTestId("collected-approval").count(), 2);
+
+    // A slow local file read must not resurrect an approval removed meanwhile.
+    await page.evaluate(() => {
+      const original = File.prototype.text;
+      Reflect.set(globalThis, "__safuOriginalFileText", original);
+      File.prototype.text = async function () {
+        const text = await original.call(this);
+        if (this.name === "held-approval.json") {
+          await new Promise<void>((finished) => {
+            Reflect.set(globalThis, "__safuReleaseFile", finished);
+            Reflect.set(globalThis, "__safuFileWaiting", true);
+          });
+        }
+        return text;
+      };
+    });
+    async function holdApprovalFile() {
+      await page.evaluate(() => Reflect.set(globalThis, "__safuFileWaiting", false));
+      await page.getByTestId("approval-files").setInputFiles({
+        ...peerFile,
+        name: "held-approval.json",
+      });
+      await page.waitForFunction(() => Reflect.get(globalThis, "__safuFileWaiting") === true);
+    }
+    async function releaseApprovalFile() {
+      await page.evaluate(() => {
+        const release: unknown = Reflect.get(globalThis, "__safuReleaseFile");
+        if (typeof release !== "function") throw new Error("Missing held approval read");
+        release();
+      });
+    }
+    await holdApprovalFile();
+    await page.getByTestId("remove-approval").click();
+    await releaseApprovalFile();
+    await page
+      .getByTestId("approval-message")
+      .filter({ hasText: "pending file action was stopped" })
+      .waitFor();
+    await approvalCount("1 / 2");
+    assert.equal(await page.getByTestId("collected-approval").count(), 1);
+    await page.getByTestId("approval-files").setInputFiles(peerFile);
+    await approvalCount("2 / 2");
+    const collectionDownload = page.waitForEvent("download");
+    await page.getByTestId("export-signature").click();
+    const collectionPath = join(directory, "collected-approvals.json");
+    await (await collectionDownload).saveAs(collectionPath);
+    const collectionInput: unknown = JSON.parse(await readFile(collectionPath, "utf8"));
+    assert.ok(Array.isArray(collectionInput) && collectionInput.length === 2);
+    const collectedApprovals = collectionInput.map((entry: unknown) =>
+      ownerSignatureSchema.parse(entry),
+    );
+    assert.deepEqual(
+      collectedApprovals.map((entry) => entry.owner),
+      [first.owner, peer.owner].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1)),
+    );
+    assert.equal(
+      walletMethods.length,
+      approvalWalletCalls,
+      "Import/refresh/remove/export never request the wallet",
+    );
     await responsiveView(page, "approval");
+
+    // Leaving while a file is pending must discard its result, even if another
+    // proposal view is mounted before that old file read completes.
+    await holdApprovalFile();
+    await page.getByTestId("account-home").click();
+    await importProposal(page, otherProposal);
+    await approvalCount("0 / 2");
+    await releaseApprovalFile();
+    assert.equal(await page.getByTestId("collected-approval").count(), 0);
+    assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+    await page.evaluate(() => {
+      const original: unknown = Reflect.get(globalThis, "__safuOriginalFileText");
+      if (typeof original !== "function") throw new Error("Missing original File.text");
+      Reflect.set(File.prototype, "text", original);
+    });
+    // Restore the original composed draft to cover its existing edit flow.
+    await page.getByTestId("account-home").click();
+    await openSavedSafe(safe);
+    await send();
+    await page.getByTestId("transaction-to").fill(recipient);
+    await page.getByTestId("transaction-value").fill("0.01");
+    await page.getByTestId("compose-proposal").click();
+    await page.getByTestId("transaction-review").waitFor();
 
     // Returning to edit preserves the draft while removing the previous approval.
     await page.getByTestId("edit-transaction").click();
@@ -833,7 +997,7 @@ async function main() {
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor({ state: "visible" });
     assert.notEqual(await page.getByTestId("proposal-hash").textContent(), proposal.safeTxHash);
-    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
     await page.getByTestId("edit-transaction").click();
     await page.getByTestId("transaction-value").fill("0.01");
     await page.getByTestId("compose-proposal").click();
@@ -867,13 +1031,9 @@ async function main() {
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor({ state: "visible" });
     await connectWallet(page);
-    const second = {
-      owner: owners[1].address,
-      signature: await owners[1].signTypedData(safeTypedData(proposal)),
-    };
     const packed = await validateAndPackSignatures(
       proposal,
-      [first, second],
+      collectedApprovals,
       owners.map((owner) => owner.address),
       2,
     );
@@ -912,6 +1072,79 @@ async function main() {
       signingRequests.length,
       signatureCount,
       "Stale nonce must be refused before another signing request",
+    );
+    // Freshness and authority claims remain tied to an explicit account snapshot.
+    await page.getByRole("button", { name: "Refresh account check" }).click();
+    await page.getByTestId("approval-stale").waitFor();
+    assert.equal(await page.getByTestId("approval-count").textContent(), "0 / 2");
+    assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+    // Use a real authorized owner change, not a mocked membership response.
+    // Older signatures stay inspectable but removed owners no longer count/export.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.7" });
+    await page.getByTestId("approval-files").setInputFiles({
+      ...peerFile,
+      buffer: Buffer.from(JSON.stringify(collectedApprovals)),
+    });
+    await approvalCount("2 / 2");
+    const removeOwner = createProposal({
+      chainId: proposal.chainId,
+      safe,
+      transaction: {
+        ...proposal.transaction,
+        to: safe,
+        value: "0",
+        data: encodeFunctionData({
+          abi: parseAbi([
+            "function removeOwner(address prevOwner,address owner,uint256 threshold)",
+          ]),
+          functionName: "removeOwner",
+          args: [owners[0].address, owners[1].address, 2n],
+        }),
+        nonce: "1",
+      },
+    });
+    const removalSignatures = await Promise.all(
+      owners.slice(0, 2).map(async (owner) => ({
+        owner: owner.address,
+        signature: await owner.signTypedData(safeTypedData(removeOwner)),
+      })),
+    );
+    const removalPacked = await validateAndPackSignatures(
+      removeOwner,
+      removalSignatures,
+      owners.map((owner) => owner.address),
+      2,
+    );
+    const removalReceipt = await client.waitForTransactionReceipt({
+      hash: await wallet.sendTransaction({
+        to: safe,
+        data: encodeExecuteTransaction(removeOwner, removalPacked),
+      }),
+    });
+    assert.equal(removalReceipt.status, "success");
+    assert.deepEqual(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "getOwners" }),
+      [owners[0].address, owners[2].address],
+    );
+    await page.getByRole("button", { name: "Refresh account check" }).click();
+    await approvalCount("1 / 2");
+    await page
+      .getByText("Imported approval · Not a current owner; excluded", { exact: true })
+      .waitFor();
+    assert.equal(await page.getByTestId("collected-approval").count(), 2);
+    await page.getByTestId("approval-stale").waitFor();
+    const remainingDownload = page.waitForEvent("download");
+    await page.getByTestId("export-signature").click();
+    const remainingPath = join(directory, "remaining-owner-approval.json");
+    await (await remainingDownload).saveAs(remainingPath);
+    assert.deepEqual(JSON.parse(await readFile(remainingPath, "utf8")), [first]);
+    await page.getByTestId("approval-files").setInputFiles(peerFile);
+    await page.getByTestId("approval-error").filter({ hasText: "non-owner" }).waitFor();
+    await approvalCount("1 / 2");
+    assert.equal(
+      signingRequests.length,
+      signatureCount,
+      "File actions and owner refresh never prompt the browser wallet",
     );
     // Bookmark management must work even when the account's RPC is unavailable.
     // Use another document so its deliberate network error stays separate from
@@ -1376,7 +1609,7 @@ async function main() {
     );
     assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
     console.log(
-      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, canonical exports/signing, real transfer effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
     );
   } catch (error) {
     if (worker) process.stderr.write(worker.logs());

@@ -27,6 +27,12 @@ verification gates. It does not attest a deployed public-chain account.
   guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
   state before and after the wallet prompt and rejects stale proposal/account results.
+- Local approval-file collection verifies each supplied EOA signature before merging
+  across files, counts each current owner once, and exports sorted CLI-compatible
+  approvals. Counts and ownership are qualified by the displayed block snapshot.
+  Unknown state disables import/export; stale nonces are explicit and do not imply
+  executability. Collection lasts only in the open review, with bounded files,
+  bytes and entries; download before leaving or reloading.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Optional wallet discovery suggests direct-owner accounts through Safe's index
@@ -74,7 +80,7 @@ ABI evidence, selector lookup, proxy resolution and metadata remain future work.
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
 2. Compare a minimal publisher/direct execution flow with the zero-delay OZ queue
    experiment, then implement reconstructible proposal/assertion coordination.
-3. Extend the browser workflow with signature collection, simulation, and explicit
+3. Extend the browser workflow with simulation and explicit
    execution/outcome verification using the shared core. Qualify any hosted
    indexing against independently reconstructible onchain records.
 4. Evaluate native Secure Enclave/PIV signing separately, with review of any new
@@ -171,3 +177,20 @@ The full browser fixture also passed failed-RPC bookmark removal, transition
 focus, cross-tab bookmark mutation, and unavailable-storage session preservation.
 All four marketing pages passed geometry checks at six widths from 320 to 1600px.
 Remote CI, merge, deployment, and live readback are recorded separately.
+
+## Local approval collection
+
+The browser accepts CLI-compatible arrays of EIP-712 EOA approvals without sending
+files to a server or requesting a wallet. Every file is bounded and parsed before
+cryptographic verification; a wrong-proposal duplicate cannot hide behind a valid
+previous entry. Invalid imports leave the previous collection intact. Removing an
+approval or leaving the review cancels a pending import. A same-hash account refresh
+retains the wallet signature only while the signer remains a current owner and the
+nonce is current. Peer signatures remain visible if later excluded from the current
+owner snapshot. Export rechecks the included signatures against that snapshot.
+
+The shared core accepts partial collections independently of threshold packing and
+recovers each signature against one recomputed canonical hash. Packing still checks
+all supplied signatures and requires the actual current threshold. This does not
+add ERC-1271 support, execution authority, hosted persistence or an onchain queue.
+Browser collection and CLI execution remain separate operations.
