@@ -9,12 +9,14 @@ import Base from "../layouts/Base.astro";
   active="architecture"
 >
   <main id="main" class="architecture-page">
-    <section class="architecture-intro shell" aria-labelledby="architecture-title">
+    <section class="architecture-intro product-hero shell" aria-labelledby="architecture-title">
       <div>
-        <p class="eyebrow">
+        <p class="eyebrow product-eyebrow">
           <span class="intro-marker" aria-hidden="true"></span> ARCHITECTURE
         </p>
-        <h1 id="architecture-title">Architecture</h1>
+        <h1 id="architecture-title" class="product-title">
+          Architecture
+        </h1>
       </div>
       <div class="intro-description">
         <p>
@@ -208,43 +210,23 @@ import Base from "../layouts/Base.astro";
 </Base>
 
 <style>
-  .architecture-intro {
-    display: grid;
-    grid-template-columns: 1.3fr 1fr;
-    gap: 72px;
-    align-items: end;
-    padding-block: 78px 58px;
-  }
-  .architecture-intro .eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 27px;
-  }
   .intro-marker {
     width: 8px;
     height: 8px;
     border: 1px solid currentColor;
     background: var(--green);
   }
-  .architecture-intro h1 {
-    font-size: clamp(54px, 6.2vw, 84px);
-    letter-spacing: -4.5px;
-    line-height: 1.04;
-    margin: 0;
-  }
   .intro-description {
-    padding-bottom: 5px;
-    max-width: 340px;
+    max-width: none;
   }
   .intro-description > p {
-    font-size: 20px;
-    line-height: 1.55;
     letter-spacing: -0.4px;
-    margin-bottom: 28px;
+    font-size: var(--intro-copy-size);
+    line-height: 1.5;
+    margin-bottom: 0;
   }
   .flow-section {
-    padding-bottom: 82px;
+    padding-bottom: var(--section-space);
   }
   .transaction-flow {
     margin: 0;
@@ -271,10 +253,10 @@ import Base from "../layouts/Base.astro";
   .flow-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 22px;
     list-style: none;
     margin: 0;
     padding: 0;
+    gap: var(--card-gap);
   }
   .flow-card {
     position: relative;
@@ -297,26 +279,32 @@ import Base from "../layouts/Base.astro";
     color: #728460;
   }
   .flow-card h2 {
-    font-size: clamp(21px, 2.2vw, 28px);
-    font-weight: 500;
     line-height: 1.15;
     letter-spacing: -0.85px;
     margin: 0 0 13px;
+    font-size: var(--card-title-size);
+    font-weight: 400;
   }
   .flow-card > p {
-    font-size: 12px;
-    line-height: 1.75;
     color: var(--muted);
     margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
   }
   .flow-connector {
     position: absolute;
-    right: -19px;
-    top: 44%;
     z-index: 1;
     font-family: var(--mono);
-    font-size: 22px;
     line-height: 1;
+    left: 100%;
+    width: var(--card-gap);
+    top: 50%;
+    transform: translateY(-50%);
+    text-align: center;
+    font-size: 18px;
+    height: var(--card-gap);
+    display: grid;
+    place-items: center;
   }
   .payload-visual,
   .rebuild-visual,
@@ -497,19 +485,20 @@ import Base from "../layouts/Base.astro";
   }
   .boundary-row {
     display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 22px;
     margin-top: 16px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--card-gap);
   }
   .coordinator-boundary {
     text-align: center;
+    grid-column: span 2;
   }
   .boundary-bracket {
     display: block;
     height: 9px;
     border: 1px solid #96a783;
     border-top: 0;
-    margin: 0 3px 13px;
+    margin: 0 0 13px;
   }
   .boundary-label {
     display: block;
@@ -528,6 +517,7 @@ import Base from "../layouts/Base.astro";
   .safe-boundary {
     padding-top: 9px;
     text-align: center;
+    grid-column: 3;
   }
   .safe-boundary strong {
     font-weight: 500;
@@ -545,14 +535,14 @@ import Base from "../layouts/Base.astro";
   .authority-section {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 94px;
-    padding-block: 5px 88px;
+    gap: var(--column-gap);
+    padding-block: 0 var(--section-space);
   }
   .authority-heading h2 {
-    font-size: clamp(36px, 4vw, 50px);
     line-height: 1.1;
     margin-block: 20px 23px;
     letter-spacing: -2px;
+    font-size: var(--section-title-size);
   }
   .authority-heading > p:not(.eyebrow) {
     max-width: 320px;
@@ -587,9 +577,9 @@ import Base from "../layouts/Base.astro";
   .authority-principles p {
     max-width: 390px;
     color: var(--muted);
-    font-size: 13px;
     line-height: 1.7;
     margin: 0;
+    font-size: 14px;
   }
   .implementation-section {
     background: #e5e9d9;
@@ -598,9 +588,9 @@ import Base from "../layouts/Base.astro";
   .implementation-inner {
     display: grid;
     grid-template-columns: 1.5fr 1fr;
-    gap: 88px;
     align-items: center;
-    padding-block: 55px;
+    gap: var(--column-gap);
+    padding-block: var(--section-space);
   }
   .implementation-copy .eyebrow {
     display: flex;
@@ -608,10 +598,10 @@ import Base from "../layouts/Base.astro";
     gap: 9px;
   }
   .implementation-copy h2 {
-    font-size: 34px;
     line-height: 1.15;
     letter-spacing: -1.1px;
     margin-block: 20px 18px;
+    font-size: var(--section-title-size);
   }
   .implementation-copy > p:last-child {
     font-size: 13px;
@@ -651,13 +641,6 @@ import Base from "../layouts/Base.astro";
     font-size: 20px;
   }
   @media (max-width: 1000px) {
-    .architecture-intro {
-      gap: 40px;
-    }
-    .architecture-intro h1 {
-      font-size: 65px;
-      letter-spacing: -3.5px;
-    }
     .flow-card {
       padding-inline: 15px;
     }
@@ -665,33 +648,48 @@ import Base from "../layouts/Base.astro";
       gap: 5px;
     }
     .authority-section {
-      gap: 50px;
+      gap: var(--column-gap);
+      padding-block: 0 var(--section-space);
     }
     .implementation-inner {
-      gap: 45px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
+    }
+  }
+  @media (max-width: 960px) {
+    .flow-grid {
+      gap: var(--card-gap);
+      grid-template-columns: 1fr;
+    }
+    .flow-connector {
+      left: 50%;
+      top: 100%;
+      width: var(--card-gap);
+      height: var(--card-gap);
+      transform: translateX(-50%) rotate(90deg);
+    }
+    .boundary-row {
+      grid-template-columns: 1fr;
+    }
+    .coordinator-boundary,
+    .safe-boundary {
+      grid-column: auto;
+    }
+    .boundary-bracket {
+      display: none;
     }
   }
   @media (max-width: 740px) {
-    .architecture-intro {
-      grid-template-columns: 1fr;
-      gap: 27px;
-      padding-block: 48px 38px;
-    }
-    .architecture-intro h1 {
-      font-size: clamp(42px, 10vw, 68px);
-      letter-spacing: -3px;
-    }
     .intro-description {
-      max-width: 390px;
-      padding: 0;
+      max-width: none;
     }
     .intro-description > p {
-      font-size: 17px;
-      line-height: 1.65;
-      margin-bottom: 15px;
+      font-size: var(--intro-copy-size);
+      line-height: 1.5;
+      margin-bottom: 0;
     }
     .flow-section {
-      padding-bottom: 48px;
+      padding-bottom: var(--section-space);
     }
     .transaction-flow {
       padding: 21px 19px 22px;
@@ -704,24 +702,19 @@ import Base from "../layouts/Base.astro";
       font-size: 7px;
     }
     .flow-grid {
+      gap: var(--card-gap);
       grid-template-columns: 1fr;
-      gap: 24px;
     }
     .flow-card {
       padding: 19px 23px 22px;
     }
     .flow-card h2 {
-      font-size: 25px;
+      font-size: var(--card-title-size);
+      font-weight: 400;
     }
     .flow-card > p {
-      font-size: 13px;
-    }
-    .flow-connector {
-      top: auto;
-      right: calc(50% - 10px);
-      bottom: -22px;
-      transform: rotate(90deg);
-      font-size: 24px;
+      font-size: 14px;
+      line-height: 1.6;
     }
     .payload-visual,
     .rebuild-visual,
@@ -737,27 +730,31 @@ import Base from "../layouts/Base.astro";
       gap: 13px;
     }
     .boundary-row {
-      grid-template-columns: 1fr;
-      gap: 19px;
       margin-top: 21px;
+      gap: var(--card-gap);
+      grid-template-columns: 1fr;
     }
     .boundary-bracket {
       display: none;
+      margin: 0 0 13px;
     }
     .coordinator-boundary {
       padding-bottom: 18px;
       border-bottom: 1px solid #c9cebb;
+      grid-column: auto;
     }
     .safe-boundary {
       padding: 0;
+      grid-column: auto;
     }
     .authority-section {
       grid-template-columns: 1fr;
-      gap: 31px;
       padding-bottom: 48px;
+      gap: var(--column-gap);
+      padding-block: 0 var(--section-space);
     }
     .authority-heading h2 {
-      font-size: 39px;
+      font-size: var(--section-title-size);
     }
     .authority-heading > p:not(.eyebrow) {
       max-width: 390px;
@@ -767,11 +764,11 @@ import Base from "../layouts/Base.astro";
     }
     .implementation-inner {
       grid-template-columns: 1fr;
-      gap: 29px;
-      padding-block: 40px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
     }
     .implementation-copy h2 {
-      font-size: 30px;
+      font-size: var(--section-title-size);
     }
     .roadmap-card {
       max-width: 390px;
@@ -787,10 +784,6 @@ import Base from "../layouts/Base.astro";
     }
     .flow-card {
       padding-inline: 17px;
-    }
-    .architecture-intro h1 {
-      font-size: 43px;
-      letter-spacing: -2px;
     }
   }
 </style>

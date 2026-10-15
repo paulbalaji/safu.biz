@@ -25,6 +25,8 @@ third-party licenses and provenance.
   audits, testimonials, stats, device compatibility, or production-readiness claims.
 - Publish the complete dist asset tree. Keep generated output,
   local state, secrets, and screenshots ignored.
+- Reuse the shared type/spacing tokens and product hero/title classes. Keep
+  diagram brackets and captions on the same grid tracks as their cards.
 - Check mobile layout, semantic structure, contrast, focus, reduced motion, and
   links after meaningful presentation changes.
 - Run check, lint, format:check, build, and verify. Cloudflare dry-run/build is local
