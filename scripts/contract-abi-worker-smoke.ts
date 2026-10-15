@@ -352,7 +352,7 @@ async function main() {
     assert.equal(ledger.length, 0);
     await delay(1100);
     const wrongRuntime = await fetch(targetUrl(safe));
-    assert.equal(wrongRuntime.status, 502);
+    assert.equal(wrongRuntime.status, 409);
     assert.deepEqual(
       ledger.map((packet) => packet.method),
       ["eth_chainId", "eth_getBlockByNumber", "eth_getCode"],
