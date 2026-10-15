@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { BaseError, zeroAddress } from "viem";
 import {
   createProposal,
+  decodeProposal,
   inspectProposal,
   ownerSignatureSchema,
   parseProposal,
@@ -18,16 +19,18 @@ import {
   signProposal,
 } from "./runtime.js";
 
-const HELP = `Safu — independent Safe transaction tools (experimental, EOA owners)
+const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
 Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
 
   safu propose --chain-id <id> --safe <address> --to <address> --nonce <n>
                [--value <wei>] [--data <hex>] [--operation <0|1>] --out <file>
+  safu decode --proposal <file>
   safu inspect --proposal <file> --rpc-url <url>
   safu sign --proposal <file> --rpc-url <url> --out <signature-file>
   safu simulate --proposal <file> --signatures <file> --rpc-url <url>
   safu execute --proposal <file> --signatures <file> --rpc-url <url>
 
+decode explains a proposal offline; contract behavior remains unverified.
 sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
 execute broadcasts after a fresh quorum check and successful simulation.
 Amounts and nonces are decimal strings. Output files must not already exist.
@@ -114,6 +117,11 @@ async function main() {
     });
     await saveJson(required(values, "out"), proposal);
     process.stdout.write(`${JSON.stringify(proposal, null, 2)}\n`);
+    return;
+  }
+  if (command === "decode") {
+    const explanation = decodeProposal(await readJson(required(values, "proposal")));
+    process.stdout.write(`${JSON.stringify(explanation, null, 2)}\n`);
     return;
   }
   if (!["inspect", "sign", "simulate", "execute"].includes(command))

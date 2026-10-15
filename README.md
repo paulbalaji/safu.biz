@@ -88,6 +88,12 @@ and name in browser storage; no signing material or authority state is persisted
 Pending proposals are exchanged as files until onchain publication and discovery
 are implemented; the app does not display a fabricated pending queue.
 
+Review explains standard-shaped token transfers and approvals, preserves ambiguous
+interpretations, and expands possible MultiSend batches within fixed bounds. Raw
+signed fields remain visible. These explanations do not attest contract behavior
+or execution effects. `pnpm safu decode --proposal <file>` provides the same reader
+offline without RPC or a private key. See [transaction explanations](docs/transaction-decoding.md).
+
 ```sh
 pnpm build
 pnpm dev:service   # Worker and built app on localhost:8787

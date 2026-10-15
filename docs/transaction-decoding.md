@@ -1,7 +1,8 @@
-# Transaction decoding design
+# Transaction explanations
 
-This is a proposed next slice. Safu does not yet implement the transaction reader,
-ABI discovery, proxy resolution, or public selector lookup described here.
+Safu implements a pure, offline transaction reader in `@safu/core`, consumed by
+the browser review and `safu decode --proposal <file>`. ABI discovery, proxy
+resolution, public selector lookup and token metadata remain future work.
 
 The goal is to explain the exact transaction owners are reviewing while keeping
 its raw fields available. An explanation does not authorize execution, establish
@@ -9,11 +10,12 @@ contract safety, or prove what an execution will do.
 
 ## First slice
 
-Add a pure reader to `@safu/core` and show its output in the browser and CLI. It
-consumes the existing validated proposal and returns a separate, versioned
-explanation. It must never modify the proposal, its hash, or signing data.
+`decodeProposal` validates the canonical proposal and returns a separate,
+JSON-safe `safu.explanation.v1` result bound to its chain, Safe, transaction hash,
+exact calldata hash and decoder version. It does not modify the proposal,
+its hash, or signing data. The CLI command needs neither RPC nor an owner key.
 
-Start with:
+The implemented scope is:
 
 - The complete Safe transaction envelope, including operation, target, native
   value, calldata, nonce, and gas/refund fields.
@@ -21,10 +23,21 @@ Start with:
 - Common token transfer and approval interpretations, with ambiguity preserved.
 - A useful unknown result containing the original bytes and any decode failure.
 
-Use injected ABI and signature evidence in the pure reader. Add bounded service
-lookups when the UI has a consumer; decoding must remain useful when those
-sources are unavailable. No new proposal database or general plugin framework is
-needed for this slice.
+Built-in candidates cover ERC-20, ERC-721 and ERC-1155 transfers/approvals and
+the packed MultiSend shape. Every accepted candidate must re-encode to the
+complete original calldata. Unknown or conservatively rejected encodings retain
+their raw fields and an explanation; decoder refusal does not prove a transaction
+would revert. No network lookup, arbitrary ABI input or metadata is used.
+
+One shared budget permits at most 128 call nodes including the root, nesting
+depth four, and 256 KiB of examined calldata. Dynamic arrays are limited to
+64 elements before ABI decoding. The canonical input cap remains 128 KiB.
+Budget exhaustion produces an explicit incomplete explanation with raw bytes
+preserved. Signing and export do not depend on decoding success.
+
+Optional ABI/signature evidence and bounded service lookups are follow-up work;
+they must preserve this offline behavior. No proposal database or plugin framework
+is needed for this slice.
 
 ## Evidence and ambiguity
 
@@ -71,6 +84,14 @@ chain and code evidence before presenting known MultiSend semantics. Distinguish
 MultiSendCallOnly's restrictions. Always display delegatecall explicitly because
 it executes target code in the caller's context. Native value attached to calldata
 must remain visible alongside the function interpretation.
+
+The batcher's version cannot be inferred from the Safe's version. Safe's 1.5.0
+MultiSend libraries replace a packed zero target with the executing address;
+older releases do not. Packed delegatecall does not forward its raw value field.
+The reader preserves those fields and states the context uncertainty. Ordinary
+CALL into MultiSendCallOnly also has a different execution context from a Safe
+delegatecall. No effective target, token balance effect or batcher identity is
+asserted without separate evidence.
 
 ## Standards and enrichment order
 

@@ -11,6 +11,16 @@ import {
 } from "viem";
 import { z } from "zod";
 
+export {
+  decodeProposal,
+  DECODING_LIMITS,
+  type ProposalExplanation,
+  type CallExplanation,
+  type CallCandidate,
+  type DecodedArgument,
+  type DecodingIssue,
+} from "./decoding.js";
+
 export { SUPPORTED_SAFE_VERSIONS, safeVersionSchema, type SafeVersion } from "./versions.js";
 export {
   assertSafeExecutionReceipt,
