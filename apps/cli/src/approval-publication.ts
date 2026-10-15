@@ -44,7 +44,13 @@ export async function readApprovalJson(filename: string, signal: AbortSignal): P
     size += chunk.byteLength;
   }
   signal.throwIfAborted();
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size)));
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
+  } catch {
+    throw new Error("Input file is not valid UTF-8 encoded data");
+  }
+  return JSON.parse(text);
 }
 
 export function onePublishedSignature(input: unknown): OwnerSignature {

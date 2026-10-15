@@ -102,31 +102,40 @@ async function readSignatures(filename: string): Promise<OwnerSignature[]> {
   return input.map((entry: unknown) => ownerSignatureSchema.parse(entry));
 }
 
+// This boundary reads local command-line arguments, never provider data.
+function commandLineArguments() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        help: { type: "boolean", short: "h" },
+        "chain-id": { type: "string" },
+        safe: { type: "string" },
+        to: { type: "string" },
+        nonce: { type: "string" },
+        value: { type: "string" },
+        data: { type: "string" },
+        operation: { type: "string" },
+        proposal: { type: "string" },
+        signatures: { type: "string" },
+        signature: { type: "string" },
+        references: { type: "string" },
+        "rpc-url": { type: "string" },
+        "gas-limit": { type: "string" },
+        publisher: { type: "string" },
+        "transaction-hash": { type: "string" },
+        "log-index": { type: "string" },
+        evidence: { type: "string" },
+        out: { type: "string" },
+      },
+    });
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : "Invalid command-line arguments");
+  }
+}
+
 async function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h" },
-      "chain-id": { type: "string" },
-      safe: { type: "string" },
-      to: { type: "string" },
-      nonce: { type: "string" },
-      value: { type: "string" },
-      data: { type: "string" },
-      operation: { type: "string" },
-      proposal: { type: "string" },
-      signatures: { type: "string" },
-      signature: { type: "string" },
-      references: { type: "string" },
-      "rpc-url": { type: "string" },
-      "gas-limit": { type: "string" },
-      publisher: { type: "string" },
-      "transaction-hash": { type: "string" },
-      "log-index": { type: "string" },
-      evidence: { type: "string" },
-      out: { type: "string" },
-    },
-  });
+  const { values, positionals } = commandLineArguments();
   const [command] = positionals;
   if (values.help || !command) {
     process.stdout.write(HELP);
