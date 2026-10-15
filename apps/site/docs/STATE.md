@@ -51,14 +51,15 @@ keyboard-focus checks passed for marketing, docs, and quickstart at 390px/1280px
 The native Oxfmt migration did not change the rendered HTML. Local preview
 servers were stopped after verification.
 
-Canonical domains are not yet serving the verified build: registrar nameserver
-cutover and Cloudflare zone activation remain outstanding. Links and canonical
+The registrar nameserver change was saved on 15 October 2026. Canonical domains
+were still awaiting delegation propagation and Cloudflare zone activation at the
+last check. Links and canonical
 URLs intentionally point to safu.biz/docs.safu.biz; direct Worker URLs are useful
 for deployment inspection until the hostnames activate.
 
 ## Remaining gates
 
-- Review the consolidated commit/push and remote CI result.
+- Bootstrap source is pushed; both Depot checks passed at `a8cda8c` (see root CI docs).
 - Production hostname, canonical URL, header, asset, and browser readback.
 - Before public release, enable and verify private vulnerability reporting.
 

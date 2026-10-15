@@ -107,3 +107,19 @@ commit in Depot and read back their GitHub check conclusions. Repository Code
 Access, Actions disablement, automated-update settings, and branch protection are
 remote settings; these files do not provision them. Deployment remains a
 separate personal-project workflow when needed.
+
+## Bootstrap activation, 15 October 2026
+
+The first main-branch run succeeded at
+`a8cda8c62d96c935902b2ae36fbf90ba47d3492f` in personal `pbio`:
+[Depot workflow hfd0ml0hcx](https://depot.dev/orgs/btnr1wk3ww/workflows/hfd0ml0hcx).
+GitHub reports both `ci / verify` and `ci / secrets` from Depot Code Access
+(app ID `219785`). Repository Actions execution is disabled and has zero runs;
+automated Dependabot security fixes are disabled. Dependency vulnerability alerts
+remain enabled.
+
+The main branch requires both Depot app-bound checks with an up-to-date branch,
+a pull request, resolved review conversations, and linear history. Protection
+applies to administrators; force pushes and deletion are disabled. A second
+human approval, code-owner approval, and last-push approval are not required for
+this solo prototype. Squash merge is enabled and merged branches are deleted.
