@@ -1,0 +1,15 @@
+{
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "warn"
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.output/**",
+    "**/.astro/**",
+    "**/.cloudflare/**",
+    "**/node_modules/**",
+    "**/.turbo/**"
+  ]
+}

@@ -1,70 +1,102 @@
-# Safu website
+# Safu
 
-The independent marketing and documentation website for Safu, a transaction
-coordinator for Safe accounts. The implementation lives in the separate
-`paulbalaji/safu` repository.
+Independent transaction coordination for Safe accounts. Agents propose, owners
+approve, and the Safe enforces its current authorization rules.
 
-- `safu.biz`: marketing.
-- `docs.safu.biz`: documentation.
-- `app.safu.biz`: reserved for the application; this repository does not own it.
+This is the single monorepo for the transaction core, CLI, contracts, marketing
+website, and documentation. It is a personal project, private during early
+development and prepared for public release. First-party code is MIT licensed.
 
-The repositories start private and are prepared for public release. First-party
-code is MIT licensed. No audit, production signing, physical-device acceptance,
-or recovery proof is implied by this website.
+## Run the prototype
 
-## Development
+Install Git, Node from `.nvmrc`, and Foundry **1.5.0** (`forge` and `anvil` must be
+on `PATH`). Use the exact pnpm version in `package.json`.
 
 ```sh
+git clone git@github.com:paulbalaji/safu.biz.git
+cd safu.biz
 nvm use
+npm install --global pnpm@12.11.2
 pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Local development routes: `/` and `/docs/`. For the final split routes, use
-`pnpm preview` (marketing on port 8789) or `pnpm preview:docs` (docs on port 8788).
-
-```sh
-pnpm check
-pnpm lint
-pnpm format:check
 pnpm build
-pnpm verify
+pnpm check
+pnpm test
+pnpm demo
 ```
 
-Astro renders committed content without live network data. The build splits into
-ignored `.output/marketing/` and `.output/docs/` asset directories, each with shared
-hashed assets and security headers. No client JavaScript, cookies, analytics, or
-backend is needed.
+The demo starts an isolated Anvil instance on a free loopback port, deploys the
+pinned Safe singleton and proxy, and creates a 2-of-3 account. It uses the real
+CLI to propose, sign, simulate, and execute a native transfer, an ERC-20 transfer,
+and a MultiSend batch. It checks destination balances, consumed-nonce refusals,
+and TypeScript hashes against the deployed Safe. It prints transaction receipts
+and gas used, then stops its local chain and removes temporary files.
 
-## Cloudflare
+The demo uses public development accounts. It does not send transactions to a
+public network. These keys must never hold real assets.
 
-The pinned `cf` CLI uses `cloudflare.config.ts` in each deploy folder; the pinned
-Wrangler package supplies only the static-assets build backend. `cf` and Wrangler
-have separate login stores; the scripts use `cf`.
-
-After the build, validate the targets without publishing:
+## CLI
 
 ```sh
-cd deploy/marketing
-pnpm exec cf build --mode prod
-pnpm exec cf deploy --dry-run --mode prod
+pnpm safu --help
+pnpm safu propose --chain-id 31337 --safe <address> --to <address> \
+  --value 1000000000000000 --nonce 0 --out proposal.json
+pnpm safu inspect --proposal proposal.json --rpc-url http://127.0.0.1:8545
+pnpm safu sign --proposal proposal.json --rpc-url http://127.0.0.1:8545 \
+  --out owner-signature.json
+pnpm safu simulate --proposal proposal.json --signatures signatures.json \
+  --rpc-url http://127.0.0.1:8545
+pnpm safu execute --proposal proposal.json --signatures signatures.json \
+  --rpc-url http://127.0.0.1:8545
 ```
 
-Repeat in `deploy/docs`. Default builds use route-less preview Workers. Only
-explicit `prod` mode configures the custom domains. Deployment commands publish
-resources and require the correct personal Cloudflare account:
+Signing and submission use `SAFU_PRIVATE_KEY` from the local process environment;
+keys are never command-line arguments or sent to a coordination service. The
+signature file contains an array of `{ owner, signature }` records. Combine the
+arrays exported by the selected owners. Output files are created exclusively
+with owner-only permissions and are never overwritten.
 
-```sh
-pnpm deploy:marketing
-pnpm deploy:docs
-```
+`execute` broadcasts after checking the chain, canonical hash, current nonce,
+owners, threshold, all supplied signatures, and a successful simulation. It
+prints an accepted transaction hash before waiting for inclusion. A timeout is
+not evidence that a broadcast failed; inspect that hash before retrying.
 
-CI verifies pull requests and pushes without Cloudflare credentials. Deployment
-is explicit; no production secrets reach untrusted PRs. Read
-[docs/STATE.md](docs/STATE.md) for verification status.
+The current CLI supports **Safe 1.5.0 and EIP-712 EOA signatures**. Contract-owner
+signatures, passkeys, owner enrollment, the hosted coordinator, and the browser
+application are planned. Checking `VERSION()` and hash agreement does not attest
+an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)
+and [contract provenance](docs/contracts.md) before extending the supported scope.
 
-## Contributions
+## Repository
 
-Read [AGENTS.md](AGENTS.md), keep feature claims tied to current evidence, use
-synthetic examples, and preserve public-safe history. Website content is under
-`src/content/docs/`; the landing page is `src/pages/index.astro`.
+| Path            | Purpose                                                                    |
+| --------------- | -------------------------------------------------------------------------- |
+| `packages/core` | Versioned proposal schema, Safe hashing, EOA validation, signature packing |
+| `apps/cli`      | Local propose, inspect, sign, simulate, and execute commands               |
+| `contracts`     | Locked public upstream sources and execution/refusal fixtures              |
+| `apps/site`     | Astro marketing and docs, with separate static Worker outputs              |
+| `scripts`       | Local end-to-end demo and zero-debt quality checks                         |
+| `docs`          | Architecture, provenance, quality policy, and current state                |
+
+`safu.biz` is the marketing hostname, `docs.safu.biz` serves documentation, and
+`app.safu.biz` is reserved for the future application. Start the site locally with
+`pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
+Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
+dependency is required. Source builds do not fetch live application data.
+
+Turbo uses local caching explicitly. Contract dependencies come from committed
+Soldeer pins; normal installation refuses changes to accepted manifests/locks.
+New dependencies observe the configured package release-age threshold.
+
+TypeScript **7.0.2**, Oxlint **1.88.0**, and Oxfmt **0.73.0** are pinned to the
+current stable releases checked at bootstrap. The Astro checker alone uses
+TypeScript **6.0.3** until its compiler-API integration supports TS7. Formatting,
+including Astro templates, runs through Oxfmt.
+
+## Contribute
+
+Run `pnpm check`, `pnpm test`, and `pnpm demo` before a behavior-changing PR.
+Quality policy and diagnostic fingerprints are checked against the merge base;
+ordinary CI cannot refresh a baseline to hide findings. See
+[quality checks](docs/quality.md), [CI](docs/ci.md), [contribution guidance](CONTRIBUTING.md),
+and [security reporting](SECURITY.md). Third-party contracts retain their original
+licenses; see [notices](THIRD_PARTY_NOTICES.md).

@@ -1,0 +1,95 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CI: "true"
+  TURBO_CACHE: local:rw
+  TURBO_TOKEN: ""
+  TURBO_TEAM: ""
+  TURBO_TEAMID: ""
+  TURBO_TELEMETRY_DISABLED: "1"
+jobs:
+  verify:
+    name: verify
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source and full comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select quality comparison base
+        env:
+          SAFU_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          SAFU_PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            printf 'SAFU_QUALITY_BASE=%s\n' "$SAFU_PR_BASE" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$SAFU_PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            printf 'SAFU_QUALITY_BASE=%s\n' "$SAFU_PUSH_BEFORE" >> "$GITHUB_ENV"
+          fi
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install pinned Foundry
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+        with:
+          version: v1.5.0
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build every workspace
+        run: pnpm build
+      - name: Check formatting, native quality, types, and quality lifecycle tests
+        run: pnpm check
+      - name: Run behavior and contract tests
+        run: pnpm test
+      - name: Execute the CLI against an isolated local chain
+        run: pnpm demo
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  secrets:
+    name: secrets
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out full history without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-pinned Gitleaks and scan history
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output "$RUNNER_TEMP/safu-gitleaks.tar.gz"
+          printf '%s  %s\n' \
+            551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb \
+            "$RUNNER_TEMP/safu-gitleaks.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/safu-gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
+          cat > "$RUNNER_TEMP/safu-gitleaks.toml" <<'CONFIG'
+          [extend]
+          useDefault = true
+          CONFIG
+          touch "$RUNNER_TEMP/safu-gitleaksignore"
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner \
+            --config "$RUNNER_TEMP/safu-gitleaks.toml" \
+            --gitleaks-ignore-path "$RUNNER_TEMP/safu-gitleaksignore" \
+            --ignore-gitleaks-allow --log-opts=--all .

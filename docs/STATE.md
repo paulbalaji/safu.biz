@@ -1,41 +1,65 @@
-# Website state
+# Implementation state
 
-As of 15 October 2026:
+This document tracks the current source, supported behavior, and remaining
+verification gates. It does not attest a deployed public-chain account.
 
-- Static Astro marketing page and seven documentation pages implemented.
-- Zero client JavaScript; no wallet integration, analytics, cookies, or backend.
-- Marketing and docs split into independent static Workers asset outputs.
-- MIT first-party license, pinned tool versions, frozen pnpm lockfile, public-safe
-  contribution/security guidance, read-only CI, and ignored generated state.
-- Personal-site engineering lessons written from current source inspection.
+## Implemented
 
-## Local evidence
+- One personal `paulbalaji/safu.biz` monorepo, MIT first-party source and explicit
+  third-party notices. No private organization dependency is required.
+- Shared strict `safu.proposal.v1` envelope with canonical decimal uint256 fields,
+  checksummed addresses, bounded calldata, and recomputed Safe EIP-712 hash.
+- EOA signature recovery, duplicate/current-owner checks, low-s validation,
+  deterministic owner sorting, and current-threshold packing.
+- CLI proposal export, block-pinned chain/hash/quorum inspection, local signing,
+  simulation, and direct Safe execution. Success requires a matching Safe event,
+  not merely a successful outer receipt. Accepted hashes are reported before
+  receipt waiting. Inclusion is distinct from finality.
+- Pinned released Safe 1.5.0 and forge-std through Soldeer, with pristine upstream
+  source and independent Foundry success/refusal/fuzz fixtures.
+- Isolated Anvil CLI demo for native/ERC-20/MultiSend effects and nonce replay
+  refusal, plus TypeScript-to-contract hash oracle cases.
+- Static Astro marketing/docs source, deterministic builds, separate deployment
+  outputs, accessible responsive layout, and no client JavaScript in initial pages.
+- Zero-debt quality baseline, owned-source inventory, merge-base checks,
+  refusal-path/lifecycle tests, pinned Depot CI steps, and complete-history secret scan.
 
-Passed `pnpm check` (zero errors/warnings/hints), `pnpm lint`,
-`pnpm format:check`, `pnpm build`, and `pnpm verify` (eight HTML pages, canonical
-origins, all local links/assets, and zero scripts).
+## Supported transaction scope
 
-Both Cloudflare target folders passed `pnpm exec cf build --mode prod` and
-`pnpm exec cf deploy --dry-run --mode prod`. These uploaded nothing.
+The initial transaction fixture is Safe 1.5.0 with EOA owners. The CLI constructs
+zero-refund transactions by default. Imported proposals retain all signed fields
+and must simulate successfully before broadcast. A caller supplies the target
+Safe and RPC; the client does not yet attest live singleton/proxy bytecode.
+Arbitrary ERC-20 behavior and external target semantics need their own analysis.
 
-Local `cf dev` HTTP probes passed for every final output route, security headers,
-immutable CSS, and 404 handling. Astro local routes `/` and `/docs/security/`
-also returned HTTP 200.
+The Safe itself checks live authority during execution. API-side policy,
+simulation, cached readiness, or a proposal does not grant authority.
 
-Headless Chromium screenshots at 390px and 1280px passed for marketing, docs
-overview, security, and engineering lessons. Checked screenshots visually; no
-horizontal overflow or browser errors. Keyboard skip links reached the main
-content. This is targeted visual/keyboard QA, not a full accessibility audit.
+## Next slices
 
-## Remaining gates
+1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
+   physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
+2. Compare a minimal publisher/direct execution flow with the zero-delay OZ queue
+   experiment, then implement reconstructible proposal/assertion coordination.
+3. Add the application at `app.safu.biz` using the shared domain core. Qualify
+   Workers/runtime/database consistency before adopting hosted persistence.
+4. Evaluate native Secure Enclave/PIV signing separately, with review of any new
+   owner adapter. Preserve one logical vote per human in team configurations.
 
-- Review and initial commit/push; remote CI result.
-- Verify personal Cloudflare account and zone; deploy the two explicit targets.
-- Production hostname, canonical URL, header, asset, and browser readback.
-- Update quickstart with exact implementation commands after the combined CLI
-  and local-chain demo have passed; current docs intentionally avoid guessed flags.
-- Before public release, enable and verify private vulnerability reporting.
+## Verification and release
 
-The app hostname is untouched. Passkeys, hosted coordination, device proof,
-independent recovery, and production Safe execution remain implementation gates
-outside this website’s scope.
+Local and CI results, deployed Worker versions, custom-domain activation, device
+tests, contract audit, and public-chain execution are separate gates. The transaction implementation is a local prototype. The static website has its own
+deployment evidence in `apps/site/docs/STATE.md`. Do not describe planned signing methods,
+recovery, hosted coordination, or live contract compatibility as supported until
+their acceptance evidence exists.
+
+## Bootstrap evidence
+
+Local verification passed the complete build, quality/type/format checks, 24 core
+tests, eight CLI subprocess tests, 15 Foundry tests (including two fuzz tests with
+256 runs each), eight quality lifecycle tests, and eight generated HTML checks.
+The CLI demo executed native, ERC-20, and MultiSend transactions against an owned
+isolated Anvil instance, verified destination effects and nonce three, compared
+16 TypeScript hashes with the deployed Safe, and refused consumed-nonce retries.
+These results do not substitute for the exact-commit remote Depot run.

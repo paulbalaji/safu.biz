@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "policyHash": "9aefd44465405158569dc77c1efa8849dfe6ac2e6f4f1eeb1ff4cc937a077e37",
+  "scope": [
+    "apps/cli/src/index.ts",
+    "apps/cli/src/runtime.ts",
+    "apps/cli/test/process.test.ts",
+    "apps/site/astro.config.mjs",
+    "apps/site/deploy/docs/cloudflare.config.ts",
+    "apps/site/deploy/docs/wrangler.config.ts",
+    "apps/site/deploy/marketing/cloudflare.config.ts",
+    "apps/site/deploy/marketing/wrangler.config.ts",
+    "apps/site/scripts/split-build.mjs",
+    "apps/site/scripts/verify-build.mjs",
+    "apps/site/src/layouts/Base.astro",
+    "apps/site/src/layouts/Docs.astro",
+    "apps/site/src/pages/docs/[...slug].astro",
+    "apps/site/src/pages/docs/index.astro",
+    "apps/site/src/pages/index.astro",
+    "contracts/test/SafeExecution.t.sol",
+    "contracts/test/fixtures/TestToken.sol",
+    "packages/core/src/index.ts",
+    "packages/core/test/proposal.test.ts",
+    "scripts/check-quality.mjs",
+    "scripts/check-quality.test.mjs",
+    "scripts/demo.ts"
+  ],
+  "findings": {}
+}

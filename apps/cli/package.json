@@ -1,0 +1,19 @@
+{
+  "name": "@safu/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "safu": "./dist/index.js"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@safu/core": "workspace:*",
+    "viem": "2.57.6"
+  }
+}

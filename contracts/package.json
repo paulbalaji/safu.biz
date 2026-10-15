@@ -1,0 +1,14 @@
+{
+  "name": "@safu/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "deps": "sh scripts/deps.sh",
+    "build": "forge build",
+    "test": "forge test",
+    "lint": "forge fmt --check && forge lint",
+    "format": "forge fmt",
+    "format:check": "forge fmt --check"
+  }
+}

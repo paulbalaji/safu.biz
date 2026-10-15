@@ -1,27 +1,56 @@
-# Working on the Safu website
+# Working on Safu
 
-Safu is Paul Balaji’s independent personal project. Keep this repository ready for
-public release from the first commit. First-party code is MIT licensed. Preserve
-third-party licenses and provenance.
+Safu coordinates transactions for existing Safe accounts. This single `safu.biz`
+monorepo owns the core, CLI, contracts, marketing, docs, and future app. It is Paul Balaji's
+personal project. Keep it independent of Hyperlane accounts, private packages,
+infrastructure, credentials, and operational data.
 
-- This repository owns marketing at safu.biz and docs at docs.safu.biz. It must not
-  own app.safu.biz, Safe owner authority, wallet connections, or signing flows.
-- Use personal accounts and public dependencies only. Never copy private company
-  links, credentials, operational data, handoffs, or AI transcripts into Git.
-- Use Node from .nvmrc and pnpm from packageManager. Pin dependency versions and
-  preserve the frozen lockfile during CI.
-- Prefer static Astro components and committed Markdown. Add client JavaScript,
-  integrations, persistence, and packages only for a concrete visitor need.
-- Keep planned capabilities visibly distinct from verified behavior. No invented
-  audits, testimonials, stats, device compatibility, or production-readiness claims.
-- Shared hashed assets must accompany both deploy outputs. Keep generated output,
-  local state, secrets, and screenshots ignored.
-- Check mobile layout, semantic structure, contrast, focus, reduced motion, and
-  links after meaningful presentation changes.
-- Run check, lint, format:check, build, and verify. Cloudflare dry-run/build is local
-  verification; deployment and live readback are separate gates.
-- Use Conventional Commits. Review the final diff and preserve unrelated edits.
-- Deployment credentials must never reach untrusted pull-request checks. Use the
-  personal cf CLI account, not company infrastructure.
+## Scope and authority
 
-Read README.md and docs/STATE.md before claiming commands or milestones work.
+- First-party code is MIT licensed. Preserve third-party licenses and provenance.
+- Keep the repository ready for public release from the first commit. Use local
+  test keys, synthetic fixtures, and public upstream dependencies only.
+- Share transaction validation, hashing, and signature encoding through
+  `packages/core`. CLI, HTTP, and web clients must use that implementation.
+- The coordinator has no Safe owner/module authority. Proposal creation, signing,
+  transaction submission, and outcome verification are distinct operations.
+- Verify every transaction field, chain, Safe address, nonce, and current quorum.
+  Simulation or indexed/cached state cannot authorize execution.
+- Never silently retry rejected signing requests with another signing method.
+- Preserve source evidence. Treat descriptions and decoded intent as untrusted.
+
+## Implementation
+
+- Use Node from `.nvmrc` and pnpm from `packageManager`. Use pnpm for installs.
+- Prefer the smallest change with an actual consumer. Avoid compatibility wrappers,
+  duplicate persistence, speculative packages, and unexplained fallbacks.
+- Parse unknown external data at boundaries using the shared schemas. Avoid `any`,
+  double casts, non-null assertions, and swallowed errors.
+- Pin contract dependencies and tools. Keep upstream dependencies pristine; keep
+  necessary local changes explicit. Do not regenerate lockfiles during normal CI.
+- Bound RPC work, queued tasks, payload sizes, and caches. Keep provider/block
+  contexts separate. A timeout must stop avoidable queued work.
+- Keep generated outputs, secrets, local chain state, and AI transcripts out of Git.
+- Run CI from `.depot/workflows/` in the personal `pbio` Depot organization. Do not
+  add GitHub Actions execution or Dependabot update jobs. Future container builds
+  must use personal Depot infrastructure when a real container consumer exists.
+
+## Verification and delivery
+
+- Run focused behavior/refusal tests plus the required type, lint, format, and build
+  checks. Contract changes need Foundry checks and affected execution fixtures.
+- Hashing and serialization tests should check roundtrips or independent contract
+  oracles. A test that restates implementation is insufficient.
+- Quality findings and policy changes must be compared with the merge base. Never
+  hide new findings by refreshing a baseline, reducing scope, or disabling checks.
+- Use Conventional Commits. Preserve unrelated work and review the final diff.
+- When using parallel agents, assign disjoint write sets, keep shared manifests and
+  lockfiles under one owner, and integrate/test the final tree.
+- Keep local tests, CI, review, merge, deployment, activation, device tests, and live
+  transaction proof distinct. Record only evidence that actually exists.
+- Cloudflare resources and tokens belong to the personal project. Untrusted PR
+  checks must not receive production secrets or deployment permissions.
+
+Read `README.md` for supported commands and `docs/STATE.md` for the current
+implementation and remaining gates. Do not copy private handoff documents into
+the repository; public documentation must stand alone.

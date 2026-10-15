@@ -5,32 +5,34 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "astro dev --host 127.0.0.1",
-    "check": "astro check",
-    "lint": "oxlint --deny-warnings .",
-    "format": "oxfmt --write . && prettier --write \"src/**/*.astro\"",
-    "format:check": "oxfmt --check . && prettier --check \"src/**/*.astro\"",
-    "build": "astro build && node scripts/split-build.mjs",
-    "preview": "pnpm build && cd deploy/marketing && cf dev --port 8789",
-    "verify": "node scripts/verify-build.mjs",
-    "deploy:marketing": "pnpm build && cd deploy/marketing && cf deploy --mode prod",
-    "deploy:docs": "pnpm build && cd deploy/docs && cf deploy --mode prod",
-    "preview:docs": "pnpm build && cd deploy/docs && cf dev --port 8788"
+    "build": "turbo run build --cache local:rw",
+    "typecheck": "turbo run typecheck --cache local:rw && tsc -p tsconfig.scripts.json",
+    "test": "turbo run test --cache local:rw",
+    "lint": "node scripts/check-quality.mjs",
+    "quality:baseline": "node scripts/check-quality.mjs --write-baseline",
+    "quality:test": "node --test scripts/check-quality.test.mjs",
+    "format": "oxfmt --write . && pnpm --filter @safu/site format",
+    "format:check": "oxfmt --check . && pnpm --filter @safu/site format:check",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm quality:test",
+    "demo": "pnpm build && tsx scripts/demo.ts",
+    "safu": "node apps/cli/dist/index.js",
+    "dev": "pnpm --filter @safu/site dev",
+    "deploy:marketing": "pnpm --filter @safu/site deploy:marketing",
+    "deploy:docs": "pnpm --filter @safu/site deploy:docs"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.10",
-    "astro": "7.3.8",
-    "cf": "1.0.0-beta.17",
+    "@safu/core": "workspace:*",
+    "@types/node": "26.6.5",
     "oxfmt": "0.73.0",
     "oxlint": "1.88.0",
-    "prettier": "3.9.10",
-    "prettier-plugin-astro": "1.1.1",
-    "typescript": "6.0.3",
-    "wrangler": "4.151.0"
+    "tsx": "4.23.15",
+    "turbo": "2.11.8",
+    "typescript": "7.0.2",
+    "viem": "2.57.6",
+    "vitest": "5.0.4"
   },
   "engines": {
-    "node": ">=26.10.0 <27",
-    "pnpm": "12.11.2"
+    "node": ">=26.10.0 <27"
   },
   "packageManager": "pnpm@12.11.2"
 }

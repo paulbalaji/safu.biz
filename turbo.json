@@ -1,0 +1,21 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "tasks": {
+    "deps": {
+      "inputs": [
+        "foundry.toml",
+        "soldeer.lock",
+        "remappings.txt",
+        ".foundry-version",
+        "scripts/deps.sh"
+      ],
+      "outputs": ["dependencies/**"]
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": { "dependsOn": ["^build"] },
+    "test": { "dependsOn": ["build"], "outputs": [] }
+  }
+}

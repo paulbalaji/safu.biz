@@ -1,16 +1,10 @@
 packages:
-  - .
-  - deploy/*
+  - apps/*
+  - apps/site/deploy/*
+  - packages/*
+  - contracts
+
 minimumReleaseAge: 1440
-minimumReleaseAgeExclude:
-  - astro
-  - cf
-  - wrangler
-  - oxfmt
-  - oxlint
-  - typescript
-  - prettier
-  - prettier-plugin-astro
 
 allowBuilds:
   esbuild: true

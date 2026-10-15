@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import {
+  assertBasePolicy,
+  assertCoverage,
+  assertNoNewFindings,
+  assertNoSuppression,
+  assertPreviousScope,
+  assertTrackedScope,
+  checkAstro,
+  findingCounts,
+  inventory,
+  parseBaseline,
+  sourceKind,
+} from "./check-quality.mjs";
+
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const script = readFileSync(join(repository, "scripts/check-quality.mjs"), "utf8");
+const config = readFileSync(join(repository, ".oxlintrc.json"), "utf8");
+const packageJson = JSON.parse(readFileSync(join(repository, "package.json"), "utf8"));
+
+function diagnostic(line = 1) {
+  return {
+    filename: "src/example.ts",
+    code: "typescript(no-explicit-any)",
+    severity: "error",
+    message: "Unexpected any. Specify a different type.",
+    labels: [{ span: { line, column: 1 } }],
+  };
+}
+
+function command(root, executable, args, env = {}) {
+  const result = spawnSync(executable, args, {
+    cwd: root,
+    env: {
+      ...process.env,
+      SAFU_QUALITY_BASE: "",
+      GITHUB_BASE_REF: "",
+      GITHUB_EVENT_NAME: "",
+      ...env,
+    },
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.signal, null);
+  return result;
+}
+
+function git(root, args) {
+  const result = command(root, "git", args);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function quality(root, args = [], env = {}) {
+  return command(root, process.execPath, ["scripts/check-quality.mjs", ...args], env);
+}
+
+function withRepository(callback) {
+  const root = mkdtempSync(join(tmpdir(), "safu-quality-"));
+  try {
+    mkdirSync(join(root, "scripts"));
+    writeFileSync(join(root, "scripts/check-quality.mjs"), script);
+    writeFileSync(join(root, ".oxlintrc.json"), config);
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ devDependencies: { oxlint: packageJson.devDependencies.oxlint } }),
+    );
+    symlinkSync(join(repository, "node_modules"), join(root, "node_modules"), "dir");
+    writeFileSync(join(root, "example.ts"), "export const example = 1;\n");
+    git(root, ["init", "--quiet"]);
+    callback(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("fingerprints preserve multiplicity and ignore unrelated line shifts", () => {
+  const baseline = findingCounts([diagnostic(1)]);
+  assert.doesNotThrow(() => assertNoNewFindings(baseline, findingCounts([diagnostic(99)])));
+  assert.throws(
+    () => assertNoNewFindings(baseline, findingCounts([diagnostic(1), diagnostic(99)])),
+    /New native diagnostics/u,
+  );
+  assert.doesNotThrow(() => assertNoNewFindings(baseline, {}));
+  assert.throws(() => assertNoNewFindings({}, baseline), /New native diagnostics/u);
+});
+
+test("merge-base comparison rejects weakened policy and refreshed finding counts", () => {
+  const original = { version: 1, policyHash: "original", scope: ["src/example.ts"], findings: {} };
+  assert.doesNotThrow(() => assertBasePolicy(original, original, "original"));
+  assert.throws(() => assertBasePolicy(original, original, "weakened"), /policy\/tool/u);
+  assert.throws(
+    () =>
+      assertBasePolicy(
+        original,
+        { ...original, findings: findingCounts([diagnostic()]) },
+        "original",
+      ),
+    /baseline changed/u,
+  );
+  assert.throws(
+    () => parseBaseline(JSON.stringify({ ...original, findings: { finding: -1 } })),
+    /Malformed/u,
+  );
+});
+
+test("scope requires complete unique scanning while allowing actual source deletion", () => {
+  assert.doesNotThrow(() => assertCoverage(["a.ts", "b.ts"], ["b.ts", "a.ts"]));
+  assert.throws(() => assertCoverage(["a.ts", "b.ts"], ["a.ts"]), /Incomplete scan/u);
+  assert.throws(() => assertCoverage(["a.ts"], ["a.ts", "a.ts"]), /Incomplete scan/u);
+  assert.throws(() => assertPreviousScope(["a.ts"], [], () => true), /still exists outside scope/u);
+  assert.doesNotThrow(() => assertPreviousScope(["deleted.ts"], [], () => false));
+  assert.doesNotThrow(() => assertPreviousScope(["a.ts"], ["a.ts", "new.ts"], () => true));
+  assert.throws(
+    () => assertTrackedScope(["packages/core/dist/hidden.ts"]),
+    /hidden under an excluded/u,
+  );
+  assert.throws(() => assertTrackedScope(["vendor/hidden.ts"]), /hidden under an excluded/u);
+});
+
+test("suppression directives are rejected, including all-rule and type-check escapes", () => {
+  const examples = [
+    ["// ", "oxlint-", "disable"].join(""),
+    ["/* ", "eslint-", "disable-next-line no-empty */"].join(""),
+    ["/* ", "eslint ", "no-empty: off */"].join(""),
+    ["// ", "@ts-", "nocheck"].join(""),
+    ["// ", "@ts-", "ignore"].join(""),
+    ["// ", "@ts-", "expect-error"].join(""),
+    ["// ", "forge-lint:", " disable-next-line(incorrect-shift)"].join(""),
+  ];
+  for (const source of examples)
+    assert.throws(() => assertNoSuppression("test.ts", source), /directive is forbidden/u);
+  assert.doesNotThrow(() =>
+    assertNoSuppression("test.ts", "// Explain the validation here.\nexport const value = 1;"),
+  );
+});
+
+test("independent inventory scans ignored owned code and refuses unsupported Vue", () => {
+  withRepository((root) => {
+    writeFileSync(join(root, ".gitignore"), "example.ts\n");
+    assert.ok(inventory(root).includes("example.ts"));
+    writeFileSync(join(root, "page.vue"), "<main>Example</main>\n");
+    const result = quality(root, ["--write-baseline"]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /dedicated native check.*page\.vue/u);
+  });
+});
+
+test("Astro coverage invokes real package checks once and propagates failures", () => {
+  const files = ["apps/site/src/pages/index.astro", "apps/site/src/layouts/Base.astro"];
+  const calls = [];
+  checkAstro(files, "/fixture", (executable, args, root) => calls.push([executable, args, root]));
+  assert.deepEqual(calls, [
+    ["pnpm", ["--filter", "@safu/site", "check"], "/fixture"],
+    ["pnpm", ["--filter", "@safu/site", "format:check"], "/fixture"],
+  ]);
+  assert.equal(sourceKind(files[0]), "astro");
+  assert.throws(() => checkAstro(["uncovered/page.astro"], "/fixture"), /dedicated native check/u);
+  assert.throws(
+    () =>
+      checkAstro(files, "/fixture", () => {
+        throw new Error("Astro failed");
+      }),
+    /Astro failed/u,
+  );
+  assert.throws(() => assertCoverage(files, [files[0]]), /Incomplete scan scope/u);
+});
+
+test("real Oxlint lifecycle accepts additions and refuses new findings or baseline refresh", () => {
+  withRepository((root) => {
+    const initialized = quality(root, ["--write-baseline"]);
+    assert.equal(initialized.status, 0, initialized.stderr);
+    const baselineText = readFileSync(join(root, "quality-baseline.json"), "utf8");
+    assert.deepEqual(parseBaseline(baselineText).findings, {});
+    writeFileSync(join(root, "added.ts"), "export const added = 2;\n");
+    assert.equal(quality(root).status, 0);
+    writeFileSync(join(root, "added.ts"), "export const added: any = 2;\n");
+    const regression = quality(root);
+    assert.notEqual(regression.status, 0);
+    assert.match(regression.stderr, /New native diagnostics/u);
+    assert.notEqual(quality(root, ["--write-baseline"]).status, 0);
+    assert.equal(readFileSync(join(root, "quality-baseline.json"), "utf8"), baselineText);
+  });
+});
+
+test("real merge-base check refuses laundering, policy weakening, and tracked excluded code", () => {
+  withRepository((root) => {
+    assert.equal(quality(root, ["--write-baseline"]).status, 0);
+    git(root, [
+      "add",
+      "scripts",
+      ".oxlintrc.json",
+      "package.json",
+      "example.ts",
+      "quality-baseline.json",
+    ]);
+    git(root, [
+      "-c",
+      "user.name=Quality Test",
+      "-c",
+      "user.email=quality@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "test: establish synthetic quality base",
+    ]);
+    const base = git(root, ["rev-parse", "HEAD"]);
+    const env = { SAFU_QUALITY_BASE: base };
+    assert.equal(quality(root, [], env).status, 0);
+    // Deleting actual source must not turn filenames into permanent interfaces.
+    rmSync(join(root, "example.ts"));
+    assert.equal(quality(root, [], env).status, 0);
+    const baselinePath = join(root, "quality-baseline.json");
+    const baselineText = readFileSync(baselinePath, "utf8");
+    const baseline = parseBaseline(baselineText);
+    writeFileSync(
+      baselinePath,
+      JSON.stringify({ ...baseline, findings: findingCounts([diagnostic()]) }),
+    );
+    assert.match(quality(root, [], env).stderr, /baseline changed/u);
+    writeFileSync(baselinePath, baselineText);
+    const weakened = JSON.parse(config);
+    weakened.rules["typescript/no-explicit-any"] = "off";
+    writeFileSync(join(root, ".oxlintrc.json"), JSON.stringify(weakened));
+    assert.match(quality(root, [], env).stderr, /policy\/tool/u);
+    writeFileSync(join(root, ".oxlintrc.json"), config);
+    mkdirSync(join(root, "dist"));
+    writeFileSync(join(root, "dist/hidden.ts"), "export const hidden = 1;\n");
+    git(root, ["add", "dist/hidden.ts"]);
+    assert.match(quality(root, [], env).stderr, /hidden under an excluded directory/u);
+  });
+});

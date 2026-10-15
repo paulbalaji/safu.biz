@@ -1,0 +1,67 @@
+---
+import "../styles/global.css";
+interface Props {
+  title?: string;
+  description?: string;
+  canonical?: string;
+  docs?: boolean;
+}
+const {
+  title = "Safu — Your Safe. Your rules.",
+  description = "A transaction coordinator for Safe accounts. Agents propose. Owners approve. Your Safe stays in charge.",
+  canonical = "https://safu.biz/",
+  docs = false,
+} = Astro.props;
+const docsHome = import.meta.env.PROD ? "https://docs.safu.biz/" : "/docs/";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#f4f3eb" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title}</title>
+  </head>
+  <body class:list={[{ "docs-body": docs }]}>
+    <a class="skip-link" href="#main">
+      Skip to content
+    </a>
+    <header class="site-header shell">
+      <a href={docs ? "https://safu.biz/" : "/"} class="wordmark" aria-label="Safu home">
+        <img src="/favicon.svg" width="30" height="30" alt="" />
+        safu<span class="wordmark-dot">.</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href={docsHome} aria-current={docs ? "page" : undefined}>
+          Docs <span aria-hidden="true">↗</span>
+        </a>
+        <a
+          class="nav-status"
+          href={docs ? (import.meta.env.PROD ? "/scope/" : "/docs/scope/") : "#building"}
+        >
+          <span class="status-dot" aria-hidden="true"></span>In development
+        </a>
+      </nav>
+    </header>
+    <slot />
+    <footer class="site-footer shell">
+      <a class="wordmark" href="https://safu.biz/">
+        safu<span class="wordmark-dot">.</span>
+      </a>
+      <p>
+        An independent project by <a href="https://pbio.xyz/">Paul Balaji</a>.
+      </p>
+      <a href={docsHome}>
+        Read the docs <span aria-hidden="true">↗</span>
+      </a>
+    </footer>
+  </body>
+</html>

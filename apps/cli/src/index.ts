@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+import { open, readFile, stat } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { BaseError, zeroAddress } from "viem";
+import {
+  createProposal,
+  ownerSignatureSchema,
+  parseProposal,
+  type OwnerSignature,
+} from "@safu/core";
+import {
+  connect,
+  executeProposal,
+  inspectProposal,
+  localAccount,
+  prepareExecution,
+  signProposal,
+} from "./runtime.js";
+
+const HELP = `Safu — independent Safe transaction tools (experimental, Safe 1.5.0 EOA owners)
+
+  safu propose --chain-id <id> --safe <address> --to <address> --nonce <n>
+               [--value <wei>] [--data <hex>] [--operation <0|1>] --out <file>
+  safu inspect --proposal <file> --rpc-url <url>
+  safu sign --proposal <file> --rpc-url <url> --out <signature-file>
+  safu simulate --proposal <file> --signatures <file> --rpc-url <url>
+  safu execute --proposal <file> --signatures <file> --rpc-url <url>
+
+sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
+execute broadcasts after a fresh quorum check and successful simulation.
+Amounts and nonces are decimal strings. Output files must not already exist.
+`;
+
+async function readJson(filename: string): Promise<unknown> {
+  const size = (await stat(filename)).size;
+  if (size > 1_048_576) throw new Error("Input file exceeds 1 MiB");
+  const text = await readFile(filename, "utf8");
+  if (Buffer.byteLength(text, "utf8") > 1_048_576) throw new Error("Input file exceeds 1 MiB");
+  return JSON.parse(text);
+}
+
+async function saveJson(filename: string, value: unknown) {
+  const file = await open(filename, "wx", 0o600);
+  try {
+    await file.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+  } finally {
+    await file.close();
+  }
+}
+
+function required(values: Record<string, string | boolean | undefined>, name: string): string {
+  const value = values[name];
+  if (typeof value !== "string" || value.length === 0) throw new Error(`Missing --${name}`);
+  return value;
+}
+
+function privateKey(): string {
+  const value = process.env.SAFU_PRIVATE_KEY;
+  if (!value) throw new Error("Set SAFU_PRIVATE_KEY in the local environment");
+  return value;
+}
+
+async function readSignatures(filename: string): Promise<OwnerSignature[]> {
+  const input = await readJson(filename);
+  if (!Array.isArray(input) || input.length > 1024)
+    throw new Error("Expected an array of at most 1024 owner signatures");
+  return input.map((entry: unknown) => ownerSignatureSchema.parse(entry));
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h" },
+      "chain-id": { type: "string" },
+      safe: { type: "string" },
+      to: { type: "string" },
+      nonce: { type: "string" },
+      value: { type: "string" },
+      data: { type: "string" },
+      operation: { type: "string" },
+      proposal: { type: "string" },
+      signatures: { type: "string" },
+      "rpc-url": { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  const [command] = positionals;
+  if (values.help || !command) {
+    process.stdout.write(HELP);
+    return;
+  }
+  if (positionals.length !== 1) throw new Error("Expected one command");
+  if (command === "propose") {
+    const operation = values.operation ?? "0";
+    if (operation !== "0" && operation !== "1") throw new Error("--operation must be 0 or 1");
+    const proposal = createProposal({
+      chainId: Number(required(values, "chain-id")),
+      safe: required(values, "safe"),
+      transaction: {
+        to: required(values, "to"),
+        value: values.value ?? "0",
+        data: values.data ?? "0x",
+        operation: operation === "0" ? 0 : 1,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+        nonce: required(values, "nonce"),
+      },
+    });
+    await saveJson(required(values, "out"), proposal);
+    process.stdout.write(`${JSON.stringify(proposal, null, 2)}\n`);
+    return;
+  }
+  if (!["inspect", "sign", "simulate", "execute"].includes(command))
+    throw new Error(`Unknown command: ${command}`);
+  const proposal = parseProposal(await readJson(required(values, "proposal")));
+  const rpcUrl = required(values, "rpc-url");
+  const client = connect(rpcUrl);
+  if (command === "inspect") {
+    const state = await inspectProposal(proposal, client);
+    process.stdout.write(
+      `${JSON.stringify(state, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value), 2)}\n`,
+    );
+  } else if (command === "sign") {
+    const signature = await signProposal(proposal, client, privateKey());
+    await saveJson(required(values, "out"), [signature]);
+    process.stdout.write(`Signed ${proposal.safeTxHash} as ${signature.owner}\n`);
+  } else {
+    const signatures = await readSignatures(required(values, "signatures"));
+    if (command === "simulate") {
+      const account = localAccount(privateKey());
+      const { state } = await prepareExecution(proposal, signatures, client, account.address);
+      process.stdout.write(
+        `${JSON.stringify({ safeTxHash: proposal.safeTxHash, blockNumber: state.blockNumber.toString(), simulation: "success" })}\n`,
+      );
+    } else {
+      process.stdout.write(
+        `${JSON.stringify(await executeProposal(proposal, signatures, rpcUrl, privateKey()), null, 2)}\n`,
+      );
+    }
+  }
+}
+
+main().catch((error: unknown) => {
+  const message =
+    error instanceof BaseError
+      ? error.shortMessage
+      : error instanceof Error
+        ? error.message
+        : "Unknown failure";
+  process.stderr.write(`safu: ${message}\n`);
+  process.exitCode = 1;
+});

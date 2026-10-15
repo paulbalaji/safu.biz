@@ -1,0 +1,32 @@
+{
+  "name": "@safu/site",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --host 127.0.0.1",
+    "check": "astro check",
+    "lint": "oxlint --deny-warnings .",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "build": "astro build && node scripts/split-build.mjs",
+    "preview": "pnpm build && cd deploy/marketing && cf dev --port 8789",
+    "verify": "node scripts/verify-build.mjs",
+    "deploy:marketing": "pnpm build && cd deploy/marketing && cf deploy --mode prod",
+    "deploy:docs": "pnpm build && cd deploy/docs && cf deploy --mode prod",
+    "preview:docs": "pnpm build && cd deploy/docs && cf dev --port 8788",
+    "typecheck": "astro check",
+    "test": "node scripts/verify-build.mjs"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.10",
+    "@astrojs/compiler-rs": "0.5.1",
+    "astro": "7.3.8",
+    "cf": "1.0.0-beta.17",
+    "oxfmt": "0.73.0",
+    "oxlint": "1.88.0",
+    "typescript": "6.0.3",
+    "wrangler": "4.151.0"
+  }
+}
