@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Icon } from "./Icon.js";
 import {
   decodeProposal,
+  browserExecutionPolicyReason,
+  readSafeExecutionOutcome,
   type ConfiguredChains,
   type OwnerSignature,
   type ProposalInspectionSnapshot,
@@ -40,6 +42,15 @@ import { TransactionFields } from "./components/TransactionFields.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
+import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
+import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
+import {
+  prepareBrowserExecution,
+  submitBrowserExecution,
+  WalletSubmissionError,
+  type BrowserExecutionPlan,
+} from "./execution.js";
+import { loadSubmission, saveSubmission, type SubmissionRecord } from "./submission.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
 type Pending = "safe" | "inspection" | "wallet" | "signature";
@@ -51,6 +62,13 @@ const actionLabels: Record<Pending, string> = {
   wallet: "Connecting your wallet…",
   signature: "Checking account state and waiting for your wallet…",
 };
+interface TrackedSubmission {
+  record: SubmissionRecord;
+  plan?: BrowserExecutionPlan;
+  status: SubmissionStatusProps["status"];
+  blockNumber?: string | undefined;
+  message?: string;
+}
 
 export function App() {
   const [chains, setChains] = useState<ConfiguredChains["chains"]>([]);
@@ -65,6 +83,30 @@ export function App() {
   const [importOwner, setImportOwner] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
   const [collectingApprovals, setCollectingApprovals] = useState(false);
+  const [peerCollection, setPeerCollection] = useState<{
+    hash: string;
+    entries: OwnerSignature[];
+  }>();
+  const [executionPlan, setExecutionPlan] = useState<BrowserExecutionPlan>();
+  const [executionPhase, setExecutionPhase] = useState<ExecutionActionsProps["phase"]>("idle");
+  const [executionError, setExecutionError] = useState<string>();
+  const [restoredSubmission] = useState(() => loadSubmission());
+  const [submissionWarning, setSubmissionWarning] = useState(restoredSubmission.warning);
+  const [submission, setSubmission] = useState<TrackedSubmission | undefined>(() =>
+    restoredSubmission.record
+      ? {
+          record: restoredSubmission.record,
+          status: "unverified",
+          message:
+            "Restored reference only. The original reviewed execution plan is unavailable in this page; check your wallet and transaction details.",
+        }
+      : undefined,
+  );
+  const submissionRef = useRef(submission);
+  submissionRef.current = submission;
+  const [checkingSubmission, setCheckingSubmission] = useState(false);
+  const outcomeController = useRef<AbortController | undefined>(undefined);
+  const outcomeRevision = useRef(0);
   const [view, setView] = useState<View>("home");
   const [proposalSource, setProposalSource] = useState<"compose" | "import">("compose");
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
@@ -120,12 +162,20 @@ export function App() {
     revision.current++;
     if (scopeChanged) scopeRevision.current++;
     controller.current?.abort();
-    setSignature(undefined);
+    if (scopeChanged) setSignature(undefined);
+    setExecutionPlan(undefined);
+    setExecutionPhase("idle");
+    setExecutionError(undefined);
     setPending(undefined);
     setError(undefined);
     setFeedback(undefined);
     return revision.current;
   }, []);
+
+  function clearProposal() {
+    setProposal(undefined);
+    setPeerCollection(undefined);
+  }
 
   function requestSignal() {
     controller.current?.abort();
@@ -156,6 +206,8 @@ export function App() {
     return () => {
       control.abort();
       controller.current?.abort();
+      outcomeController.current?.abort();
+      outcomeRevision.current++;
       revision.current++;
       scopeRevision.current++;
     };
@@ -233,20 +285,20 @@ export function App() {
     setChainId(nextChain);
     setAddress(nextAddress);
     setSafe(undefined);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
   }
   function changeDraft(next: CallDraft) {
     invalidate(true);
     setDraft(next);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
   }
   function goHome() {
     invalidate(true);
     setView("home");
     setSafe(undefined);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
     setWallet(undefined);
     setActiveId(undefined);
@@ -255,7 +307,7 @@ export function App() {
     invalidate(true);
     setView("add");
     setSafe(undefined);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
     setWallet(undefined);
     setActiveId(undefined);
@@ -282,7 +334,7 @@ export function App() {
   ) {
     const token = invalidate(true);
     setSafe(undefined);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
     setWallet(undefined);
     setPending("safe");
@@ -344,7 +396,7 @@ export function App() {
   }
   function navigate(next: View) {
     invalidate(true);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
     setView(next);
   }
@@ -419,6 +471,7 @@ export function App() {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const token = invalidate(true);
     setProposal(next);
+    if (proposal?.safeTxHash !== next.safeTxHash) setPeerCollection(undefined);
     setInspection(undefined);
     setPending("inspection");
     try {
@@ -487,7 +540,7 @@ export function App() {
       void inspect(next);
     } catch (failure) {
       invalidate(true);
-      setProposal(undefined);
+      clearProposal();
       setInspection(undefined);
       setError(failure instanceof AppError ? failure.message : "Could not import this proposal.");
     }
@@ -496,7 +549,7 @@ export function App() {
   async function readFile(file: File | undefined) {
     if (!file) return;
     const token = invalidate(true);
-    setProposal(undefined);
+    clearProposal();
     setInspection(undefined);
     setImportText("");
     if (file.size > MAX_JSON_BYTES) {
@@ -543,13 +596,13 @@ export function App() {
         throw new AppError("The account check does not match the selected Safe.");
       if (current.account !== connected.account || current.chainId !== connected.chainId)
         throw new AppError("The wallet account or network changed. Connect again.");
-      if (!state.owners.includes(connected.account))
-        throw new AppError(
-          "The connected account is not a current owner of this Safe. Choose an owner in your wallet.",
-        );
       setSafe(state);
       setWallet(connected);
-      setFeedback("Owner wallet connected. Signing will recheck the account state.");
+      setFeedback(
+        state.owners.includes(connected.account)
+          ? "Owner wallet connected. Signing will recheck the account state."
+          : "Wallet connected as network fee payer. Current owners must still supply the required approvals.",
+      );
     } catch (failure) {
       if (scope === scopeRevision.current && (token === undefined || token === revision.current))
         setError(walletMessage(failure, "connect"));
@@ -584,7 +637,7 @@ export function App() {
       if (scope !== scopeRevision.current || token !== revision.current) return;
       setImportOwner(identity);
       setSafe(undefined);
-      setProposal(undefined);
+      clearProposal();
       setInspection(undefined);
       setWallet(undefined);
       setActiveId(undefined);
@@ -641,6 +694,279 @@ export function App() {
     }
   }
 
+  function rememberSubmission(next: TrackedSubmission | undefined) {
+    outcomeController.current?.abort();
+    outcomeRevision.current++;
+    setCheckingSubmission(false);
+    submissionRef.current = next;
+    setSubmission(next);
+    setSubmissionWarning(saveSubmission(next?.record).warning);
+  }
+
+  function changeApprovals(entries: OwnerSignature[]) {
+    if (!proposal) return;
+    invalidate();
+    setPeerCollection({ hash: proposal.safeTxHash, entries });
+  }
+
+  async function simulateExecution() {
+    if (!provider || !proposal || !wallet || executionBlocked || walletRequestOpen.current) return;
+    const token = invalidate();
+    const signal = requestSignal();
+    walletRequestOpen.current = true;
+    setWalletBusy(true);
+    setExecutionPhase("checking");
+    try {
+      const plan = await prepareBrowserExecution({
+        provider,
+        proposal,
+        signatures: executionSignatures,
+        wallet,
+        inspect: () => api.inspect(proposal, signal),
+        simulate: (body) => api.simulate(body, signal),
+        isCurrent: () => token === revision.current,
+      });
+      if (token !== revision.current) return;
+      setInspection(plan.simulation.state);
+      setSafe(plan.simulation.state);
+      setExecutionPlan(plan);
+      setExecutionPhase("checked");
+    } catch (failure) {
+      if (token !== revision.current) return;
+      setExecutionPhase("idle");
+      setExecutionError(
+        failure instanceof AppError
+          ? failure.message
+          : "Execution could not be checked. No transaction was submitted.",
+      );
+    } finally {
+      walletRequestOpen.current = false;
+      setWalletBusy(false);
+    }
+  }
+
+  async function executeTransaction() {
+    if (
+      !provider ||
+      !proposal ||
+      !wallet ||
+      !executionPlan ||
+      executionBlocked ||
+      walletRequestOpen.current
+    )
+      return;
+    const reviewed = executionPlan;
+    const token = invalidate();
+    const signal = requestSignal();
+    walletRequestOpen.current = true;
+    setWalletBusy(true);
+    setExecutionPhase("checking");
+    try {
+      const result = await submitBrowserExecution(
+        {
+          provider,
+          proposal,
+          signatures: executionSignatures,
+          wallet,
+          inspect: () => api.inspect(proposal, signal),
+          simulate: (body) => api.simulate(body, signal),
+          isCurrent: () => token === revision.current,
+        },
+        reviewed,
+        (plan) => {
+          rememberSubmission({
+            record: {
+              schemaVersion: "safu.submission.v1",
+              status: "wallet-pending",
+              chainId: plan.proposal.chainId,
+              safe: plan.proposal.safe,
+              safeTxHash: plan.proposal.safeTxHash,
+              sender: plan.simulation.sender,
+            },
+            status: "unverified",
+            message: "A wallet submission request is open. Its outcome is not known yet.",
+          });
+          setExecutionPhase("waiting-wallet");
+        },
+      );
+      if (result.status === "changed") {
+        if (token !== revision.current) return;
+        setInspection(result.plan.simulation.state);
+        setSafe(result.plan.simulation.state);
+        setExecutionPlan(result.plan);
+        setExecutionPhase("checked");
+        setExecutionError(
+          "Execution conditions changed. Review the new simulation, then explicitly choose Execute with wallet again. Nothing was submitted.",
+        );
+        return;
+      }
+      // An accepted hash belongs to the submitted context even after navigation.
+      rememberSubmission({
+        record: {
+          schemaVersion: "safu.submission.v1",
+          status: "submitted",
+          chainId: result.plan.proposal.chainId,
+          safe: result.plan.proposal.safe,
+          transactionHash: result.transactionHash,
+        },
+        plan: result.plan,
+        status: "pending",
+      });
+      if (token === revision.current) setExecutionPhase("idle");
+    } catch (failure) {
+      if (failure instanceof WalletSubmissionError && failure.kind === "rejected") {
+        rememberSubmission(undefined);
+      } else if (failure instanceof WalletSubmissionError && failure.kind === "unknown") {
+        const attempt = submissionRef.current;
+        if (attempt?.record.status === "wallet-pending") {
+          const next = {
+            ...attempt,
+            message:
+              "The wallet request ended without a usable transaction hash. It may have submitted. Check your wallet before acknowledging this attempt; Safu will not retry it.",
+          };
+          submissionRef.current = next;
+          setSubmission(next);
+        }
+      }
+      if (token === revision.current) {
+        setExecutionPhase("idle");
+        setExecutionError(
+          failure instanceof AppError
+            ? failure.message
+            : "Execution preparation failed. Check the submission status before trying again.",
+        );
+      }
+    } finally {
+      // Never unlock merely because the user navigated or a request timed out.
+      walletRequestOpen.current = false;
+      setWalletBusy(false);
+    }
+  }
+
+  function acknowledgeSubmission() {
+    if (walletRequestOpen.current || checkingSubmission) return;
+    rememberSubmission(undefined);
+    invalidate();
+    setFeedback(
+      "Reference cleared from this tab. Check your wallet before preparing any further attempt.",
+    );
+  }
+
+  async function checkSubmission() {
+    const tracked = submissionRef.current;
+    if (!tracked || tracked.record.status !== "submitted" || checkingSubmission) return;
+    const reference = tracked.record;
+    const token = ++outcomeRevision.current;
+    outcomeController.current?.abort();
+    const control = new AbortController();
+    outcomeController.current = control;
+    setCheckingSubmission(true);
+    const current = () =>
+      token === outcomeRevision.current && submissionRef.current?.record === reference;
+    const update = (next: TrackedSubmission) => {
+      if (!current()) return;
+      submissionRef.current = next;
+      setSubmission(next);
+    };
+    try {
+      const result = await api.execution(
+        {
+          chainId: reference.chainId,
+          safe: reference.safe,
+          transactionHash: reference.transactionHash,
+        },
+        AbortSignal.any([control.signal, AbortSignal.timeout(25_000)]),
+      );
+      if (!current()) return;
+      if (
+        result.chainId !== reference.chainId ||
+        result.safe !== reference.safe ||
+        result.transactionHash !== reference.transactionHash
+      )
+        throw new AppError("The transaction lookup returned a different reference.");
+      if (!tracked.plan) {
+        update({
+          ...tracked,
+          status: "unverified",
+          blockNumber: undefined,
+          message:
+            "This saved hash has no original reviewed execution plan in this page. The lookup cannot verify its Safe intent; inspect the transaction in your wallet.",
+        });
+        return;
+      }
+      if (result.status === "pending") {
+        update({
+          ...tracked,
+          status: "pending",
+          blockNumber: undefined,
+          message:
+            "No included transaction was found. This does not establish failure; check again or inspect your wallet.",
+        });
+        return;
+      }
+      if (result.status === "unverified") {
+        update({
+          ...tracked,
+          status: "unverified",
+          blockNumber: undefined,
+          message:
+            "The read service could not establish consistent transaction and receipt evidence. Keep the hash and check again.",
+        });
+        return;
+      }
+      const { transaction, receipt } = result;
+      const plan = tracked.plan;
+      if (
+        transaction.hash !== reference.transactionHash ||
+        receipt.transactionHash !== reference.transactionHash ||
+        transaction.from !== plan.simulation.sender ||
+        transaction.to !== plan.proposal.safe ||
+        transaction.input !== plan.simulation.data ||
+        transaction.value !== "0" ||
+        receipt.blockNumber !== transaction.blockNumber ||
+        receipt.blockHash !== transaction.blockHash
+      ) {
+        update({
+          ...tracked,
+          status: "unverified",
+          blockNumber: undefined,
+          message:
+            "The included transaction does not match the reviewed sender, Safe, input, value or receipt context. The Safe outcome is unverified.",
+        });
+        return;
+      }
+      const outcome = readSafeExecutionOutcome(plan.proposal, plan.simulation.state.version, {
+        status: receipt.status,
+        transactionHash: receipt.transactionHash,
+        logs: receipt.logs.map((log) => ({ ...log, removed: log.removed ?? false })),
+      });
+      const feesChanged =
+        transaction.gas !== plan.simulation.gas ||
+        transaction.gasPrice !== plan.simulation.gasPrice;
+      update({
+        ...tracked,
+        status: outcome.status,
+        blockNumber: transaction.blockNumber,
+        message:
+          outcome.status === "unverified"
+            ? "The transaction matches the reviewed intent, but unique Safe outcome evidence is missing or inconsistent."
+            : feesChanged
+              ? "The included gas limit or gas price differs from the simulation. The transaction intent and Safe outcome were checked independently."
+              : "The included transaction matches the reviewed sender, Safe, input and value.",
+      });
+    } catch {
+      update({
+        ...tracked,
+        status: "unverified",
+        blockNumber: undefined,
+        message:
+          "Status could not be verified. Keep the hash and check your wallet or try another status check. Nothing was resubmitted.",
+      });
+    } finally {
+      if (token === outcomeRevision.current) setCheckingSubmission(false);
+    }
+  }
+
   const selectedChain = chains.find((chain) => chain.chainId === Number(chainId));
   const proposalChain = chains.find((chain) => chain.chainId === proposal?.chainId);
   const walletWrongChain =
@@ -658,6 +984,34 @@ export function App() {
     pending !== undefined ||
     inspection?.nonceMatches === false;
   const busy = pending !== undefined || collectingApprovals;
+
+  const peerEntries =
+    proposal && peerCollection?.hash === proposal.safeTxHash ? peerCollection.entries : [];
+  const currentOwners = inspection?.owners ?? [];
+  const executionSignatures = [
+    ...(signature ? [signature] : []),
+    ...peerEntries.filter((entry) => entry.owner !== signature?.owner),
+  ].filter((entry) => currentOwners.includes(entry.owner));
+  const executionBlocked = !proposal
+    ? "Review a proposal first."
+    : (browserExecutionPolicyReason(proposal) ??
+      (submission
+        ? "Resolve or acknowledge the previous submission reference before preparing another attempt."
+        : !provider || !wallet
+          ? "Connect a wallet to pay network fees. It does not need to be a Safe owner."
+          : wallet.chainId !== proposal.chainId
+            ? "Connect your wallet on the proposal network."
+            : !inspection ||
+                inspection.safe !== proposal.safe ||
+                inspection.chainId !== proposal.chainId ||
+                inspection.contractHash !== proposal.safeTxHash ||
+                !inspection.nonceMatches
+              ? "Refresh the account check and resolve any nonce conflict."
+              : executionSignatures.length < inspection.threshold
+                ? "Collect the current owner quorum before simulating execution."
+                : collectingApprovals || pending !== undefined
+                  ? "Finish the current action first."
+                  : undefined));
 
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
@@ -782,6 +1136,94 @@ export function App() {
             <p className="storage-warning" role="status">
               {storageWarning}
             </p>
+          )}
+          {submissionWarning && (
+            <p className="storage-warning" role="status">
+              {submissionWarning}
+            </p>
+          )}
+          {submission?.record.status === "wallet-pending" && (
+            <section
+              className="submission-panel submission-unverified"
+              data-testid="pending-submission"
+              aria-labelledby="pending-submission-heading"
+            >
+              <p className="eyebrow">WALLET SUBMISSION ATTEMPT</p>
+              <h2 id="pending-submission-heading">
+                {walletBusy
+                  ? "Waiting for your wallet"
+                  : "Check your wallet before another attempt"}
+              </h2>
+              <p className="submission-detail">{submission.message}</p>
+              <dl className="submission-context">
+                <div>
+                  <dt>Network</dt>
+                  <dd>
+                    {chains.find((chain) => chain.chainId === submission.record.chainId)?.name ??
+                      `Chain ${submission.record.chainId}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Safe account</dt>
+                  <dd>
+                    <code>{submission.record.safe}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Safe transaction hash</dt>
+                  <dd>
+                    <code>{submission.record.safeTxHash}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Network fee payer</dt>
+                  <dd>
+                    <code>{submission.record.sender}</code>
+                  </dd>
+                </div>
+              </dl>
+              <p className="submission-footnote">
+                A missing hash does not establish failure. Check your wallet for a submitted
+                transaction. This page will not retry automatically.
+              </p>
+              <div className="submission-actions">
+                <button
+                  type="button"
+                  className="button button-light"
+                  data-testid="acknowledge-wallet-attempt"
+                  disabled={walletBusy}
+                  onClick={acknowledgeSubmission}
+                >
+                  I checked my wallet; clear this attempt
+                </button>
+              </div>
+            </section>
+          )}
+          {submission?.record.status === "submitted" && (
+            <div>
+              <SubmissionStatus
+                chainName={
+                  chains.find((chain) => chain.chainId === submission.record.chainId)?.name ??
+                  `Chain ${submission.record.chainId}`
+                }
+                transactionHash={submission.record.transactionHash}
+                safe={submission.record.safe}
+                status={submission.status}
+                blockNumber={submission.blockNumber}
+                message={submission.message}
+                checking={checkingSubmission}
+                onCheck={() => void checkSubmission()}
+              />
+              <button
+                type="button"
+                className="text-button"
+                data-testid="acknowledge-submission"
+                disabled={walletBusy || checkingSubmission}
+                onClick={acknowledgeSubmission}
+              >
+                I have saved this hash; clear this reference
+              </button>
+            </div>
           )}
           {home ? (
             <section className="home-view" data-testid="home-view">
@@ -1449,7 +1891,7 @@ export function App() {
                     onChange={(event) => {
                       invalidate(true);
                       setImportText(event.target.value);
-                      setProposal(undefined);
+                      clearProposal();
                       setInspection(undefined);
                     }}
                     rows={8}
@@ -1509,8 +1951,8 @@ export function App() {
                   <div>
                     <h2>Your owner signature is verified.</h2>
                     <p>
-                      This is one of {safe?.threshold ?? "the required"} approvals. The transaction
-                      has not been executed.
+                      This is one of {safe?.threshold ?? "the required"} approvals. Submission and
+                      the Safe outcome are shown separately.
                     </p>
                   </div>
                 </div>
@@ -1556,10 +1998,33 @@ export function App() {
                     proposal={proposal}
                     inspection={inspection}
                     ownSignature={signature}
+                    entries={peerEntries}
+                    onEntriesChange={changeApprovals}
                     disabled={pending !== undefined || walletBusy}
                     onBusyChange={setCollectingApprovals}
                     onMessage={setFeedback}
                     onError={setError}
+                  />
+                  <ExecutionActions
+                    phase={executionPhase}
+                    disabledReason={executionBlocked}
+                    error={executionError}
+                    sender={wallet?.account}
+                    simulation={
+                      executionPlan
+                        ? {
+                            blockNumber: executionPlan.simulation.state.blockNumber,
+                            blockHash: executionPlan.simulation.blockHash,
+                            gas: executionPlan.simulation.gas,
+                            gasPrice: executionPlan.simulation.gasPrice,
+                            sender: executionPlan.simulation.sender,
+                          }
+                        : undefined
+                    }
+                    canExecute={executionPlan !== undefined && executionBlocked === undefined}
+                    busy={busy || walletBusy}
+                    onSimulate={() => void simulateExecution()}
+                    onExecute={() => void executeTransaction()}
                   />
                 </div>
                 <aside className="approval-sidebar">
@@ -1584,14 +2049,16 @@ export function App() {
                       onClick={() => void connectWallet()}
                       disabled={walletBusy || busy}
                     >
-                      Connect owner wallet
+                      Connect wallet
                     </button>
                   )}
                   {walletWrongChain && (
                     <p className="inline-error">Your wallet is on another network.</p>
                   )}
                   {walletNotOwner && (
-                    <p className="inline-error">This wallet is not a current owner.</p>
+                    <p className="inline-error">
+                      This wallet can pay network fees, but cannot approve as an owner.
+                    </p>
                   )}
                   {!signature && (
                     <button

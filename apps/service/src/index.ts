@@ -20,7 +20,13 @@ import {
   type ConfiguredChains,
   type SafeRpcClient,
   type SafeBalanceClient,
+  type SafeExecutionClient,
+  executionReferenceSchema,
+  simulateBrowserSafeExecution,
+  UnsupportedSafeRuntimeError,
+  SafeExecutionPreparationError,
 } from "@safu/core";
+import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 
 import { discoverSafes, discoveryChainPrefixes } from "./discovery.js";
 
@@ -38,6 +44,8 @@ export interface ServiceBindings {
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_CONCURRENT_READS = 8;
 const MAX_CONCURRENT_DISCOVERY = 2;
+const MAX_CONCURRENT_SIMULATIONS = 2;
+const MAX_SIMULATIONS_PER_MINUTE = 6;
 const MAX_READS_PER_MINUTE = 30;
 const MAX_RATE_ENTRIES = 512;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -308,7 +316,7 @@ export interface AppOptions {
   clientFactory?: (
     chain: ConfiguredChain,
     signal: AbortSignal,
-  ) => SafeRpcClient & SafeBalanceClient;
+  ) => SafeRpcClient & SafeBalanceClient & SafeExecutionClient & ExecutionReadClient;
   now?: () => number;
 }
 type ServiceContext = Context<{ Bindings: ServiceBindings }>;
@@ -434,33 +442,53 @@ export function createApp(options: AppOptions = {}) {
             }
           },
           fetchOptions: { signal, redirect: "manual" },
-          methods: { include: ["eth_chainId", "eth_blockNumber", "eth_getBalance", "eth_call"] },
+          methods: {
+            include: [
+              "eth_chainId",
+              "eth_blockNumber",
+              "eth_getBalance",
+              "eth_call",
+              "eth_getCode",
+              "eth_getStorageAt",
+              "eth_estimateGas",
+              "eth_gasPrice",
+              "eth_getBlockByNumber",
+              "eth_getBlockByHash",
+              "eth_getTransactionByHash",
+              "eth_getTransactionReceipt",
+            ],
+          },
         }),
       }));
   let activeReads = 0;
   let activeDiscovery = 0;
+  let activeSimulations = 0;
   // Isolate-local admission control bounds provider work. It is not a global quota.
   const rpcRates = new Map<string, { start: number; count: number }>();
   const discoveryRates = new Map<string, { start: number; count: number }>();
+  const simulationRates = new Map<string, { start: number; count: number }>();
   const discoveryStarts: number[] = [];
   const prefixes = options.discoveryChainPrefixes ?? discoveryChainPrefixes;
 
   async function withRead(
     context: ServiceContext,
     action: (signal: AbortSignal) => Promise<Response>,
-    category: "rpc" | "discovery" = "rpc",
+    category: "rpc" | "discovery" | "simulation" = "rpc",
     onTimeout?: () => Response,
   ) {
-    const rates = category === "rpc" ? rpcRates : discoveryRates;
+    const rates =
+      category === "rpc" ? rpcRates : category === "discovery" ? discoveryRates : simulationRates;
+    const limit = category === "simulation" ? MAX_SIMULATIONS_PER_MINUTE : MAX_READS_PER_MINUTE;
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
     const previous = rates.get(ip);
-    if (previous && time - previous.start < 60_000 && previous.count >= MAX_READS_PER_MINUTE) {
+    if (previous && time - previous.start < 60_000 && previous.count >= limit) {
       throw new ApiError(429, "rate_limited", "Too many requests; try again shortly");
     }
     if (
       activeReads >= MAX_CONCURRENT_READS ||
-      (category === "discovery" && activeDiscovery >= MAX_CONCURRENT_DISCOVERY)
+      (category === "discovery" && activeDiscovery >= MAX_CONCURRENT_DISCOVERY) ||
+      (category === "simulation" && activeSimulations >= MAX_CONCURRENT_SIMULATIONS)
     )
       throw new ApiError(429, "busy", "Service is busy; try again shortly");
     if (!rates.has(ip) && rates.size >= MAX_RATE_ENTRIES) {
@@ -475,6 +503,7 @@ export function createApp(options: AppOptions = {}) {
     );
     activeReads += 1;
     if (category === "discovery") activeDiscovery += 1;
+    if (category === "simulation") activeSimulations += 1;
     const controller = new AbortController();
     const abort = () => controller.abort();
     context.req.raw.signal.addEventListener("abort", abort, { once: true });
@@ -496,6 +525,7 @@ export function createApp(options: AppOptions = {}) {
       context.req.raw.signal.removeEventListener("abort", abort);
       activeReads -= 1;
       if (category === "discovery") activeDiscovery -= 1;
+      if (category === "simulation") activeSimulations -= 1;
     }
   }
 
@@ -514,6 +544,19 @@ export function createApp(options: AppOptions = {}) {
   app.onError((error, context) => {
     if (error instanceof ApiError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
+    if (error instanceof UnsupportedSafeRuntimeError)
+      return context.json(
+        {
+          error: {
+            code: error.code,
+            message:
+              "This Safe's deployed contracts are not recognized for browser execution. Review and export are still available.",
+          },
+        },
+        422,
+      );
+    if (error instanceof SafeExecutionPreparationError)
+      return context.json({ error: { code: error.code, message: error.message } }, 422);
     if (error instanceof z.ZodError)
       return context.json(
         { error: { code: "invalid_request", message: "Request data is invalid" } },
@@ -690,6 +733,54 @@ export function createApp(options: AppOptions = {}) {
       const chain = selectedChain(context, proposal.chainId);
       const state = await inspectProposal(proposal, clientFactory(chain, signal));
       return context.json(serializeProposalInspection(state));
+    }),
+  );
+  app.post("/api/proposal/simulate", (context) =>
+    withRead(
+      context,
+      async (signal) => {
+        const input = await readJson(context.req.raw);
+        try {
+          const result = await simulateBrowserSafeExecution(
+            input,
+            (chainId) => clientFactory(selectedChain(context, chainId), signal),
+            { signal },
+          );
+          return context.json(result);
+        } catch (error) {
+          if (
+            error instanceof ApiError ||
+            error instanceof UnsupportedSafeRuntimeError ||
+            error instanceof SafeExecutionPreparationError ||
+            error instanceof SafeReadError ||
+            error instanceof z.ZodError
+          )
+            throw error;
+          throw new ApiError(
+            502,
+            "simulation_unavailable",
+            "Safe simulation could not be completed. Check the approvals and transaction details, then try again.",
+          );
+        }
+      },
+      "simulation",
+    ),
+  );
+  app.get("/api/execution", (context) =>
+    withRead(context, async (signal) => {
+      const reference = executionReferenceSchema.parse(
+        z
+          .strictObject({
+            chainId: chainKey.transform(Number),
+            safe: z.string(),
+            transactionHash: z.string(),
+          })
+          .parse(context.req.query()),
+      );
+      const chain = selectedChain(context, reference.chainId);
+      return context.json(
+        await readExecutionLookup(reference, clientFactory(chain, signal), signal),
+      );
     }),
   );
   const apiNotFound = (context: ServiceContext) =>

@@ -255,6 +255,40 @@ describe("CLI process boundaries", () => {
     expect(result.stderr).toMatch(/Unknown option.*sfae/);
   });
 
+  it.each(["0", "-1", "01", "1.5", "16777217", "1e6"])(
+    "rejects invalid outer gas limit %s before files or RPC",
+    (gasLimit) => {
+      const result = run(["simulate", `--gas-limit=${gasLimit}`]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/--gas-limit must be a decimal integer/);
+    },
+  );
+
+  it("accepts an explicit gas limit without changing offline proposal boundaries", async () => {
+    const filename = join(directory, "proposal.json");
+    const signatures = join(directory, "signatures.json");
+    const original = JSON.stringify(proposal);
+    await writeFile(filename, original);
+    await writeFile(signatures, "[]");
+    const result = run([
+      "simulate",
+      "--proposal",
+      filename,
+      "--signatures",
+      signatures,
+      "--rpc-url",
+      "http://127.0.0.1:1",
+      "--gas-limit",
+      "1000000",
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/Set SAFU_PRIVATE_KEY/);
+    expect(await readFile(filename, "utf8")).toBe(original);
+    expect(run(["decode", "--gas-limit", "1000000"]).stderr).toMatch(
+      /only supported for simulate and execute/,
+    );
+  });
+
   it.each(["inspect", "decode"])(
     "%s refuses oversized input before parsing JSON or contacting RPC",
     async (command) => {

@@ -118,3 +118,25 @@ These are local EOA tests. They do not prove passkey or physical-device signing,
 recovery, production bytecode identity, an audited Safu adapter, public-chain
 execution, or a deployed coordinator. See [implementation state](STATE.md) for
 separate local, CI, and deployment evidence.
+
+## Browser runtime identity
+
+The browser simulation boundary separately verifies the proxy code, slot-zero
+singleton address and singleton code at its pinned block. The accepted hashes
+come from official Safe npm artifacts and the published deployment registry,
+with exact package integrity, source revisions and evidence recorded in
+[contracts-runtime-provenance.json](contracts-runtime-provenance.json). Proxy
+and singleton releases need not match after a migration; each must be recognized.
+
+Recognized browser execution runtimes currently cover Safe and SafeL2 1.3.0,
+1.4.1 and 1.5.0. Import, review, EOA approval and export also support 1.4.0, but
+there is no accepted official 1.4.0 runtime artifact in this table. ZKsync-specific
+runtimes are not inferred from EVM source builds. An unsupported runtime leaves
+review and export available and refuses browser execution.
+
+The three exact upstream 1.5.0 creation/runtime artifacts used by the browser
+fixture are vendored with their own provenance and licenses under
+[contracts/artifacts/safe-1.5.0](../contracts/artifacts/safe-1.5.0/README.md).
+They are distinct from the metadata-disabled source fixtures in the eight-release
+CLI matrix. Runtime identity establishes known account code, not benign targets,
+guards, modules, owners or simulation freshness at eventual inclusion.

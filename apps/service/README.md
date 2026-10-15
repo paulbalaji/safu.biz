@@ -40,16 +40,18 @@ override it for a development fixture. The combined configuration is capped at
 
 ## API
 
-| Route                                           | Result                                                                                  |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET /api/discovery/chains`                     | Configured chain IDs with optional candidate-index coverage                             |
-| `GET /api/discovery?chainId=1&owner=…&offset=0` | Up to 20 candidate Safe addresses and local pagination offset                           |
-| `POST /api/import/verify`                       | Fresh owner membership for at most four selected accounts                               |
-| `GET /api/health`                               | `{ "status": "ok" }`                                                                    |
-| `GET /api/chains`                               | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
-| `GET /api/safe?chainId=1&address=…`             | Safe state at one fetched block                                                         |
-| `GET /api/balance?chainId=1&address=…`          | Native balance and its fetched block, in exact base units                               |
-| `POST /api/proposal/inspect`                    | Canonical proposal inspection at one fetched block                                      |
+| Route                                                   | Result                                                                                  |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /api/discovery/chains`                             | Configured chain IDs with optional candidate-index coverage                             |
+| `GET /api/discovery?chainId=1&owner=…&offset=0`         | Up to 20 candidate Safe addresses and local pagination offset                           |
+| `POST /api/import/verify`                               | Fresh owner membership for at most four selected accounts                               |
+| `GET /api/health`                                       | `{ "status": "ok" }`                                                                    |
+| `GET /api/chains`                                       | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
+| `GET /api/safe?chainId=1&address=…`                     | Safe state at one fetched block                                                         |
+| `GET /api/balance?chainId=1&address=…`                  | Native balance and its fetched block, in exact base units                               |
+| `POST /api/proposal/simulate`                           | Bounded exact-quorum simulation with recognized runtime identity                        |
+| `GET /api/execution?chainId=1&safe=…&transactionHash=…` | Read-only transaction and canonical receipt evidence                                    |
+| `POST /api/proposal/inspect`                            | Canonical proposal inspection at one fetched block                                      |
 
 Balance reads pin `eth_getBalance` to a fetched block after checking the provider chain ID.
 They are refreshed independently from account state and never establish signing readiness.
@@ -67,9 +69,7 @@ bytecode or the meaning of arbitrary transaction targets.
 
 JSON input is limited to 1 MiB of actual streamed bytes, with a five-second body
 deadline. RPC responses are bounded to 1 MiB of actual streamed bytes before JSON parsing.
-Contract-selected CCIP Read gateways are disabled, redirects are not followed,
-and the default transport permits only chain ID, block number, balance and
-contract-call reads. RPC requests use no retries, a five-second transport timeout, and a
+Redirects are not followed. RPC requests use no retries, a five-second transport timeout, and a
 ten-second total read deadline with cancellation. Admission is bounded to eight
 concurrent reads and thirty attempts per minute per client IP within an isolate;
 the rate map has at most 512 entries. These local bounds do not establish a
@@ -141,3 +141,30 @@ automatically forever. Selected import
 verification uses the RPC bucket and the same ten-second deadline; cancellation
 stops queued account reads. Responses and logs never include API keys or provider
 connection strings.
+
+## Execution reads
+
+Simulation accepts only a strict canonical proposal, packed EIP-712 EOA quorum
+and sender address. There is no caller-selected RPC, state override or transaction
+submission endpoint. Contract-selected CCIP Read gateways are disabled. The browser policy requires zero signed refund gas price,
+zero gas token and zero refund receiver; other imported proposals remain reviewable
+and exportable without rewriting any signed field.
+
+The service pins account reads, runtime identity, gas estimation and `eth_call`
+to one block, rechecks its hash, and requires an exact `execTransaction` true
+return at the chosen outer gas and explicit quoted gas price. The estimate RPC
+receives the smaller of the block gas limit and 16,777,216 as its gas ceiling.
+The initial gas limit is buffered once within that ceiling. Execution rechecks
+the explicit reviewed `outerGasLimit` and `outerGasPrice` pair without obtaining
+a different estimate or quote; a price below the pinned base fee is refused. There is no iterative
+gas search or replacement transaction. Recognized browser runtime coverage and
+remaining limits are documented in [browser execution](../../docs/browser-execution.md).
+
+Simulation has a separate six-attempt-per-minute IP bucket and at most two
+active slots within the existing eight, with no queue. These isolate-local
+bounds are not a global provider quota. The read-only execution lookup uses
+the ordinary read bucket, verifies chain and canonical block identity, and
+returns at most 64 selected Safe outcome logs without truncating evidence.
+Missing transactions or receipts remain pending; inconsistent or oversized
+evidence is explicitly unverified. Neither endpoint establishes finality or
+authorizes a wallet request.

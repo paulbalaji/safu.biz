@@ -44,35 +44,85 @@ export interface SafeExecutionReceipt {
   }[];
 }
 
-/** The version must come from fresh onchain inspection, never proposal JSON. */
+export type SafeExecutionOutcome =
+  | { status: "included" | "inner-failure" | "reverted" }
+  | {
+      status: "unverified";
+      reason: "missing_outcome" | "malformed_outcome" | "ambiguous_outcome" | "invalid_receipt";
+    };
+
+/**
+ * Reads Safe outcome evidence only, not transaction identity, token effects or
+ * finality. The version must come from fresh onchain inspection, never proposal
+ * JSON. The caller separately verifies submitted transaction and canonical block.
+ */
+export function readSafeExecutionOutcome(
+  input: SafeProposal,
+  version: SafeVersion,
+  receipt: SafeExecutionReceipt,
+): SafeExecutionOutcome {
+  const proposal = parseProposal(input);
+  const selectedVersion = safeVersionSchema.parse(version);
+  if (receipt.status === "reverted") return { status: "reverted" };
+  if (receipt.status !== "success") return { status: "unverified", reason: "invalid_receipt" };
+  const abi = safeExecutionEventsAbi(selectedVersion);
+  const indexedHash = executionCapabilities[selectedVersion].indexedHash;
+  const topicCount = indexedHash ? 2 : 1;
+  const dataLength = indexedHash ? 66 : 130;
+  let successes = 0;
+  let failures = 0;
+  for (const log of receipt.logs) {
+    let source: Address;
+    try {
+      source = getAddress(log.address);
+    } catch {
+      return { status: "unverified", reason: "invalid_receipt" };
+    }
+    if (source !== proposal.safe) continue;
+    const rawTopic = log.topics[0];
+    const topic: Hex | undefined =
+      rawTopic === undefined ? undefined : `0x${rawTopic.slice(2).toLowerCase()}`;
+    if (topic !== successTopic && topic !== failureTopic) continue;
+    if (
+      log.removed ||
+      log.topics.length !== topicCount ||
+      log.data.length !== dataLength ||
+      !/^0x[0-9a-fA-F]+$/.test(log.data) ||
+      !log.topics.every((value) => /^0x[0-9a-fA-F]{64}$/.test(value))
+    ) {
+      return { status: "unverified", reason: "malformed_outcome" };
+    }
+    try {
+      const event = decodeEventLog({
+        abi,
+        topics: [topic, ...log.topics.slice(1)],
+        data: log.data,
+        strict: true,
+      });
+      if (event.args.txHash.toLowerCase() !== proposal.safeTxHash) continue;
+      if (event.eventName === "ExecutionFailure") failures += 1;
+      else successes += 1;
+    } catch {
+      return { status: "unverified", reason: "malformed_outcome" };
+    }
+  }
+  // A delegatecall can fabricate events from the Safe address. Contradictory or
+  // duplicate outcomes cannot establish either successful or failed execution.
+  if (successes + failures > 1) return { status: "unverified", reason: "ambiguous_outcome" };
+  if (successes === 1) return { status: "included" };
+  if (failures === 1) return { status: "inner-failure" };
+  return { status: "unverified", reason: "missing_outcome" };
+}
+
+/** Strict CLI wrapper: every result except one proven success still throws. */
 export function assertSafeExecutionReceipt(
   input: SafeProposal,
   version: SafeVersion,
   receipt: SafeExecutionReceipt,
 ): void {
-  const proposal = parseProposal(input);
-  const selectedVersion = safeVersionSchema.parse(version);
-  const abi = safeExecutionEventsAbi(selectedVersion);
-  const indexedHash = executionCapabilities[selectedVersion].indexedHash;
-  const topicCount = indexedHash ? 2 : 1;
-  const dataLength = indexedHash ? 66 : 130;
-  const failure = () =>
-    new Error(
+  if (readSafeExecutionOutcome(input, version, receipt).status !== "included") {
+    throw new Error(
       `Safe execution failed or success evidence is missing; inspect ${receipt.transactionHash} before retrying`,
     );
-  if (receipt.status !== "success") throw failure();
-  let successes = 0;
-  for (const log of receipt.logs) {
-    if (getAddress(log.address) !== proposal.safe) continue;
-    const [topic, ...rest] = log.topics;
-    if (topic !== successTopic && topic !== failureTopic) continue;
-    if (log.removed || log.topics.length !== topicCount || log.data.length !== dataLength)
-      throw failure();
-    const event = decodeEventLog({ abi, topics: [topic, ...rest], data: log.data, strict: true });
-    if (event.args.txHash.toLowerCase() !== proposal.safeTxHash) continue;
-    if (event.eventName === "ExecutionFailure") throw failure();
-    successes += 1;
   }
-  // More than one matching outcome can include a fabricated event from a delegatecall.
-  if (successes !== 1) throw failure();
 }

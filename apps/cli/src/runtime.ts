@@ -2,8 +2,8 @@ import {
   assertSafeExecutionReceipt,
   inspectProposal,
   safeTypedData,
-  validateAndPackSignatures,
-  encodeExecuteTransaction,
+  prepareSafeExecution,
+  type SafeExecutionOptions,
   type SafeProposal,
   type OwnerSignature,
 } from "@safu/core";
@@ -12,7 +12,6 @@ import {
   createWalletClient,
   defineChain,
   http,
-  type Address,
   type PublicClient,
   type HttpTransport,
 } from "viem";
@@ -62,41 +61,22 @@ export async function signProposal(
   };
 }
 
-export async function prepareExecution(
-  proposal: SafeProposal,
-  signatures: readonly OwnerSignature[],
-  client: SafeClient,
-  sender: Address,
-) {
-  const state = await inspectProposal(proposal, client);
-  requireCurrentNonce(state);
-  const packed = await validateAndPackSignatures(
-    proposal,
-    signatures,
-    state.owners,
-    state.threshold,
-  );
-  const data = encodeExecuteTransaction(proposal, packed);
-  const result = await client.call({
-    account: sender,
-    to: proposal.safe,
-    data,
-    blockNumber: state.blockNumber,
-  });
-  if (result.data !== `0x${"0".repeat(63)}1`)
-    throw new Error("Safe simulation did not return success");
-  return { data, state };
-}
-
 export async function executeProposal(
   proposal: SafeProposal,
   signatures: readonly OwnerSignature[],
   rpcUrl: string,
   privateKey: string,
+  options: SafeExecutionOptions = {},
 ) {
   const client = connect(rpcUrl);
   const account = localAccount(privateKey);
-  const { data, state } = await prepareExecution(proposal, signatures, client, account.address);
+  const { data, state, gas, gasPrice } = await prepareSafeExecution(
+    proposal,
+    signatures,
+    client,
+    account.address,
+    options,
+  );
   const chain = defineChain({
     id: proposal.chainId,
     name: `Chain ${proposal.chainId}`,
@@ -108,7 +88,15 @@ export async function executeProposal(
     chain,
     transport: http(rpcUrl, { timeout: 15_000, retryCount: 0 }),
   });
-  const transactionHash = await wallet.sendTransaction({ to: proposal.safe, data });
+  options.signal?.throwIfAborted();
+  const transactionHash = await wallet.sendTransaction({
+    to: proposal.safe,
+    data,
+    gas,
+    gasPrice,
+    value: 0n,
+    type: "legacy",
+  });
   // Persist/report the accepted hash before waiting: a timeout does not imply failure.
   process.stderr.write(`Submitted transaction ${transactionHash}\n`);
   const receipt = await client.waitForTransactionReceipt({

@@ -1,5 +1,8 @@
 {
   "ignorePatterns": [
+    "contracts/artifacts/safe-1.5.0/Safe.json",
+    "contracts/artifacts/safe-1.5.0/SafeL2.json",
+    "contracts/artifacts/safe-1.5.0/SafeProxy.json",
     "pnpm-lock.yaml",
     "contracts/**/*.sol",
     "contracts/dependencies/**",

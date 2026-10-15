@@ -15,6 +15,8 @@ import {
   type SafeVersion,
 } from "../src/index.js";
 
+import { readSafeExecutionOutcome, type SafeExecutionOutcome } from "../src/execution.js";
+
 const safe = "0x4444444444444444444444444444444444444444";
 const transactionHash: Hex = `0x${"11".repeat(32)}`;
 const proposal = createProposal({
@@ -130,5 +132,190 @@ describe.each(SUPPORTED_SAFE_VERSIONS)("Safe %s execution receipt", (version) =>
         receipt([{ ...success, data: concatHex([success.data, "0x00"]) }]),
       ),
     ).toThrow(/success evidence/);
+  });
+});
+
+// SafeL2 inherits these exact outcome declarations from its corresponding base
+// release; the version, not the implementation's L2 label, selects this layout.
+describe.each(SUPPORTED_SAFE_VERSIONS)("Safe %s structured outcome (base and L2)", (version) => {
+  const success = log(version);
+  const failure = log(version, "ExecutionFailure");
+  const otherHash = log(version, "ExecutionSuccess", transactionHash);
+  const otherFailure = log(version, "ExecutionFailure", transactionHash);
+  const wrongLayout = log(version === "1.3.0" ? "1.4.1" : "1.3.0");
+  const cases: {
+    name: string;
+    logs: readonly EvidenceLog[];
+    outer?: SafeExecutionReceipt["status"];
+    expected: SafeExecutionOutcome;
+  }[] = [
+    { name: "one success", logs: [success], expected: { status: "included" } },
+    { name: "one inner failure", logs: [failure], expected: { status: "inner-failure" } },
+    { name: "outer revert", logs: [], outer: "reverted", expected: { status: "reverted" } },
+    {
+      name: "outer revert overrides unexpected logs",
+      logs: [success],
+      outer: "reverted",
+      expected: { status: "reverted" },
+    },
+    {
+      name: "missing outcome",
+      logs: [],
+      expected: { status: "unverified", reason: "missing_outcome" },
+    },
+    {
+      name: "wrong Safe",
+      logs: [{ ...success, address: zeroAddress }],
+      expected: { status: "unverified", reason: "missing_outcome" },
+    },
+    {
+      name: "wrong hash",
+      logs: [otherHash],
+      expected: { status: "unverified", reason: "missing_outcome" },
+    },
+    {
+      name: "wrong failure hash",
+      logs: [otherFailure],
+      expected: { status: "unverified", reason: "missing_outcome" },
+    },
+    {
+      name: "unrelated valid hash ignored",
+      logs: [otherHash, otherFailure, success],
+      expected: { status: "included" },
+    },
+    {
+      name: "unrelated hash does not mask failure",
+      logs: [otherHash, failure],
+      expected: { status: "inner-failure" },
+    },
+    {
+      name: "unrelated Safe malformed log ignored",
+      logs: [{ ...success, address: zeroAddress, data: "0x" }, success],
+      expected: { status: "included" },
+    },
+    {
+      name: "wrong release layout",
+      logs: [wrongLayout],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "duplicate success",
+      logs: [success, success],
+      expected: { status: "unverified", reason: "ambiguous_outcome" },
+    },
+    {
+      name: "duplicate failure",
+      logs: [failure, failure],
+      expected: { status: "unverified", reason: "ambiguous_outcome" },
+    },
+    {
+      name: "contradictory success then failure",
+      logs: [success, failure],
+      expected: { status: "unverified", reason: "ambiguous_outcome" },
+    },
+    {
+      name: "contradictory failure then success",
+      logs: [failure, success],
+      expected: { status: "unverified", reason: "ambiguous_outcome" },
+    },
+    {
+      name: "removed success",
+      logs: [{ ...success, removed: true }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "removed failure",
+      logs: [{ ...failure, removed: true }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "removed unrelated hash is not valid evidence",
+      logs: [{ ...otherHash, removed: true }, success],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "trailing data",
+      logs: [{ ...success, data: concatHex([success.data, "0x00"]) }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "missing data",
+      logs: [{ ...success, data: "0x" }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "same-length nonhex data",
+      logs: [{ ...success, data: `0xgg${success.data.slice(4)}` }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "extra topic",
+      logs: [{ ...success, topics: [...success.topics, transactionHash] }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "malformed outcome after success",
+      logs: [success, { ...failure, data: "0x" }],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "malformed outcome before success",
+      logs: [{ ...failure, data: "0x" }, success],
+      expected: { status: "unverified", reason: "malformed_outcome" },
+    },
+    {
+      name: "malformed address",
+      logs: [{ ...success, address: "0x00" }],
+      expected: { status: "unverified", reason: "invalid_receipt" },
+    },
+  ];
+  it.each(cases)(
+    "classifies $name without claiming effects or finality",
+    ({ logs, outer, expected }) => {
+      const evidence = receipt(logs, outer ?? "success");
+      expect(readSafeExecutionOutcome(proposal, version, evidence)).toEqual(expected);
+      if (expected.status === "included") {
+        expect(() => assertSafeExecutionReceipt(proposal, version, evidence)).not.toThrow();
+      } else {
+        expect(() => assertSafeExecutionReceipt(proposal, version, evidence)).toThrow(
+          `Safe execution failed or success evidence is missing; inspect ${transactionHash} before retrying`,
+        );
+      }
+    },
+  );
+
+  it("does not classify an unknown outer status as a definite revert", () => {
+    const evidence = receipt([success]);
+    Object.defineProperty(evidence, "status", { value: "pending" });
+    expect(readSafeExecutionOutcome(proposal, version, evidence)).toEqual({
+      status: "unverified",
+      reason: "invalid_receipt",
+    });
+    expect(() => assertSafeExecutionReceipt(proposal, version, evidence)).toThrow(transactionHash);
+  });
+
+  it("treats mixed-case hex topics as the same evidence for success and conflicts", () => {
+    const uppercase = (entry: EvidenceLog): EvidenceLog => ({
+      ...entry,
+      topics: entry.topics.map((topic): Hex => `0x${topic.slice(2).toUpperCase()}`),
+    });
+    expect(readSafeExecutionOutcome(proposal, version, receipt([uppercase(success)]))).toEqual({
+      status: "included",
+    });
+    expect(
+      readSafeExecutionOutcome(proposal, version, receipt([success, uppercase(success)])),
+    ).toEqual({ status: "unverified", reason: "ambiguous_outcome" });
+    expect(
+      readSafeExecutionOutcome(proposal, version, receipt([success, uppercase(failure)])),
+    ).toEqual({ status: "unverified", reason: "ambiguous_outcome" });
+    expect(() =>
+      assertSafeExecutionReceipt(proposal, version, receipt([success, uppercase(failure)])),
+    ).toThrow(transactionHash);
+  });
+
+  it("keeps canonical proposal/hash validation before accepting any receipt status", () => {
+    const forged = { ...proposal, safeTxHash: transactionHash };
+    expect(() => readSafeExecutionOutcome(forged, version, receipt([success]))).toThrow();
+    expect(() => readSafeExecutionOutcome(forged, version, receipt([], "reverted"))).toThrow();
   });
 });

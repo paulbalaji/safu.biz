@@ -15,6 +15,8 @@ export interface ApprovalCollectionProps {
   proposal: SafeProposal;
   inspection?: ProposalInspectionSnapshot | undefined;
   ownSignature?: OwnerSignature | undefined;
+  entries: readonly OwnerSignature[];
+  onEntriesChange: (entries: OwnerSignature[]) => void;
   disabled?: boolean | undefined;
   onBusyChange?: (busy: boolean) => void;
   onMessage?: (message: string) => void;
@@ -36,10 +38,6 @@ function snapshotIdentity(inspection: ProposalInspectionSnapshot | undefined) {
 
 export function ApprovalCollection(props: ApprovalCollectionProps) {
   const { proposal, inspection, ownSignature, disabled = false } = props;
-  const [collection, setCollection] = useState<{ hash: string; entries: OwnerSignature[] }>({
-    hash: proposal.safeTxHash,
-    entries: [],
-  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -48,9 +46,9 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   const revision = useRef(0);
   const live = useRef(props);
   live.current = props;
-  const entries = collection.hash === proposal.safeTxHash ? collection.entries : [];
-  const collectionRef = useRef(collection);
-  collectionRef.current = collection;
+  const entries = props.entries;
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
   const current = snapshotFor(proposal, inspection);
   const snapshotKey = snapshotIdentity(current);
   const available = current !== undefined;
@@ -105,9 +103,8 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     try {
       const verified = await verifyApprovalFiles(proposal, files, context.owners, isCurrent);
       if (!isCurrent()) return;
-      const previous = collectionRef.current;
-      const merged = mergeApprovalEntries(previous.hash === hash ? previous.entries : [], verified);
-      setCollection({ hash, entries: merged });
+      const merged = mergeApprovalEntries(entriesRef.current, verified);
+      live.current.onEntriesChange(merged);
       tellMessage(
         `${verified.length} ${verified.length === 1 ? "owner approval checked" : "owner approvals checked"}. Each owner counts once.`,
       );
@@ -125,10 +122,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     const stopped = busy;
     revision.current += 1;
     changeBusy(false);
-    setCollection((previous) => ({
-      ...previous,
-      entries: previous.entries.filter((entry) => entry.owner !== owner),
-    }));
+    live.current.onEntriesChange(entriesRef.current.filter((entry) => entry.owner !== owner));
     setError(undefined);
     tellMessage(
       stopped
@@ -241,7 +235,10 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         onDrop={drop}
       >
         <p>Import approvals from other owners</p>
-        <span>Choose or drop JSON approval files. They are read locally, never uploaded.</span>
+        <span>
+          Choose or drop JSON approval files. Files are read locally; simulation shares the proposal
+          and approval quorum with Safu’s read service.
+        </span>
         <input
           id="approval-files"
           data-testid="approval-files"
