@@ -46,7 +46,8 @@ describe("public CLI errors", () => {
     const message = publicErrorMessage(new BaseError(reflected, { cause: error }));
     expect(message).toContain(label);
     expect(message).toContain("Inspect any accepted transaction before retrying.");
-    expect(message).not.toMatch(/rpc\.example|private-value|\u001b|viem@|Details:|URL:/);
+    expect(message).not.toMatch(/rpc\.example|private-value|viem@|Details:|URL:/);
+    expect(message).not.toContain("\u001b");
     expect(message).not.toContain(hash);
   });
 
