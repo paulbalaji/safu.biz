@@ -26,6 +26,10 @@
     "./native-batch": {
       "types": "./dist/native-batch.d.ts",
       "import": "./dist/native-batch.js"
+    },
+    "./approval-publication": {
+      "types": "./dist/approval-publication.d.ts",
+      "import": "./dist/approval-publication.js"
     }
   },
   "scripts": {

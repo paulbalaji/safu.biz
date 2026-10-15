@@ -95,8 +95,9 @@ export function assertInspection(proposal: SafeProposal, inspection: ProposalIns
   }
 }
 
-export function downloadJson(filename: string, value: unknown) {
-  const blob = new Blob([`${JSON.stringify(value, null, 2)}\n`], { type: "application/json" });
+export function downloadJson(filename: string, value: unknown, space: 0 | 2 = 2) {
+  const text = JSON.stringify(value, null, space);
+  const blob = new Blob([space === 0 ? text : `${text}\n`], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
