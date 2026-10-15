@@ -125,7 +125,10 @@ export function SafePicker(props: SafePickerProps) {
                   data-chain-id={saved.chainId}
                   data-safe-address={saved.safe}
                   aria-current={current ? "true" : undefined}
-                  onClick={() => props.onSelect(saved.id)}
+                  onClick={() => {
+                    restoreFocus.current = current;
+                    props.onSelect(saved.id);
+                  }}
                 >
                   <span className="safe-picker-description">
                     <strong>{saved.name}</strong>

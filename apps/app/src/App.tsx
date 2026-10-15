@@ -690,6 +690,12 @@ export function App() {
 
   async function inspect(next: SafeProposal) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
+    const previousDownloadRequested =
+      previousSignature !== undefined &&
+      downloadedApprovals?.hash === next.safeTxHash &&
+      downloadedApprovals.records.includes(
+        `${previousSignature.owner}:${previousSignature.signature}`,
+      );
     const token = invalidate(true);
     setProposal(next);
     if (proposal?.safeTxHash !== next.safeTxHash) setPeerCollection(undefined);
@@ -709,8 +715,25 @@ export function App() {
       setInspection(state);
       // An already verified EOA approval still binds the same canonical hash.
       // Retain it only when the fresh account snapshot still admits that owner/nonce.
-      if (previousSignature && state.nonceMatches && state.owners.includes(previousSignature.owner))
+      if (
+        previousSignature &&
+        state.nonceMatches &&
+        state.owners.includes(previousSignature.owner)
+      ) {
         setSignature(previousSignature);
+        // Restore only the existing marker for the exact approval admitted by this fresh
+        // snapshot. Temporary clearing during inspection must not imply a new signature.
+        if (previousDownloadRequested)
+          setDownloadedApprovals((previous) => ({
+            hash: next.safeTxHash,
+            records: [
+              ...new Set([
+                ...(previous?.hash === next.safeTxHash ? previous.records : []),
+                `${previousSignature.owner}:${previousSignature.signature}`,
+              ]),
+            ],
+          }));
+      }
       setChainId(String(next.chainId));
       setAddress(next.safe);
       setFeedback(
