@@ -152,6 +152,17 @@ describe("optional candidate discovery", () => {
     expect(init?.redirect).toBe("manual");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic.key");
   });
+  it("preserves the global receiver required by the Workers Fetch implementation", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(function (this: unknown) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(indexedPage([safe]));
+    });
+    const { app } = discovery(fetcher);
+    const result = discoveryResponseSchema.parse(await (await app.request(path, {}, env)).json());
+    expect(result.status).toBe("ok");
+    expect(result.safes).toEqual([safe]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("derives pagination locally and never fetches a supplied next URL", async () => {
     const { app, fetcher } = discovery(
       vi.fn<typeof fetch>().mockResolvedValue(

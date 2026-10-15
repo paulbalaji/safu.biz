@@ -83,6 +83,13 @@ Run the package typecheck and tests after building the shared core. The root
 build produces browser assets before the Worker bundle. Local tests, a Worker
 build, remote CI, deployment, and live readback are separate verification gates.
 
+Discovery release checks must also fetch a real nonempty candidate page through
+the deployed Worker and verify one public account through RPC. Node fetch mocks
+do not establish Workers transport compatibility: Workers requires a global
+receiver for native Fetch and supports manual/follow redirect modes. An explicit
+`unavailable` response preserves manual import but does not pass the live discovery
+acceptance gate. Do not log upstream credentials or private proposal data.
+
 ## Optional account discovery
 
 Discovery is an import convenience, not a pending proposal store or authorization
