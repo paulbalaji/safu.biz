@@ -62,4 +62,7 @@ tests, eight CLI subprocess tests, 15 Foundry tests (including two fuzz tests wi
 The CLI demo executed native, ERC-20, and MultiSend transactions against an owned
 isolated Anvil instance, verified destination effects and nonce three, compared
 16 TypeScript hashes with the deployed Safe, and refused consumed-nonce retries.
-These results do not substitute for the exact-commit remote Depot run.
+The same checks passed on Linux in the personal Depot organization at source
+`a8cda8c62d96c935902b2ae36fbf90ba47d3492f`: workflow
+[`hfd0ml0hcx`](https://depot.dev/orgs/btnr1wk3ww/workflows/hfd0ml0hcx). Both
+`ci / verify` and `ci / secrets` reported success from Depot Code Access.
