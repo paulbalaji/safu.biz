@@ -7,6 +7,7 @@ import {
   contractAbiEvidenceSchema,
   createProposal,
   safeStateSchema,
+  type ContractAbiEvidence,
   type SafeProposal,
 } from "@safu/core";
 import { encodeFunctionData, parseAbi, zeroAddress, type Address } from "viem";
@@ -17,6 +18,7 @@ export interface ContractAbiWorkerBrowserInput {
   token: Address;
   chainId: number;
   reportDirectory: string;
+  expectedEvidence: ContractAbiEvidence;
   recipient?: Address;
 }
 
@@ -137,7 +139,9 @@ export async function runContractAbiWorkerBrowser(
     await page.getByTestId("lookup-contract-abi").click();
     const response = await evidenceResponse;
     assert.equal(response.status(), 200);
-    const evidence = contractAbiEvidenceSchema.parse(await response.json());
+    // Assert what the user actually sees against the independently fetched
+    // Worker oracle. CDP response bodies are not retained reliably on Linux.
+    const evidence = contractAbiEvidenceSchema.parse(input.expectedEvidence);
     assert.equal(evidence.chainId, input.chainId);
     assert.equal(evidence.address, input.token);
     const result = page.getByTestId("contract-abi-result");
@@ -211,7 +215,7 @@ export async function runContractAbiWorkerBrowser(
       blockHash: evidence.blockHash,
       runtimeCodeHash: evidence.runtimeCodeHash,
       abiDigest: evidence.abiDigest,
-      source: evidence.source,
+      sourceReference: evidence.source,
       argumentsShown,
       requests,
       geometry,

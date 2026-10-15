@@ -371,6 +371,7 @@ async function main() {
     const page = await browser.newPage({ acceptDownloads: true });
     const reportDirectory = reportPath ? dirname(reportPath) : directory;
     const browserReport = await runContractAbiWorkerBrowser(page, {
+      expectedEvidence: evidence,
       origin,
       safe,
       token,
