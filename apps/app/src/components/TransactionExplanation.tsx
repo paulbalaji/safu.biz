@@ -5,6 +5,7 @@ import { Icon } from "../Icon.js";
 import type { NativeCurrency } from "../proposals.js";
 import "./TransactionExplanation.css";
 import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
+import { ContractAbiCandidates } from "./ContractAbiCandidates.js";
 
 type Call = ProposalExplanation["root"];
 type Candidate = Call["candidates"][number];
@@ -110,10 +111,12 @@ function BatchCall({
   child,
   index,
   currency,
+  explanation,
 }: {
   child: Call;
   index: number;
   currency: NativeCurrency | undefined;
+  explanation: ProposalExplanation;
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
@@ -145,7 +148,7 @@ function BatchCall({
         </summary>
         {expanded && (
           <div className="explanation-child-body">
-            <CallDetails call={child} currency={currency} />
+            <CallDetails call={child} currency={currency} explanation={explanation} />
             <details className="explanation-raw">
               <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
               <textarea
@@ -164,7 +167,15 @@ function BatchCall({
   );
 }
 
-function CallDetails({ call, currency }: { call: Call; currency: NativeCurrency | undefined }) {
+function CallDetails({
+  call,
+  currency,
+  explanation,
+}: {
+  call: Call;
+  currency: NativeCurrency | undefined;
+  explanation: ProposalExplanation;
+}) {
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
   const issues = call.issues.filter((issue) => issue.code !== "unverified_candidates");
@@ -236,10 +247,23 @@ function CallDetails({ call, currency }: { call: Call; currency: NativeCurrency 
         </ul>
       )}
       {call.selector !== null && <FunctionSignatureCandidates key={call.data} data={call.data} />}
+      {call.selector !== null && (
+        <ContractAbiCandidates
+          chainId={explanation.chainId}
+          proposalHash={explanation.safeTxHash}
+          call={call}
+        />
+      )}
       {call.children !== undefined && (
         <ol className="explanation-calls" aria-label="Possible batch calls in order">
           {call.children.map((child, index) => (
-            <BatchCall key={child.path.join(".")} child={child} index={index} currency={currency} />
+            <BatchCall
+              key={child.path.join(".")}
+              child={child}
+              index={index}
+              currency={currency}
+              explanation={explanation}
+            />
           ))}
         </ol>
       )}
@@ -277,7 +301,7 @@ export function TransactionExplanation({ explanation, nativeCurrency }: Props) {
           {call.operation === 1 ? "DELEGATECALL" : "CALL"}
         </span>
       </div>
-      <CallDetails call={call} currency={nativeCurrency} />
+      <CallDetails call={call} currency={nativeCurrency} explanation={explanation} />
       <p className="explanation-footnote">
         This explains the calldata, not an execution result. The exact signed fields follow below.
       </p>
