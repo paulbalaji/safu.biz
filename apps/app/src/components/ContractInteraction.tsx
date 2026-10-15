@@ -20,6 +20,7 @@ interface Props {
   draft: ContractDraft;
   disabled: boolean;
   onChange(draft: ContractDraft): void;
+  onLookupResult(draft: ContractDraft): void;
   onReview(call: EncodedContractCall): void;
 }
 const reasons = {
@@ -28,7 +29,14 @@ const reasons = {
   selector_collision: "Another ABI function has the same selector. Use the raw transaction flow.",
 };
 
-export function ContractInteraction({ safe, draft, disabled, onChange, onReview }: Props) {
+export function ContractInteraction({
+  safe,
+  draft,
+  disabled,
+  onChange,
+  onLookupResult,
+  onReview,
+}: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const request = useRef<AbortController | undefined>(undefined);
@@ -110,7 +118,7 @@ export function ContractInteraction({ safe, draft, disabled, onChange, onReview 
       if (evidence.chainId !== safe.chainId || evidence.address !== target)
         throw new AppError("The returned ABI does not match the selected contract and network.");
       contractCallFunctions(evidence);
-      onChange({ target: evidence.address, evidence, signature: "", values: [] });
+      onLookupResult({ target: evidence.address, evidence, signature: "", values: [] });
     } catch (cause) {
       if (!controller.signal.aborted && token === revision.current)
         setError(

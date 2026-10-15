@@ -414,6 +414,13 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       }
     }
     await lateLookup(async () => {
+      await page.getByTestId("change-wallet").click();
+      await page.getByTestId("wallet-chooser").waitFor();
+    });
+    await page.getByTestId("wallet-chooser").waitFor();
+    assert.equal(await page.getByTestId("contract-function").count(), 1);
+    await page.getByTestId("close-wallet-chooser").click();
+    await lateLookup(async () => {
       await page.getByTestId("cancel-contract-lookup").click();
       await page.getByTestId("contract-target").fill(input.safe);
     });
@@ -434,7 +441,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       "Late evidence cannot reopen a dismissed form",
     );
     assert.equal(walletMethods.length, walletAfterExecution);
-    assert.equal(apiRequests.filter((path) => path === "/api/contract-abi").length, 4);
+    assert.equal(apiRequests.filter((path) => path === "/api/contract-abi").length, 5);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     return {

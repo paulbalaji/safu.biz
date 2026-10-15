@@ -158,6 +158,7 @@ describe("contract form review evidence boundary", () => {
         draft={emptyContractDraft()}
         disabled={false}
         onChange={unexpected}
+        onLookupResult={unexpected}
         onReview={unexpected}
       />,
     );

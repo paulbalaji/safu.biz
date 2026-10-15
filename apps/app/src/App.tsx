@@ -2307,6 +2307,7 @@ export function App() {
                 draft={contractDraft}
                 disabled={busy || walletBusy}
                 onChange={changeContractDraft}
+                onLookupResult={setContractDraft}
                 onReview={reviewContract}
               />
             </section>
