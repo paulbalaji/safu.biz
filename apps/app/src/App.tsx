@@ -1468,6 +1468,10 @@ export function App() {
 
   const selectedChain = chains.find((chain) => chain.chainId === Number(chainId));
   const proposalChain = chains.find((chain) => chain.chainId === proposal?.chainId);
+  const nativeBatchProof =
+    executionPlan?.proposal.safeTxHash === proposal?.safeTxHash
+      ? executionPlan?.simulation.nativeBatchRuntime
+      : inspection?.nativeBatchRuntime;
   const walletWrongChain =
     wallet !== undefined && proposal !== undefined && wallet.chainId !== proposal.chainId;
   const walletNotOwner =
@@ -2697,8 +2701,8 @@ export function App() {
                       />
                     )
                   )}
-                  {requiresNativeBatchRuntime(proposal) && inspection?.nativeBatchRuntime && (
-                    <NativeBatchProof proof={inspection.nativeBatchRuntime} />
+                  {requiresNativeBatchRuntime(proposal) && nativeBatchProof && (
+                    <NativeBatchProof proof={nativeBatchProof} />
                   )}
                   <TransactionFields proposal={proposal} />
                   <div className="proposal-hash">

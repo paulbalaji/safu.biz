@@ -296,6 +296,15 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
         assert.equal(simulation.sender, input.owner);
         assertNativeBatchRuntimeProof(reviewed, simulation.state, simulation.nativeBatchRuntime);
         await page.getByTestId("simulation-summary").waitFor();
+        assert.equal(
+          await page.getByTestId("native-batch-proof").count(),
+          1,
+          "The checked helper identity must remain visible when execution becomes available",
+        );
+        assert.match(
+          (await page.getByTestId("native-batch-proof").textContent()) ?? "",
+          new RegExp(NATIVE_BATCH_HELPER.codeHash),
+        );
       } else await page.getByTestId("execution-error").waitFor();
     } finally {
       clearTimeout(timer);
