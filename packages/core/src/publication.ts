@@ -270,7 +270,11 @@ export async function readPublishedProposal(
   options.signal?.throwIfAborted();
   const receipt = await client.getTransactionReceipt({ hash: reference.transactionHash });
   options.signal?.throwIfAborted();
-  const block = await client.getBlock({ blockNumber: receipt.blockNumber });
+  const header = receiptHeaderSchema.parse(receipt);
+  if (header.transactionHash !== reference.transactionHash)
+    throw new Error("Publication receipt does not match its requested transaction");
+  const block = await client.getBlock({ blockNumber: header.blockNumber });
+  options.signal?.throwIfAborted();
   const publication = recoverProposalPublication({ reference, receipt, block });
   options.signal?.throwIfAborted();
   const inspection = await inspectProposal(publication.proposal, client);

@@ -317,7 +317,13 @@ describe("one exact publication observation", () => {
 });
 
 function rpcFixture(
-  options: { chainId?: number; hash?: Hex; reorg?: boolean; cancel?: () => void } = {},
+  options: {
+    chainId?: number;
+    hash?: Hex;
+    reorg?: boolean;
+    cancel?: (method: string) => void;
+    receiptHash?: Hex;
+  } = {},
 ) {
   const input = fixture();
   let headers = 0;
@@ -327,11 +333,12 @@ function rpcFixture(
       {
         request: async ({ method, params }) => {
           calls.push(method);
-          options.cancel?.();
+          options.cancel?.(method);
           if (method === "eth_chainId") return numberToHex(options.chainId ?? 31337);
           if (method === "eth_getTransactionReceipt")
             return {
               ...input.receipt,
+              transactionHash: options.receiptHash ?? input.receipt.transactionHash,
               blockNumber: "0x15",
               status: "0x1",
               gasUsed: "0x100",
@@ -408,5 +415,26 @@ describe("fresh publication RPC recovery", () => {
       readPublishedProposal(reference, client, { signal: controller.signal }),
     ).rejects.toThrow();
     expect(calls).toEqual(["eth_chainId"]);
+  });
+  it("refuses a wrong receipt before a header read, and a cancelled header before Safe inspection", async () => {
+    const wrong = rpcFixture({ receiptHash: numberToHex(123, { size: 32 }) });
+    await expect(readPublishedProposal(wrong.reference, wrong.client)).rejects.toThrow(
+      /requested transaction/,
+    );
+    expect(wrong.calls).toEqual(["eth_chainId", "eth_getTransactionReceipt"]);
+    const controller = new AbortController();
+    const cancelled = rpcFixture({
+      cancel: (method) => {
+        if (method === "eth_getBlockByNumber") controller.abort();
+      },
+    });
+    await expect(
+      readPublishedProposal(cancelled.reference, cancelled.client, { signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(cancelled.calls).toEqual([
+      "eth_chainId",
+      "eth_getTransactionReceipt",
+      "eth_getBlockByNumber",
+    ]);
   });
 });
