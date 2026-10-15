@@ -885,7 +885,9 @@ export function App() {
                         type="button"
                         onClick={() => navigate("send")}
                       >
-                        <Icon name="arrowUpRight" /> Send{" "}
+                        <span>
+                          <Icon name="arrowUpRight" /> Send
+                        </span>
                         <span aria-hidden="true">
                           <Icon name="arrowRight" />
                         </span>

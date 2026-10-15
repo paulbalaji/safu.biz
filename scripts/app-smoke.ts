@@ -566,6 +566,11 @@ async function main() {
       "1ETH",
     );
     await responsiveView(page, "overview");
+    const refreshBounds = await page.getByRole("button", { name: "Refresh balance" }).boundingBox();
+    assert.ok(
+      refreshBounds && refreshBounds.width >= 24 && refreshBounds.height >= 24,
+      "The balance refresh control retains a usable pointer target",
+    );
 
     // Bookmarks survive a document reload and reopen without entering an address.
     await page.reload();
@@ -672,7 +677,7 @@ async function main() {
       proposal,
       "Imported fields remain editable as complete proposal JSON",
     );
-    await page.getByRole("button", { name: "← Treasury", exact: true }).click();
+    await page.getByRole("button", { name: "Treasury", exact: true }).click();
     await send();
     await page.getByTestId("transaction-to").fill(recipient);
     await page.getByTestId("transaction-value").fill("0.01");
