@@ -5,7 +5,8 @@ import {
   type SafeProposal,
   type ProposalInspectionSnapshot,
 } from "@safu/core";
-import { createWalletClient, custom, getAddress, type Address, type EIP1193Provider } from "viem";
+import { createClient, custom, getAddress, type Address, type EIP1193Provider } from "viem";
+import { signTypedData } from "viem/actions";
 import { z } from "zod";
 import { AppError } from "./api.js";
 import { assertInspection } from "./proposals.js";
@@ -80,8 +81,8 @@ export async function signOwnerProposal(context: SignContext) {
   assertInspection(context.proposal, before);
   assertWallet(context.wallet, await walletIdentity(context.provider), context.proposal, before);
   ensureCurrent();
-  const wallet = createWalletClient({ transport: custom(context.provider, { retryCount: 0 }) });
-  const raw = await wallet.signTypedData({
+  const wallet = createClient({ transport: custom(context.provider, { retryCount: 0 }) });
+  const raw = await signTypedData(wallet, {
     account: context.wallet.account,
     ...safeTypedData(context.proposal),
   });
