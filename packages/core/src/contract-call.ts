@@ -105,17 +105,21 @@ function callInput(input: unknown): z.infer<typeof inputSchema> {
   )
     throw new Error("Invalid contract call input");
   const { chainId, address, signature, values } = input;
+  const count = Array.isArray(values) ? values.length : 0;
   if (
     typeof address !== "string" ||
     address.length !== 42 ||
     typeof signature !== "string" ||
     signature.length > CONTRACT_CALL_LIMITS.signatureBytes ||
     !Array.isArray(values) ||
-    values.length > CONTRACT_CALL_LIMITS.arguments
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    count > CONTRACT_CALL_LIMITS.arguments
   )
     throw new Error("Contract call input limit exceeded or invalid input");
   const scalars: (string | boolean)[] = [];
-  for (const value of values) {
+  for (let index = 0; index < count; index += 1) {
+    const value: unknown = values[index];
     if (
       (typeof value !== "string" && typeof value !== "boolean") ||
       (typeof value === "string" && value.length > 2 + CONTRACT_CALL_LIMITS.dynamicBytes * 2)
