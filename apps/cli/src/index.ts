@@ -130,7 +130,9 @@ function commandLineArguments() {
       },
     });
   } catch (error) {
-    throw new Error(error instanceof Error ? error.message : "Invalid command-line arguments");
+    throw new Error(error instanceof Error ? error.message : "Invalid command-line arguments", {
+      cause: error,
+    });
   }
 }
 
