@@ -4,8 +4,6 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   encodeFunctionData,
-  getAddress,
-  isAddress,
   keccak256,
   parseAbi,
   parseAbiParameters,
@@ -14,14 +12,15 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { z } from "zod";
 import { parseProposal, type SafeProposal } from "./index.js";
 import { inspectProposal, type SafeRpcClient } from "./rpc.js";
 
 // V1's immutable binary limit; parseProposal also enforces the SDK's payload policy.
 export const MAX_PROPOSAL_ENVELOPE_BYTES = 128 * 1024 + 480;
-export const MAX_PUBLICATION_RECEIPT_LOGS = 256;
-export const MAX_PUBLICATION_RECEIPT_DATA_BYTES = 1_048_576;
+export {
+  MAX_PUBLICATION_RECEIPT_LOGS,
+  MAX_PUBLICATION_RECEIPT_DATA_BYTES,
+} from "./publication-evidence.js";
 
 const envelopeParameters = parseAbiParameters(
   "uint8 formatVersion, uint256 chainId, address safe, bytes32 claimedSafeTxHash, address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, uint256 nonce",
@@ -33,28 +32,14 @@ export const proposalPublisherAbi = parseAbi([
   "event ProposalPublished(address indexed safe, bytes32 indexed claimedSafeTxHash, bytes32 indexed envelopeHash, bytes envelope)",
 ]);
 const eventTopic = toEventSelector("ProposalPublished(address,bytes32,bytes32,bytes)");
-const addressSchema = z
-  .string()
-  .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
-  .transform((value) => getAddress(value));
-const hashSchema = z
-  .string()
-  .regex(/^0x[0-9a-fA-F]{64}$/)
-  .transform((value): Hex => `0x${value.slice(2).toLowerCase()}`);
-function boundedBytes(maximum: number) {
-  return z
-    .string()
-    .max(2 + maximum * 2)
-    .pipe(z.string().regex(/^0x(?:[0-9a-fA-F]{2})*$/))
-    .transform((value): Hex => `0x${value.slice(2).toLowerCase()}`);
-}
-export const publicationReferenceSchema = z.strictObject({
-  chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  publisher: addressSchema.refine((value) => value !== zeroAddress, "Publisher must be nonzero"),
-  transactionHash: hashSchema,
-  logIndex: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-});
-export type PublicationReference = z.infer<typeof publicationReferenceSchema>;
+export { publicationReferenceSchema, type PublicationReference } from "./publication-evidence.js";
+import {
+  publicationReferenceSchema,
+  receiptHeaderSchema,
+  blockSchema,
+  parsePublicationContext,
+  boundedPublicationBytes as boundedBytes,
+} from "./publication-evidence.js";
 
 /** Canonical binary availability envelope; its hash is not the Safe authorization hash. */
 export function encodeProposalEnvelope(input: unknown): Hex {
@@ -146,32 +131,6 @@ export function encodeProposalPublication(input: unknown): Hex {
   });
 }
 
-const receiptHeaderSchema = z.object({
-  transactionHash: hashSchema,
-  blockHash: hashSchema,
-  blockNumber: z.union([
-    z.bigint().nonnegative(),
-    z
-      .string()
-      .max(78)
-      .regex(/^(0|[1-9][0-9]*)$/)
-      .transform((value) => BigInt(value)),
-  ]),
-  status: z.literal("success"),
-  logs: z.unknown(),
-});
-const blockSchema = z.object({ hash: hashSchema, number: receiptHeaderSchema.shape.blockNumber });
-const logSchema = z.object({
-  address: addressSchema,
-  topics: z.array(hashSchema).max(4),
-  data: boundedBytes(MAX_PROPOSAL_ENVELOPE_BYTES + 64),
-  removed: z.literal(false),
-  transactionHash: hashSchema,
-  blockHash: hashSchema,
-  blockNumber: receiptHeaderSchema.shape.blockNumber,
-  logIndex: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-});
-
 /**
  * Recover one explicitly selected log, using a caller-supplied canonical header.
  * This checks RPC evidence consistency, not receipt proofs or chain finality.
@@ -181,37 +140,7 @@ export function recoverProposalPublication(input: {
   receipt: unknown;
   block: unknown;
 }) {
-  const reference = publicationReferenceSchema.parse(input.reference);
-  const receipt = receiptHeaderSchema.parse(input.receipt);
-  const block = blockSchema.parse(input.block);
-  if (
-    receipt.transactionHash !== reference.transactionHash ||
-    receipt.blockHash !== block.hash ||
-    receipt.blockNumber !== block.number
-  )
-    throw new Error(
-      "Publication receipt does not match its requested transaction and canonical block",
-    );
-  if (!Array.isArray(receipt.logs) || receipt.logs.length > MAX_PUBLICATION_RECEIPT_LOGS)
-    throw new Error("Publication receipt exceeds the supported log count");
-  const seen = new Set<number>();
-  let total = 0;
-  let selected: z.infer<typeof logSchema> | undefined;
-  for (const raw of receipt.logs) {
-    const log = logSchema.parse(raw);
-    total += (log.data.length - 2) / 2;
-    if (total > MAX_PUBLICATION_RECEIPT_DATA_BYTES)
-      throw new Error("Publication receipt exceeds the supported data budget");
-    if (
-      log.transactionHash !== receipt.transactionHash ||
-      log.blockHash !== block.hash ||
-      log.blockNumber !== block.number ||
-      seen.has(log.logIndex)
-    )
-      throw new Error("Publication log has inconsistent or duplicate inclusion context");
-    seen.add(log.logIndex);
-    if (log.logIndex === reference.logIndex) selected = log;
-  }
+  const { reference, block, selected } = parsePublicationContext(input);
   if (
     !selected ||
     selected.address !== reference.publisher ||
