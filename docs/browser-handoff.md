@@ -1,0 +1,50 @@
+# Exchanging a transaction between owners
+
+Use **Open transaction** on Home or beside Send to review a Safu proposal file.
+The file identifies its Safe and network. Safu validates the complete proposal,
+recomputes its hash and reads current account state before offering approval.
+Opening a file does not connect a wallet, request a signature, upload the file
+or save a new Safe bookmark. Paste JSON remains available as a secondary option.
+This accepts Safu's canonical format, not another application's transaction JSON.
+
+The owner preparing a transaction can download its proposal from review. Another
+owner opens that file, checks all signed fields and the Safe transaction hash,
+explicitly connects and approves, then downloads an approval file. The first
+owner imports that approval into the same transaction review. Existing CLI
+proposal and approval files use the same formats. Downloads remain distinct;
+there is no invitation service, shared pending inbox or automatic exchange.
+
+## Reading the checklist
+
+Current owner rows use the account snapshot displayed in review. **Approval
+collected** means that owner's verified signature is present in this tab's
+collection. **Not collected here** says nothing about signatures held elsewhere.
+The connected-wallet marker identifies the current connection independently
+from each signature's actual owner. A connected payer is not an owner approval.
+
+Retained signatures from addresses outside the snapshot's owners are excluded
+and shown separately. When account state is unavailable, current membership and
+threshold are unknown; saved signatures are not presented as a current quorum.
+A stale nonce remains explicit even if enough current-owner signatures exist.
+Large owner lists start collapsed and have a keyboard-accessible scroll region.
+
+Approvals are held only in the open review. Download them before navigating away
+or reloading. Changing the Safe, proposal or account snapshot invalidates pending
+file work. A valid accepted submission reference has a separate recovery path;
+opening a file or leaving review does not turn a failed/unknown submission into
+permission to retry it.
+
+Approval, quorum simulation, wallet submission and outcome verification remain
+separate actions. Neither the checklist nor an imported file grants authority
+or establishes execution, effects or finality. See [browser execution](browser-execution.md)
+for those checks and [transaction explanations](transaction-decoding.md) for
+optional display evidence.
+
+## Verification boundaries
+
+Component tests cover current, excluded and unknown ownership; stale snapshots;
+actual signature attribution after a wallet change; and the bounded large-list
+presentation. The owned Anvil/browser fixture exercises portable handoff between
+independent browser contexts using public development keys and the existing
+local Worker. It does not establish a physical-wallet, public-chain, hosted
+coordination or deployed-production acceptance result.

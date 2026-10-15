@@ -175,6 +175,15 @@ describe("current-owner approval checklist", () => {
       expect(markup).toContain("Ownership unknown");
     },
   );
+  it.each([6, 8])("makes a height-constrained %s-owner roster keyboard focusable", (count) => {
+    const owners = Array.from({ length: count }, (_, index) =>
+      getAddress(numberToHex(index + 1, { size: 20 })),
+    );
+    const markup = render({ inspection: { ...snapshot, owners } });
+    expect(markup).toContain(
+      'aria-label="Current owners and approvals collected here" tabindex="0"',
+    );
+  });
   it("contains the full256-owner roster in a collapsed keyboard-scrollable disclosure", () => {
     const owners = Array.from({ length: 256 }, (_, index) =>
       getAddress(numberToHex(index + 1, { size: 20 })),

@@ -254,7 +254,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           <ul
             className="collection-owners"
             aria-label="Current owners and approvals collected here"
-            tabIndex={current.owners.length > 8 ? 0 : undefined}
+            tabIndex={0}
           >
             {current.owners.map((owner) =>
               ownerRow(

@@ -63,6 +63,9 @@ import {
 } from "./components/TrackedTokens.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
+type ImportOrigin =
+  | { view: "home" }
+  | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
 type Pending = "safe" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -159,7 +162,7 @@ export function App() {
   const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [balanceRevision, setBalanceRevision] = useState(0);
   const [importText, setImportText] = useState("");
-  const [importOrigin, setImportOrigin] = useState<"home" | "overview">("home");
+  const [importOrigin, setImportOrigin] = useState<ImportOrigin>({ view: "home" });
   const [pending, setPending] = useState<Pending>();
   const [walletBusy, setWalletBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -499,13 +502,37 @@ export function App() {
     setView(next);
   }
   function openTransaction(origin: "home" | "overview") {
-    setImportOrigin(origin);
+    if (origin === "overview") {
+      if (!safe) return;
+      setImportOrigin({
+        view: "overview",
+        chainId: safe.chainId,
+        safe: safe.safe,
+        name: accountName,
+      });
+    } else setImportOrigin({ view: "home" });
     setImportText("");
     navigate("import");
   }
   function leaveImporter() {
-    if (importOrigin === "home") goHome();
-    else navigate("overview");
+    if (importOrigin.view === "home") {
+      goHome();
+      return;
+    }
+    const origin = importOrigin;
+    const bookmark = savedSafes.find(
+      (saved) => saved.chainId === origin.chainId && saved.safe === origin.safe,
+    );
+    const name = bookmark?.name ?? origin.name;
+    setActiveId(bookmark?.id);
+    setSafeName(name);
+    setAddress(origin.safe);
+    setChainId(String(origin.chainId));
+    if (safe?.chainId === origin.chainId && safe.safe === origin.safe) navigate("overview");
+    else {
+      setView("overview");
+      void openAccount(origin.chainId, origin.safe, name, false);
+    }
   }
   function startNativeSend() {
     setSendToken(undefined);
@@ -2149,7 +2176,8 @@ export function App() {
                 type="button"
                 onClick={leaveImporter}
               >
-                <Icon name="arrowLeft" /> {importOrigin === "home" ? "Your Safes" : accountName}
+                <Icon name="arrowLeft" />{" "}
+                {importOrigin.view === "home" ? "Your Safes" : importOrigin.name}
               </button>
               <h1 tabIndex={-1}>Open transaction</h1>
               <p className="subtitle">
