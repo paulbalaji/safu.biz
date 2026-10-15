@@ -29,12 +29,18 @@ verification gates. It does not attest a deployed public-chain account.
   hash is distinct from the Safe hash; current Safe authority is unchanged.
   `pnpm publication:demo` reconstructs and executes across all eight release
   fixtures, with wrapper/false-hash/future/stale cases and actual local gas.
-  No public deployment or broad history scanner exists.
+  No public deployment exists.
 - [Separate EOA signature publication](approval-publication.md) recovers complete
   proposals and signature bytes from explicit receipts. Historical cryptographic
   validity is separate from fresh Safe membership and nonce. Offline recovery
   leaves history and current authority explicitly unverified. The publishers
   grant no Safe authority; browser and service paths remain separate.
+- [Bounded publication history](publication-history.md) discovers proposal and EOA
+  signature references through one explicit read-only RPC page. Results retain
+  RPC coverage, unverified current authority and unattested publisher status.
+  The existing exact-receipt importer separately observes fresh Safe state.
+  `pnpm history:demo` exercises discovery, import and execution on an owned Anvil.
+  No public publisher, broad index or browser history integration is provided.
 - Browser app with named local Safe bookmarks, a real native balance overview,
   guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
@@ -110,7 +116,7 @@ or part of signing authority. Local tests and rollout evidence remain separate.
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
 2. Qualify the [local approval recovery slice](approval-publication.md) before
-   public deployment, then evaluate bounded history discovery and an explicit
+   public deployment, including the bounded history consumer and an explicit
    chain finality/availability policy. No authority-bearing queue is required.
 3. Qualify browser execution with physical wallets and public-chain acceptance,
    then any hosted indexing against independently reconstructible onchain records.

@@ -25,6 +25,7 @@ pnpm demo
 pnpm safe:versions
 pnpm publication:demo
 pnpm approval:demo
+pnpm history:demo
 ```
 
 The demo starts an isolated Anvil instance on a free loopback port, deploys the
@@ -84,6 +85,8 @@ releases index it. A successful outer receipt alone is insufficient.
 Contract-owner signatures, passkeys and owner enrollment remain planned.
 Local-only full-proposal publication and separately relayed EOA signatures have
 [exact-receipt import and offline recovery](docs/approval-publication.md).
+The read-only `publication-scan` command discovers references in one explicit,
+bounded block range; see [history discovery](docs/publication-history.md).
 No publisher is publicly deployed.
 Checking `VERSION()` and hash agreement does not attest
 an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)
@@ -172,7 +175,7 @@ including Astro templates, runs through Oxfmt.
 ## Contribute
 
 Run `pnpm check`, `pnpm test`, `pnpm demo`, `pnpm safe:versions`, `pnpm publication:demo`, and
-`pnpm app:smoke` before a behavior-changing PR.
+`pnpm approval:demo`, `pnpm history:demo`, and `pnpm app:smoke` before a behavior-changing PR.
 Quality policy and diagnostic fingerprints are checked against the merge base;
 ordinary CI cannot refresh a baseline to hide findings. See
 [quality checks](docs/quality.md), [CI](docs/ci.md), [contribution guidance](CONTRIBUTING.md),

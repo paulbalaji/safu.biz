@@ -31,6 +31,7 @@ import {
   readApprovalJson,
   recoverApprovalsFile,
 } from "./approval-publication.js";
+import { scanPublicationHistory } from "./publication-history.js";
 
 const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
 Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
@@ -50,6 +51,9 @@ Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2
                                     --rpc-url <local-anvil-url>
   safu approval-publication-import --references <file> --rpc-url <url> --out <signature-file>
   safu approval-publication-recover --evidence <file> --out <signature-file>
+  safu publication-scan --chain-id <id> --safe <address> --proposal-publisher <address>
+                        --approval-publisher <address> --from-block <n> --to-block <n>
+                        --rpc-url <url> --out <file> [--proposal-reference <file>]
 
 decode explains a proposal offline; contract behavior remains unverified.
 sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
@@ -62,6 +66,11 @@ approval-publication-import uses exact full-proposal and approval receipt refere
 approval-publication-recover validates combined evidence offline; history/current state remain unverified.
 Recovered proposal and evidence are returned on stdout; --out writes the approval array, never overwriting.
 Approval input/evidence files are limited to 1 MiB; operations stop after 30 seconds.
+publication-scan reads one explicit 1–10 block page; it never reads a signing key or submits.
+Without --proposal-reference, --out contains the proposal page; with it, --out is the existing
+approval-reference manifest. Zero approvals writes no file. Coverage/counts are on stderr.
+RPC-reported coverage is finite/unfinalized; publisher code and current Safe authority are unverified.
+Even one block can exceed scan limits; use independently obtained exact references with the importer.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
@@ -107,6 +116,7 @@ function commandLineArguments() {
   try {
     return parseArgs({
       allowPositionals: true,
+      tokens: true,
       options: {
         help: { type: "boolean", short: "h" },
         "chain-id": { type: "string" },
@@ -123,6 +133,11 @@ function commandLineArguments() {
         "rpc-url": { type: "string" },
         "gas-limit": { type: "string" },
         publisher: { type: "string" },
+        "proposal-publisher": { type: "string" },
+        "approval-publisher": { type: "string" },
+        "from-block": { type: "string" },
+        "to-block": { type: "string" },
+        "proposal-reference": { type: "string" },
         "transaction-hash": { type: "string" },
         "log-index": { type: "string" },
         evidence: { type: "string" },
@@ -137,7 +152,7 @@ function commandLineArguments() {
 }
 
 async function main() {
-  const { values, positionals } = commandLineArguments();
+  const { values, positionals, tokens } = commandLineArguments();
   const [command] = positionals;
   if (values.help || !command) {
     process.stdout.write(HELP);
@@ -154,6 +169,53 @@ async function main() {
     gasLimit = BigInt(value);
   }
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
+  if (command === "publication-scan") {
+    const allowed = new Set([
+      "chain-id",
+      "safe",
+      "proposal-publisher",
+      "approval-publisher",
+      "from-block",
+      "to-block",
+      "rpc-url",
+      "out",
+      "proposal-reference",
+    ]);
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (token.kind !== "option") continue;
+      if (!allowed.has(token.name))
+        throw new Error(`Unsupported publication-scan option --${token.name}`);
+      if (seen.has(token.name)) throw new Error(`Repeated publication-scan option --${token.name}`);
+      seen.add(token.name);
+    }
+    const chainId = required(values, "chain-id");
+    if (!/^[1-9][0-9]{0,15}$/.test(chainId))
+      throw new Error("Chain ID must be a positive decimal safe integer");
+    const signal = AbortSignal.timeout(30_000);
+    const referenceFile = values["proposal-reference"];
+    const result = await scanPublicationHistory(
+      {
+        chainId: Number(chainId),
+        safe: required(values, "safe"),
+        proposalPublisher: required(values, "proposal-publisher"),
+        approvalPublisher: required(values, "approval-publisher"),
+        fromBlock: required(values, "from-block"),
+        toBlock: required(values, "to-block"),
+      },
+      {
+        rpcUrl: required(values, "rpc-url"),
+        output: required(values, "out"),
+        signal,
+        ...(referenceFile === undefined
+          ? {}
+          : { proposalReference: await readApprovalJson(referenceFile, signal) }),
+      },
+    );
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    return;
+  }
   if (command === "approval-publication-recover" || command === "approval-publication-import") {
     const output = required(values, "out");
     const signal = AbortSignal.timeout(30_000);

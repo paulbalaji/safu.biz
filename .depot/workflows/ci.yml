@@ -71,6 +71,8 @@ jobs:
         run: pnpm publication:demo
       - name: Recover separately published EOA approvals and execute without the original files
         run: pnpm approval:demo
+      - name: Discover publication references in bounded history and execute the recovered quorum
+        run: pnpm history:demo
       - name: Install the pinned browser and test the app against an isolated local chain
         run: |
           pnpm exec playwright install --with-deps chromium

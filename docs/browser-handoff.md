@@ -3,8 +3,11 @@
 Use **Open transaction** on Home or beside Send to review a Safu proposal file.
 The file identifies its Safe and network. Safu validates the complete proposal,
 recomputes its hash and reads current account state before offering approval.
-Opening a file does not connect a wallet, request a signature, upload the file
-or save a new Safe bookmark. Paste JSON remains available as a secondary option.
+File selection and parsing happen in the browser. Choosing Review sends the
+validated proposal to Safu's read service for account and hash inspection; its
+contract calls go to the configured RPC provider. Wallet connection and approval
+are explicit actions. Import leaves Safe bookmarks unchanged. Paste JSON remains
+available as a secondary option.
 This accepts Safu's canonical format, not another application's transaction JSON.
 
 The owner preparing a transaction can download its proposal from review. Another
