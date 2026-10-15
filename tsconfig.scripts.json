@@ -16,6 +16,7 @@
     "scripts/contract-abi-worker-smoke.ts",
     "scripts/safe-versions.ts",
     "scripts/publication.ts",
-    "scripts/approval-publication.ts"
+    "scripts/approval-publication.ts",
+    "scripts/publication-history.ts"
   ]
 }
