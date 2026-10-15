@@ -412,7 +412,7 @@ describe("refusal, resource and mutation boundaries", () => {
         input(result.signature, ["\u0000".repeat(4096), ...Array.from({ length: 15 }, () => "")]),
         labelled,
       ),
-    ).toThrow(/output/i);
+    ).toThrow("These function inputs are too large to review in this form.");
   });
 
   it("checks chain/target/function/label digest association before encoding", () => {

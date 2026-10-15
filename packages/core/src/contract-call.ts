@@ -1,7 +1,12 @@
 import { encodeFunctionData, toFunctionSelector, zeroAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { contractAbiEvidenceSchema, type ContractAbiEvidence } from "./contract-abi.js";
-import { decodeCanonicalFunction, parseSignature, type Shape } from "./bounded-function.js";
+import {
+  CandidateLimit,
+  decodeCanonicalFunction,
+  parseSignature,
+  type Shape,
+} from "./bounded-function.js";
 import { safeTransactionSchema } from "./index.js";
 
 export const CONTRACT_CALL_LIMITS = Object.freeze({
@@ -231,11 +236,21 @@ export function encodeContractCall(input: unknown, evidenceInput: unknown): Enco
   });
   if ((data.length - 2) / 2 !== predictedBytes)
     throw new Error("Contract call calldata size did not match its bounded shape");
-  const decoded = decodeCanonicalFunction(data, parsed, selected.signature, {
-    values: 0,
-    output: selected.inputs.reduce((bytes, parameter) => bytes + parameter.name.length * 6 + 32, 0),
-    examined: 0,
-  });
+  let decoded: ReturnType<typeof decodeCanonicalFunction>;
+  try {
+    decoded = decodeCanonicalFunction(data, parsed, selected.signature, {
+      values: 0,
+      output: selected.inputs.reduce(
+        (bytes, parameter) => bytes + parameter.name.length * 6 + 32,
+        0,
+      ),
+      examined: 0,
+    });
+  } catch (cause) {
+    if (cause instanceof CandidateLimit)
+      throw new Error("These function inputs are too large to review in this form.", { cause });
+    throw cause;
+  }
   if (
     !decoded ||
     decoded.length !== normalized.length ||

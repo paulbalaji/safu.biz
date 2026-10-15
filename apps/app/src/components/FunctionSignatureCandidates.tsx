@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { decodeFunctionCandidates, type FunctionCandidates } from "@safu/core";
 import type { Hex } from "viem";
 import { api, AppError } from "../api.js";
+import { functionArgumentText } from "../function-argument.js";
 import "./FunctionSignatureCandidates.css";
 
 // A keyed instance belongs to exactly one proposal/call/calldata scope. This
@@ -121,11 +122,7 @@ export function FunctionSignatureCandidates({ data }: { data: Hex }) {
                                 Argument {index + 1} <code>{argument.type}</code>
                               </dt>
                               <dd>
-                                <pre>
-                                  {typeof argument.value === "string"
-                                    ? argument.value
-                                    : JSON.stringify(argument.value, null, 2)}
-                                </pre>
+                                <pre>{functionArgumentText(argument)}</pre>
                               </dd>
                             </div>
                           ))}

@@ -7,6 +7,7 @@ import {
 } from "@safu/core";
 import { keccak256, zeroAddress, type Address, type Hex } from "viem";
 import { api, AppError } from "../api.js";
+import { functionArgumentText } from "../function-argument.js";
 import "./ContractAbiCandidates.css";
 
 interface Props {
@@ -240,11 +241,7 @@ function ContractAbiLookup({
                                 <code>{argument.type}</code>
                               </dt>
                               <dd>
-                                <pre>
-                                  {typeof argument.value === "string"
-                                    ? argument.value
-                                    : JSON.stringify(argument.value, null, 2)}
-                                </pre>
+                                <pre>{functionArgumentText(argument)}</pre>
                               </dd>
                             </div>
                           ))}

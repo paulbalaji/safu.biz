@@ -447,6 +447,12 @@ export function App() {
     clearProposal();
     setInspection(undefined);
   }
+  function changeContractDraft(next: ContractDraft) {
+    invalidate(true);
+    setContractDraft(next);
+    clearProposal();
+    setInspection(undefined);
+  }
   function goHome() {
     setSendToken(undefined);
     setDraft(initialDraft);
@@ -2300,7 +2306,7 @@ export function App() {
                 safe={safe}
                 draft={contractDraft}
                 disabled={busy || walletBusy}
-                onChange={setContractDraft}
+                onChange={changeContractDraft}
                 onReview={reviewContract}
               />
             </section>

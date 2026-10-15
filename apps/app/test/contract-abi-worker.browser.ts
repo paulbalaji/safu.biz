@@ -192,7 +192,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       ),
       [
         { name: "nextDecimals uint8", value: "8" },
-        { name: "nextSymbol string", value: "NEXT" },
+        { name: "nextSymbol string", value: '"NEXT"' },
       ],
     );
     const beforeEdit = apiRequests.length;
@@ -591,7 +591,7 @@ export async function runContractAbiWorkerBrowser(
     );
     assert.deepEqual(argumentsShown, [
       { label: "nextDecimals uint8", value: "8" },
-      { label: "nextSymbol string", value: "NEXT" },
+      { label: "nextSymbol string", value: '"NEXT"' },
     ]);
     await result.getByTestId("contract-abi-source").locator("summary").click();
     const sourceText = await result.getByTestId("contract-abi-source").innerText();

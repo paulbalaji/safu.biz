@@ -12,6 +12,7 @@ import { encodeContractCall } from "@safu/core/contract-call";
 import { ContractAbiCandidates } from "../src/components/ContractAbiCandidates.js";
 import { ContractInteraction } from "../src/components/ContractInteraction.js";
 import { emptyContractDraft } from "../src/contract-draft.js";
+import { functionArgumentText } from "../src/function-argument.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const target = "0x2222222222222222222222222222222222222222";
@@ -78,6 +79,47 @@ function renderSeed(seed: ContractAbiEvidence, path: number[] = []) {
 }
 
 describe("contract form review evidence boundary", () => {
+  it("preserves nested JSON layout and distinguishes literal escapes from encoded controls", () => {
+    expect(functionArgumentText({ type: "string", value: "\\u202e" })).toBe('"\\\\u202e"');
+    expect(functionArgumentText({ type: "string", value: "\u202e" })).toBe('"\\u202e"');
+    expect(functionArgumentText({ type: "string[]", value: ["\u202e", "a\nb"] })).toBe(
+      '[\n  "\\u202e",\n  "a\\nb"\n]',
+    );
+    expect(functionArgumentText({ type: "uint256", value: "123" })).toBe("123");
+    expect(functionArgumentText({ type: "bool", value: false })).toBe("false");
+  });
+  it("shows text as quoted data with visible control and direction-format escapes", () => {
+    const value = "amount=\u202e4321\u202c\u0000\nEND\u{e0001}\u0085\u2028\u2029";
+    const next = encodeContractCall(
+      {
+        chainId: 31337,
+        address: target,
+        signature: "changeMetadata(uint8,string)",
+        values: ["8", value],
+      },
+      evidence,
+    );
+    const nextProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, data: next.data },
+    });
+    const markup = renderToStaticMarkup(
+      <ContractAbiCandidates
+        chainId={31337}
+        proposalHash={nextProposal.safeTxHash}
+        call={decodeProposal(nextProposal).root}
+        frozenEvidence={next.evidence}
+      />,
+    );
+    expect(markup).toContain(
+      "&quot;amount=\\u202e4321\\u202c\\u0000\\nEND\\udb40\\udc01\\u0085\\u2028\\u2029&quot;",
+    );
+    for (const point of [0, 0x202c, 0x202e, 0xe0001, 0x85, 0x2028, 0x2029])
+      expect(markup).not.toContain(String.fromCodePoint(point));
+    expect(next.arguments[1]?.value).toBe(value);
+    expect(next.data).not.toContain("\\u202e");
+  });
   it("locally decodes the composed calldata from frozen evidence without requiring another lookup", () => {
     const markup = renderSeed(encoded.evidence);
     expect(markup).toContain('data-testid="contract-abi-result"');
