@@ -151,6 +151,7 @@ async function rpcFixture(
     | "pending"
     | "online"
     | "published"
+    | "provider-error"
     | "held-body"
     | "large-header"
     | "large-stream",
@@ -190,6 +191,7 @@ globalThis.fetch=async (_url,init)=>{
  else if(method==='web3_clientVersion') result=mode==='node'?'geth/v1':'anvil/v1.0';
  else if(method==='eth_blockNumber') result='0xa';
  else if(method==='eth_call') {
+  if(mode==='provider-error') return Response.json({jsonrpc:'2.0',id,error:{code:3,message:'execution reverted: https://rpc.example/SYNTHETIC_PRIVATE_API_KEY'}});
   const decoded=decodeFunctionData({abi:safeAbi,data:params[0].data});
   const values={VERSION:'1.5.0',nonce:0n,getOwners:[mode==='online'?${JSON.stringify(publisher)}:${JSON.stringify(account.address)}],getThreshold:1n,getTransactionHash:${JSON.stringify(proposal.safeTxHash)}};
   result=encodeFunctionResult({abi:safeAbi,functionName:decoded.functionName,result:values[decoded.functionName]});
@@ -208,7 +210,7 @@ globalThis.fetch=async (_url,init)=>{
  }
  else if(method==='eth_getTransactionReceipt') {
   if(mode==='receipt-error') return Response.json({jsonrpc:'2.0',id,error:{code:-32000,message:'Provider receipt failure'}});
-  result=(mode==='online'||mode==='published')?{...entry.receipt,status:'0x1',blockNumber:'0xa',cumulativeGasUsed:'0x1',gasUsed:'0x1',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:entry.receipt.logs.map(log=>({...log,blockNumber:'0xa',logIndex:'0x'+log.logIndex.toString(16),transactionIndex:'0x0'}))}:null;
+  result=(mode==='online'||mode==='published'||mode==='provider-error')?{...entry.receipt,status:'0x1',blockNumber:'0xa',cumulativeGasUsed:'0x1',gasUsed:'0x1',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:entry.receipt.logs.map(log=>({...log,blockNumber:'0xa',logIndex:'0x'+log.logIndex.toString(16),transactionIndex:'0x0'}))}:null;
  }
  else if(method==='eth_getBlockByNumber') result={...entry.block,number:'0xa',transactions:[]};
  else throw Error('Unexpected RPC '+method);
@@ -235,6 +237,16 @@ async function methods(): Promise<string[]> {
 }
 
 describe("approval publication CLI boundaries", () => {
+  it.each(["approval-publication-import", "approval-publication-recover"])(
+    "requires --out before reading files or making requests for %s",
+    (command) => {
+      const result = run([command, "--references", "absent", "--evidence", "absent"]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/Missing --out/);
+      expect(result.stderr).not.toMatch(/ENOENT/);
+      expect(result.stdout).toBe("");
+    },
+  );
   it.each([
     "https://example.com",
     "http://mainnet.example",
@@ -372,6 +384,32 @@ describe("approval publication CLI boundaries", () => {
       const calls = await methods();
       expect(calls.filter((method) => method === "eth_sendRawTransaction")).toHaveLength(1);
       expect(calls.at(-1)).toBe("eth_getBlockByNumber");
+    },
+  );
+  it.each(["publish", "import"])(
+    "sanitizes reflected provider credentials during %s",
+    async (kind) => {
+      await rpcFixture("provider-error");
+      let args = await files();
+      if (kind === "import") {
+        const references = join(directory, "references.json");
+        await writeFile(references, JSON.stringify(evidence().references));
+        args = [
+          "approval-publication-import",
+          "--references",
+          references,
+          "--rpc-url",
+          "https://rpc.example",
+          "--out",
+          join(directory, "refused.json"),
+        ];
+      }
+      const result = run(args, false);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).not.toMatch(/rpc\.example|SYNTHETIC_PRIVATE_API_KEY/);
+      expect(result.stderr).toContain("Approval request failed");
+      expect((await methods()).some((method) => /send|sign/i.test(method))).toBe(false);
     },
   );
   it.each(["large-header", "large-stream", "held-body"] as const)(

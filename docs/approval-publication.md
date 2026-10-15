@@ -121,6 +121,9 @@ transport retries, and ten-second request timeouts under one thirty-second
 operation signal. The CLI yields between signature recoveries so cancellation
 can stop subsequent cryptography and queued RPC phases. Injected SDK clients
 must provide their own response/deadline bounds and optional macrotask yield.
+Provider errors in these commands use fixed output text so reflected RPC URLs or
+credentials are not copied into the terminal. Accepted hashes remain available
+on stderr if a later request fails.
 
 Retained receipt bytes permit offline reconstruction even after the original
 files disappear. They do not prove canonical history; pruned logs require an

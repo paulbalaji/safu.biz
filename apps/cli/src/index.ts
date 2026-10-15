@@ -101,6 +101,12 @@ async function readSignatures(filename: string): Promise<OwnerSignature[]> {
   return input.map((entry: unknown) => ownerSignatureSchema.parse(entry));
 }
 
+function approvalFailure(error: unknown): never {
+  if (error instanceof BaseError)
+    throw new Error("Approval request failed. Inspect any accepted transaction before retrying.");
+  throw error;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -143,21 +149,22 @@ async function main() {
   }
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
   if (command === "approval-publication-recover" || command === "approval-publication-import") {
+    const output = required(values, "out");
     const signal = AbortSignal.timeout(30_000);
     const result =
       command === "approval-publication-recover"
         ? await recoverApprovalsFile(
             await readApprovalJson(required(values, "evidence"), signal),
             signal,
-          )
+          ).catch(approvalFailure)
         : await importPublishedApprovals(
             await readApprovalJson(required(values, "references"), signal),
             required(values, "rpc-url"),
             signal,
-          );
+          ).catch(approvalFailure);
     signal.throwIfAborted();
     const text = approvalResultJson(result);
-    await saveJson(required(values, "out"), result.signatures);
+    await saveJson(output, result.signatures);
     process.stdout.write(text);
     return;
   }
@@ -175,7 +182,7 @@ async function main() {
       rpcUrl,
       privateKey,
       signal,
-    );
+    ).catch(approvalFailure);
     signal.throwIfAborted();
     process.stdout.write(approvalResultJson(result));
     return;
