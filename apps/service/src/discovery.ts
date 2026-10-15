@@ -76,7 +76,7 @@ export async function discoverSafes(input: {
     if (input.apiKey) headers.set("Authorization", `Bearer ${input.apiKey}`);
     // Workers supports manual/follow, but rejects redirect: "error" before fetching.
     // Manual keeps credentials on the fixed origin; non-2xx responses fail below.
-    const response = await input.fetcher(url, {
+    const response = await input.fetcher.call(globalThis, url, {
       headers,
       signal: input.signal,
       redirect: "manual",
