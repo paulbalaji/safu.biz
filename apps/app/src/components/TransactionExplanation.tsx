@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ProposalExplanation } from "@safu/core";
 import { formatUnits } from "viem";
 import { Icon } from "../Icon.js";
@@ -104,6 +105,64 @@ function CandidateArguments({ candidate }: { candidate: Candidate }) {
   );
 }
 
+function BatchCall({
+  child,
+  index,
+  currency,
+}: {
+  child: Call;
+  index: number;
+  currency: NativeCurrency | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <li>
+      <details
+        className="explanation-child"
+        data-testid="explanation-call"
+        data-call-path={child.path.join(".")}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
+        <summary>
+          <span className="explanation-call-number" aria-hidden="true">
+            {index + 1}
+          </span>
+          <span className="explanation-child-title">
+            <strong>{title(child, currency)}</strong>
+            <code>{child.to}</code>
+            {child.value !== "0" && (
+              <span className="explanation-attached-value">
+                {child.operation === 1
+                  ? `Raw value: ${nativeValue(child.value, currency)} (not forwarded)`
+                  : `${nativeValue(child.value, currency)} native value`}
+              </span>
+            )}
+          </span>
+          <span className="explanation-operation">
+            {child.operation === 1 ? "DELEGATECALL" : "CALL"}
+          </span>
+        </summary>
+        {expanded && (
+          <div className="explanation-child-body">
+            <CallDetails call={child} currency={currency} />
+            <details className="explanation-raw">
+              <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
+              <textarea
+                readOnly
+                rows={3}
+                value={child.data}
+                aria-label={`Raw calldata for call ${child.path.join(".")}`}
+                data-testid="explanation-raw"
+                spellCheck={false}
+              />
+            </details>
+          </div>
+        )}
+      </details>
+    </li>
+  );
+}
+
 function CallDetails({ call, currency }: { call: Call; currency: NativeCurrency | undefined }) {
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
@@ -178,47 +237,7 @@ function CallDetails({ call, currency }: { call: Call; currency: NativeCurrency 
       {call.children !== undefined && (
         <ol className="explanation-calls" aria-label="Possible batch calls in order">
           {call.children.map((child, index) => (
-            <li key={child.path.join(".")}>
-              <details
-                className="explanation-child"
-                data-testid="explanation-call"
-                data-call-path={child.path.join(".")}
-              >
-                <summary>
-                  <span className="explanation-call-number" aria-hidden="true">
-                    {index + 1}
-                  </span>
-                  <span className="explanation-child-title">
-                    <strong>{title(child, currency)}</strong>
-                    <code>{child.to}</code>
-                    {child.value !== "0" && (
-                      <span className="explanation-attached-value">
-                        {child.operation === 1
-                          ? `Raw value: ${nativeValue(child.value, currency)} (not forwarded)`
-                          : `${nativeValue(child.value, currency)} native value`}
-                      </span>
-                    )}
-                  </span>
-                  <span className="explanation-operation">
-                    {child.operation === 1 ? "DELEGATECALL" : "CALL"}
-                  </span>
-                </summary>
-                <div className="explanation-child-body">
-                  <CallDetails call={child} currency={currency} />
-                  <details className="explanation-raw">
-                    <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
-                    <textarea
-                      readOnly
-                      rows={3}
-                      value={child.data}
-                      aria-label={`Raw calldata for call ${child.path.join(".")}`}
-                      data-testid="explanation-raw"
-                      spellCheck={false}
-                    />
-                  </details>
-                </div>
-              </details>
-            </li>
+            <BatchCall key={child.path.join(".")} child={child} index={index} currency={currency} />
           ))}
         </ol>
       )}

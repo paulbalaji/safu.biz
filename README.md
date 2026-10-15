@@ -79,6 +79,9 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 ## Browser app and service
 
 The app saves named bookmarks for existing Safes from the four supported versions.
+Connect an owner wallet to discover and select accounts, or import by address.
+The optional owner index is used only during import; selected membership is
+verified through fresh RPC reads. Names and saved accounts remain browser-local.
 Its account overview reads the native balance, owners, and threshold. A guided
 Send → Review → Approval flow prepares a single call; advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
@@ -122,16 +125,16 @@ remain separate gates.
 
 ## Repository
 
-| Path            | Purpose                                                                    |
-| --------------- | -------------------------------------------------------------------------- |
-| `packages/core` | Versioned proposal schema, Safe hashing, EOA validation, signature packing |
-| `apps/app`      | React browser app for Safe state, proposal review, and wallet approval     |
-| `apps/service`  | Hono Worker with bounded read-only Alchemy RPC and same-origin app assets  |
-| `apps/cli`      | Local propose, inspect, sign, simulate, and execute commands               |
-| `contracts`     | Locked public upstream sources and execution/refusal fixtures              |
-| `apps/site`     | Astro product website: overview, architecture, security, roadmap           |
-| `scripts`       | Local end-to-end demo and zero-debt quality checks                         |
-| `docs`          | Architecture, provenance, quality policy, and current state                |
+| Path            | Purpose                                                                          |
+| --------------- | -------------------------------------------------------------------------------- |
+| `packages/core` | Versioned proposal schema, Safe hashing, EOA validation, signature packing       |
+| `apps/app`      | React browser app for Safe state, proposal review, and wallet approval           |
+| `apps/service`  | Hono Worker with bounded read-only Alchemy RPC and same-origin app assets        |
+| `apps/cli`      | Offline decode plus local propose, inspect, sign, simulate, and execute commands |
+| `contracts`     | Locked public upstream sources and execution/refusal fixtures                    |
+| `apps/site`     | Astro product website: overview, architecture, security, roadmap                 |
+| `scripts`       | Local end-to-end demo and zero-debt quality checks                               |
+| `docs`          | Architecture, provenance, quality policy, and current state                      |
 
 `safu.biz` serves all product pages. The application is configured for `app.safu.biz`. There is no separate docs site. Start the site locally with
 `pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal

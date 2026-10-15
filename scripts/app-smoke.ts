@@ -744,9 +744,10 @@ async function main() {
         assert.equal(await page.getByTestId("explanation-candidate").count(), 0);
       }
       if (fixture.name === "batch") {
-        assert.equal(await page.getByTestId("explanation-call").count(), 3);
+        assert.equal(await page.getByTestId("explanation-call").count(), 2);
         await page.locator('[data-call-path="1"] > summary').click();
         await page.getByText(/inner calls from the batcher's execution address/).waitFor();
+        assert.equal(await page.getByTestId("explanation-call").count(), 3);
         await page.locator('[data-call-path="1.0"] > summary').click();
         const raw = page.locator('[data-call-path="1.0"] textarea');
         assert.equal(await raw.inputValue(), "0xdeadbeef");
