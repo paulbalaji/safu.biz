@@ -1,0 +1,193 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  createProposal,
+  proposalInspectionSchema,
+  safeTypedData,
+  type OwnerSignature,
+  type ProposalInspectionSnapshot,
+} from "@safu/core";
+import { getAddress, numberToHex, zeroAddress, type Address } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { ApprovalCollection } from "../src/components/ApprovalCollection.js";
+
+// Public local fixture keys. UI rows consume existing verified signatures; they
+// must not infer another approval from the currently connected wallet.
+const first = privateKeyToAccount(`0x${"11".repeat(32)}`);
+const second = privateKeyToAccount(`0x${"22".repeat(32)}`);
+const third = privateKeyToAccount(`0x${"33".repeat(32)}`);
+const outsider = privateKeyToAccount(`0x${"44".repeat(32)}`);
+const proposal = createProposal({
+  chainId: 31337,
+  safe: "0x1111111111111111111111111111111111111111",
+  transaction: {
+    to: outsider.address,
+    value: "1",
+    data: "0x",
+    operation: 0,
+    nonce: "0",
+    safeTxGas: "0",
+    baseGas: "0",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+  },
+});
+const snapshot = proposalInspectionSchema.parse({
+  chainId: proposal.chainId,
+  safe: proposal.safe,
+  blockNumber: "123",
+  version: "1.5.0",
+  nonce: "0",
+  owners: [first.address, second.address, third.address],
+  threshold: 2,
+  contractHash: proposal.safeTxHash,
+  nonceMatches: true,
+});
+let own: OwnerSignature;
+let peer: OwnerSignature;
+beforeAll(async () => {
+  own = { owner: first.address, signature: await first.signTypedData(safeTypedData(proposal)) };
+  peer = { owner: second.address, signature: await second.signTypedData(safeTypedData(proposal)) };
+});
+function row(markup: string, owner: Address): string {
+  const match = new RegExp(`<li[^>]*data-owner="${owner}"[^>]*>[\\s\\S]*?</li>`).exec(markup);
+  if (!match) throw new Error("Missing owner row");
+  return match[0];
+}
+function render(options: {
+  inspection?: ProposalInspectionSnapshot | undefined;
+  ownSignature?: OwnerSignature | undefined;
+  entries?: OwnerSignature[];
+  connectedOwner?: Address | undefined;
+}) {
+  return renderToStaticMarkup(
+    <ApprovalCollection
+      proposal={proposal}
+      inspection={options.inspection}
+      ownSignature={options.ownSignature}
+      entries={options.entries ?? []}
+      connectedOwner={options.connectedOwner}
+      onEntriesChange={() => {
+        throw new Error("Rendering must not change the approval collection");
+      }}
+    />,
+  );
+}
+
+describe("current-owner approval checklist", () => {
+  it("joins the observed owners to collected approvals without counting a connected wallet", () => {
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    try {
+      const markup = render({
+        inspection: snapshot,
+        ownSignature: own,
+        entries: [peer],
+        connectedOwner: third.address,
+      });
+      expect(markup).toContain("Current owners (3)");
+      expect(markup).toContain('data-testid="approval-count">2 / 2');
+      expect(markup.match(/data-current-owner="true"/g)).toHaveLength(3);
+      expect(markup.match(/data-testid="collected-approval"/g)).toHaveLength(2);
+      expect(row(markup, first.address)).toContain("Approval collected");
+      expect(row(markup, first.address)).toContain("Signed in this tab");
+      expect(row(markup, third.address)).toContain("Not collected here");
+      expect(row(markup, third.address)).toContain("Connected wallet");
+      expect(row(markup, third.address)).not.toContain("Approval collected");
+      expect(row(markup, second.address)).toContain('data-testid="remove-approval"');
+      expect(row(markup, first.address)).not.toContain('data-testid="remove-approval"');
+      expect(markup).toContain("block 123. Threshold: 2 of 3.");
+      expect(markup).toContain("not signatures held elsewhere");
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+  it("keeps the retained signature attributed to its actual owner after a wallet change", () => {
+    for (const connectedOwner of [first.address, second.address, outsider.address]) {
+      const markup = render({ inspection: snapshot, ownSignature: own, connectedOwner });
+      expect(markup).toContain('data-testid="approval-count">1 / 2');
+      expect(row(markup, first.address)).toContain("Signed in this tab");
+      expect(row(markup, second.address)).not.toContain("Signed in this tab");
+      expect(row(markup, second.address)).toContain("Not collected here");
+      if (connectedOwner === outsider.address) {
+        expect(markup).toContain('data-testid="connected-nonowner"');
+        expect(markup).toContain("is not an owner in this snapshot");
+        expect(markup).not.toContain(`data-owner="${outsider.address}"`);
+      } else {
+        expect(row(markup, connectedOwner)).toContain("Connected wallet");
+      }
+    }
+  });
+  it("separates removed-owner material while preserving stale nonce and removal semantics", () => {
+    const changed = {
+      ...snapshot,
+      blockNumber: "124",
+      nonce: "1",
+      nonceMatches: false,
+      owners: [first.address, third.address],
+    };
+    const markup = render({
+      inspection: changed,
+      ownSignature: own,
+      entries: [peer],
+      connectedOwner: second.address,
+    });
+    expect(markup).toContain('data-testid="approval-count">1 / 2');
+    expect(markup).toContain("Excluded approvals");
+    expect(row(markup, second.address)).toContain('data-current-owner="false"');
+    expect(row(markup, second.address)).toContain(
+      "Imported approval · Not a current owner; excluded",
+    );
+    expect(row(markup, second.address)).toContain('data-testid="remove-approval"');
+    expect(row(markup, second.address)).not.toContain("Approval collected");
+    expect(markup).toContain('data-testid="approval-stale"');
+    expect(markup).toContain("account snapshot uses 1");
+    expect(markup.match(/data-testid="collected-approval"/g)).toHaveLength(2);
+    expect(row(markup, third.address)).toContain("Not collected here");
+  });
+  it("keeps unknown current ownership unknown instead of manufacturing missing owners", () => {
+    const markup = render({ ownSignature: own, entries: [peer], connectedOwner: second.address });
+    expect(markup).toContain('data-testid="approval-count">2 saved');
+    expect(markup).toContain("ownership and threshold are unknown");
+    expect(markup).not.toContain('data-testid="owner-checklist"');
+    expect(markup).not.toContain("Not collected here");
+    expect(markup).not.toContain("Excluded approvals");
+    expect(row(markup, first.address)).toContain("Ownership unknown");
+    expect(row(markup, second.address)).toContain("Connected wallet");
+    expect(markup).toContain("Connected wallet membership is unknown");
+    expect(markup).toContain('data-testid="export-signature" type="button" disabled=""');
+  });
+  it.each(["safe", "chain", "hash"])(
+    "does not use a different %s snapshot to label current owners",
+    (change) => {
+      const wrong = {
+        ...snapshot,
+        ...(change === "safe"
+          ? { safe: outsider.address }
+          : change === "chain"
+            ? { chainId: 1 }
+            : { contractHash: `0x${"00".repeat(32)}` }),
+      };
+      const markup = render({ inspection: wrong, ownSignature: own });
+      expect(markup).not.toContain('data-testid="owner-checklist"');
+      expect(markup).not.toContain("Not collected here");
+      expect(markup).toContain("Ownership unknown");
+    },
+  );
+  it("contains the full256-owner roster in a collapsed keyboard-scrollable disclosure", () => {
+    const owners = Array.from({ length: 256 }, (_, index) =>
+      getAddress(numberToHex(index + 1, { size: 20 })),
+    );
+    const markup = render({ inspection: { ...snapshot, owners } });
+    expect(markup).toContain("Current owners (256)");
+    expect(markup.match(/data-current-owner="true"/g)).toHaveLength(256);
+    expect(markup.match(/Not collected here/g)).toHaveLength(256);
+    expect(markup).not.toMatch(/data-testid="owner-checklist"[^>]*open=/);
+    expect(markup).toContain(
+      'aria-label="Current owners and approvals collected here" tabindex="0"',
+    );
+    expect(markup).toContain(`<code>${owners[0]}</code>`);
+    expect(markup).toContain(`<code>${owners[255]}</code>`);
+  });
+});
