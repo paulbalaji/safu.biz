@@ -9,6 +9,9 @@ import {
   importVerifyResponseSchema,
   MAX_DISCOVERY_OFFSET,
   safeTransactionSchema,
+  safeTokenReferenceSchema,
+  readSafeToken,
+  type SafeTokenClient,
   type ImportVerifyResponse,
   inspectProposal,
   parseProposal,
@@ -27,6 +30,7 @@ import {
   SafeExecutionPreparationError,
 } from "@safu/core";
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
+import { createTokenClient } from "./token-client.js";
 
 import { discoverSafes, discoveryChainPrefixes } from "./discovery.js";
 import {
@@ -322,6 +326,7 @@ export interface AppOptions {
     chain: ConfiguredChain,
     signal: AbortSignal,
   ) => SafeRpcClient & SafeBalanceClient & SafeExecutionClient & ExecutionReadClient;
+  tokenClientFactory?: (chain: ConfiguredChain, signal: AbortSignal) => SafeTokenClient;
   now?: () => number;
 }
 type ServiceContext = Context<{ Bindings: ServiceBindings }>;
@@ -469,6 +474,8 @@ export function createApp(options: AppOptions = {}) {
           },
         }),
       }));
+  const tokenClientFactory =
+    options.tokenClientFactory ?? ((chain, signal) => createTokenClient(chain.rpcUrl, signal));
   let activeReads = 0;
   let activeDiscovery = 0;
   let activeSimulations = 0;
@@ -732,6 +739,32 @@ export function createApp(options: AppOptions = {}) {
         clientFactory(chain, signal),
       );
       return context.json(serializeSafeState(state));
+    }),
+  );
+  app.get("/api/token", (context) =>
+    withRead(context, async (signal) => {
+      const query = z
+        .strictObject({
+          chainId: z.tuple([chainKey]).transform(([value]) => Number(value)),
+          address: z.tuple([z.string()]).transform(([value]) => value),
+          token: z.tuple([z.string()]).transform(([value]) => value),
+        })
+        .parse(context.req.queries());
+      const reference = safeTokenReferenceSchema.parse({
+        chainId: query.chainId,
+        safe: query.address,
+        token: query.token,
+      });
+      const chain = selectedChain(context, reference.chainId);
+      try {
+        return context.json(
+          await readSafeToken(reference, tokenClientFactory(chain, signal), { signal }),
+        );
+      } catch (error) {
+        if (error instanceof SafeReadError) throw error;
+        // Upstream malformed headers and reorgs are not malformed user input.
+        throw new ApiError(502, "rpc_read_failed", "RPC read failed");
+      }
     }),
   );
   app.get("/api/balance", (context) =>

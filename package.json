@@ -23,6 +23,7 @@
     "app:smoke": "tsx scripts/app-smoke.ts",
     "app:review-layout": "tsx apps/app/test/review-layout.browser.ts",
     "app:wallets": "tsx scripts/wallet-choice-smoke.ts",
+    "app:tokens": "tsx apps/app/test/token-send.browser.ts",
     "deploy:app": "pnpm --filter @safu/service... build && pnpm --filter @safu/service deploy",
     "safe:versions": "pnpm build && tsx scripts/safe-versions.ts",
     "publication:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication.ts"

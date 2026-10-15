@@ -5,6 +5,7 @@ import {
   proposalInspectionSchema,
   safeStateSchema,
   safeBalanceSchema,
+  safeTokenSnapshotSchema,
   discoveryResponseSchema,
   discoveryChainsSchema,
   importVerifyRequestSchema,
@@ -83,6 +84,12 @@ async function request<T>(
 }
 
 export const api = {
+  token: (chainId: number, address: string, token: string, signal: AbortSignal) =>
+    request(
+      `/api/token?${new URLSearchParams({ chainId: String(chainId), address, token })}`,
+      safeTokenSnapshotSchema,
+      signal,
+    ),
   functionSignatures: (selector: string, signal: AbortSignal) =>
     request(
       `/api/function-signatures?${new URLSearchParams({ selector })}`,

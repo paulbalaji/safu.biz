@@ -75,6 +75,7 @@ jobs:
           pnpm app:smoke
           SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout
           pnpm app:wallets
+          SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   secrets:

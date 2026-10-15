@@ -34,6 +34,9 @@ verification gates. It does not attest a deployed public-chain account.
   guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
   state before and after the wallet prompt and rejects stale proposal/account results.
+- [Guided token transfers](token-transfers.md) use address-only local tracking,
+  bounded block-hash reads, exact decimal/base-unit preparation and frozen review
+  metadata. Missing values stay unavailable; Safe success does not prove token delivery.
 - Explicit installed-wallet choice uses bounded EIP-6963 discovery with a legacy
   option. Only the selected provider receives permission requests. Changing wallets
   preserves genuine approvals and accepted submission references, refuses stale

@@ -33,6 +33,7 @@ pnpm exec playwright install --with-deps chromium
 pnpm app:smoke
 SAFU_REVIEW_SCREENSHOTS=/tmp/safu-review-layout pnpm app:review-layout
 pnpm app:wallets
+SAFU_TOKEN_SCREENSHOTS=/tmp/safu-token-send pnpm app:tokens
 ```
 
 The build installs the accepted Soldeer contract dependencies and produces the

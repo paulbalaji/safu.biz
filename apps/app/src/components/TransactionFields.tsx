@@ -3,7 +3,7 @@ import type { SafeProposal } from "@safu/core";
 export function TransactionFields({ proposal }: { proposal: SafeProposal }) {
   const transaction = proposal.transaction;
   const fields = [
-    ["to", "Recipient", transaction.to],
+    ["to", "Transaction target", transaction.to],
     ["value", "Value (base units)", transaction.value],
     [
       "operation",
