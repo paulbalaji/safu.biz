@@ -197,7 +197,11 @@ async function errorVisible(page: Page, message: RegExp) {
 async function headingFocused(page: Page, title: string) {
   await page.waitForFunction((expected) => {
     const heading = document.querySelector("#main h1");
-    return heading?.textContent === expected && document.activeElement === heading;
+    return (
+      heading instanceof HTMLElement &&
+      heading.innerText.trim() === expected &&
+      document.activeElement === heading
+    );
   }, title);
 }
 
@@ -236,6 +240,348 @@ async function fillCalldata(page: Page, value: string) {
   if (!(await data.isVisible()))
     await page.getByText("Add contract calldata", { exact: true }).click();
   await data.fill(value);
+}
+
+async function savedSafePicker(
+  browser: Browser,
+  appUrl: string,
+  safe: Address,
+  otherSafe: Address,
+) {
+  const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
+  const errors: string[] = [];
+  const expectedErrors: string[] = [];
+  const requests: string[] = [];
+  const blockedExternal: string[] = [];
+  const bookmarks = [
+    { chainId: 31337, safe, name: "Treasury" },
+    { chainId: 31337, safe: otherSafe, name: "Treasury" },
+    { chainId: 31338, safe, name: "Treasury" },
+    ...Array.from({ length: 29 }, (_, position) => ({
+      chainId: 31337,
+      safe: getAddress(toHex(100_000 + position, { size: 20 })),
+      name: `Saved account ${position + 1}`,
+    })),
+  ];
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "198.51.100.73" });
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.origin === appUrl && url.pathname.startsWith("/api/")) requests.push(request.url());
+    });
+    await context.route("**/*", async (route) => {
+      if (new URL(route.request().url()).origin === appUrl) await route.continue();
+      else {
+        blockedExternal.push(route.request().url());
+        await route.abort();
+      }
+    });
+    await page.addInitScript((saved) => {
+      localStorage.setItem(
+        "safu.saved-safes.v1",
+        JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved }),
+      );
+      Reflect.set(globalThis, "__safuPickerWalletCalls", 0);
+      Reflect.set(globalThis, "ethereum", {
+        request() {
+          Reflect.set(
+            globalThis,
+            "__safuPickerWalletCalls",
+            Number(Reflect.get(globalThis, "__safuPickerWalletCalls")) + 1,
+          );
+          throw new Error("Bookmark picking must not request a wallet");
+        },
+      });
+      window.addEventListener(
+        "storage",
+        (event) => {
+          if (Reflect.get(globalThis, "__safuPickerHoldStorage") === true)
+            event.stopImmediatePropagation();
+        },
+        { capture: true },
+      );
+    }, bookmarks);
+    await page.goto(appUrl);
+    await page.getByTestId("saved-safe-card").first().waitFor();
+    assert.equal(await page.getByTestId("saved-safe-card").count(), 32);
+    await page
+      .locator(
+        `[data-testid="saved-safe-card"][data-chain-id="31337"][data-safe-address="${safe}"]`,
+      )
+      .click();
+    await page.getByTestId("account-overview").waitFor();
+    await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+
+    const trigger = page.getByTestId("safe-picker-trigger");
+    const dialog = page.getByTestId("safe-picker");
+    const option = (chainId: number, address: Address) =>
+      dialog.locator(
+        `[data-testid="safe-picker-option"][data-chain-id="${chainId}"][data-safe-address="${address}"]`,
+      );
+    const initial = requests.length;
+    // This first consumer assertion fails on the pre-picker app at the same mobile width.
+    await trigger.click();
+    await dialog.waitFor();
+    assert.equal(await dialog.getByTestId("safe-picker-option").count(), 32);
+    assert.match((await option(31337, safe).getAttribute("aria-current")) ?? "", /^(true|page)$/);
+    assert.ok(
+      !["true", "page"].includes((await option(31338, safe).getAttribute("aria-current")) ?? ""),
+    );
+    assert.ok((await option(31337, safe).textContent())?.includes("Local Anvil"));
+    assert.ok((await option(31338, safe).textContent())?.includes("31338"));
+    assert.notEqual(
+      await option(31337, safe).getAttribute("data-safe-id"),
+      await option(31338, safe).getAttribute("data-safe-id"),
+    );
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(
+      await dialog.evaluate((element) => element.contains(document.activeElement)),
+      true,
+      "Keyboard focus stays inside the native modal",
+    );
+    const screenshots = process.env.SAFU_APP_SCREENSHOTS;
+    if (screenshots !== undefined) {
+      assert.ok(isAbsolute(screenshots) && relative(process.cwd(), screenshots).startsWith(".."));
+      await mkdir(screenshots, { recursive: true });
+    }
+    await [320, 390, 1280].reduce(async (previous, width) => {
+      await previous;
+      await page.setViewportSize({ width, height: 800 });
+      const bounds = await dialog.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const row = element.querySelector('[data-testid="safe-picker-option"]');
+        let parent = row?.parentElement;
+        let internalScroll = false;
+        while (parent && element.contains(parent)) {
+          if (
+            /auto|scroll/.test(getComputedStyle(parent).overflowY) &&
+            parent.scrollHeight > parent.clientHeight
+          )
+            internalScroll = true;
+          parent = parent.parentElement;
+        }
+        return {
+          left: rect.left,
+          right: rect.right,
+          bottom: rect.bottom,
+          viewportWidth: innerWidth,
+          viewportHeight: innerHeight,
+          documentWidth: document.documentElement.scrollWidth,
+          internalScroll,
+        };
+      });
+      assert.ok(bounds.left >= 0 && bounds.right <= bounds.viewportWidth);
+      assert.ok(bounds.bottom <= bounds.viewportHeight && bounds.internalScroll);
+      assert.ok(bounds.documentWidth <= bounds.viewportWidth);
+      if (screenshots !== undefined)
+        await page.screenshot({ path: join(screenshots, `safe-picker-${width}.png`) });
+    }, Promise.resolve());
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await trigger.evaluate((element) => document.activeElement === element), true);
+    assert.equal(requests.length, initial, "Opening, resizing and Escape start no API reads");
+    await trigger.click();
+    await page.getByTestId("close-safe-picker").click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(requests.length, initial, "Cancel starts no API reads");
+    await trigger.click();
+    await option(31337, safe).click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(requests.length, initial, "The current account closes without a fresh load");
+
+    const beforeSwitch = requests.length;
+    await trigger.click();
+    await option(31337, otherSafe).click();
+    await page.getByTestId("account-overview").filter({ hasText: otherSafe }).waitFor();
+    await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    const freshReads = requests.slice(beforeSwitch).map((url) => new URL(url));
+    assert.equal(freshReads.filter((url) => url.pathname === "/api/safe").length, 1);
+    assert.ok(freshReads.every((url) => url.searchParams.get("address") === otherSafe));
+
+    // A real configured-RPC read of an EOA cannot be treated as a loaded Safe.
+    const unavailable = bookmarks[3];
+    assert.ok(unavailable);
+    const errorCount = errors.length;
+    await trigger.click();
+    await option(31337, unavailable.safe).click();
+    await page.getByTestId("app-error").waitFor();
+    await eventually(async () => assert.equal(errors.length, errorCount + 1), Date.now() + 5000);
+    assert.match(errors[errorCount] ?? "", /Failed to load resource:.*50[023]/);
+    expectedErrors.push(errors[errorCount] ?? "");
+    if (screenshots !== undefined)
+      await page.screenshot({ path: join(screenshots, "safe-picker-failed-account-320.png") });
+    await trigger.click();
+    await option(31337, safe).click();
+    await page.getByTestId("account-overview").filter({ hasText: safe }).waitFor();
+    await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+
+    // Storage is changed by another real same-origin document. Delayed event
+    // delivery leaves a stale row; selecting it must consult current storage.
+    const tab = await context.newPage();
+    await tab.goto(appUrl);
+    await tab.getByTestId("home-view").waitFor();
+    await trigger.click();
+    await page.evaluate(() => Reflect.set(globalThis, "__safuPickerHoldStorage", true));
+    await tab.evaluate(
+      (removed) => {
+        localStorage.setItem(
+          "safu.saved-safes.v1",
+          JSON.stringify({
+            schemaVersion: "safu.saved-safes.v1",
+            safes: removed,
+          }),
+        );
+      },
+      bookmarks.filter((entry) => entry.safe !== otherSafe),
+    );
+    const beforeDeleted = requests.length;
+    await option(31337, otherSafe).click();
+    await page.getByTestId("safe-picker-warning").waitFor();
+    assert.equal(requests.length, beforeDeleted, "A deleted stale row starts no API work");
+    await page.getByTestId("close-safe-picker").click();
+    await page.evaluate(() => Reflect.set(globalThis, "__safuPickerHoldStorage", false));
+    await trigger.click();
+    await tab.evaluate(
+      (saved) => {
+        localStorage.setItem(
+          "safu.saved-safes.v1",
+          JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved }),
+        );
+      },
+      bookmarks.map((entry) => ({
+        ...entry,
+        name: entry.safe === safe ? "Renamed live" : entry.name,
+      })),
+    );
+    await option(31337, safe).filter({ hasText: "Renamed live" }).waitFor();
+    await page.getByTestId("close-safe-picker").click();
+
+    const proposal = createProposal({
+      chainId: 31337,
+      safe,
+      transaction: {
+        to: recipient,
+        value: "1",
+        data: "0x",
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+        nonce: "0",
+      },
+    });
+    await page.getByTestId("import-proposal-action").click();
+    await page.getByText("Or paste proposal JSON", { exact: true }).click();
+    await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
+    await page.getByTestId("import-proposal").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await page.getByTestId("approval-files").setInputFiles({
+      name: "picker-approval.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify([
+          {
+            owner: owners[0].address,
+            signature: await owners[0].signTypedData(safeTypedData(proposal)),
+          },
+        ]),
+      ),
+    });
+    await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+    const beforeApprovalCancel = requests.length;
+    await trigger.click();
+    await option(31337, otherSafe).click();
+    await page.getByTestId("safe-picker-confirm").waitFor();
+    const confirmation = await page.getByTestId("safe-picker-confirm").innerText();
+    assert.ok(confirmation.includes("Local Anvil"), "Confirmation identifies the target network");
+    assert.ok(
+      confirmation.includes(otherSafe) ||
+        confirmation.includes(`${otherSafe.slice(0, 6)}…${otherSafe.slice(-4)}`),
+      "Duplicate-name confirmation identifies the selected target address",
+    );
+    assert.equal(requests.length, beforeApprovalCancel, "Confirmation starts no API work");
+    if (screenshots !== undefined)
+      await page.screenshot({ path: join(screenshots, "safe-picker-confirm-320.png") });
+    await page.getByTestId("stay-on-safe").click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(requests.length, beforeApprovalCancel);
+    assert.equal(await page.getByTestId("proposal-hash").textContent(), proposal.safeTxHash);
+    assert.ok((await page.getByTestId("approval-count").textContent())?.includes("1 / 2"));
+    await trigger.click();
+    await option(31337, safe).click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(requests.length, beforeApprovalCancel);
+    assert.ok((await page.getByTestId("approval-count").textContent())?.includes("1 / 2"));
+    // A persisted deletion after confirmation opens must still win even if its
+    // storage event has not yet reached this document.
+    await trigger.click();
+    await option(31337, otherSafe).click();
+    await page.getByTestId("safe-picker-confirm").waitFor();
+    await page.evaluate(() => Reflect.set(globalThis, "__safuPickerHoldStorage", true));
+    await tab.evaluate(
+      (saved) => {
+        localStorage.setItem(
+          "safu.saved-safes.v1",
+          JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved }),
+        );
+      },
+      bookmarks.filter((entry) => entry.safe !== otherSafe),
+    );
+    await page.getByTestId("switch-safe").click();
+    await page.getByTestId("safe-picker-warning").waitFor();
+    assert.equal(requests.length, beforeApprovalCancel);
+    assert.equal(await page.getByTestId("proposal-hash").textContent(), proposal.safeTxHash);
+    assert.ok((await page.getByTestId("approval-count").textContent())?.includes("1 / 2"));
+    await page.getByTestId("close-safe-picker").click();
+    await page.evaluate(() => Reflect.set(globalThis, "__safuPickerHoldStorage", false));
+    await trigger.click();
+    await tab.evaluate((saved) => {
+      localStorage.setItem(
+        "safu.saved-safes.v1",
+        JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved }),
+      );
+    }, bookmarks);
+    await option(31337, otherSafe).waitFor();
+    await option(31337, otherSafe).click();
+    await page.getByTestId("safe-picker-confirm").waitFor();
+    await tab.evaluate(
+      (saved) => {
+        localStorage.setItem(
+          "safu.saved-safes.v1",
+          JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved }),
+        );
+      },
+      bookmarks.map((entry) => ({
+        ...entry,
+        name: entry.safe === otherSafe ? "Renamed target" : entry.name,
+      })),
+    );
+    await page.getByTestId("switch-safe").click();
+    await page.getByTestId("account-overview").filter({ hasText: otherSafe }).waitFor();
+    assert.equal(await trigger.locator("span").first().textContent(), "Renamed target");
+    await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    assert.equal(await page.getByTestId("transaction-review").count(), 0);
+    assert.equal(
+      await page.evaluate(() => Reflect.get(globalThis, "__safuPickerWalletCalls")),
+      0,
+      "Bookmark actions, confirmation and approval-file import request no wallet",
+    );
+    assert.deepEqual(blockedExternal, [], "Picker never loads external assets or endpoints");
+    assert.deepEqual(errors, expectedErrors, "Only the explicit non-Safe lookup may fail");
+    await tab.close();
+  } finally {
+    await context.close();
+  }
 }
 
 async function proposalHandoff(
@@ -551,7 +897,7 @@ async function proposalHandoff(
         "Importer Back must restore the original Safe A, not imported Safe B",
       );
       assert.equal(
-        (await proposer.getByTestId("account-overview").locator("h1").textContent())?.trim(),
+        (await proposer.getByTestId("account-overview").locator("h1").innerText()).trim(),
         "Handoff treasury",
       );
       assert.deepEqual(
@@ -830,6 +1176,7 @@ async function main() {
     }, Date.now() + 30_000);
 
     browser = await chromium.launch({ headless: true });
+    await savedSafePicker(browser, appUrl, safe, otherSafe);
     await proposalHandoff(browser, appUrl, handoffSafe, otherSafe, directory, (handoffProposal) =>
       client.readContract({
         address: handoffSafe,
@@ -1629,8 +1976,13 @@ async function main() {
     await page.evaluate(() => Reflect.set(globalThis, "__safuSmokeSigningWaiting", false));
     await page.getByTestId("sign-proposal").click();
     await page.waitForFunction(() => Reflect.get(globalThis, "__safuSmokeSigningWaiting") === true);
-    await home();
-    await openSavedSafe(otherSafe);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.getByTestId("safe-picker-trigger").click();
+    await page
+      .locator(`[data-testid="safe-picker-option"][data-safe-address="${otherSafe}"]`)
+      .click();
+    await page.getByTestId("account-overview").filter({ hasText: otherSafe }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
     oldSignature.release();
     await page.getByTestId("connect-wallet").click({ trial: true });
     assert.ok((await page.getByTestId("account-overview").textContent())?.includes(otherSafe));
@@ -2536,8 +2888,15 @@ async function main() {
     await page.waitForFunction(
       () => Reflect.get(globalThis, "__safuSmokeSubmissionWaiting") === true,
     );
-    await home();
-    await openSavedSafe(officialBase.address);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.getByTestId("safe-picker-trigger").click();
+    await page
+      .locator(`[data-testid="safe-picker-option"][data-safe-address="${officialBase.address}"]`)
+      .click();
+    await page.getByTestId("safe-picker-confirm").waitFor();
+    await page.getByTestId("switch-safe").click();
+    await page.getByTestId("account-overview").filter({ hasText: officialBase.address }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
     heldExecution.release();
     await eventually(async () => assert.equal(submittedHashes.length, 2), Date.now() + 10_000);
     const lateHash = await includedExecution(officialL2, l2Execution.current, l2Before);
@@ -2793,7 +3152,7 @@ async function main() {
       "Browser must have no unexpected console errors or uncaught errors",
     );
     console.log(
-      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, official Safe/SafeL2 browser quorum simulation/execution with receipt and balance proof, single-send rejection, accepted late hash/reload recovery, guided ERC20 standard/false-return balances, frozen metadata, exact precision/export and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+      "App smoke passed: saved Safes across reload, bounded mobile picker with no-read cancellation/current selection, storage deletion/rename and approval-loss confirmation, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, local approval collection/cancellation, canonical exports/signing, real transfer and owner-removal effects, official Safe/SafeL2 browser quorum simulation/execution with receipt and balance proof, single-send rejection, accepted late hash/reload recovery through picker navigation, guided ERC20 standard/false-return balances, frozen metadata, exact precision/export and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
     );
   } catch (error) {
     if (worker) process.stderr.write(worker.logs());
