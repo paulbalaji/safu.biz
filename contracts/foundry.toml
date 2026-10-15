@@ -14,7 +14,7 @@ remappings = [
 ]
 
 [profile.release130]
-src = "src"
+src = "releases/1.3.0/src"
 test = "releases/1.3.0/test"
 script = "releases/1.3.0/script"
 out = "out/releases/1.3.0"
@@ -25,7 +25,7 @@ remappings = ["safe-release/=dependencies/safe-smart-account-130-1.3.0/contracts
 auto_detect_remappings = false
 
 [profile.release140]
-src = "src"
+src = "releases/1.4.0/src"
 test = "releases/1.4.0/test"
 script = "releases/1.4.0/script"
 out = "out/releases/1.4.0"
@@ -36,7 +36,7 @@ remappings = ["safe-release/=dependencies/safe-smart-account-140-1.4.0/contracts
 auto_detect_remappings = false
 
 [profile.release141]
-src = "src"
+src = "releases/1.4.1/src"
 test = "releases/1.4.1/test"
 script = "releases/1.4.1/script"
 out = "out/releases/1.4.1"
@@ -47,7 +47,7 @@ remappings = ["safe-release/=dependencies/safe-smart-account-141-1.4.1/contracts
 auto_detect_remappings = false
 
 [profile.release150]
-src = "src"
+src = "releases/1.5.0/src"
 test = "releases/1.5.0/test"
 script = "releases/1.5.0/script"
 out = "out/releases/1.5.0"

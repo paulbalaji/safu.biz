@@ -1,8 +1,9 @@
 # Contract execution fixtures
 
-This workspace builds pristine, pinned Safe releases for local execution tests.
-It contains **no Safu production contract**, module, custom Safe, or privileged
-queue. First-party tests and fixtures use MIT; upstream licenses are separate.
+This workspace builds pristine, pinned Safe releases for local execution tests
+and an original MIT proposal publisher under `src/`. The publisher has no public
+deployment or Safe authority. No module, custom Safe, or privileged queue is
+introduced. Upstream licenses remain separate.
 
 Use the repository's pinned Node/pnpm and Foundry **1.5.0**, then run from the root:
 
@@ -49,6 +50,17 @@ Forge formatting/lint checks. They deploy release bytecode using `vm.getCode`;
 they do not import older implementations into a newer compiler. The existing
 `out/Safe.sol/Safe.json` 1.5.0 fixture compiled with 0.8.30 remains available for
 the original local demo; the matrix uses `out/releases/` exclusively.
+
+Release profiles isolate their `src` roots under `releases/<version>/src` and
+continue compiling the explicit upstream entrypoints. Otherwise Forge would
+also compile the new first-party `src/ProposalPublisher.sol` with Solidity 0.7.6.
+Its default 0.8.30 build, formatting and lint coverage remain enabled; no fetched
+source or compiler settings are rewritten. See [publication](../docs/proposal-publication.md)
+for the exact canonical bytes, consumer boundaries and local receipt evidence.
+
+The publisher artifact is `out/ProposalPublisher.sol/ProposalPublisher.json` and
+takes no constructor arguments. `pnpm publication:demo` exercises genuine
+Safe/SafeL2 hash oracles and recovered CLI execution for all eight releases.
 
 ## Artifact interfaces
 

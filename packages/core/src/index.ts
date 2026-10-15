@@ -23,6 +23,21 @@ export {
 } from "./function-signatures.js";
 
 export {
+  encodeProposalEnvelope,
+  decodeProposalEnvelope,
+  encodeProposalPublication,
+  recoverProposalPublication,
+  readPublishedProposal,
+  proposalPublisherAbi,
+  publicationReferenceSchema,
+  MAX_PROPOSAL_ENVELOPE_BYTES,
+  MAX_PUBLICATION_RECEIPT_LOGS,
+  MAX_PUBLICATION_RECEIPT_DATA_BYTES,
+  type PublicationReference,
+  type PublicationClient,
+} from "./publication.js";
+
+export {
   decodeProposal,
   DECODING_LIMITS,
   type ProposalExplanation,

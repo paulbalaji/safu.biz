@@ -18,7 +18,42 @@ import {
   inventory,
   parseBaseline,
   sourceKind,
+  SCAN_POLICY,
 } from "./check-quality.mjs";
+
+test("native Solidity lint preserves executable build artifacts and test discovery", () => {
+  const root = mkdtempSync(join(tmpdir(), "safu-forge-lint-"));
+  try {
+    mkdirSync(join(root, "test"));
+    writeFileSync(join(root, "foundry.toml"), '[profile.default]\nsolc_version="0.8.30"\n');
+    const source =
+      "// SPDX-License-Identifier: MIT\npragma solidity 0.8.30;\ncontract NativeTest { function testArithmetic() public pure { require(1 + 1 == 2); } }\n";
+    const path = join(root, "test/Output.t.sol");
+    writeFileSync(path, source);
+    const build = command(root, "forge", ["build"]);
+    assert.equal(build.status, 0, build.stderr + build.stdout);
+    const artifact = join(root, "out/Output.t.sol/NativeTest.json");
+    assert.match(JSON.parse(readFileSync(artifact, "utf8")).bytecode.object, /^0x[0-9a-f]+$/u);
+    // Force lint to compile a changed source. Legacy shared-cache lint overwrites
+    // this artifact with ABI only, and subsequent tests silently discover zero tests.
+    writeFileSync(path, source + "\n");
+    const lint = SCAN_POLICY.solidityCommands.find((entry) => entry[1] === "lint");
+    assert.ok(lint);
+    const checked = command(root, lint[0], [...lint.slice(1), "test/Output.t.sol"]);
+    assert.equal(checked.status, 0, checked.stderr + checked.stdout);
+    assert.match(JSON.parse(readFileSync(artifact, "utf8")).bytecode.object, /^0x[0-9a-f]+$/u);
+    const executed = command(root, "forge", ["test", "--json"]);
+    assert.equal(executed.status, 0, executed.stderr + executed.stdout);
+    const report = JSON.parse(executed.stdout);
+    assert.ok(
+      Object.values(report).some(
+        (suite) => suite.test_results?.["testArithmetic()"]?.status === "Success",
+      ),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = readFileSync(join(repository, "scripts/check-quality.mjs"), "utf8");
