@@ -408,7 +408,8 @@ describe("approval publication CLI boundaries", () => {
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");
       expect(result.stderr).not.toMatch(/rpc\.example|SYNTHETIC_PRIVATE_API_KEY/);
-      expect(result.stderr).toContain("Approval request failed");
+      expect(result.stderr).toContain("Contract call reverted");
+      expect(await methods()).toContain("eth_call");
       expect((await methods()).some((method) => /send|sign/i.test(method))).toBe(false);
     },
   );

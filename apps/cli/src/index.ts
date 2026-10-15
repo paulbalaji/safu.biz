@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { open, readFile, stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { BaseError, zeroAddress } from "viem";
+import { zeroAddress } from "viem";
 import {
   createProposal,
   decodeProposal,
@@ -16,6 +16,7 @@ import {
   type OwnerSignature,
 } from "@safu/core";
 import { connect, executeProposal, localAccount, signProposal } from "./runtime.js";
+import { publicErrorMessage } from "./errors.js";
 import {
   importPublishedProposal,
   publishLocalProposal,
@@ -101,12 +102,6 @@ async function readSignatures(filename: string): Promise<OwnerSignature[]> {
   return input.map((entry: unknown) => ownerSignatureSchema.parse(entry));
 }
 
-function approvalFailure(error: unknown): never {
-  if (error instanceof BaseError)
-    throw new Error("Approval request failed. Inspect any accepted transaction before retrying.");
-  throw error;
-}
-
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -156,12 +151,12 @@ async function main() {
         ? await recoverApprovalsFile(
             await readApprovalJson(required(values, "evidence"), signal),
             signal,
-          ).catch(approvalFailure)
+          )
         : await importPublishedApprovals(
             await readApprovalJson(required(values, "references"), signal),
             required(values, "rpc-url"),
             signal,
-          ).catch(approvalFailure);
+          );
     signal.throwIfAborted();
     const text = approvalResultJson(result);
     await saveJson(output, result.signatures);
@@ -182,7 +177,7 @@ async function main() {
       rpcUrl,
       privateKey,
       signal,
-    ).catch(approvalFailure);
+    );
     signal.throwIfAborted();
     process.stdout.write(approvalResultJson(result));
     return;
@@ -284,12 +279,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  const message =
-    error instanceof BaseError
-      ? error.shortMessage
-      : error instanceof Error
-        ? error.message
-        : "Unknown failure";
-  process.stderr.write(`safu: ${message}\n`);
+  process.stderr.write(`safu: ${publicErrorMessage(error)}\n`);
   process.exitCode = 1;
 });
