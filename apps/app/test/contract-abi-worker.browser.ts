@@ -5,12 +5,19 @@ import { fileURLToPath } from "node:url";
 import type { Page, Request, Route } from "playwright";
 import {
   contractAbiEvidenceSchema,
+  browserSimulationResponseSchema,
   createProposal,
+  encodeExecuteTransaction,
+  parseProposal,
   safeStateSchema,
+  validateAndPackSignatures,
+  type BrowserSimulationResponse,
   type ContractAbiEvidence,
+  type OwnerSignature,
   type SafeProposal,
 } from "@safu/core";
-import { encodeFunctionData, parseAbi, zeroAddress, type Address } from "viem";
+import { encodeFunctionData, parseAbi, toHex, zeroAddress, type Address, type Hex } from "viem";
+import { setTimeout as delay } from "node:timers/promises";
 
 export interface ContractAbiWorkerBrowserInput {
   origin: string;
@@ -20,6 +27,432 @@ export interface ContractAbiWorkerBrowserInput {
   reportDirectory: string;
   expectedEvidence: ContractAbiEvidence;
   recipient?: Address;
+}
+
+interface GuidedContractWorkerInput extends ContractAbiWorkerBrowserInput {
+  payer: Address;
+  approvals(proposal: SafeProposal): Promise<OwnerSignature[]>;
+  submit(transaction: { data: Hex; gas: bigint; gasPrice: bigint }): Promise<Hex>;
+  rpcCalls(): readonly { method: string; params?: unknown[] | undefined }[];
+}
+
+/** A source response is mocked by the launcher; all app APIs, RPC and wallet submission are real. */
+export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedContractWorkerInput) {
+  const origin = new URL(input.origin).origin;
+  const apiRequests: string[] = [];
+  const walletMethods: string[] = [];
+  const errors: string[] = [];
+  const external: string[] = [];
+  let reviewed: SafeProposal | undefined;
+  let simulation: BrowserSimulationResponse | undefined;
+  let packed: Hex | undefined;
+  let accepted: Hex | undefined;
+  const onRequest = (request: Request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
+  };
+  const onError = (error: Error) => errors.push(error.message);
+  const onConsole = (message: { type(): string; text(): string }) => {
+    if (message.type() === "error") errors.push(message.text());
+  };
+  const blockExternal = async (route: Route) => {
+    if (new URL(route.request().url()).origin === origin) await route.continue();
+    else {
+      external.push(route.request().url());
+      await route.abort();
+    }
+  };
+  page.on("request", onRequest);
+  page.on("pageerror", onError);
+  page.on("console", onConsole);
+  await page.route("**/*", blockExternal);
+  page.setDefaultTimeout(10_000);
+  await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "198.51.100.81" });
+  await page.exposeFunction("__safuContractWallet", async (serialized: string) => {
+    const request: unknown = JSON.parse(serialized);
+    assert.ok(typeof request === "object" && request !== null && "method" in request);
+    assert.equal(typeof request.method, "string");
+    const method = String(request.method);
+    walletMethods.push(method);
+    if (method === "eth_accounts" || method === "eth_requestAccounts")
+      return JSON.stringify([input.payer]);
+    if (method === "eth_chainId") return JSON.stringify(toHex(input.chainId));
+    assert.equal(method, "eth_sendTransaction", "No signing, fallback or arbitrary wallet method");
+    assert.ok(reviewed && simulation && packed && "params" in request);
+    assert.equal(simulation.data, encodeExecuteTransaction(reviewed, packed));
+    assert.deepEqual(request.params, [
+      {
+        from: input.payer,
+        to: input.safe,
+        data: simulation.data,
+        value: "0x0",
+        gas: toHex(BigInt(simulation.gas)),
+        gasPrice: toHex(BigInt(simulation.gasPrice)),
+        chainId: toHex(input.chainId),
+        type: "0x0",
+      },
+    ]);
+    accepted = await input.submit({
+      data: simulation.data,
+      gas: BigInt(simulation.gas),
+      gasPrice: BigInt(simulation.gasPrice),
+    });
+    return JSON.stringify(accepted);
+  });
+  await page.addInitScript(() => {
+    Reflect.set(globalThis, "ethereum", {
+      async request(request: unknown) {
+        const bridge: unknown = Reflect.get(globalThis, "__safuContractWallet");
+        if (typeof bridge !== "function") throw new Error("Local contract wallet missing");
+        const response: unknown = await bridge(JSON.stringify(request));
+        if (typeof response !== "string") throw new Error("Local wallet response invalid");
+        return JSON.parse(response);
+      },
+    });
+  });
+  try {
+    await page.goto(origin);
+    await page.getByTestId("add-safe").click();
+    await page.getByTestId("safe-name").fill("Contract fixture treasury");
+    await page.getByTestId("chain-select").selectOption(String(input.chainId));
+    await page.getByTestId("safe-address").fill(input.safe);
+    await page.getByTestId("load-safe").click();
+    await page.getByTestId("account-overview").waitFor();
+    await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    const stateResponse = await page.request.get(
+      `${origin}/api/safe?${new URLSearchParams({ chainId: String(input.chainId), address: input.safe })}`,
+    );
+    const state = safeStateSchema.parse(await stateResponse.json());
+    const quiet = apiRequests.length;
+    // This actual user entry is deliberately absent in the pre-feature app.
+    await page.getByTestId("interact-with-contract").click();
+    await page.getByTestId("contract-target").fill(input.token);
+    assert.equal(apiRequests.length, quiet, "Opening and typing have no API work");
+    assert.deepEqual(walletMethods, [], "Guided contract composition has no wallet authority");
+    const lookupStart = input.rpcCalls().length;
+    await page.getByTestId("lookup-contract-functions").click();
+    await page.getByTestId("contract-function").waitFor();
+    assert.deepEqual(
+      input
+        .rpcCalls()
+        .slice(lookupStart)
+        .map((packet) => packet.method),
+      ["eth_chainId", "eth_getBlockByNumber", "eth_getCode", "eth_getBlockByNumber"],
+      "Explicit guided lookup uses the existing four real RPC reads",
+    );
+    const afterLookup = apiRequests.length;
+    await page.getByTestId("contract-function").selectOption("changeMetadata(uint8,string)");
+    await page.getByTestId("contract-argument-0").fill("256");
+    await page.getByTestId("contract-argument-1").fill("NEXT");
+    if (!(await page.getByTestId("review-contract-transaction").isDisabled())) {
+      await page.getByTestId("review-contract-transaction").click();
+      await page.getByTestId("contract-error").waitFor();
+    }
+    assert.equal(
+      apiRequests.length,
+      afterLookup,
+      "An out-of-range uint8 does not reach inspection",
+    );
+    await page.getByTestId("contract-argument-0").fill("8");
+    assert.deepEqual(walletMethods, []);
+    assert.equal(apiRequests.length, afterLookup, "Selecting and editing arguments is local");
+    const proposal = createProposal({
+      chainId: input.chainId,
+      safe: input.safe,
+      transaction: {
+        to: input.token,
+        value: "0",
+        data: encodeFunctionData({
+          abi: parseAbi(["function changeMetadata(uint8 nextDecimals,string nextSymbol)"]),
+          args: [8, "NEXT"],
+        }),
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+        nonce: state.nonce,
+      },
+    });
+    await page.getByTestId("review-contract-transaction").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await assertSignedFields(page, proposal);
+    const frozenCandidate = page
+      .getByTestId("contract-abi-candidate")
+      .filter({ hasText: "changeMetadata" });
+    await frozenCandidate.waitFor();
+    await frozenCandidate.locator("summary").click();
+    assert.deepEqual(
+      await frozenCandidate.locator("dl > div").evaluateAll((elements) =>
+        elements.map((element) => ({
+          name: element.querySelector("dt")?.textContent?.trim().replace(/\s+/g, " "),
+          value: element.querySelector("pre")?.textContent?.trim(),
+        })),
+      ),
+      [
+        { name: "nextDecimals uint8", value: "8" },
+        { name: "nextSymbol string", value: "NEXT" },
+      ],
+    );
+    const beforeEdit = apiRequests.length;
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("contract-interaction").waitFor();
+    assert.equal(await page.getByTestId("contract-target").inputValue(), input.token);
+    assert.equal(
+      await page.getByTestId("contract-function").inputValue(),
+      "changeMetadata(uint8,string)",
+    );
+    assert.equal(await page.getByTestId("contract-argument-0").inputValue(), "8");
+    assert.equal(await page.getByTestId("contract-argument-1").inputValue(), "NEXT");
+    assert.equal(apiRequests.length, beforeEdit, "Edit preserves the frozen draft without reads");
+    await page.getByTestId("contract-source").locator("summary").click();
+    const frozenSource = await page.getByTestId("contract-source").innerText();
+    assert.ok(frozenSource.includes(input.expectedEvidence.blockHash));
+    assert.ok(frozenSource.includes(input.expectedEvidence.runtimeCodeHash));
+    assert.ok(frozenSource.includes(input.expectedEvidence.abiDigest));
+    await delay(1100);
+    const refreshStart = input.rpcCalls().length;
+    const freshResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/contract-abi",
+    );
+    await page.getByTestId("lookup-contract-functions").click();
+    assert.equal((await freshResponse).status(), 200);
+    await page.getByTestId("contract-function").waitFor();
+    assert.equal(await page.getByTestId("contract-function").inputValue(), "");
+    assert.equal(await page.getByTestId("contract-argument-0").count(), 0);
+    assert.deepEqual(
+      input
+        .rpcCalls()
+        .slice(refreshStart)
+        .map((packet) => packet.method),
+      ["eth_chainId", "eth_getBlockByNumber", "eth_getCode", "eth_getBlockByNumber"],
+    );
+    await page.getByTestId("contract-function").selectOption("changeMetadata(uint8,string)");
+    await page.getByTestId("contract-argument-0").fill("8");
+    await page.getByTestId("contract-argument-1").fill("NEXT");
+    await page.getByTestId("review-contract-transaction").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await assertSignedFields(page, proposal);
+    const downloaded = page.waitForEvent("download");
+    await page.getByTestId("export-proposal").click();
+    const file = await (await downloaded).path();
+    assert.ok(file);
+    reviewed = parseProposal(JSON.parse(await readFile(file, "utf8")));
+    assert.deepEqual(reviewed, proposal);
+    const approvals = await input.approvals(reviewed);
+    assert.equal(approvals.length, 2);
+    packed = await validateAndPackSignatures(reviewed, approvals, state.owners, state.threshold);
+    await page.getByTestId("approval-files").setInputFiles({
+      name: "local-contract-quorum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(approvals)),
+    });
+    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    assert.equal(apiRequests.filter((path) => path === "/api/contract-abi").length, 2);
+    assert.equal(
+      await page.getByTestId("lookup-contract-abi").count(),
+      0,
+      "A signed guided review has frozen source evidence; refresh requires Edit",
+    );
+    await assertSignedFields(page, proposal);
+    assert.ok((await page.getByTestId("approval-count").textContent())?.includes("2 / 2"));
+    assert.deepEqual(
+      walletMethods,
+      [],
+      "ABI refresh cannot request authority or rewrite approvals",
+    );
+    const geometry: { width: number; scroll: number }[] = [];
+    await [320, 390, 768, 1280].reduce(async (previous, width) => {
+      await previous;
+      await page.setViewportSize({ width, height: 900 });
+      await assertSignedFields(page, proposal);
+      const bounds = await page.evaluate(() => ({
+        width: innerWidth,
+        scroll: document.documentElement.scrollWidth,
+      }));
+      assert.ok(bounds.scroll <= bounds.width, `Guided review overflows at ${width}`);
+      geometry.push(bounds);
+      await page.screenshot({
+        path: join(input.reportDirectory, `guided-contract-${width}.png`),
+        fullPage: true,
+      });
+    }, Promise.resolve());
+    await page.getByTestId("connect-wallet").click();
+    await page.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
+    await page
+      .getByTestId("status-message")
+      .filter({ hasText: /network fee payer/i })
+      .waitFor();
+
+    // Capture the real response once before fulfilling it to Chromium; no CDP body retention assumption.
+    let complete: ((value: { status: number; body: Buffer }) => void) | undefined;
+    let fail: ((failure: unknown) => void) | undefined;
+    const captured = new Promise<{ status: number; body: Buffer }>((done, reject) => {
+      complete = done;
+      fail = reject;
+    });
+    const pattern = `${origin}/api/proposal/simulate`;
+    const capture = async (route: Route) => {
+      try {
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 15_000 });
+        const body = await response.body();
+        assert.ok(body.byteLength <= 1_048_576);
+        await route.fulfill({ response, body });
+        assert.ok(complete);
+        complete({ status: response.status(), body });
+      } catch (error) {
+        fail?.(error);
+        await route.abort();
+      }
+    };
+    await page.route(pattern, capture);
+    const timer = setTimeout(
+      () => fail?.(new Error("Contract simulation capture timed out")),
+      20_000,
+    );
+    try {
+      const [, response] = await Promise.all([
+        page.getByTestId("simulate-execution").click(),
+        captured,
+      ]);
+      assert.equal(response.status, 200);
+      simulation = browserSimulationResponseSchema.parse(
+        JSON.parse(response.body.toString("utf8")),
+      );
+      assert.equal(simulation.data, encodeExecuteTransaction(proposal, packed));
+      assert.equal(simulation.sender, input.payer);
+      assert.equal(simulation.state.contractHash, proposal.safeTxHash);
+      await page.getByTestId("simulation-summary").waitFor();
+    } finally {
+      clearTimeout(timer);
+      await page.unroute(pattern, capture);
+    }
+    await page.getByTestId("execute-transaction").click();
+    await page.getByTestId("submission-hash").waitFor();
+    assert.ok(accepted);
+    assert.equal(await page.getByTestId("submission-hash").inputValue(), accepted);
+    assert.equal(walletMethods.filter((method) => method === "eth_sendTransaction").length, 1);
+    assert.ok(
+      !walletMethods.some((method) =>
+        ["wallet_sendTransaction", "personal_sign", "eth_signTypedData_v4", "eth_sign"].includes(
+          method,
+        ),
+      ),
+    );
+    await page.getByTestId("check-submission").click();
+    await page
+      .getByTestId("submission-status")
+      .filter({ hasText: "Safe execution verified" })
+      .waitFor();
+    const walletAfterExecution = walletMethods.length;
+    await page.getByTestId("account-home").click();
+    await page
+      .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.safe}"]`)
+      .click();
+    await page.getByTestId("account-overview").waitFor();
+    await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    await page.getByTestId("interact-with-contract").click();
+    await page.getByTestId("contract-target").fill(input.token);
+    // Release a real Worker response only after cancellation/context change.
+    // No app API response or RPC result is substituted by this delivery gate.
+    async function lateLookup(invalidate: () => Promise<void>) {
+      await delay(1100);
+      let release: (() => void) | undefined;
+      let ready: (() => void) | undefined;
+      let done: (() => void) | undefined;
+      let failure: unknown;
+      const held = new Promise<void>((finish) => {
+        release = finish;
+      });
+      const started = new Promise<void>((finish) => {
+        ready = finish;
+      });
+      const completed = new Promise<void>((finish) => {
+        done = finish;
+      });
+      const heldPattern = `${origin}/api/contract-abi?*`;
+      const hold = async (route: Route) => {
+        try {
+          const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 10_000 });
+          const body = await response.body();
+          assert.equal(response.status(), 200);
+          assert.ok(body.byteLength <= 262_144);
+          ready?.();
+          await held;
+          await route.fulfill({ response, body });
+        } catch (error) {
+          failure = error;
+          ready?.();
+        } finally {
+          done?.();
+        }
+      };
+      await page.route(heldPattern, hold);
+      const timeout = setTimeout(() => {
+        failure = new Error("Held ABI lookup timed out");
+        ready?.();
+        release?.();
+      }, 15_000);
+      try {
+        await Promise.all([page.getByTestId("lookup-contract-functions").click(), started]);
+        if (failure) throw failure;
+        await invalidate();
+        release?.();
+        await completed;
+        if (failure) throw failure;
+        await page.evaluate(
+          () =>
+            new Promise<void>((finish) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => finish())),
+            ),
+        );
+      } finally {
+        clearTimeout(timeout);
+        release?.();
+        await page.unroute(heldPattern, hold);
+      }
+    }
+    await lateLookup(async () => {
+      await page.getByTestId("cancel-contract-lookup").click();
+      await page.getByTestId("contract-target").fill(input.safe);
+    });
+    assert.equal(await page.getByTestId("contract-target").inputValue(), input.safe);
+    assert.equal(
+      await page.getByTestId("contract-function").count(),
+      0,
+      "Cancelled old-target evidence cannot populate the new draft",
+    );
+    await page.getByTestId("contract-target").fill(input.token);
+    await lateLookup(async () => {
+      await page.getByTestId("contract-back").click();
+      await page.getByTestId("account-overview").waitFor();
+    });
+    assert.equal(
+      await page.getByTestId("contract-interaction").count(),
+      0,
+      "Late evidence cannot reopen a dismissed form",
+    );
+    assert.equal(walletMethods.length, walletAfterExecution);
+    assert.equal(apiRequests.filter((path) => path === "/api/contract-abi").length, 4);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    return {
+      proposal: reviewed,
+      transactionHash: accepted,
+      simulation,
+      geometry,
+      walletMethods,
+      apiRequests,
+      errors,
+      external,
+    };
+  } finally {
+    page.off("request", onRequest);
+    page.off("pageerror", onError);
+    page.off("console", onConsole);
+    await page.unroute("**/*", blockExternal);
+  }
 }
 
 async function assertSignedFields(page: Page, proposal: SafeProposal) {
