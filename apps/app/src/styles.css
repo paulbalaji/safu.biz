@@ -683,7 +683,7 @@ select {
   color: var(--muted);
   margin: 12px 0 24px;
 }
-.balance-surface > .button {
+.balance-surface .page-actions > .button {
   min-width: 140px;
 }
 .quorum-surface > .eyebrow {

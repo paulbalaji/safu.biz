@@ -52,6 +52,10 @@ verification gates. It does not attest a deployed public-chain account.
   Unknown state disables import/export; stale nonces are explicit and do not imply
   executability. Collection lasts only in the open review, with bounded files,
   bytes and entries; download before leaving or reloading.
+- [Portable browser handoff](browser-handoff.md) makes opening a received proposal
+  a normal Home/account action. A snapshot-qualified owner checklist distinguishes
+  collected approvals, signatures not held in this tab, excluded retained records
+  and the connected wallet. It adds no hosted inbox, storage or authority.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Optional wallet discovery suggests direct-owner accounts through Safe's index

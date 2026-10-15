@@ -197,7 +197,7 @@ async function inspect(
     await page.goto(preview.url);
     await page.getByTestId("saved-safe-card").click();
     await page.getByTestId("account-overview").waitFor();
-    await page.getByText("Advanced actions", { exact: true }).click();
+    if (mode === "baseline") await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
     const measurements: unknown[] = [];
     await scenarios.reduce<Promise<void>>(async (previous, scenario) => {
@@ -276,18 +276,22 @@ async function inspect(
         await page.setViewportSize({ width, height: 900 });
         const keyboard: (string | null)[] = [];
         await page.getByTestId("review-data").focus();
-        await [0, 1, 2, 3].reduce<Promise<void>>(async (step) => {
-          await step;
-          await page.keyboard.press("Tab");
-          keyboard.push(
-            await page.evaluate(
-              () =>
-                document.activeElement?.getAttribute("data-testid") ??
-                document.activeElement?.textContent?.trim() ??
-                null,
-            ),
-          );
-        }, Promise.resolve());
+        await Array.from({ length: mode === "candidate" ? 6 : 4 }).reduce<Promise<void>>(
+          async (step) => {
+            await step;
+            await page.keyboard.press("Tab");
+            keyboard.push(
+              await page.evaluate(
+                () =>
+                  document.activeElement?.getAttribute("data-testid") ??
+                  document.activeElement?.getAttribute("aria-label") ??
+                  document.activeElement?.textContent?.trim() ??
+                  null,
+              ),
+            );
+          },
+          Promise.resolve(),
+        );
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.evaluate(
           () =>
@@ -349,7 +353,14 @@ async function inspect(
           );
           assert.deepEqual(
             keyboard,
-            ["export-proposal", "Refresh account check", "sign-proposal", "approval-files"],
+            [
+              "export-proposal",
+              "Refresh account check",
+              "sign-proposal",
+              "Current owners (2)",
+              "Current owners and approvals collected here",
+              "approval-files",
+            ],
             "Tab order follows review, owner action, then collection",
           );
         }

@@ -366,7 +366,6 @@ try {
       )
       .click();
     await page.getByTestId("account-overview").waitFor();
-    await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
   }
   await openAccount();

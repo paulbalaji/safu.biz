@@ -71,6 +71,54 @@
   font-size: 11px;
   padding-block: 4px;
 }
+.collection-roster {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.collection-roster > summary {
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.collection-roster-note,
+.collection-connected-note {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.8;
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+.collection-roster .collection-owners {
+  margin-top: 12px;
+  max-height: 22rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.collection-roster .collection-owner-status {
+  color: var(--ink);
+  font-weight: 600;
+}
+.collection-owners .collection-connected-marker {
+  display: inline-block;
+  margin: 4px 0 0 8px;
+  padding: 1px 6px;
+  border: 1px solid #c3d39e;
+  color: var(--ink);
+  font-size: 9px;
+}
+.collection-connected-note code {
+  font: 10px/1.8 var(--mono);
+}
+.collection-retained h3 {
+  font-size: 11px;
+  line-height: 1.8;
+  margin: 18px 0 0;
+  color: #775d37;
+}
+.collection-retained .collection-owners {
+  margin-top: 10px;
+}
 .collection-dropzone {
   border: 1px dashed #bcc8aa;
   background: #f2f4e9;

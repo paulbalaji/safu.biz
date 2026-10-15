@@ -63,6 +63,9 @@ import {
 } from "./components/TrackedTokens.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
+type ImportOrigin =
+  | { view: "home" }
+  | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
 type Pending = "safe" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -159,6 +162,7 @@ export function App() {
   const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [balanceRevision, setBalanceRevision] = useState(0);
   const [importText, setImportText] = useState("");
+  const [importOrigin, setImportOrigin] = useState<ImportOrigin>({ view: "home" });
   const [pending, setPending] = useState<Pending>();
   const [walletBusy, setWalletBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -496,6 +500,39 @@ export function App() {
     clearProposal();
     setInspection(undefined);
     setView(next);
+  }
+  function openTransaction(origin: "home" | "overview") {
+    if (origin === "overview") {
+      if (!safe) return;
+      setImportOrigin({
+        view: "overview",
+        chainId: safe.chainId,
+        safe: safe.safe,
+        name: accountName,
+      });
+    } else setImportOrigin({ view: "home" });
+    setImportText("");
+    navigate("import");
+  }
+  function leaveImporter() {
+    if (importOrigin.view === "home") {
+      goHome();
+      return;
+    }
+    const origin = importOrigin;
+    const bookmark = savedSafes.find(
+      (saved) => saved.chainId === origin.chainId && saved.safe === origin.safe,
+    );
+    const name = bookmark?.name ?? origin.name;
+    setActiveId(bookmark?.id);
+    setSafeName(name);
+    setAddress(origin.safe);
+    setChainId(String(origin.chainId));
+    if (safe?.chainId === origin.chainId && safe.safe === origin.safe) navigate("overview");
+    else {
+      setView("overview");
+      void openAccount(origin.chainId, origin.safe, name, false);
+    }
   }
   function startNativeSend() {
     setSendToken(undefined);
@@ -1459,21 +1496,35 @@ export function App() {
                   <h1 tabIndex={-1}>Your Safes</h1>
                   <p className="subtitle">A place for the accounts you manage together.</p>
                 </div>
-                {savedSafes.length > 0 && (
-                  <div className="page-actions">
-                    <button
-                      className="button button-light"
-                      data-testid="manage-safes"
-                      type="button"
-                      onClick={manageSafes}
-                    >
-                      Manage Safes
-                    </button>
-                    <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
-                      Import existing Safe
-                    </button>
-                  </div>
-                )}
+                <div className="page-actions">
+                  <button
+                    className="button button-light"
+                    data-testid="open-transaction-home"
+                    type="button"
+                    onClick={() => openTransaction("home")}
+                  >
+                    Open transaction
+                  </button>
+                  {savedSafes.length > 0 && (
+                    <>
+                      <button
+                        className="button button-light"
+                        data-testid="manage-safes"
+                        type="button"
+                        onClick={manageSafes}
+                      >
+                        Manage Safes
+                      </button>
+                      <button
+                        className="button button-dark"
+                        data-testid="add-safe"
+                        onClick={addSafe}
+                      >
+                        Import existing Safe
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               {savedSafes.length === 0 ? (
                 <div className="onboarding">
@@ -1870,19 +1921,29 @@ export function App() {
                             ? "Reading the current balance."
                             : "Could not read the balance. You can try refreshing."}
                       </p>
-                      <button
-                        className="button button-dark"
-                        data-testid="send-transaction"
-                        type="button"
-                        onClick={startNativeSend}
-                      >
-                        <span>
-                          <Icon name="arrowUpRight" /> Send
-                        </span>
-                        <span aria-hidden="true">
-                          <Icon name="arrowRight" />
-                        </span>
-                      </button>
+                      <div className="page-actions">
+                        <button
+                          className="button button-dark"
+                          data-testid="send-transaction"
+                          type="button"
+                          onClick={startNativeSend}
+                        >
+                          <span>
+                            <Icon name="arrowUpRight" /> Send
+                          </span>
+                          <span aria-hidden="true">
+                            <Icon name="arrowRight" />
+                          </span>
+                        </button>
+                        <button
+                          className="button button-light"
+                          data-testid="import-proposal-action"
+                          type="button"
+                          onClick={() => openTransaction("overview")}
+                        >
+                          Open transaction
+                        </button>
+                      </div>
                     </section>
                     <section className="quorum-surface">
                       <p className="eyebrow">OWNER APPROVALS</p>
@@ -1958,17 +2019,9 @@ export function App() {
                       before signing.
                     </p>
                   </section>
-                  <details className="advanced-actions">
-                    <summary>Advanced actions</summary>
-                    <button
-                      className="button button-light"
-                      data-testid="import-proposal-action"
-                      type="button"
-                      onClick={() => navigate("import")}
-                    >
-                      Import a proposal file
-                    </button>
-                    {activeId && (
+                  {activeId && (
+                    <details className="advanced-actions">
+                      <summary>Advanced actions</summary>
                       <button
                         className="text-button remove-button"
                         data-testid="remove-saved-safe"
@@ -1977,8 +2030,8 @@ export function App() {
                       >
                         Remove from this browser
                       </button>
-                    )}
-                  </details>
+                    </details>
+                  )}
                 </>
               ) : (
                 <div className="loading-account">
@@ -2117,16 +2170,22 @@ export function App() {
             </section>
           ) : view === "import" ? (
             <section className="flow-page">
-              <button className="back-link" type="button" onClick={() => navigate("overview")}>
-                <Icon name="arrowLeft" /> {accountName}
+              <button
+                className="back-link"
+                data-testid="import-proposal-back"
+                type="button"
+                onClick={leaveImporter}
+              >
+                <Icon name="arrowLeft" />{" "}
+                {importOrigin.view === "home" ? "Your Safes" : importOrigin.name}
               </button>
-              <p className="eyebrow">ADVANCED</p>
-              <h1 tabIndex={-1}>Import a proposal</h1>
+              <h1 tabIndex={-1}>Open transaction</h1>
               <p className="subtitle">
-                Open a complete Safu proposal without changing its signed fields.
+                Choose a proposal file from another owner or the Safu CLI. Safu checks its account,
+                network and exact transaction fields before approval.
               </p>
               <form className="flow-surface" onSubmit={importJson}>
-                <label htmlFor="proposal-file">Choose a JSON proposal file</label>
+                <label htmlFor="proposal-file">Choose a proposal file</label>
                 <input
                   id="proposal-file"
                   data-testid="proposal-file"
@@ -2158,7 +2217,7 @@ export function App() {
                 <button
                   className="button button-dark full-width"
                   data-testid="import-proposal"
-                  disabled={busy || !importText}
+                  disabled={busy || chainsLoading || !importText}
                 >
                   Review imported proposal{" "}
                   <span>
@@ -2271,6 +2330,11 @@ export function App() {
                       Refresh account check <Icon name="refresh" />
                     </button>
                   </div>
+                  <p className="field-note">
+                    Send the proposal file to another owner; they can open it in Safu and return an
+                    approval file. Download collected approvals before leaving this review; they are
+                    kept only in this tab and cleared on navigation.
+                  </p>
                   <section
                     className="owner-approval"
                     aria-labelledby="owner-approval-heading"
@@ -2339,6 +2403,7 @@ export function App() {
                     proposal={proposal}
                     inspection={inspection}
                     ownSignature={signature}
+                    connectedOwner={wallet?.account}
                     entries={peerEntries}
                     onEntriesChange={changeApprovals}
                     disabled={pending !== undefined || walletBusy}

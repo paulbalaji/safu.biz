@@ -429,7 +429,6 @@ async function addSafe(page: Page) {
   await page.getByTestId("account-overview").waitFor();
 }
 async function review(page: Page) {
-  await page.getByText("Advanced actions", { exact: true }).click();
   await page.getByTestId("import-proposal-action").click();
   await page.getByText("Or paste proposal JSON", { exact: true }).click();
   await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));

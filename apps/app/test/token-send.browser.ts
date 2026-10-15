@@ -304,7 +304,6 @@ try {
     "Existing native draft survives cancel/reopen",
   );
   await page.getByTestId("cancel-transaction").click();
-  await page.getByText("Advanced actions", { exact: true }).click();
   await page.getByTestId("import-proposal-action").click();
   await page.getByTestId("proposal-file").setInputFiles({
     name: "token.json",

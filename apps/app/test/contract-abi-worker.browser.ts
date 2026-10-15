@@ -102,7 +102,6 @@ export async function runContractAbiWorkerBrowser(
     assert.equal(state.safe, input.safe);
     assert.equal(state.threshold, 2);
     assert.equal(state.owners.length, 3);
-    await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
     const proposal = createProposal({
       chainId: state.chainId,

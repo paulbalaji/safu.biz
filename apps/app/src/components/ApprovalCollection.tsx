@@ -5,6 +5,7 @@ import {
   type ProposalInspectionSnapshot,
   type SafeProposal,
 } from "@safu/core";
+import type { Address } from "viem";
 import { Icon } from "../Icon.js";
 import { downloadJson } from "../proposals.js";
 import { AppError } from "../api.js";
@@ -15,6 +16,7 @@ export interface ApprovalCollectionProps {
   proposal: SafeProposal;
   inspection?: ProposalInspectionSnapshot | undefined;
   ownSignature?: OwnerSignature | undefined;
+  connectedOwner?: Address | undefined;
   entries: readonly OwnerSignature[];
   onEntriesChange: (entries: OwnerSignature[]) => void;
   disabled?: boolean | undefined;
@@ -169,6 +171,54 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     if (!busy) void importFiles(Array.from(event.dataTransfer.files));
   }
 
+  function ownerRow(owner: Address, entry: OwnerSignature | undefined) {
+    const own = ownSignature?.owner === owner;
+    const member = current?.owners.includes(owner);
+    return (
+      <li
+        key={owner}
+        data-testid={entry ? "collected-approval" : "owner-approval"}
+        data-owner={owner}
+        data-current-owner={current ? String(member) : undefined}
+      >
+        <div>
+          <code>{owner}</code>
+          {props.connectedOwner === owner && (
+            <span className="collection-connected-marker" data-testid="connected-owner">
+              Connected wallet
+            </span>
+          )}
+          {member && (
+            <span className="collection-owner-status" data-testid="owner-approval-status">
+              {entry ? "Approval collected" : "Not collected here"}
+            </span>
+          )}
+          {entry && (
+            <span>
+              {own ? "Signed in this tab" : "Imported approval"}
+              {current
+                ? member
+                  ? " · Current owner"
+                  : " · Not a current owner; excluded"
+                : " · Ownership unknown"}
+            </span>
+          )}
+        </div>
+        {entry && !own && (
+          <button
+            type="button"
+            className="text-button"
+            data-testid="remove-approval"
+            aria-label={`Remove imported approval from ${owner}`}
+            onClick={() => remove(owner)}
+          >
+            Remove
+          </button>
+        )}
+      </li>
+    );
+  }
+
   return (
     <section className="approval-collection" aria-labelledby="approval-collection-heading">
       <div className="collection-heading">
@@ -191,39 +241,56 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           {current.nonce}. It is not current. Downloaded approvals do not establish executability.
         </p>
       )}
-      {combined.length > 0 && (
-        <ul className="collection-owners" aria-label="Collected owner approvals">
-          {combined.map((entry) => {
-            const own = ownSignature?.owner === entry.owner;
-            const member = current?.owners.includes(entry.owner);
-            return (
-              <li key={entry.owner} data-testid="collected-approval" data-owner={entry.owner}>
-                <div>
-                  <code>{entry.owner}</code>
-                  <span>
-                    {own ? "Your wallet approval" : "Imported approval"}
-                    {current
-                      ? member
-                        ? " · Current owner"
-                        : " · Not a current owner; excluded"
-                      : " · Ownership unknown"}
-                  </span>
-                </div>
-                {!own && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    data-testid="remove-approval"
-                    aria-label={`Remove imported approval from ${entry.owner}`}
-                    onClick={() => remove(entry.owner)}
-                  >
-                    Remove
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      {current && (
+        <details
+          className="collection-roster"
+          data-testid="owner-checklist"
+          open={current.owners.length <= 8}
+        >
+          <summary>Current owners ({current.owners.length})</summary>
+          <p className="collection-roster-note">
+            This checklist shows approvals collected in this tab, not signatures held elsewhere.
+          </p>
+          <ul
+            className="collection-owners"
+            aria-label="Current owners and approvals collected here"
+            tabIndex={0}
+          >
+            {current.owners.map((owner) =>
+              ownerRow(
+                owner,
+                combined.find((entry) => entry.owner === owner),
+              ),
+            )}
+          </ul>
+        </details>
+      )}
+      {props.connectedOwner && current && !current.owners.includes(props.connectedOwner) && (
+        <p className="collection-connected-note" data-testid="connected-nonowner">
+          Connected wallet <code>{props.connectedOwner}</code> is not an owner in this snapshot.
+        </p>
+      )}
+      {props.connectedOwner && !current && (
+        <p className="collection-connected-note">
+          Connected wallet membership is unknown while account state is unavailable.
+        </p>
+      )}
+      {combined.some((entry) => !current?.owners.includes(entry.owner)) && (
+        <div className="collection-retained" data-testid="retained-approvals">
+          {current && <h3>Excluded approvals</h3>}
+          <ul
+            className="collection-owners"
+            aria-label={
+              current
+                ? "Approvals from former owners, excluded"
+                : "Saved approvals with unknown ownership"
+            }
+          >
+            {combined
+              .filter((entry) => !current?.owners.includes(entry.owner))
+              .map((entry) => ownerRow(entry.owner, entry))}
+          </ul>
+        </div>
       )}
       <div
         className={`collection-dropzone${dragging ? " dragging" : ""}`}

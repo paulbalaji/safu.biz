@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type Page, type Route } from "playwright";
+import { chromium, type Browser, type Page, type Route } from "playwright";
 import {
   createPublicClient,
   createWalletClient,
@@ -224,7 +224,6 @@ async function importProposal(page: Page, proposal: unknown) {
       .locator(`[data-testid="saved-safe-card"][data-safe-address="${proposal.safe}"]`)
       .click();
     await page.getByTestId("account-overview").waitFor({ state: "visible" });
-    await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
     await page.getByText("Or paste proposal JSON", { exact: true }).click();
   }
@@ -237,6 +236,360 @@ async function fillCalldata(page: Page, value: string) {
   if (!(await data.isVisible()))
     await page.getByText("Add contract calldata", { exact: true }).click();
   await data.fill(value);
+}
+
+async function proposalHandoff(
+  browser: Browser,
+  appUrl: string,
+  safe: Address,
+  otherSafe: Address,
+  directory: string,
+  oracle: (proposal: SafeProposal) => Promise<Hex>,
+) {
+  const proposerContext = await browser.newContext({ acceptDownloads: true });
+  const approverContext = await browser.newContext({ acceptDownloads: true });
+  const errors: string[] = [];
+  const bound: { proposal?: SafeProposal } = {};
+  try {
+    const proposer = await proposerContext.newPage();
+    const approver = await approverContext.newPage();
+    async function provider(page: Page, owner: (typeof owners)[number], ip: string) {
+      page.setDefaultTimeout(10_000);
+      await page.setExtraHTTPHeaders({ "CF-Connecting-IP": ip });
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      const methods: string[] = [];
+      let activeAccount = owner.address;
+      await page.exposeFunction("__safuHandoffWallet", async (serialized: string) => {
+        const request: unknown = JSON.parse(serialized);
+        assert.ok(record(request) && typeof request.method === "string");
+        methods.push(request.method);
+        if (request.method === "eth_accounts" || request.method === "eth_requestAccounts")
+          return JSON.stringify([activeAccount]);
+        if (request.method === "eth_chainId") return JSON.stringify("0x7a69");
+        assert.equal(request.method, "eth_signTypedData_v4");
+        assert.ok(bound.proposal && Array.isArray(request.params));
+        const [account, payload] = request.params;
+        assert.equal(account, owner.address);
+        assert.equal(activeAccount, owner.address);
+        assert.equal(typeof payload, "string");
+        assert.deepEqual(JSON.parse(payload), JSON.parse(serializedSigningData(bound.proposal)));
+        return JSON.stringify(await owner.signTypedData(safeTypedData(bound.proposal)));
+      });
+      await page.addInitScript(() => {
+        const listeners = new Map<string, Set<(value: unknown) => void>>();
+        Reflect.set(globalThis, "ethereum", {
+          async request(args: { method: string; params?: unknown[] }) {
+            const bridge: unknown = Reflect.get(globalThis, "__safuHandoffWallet");
+            if (typeof bridge !== "function") throw new Error("Missing handoff wallet");
+            const reply: unknown = await bridge(JSON.stringify(args));
+            if (typeof reply !== "string") throw new Error("Malformed handoff reply");
+            return JSON.parse(reply);
+          },
+          on(event: string, listener: (value: unknown) => void) {
+            const entries = listeners.get(event) ?? new Set();
+            entries.add(listener);
+            listeners.set(event, entries);
+          },
+          removeListener(event: string, listener: (value: unknown) => void) {
+            listeners.get(event)?.delete(listener);
+          },
+        });
+        Reflect.set(globalThis, "__safuSmokeEmit", (event: string, value: unknown) => {
+          for (const listener of listeners.get(event) ?? []) listener(value);
+        });
+      });
+      return {
+        methods,
+        account(value: Address) {
+          activeAccount = value;
+        },
+      };
+    }
+    const proposerWallet = await provider(proposer, owners[0], "192.0.2.80");
+    const approverWallet = await provider(approver, owners[1], "192.0.2.81");
+    await proposer.goto(appUrl);
+    await proposer.getByTestId("add-safe").click();
+    await proposer.getByTestId("safe-name").fill("Handoff treasury");
+    await proposer.getByTestId("chain-select").selectOption("31337");
+    await proposer.getByTestId("safe-address").fill(safe);
+    await proposer.getByTestId("load-safe").click();
+    await proposer.getByTestId("account-overview").waitFor();
+    await proposer.getByTestId("send-transaction").click();
+    await proposer.getByTestId("transaction-to").fill(recipient);
+    await proposer.getByTestId("transaction-value").fill("0.01");
+    await proposer.getByTestId("compose-proposal").click();
+    await proposer.getByTestId("transaction-review").waitFor();
+    const proposalDownload = proposer.waitForEvent("download");
+    await proposer.getByTestId("export-proposal").click();
+    const proposalPath = join(directory, "handoff-proposal.json");
+    await (await proposalDownload).saveAs(proposalPath);
+    const proposal = parseProposal(JSON.parse(await readFile(proposalPath, "utf8")));
+    bound.proposal = proposal;
+    assert.equal(proposal.safe, safe);
+    assert.equal(proposal.chainId, 31337);
+    assert.equal(proposal.safeTxHash, await oracle(proposal));
+    assert.equal(proposerWallet.methods.length, 0);
+
+    await approver.goto(appUrl);
+    await approver.getByTestId("home-view").waitFor();
+    assert.equal(await approver.getByTestId("saved-safe-card").count(), 0);
+    let accountReads = 0;
+    approver.on("request", (request) => {
+      if (
+        ["/api/safe", "/api/proposal/inspect", "/api/balance"].includes(
+          new URL(request.url()).pathname,
+        )
+      )
+        accountReads++;
+    });
+    await approver.getByTestId("open-transaction-home").click();
+    await headingFocused(approver, "Open transaction");
+    assert.equal(accountReads, 0, "Opening the file view must not inspect an account");
+    assert.equal(approverWallet.methods.length, 0);
+    await approver.getByTestId("import-proposal-back").click();
+    await approver.getByTestId("home-view").waitFor();
+    await approver.getByTestId("open-transaction-home").click();
+    await approver.getByTestId("proposal-file").setInputFiles(proposalPath);
+    await approver.getByTestId("import-proposal").click();
+    await approver.getByTestId("transaction-review").waitFor();
+    assert.equal((await approver.locator(".review-safe-address").textContent())?.trim(), safe);
+    assert.ok(
+      (await approver.getByTestId("transaction-review").textContent())?.includes("Local Anvil"),
+    );
+    assert.equal(
+      (await approver.getByTestId("proposal-hash").textContent())?.trim(),
+      proposal.safeTxHash,
+    );
+    await Promise.all(
+      Object.entries(proposal.transaction).map(async ([field, value]) => {
+        const item = approver.getByTestId(`review-${field}`);
+        assert.equal(await item.isVisible(), true, `Handoff signed ${field} remains visible`);
+        if (field === "data") assert.equal(await item.inputValue(), value);
+        else
+          assert.ok(
+            (await item.textContent())?.trim().startsWith(String(value)),
+            `Handoff raw ${field} remains exact`,
+          );
+      }),
+    );
+    assert.equal(approverWallet.methods.length, 0, "Import never connects or prompts the wallet");
+    const checkRows = async (page: Page, included: Address[]) => {
+      await page.getByTestId("owner-checklist").waitFor();
+      assert.equal(await page.locator('[data-current-owner="true"]').count(), 3);
+      await Promise.all(
+        owners.map(async (owner) => {
+          const row = page.locator(`[data-current-owner="true"][data-owner="${owner.address}"]`);
+          assert.equal(
+            (await row.getByTestId("owner-approval-status").textContent())?.trim(),
+            included.includes(owner.address) ? "Approval collected" : "Not collected here",
+          );
+        }),
+      );
+    };
+    await checkRows(approver, []);
+    await connectWallet(proposer);
+    await proposer.getByTestId("sign-proposal").click();
+    await proposer.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+    await checkRows(proposer, [owners[0].address]);
+    const ownDownload = proposer.waitForEvent("download");
+    await proposer.getByTestId("export-signature").click();
+    const ownPath = join(directory, "handoff-own-approval.json");
+    await (await ownDownload).saveAs(ownPath);
+    await proposer.getByTestId("approval-files").setInputFiles(ownPath);
+    await proposer
+      .getByTestId("approval-message")
+      .filter({ hasText: "1 owner approval checked" })
+      .waitFor();
+    assert.equal((await proposer.getByTestId("approval-count").textContent())?.trim(), "1 / 2");
+
+    await connectWallet(approver);
+    await approver.getByTestId("sign-proposal").click();
+    await approver.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+    await checkRows(approver, [owners[1].address]);
+    const peerDownload = approver.waitForEvent("download");
+    await approver.getByTestId("export-signature").click();
+    const peerPath = join(directory, "handoff-peer-approval.json");
+    await (await peerDownload).saveAs(peerPath);
+    const peerInput: unknown = JSON.parse(await readFile(peerPath, "utf8"));
+    assert.ok(Array.isArray(peerInput) && peerInput.length === 1);
+    const peer = ownerSignatureSchema.parse(peerInput[0]);
+    assert.equal(peer.owner, owners[1].address);
+    assert.equal(
+      getAddress(
+        await recoverTypedDataAddress({ ...safeTypedData(proposal), signature: peer.signature }),
+      ),
+      peer.owner,
+    );
+    const proposerCalls = proposerWallet.methods.length;
+    await proposer.getByTestId("approval-files").setInputFiles(peerPath);
+    await proposer.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await checkRows(proposer, [owners[0].address, owners[1].address]);
+    assert.equal(proposerWallet.methods.length, proposerCalls);
+    assert.equal(await proposer.getByTestId("connected-owner").count(), 1);
+    assert.equal(
+      await proposer
+        .locator(`[data-owner="${owners[0].address}"]`)
+        .getByTestId("connected-owner")
+        .count(),
+      1,
+    );
+
+    const held = gate();
+    const started = gate();
+    const continued = gate();
+    await proposer.route("**/api/proposal/inspect", async (route) => {
+      started.release();
+      await held.promise;
+      await route.continue();
+      continued.release();
+    });
+    try {
+      await proposer.getByRole("button", { name: "Refresh account check" }).click();
+      await started.promise;
+      await proposer.getByTestId("owner-checklist").waitFor({ state: "detached" });
+      assert.equal(await proposer.getByTestId("owner-checklist").count(), 0);
+      await proposer
+        .getByTestId("retained-approvals")
+        .getByText(/Ownership unknown/)
+        .first()
+        .waitFor();
+      assert.equal(await proposer.getByText("Not collected here", { exact: true }).count(), 0);
+    } finally {
+      held.release();
+      await continued.promise;
+      await proposer.unroute("**/api/proposal/inspect");
+    }
+    await proposer.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await checkRows(proposer, [owners[0].address, owners[1].address]);
+    assert.equal(proposerWallet.methods.length, proposerCalls);
+
+    proposerWallet.account(deployer.address);
+    await emitWalletEvent(proposer, "accountsChanged", [deployer.address]);
+    await requestWalletConnection(proposer, "connect-wallet");
+    await proposer.getByTestId("connected-nonowner").waitFor();
+    await checkRows(proposer, [owners[0].address, owners[1].address]);
+    assert.equal(await proposer.getByTestId("connected-owner").count(), 0);
+    assert.equal(
+      proposerWallet.methods.filter((method) => method === "eth_signTypedData_v4").length,
+      1,
+    );
+    await approver.getByTestId("account-home").click();
+    await approver.getByTestId("home-view").waitFor();
+    assert.equal(
+      await approver.getByTestId("saved-safe-card").count(),
+      0,
+      "Opening a proposal must not bookmark its Safe",
+    );
+
+    // Hold one real Worker response after inspecting B. The test transport ignores
+    // that request's AbortSignal so even an uncancellable late body reaches App.
+    await proposer.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.82" });
+    await proposer.getByRole("button", { name: "Open Handoff treasury", exact: true }).click();
+    await proposer.getByTestId("safe-nonce").waitFor();
+    await proposer.getByTestId("import-proposal-action").click();
+    const otherProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: otherSafe,
+      transaction: proposal.transaction,
+    });
+    await proposer.getByTestId("proposal-file").setInputFiles({
+      name: "other-safe.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(otherProposal)),
+    });
+    await proposer.getByTestId("import-proposal").click();
+    await proposer.getByTestId("transaction-review").waitFor();
+    assert.equal((await proposer.locator(".review-safe-address").textContent())?.trim(), otherSafe);
+    const restoredReads: string[] = [];
+    proposer.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/safe") restoredReads.push(url.searchParams.get("address") ?? "");
+    });
+    await proposer.evaluate(() => {
+      const original = globalThis.fetch;
+      Reflect.set(globalThis, "__safuHandoffOriginalFetch", original);
+      Reflect.set(globalThis, "__safuHandoffResponseReady", false);
+      Reflect.set(globalThis, "__safuHandoffResponseReturned", false);
+      let consumed = false;
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+        if (consumed || url.pathname !== "/api/proposal/inspect") return original(input, init);
+        consumed = true;
+        const response = await original(input, { ...init, signal: null });
+        const body = await response.text();
+        if (response.status !== 200 || new TextEncoder().encode(body).byteLength > 32 * 1024)
+          throw new Error("Unexpected real handoff inspection response");
+        Reflect.set(globalThis, "__safuHandoffResponseBody", body);
+        Reflect.set(globalThis, "__safuHandoffResponseReady", true);
+        await new Promise<void>((done) =>
+          Reflect.set(globalThis, "__safuHandoffResponseRelease", done),
+        );
+        Reflect.set(globalThis, "__safuHandoffResponseReturned", true);
+        return new Response(body, { status: response.status, headers: response.headers });
+      };
+    });
+    try {
+      const requestsBeforeBack = proposerWallet.methods.length;
+      await proposer.getByRole("button", { name: "Refresh account check" }).click();
+      await proposer.waitForFunction(
+        () => Reflect.get(globalThis, "__safuHandoffResponseReady") === true,
+      );
+      const observed: unknown = JSON.parse(
+        await proposer.evaluate(() => String(Reflect.get(globalThis, "__safuHandoffResponseBody"))),
+      );
+      assert.ok(record(observed));
+      assert.equal(observed.safe, otherSafe);
+      assert.equal(observed.contractHash, otherProposal.safeTxHash);
+      await proposer.getByTestId("edit-transaction").click();
+      await proposer.getByTestId("import-proposal-back").click();
+      await proposer.getByTestId("safe-nonce").waitFor();
+      assert.ok(
+        (await proposer.getByTestId("account-overview").textContent())?.includes(safe),
+        "Importer Back must restore the original Safe A, not imported Safe B",
+      );
+      assert.equal(
+        (await proposer.getByTestId("account-overview").locator("h1").textContent())?.trim(),
+        "Handoff treasury",
+      );
+      assert.deepEqual(
+        restoredReads,
+        [safe],
+        "Restoring another Safe's origin requires one fresh account read",
+      );
+      assert.equal(proposerWallet.methods.length, requestsBeforeBack);
+    } finally {
+      const ready = await proposer.evaluate(() => {
+        const resume: unknown = Reflect.get(globalThis, "__safuHandoffResponseRelease");
+        if (typeof resume === "function") resume();
+        const original: unknown = Reflect.get(globalThis, "__safuHandoffOriginalFetch");
+        if (typeof original !== "function") throw new Error("Missing original handoff fetch");
+        Reflect.set(globalThis, "fetch", original);
+        return Reflect.get(globalThis, "__safuHandoffResponseReady") === true;
+      });
+      if (ready)
+        await proposer.waitForFunction(
+          () => Reflect.get(globalThis, "__safuHandoffResponseReturned") === true,
+        );
+    }
+    await proposer.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    assert.ok(
+      (await proposer.getByTestId("account-overview").textContent())?.includes(safe),
+      "Late inspection of B must not replace restored Safe A",
+    );
+    assert.equal(await proposer.getByTestId("transaction-review").count(), 0);
+    assert.deepEqual(errors, []);
+    console.log("Independent browser proposal/approval handoff and current-owner checklist passed");
+  } finally {
+    await Promise.all([proposerContext.close(), approverContext.close()]);
+  }
 }
 
 async function responsiveView(page: Page, stage: string) {
@@ -400,6 +753,7 @@ async function main() {
     }
     const safe = await createSafe(0n);
     const otherSafe = await createSafe(1n);
+    const handoffSafe = await createSafe(9001n);
     await client.waitForTransactionReceipt({
       hash: await wallet.sendTransaction({ to: safe, value: parseEther("1") }),
     });
@@ -476,6 +830,17 @@ async function main() {
     }, Date.now() + 30_000);
 
     browser = await chromium.launch({ headless: true });
+    await proposalHandoff(browser, appUrl, handoffSafe, otherSafe, directory, (handoffProposal) =>
+      client.readContract({
+        address: handoffSafe,
+        abi: safeAbi,
+        functionName: "getTransactionHash",
+        args: [
+          ...safeTransactionArgs(handoffProposal.transaction),
+          BigInt(handoffProposal.transaction.nonce),
+        ],
+      }),
+    );
     const context = await browser.newContext({
       viewport: { width: 1280, height: 900 },
       acceptDownloads: true,
@@ -1087,6 +1452,8 @@ async function main() {
       .getByTestId("status-message")
       .filter({ hasText: /Wallet connected as network fee payer/i })
       .waitFor();
+    await page.getByTestId("connected-nonowner").filter({ hasText: deployer.address }).waitFor();
+    assert.equal(await page.getByTestId("connected-owner").count(), 0);
     assert.equal(
       await page.locator(".owner-approval .quiet-badge").textContent(),
       `Signed by ${signerLabel}`,
@@ -1324,6 +1691,14 @@ async function main() {
     await page.getByRole("button", { name: "Refresh account check" }).click();
     await page.getByTestId("approval-stale").waitFor();
     assert.equal(await page.getByTestId("approval-count").textContent(), "0 / 2");
+    assert.equal(await page.locator('[data-current-owner="true"]').count(), 3);
+    assert.equal(
+      await page
+        .getByTestId("owner-approval-status")
+        .filter({ hasText: "Not collected here" })
+        .count(),
+      3,
+    );
     assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
     // Use a real authorized owner change, not a mocked membership response.
     // Older signatures stay inspectable but removed owners no longer count/export.
@@ -1379,6 +1754,16 @@ async function main() {
       .getByText("Imported approval · Not a current owner; excluded", { exact: true })
       .waitFor();
     assert.equal(await page.getByTestId("collected-approval").count(), 2);
+    assert.equal(await page.locator('[data-current-owner="true"]').count(), 2);
+    assert.equal(
+      await page.locator(`[data-current-owner="true"][data-owner="${owners[1].address}"]`).count(),
+      0,
+    );
+    await page
+      .getByTestId("retained-approvals")
+      .locator(`[data-owner="${owners[1].address}"]`)
+      .getByText("Imported approval · Not a current owner; excluded", { exact: true })
+      .waitFor();
     await page.getByTestId("approval-stale").waitFor();
     const remainingDownload = page.waitForEvent("download");
     await page.getByTestId("export-signature").click();
