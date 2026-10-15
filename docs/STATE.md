@@ -62,6 +62,12 @@ verification gates. It does not attest a deployed public-chain account.
   a normal Home/account action. A snapshot-qualified owner checklist distinguishes
   collected approvals, signatures not held in this tab, excluded retained records
   and the connected wallet. It adds no hosted inbox, storage or authority.
+- Compact mobile Safe switching uses existing local bookmarks, with network/address
+  disambiguation and explicit confirmation before clearing approvals not marked
+  downloaded. Opening/cancelling/current-account selection makes no account RPC;
+  another account follows the existing fresh-read path. Cross-tab removals cannot
+  revive a deleted bookmark. Download markers record browser requests, not disk
+  durability or authority; accepted submission references remain independent.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Optional wallet discovery suggests direct-owner accounts through Safe's index
