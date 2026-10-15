@@ -100,6 +100,8 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
   // Existing imports are editable in the same list, regardless of index availability.
   for (const entry of saved) candidates.set(entry.id, entry);
   const rows = [...candidates.values()];
+  const checkedNetworks = Object.values(pages).filter((page) => page.status === "ok").length;
+  const failedNetworks = Object.values(pages).filter((page) => page.status !== "ok").length;
   const savedById = new Map(saved.map((entry) => [entry.id, entry]));
   const nameFor = (entry: Candidate) =>
     names[identify(entry)] ?? savedById.get(identify(entry))?.name ?? `Safe ${short(entry.safe)}`;
@@ -237,7 +239,7 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
         <p role="status" data-testid="discovery-progress">
           {searching
             ? `Searching networks · ${Object.keys(pages).length} / ${networks.length || "…"}`
-            : `Searched ${Object.keys(pages).length} networks`}
+            : `Checked ${checkedNetworks} of ${networks.length} networks`}
         </p>
         <button className="button button-light" onClick={onManual} disabled={importing}>
           Import by address
@@ -246,6 +248,12 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
       {error && (
         <p className="message error-message" role="alert" data-testid="discovery-error">
           {error}
+        </p>
+      )}
+      {failedNetworks > 0 && (
+        <p className="message" role="status" data-testid="discovery-partial">
+          {failedNetworks} {failedNetworks === 1 ? "network could" : "networks could"} not be
+          checked. Results are incomplete. You can still import by address.
         </p>
       )}
       {message && (
@@ -312,7 +320,9 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
         })}
         {!rows.length && !searching && (
           <p className="discovery-empty">
-            No Safes found in these results. You can still import an existing Safe by address.
+            {checkedNetworks === 0
+              ? "Automatic discovery could not check any networks. Import an existing Safe by address or try again later."
+              : "No Safes found on the networks checked. You can still import an existing Safe by address."}
           </p>
         )}
       </div>

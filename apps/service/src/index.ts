@@ -37,6 +37,7 @@ export interface ServiceBindings {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_CONCURRENT_READS = 8;
+const MAX_CONCURRENT_DISCOVERY = 2;
 const MAX_READS_PER_MINUTE = 30;
 const MAX_RATE_ENTRIES = 512;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -422,6 +423,7 @@ export function createApp(options: AppOptions = {}) {
         transport: http(chain.rpcUrl, { timeout: 5000, retryCount: 0, fetchOptions: { signal } }),
       }));
   let activeReads = 0;
+  let activeDiscovery = 0;
   // Isolate-local admission control bounds provider work. It is not a global quota.
   const rpcRates = new Map<string, { start: number; count: number }>();
   const discoveryRates = new Map<string, { start: number; count: number }>();
@@ -441,7 +443,10 @@ export function createApp(options: AppOptions = {}) {
     if (previous && time - previous.start < 60_000 && previous.count >= MAX_READS_PER_MINUTE) {
       throw new ApiError(429, "rate_limited", "Too many requests; try again shortly");
     }
-    if (activeReads >= MAX_CONCURRENT_READS)
+    if (
+      activeReads >= MAX_CONCURRENT_READS ||
+      (category === "discovery" && activeDiscovery >= MAX_CONCURRENT_DISCOVERY)
+    )
       throw new ApiError(429, "busy", "Service is busy; try again shortly");
     if (!rates.has(ip) && rates.size >= MAX_RATE_ENTRIES) {
       const oldest = rates.keys().next().value;
@@ -454,6 +459,7 @@ export function createApp(options: AppOptions = {}) {
         : { start: time, count: 1 },
     );
     activeReads += 1;
+    if (category === "discovery") activeDiscovery += 1;
     const controller = new AbortController();
     const abort = () => controller.abort();
     context.req.raw.signal.addEventListener("abort", abort, { once: true });
@@ -474,6 +480,7 @@ export function createApp(options: AppOptions = {}) {
       clearTimeout(timer);
       context.req.raw.signal.removeEventListener("abort", abort);
       activeReads -= 1;
+      if (category === "discovery") activeDiscovery -= 1;
     }
   }
 

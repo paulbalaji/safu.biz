@@ -597,7 +597,13 @@ export function App() {
     if (token !== revision.current || identity.account !== owner)
       throw new AppError("Your wallet changed. The import was discarded.");
     updateSafes((current) =>
-      entries.reduce((result, entry) => upsertSavedSafe(result, entry), [...current]),
+      entries.reduce(
+        (result, entry) =>
+          result.some((saved) => saved.chainId === entry.chainId && saved.safe === entry.safe)
+            ? result
+            : upsertSavedSafe(result, entry),
+        [...current],
+      ),
     );
   }
 

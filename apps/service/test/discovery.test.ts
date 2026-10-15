@@ -70,6 +70,50 @@ function rpcFixture(options: { wait?: Promise<string> } = {}) {
 afterEach(() => vi.useRealTimers());
 
 describe("optional candidate discovery", () => {
+  it("reserves RPC capacity while optional index bodies stall and releases cancelled discovery", async () => {
+    let time = 0;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(
+        async () =>
+          new Response(new ReadableStream(), { headers: { "Content-Type": "application/json" } }),
+      );
+    const { clientFactory } = rpcFixture();
+    const app = createApp({
+      clientFactory,
+      discoveryFetch: fetcher,
+      discoveryChainPrefixes: { 31337: "fixture" },
+      now: () => time,
+    });
+    const controllers: AbortController[] = [];
+    const requests: Promise<Response>[] = [];
+    try {
+      await Array.from({ length: 8 }).reduce<Promise<void>>(async (previous, _, index) => {
+        await previous;
+        time = Math.floor(index / 2) * 1000;
+        const controller = new AbortController();
+        controllers.push(controller);
+        requests.push(
+          app.request(
+            new Request(`https://fixture.test${path}`, { signal: controller.signal }),
+            {},
+            env,
+          ),
+        );
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }, Promise.resolve());
+      const response = await app.request(`/api/safe?chainId=31337&address=${safes[0]}`, {}, env);
+      expect(response.status).toBe(200);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const controller of controllers) controller.abort();
+      await Promise.all(requests);
+    }
+    time += 1000;
+    fetcher.mockImplementation(async () => indexedPage());
+    const result = discoveryResponseSchema.parse(await (await app.request(path, {}, env)).json());
+    expect(result.status).toBe("ok");
+  });
   it("exposes only configured index-supported networks, without fetching or secrets", async () => {
     const { app, fetcher } = discovery();
     expect(await (await app.request("/api/discovery/chains", {}, env)).json()).toEqual({
