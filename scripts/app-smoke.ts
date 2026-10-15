@@ -396,6 +396,11 @@ async function savedSafePicker(
     await option(31337, safe).click();
     await dialog.waitFor({ state: "hidden" });
     assert.equal(requests.length, initial, "The current account closes without a fresh load");
+    assert.equal(
+      await trigger.evaluate((element) => document.activeElement === element),
+      true,
+      "Selecting the current account returns focus to its picker trigger",
+    );
 
     const beforeSwitch = requests.length;
     await trigger.click();
@@ -1789,6 +1794,37 @@ async function main() {
       ),
       first.owner,
     );
+    // Fresh validation may temporarily clear an own signature. Restoring the
+    // exact still-current signature must preserve its existing download marker.
+    // This added phase has its own synthetic client budget; retain the existing
+    // production per-client limits and the original phase's read allowance.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "198.51.100.74" });
+    await page.getByRole("button", { name: "Refresh account check" }).click();
+    await page
+      .getByTestId("collected-approval")
+      .filter({ hasText: "Signed in this tab" })
+      .waitFor();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.getByTestId("safe-picker-trigger").click();
+    await page
+      .locator(`[data-testid="safe-picker-option"][data-safe-address="${otherSafe}"]`)
+      .click();
+    await page.getByTestId("account-overview").filter({ hasText: otherSafe }).waitFor();
+    assert.equal(await page.getByTestId("safe-picker-confirm").count(), 0);
+    // Restore genuine own-signature provenance for the existing payer/quorum
+    // witnesses below, using one explicit signing request rather than imports.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await importProposal(page, proposal);
+    await page.getByTestId("transaction-review").waitFor();
+    await connectWallet(page);
+    const requestsBeforeRestoringSignature = signingRequests.length;
+    await page.getByTestId("sign-proposal").click();
+    await page
+      .getByTestId("collected-approval")
+      .filter({ hasText: "Signed in this tab" })
+      .waitFor();
+    assert.equal(signingRequests.length, requestsBeforeRestoringSignature + 1);
+    await page.setExtraHTTPHeaders({});
     // A retained approval belongs to its signer even when a different payer connects.
     const signerLabel = `${first.owner.slice(0, 6)}…${first.owner.slice(-4)}`;
     const signaturesBeforePayerChange = signingRequests.length;
