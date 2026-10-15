@@ -28,6 +28,13 @@ import {
   type BrowserSimulationRequest,
 } from "../src/index.js";
 
+import {
+  createNativeBatchProposal,
+  NATIVE_BATCH_HELPER,
+  UnsupportedNativeBatchRuntimeError,
+} from "../src/native-batch.js";
+import { browserSimulationResponseSchema } from "../src/browser-execution.js";
+
 const alice = privateKeyToAccount(`0x${"11".repeat(32)}`);
 const bob = privateKeyToAccount(`0x${"22".repeat(32)}`);
 const safe = "0x4444444444444444444444444444444444444444";
@@ -88,6 +95,8 @@ type RpcCall = { method: string; params: unknown };
 function fixture(
   options: {
     version?: string;
+    helperCode?: string;
+    helperAbort?: () => void;
     waitForChainId?: Promise<Hex>;
     chainId?: number;
     nonce?: bigint;
@@ -136,6 +145,14 @@ function fixture(
             };
           }
           if (method === "eth_gasPrice") return numberToHex(options.gasPrice ?? 2_000_000_000n);
+          if (
+            method === "eth_getCode" &&
+            Array.isArray(params) &&
+            params[0] === NATIVE_BATCH_HELPER.address
+          ) {
+            options.helperAbort?.();
+            return options.helperCode ?? "0x";
+          }
           if (method === "eth_getCode" && options.runtime) {
             const [address] = z.tuple([z.string(), z.string()]).parse(params);
             return options.runtime === "unknown"
@@ -721,5 +738,133 @@ describe("one-boundary browser simulation composition", () => {
       simulateBrowserSafeExecution(null, resolve, { signal: signal(() => true) }),
     ).rejects.toThrow(/Cancelled/);
     expect(resolve).not.toHaveBeenCalled();
+  });
+});
+
+const nativeBatch = createNativeBatchProposal({
+  chainId: 31337,
+  safe,
+  nonce: "7",
+  payments: [
+    { to: sender, value: "1" },
+    { to: singleton, value: "2" },
+  ],
+}).proposal;
+const helperRuntime = z
+  .object({ deployedBytecode: z.string().transform((value): Hex => `0x${value.slice(2)}`) })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL("../../../contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+  ).deployedBytecode;
+describe("native batch execution runtime gate", () => {
+  it("checks helper after Safe runtime and before estimate/call with hash-pinned wire", async () => {
+    const { client, calls } = fixture({
+      runtime: "official",
+      helperCode: helperRuntime,
+      hash: nativeBatch.safeTxHash,
+    });
+    const response = await simulateBrowserSafeExecution(
+      { proposal: nativeBatch, packedSignatures: packed, sender },
+      () => client,
+    );
+    expect(response.nativeBatchRuntime).toEqual({
+      chainId: 31337,
+      address: NATIVE_BATCH_HELPER.address,
+      codeHash: NATIVE_BATCH_HELPER.codeHash,
+      blockNumber: "123",
+      blockHash,
+    });
+    const code = calls.filter((c) => c.method === "eth_getCode");
+    expect(code).toHaveLength(3);
+    expect(code[2]?.params).toEqual([
+      NATIVE_BATCH_HELPER.address,
+      { blockHash, requireCanonical: true },
+    ]);
+    const helperIndex = calls.findIndex((c) => c === code[2]);
+    expect(calls.findIndex((c) => c.method === "eth_estimateGas")).toBeGreaterThan(helperIndex);
+    expect(calls.filter((c) => c.method === "eth_getBlockByNumber")).toHaveLength(2);
+    expect(
+      browserSimulationResponseSchema.safeParse({
+        ...response,
+        nativeBatchRuntime: { ...response.nativeBatchRuntime, blockHash: `0x${"cd".repeat(32)}` },
+      }).success,
+    ).toBe(false);
+    expect(
+      browserSimulationResponseSchema.safeParse({
+        ...response,
+        state: {
+          ...response.state,
+          nativeBatchRuntime: { ...response.nativeBatchRuntime, blockHash: `0x${"cd".repeat(32)}` },
+        },
+      }).success,
+    ).toBe(false);
+  });
+  it.each(["0x", helperRuntime.slice(0, -2) + "00"] as const)(
+    "refuses missing/mutated helper before fees, estimates, simulation",
+    async (helperCode) => {
+      const { client, calls } = fixture({
+        runtime: "official",
+        helperCode,
+        hash: nativeBatch.safeTxHash,
+      });
+      await expect(
+        simulatePackedSafeExecution(nativeBatch, packed, client, sender, {
+          requireRuntimeAttestation: true,
+        }),
+      ).rejects.toBeInstanceOf(UnsupportedNativeBatchRuntimeError);
+      expect(calls.some((c) => c.method === "eth_gasPrice" || c.method === "eth_estimateGas")).toBe(
+        false,
+      );
+      expect(executionCalls(calls)).toHaveLength(0);
+    },
+  );
+  it("stops queued execution work when cancelled while reading helper code", async () => {
+    let aborted = false;
+    const { client, calls } = fixture({
+      runtime: "official",
+      helperCode: helperRuntime,
+      hash: nativeBatch.safeTxHash,
+      helperAbort: () => {
+        aborted = true;
+      },
+    });
+    await expect(
+      simulatePackedSafeExecution(nativeBatch, packed, client, sender, {
+        requireRuntimeAttestation: true,
+        signal: signal(() => aborted),
+      }),
+    ).rejects.toThrow("Cancelled");
+    expect(calls.some((c) => c.method === "eth_estimateGas" || c.method === "eth_gasPrice")).toBe(
+      false,
+    );
+    expect(executionCalls(calls)).toHaveLength(0);
+  });
+  it("retains final reorg refusal after successful helper evidence", async () => {
+    const { client } = fixture({
+      runtime: "official",
+      helperCode: helperRuntime,
+      hash: nativeBatch.safeTxHash,
+      changedHash: true,
+    });
+    await expect(
+      simulatePackedSafeExecution(nativeBatch, packed, client, sender, {
+        requireRuntimeAttestation: true,
+      }),
+    ).rejects.toThrow("Pinned block changed");
+  });
+  it("leaves CLI opt-out and other imported targets unchanged", async () => {
+    const { client, calls } = fixture({ hash: nativeBatch.safeTxHash });
+    const result = await simulatePackedSafeExecution(nativeBatch, packed, client, sender);
+    expect(result.nativeBatchRuntime).toBeUndefined();
+    expect(calls.some((c) => c.method === "eth_getCode")).toBe(false);
+    const normal = fixture({ runtime: "official" });
+    await simulatePackedSafeExecution(proposal, packed, normal.client, sender, {
+      requireRuntimeAttestation: true,
+    });
+    expect(normal.calls.filter((c) => c.method === "eth_getCode")).toHaveLength(2);
   });
 });

@@ -50,12 +50,25 @@ const inputSchema = z.strictObject({
   chainId: chainIdSchema,
   safe: addressSchema.refine((value) => value !== zeroAddress, "A batch needs a nonzero Safe"),
   nonce: decimalSchema,
-  // The pipe refuses excessive arrays before walking their entries.
+  // Snapshot a single bounded length using indexed reads, never a caller's iterator.
   payments: z
-    .custom<unknown[]>(
-      (value) => Array.isArray(value) && value.length >= 2 && value.length <= 8,
-      "Expected 2 to 8 native payments",
-    )
+    .unknown()
+    .transform((value, context) => {
+      const length = Array.isArray(value) ? value.length : undefined;
+      if (
+        !Array.isArray(value) ||
+        typeof length !== "number" ||
+        !Number.isInteger(length) ||
+        length < 2 ||
+        length > 8
+      ) {
+        context.addIssue({ code: "custom", message: "Expected 2 to 8 native payments" });
+        return z.NEVER;
+      }
+      const snapshot: unknown[] = [];
+      for (let i = 0; i < length; i++) snapshot.push(value[i]);
+      return snapshot;
+    })
     .pipe(z.array(nativeBatchPaymentSchema)),
 });
 export interface NativeBatchProposal {
@@ -180,7 +193,10 @@ export function assertNativeBatchRuntimeProof(
   context: { chainId: number; blockNumber: string; blockHash?: Hex },
   proof: unknown | undefined,
 ): NativeBatchRuntimeProof | undefined {
-  if (!requiresNativeBatchRuntime(proposal) && proof === undefined) return undefined;
+  if (!requiresNativeBatchRuntime(proposal)) {
+    if (proof !== undefined) throw new UnsupportedNativeBatchRuntimeError();
+    return undefined;
+  }
   const parsed = nativeBatchRuntimeProofSchema.safeParse(proof);
   if (
     !parsed.success ||
