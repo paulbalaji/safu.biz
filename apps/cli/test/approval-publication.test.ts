@@ -10,6 +10,7 @@ import {
   createProposal,
   encodeProposalEnvelope,
   eoaSignaturePublisherAbi,
+  ownerSignatureSchema,
   proposalPublisherAbi,
   safeTypedData,
 } from "@safu/core";
@@ -149,10 +150,22 @@ async function rpcFixture(
     | "receipt-error"
     | "pending"
     | "online"
+    | "published"
     | "held-body"
     | "large-header"
     | "large-stream",
+  published = signature,
 ) {
+  const entry = evidence().receipts[0];
+  if (!entry) throw new Error("Missing fixture receipt");
+  const selected = entry.receipt.logs.find((log) => log.logIndex === 3);
+  if (!selected) throw new Error("Missing fixture approval");
+  selected.topics = encodeEventTopics({
+    abi: eoaSignaturePublisherAbi,
+    eventName: "EoaSignaturePublishedV1",
+    args: { safe, claimedSafeTxHash: proposal.safeTxHash, claimedOwner: published.owner },
+  });
+  selected.data = encodeAbiParameters([{ type: "bytes" }], [published.signature]);
   await writeFile(
     preload,
     `
@@ -160,7 +173,7 @@ import {appendFileSync} from 'node:fs';
 import {decodeFunctionData,encodeFunctionResult,parseTransaction} from ${JSON.stringify(import.meta.resolve("viem"))};
 import {safeAbi} from ${JSON.stringify(import.meta.resolve("@safu/core"))};
 const mode=${JSON.stringify(mode)};
-const entry=${JSON.stringify(evidence().receipts[0])};
+const entry=${JSON.stringify(entry)};
 const originalTimeout=AbortSignal.timeout;
 if(mode==='pending'||mode==='held-body') AbortSignal.timeout=()=>originalTimeout(500);
 globalThis.fetch=async (_url,init)=>{
@@ -195,7 +208,7 @@ globalThis.fetch=async (_url,init)=>{
  }
  else if(method==='eth_getTransactionReceipt') {
   if(mode==='receipt-error') return Response.json({jsonrpc:'2.0',id,error:{code:-32000,message:'Provider receipt failure'}});
-  result=mode==='online'?{...entry.receipt,status:'0x1',blockNumber:'0xa',cumulativeGasUsed:'0x1',gasUsed:'0x1',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:entry.receipt.logs.map(log=>({...log,blockNumber:'0xa',logIndex:'0x'+log.logIndex.toString(16),transactionIndex:'0x0'}))}:null;
+  result=(mode==='online'||mode==='published')?{...entry.receipt,status:'0x1',blockNumber:'0xa',cumulativeGasUsed:'0x1',gasUsed:'0x1',effectiveGasPrice:'0x1',transactionIndex:'0x0',type:'0x0',logs:entry.receipt.logs.map(log=>({...log,blockNumber:'0xa',logIndex:'0x'+log.logIndex.toString(16),transactionIndex:'0x0'}))}:null;
  }
  else if(method==='eth_getBlockByNumber') result={...entry.block,number:'0xa',transactions:[]};
  else throw Error('Unexpected RPC '+method);
@@ -308,6 +321,57 @@ describe("approval publication CLI boundaries", () => {
         if (mode === "receipt-error")
           expect(calls.filter((method) => method === "eth_getTransactionReceipt")).toHaveLength(1);
       }
+    },
+  );
+  it("confirms the exact requested signature record after one publication", async () => {
+    await rpcFixture("published");
+    const result = run(await files());
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout).signature).toEqual(signature);
+    expect((await methods()).filter((method) => method === "eth_sendRawTransaction")).toHaveLength(
+      1,
+    );
+  });
+  it.each(["other owner", "same owner with different bytes"])(
+    "refuses a valid %s record while retaining the accepted hash",
+    async (kind) => {
+      const other = privateKeyToAccount(`0x${"22".repeat(32)}`);
+      let published = {
+        owner: other.address,
+        signature: await other.signTypedData(safeTypedData(proposal)),
+      };
+      if (kind === "same owner with different bytes") {
+        // Isolate viem's process-global entropy setting from the test runner.
+        const alternate = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `
+          import {privateKeyToAccount,setSignEntropy} from ${JSON.stringify(import.meta.resolve("viem/accounts"))};
+          setSignEntropy('0x'+'ab'.repeat(32));
+          const account=privateKeyToAccount('0x'+'11'.repeat(32));
+          console.log(await account.signTypedData(${JSON.stringify(safeTypedData(proposal), (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value))}));
+        `,
+          ],
+          { encoding: "utf8", timeout: 5000 },
+        );
+        expect(alternate.status).toBe(0);
+        published = ownerSignatureSchema.parse({
+          owner: account.address,
+          signature: alternate.stdout.trim(),
+        });
+        expect(published.signature).not.toBe(signature.signature);
+      }
+      await rpcFixture("published", published);
+      const result = run(await files());
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(`Submitted local approval publication ${transactionHash}`);
+      expect(result.stderr).toMatch(/requested signature/);
+      const calls = await methods();
+      expect(calls.filter((method) => method === "eth_sendRawTransaction")).toHaveLength(1);
+      expect(calls.at(-1)).toBe("eth_getBlockByNumber");
     },
   );
   it.each(["large-header", "large-stream", "held-body"] as const)(

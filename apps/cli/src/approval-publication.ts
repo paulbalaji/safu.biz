@@ -91,10 +91,11 @@ export async function publishLocalApproval(
 ) {
   const localUrl = localPublicationUrl(rpcUrl);
   const proposal = parseProposal(input);
+  const requested = ownerSignatureSchema.parse(signature);
   const publisher = publicationReferenceSchema.shape.publisher.parse(publisherInput);
   if (proposal.chainId !== 31337)
     throw new Error("Local approval publication requires proposal chain ID 31337");
-  const data = await encodeEoaSignaturePublication(proposal, signature);
+  const data = await encodeEoaSignaturePublication(proposal, requested);
   signal.throwIfAborted();
   const client = publicationClient(localUrl, signal);
   if ((await client.getChainId()) !== 31337)
@@ -193,6 +194,10 @@ export async function publishLocalApproval(
     { signal },
   );
   signal.throwIfAborted();
+  if (recovered.owner !== requested.owner || recovered.signature !== requested.signature)
+    throw new Error(
+      "Publication does not contain the requested signature; inspect the accepted transaction before retrying",
+    );
   const inspection = await inspectProposal(proposal, client);
   signal.throwIfAborted();
   if (inspection.contractHash !== proposal.safeTxHash)
