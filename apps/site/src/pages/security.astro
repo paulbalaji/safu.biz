@@ -3,34 +3,34 @@ import Base from "../layouts/Base.astro";
 const reviewFields = [
   {
     number: "01",
-    title: "Account",
-    fields: ["Chain", "Safe address"],
-    detail: "Approve for the intended account and network.",
+    title: "Complete data",
+    fields: ["Full transaction", "Exact Safe hash"],
+    detail: "A client must recover the full payload, not just a hash or summary.",
   },
   {
     number: "02",
-    title: "Action",
-    fields: ["Destination", "Value", "Calldata", "Operation"],
-    detail: "Check what the transaction will actually do.",
+    title: "Valid approvals",
+    fields: ["Signer provenance", "Proposal binding"],
+    detail: "An approval record must refer to the exact proposal and a valid owner.",
   },
   {
     number: "03",
-    title: "Nonce",
-    fields: ["Safe nonce"],
-    detail: "Tie the approval to the account’s transaction sequence.",
+    title: "Independent reads",
+    fields: ["Chain records", "Rebuilt queue"],
+    detail: "An index can help with discovery. It should not be the only copy of pending work.",
   },
   {
     number: "04",
-    title: "Fees",
-    fields: ["Gas fields", "Refund terms"],
-    detail: "Keep execution costs and refund instructions in the signed payload.",
+    title: "Public intent",
+    fields: ["Visible calldata", "Pending actions"],
+    detail: "Publishing a proposal reveals its contents before execution.",
   },
 ];
 ---
 
 <Base
   title="Safu security"
-  description="How Safu handles owner approval, account authority, and recovery."
+  description="How Safu approaches proposal availability, approval integrity, and independent recovery."
   canonical="https://safu.biz/security/"
   active="security"
 >
@@ -41,34 +41,34 @@ const reviewFields = [
         <h1 id="security-title" class="product-title">
           Security
         </h1>
-        <p class="security-lead">Your Safe’s owners decide what can execute.</p>
+        <p class="security-lead">Pending work should survive the service.</p>
         <p class="security-copy">
-          Safu coordinates proposals and approvals. It does not become an owner, lower your
-          threshold, or grant an agent permission to move funds.
+          Safu’s security work is in making proposals available, linking approvals to the right
+          payload, and letting independent clients reconstruct pending work.
         </p>
         <a href="#transaction-review" class="security-link">
-          What to check before approval <span aria-hidden="true">↘</span>
+          What the coordination layer must preserve <span aria-hidden="true">↘</span>
         </a>
         <p class="security-stage">Early-stage project. No security audit completed.</p>
       </div>
       <figure class="authority-model">
         <figcaption class="model-heading">
-          <span>ACCOUNT AUTHORITY</span>
-          <span>ONCHAIN</span>
+          <span>COORDINATION RECORDS</span>
+          <span>PLANNED</span>
         </figcaption>
         <div
           class="authority-path"
           role="img"
-          aria-label="Owners approve a transaction. The current threshold must be met. The Safe enforces its account rules."
+          aria-label="A complete proposal and its approval records can be reconstructed by an independent client."
         >
           <div class="authority-node">
-            <div class="owner-symbols" aria-hidden="true">
-              <span>A</span>
-              <span>B</span>
-              <span>C</span>
+            <div class="threshold-symbol" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="32" height="32">
+                <path d="M8 4h11l5 5v19H8zM18 4v6h6M12 15h8m-8 5h8m-8 4h5" />
+              </svg>
             </div>
-            <strong>Owners</strong>
-            <span>Approve the payload</span>
+            <strong>Proposal</strong>
+            <span>Complete payload</span>
           </div>
           <span class="path-connector" aria-hidden="true">
             →
@@ -79,8 +79,8 @@ const reviewFields = [
                 <path d="m8 16 5 5 11-12" />
               </svg>
             </div>
-            <strong>Threshold</strong>
-            <span>Required approvals</span>
+            <strong>Approvals</strong>
+            <span>Bound to that payload</span>
           </div>
           <span class="path-connector" aria-hidden="true">
             →
@@ -93,19 +93,19 @@ const reviewFields = [
                 <path d="M16 8v3m0 10v3m-8-8h3m10 0h3" />
               </svg>
             </div>
-            <strong>Safe</strong>
-            <span>Enforces the rules</span>
+            <strong>Client</strong>
+            <span>Rebuilds pending work</span>
           </div>
         </div>
         <div class="coordinator-boundary">
-          <span class="boundary-label">OUTSIDE ACCOUNT AUTHORITY</span>
+          <span class="boundary-label">EXISTING ACCOUNT AUTHORITY</span>
           <div>
             <span class="coordinator-mark" aria-hidden="true">
               S
             </span>
             <p>
-              <strong>Safu</strong>
-              <span>Prepares and exchanges proposals and approvals.</span>
+              <strong>Safe</strong>
+              <span>Already enforces owners, threshold, and execution rules.</span>
             </p>
           </div>
         </div>
@@ -113,12 +113,12 @@ const reviewFields = [
     </section>
     <div class="security-status shell" aria-label="Security principles">
       <div>
-        <span>ACCOUNT AUTHORITY</span>
-        <strong>Safe owners</strong>
+        <span>COORDINATION RECORDS</span>
+        <strong>Complete pending proposals</strong>
       </div>
       <div>
-        <span>COORDINATION</span>
-        <strong>No additional signing authority</strong>
+        <span>APPROVAL INTEGRITY</span>
+        <strong>Linked to the exact payload</strong>
       </div>
       <div>
         <span>PROPOSAL DATA</span>
@@ -128,13 +128,17 @@ const reviewFields = [
 
     <section id="transaction-review" class="review-section shell" aria-labelledby="review-title">
       <div class="review-intro">
-        <p class="eyebrow">TRANSACTION REVIEW</p>
-        <h2 id="review-title">Check the full transaction.</h2>
+        <p class="eyebrow">COORDINATION INTEGRITY</p>
+        <h2 id="review-title">Preserve what another client needs.</h2>
         <p>
-          Names and summaries help explain an action. Review the complete payload before signing,
-          including the account, action, and execution terms.
+          Safe already supports signatures and onchain hash approvals. Safu targets the missing
+          coordination record: the full pending proposal, discoverable approvals, and enough
+          information to rebuild the queue.
         </p>
-        <p>A simulation helps with review. It cannot replace valid owner approval.</p>
+        <p>
+          Readable records still need verification. A client must check the payload and current
+          account state rather than trust an index or summary.
+        </p>
       </div>
       <div class="review-fields">
         {reviewFields.map((field) => (
@@ -156,26 +160,32 @@ const reviewFields = [
 
     <section class="submission-section shell" aria-labelledby="submission-title">
       <div class="submission-heading">
-        <p class="eyebrow">SUBMISSION & OUTCOME</p>
-        <h2 id="submission-title">Check again at execution.</h2>
+        <p class="eyebrow">INDEPENDENT RECONSTRUCTION</p>
+        <h2 id="submission-title">Rebuild from shared records.</h2>
       </div>
       <ol class="submission-steps">
         <li>
           <span class="submission-number">01</span>
-          <h3>Read current state</h3>
-          <p>Recheck the chain, owners, threshold, and nonce before submission.</p>
+          <h3>Find the records</h3>
+          <p>
+            Discover the Safe’s proposal and approval records without relying on the original
+            service.
+          </p>
         </li>
         <li>
           <span class="submission-number">02</span>
-          <h3>Validate approvals</h3>
-          <p>Check the signatures and simulate the exact transaction.</p>
+          <h3>Recover the payload</h3>
+          <p>
+            Reconstruct every signed field and check that the complete transaction matches its Safe
+            hash.
+          </p>
         </li>
         <li>
           <span class="submission-number">03</span>
-          <h3>Verify the result</h3>
+          <h3>Check against the Safe</h3>
           <p>
-            Inspect the receipt and matching Safe execution event. An included transaction can
-            contain a failed action.
+            Read current owners, threshold, and nonce from the contract. Reconcile consumed
+            proposals and validate each approval before presenting pending work.
           </p>
         </li>
       </ol>
@@ -184,16 +194,17 @@ const reviewFields = [
     <section class="publication-section shell" aria-labelledby="publication-title">
       <div>
         <p class="eyebrow">PLANNED COORDINATION</p>
-        <h2 id="publication-title">Proposals onchain</h2>
+        <h2 id="publication-title">Public before execution</h2>
       </div>
       <div class="publication-copy">
         <p>
-          Publish proposals and approvals onchain so another client can reconstruct the coordination
-          state without Safe’s hosted transaction service.
+          Publishing complete proposals makes pending intent visible, including destinations,
+          values, and calldata. This changes availability and privacy, so it must be an explicit
+          choice.
         </p>
         <p>
-          Published data is public. Coordination does not change the Safe’s owners, threshold, or
-          execution rules.
+          A hash alone does not provide the transaction contents. The design must make the full
+          payload recoverable and define how clients discover and interpret approval records.
         </p>
         <p class="publication-stage">
           Onchain publication and independent reconstruction are part of the design. Publishing a
@@ -259,10 +270,11 @@ const reviewFields = [
     <section class="security-evidence shell" aria-labelledby="evidence-title">
       <div>
         <p class="eyebrow">VERIFICATION</p>
-        <h2 id="evidence-title">Test approval and recovery together.</h2>
+        <h2 id="evidence-title">Prove independence.</h2>
         <p>
-          Review needs to cover the full transaction flow. Device testing should include rejected
-          approvals, lost devices, and unavailable services, alongside successful execution.
+          The coordination design needs to work with the original service unavailable: another
+          client must recover the complete pending proposals and verify their approvals. Device
+          signing and recovery need their own acceptance tests.
         </p>
       </div>
       <a href="/roadmap/" class="security-link">
