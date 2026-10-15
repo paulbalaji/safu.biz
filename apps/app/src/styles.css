@@ -1729,6 +1729,194 @@ summary {
   margin-inline: auto;
 }
 
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.manage-sidebar {
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 11px;
+  padding: 12px;
+  margin-top: -2px;
+  color: var(--muted);
+}
+.manage-sidebar.selected {
+  background: #e0e6d1;
+  color: var(--ink);
+}
+.manage-sidebar:hover {
+  background: #e5e9da;
+}
+.manage-safes-view > .back-link {
+  margin-bottom: 25px;
+}
+.manage-safes-view > .page-heading {
+  margin-top: 0;
+}
+.managed-safe-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.managed-safe-row {
+  display: grid;
+  grid-template-columns: 43px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 18px;
+  padding: 24px;
+}
+.managed-safe-row + .managed-safe-row {
+  border-top: 1px solid var(--line);
+}
+.managed-safe-row > .safe-icon {
+  margin-top: 2px;
+}
+.managed-safe-details {
+  min-width: 0;
+}
+.managed-safe-name {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+  margin-bottom: 13px;
+  min-height: 26px;
+}
+.managed-safe-name h2 {
+  font-size: 19px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.managed-safe-name > .text-button {
+  font-size: 11px;
+  color: var(--muted);
+}
+.managed-safe-meta {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-wrap: wrap;
+}
+.managed-safe-meta > code {
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--muted);
+  min-width: 0;
+}
+.managed-remove {
+  margin-top: 8px;
+  color: #805d46;
+  padding: 4px 0;
+  font-size: 11px;
+}
+.managed-safe-edit {
+  max-width: 460px;
+  margin-bottom: 17px;
+}
+.managed-safe-edit > label {
+  font-size: 11px;
+  display: block;
+  margin-bottom: 9px;
+}
+.managed-safe-edit > input {
+  font-size: 14px;
+}
+.managed-safe-edit > .inline-error {
+  margin: 10px 0;
+}
+.managed-edit-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.managed-edit-actions > .button {
+  min-height: 36px;
+  padding: 8px 12px;
+  font-size: 11px;
+}
+.manage-empty {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 30px;
+}
+.manage-empty > p:first-child {
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.manage-empty > .field-note {
+  margin-top: 0;
+}
+@media (max-width: 850px) {
+  .managed-safe-row {
+    grid-template-columns: 35px minmax(0, 1fr);
+    gap: 14px;
+    padding: 21px;
+  }
+  .managed-safe-row > .safe-icon {
+    width: 35px;
+    height: 35px;
+    font-size: 16px;
+  }
+  .managed-remove {
+    grid-column: 2;
+    margin-top: 0;
+    justify-self: start;
+  }
+  .managed-safe-meta {
+    gap: 10px;
+  }
+  .page-actions .button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 620px) {
+  .managed-safe-row {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 13px;
+    padding: 20px;
+  }
+  .managed-safe-row > .safe-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
+  }
+  .managed-safe-name {
+    gap: 11px;
+    margin-bottom: 13px;
+  }
+  .managed-safe-name h2 {
+    font-size: 18px;
+  }
+  .managed-safe-meta > code {
+    font-size: 10px;
+  }
+  .managed-safe-edit > input {
+    font-size: 16px;
+  }
+  .managed-safe-list + .local-note {
+    font-size: 10px;
+  }
+  .page-actions {
+    gap: 10px;
+  }
+  .page-actions .button {
+    font-size: 11px;
+    padding-inline: 12px;
+  }
+  .manage-safes-view > .page-heading {
+    gap: 20px;
+  }
+  .manage-safes-view > .page-heading > .button {
+    font-size: 12px;
+  }
+}
+
 .ui-icon {
   display: inline-block;
   vertical-align: middle;

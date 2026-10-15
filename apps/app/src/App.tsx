@@ -29,15 +29,18 @@ import {
   SAVED_SAFES_KEY,
   loadSavedSafes,
   saveSavedSafes,
+  mergeImportedSafes,
   upsertSavedSafe,
   renameSavedSafe,
   removeSavedSafe,
   type SavedSafe,
+  type SavedSafeInput,
 } from "./saved-safes.js";
 import { TransactionFields } from "./components/TransactionFields.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
+import { ImportSafes } from "./components/ImportSafes.js";
 
-type View = "home" | "add" | "overview" | "send" | "review" | "import";
+type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
 type Pending = "safe" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -58,6 +61,7 @@ export function App() {
   const [proposal, setProposal] = useState<SafeProposal>();
   const [inspection, setInspection] = useState<ProposalInspectionSnapshot>();
   const [wallet, setWallet] = useState<WalletIdentity>();
+  const [importOwner, setImportOwner] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
   const [view, setView] = useState<View>("home");
   const [proposalSource, setProposalSource] = useState<"compose" | "import">("compose");
@@ -66,6 +70,9 @@ export function App() {
   const [activeId, setActiveId] = useState<string>();
   const [safeName, setSafeName] = useState("");
   const [renaming, setRenaming] = useState(false);
+  const [editingSavedId, setEditingSavedId] = useState<string>();
+  const [savedNameDraft, setSavedNameDraft] = useState("");
+  const [savedNameError, setSavedNameError] = useState<string>();
   const [balance, setBalance] = useState<{ balance: string; blockNumber: string }>();
   const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [balanceRevision, setBalanceRevision] = useState(0);
@@ -82,6 +89,22 @@ export function App() {
   const provider = injectedProvider();
   const mainElement = useRef<HTMLElement | null>(null);
   const focusedView = useRef<string | undefined>(undefined);
+  const managedNameInput = useRef<HTMLInputElement | null>(null);
+  const previousSavedEdit = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (editingSavedId) {
+      managedNameInput.current?.focus();
+      managedNameInput.current?.select();
+    } else if (previousSavedEdit.current) {
+      mainElement.current
+        ?.querySelector<HTMLButtonElement>(
+          `[data-safe-id="${CSS.escape(previousSavedEdit.current)}"] [data-testid="edit-safe-name"]`,
+        )
+        ?.focus();
+    }
+    previousSavedEdit.current = editingSavedId;
+  }, [editingSavedId]);
 
   useEffect(() => {
     const next = `${view}:${activeId ?? ""}`;
@@ -188,6 +211,7 @@ export function App() {
     const changed = () => {
       invalidate();
       setWallet(undefined);
+      setImportOwner(undefined);
       setFeedback("Wallet changed. Reconnect the current owner account before signing.");
     };
     provider.on("accountsChanged", changed);
@@ -321,6 +345,49 @@ export function App() {
     setProposal(undefined);
     setInspection(undefined);
     setView(next);
+  }
+  function manageSafes() {
+    navigate("manage");
+    setEditingSavedId(undefined);
+    setSavedNameError(undefined);
+  }
+  function editSavedName(saved: SavedSafe) {
+    setEditingSavedId(saved.id);
+    setSavedNameDraft(saved.name);
+    setSavedNameError(undefined);
+  }
+  function cancelSavedName() {
+    setEditingSavedId(undefined);
+    setSavedNameError(undefined);
+  }
+  function saveSavedName(event: FormEvent<HTMLFormElement>, saved: SavedSafe) {
+    event.preventDefault();
+    try {
+      updateSafes((current) => renameSavedSafe(current, saved.id, savedNameDraft));
+      setEditingSavedId(undefined);
+      setSavedNameError(undefined);
+      setFeedback("Account name saved in this browser.");
+    } catch (failure) {
+      setSavedNameError(
+        failure instanceof AppError
+          ? failure.message
+          : "Choose an account name of 1 to 60 characters.",
+      );
+    }
+  }
+  function removeManagedSafe(saved: SavedSafe) {
+    try {
+      updateSafes((current) => removeSavedSafe(current, saved.id));
+      if (editingSavedId === saved.id) cancelSavedName();
+      setFeedback(`${saved.name} was removed from this browser.`);
+      mainElement.current?.querySelector("h1")?.focus();
+    } catch (failure) {
+      setError(
+        failure instanceof AppError
+          ? failure.message
+          : "Could not remove this bookmark. Try again.",
+      );
+    }
   }
   function rename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -487,6 +554,55 @@ export function App() {
     }
   }
 
+  async function connectForImport() {
+    if (!provider) {
+      setError(
+        "No wallet found. Open Safu in a browser with an Ethereum wallet, or import by address.",
+      );
+      return;
+    }
+    if (walletRequestOpen.current) return;
+    const scope = scopeRevision.current;
+    invalidate();
+    setImportOwner(undefined);
+    setPending("wallet");
+    walletRequestOpen.current = true;
+    setWalletBusy(true);
+    let token: number | undefined;
+    try {
+      await provider.request({ method: "eth_requestAccounts" });
+      if (scope !== scopeRevision.current) return;
+      token = revision.current;
+      const identity = await walletIdentity(provider);
+      if (scope !== scopeRevision.current || token !== revision.current) return;
+      setImportOwner(identity);
+      setSafe(undefined);
+      setProposal(undefined);
+      setInspection(undefined);
+      setWallet(undefined);
+      setActiveId(undefined);
+      setView("discover");
+    } catch (failure) {
+      if (scope === scopeRevision.current && (token === undefined || token === revision.current))
+        setError(walletMessage(failure, "connect"));
+    } finally {
+      walletRequestOpen.current = false;
+      setWalletBusy(false);
+      if (scope === scopeRevision.current && (token === undefined || token === revision.current))
+        setPending(undefined);
+    }
+  }
+
+  async function saveDiscoveredSafes(owner: string, entries: SavedSafeInput[]) {
+    if (!provider || importOwner?.account !== owner)
+      throw new AppError("Reconnect your wallet before importing.");
+    const token = revision.current;
+    const identity = await walletIdentity(provider);
+    if (token !== revision.current || identity.account !== owner)
+      throw new AppError("Your wallet changed. The import was discarded.");
+    updateSafes((current) => mergeImportedSafes(current, entries));
+  }
+
   async function sign() {
     if (!provider || !proposal || !wallet || walletRequestOpen.current) return;
     const token = invalidate();
@@ -553,7 +669,7 @@ export function App() {
         <a className="header-about" href="https://safu.biz/security/">
           Security <Icon name="arrowUpRight" />
         </a>
-        {safe && (
+        {safe ? (
           <button
             className="wallet-button"
             type="button"
@@ -563,6 +679,16 @@ export function App() {
           >
             <span className={`connection-dot${wallet ? " connected" : ""}`} />
             {wallet ? short(wallet.account) : "Connect wallet"}
+          </button>
+        ) : (
+          <button
+            className="wallet-button"
+            type="button"
+            data-testid="discover-wallet"
+            onClick={() => void connectForImport()}
+            disabled={walletBusy || busy || chainsLoading}
+          >
+            Connect wallet
           </button>
         )}
       </header>
@@ -585,7 +711,7 @@ export function App() {
               <button
                 key={saved.id}
                 type="button"
-                className={`sidebar-safe${activeId === saved.id && !home ? " selected" : ""}`}
+                className={`sidebar-safe${activeId === saved.id && !home && view !== "manage" ? " selected" : ""}`}
                 onClick={() => openSaved(saved)}
                 disabled={chainsLoading}
                 aria-label={`Open ${saved.name}`}
@@ -610,6 +736,14 @@ export function App() {
             onClick={addSafe}
           >
             Import existing Safe
+          </button>
+          <button
+            className={`manage-sidebar${view === "manage" ? " selected" : ""}`}
+            data-testid="manage-safes-nav"
+            type="button"
+            onClick={manageSafes}
+          >
+            Manage Safes
           </button>
           <div className="sidebar-bottom">
             <span className="privacy-mark" aria-hidden="true">
@@ -649,9 +783,19 @@ export function App() {
                   <p className="subtitle">A place for the accounts you manage together.</p>
                 </div>
                 {savedSafes.length > 0 && (
-                  <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
-                    Import existing Safe
-                  </button>
+                  <div className="page-actions">
+                    <button
+                      className="button button-light"
+                      data-testid="manage-safes"
+                      type="button"
+                      onClick={manageSafes}
+                    >
+                      Manage Safes
+                    </button>
+                    <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
+                      Import existing Safe
+                    </button>
+                  </div>
                 )}
               </div>
               {savedSafes.length === 0 ? (
@@ -721,6 +865,165 @@ export function App() {
                 </>
               )}
             </section>
+          ) : view === "manage" ? (
+            <section data-testid="manage-safes-view" className="manage-safes-view">
+              <button className="back-link" type="button" onClick={goHome}>
+                ← Your Safes
+              </button>
+              <div className="page-heading">
+                <div>
+                  <p className="eyebrow">SAVED ACCOUNTS</p>
+                  <h1 tabIndex={-1}>Manage Safes</h1>
+                  <p className="subtitle">
+                    Edit account names or remove bookmarks from this browser.
+                  </p>
+                </div>
+                <button className="button button-dark" type="button" onClick={addSafe}>
+                  ＋ Add existing Safe
+                </button>
+              </div>
+              {savedSafes.length === 0 ? (
+                <div className="manage-empty">
+                  <p>Your saved account list is empty.</p>
+                  <p className="field-note">
+                    Add an existing Safe to keep its name and address here.
+                  </p>
+                </div>
+              ) : (
+                <ul className="managed-safe-list" aria-label="Manage saved accounts">
+                  {savedSafes.map((saved) => (
+                    <li
+                      className={`managed-safe-row${editingSavedId === saved.id ? " editing" : ""}`}
+                      data-testid="manage-safe-row"
+                      data-safe-id={saved.id}
+                      data-safe-address={saved.safe}
+                      data-chain-id={saved.chainId}
+                      key={saved.id}
+                    >
+                      <span className="safe-icon" aria-hidden="true">
+                        {saved.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="managed-safe-details">
+                        {editingSavedId === saved.id ? (
+                          <form
+                            className="managed-safe-edit"
+                            onSubmit={(event) => saveSavedName(event, saved)}
+                          >
+                            <label htmlFor="managed-safe-name">Account name</label>
+                            <input
+                              ref={managedNameInput}
+                              id="managed-safe-name"
+                              data-testid="managed-safe-name"
+                              autoComplete="off"
+                              value={savedNameDraft}
+                              onChange={(event) => {
+                                setSavedNameDraft(event.target.value);
+                                setSavedNameError(undefined);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  cancelSavedName();
+                                }
+                              }}
+                              maxLength={60}
+                              aria-invalid={savedNameError !== undefined}
+                              aria-describedby={
+                                savedNameError ? "managed-safe-name-error" : undefined
+                              }
+                            />
+                            {savedNameError && (
+                              <p className="inline-error" id="managed-safe-name-error" role="alert">
+                                {savedNameError}
+                              </p>
+                            )}
+                            <div className="managed-edit-actions">
+                              <button
+                                className="button button-dark"
+                                data-testid="save-safe-name"
+                                type="submit"
+                              >
+                                Save name
+                              </button>
+                              <button
+                                className="button button-light"
+                                data-testid="cancel-safe-name"
+                                type="button"
+                                onClick={cancelSavedName}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="managed-safe-name">
+                            <h2>{saved.name}</h2>
+                            <button
+                              className="text-button"
+                              data-testid="edit-safe-name"
+                              type="button"
+                              aria-label={`Rename ${saved.name}`}
+                              onClick={() => editSavedName(saved)}
+                            >
+                              Rename
+                            </button>
+                          </div>
+                        )}
+                        <div className="managed-safe-meta">
+                          <span className="chain-tag">
+                            {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
+                              `Chain ${saved.chainId}`}
+                          </span>
+                          <code>{saved.safe}</code>
+                        </div>
+                      </div>
+                      <button
+                        className="text-button managed-remove"
+                        data-testid="remove-managed-safe"
+                        type="button"
+                        aria-label={`Remove ${saved.name} from this browser`}
+                        onClick={() => removeManagedSafe(saved)}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="local-note">
+                These names and bookmarks are local. Changing them does not change any Safe, its
+                owners, or its approvals.
+              </p>
+            </section>
+          ) : view === "discover" ? (
+            importOwner ? (
+              <ImportSafes
+                key={`${importOwner.account}:${importOwner.chainId}`}
+                owner={importOwner}
+                chains={chains}
+                saved={savedSafes}
+                onImport={saveDiscoveredSafes}
+                onRename={(id, name) => {
+                  updateSafes((current) => renameSavedSafe(current, id, name));
+                }}
+                onManual={addSafe}
+              />
+            ) : (
+              <section className="flow-page">
+                <h1 tabIndex={-1}>Import Safes</h1>
+                <p>Reconnect your wallet to discover its Safes, or import by address.</p>
+                <button
+                  className="button button-dark"
+                  onClick={() => void connectForImport()}
+                  disabled={walletBusy}
+                >
+                  Connect wallet
+                </button>
+                <button className="button button-light" onClick={addSafe}>
+                  Import by address
+                </button>
+              </section>
+            )
           ) : view === "add" ? (
             <section className="flow-page add-page">
               <button className="back-link" type="button" onClick={goHome}>
@@ -731,6 +1034,18 @@ export function App() {
               <p className="subtitle">
                 Give it a name you’ll recognise. We’ll check the account onchain.
               </p>
+              <div className="import-wallet-choice">
+                <button
+                  className="button button-dark"
+                  type="button"
+                  data-testid="discover-from-import"
+                  onClick={() => void connectForImport()}
+                  disabled={walletBusy || busy}
+                >
+                  Connect wallet to find your Safes
+                </button>
+                <p>Or import by network and address below.</p>
+              </div>
               <form className="flow-surface add-form" onSubmit={(event) => void loadSafe(event)}>
                 <label htmlFor="safe-name">
                   Account name <span>Only saved in this browser</span>
