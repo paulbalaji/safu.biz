@@ -1070,6 +1070,30 @@ async function main() {
       ),
       first.owner,
     );
+    // A retained approval belongs to its signer even when a different payer connects.
+    const signerLabel = `${first.owner.slice(0, 6)}…${first.owner.slice(-4)}`;
+    const signaturesBeforePayerChange = signingRequests.length;
+    walletAccount = deployer.address;
+    await emitWalletEvent(page, "accountsChanged", [walletAccount]);
+    await page.getByTestId("connect-wallet").click();
+    await page
+      .getByTestId("status-message")
+      .filter({ hasText: /Wallet connected as network fee payer/i })
+      .waitFor();
+    assert.equal(
+      await page.locator(".owner-approval .quiet-badge").textContent(),
+      `Signed by ${signerLabel}`,
+      "A preserved signature must name its signer, not the connected fee payer",
+    );
+    assert.equal(
+      await page.locator(".approval-success h2").textContent(),
+      `Owner signature verified for ${signerLabel}.`,
+    );
+    await responsiveView(page, "review-signed-other-wallet");
+    walletAccount = owners[0].address;
+    await emitWalletEvent(page, "accountsChanged", [walletAccount]);
+    await connectWallet(page);
+    assert.equal(signingRequests.length, signaturesBeforePayerChange);
     // Approval files are local data, not a reason to request the wallet again.
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.6" });
     const peer = {

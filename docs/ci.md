@@ -31,6 +31,7 @@ pnpm demo
 pnpm safe:versions
 pnpm exec playwright install --with-deps chromium
 pnpm app:smoke
+SAFU_REVIEW_SCREENSHOTS=/tmp/safu-review-layout pnpm app:review-layout
 ```
 
 The build installs the accepted Soldeer contract dependencies and produces the
@@ -42,6 +43,12 @@ proposal, and tests injected-wallet signing and refusal paths. The RPC key remai
 a production Worker secret and is not available to these jobs. These
 are local execution checks; they do not establish physical-device approval,
 recovery, public-chain execution, or a production deployment.
+
+The separate layout fixture uses synthetic API responses and a real Chromium
+browser. It checks native, refund, delegatecall and expanded batch review at four
+widths, preserving all ten signed fields before the single owner approval action,
+then collection and execution. It checks actual keyboard order, overflow and the
+absence of eager wallet or API actions; it is not contract execution evidence.
 
 The final step checks that dependency manifests, lockfiles, and the accepted
 quality baseline were not rewritten. CI never regenerates either lockfiles or

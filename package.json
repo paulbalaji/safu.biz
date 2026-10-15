@@ -21,6 +21,7 @@
     "dev:app": "pnpm --filter @safu/app dev",
     "dev:service": "pnpm --filter @safu/service dev",
     "app:smoke": "tsx scripts/app-smoke.ts",
+    "app:review-layout": "tsx apps/app/test/review-layout.browser.ts",
     "deploy:app": "pnpm --filter @safu/service... build && pnpm --filter @safu/service deploy",
     "safe:versions": "pnpm build && tsx scripts/safe-versions.ts",
     "publication:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication.ts"
