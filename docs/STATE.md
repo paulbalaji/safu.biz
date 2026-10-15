@@ -65,9 +65,10 @@ simulation, cached readiness, or a proposal does not grant authority.
 
 ## Next slices
 
-The [generic decoding design](transaction-decoding.md) is proposed, not implemented.
-It separates exact signed bytes from standard/selector candidates and code-bound
-ABI evidence, with bounded batches and optional enrichment.
+The [transaction reader](transaction-decoding.md) now explains canonical proposals
+offline in the browser and CLI, with conditional token interpretations and bounded
+MultiSend expansion. Raw signed fields remain available and unchanged. Code-bound
+ABI evidence, selector lookup, proxy resolution and metadata remain future work.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.

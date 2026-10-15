@@ -12,6 +12,16 @@ import {
 import { z } from "zod";
 
 export {
+  decodeProposal,
+  DECODING_LIMITS,
+  type ProposalExplanation,
+  type CallExplanation,
+  type CallCandidate,
+  type DecodedArgument,
+  type DecodingIssue,
+} from "./decoding.js";
+
+export {
   DISCOVERY_PAGE_SIZE,
   MAX_DISCOVERY_OFFSET,
   discoveryResponseSchema,

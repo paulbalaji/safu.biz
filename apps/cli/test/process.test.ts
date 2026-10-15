@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { zeroAddress } from "viem";
+import { encodeFunctionData, keccak256, parseAbi, zeroAddress } from "viem";
 import { createProposal, parseProposal } from "@safu/core";
 
 const executable = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -114,13 +114,122 @@ describe("CLI process boundaries", () => {
     expect(await readFile(outfile, "utf8")).toBe(original);
   });
 
-  it("rejects a forged supplied hash before RPC", async () => {
-    const filename = join(directory, "forged.json");
-    await writeFile(filename, JSON.stringify({ ...proposal, safeTxHash: `0x${"00".repeat(32)}` }));
-    const result = run(["inspect", "--proposal", filename, "--rpc-url", "http://127.0.0.1:1"]);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/hash does not match/);
+  it("decodes an unknown call offline, binds all raw fields, and leaves the proposal untouched", async () => {
+    const input = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: {
+        ...proposal.transaction,
+        data: "0xdeadbeef00112233",
+        operation: 1,
+        value: "17",
+        safeTxGas: "19",
+        baseGas: "23",
+        gasPrice: "29",
+        gasToken: recipient,
+        refundReceiver: safe,
+        nonce: "31",
+      },
+    });
+    const filename = join(directory, "unknown.json");
+    const original = `${JSON.stringify(input, null, 4)}\n`;
+    await writeFile(filename, original);
+    // No --rpc-url and run() removes SAFU_PRIVATE_KEY and rejects network requests.
+    const result = run(["decode", "--proposal", filename]);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    const output: unknown = JSON.parse(result.stdout);
+    expect(output).toMatchObject({
+      schemaVersion: "safu.explanation.v1",
+      decoderVersion: "1",
+      chainId: input.chainId,
+      safe: input.safe,
+      safeTxHash: input.safeTxHash,
+      calldataHash: keccak256(input.transaction.data),
+      transaction: input.transaction,
+      root: {
+        path: [],
+        operation: 1,
+        to: input.transaction.to,
+        value: "17",
+        data: input.transaction.data,
+        selector: "0xdeadbeef",
+        status: "raw",
+        candidates: [],
+        issues: expect.arrayContaining([expect.objectContaining({ code: "unknown_selector" })]),
+      },
+    });
+    expect(await readFile(filename, "utf8")).toBe(original);
   });
+
+  it("keeps the ERC-20 and ERC-721 approval interpretations explicit without RPC", async () => {
+    const data = encodeFunctionData({
+      abi: parseAbi(["function approve(address spender, uint256 amount) returns (bool)"]),
+      functionName: "approve",
+      args: [recipient, 42n],
+    });
+    const input = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, value: "0", data },
+    });
+    const filename = join(directory, "approval.json");
+    const original = JSON.stringify(input);
+    await writeFile(filename, original);
+    const result = run(["decode", "--proposal", filename]);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    const output: unknown = JSON.parse(result.stdout);
+    expect(output).toMatchObject({
+      safeTxHash: input.safeTxHash,
+      calldataHash: keccak256(data),
+      root: {
+        data,
+        status: "candidate",
+        candidates: expect.arrayContaining([
+          expect.objectContaining({
+            kind: "standard_candidate",
+            standard: "ERC-20",
+            signature: "approve(address,uint256)",
+            arguments: expect.arrayContaining([
+              expect.objectContaining({ name: "amount", type: "uint256", value: "42" }),
+            ]),
+          }),
+          expect.objectContaining({
+            kind: "standard_candidate",
+            standard: "ERC-721",
+            signature: "approve(address,uint256)",
+            arguments: expect.arrayContaining([
+              expect.objectContaining({ name: "tokenId", type: "uint256", value: "42" }),
+            ]),
+          }),
+        ]),
+      },
+    });
+    expect(await readFile(filename, "utf8")).toBe(original);
+  });
+
+  it.each(["inspect", "decode"])(
+    "%s rejects a forged supplied hash before RPC",
+    async (command) => {
+      const filename = join(directory, "forged.json");
+      await writeFile(
+        filename,
+        JSON.stringify({ ...proposal, safeTxHash: `0x${"00".repeat(32)}` }),
+      );
+      const original = await readFile(filename, "utf8");
+      const result = run([
+        command,
+        "--proposal",
+        filename,
+        ...(command === "inspect" ? ["--rpc-url", "http://127.0.0.1:1"] : []),
+      ]);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toMatch(/hash does not match/);
+      expect(await readFile(filename, "utf8")).toBe(original);
+    },
+  );
 
   it("refuses signing without a private key before RPC or output creation", async () => {
     const filename = join(directory, "proposal.json");
@@ -146,11 +255,19 @@ describe("CLI process boundaries", () => {
     expect(result.stderr).toMatch(/Unknown option.*sfae/);
   });
 
-  it("refuses oversized input before parsing JSON or contacting RPC", async () => {
-    const filename = join(directory, "oversized.json");
-    await writeFile(filename, " ".repeat(1_048_577));
-    const result = run(["inspect", "--proposal", filename, "--rpc-url", "http://127.0.0.1:1"]);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/exceeds 1 MiB/);
-  });
+  it.each(["inspect", "decode"])(
+    "%s refuses oversized input before parsing JSON or contacting RPC",
+    async (command) => {
+      const filename = join(directory, "oversized.json");
+      await writeFile(filename, " ".repeat(1_048_577));
+      const result = run([
+        command,
+        "--proposal",
+        filename,
+        ...(command === "inspect" ? ["--rpc-url", "http://127.0.0.1:1"] : []),
+      ]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/exceeds 1 MiB/);
+    },
+  );
 });

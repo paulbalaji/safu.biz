@@ -664,6 +664,108 @@ async function main() {
     await (await proposalDownload).saveAs(proposalPath);
     assert.deepEqual(parseProposal(JSON.parse(await readFile(proposalPath, "utf8"))), proposal);
 
+    // Explain exact imported bytes using real Safe hash inspection. Interpretation
+    // never requests a signature or changes the portable proposal export.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.6" });
+    const approvalData = encodeFunctionData({
+      abi: parseAbi(["function approve(address spender, uint256 amount)"]),
+      functionName: "approve",
+      args: [recipient, 42n],
+    });
+    const transferData = encodeFunctionData({
+      abi: parseAbi(["function transfer(address recipient, uint256 amount)"]),
+      functionName: "transfer",
+      args: [recipient, 7n],
+    });
+    const packedEntry = (operation: number, value: bigint, data: Hex) =>
+      `${toHex(operation, { size: 1 }).slice(2)}${recipient.slice(2)}${toHex(value, { size: 32 }).slice(2)}${toHex((data.length - 2) / 2, { size: 32 }).slice(2)}${data.slice(2)}`;
+    const batchData = (packed: string) =>
+      encodeFunctionData({
+        abi: parseAbi(["function multiSend(bytes transactions)"]),
+        functionName: "multiSend",
+        args: [`0x${packed}`],
+      });
+    const nestedBatch = batchData(packedEntry(1, 9n, "0xdeadbeef"));
+    const explanationCases = [
+      { name: "approval", action: "Approval call", data: approvalData, operation: 0, value: "1" },
+      { name: "unknown", action: "Delegatecall", data: "0xdeadbeef", operation: 1, value: "9" },
+      {
+        name: "batch",
+        action: "Possible batch",
+        data: batchData(packedEntry(0, 0n, transferData) + packedEntry(0, 9n, nestedBatch)),
+        operation: 1,
+        value: "0",
+      },
+    ] as const;
+    const walletCallsBeforeExplanation = walletMethods.length;
+    await explanationCases.reduce<Promise<void>>(async (previous, fixture) => {
+      await previous;
+      const explainedProposal = createProposal({
+        chainId: proposal.chainId,
+        safe,
+        transaction: {
+          ...proposal.transaction,
+          to: recipient,
+          operation: fixture.operation,
+          value: fixture.value,
+          data: fixture.data,
+        },
+      });
+      await importProposal(page, explainedProposal);
+      await page.getByTestId("transaction-review").waitFor();
+      assert.equal(await page.getByTestId("explanation-action").textContent(), fixture.action);
+      assert.equal(
+        await page.getByTestId("review-data").inputValue(),
+        explainedProposal.transaction.data,
+      );
+      await Promise.all(
+        Object.entries(explainedProposal.transaction).map(async ([field, value]) => {
+          if (field !== "data")
+            assert.ok(
+              (await page.getByTestId(`review-${field}`).textContent())?.includes(String(value)),
+            );
+        }),
+      );
+      if (fixture.name === "approval") {
+        await page.getByText("Amount or token ID", { exact: true }).waitFor();
+        assert.equal(await page.getByTestId("explanation-candidate").count(), 2);
+        assert.ok(
+          (await page.getByTestId("transaction-explanation").textContent())?.includes(
+            "ERC-20 / ERC-721",
+          ),
+        );
+      }
+      if (fixture.name === "unknown") {
+        assert.ok(
+          (await page.getByTestId("transaction-explanation").textContent())?.includes(
+            "DELEGATECALL",
+          ),
+        );
+        assert.equal(await page.getByTestId("explanation-candidate").count(), 0);
+      }
+      if (fixture.name === "batch") {
+        assert.equal(await page.getByTestId("explanation-call").count(), 2);
+        await page.locator('[data-call-path="1"] > summary').click();
+        await page.getByText(/inner calls from the batcher's execution address/).waitFor();
+        assert.equal(await page.getByTestId("explanation-call").count(), 3);
+        await page.locator('[data-call-path="1.0"] > summary').click();
+        const raw = page.locator('[data-call-path="1.0"] textarea');
+        assert.equal(await raw.inputValue(), "0xdeadbeef");
+      }
+      await responsiveView(page, `explanation-${fixture.name}`);
+      const download = page.waitForEvent("download");
+      await page.getByTestId("export-proposal").click();
+      const filename = join(directory, `explanation-${fixture.name}.json`);
+      await (await download).saveAs(filename);
+      assert.deepEqual(JSON.parse(await readFile(filename, "utf8")), explainedProposal);
+    }, Promise.resolve());
+    assert.equal(
+      walletMethods.length,
+      walletCallsBeforeExplanation,
+      "Decoding/review/export must not request a wallet",
+    );
+    await page.setExtraHTTPHeaders({});
+
     await importProposal(page, {
       ...proposal,
       transaction: { ...proposal.transaction, value: "1" },

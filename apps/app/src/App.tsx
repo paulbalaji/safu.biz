@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Icon } from "./Icon.js";
 import {
+  decodeProposal,
   type ConfiguredChains,
   type OwnerSignature,
   type ProposalInspectionSnapshot,
@@ -36,6 +37,7 @@ import {
   type SavedSafeInput,
 } from "./saved-safes.js";
 import { TransactionFields } from "./components/TransactionFields.js";
+import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 
 type View = "home" | "manage" | "add" | "overview" | "send" | "review" | "import" | "discover";
@@ -651,10 +653,7 @@ export function App() {
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
   const home = view === "home";
-  const nativeAmount =
-    proposal && proposalChain
-      ? formatUnits(BigInt(proposal.transaction.value), proposalChain.nativeCurrencyDecimals)
-      : "";
+  const explanation = useMemo(() => (proposal ? decodeProposal(proposal) : undefined), [proposal]);
 
   return (
     <div className="app">
@@ -1524,20 +1523,12 @@ export function App() {
               )}
               <div className="review-grid">
                 <div className="review-main">
-                  <div className="payment-summary">
-                    <span className="transfer-icon" aria-hidden="true">
-                      <Icon name="arrowUpRight" />
-                    </span>
-                    <div>
-                      <p>{proposal.transaction.operation === 0 ? "Send" : "Delegatecall"}</p>
-                      <strong>
-                        {nativeAmount} <span>{proposalChain?.nativeCurrencySymbol}</span>
-                      </strong>
-                      <p>
-                        to <code>{proposal.transaction.to}</code>
-                      </p>
-                    </div>
-                  </div>
+                  {explanation && (
+                    <TransactionExplanation
+                      explanation={explanation}
+                      nativeCurrency={proposalChain}
+                    />
+                  )}
                   <TransactionFields proposal={proposal} />
                   <div className="proposal-hash">
                     <span className="eyebrow">SAFE TRANSACTION HASH</span>

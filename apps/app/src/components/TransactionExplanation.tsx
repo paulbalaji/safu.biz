@@ -1,0 +1,284 @@
+import { useState } from "react";
+import type { ProposalExplanation } from "@safu/core";
+import { formatUnits } from "viem";
+import { Icon } from "../Icon.js";
+import type { NativeCurrency } from "../proposals.js";
+import "./TransactionExplanation.css";
+
+type Call = ProposalExplanation["root"];
+type Candidate = Call["candidates"][number];
+type Argument = Candidate["arguments"][number];
+
+interface Props {
+  explanation: ProposalExplanation;
+  nativeCurrency?: NativeCurrency | undefined;
+}
+
+function nativeValue(value: string, currency: NativeCurrency | undefined) {
+  return currency
+    ? `${formatUnits(BigInt(value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+    : `${value} native base units`;
+}
+
+function title(call: Call, currency: NativeCurrency | undefined) {
+  if (call.candidates.some((candidate) => candidate.kind === "batch_candidate"))
+    return "Possible batch";
+  if (call.operation === 1) return "Delegatecall";
+  if (call.candidates.some((candidate) => candidate.signature.startsWith("setApprovalForAll(")))
+    return "Operator approval";
+  if (call.candidates.some((candidate) => candidate.signature.startsWith("approve(")))
+    return "Approval call";
+  if (
+    call.candidates.some((candidate) =>
+      /^(?:transfer|transferFrom|safeTransferFrom|safeBatchTransferFrom)\(/.test(
+        candidate.signature,
+      ),
+    )
+  )
+    return "Transfer call";
+  if (call.data === "0x")
+    return call.value === "0" ? "Call address" : `Send ${nativeValue(call.value, currency)}`;
+  return "Contract call";
+}
+
+function argumentLabel(argument: Argument, signature: string, index: number) {
+  if (signature === "approve(address,uint256)")
+    return index === 0 ? "Spender / approved address" : "Amount or token ID";
+  if (signature === "transferFrom(address,address,uint256)")
+    return ["From", "Recipient", "Amount or token ID"][index] ?? argument.name;
+  const labels: Record<string, string> = {
+    to: "Recipient",
+    recipient: "Recipient",
+    from: "From",
+    spender: "Spender",
+    operator: "Operator",
+    approved: "Approval enabled",
+    amount: "Quantity (base units)",
+    value: "Quantity (base units)",
+    tokenId: "Token ID",
+    id: "Token ID",
+    ids: "Token IDs",
+    values: "Quantities (base units)",
+    amounts: "Quantities (base units)",
+    data: "Additional data",
+  };
+  return labels[argument.name] ?? argument.name;
+}
+
+function ArgumentValue({ value }: { value: Argument["value"] }) {
+  if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
+  if (Array.isArray(value))
+    return (
+      <details className="explanation-array">
+        <summary>{value.length} values</summary>
+        <ol>
+          {value.map((item, index) => (
+            <li key={`${index}:${item}`}>
+              <code>{item}</code>
+            </li>
+          ))}
+        </ol>
+      </details>
+    );
+  if (value.length > 140)
+    return (
+      <details className="explanation-long-value">
+        <summary>{value.slice(0, 34)}…</summary>
+        <code>{value}</code>
+      </details>
+    );
+  return <code>{value}</code>;
+}
+
+function CandidateArguments({ candidate }: { candidate: Candidate }) {
+  return (
+    <dl className="explanation-arguments">
+      {candidate.arguments.map((argument, index) => (
+        <div key={`${index}:${argument.name}`}>
+          <dt>{argumentLabel(argument, candidate.signature, index)}</dt>
+          <dd>
+            <ArgumentValue value={argument.value} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function BatchCall({
+  child,
+  index,
+  currency,
+}: {
+  child: Call;
+  index: number;
+  currency: NativeCurrency | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <li>
+      <details
+        className="explanation-child"
+        data-testid="explanation-call"
+        data-call-path={child.path.join(".")}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
+        <summary>
+          <span className="explanation-call-number" aria-hidden="true">
+            {index + 1}
+          </span>
+          <span className="explanation-child-title">
+            <strong>{title(child, currency)}</strong>
+            <code>{child.to}</code>
+            {child.value !== "0" && (
+              <span className="explanation-attached-value">
+                {child.operation === 1
+                  ? `Raw value: ${nativeValue(child.value, currency)} (not forwarded)`
+                  : `${nativeValue(child.value, currency)} native value`}
+              </span>
+            )}
+          </span>
+          <span className="explanation-operation">
+            {child.operation === 1 ? "DELEGATECALL" : "CALL"}
+          </span>
+        </summary>
+        {expanded && (
+          <div className="explanation-child-body">
+            <CallDetails call={child} currency={currency} />
+            <details className="explanation-raw">
+              <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
+              <textarea
+                readOnly
+                rows={3}
+                value={child.data}
+                aria-label={`Raw calldata for call ${child.path.join(".")}`}
+                data-testid="explanation-raw"
+                spellCheck={false}
+              />
+            </details>
+          </div>
+        )}
+      </details>
+    </li>
+  );
+}
+
+function CallDetails({ call, currency }: { call: Call; currency: NativeCurrency | undefined }) {
+  const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
+  const first = call.candidates[0];
+  const issues = call.issues.filter((issue) => issue.code !== "unverified_candidates");
+  const commonArguments =
+    first?.kind === "standard_candidate" &&
+    call.candidates.every((candidate) => candidate.signature === first.signature);
+  return (
+    <>
+      <dl className="explanation-call-fields">
+        <div>
+          <dt>Target</dt>
+          <dd>
+            <code>{call.to}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>{call.operation === 1 ? "Raw value field" : "Native value"}</dt>
+          <dd>{nativeValue(call.value, currency)}</dd>
+        </div>
+      </dl>
+      {standards.length > 0 && (
+        <p className="explanation-evidence">
+          {call.candidates.some((candidate) => candidate.kind === "batch_candidate")
+            ? "Matches a Safe MultiSend encoding. The target implementation is unverified."
+            : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}
+        </p>
+      )}
+      {commonArguments && <CandidateArguments candidate={first} />}
+      {first?.signature === "setApprovalForAll(address,bool)" && (
+        <p className="explanation-evidence">
+          For ERC-721 or ERC-1155, this {first.arguments[1]?.value === true ? "enables" : "revokes"}{" "}
+          the operator’s approval for all assets in this contract.
+        </p>
+      )}
+      {first?.signature === "approve(address,uint256)" &&
+        first.arguments[1]?.value === ((1n << 256n) - 1n).toString() && (
+          <p className="explanation-evidence">
+            For ERC-20, this is the maximum allowance. For ERC-721, it is a token ID.
+          </p>
+        )}
+      {call.candidates.length > 0 && (
+        <details className="explanation-candidates">
+          <summary>
+            {call.candidates.length > 1
+              ? `${call.candidates.length} compatible interpretations`
+              : "Calldata interpretation"}
+          </summary>
+          <ul>
+            {call.candidates.map((candidate) => (
+              <li
+                key={`${candidate.standard}:${candidate.signature}`}
+                data-testid="explanation-candidate"
+              >
+                <span>{candidate.standard} candidate</span>
+                <code>{candidate.signature}</code>
+                {!commonArguments && <CandidateArguments candidate={candidate} />}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {issues.length > 0 && (
+        <ul className="explanation-issues">
+          {issues.map((issue) => (
+            <li key={issue.code} data-testid="explanation-issue">
+              {issue.message}
+            </li>
+          ))}
+        </ul>
+      )}
+      {call.children !== undefined && (
+        <ol className="explanation-calls" aria-label="Possible batch calls in order">
+          {call.children.map((child, index) => (
+            <BatchCall key={child.path.join(".")} child={child} index={index} currency={currency} />
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
+export function TransactionExplanation({ explanation, nativeCurrency }: Props) {
+  const call = explanation.root;
+  return (
+    <section
+      className="transaction-explanation"
+      aria-labelledby="transaction-explanation-heading"
+      data-testid="transaction-explanation"
+    >
+      <div className="explanation-heading">
+        <span className="explanation-icon" aria-hidden="true">
+          <Icon name={call.children ? "grid" : "arrowUpRight"} />
+        </span>
+        <div>
+          <h2 id="transaction-explanation-heading" data-testid="explanation-action">
+            {title(call, nativeCurrency)}
+          </h2>
+          <p>
+            {call.children !== undefined
+              ? call.status === "incomplete"
+                ? `${call.children.length} expanded ${call.children.length === 1 ? "call" : "calls"} · interpretation incomplete`
+                : `${call.children.length} ${call.children.length === 1 ? "call" : "calls"} in encoded order`
+              : call.data === "0x"
+                ? "Empty calldata"
+                : `${call.selector ? `${call.selector} · ` : ""}${(call.data.length - 2) / 2} calldata bytes`}
+          </p>
+        </div>
+        <span className="explanation-operation">
+          {call.operation === 1 ? "DELEGATECALL" : "CALL"}
+        </span>
+      </div>
+      <CallDetails call={call} currency={nativeCurrency} />
+      <p className="explanation-footnote">
+        This explains the calldata, not an execution result. The exact signed fields follow below.
+      </p>
+    </section>
+  );
+}
