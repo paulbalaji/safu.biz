@@ -11,6 +11,13 @@ import {
 } from "viem";
 import { z } from "zod";
 
+export { SUPPORTED_SAFE_VERSIONS, safeVersionSchema, type SafeVersion } from "./versions.js";
+export {
+  assertSafeExecutionReceipt,
+  safeExecutionEventsAbi,
+  type SafeExecutionReceipt,
+} from "./execution.js";
+
 export {
   apiErrorSchema,
   configuredChainsSchema,
@@ -28,6 +35,13 @@ export {
   type SafeState,
   type SafeStateSnapshot,
 } from "./rpc.js";
+
+export {
+  readSafeBalance,
+  safeBalanceSchema,
+  type SafeBalanceClient,
+  type SafeBalanceSnapshot,
+} from "./balance.js";
 
 const UINT256_MAX = (1n << 256n) - 1n;
 const SECP256K1_HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;

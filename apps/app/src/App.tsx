@@ -23,8 +23,20 @@ import {
   type WalletIdentity,
 } from "./wallet.js";
 
+import {
+  SAVED_SAFES_KEY,
+  loadSavedSafes,
+  saveSavedSafes,
+  upsertSavedSafe,
+  renameSavedSafe,
+  removeSavedSafe,
+  type SavedSafe,
+} from "./saved-safes.js";
+import { TransactionFields } from "./components/TransactionFields.js";
+
+type View = "home" | "add" | "overview" | "send" | "review" | "import";
 type Pending = "safe" | "inspection" | "wallet" | "signature";
-const initialDraft: CallDraft = { to: "", amount: "0", data: "0x" };
+const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const actionLabels: Record<Pending, string> = {
   safe: "Reading the Safe…",
@@ -44,7 +56,16 @@ export function App() {
   const [inspection, setInspection] = useState<ProposalInspectionSnapshot>();
   const [wallet, setWallet] = useState<WalletIdentity>();
   const [signature, setSignature] = useState<OwnerSignature>();
-  const [mode, setMode] = useState<"compose" | "import">("compose");
+  const [view, setView] = useState<View>("home");
+  const [proposalSource, setProposalSource] = useState<"compose" | "import">("compose");
+  const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
+  const [storageWarning, setStorageWarning] = useState<string>();
+  const [activeId, setActiveId] = useState<string>();
+  const [safeName, setSafeName] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [balance, setBalance] = useState<{ balance: string; blockNumber: string }>();
+  const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [balanceRevision, setBalanceRevision] = useState(0);
   const [importText, setImportText] = useState("");
   const [pending, setPending] = useState<Pending>();
   const [walletBusy, setWalletBusy] = useState(false);
@@ -54,7 +75,18 @@ export function App() {
   const scopeRevision = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
+  const sessionBookmarks = useRef(false);
   const provider = injectedProvider();
+  const mainElement = useRef<HTMLElement | null>(null);
+  const focusedView = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const next = `${view}:${activeId ?? ""}`;
+    const previous = focusedView.current;
+    focusedView.current = next;
+    if (previous !== undefined && previous !== next)
+      mainElement.current?.querySelector("h1")?.focus();
+  }, [view, activeId]);
 
   const invalidate = useCallback((scopeChanged = false) => {
     revision.current++;
@@ -102,6 +134,53 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const saved = loadSavedSafes();
+    setSavedSafes(saved.safes);
+    setStorageWarning(saved.warning);
+    const changed = (event: StorageEvent) => {
+      if (event.key !== SAVED_SAFES_KEY && event.key !== null) return;
+      const current = loadSavedSafes();
+      if (current.warning) setStorageWarning(current.warning);
+      else if (!sessionBookmarks.current) {
+        setSavedSafes(current.safes);
+        setStorageWarning(undefined);
+      }
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
+
+  useEffect(() => {
+    if (!safe) {
+      setBalance(undefined);
+      setBalanceState("loading");
+      return;
+    }
+    const control = new AbortController();
+    setBalance(undefined);
+    setBalanceState("loading");
+    void api
+      .balance(
+        safe.chainId,
+        safe.safe,
+        AbortSignal.any([control.signal, AbortSignal.timeout(25_000)]),
+      )
+      .then((result) => {
+        if (control.signal.aborted) return;
+        if (result.chainId !== safe.chainId || result.safe !== safe.safe) {
+          setBalanceState("unavailable");
+          return;
+        }
+        setBalance(result);
+        setBalanceState("ready");
+      })
+      .catch(() => {
+        if (!control.signal.aborted) setBalanceState("unavailable");
+      });
+    return () => control.abort();
+  }, [safe?.chainId, safe?.safe, balanceRevision]);
+
+  useEffect(() => {
     if (!provider || typeof provider.on !== "function") return;
     const changed = () => {
       invalidate();
@@ -134,38 +213,85 @@ export function App() {
     setProposal(undefined);
     setInspection(undefined);
   }
-  function changeMode(next: "compose" | "import") {
+  function goHome() {
     invalidate(true);
-    setMode(next);
+    setView("home");
+    setSafe(undefined);
     setProposal(undefined);
     setInspection(undefined);
+    setWallet(undefined);
+    setActiveId(undefined);
   }
-
-  async function loadSafe(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function addSafe() {
+    invalidate(true);
+    setView("add");
+    setSafe(undefined);
+    setProposal(undefined);
+    setInspection(undefined);
+    setWallet(undefined);
+    setActiveId(undefined);
+    setAddress("");
+    setSafeName("");
+  }
+  function updateSafes(operation: (current: readonly SavedSafe[]) => SavedSafe[]) {
+    const persisted = loadSavedSafes();
+    // A failed write leaves usable session bookmarks. Do not replace them with
+    // an older persisted list while browser storage remains unavailable.
+    const current = persisted.warning || sessionBookmarks.current ? savedSafes : persisted.safes;
+    const next = operation(current);
+    const result = saveSavedSafes(next);
+    sessionBookmarks.current = result.warning !== undefined;
+    setSavedSafes(next);
+    setStorageWarning(result.warning);
+    return next;
+  }
+  async function openAccount(
+    targetChain: number,
+    targetAddress: string,
+    name: string,
+    remember: boolean,
+  ) {
     const token = invalidate(true);
     setSafe(undefined);
     setProposal(undefined);
     setInspection(undefined);
+    setWallet(undefined);
     setPending("safe");
     try {
       let normalized: string;
       try {
-        normalized = safeAddress(address);
+        normalized = safeAddress(targetAddress);
       } catch {
         throw new AppError(
           "Enter a valid Safe address. Mixed-case addresses need the correct checksum.",
         );
       }
-      const selected = chains.find((chain) => chain.chainId === Number(chainId));
-      if (!selected) throw new AppError("Choose a configured network first.");
-      const result = await api.safe(selected.chainId, normalized, requestSignal());
+      if (!chains.some((chain) => chain.chainId === targetChain))
+        throw new AppError("Choose a configured network first.");
+      const result = await api.safe(targetChain, normalized, requestSignal());
       if (token !== revision.current) return;
-      if (result.chainId !== selected.chainId || result.safe !== normalized)
+      if (result.chainId !== targetChain || result.safe !== normalized)
         throw new AppError("The returned account does not match the Safe you requested.");
+      const displayName = name.trim() || `Safe ${short(result.safe)}`;
+      const next = remember
+        ? updateSafes((current) =>
+            upsertSavedSafe(current, {
+              chainId: targetChain,
+              safe: result.safe,
+              name: displayName,
+            }),
+          )
+        : savedSafes;
+      setActiveId(
+        next.find((saved) => saved.chainId === targetChain && saved.safe === result.safe)?.id,
+      );
       setSafe(result);
       setAddress(result.safe);
-      setFeedback("Safe loaded. Prepare a transaction or import a proposal file.");
+      setChainId(String(targetChain));
+      setSafeName(displayName);
+      setDraft(initialDraft);
+      setView("overview");
+      setRenaming(false);
     } catch (failure) {
       if (token === revision.current)
         setError(
@@ -173,6 +299,47 @@ export function App() {
         );
     } finally {
       if (token === revision.current) setPending(undefined);
+    }
+  }
+  async function loadSafe(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await openAccount(Number(chainId), address, safeName, true);
+  }
+  function openSaved(saved: SavedSafe) {
+    setActiveId(saved.id);
+    setSafeName(saved.name);
+    setAddress(saved.safe);
+    setChainId(String(saved.chainId));
+    setView("overview");
+    void openAccount(saved.chainId, saved.safe, saved.name, false);
+  }
+  function navigate(next: View) {
+    invalidate(true);
+    setProposal(undefined);
+    setInspection(undefined);
+    setView(next);
+  }
+  function rename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeId) return;
+    try {
+      updateSafes((current) => renameSavedSafe(current, activeId, safeName));
+      setRenaming(false);
+    } catch (failure) {
+      setError(failure instanceof AppError ? failure.message : "Choose a name for this Safe.");
+    }
+  }
+  function forget() {
+    if (!activeId) return;
+    updateSafes((current) => removeSavedSafe(current, activeId));
+    goHome();
+  }
+  async function copyAddress(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback("Address copied.");
+    } catch {
+      setError("Could not copy the address. Select and copy it below.");
     }
   }
 
@@ -191,6 +358,7 @@ export function App() {
       )
         throw new AppError("The account check does not match this transaction.");
       setSafe(state);
+      setView("review");
       setInspection(state);
       setChainId(String(next.chainId));
       setAddress(next.safe);
@@ -216,6 +384,7 @@ export function App() {
     if (!safe || !selectedChain) return;
     try {
       const next = callProposal(safe, draft, selectedChain);
+      setProposalSource("compose");
       void inspect(next);
     } catch (failure) {
       invalidate(true);
@@ -227,11 +396,17 @@ export function App() {
     event.preventDefault();
     try {
       const next = importProposal(importText);
+      setProposalSource("import");
       if (!chains.some((chain) => chain.chainId === next.chainId))
         throw new AppError("This proposal’s network is not configured in Safu.");
       setChainId(String(next.chainId));
       setAddress(next.safe);
       setSafe(undefined);
+      const bookmark = savedSafes.find(
+        (saved) => saved.chainId === next.chainId && saved.safe === next.safe,
+      );
+      setActiveId(bookmark?.id);
+      setSafeName(bookmark?.name ?? `Safe ${short(next.safe)}`);
       void inspect(next);
     } catch (failure) {
       invalidate(true);
@@ -356,281 +531,567 @@ export function App() {
     inspection?.nonceMatches === false;
   const busy = pending !== undefined;
 
+  const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
+  const accountName = activeBookmark?.name ?? (safeName || "Safe account");
+  const home = view === "home";
+  const nativeAmount =
+    proposal && proposalChain
+      ? formatUnits(BigInt(proposal.transaction.value), proposalChain.nativeCurrencyDecimals)
+      : "";
+
   return (
     <div className="app">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
       <header className="app-header">
-        <a className="brand" href="https://safu.biz/">
-          <img src="/favicon.svg" alt="" width="29" height="29" />
+        <a className="brand" href="/" aria-label="Safu home">
+          <img src="/favicon.svg" alt="" width="28" height="28" />
           safu<span>.</span>
         </a>
-        <div className="header-location">TRANSACTION WORKSPACE</div>
-        <a className="about-link" href="https://safu.biz/security/">
-          Security <span aria-hidden="true">↗</span>
+        <span className="header-label">YOUR SAFE ACCOUNTS</span>
+        <a className="header-about" href="https://safu.biz/security/">
+          Security ↗
         </a>
-        <button
-          className="wallet-button"
-          type="button"
-          data-testid="connect-wallet"
-          onClick={() => void connectWallet()}
-          disabled={!safe || walletBusy || busy}
-        >
-          {wallet ? short(wallet.account) : "Connect wallet"}
-          <span
-            className={wallet ? "connection-dot connected" : "connection-dot"}
-            aria-hidden="true"
-          />
-        </button>
-      </header>
-      <div className="project-note">
-        <span className="note-dot" aria-hidden="true" />
-        Portable proposal files
-        <span className="note-divider" />
-        Onchain coordination is planned.
-      </div>
-      <main id="main" className="workspace">
-        <div className="workspace-heading">
-          <div>
-            <p className="eyebrow">SAFE TRANSACTIONS</p>
-            <h1>Prepare a transaction</h1>
-          </div>
-          <span className="scope-tag">EOA OWNER APPROVAL</span>
-        </div>
-        {error && (
-          <div className="message error-message" role="alert" data-testid="app-error">
-            <span aria-hidden="true">!</span>
-            <p>{error}</p>
-          </div>
+        {safe && (
+          <button
+            className="wallet-button"
+            type="button"
+            data-testid="connect-wallet"
+            onClick={() => void connectWallet()}
+            disabled={walletBusy || busy}
+          >
+            <span className={`connection-dot${wallet ? " connected" : ""}`} />
+            {wallet ? short(wallet.account) : "Connect wallet"}
+          </button>
         )}
-        <div
-          role="status"
-          aria-live="polite"
-          className={`status-message${pending || feedback ? " visible" : ""}`}
-          data-testid="status-message"
-        >
-          {pending ? actionLabels[pending] : (feedback ?? "")}
-        </div>
-        <div className="workspace-grid">
-          <aside className="account-column" aria-label="Safe account">
-            <section className="panel account-panel">
-              <div className="panel-heading">
-                <span className="section-index">01</span>
-                <h2>Safe account</h2>
+      </header>
+      <div className="app-shell">
+        <aside className="sidebar">
+          <button
+            className={`sidebar-home${home ? " selected" : ""}`}
+            type="button"
+            data-testid="account-home"
+            onClick={goHome}
+          >
+            <span aria-hidden="true">▦</span>Your Safes <span>{savedSafes.length}</span>
+          </button>
+          <p className="sidebar-caption">SAVED IN THIS BROWSER</p>
+          <nav aria-label="Saved Safes">
+            {savedSafes.map((saved) => (
+              <button
+                key={saved.id}
+                type="button"
+                className={`sidebar-safe${activeId === saved.id && !home ? " selected" : ""}`}
+                onClick={() => openSaved(saved)}
+                disabled={chainsLoading}
+                aria-label={`Open ${saved.name}`}
+              >
+                <span className="safe-icon small" aria-hidden="true">
+                  {saved.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span>
+                  <strong>{saved.name}</strong>
+                  <small>
+                    {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
+                      `Chain ${saved.chainId}`}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </nav>
+          <button
+            className="add-sidebar"
+            data-testid="add-another-safe"
+            type="button"
+            onClick={addSafe}
+          >
+            ＋ Add existing Safe
+          </button>
+          <div className="sidebar-bottom">
+            <span className="privacy-mark" aria-hidden="true">
+              ⌑
+            </span>
+            <p>Your saved account list stays in this browser. Your Safe stays onchain.</p>
+            <a href="https://safu.biz/">About Safu ↗</a>
+          </div>
+        </aside>
+        <main id="main" ref={mainElement} className={`main-content view-${view}`}>
+          {error && (
+            <div className="message error-message" role="alert" data-testid="app-error">
+              {error}
+            </div>
+          )}
+          <div
+            className="status-message"
+            role="status"
+            aria-live="polite"
+            data-testid="status-message"
+          >
+            {pending ? actionLabels[pending] : (feedback ?? "")}
+          </div>
+          {storageWarning && (
+            <p className="storage-warning" role="status">
+              {storageWarning}
+            </p>
+          )}
+          {home ? (
+            <section className="home-view" data-testid="home-view">
+              <div className="page-heading">
+                <div>
+                  <p className="eyebrow">ACCOUNTS</p>
+                  <h1 tabIndex={-1}>Your Safes</h1>
+                  <p className="subtitle">A place for the accounts you manage together.</p>
+                </div>
+                {savedSafes.length > 0 && (
+                  <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
+                    ＋ Add existing Safe
+                  </button>
+                )}
               </div>
-              <form onSubmit={(event) => void loadSafe(event)}>
+              {savedSafes.length === 0 ? (
+                <div className="onboarding">
+                  <div className="safe-illustration" aria-hidden="true">
+                    <div className="safe-door">
+                      <span></span>
+                      <i></i>
+                    </div>
+                    <div className="illustration-key">＋</div>
+                  </div>
+                  <p className="eyebrow">START WITH AN EXISTING SAFE</p>
+                  <h2>Add your first Safe.</h2>
+                  <p>
+                    Add a Safe address to see its balance, prepare a payment, and collect an owner
+                    approval.
+                  </p>
+                  <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
+                    Add existing Safe <span>→</span>
+                  </button>
+                  <small>No new account. No change to your owners or funds.</small>
+                </div>
+              ) : (
+                <>
+                  <div className="saved-grid">
+                    {savedSafes.map((saved) => (
+                      <button
+                        className="saved-safe-card"
+                        data-testid="saved-safe-card"
+                        data-safe-address={saved.safe}
+                        data-chain-id={saved.chainId}
+                        key={saved.id}
+                        type="button"
+                        onClick={() => openSaved(saved)}
+                        disabled={chainsLoading}
+                      >
+                        <span className="card-top">
+                          <span className="safe-icon">{saved.name.slice(0, 1).toUpperCase()}</span>
+                          <span className="chain-tag">
+                            {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
+                              `Chain ${saved.chainId}`}
+                          </span>
+                          <span className="card-arrow" aria-hidden="true">
+                            ↗
+                          </span>
+                        </span>
+                        <strong>{saved.name}</strong>
+                        <code>{saved.safe}</code>
+                        <span className="card-bottom">
+                          Open account <span aria-hidden="true">→</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="local-note">
+                    Saved here, on this device. Account balances and owners are read fresh when you
+                    open a Safe.
+                  </p>
+                </>
+              )}
+            </section>
+          ) : view === "add" ? (
+            <section className="flow-page add-page">
+              <button className="back-link" type="button" onClick={goHome}>
+                ← Your Safes
+              </button>
+              <p className="eyebrow">ADD ACCOUNT</p>
+              <h1 tabIndex={-1}>Add an existing Safe</h1>
+              <p className="subtitle">
+                Give it a name you’ll recognise. We’ll check the account onchain.
+              </p>
+              <form className="flow-surface add-form" onSubmit={(event) => void loadSafe(event)}>
+                <label htmlFor="safe-name">
+                  Account name <span>Only saved in this browser</span>
+                </label>
+                <input
+                  id="safe-name"
+                  data-testid="safe-name"
+                  value={safeName}
+                  onChange={(event) => setSafeName(event.target.value)}
+                  maxLength={60}
+                  placeholder="e.g. Family treasury"
+                  autoComplete="off"
+                />
                 <label htmlFor="chain">Network</label>
                 <select
                   id="chain"
                   data-testid="chain-select"
                   value={chainId}
                   onChange={(event) => changeAccount(event.target.value, address)}
-                  disabled={chainsLoading || chains.length === 0}
+                  disabled={chainsLoading}
                 >
                   <option value="" disabled>
                     {chainsLoading ? "Loading networks…" : "Choose a network"}
                   </option>
                   {chains.map((chain) => (
-                    <option key={chain.chainId} value={chain.chainId}>
-                      {chain.name} ({chain.chainId})
+                    <option value={chain.chainId} key={chain.chainId}>
+                      {chain.name}
                     </option>
                   ))}
                 </select>
-                {!chainsLoading && chains.length === 0 && (
-                  <p className="field-note">No networks are configured for this application.</p>
-                )}
                 <label htmlFor="safe-address">Safe address</label>
                 <input
                   id="safe-address"
                   data-testid="safe-address"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="0x…"
                   value={address}
                   onChange={(event) => changeAccount(chainId, event.target.value)}
+                  placeholder="0x…"
+                  spellCheck={false}
+                  autoComplete="off"
+                  maxLength={42}
                 />
+                <p className="field-note">
+                  This adds a bookmark. It doesn’t deploy a Safe, move funds, or change who can
+                  sign.
+                </p>
                 <button
                   className="button button-dark full-width"
-                  type="submit"
                   data-testid="load-safe"
                   disabled={busy || chainsLoading || !chainId || !address}
                 >
-                  Load Safe <span aria-hidden="true">→</span>
+                  Add Safe <span>→</span>
+                </button>
+                {!chainsLoading && chains.length === 0 && (
+                  <p className="field-note">No networks are configured for this app.</p>
+                )}
+              </form>
+            </section>
+          ) : view === "overview" ? (
+            <section data-testid={safe ? "account-overview" : "account-loading"}>
+              <button className="back-link mobile-home" type="button" onClick={goHome}>
+                ← Your Safes
+              </button>
+              <div className="account-heading">
+                <span className="safe-icon large" aria-hidden="true">
+                  {accountName.slice(0, 1).toUpperCase()}
+                </span>
+                <div>
+                  <p className="eyebrow">SAFE ACCOUNT</p>
+                  <h1 tabIndex={-1}>{accountName}</h1>
+                  <div className="account-meta">
+                    <span className="chain-tag">{selectedChain?.name ?? `Chain ${chainId}`}</span>
+                    <button
+                      type="button"
+                      className="address-copy"
+                      onClick={() => void copyAddress(address)}
+                      aria-label="Copy Safe address"
+                    >
+                      <code>{short(address)}</code> <span aria-hidden="true">⧉</span>
+                    </button>
+                    {activeId && (
+                      <button
+                        className="text-button"
+                        type="button"
+                        onClick={() => setRenaming(!renaming)}
+                      >
+                        Rename
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              {renaming && (
+                <form className="rename-form" onSubmit={rename}>
+                  <label htmlFor="rename-safe">Account name</label>
+                  <input
+                    id="rename-safe"
+                    value={safeName}
+                    onChange={(event) => setSafeName(event.target.value)}
+                    maxLength={60}
+                  />
+                  <button className="button button-light">Save name</button>
+                </form>
+              )}
+              {safe ? (
+                <>
+                  <div className="account-grid">
+                    <section className="balance-surface">
+                      <div className="surface-heading">
+                        <span className="eyebrow">NATIVE BALANCE</span>
+                        <button
+                          className="icon-button"
+                          type="button"
+                          onClick={() => setBalanceRevision((value) => value + 1)}
+                          aria-label="Refresh balance"
+                        >
+                          ↻
+                        </button>
+                      </div>
+                      <div
+                        className={`balance-amount${balanceState !== "ready" ? " unavailable" : ""}`}
+                        data-testid="native-balance"
+                      >
+                        {balanceState === "ready" && balance && selectedChain
+                          ? formatUnits(
+                              BigInt(balance.balance),
+                              selectedChain.nativeCurrencyDecimals,
+                            )
+                          : balanceState === "loading"
+                            ? "Loading…"
+                            : "Unavailable"}
+                        {balanceState === "ready" && selectedChain && (
+                          <span>{selectedChain.nativeCurrencySymbol}</span>
+                        )}
+                      </div>
+                      <p className="balance-caption">
+                        {balanceState === "ready" && balance
+                          ? `Read onchain at block ${balance.blockNumber}`
+                          : balanceState === "loading"
+                            ? "Reading the current balance."
+                            : "Could not read the balance. You can try refreshing."}
+                      </p>
+                      <button
+                        className="button button-dark"
+                        data-testid="send-transaction"
+                        type="button"
+                        onClick={() => navigate("send")}
+                      >
+                        ↗ Send <span aria-hidden="true">→</span>
+                      </button>
+                    </section>
+                    <section className="quorum-surface">
+                      <p className="eyebrow">OWNER APPROVALS</p>
+                      <div className="quorum-number">
+                        {safe.threshold}
+                        <span>of {safe.owners.length}</span>
+                      </div>
+                      <div className="owner-dots" aria-hidden="true">
+                        {safe.owners.slice(0, 8).map((owner, index) => (
+                          <span className={index < safe.threshold ? "required" : ""} key={owner}>
+                            {index + 1}
+                          </span>
+                        ))}
+                        {safe.owners.length > 8 && <small>+{safe.owners.length - 8}</small>}
+                      </div>
+                      <p>
+                        {safe.threshold === 1
+                          ? "One owner approval is"
+                          : `${safe.threshold} owner approvals are`}{" "}
+                        required to execute a transaction.
+                      </p>
+                    </section>
+                  </div>
+                  <section className="account-details">
+                    <div className="section-heading">
+                      <h2>Account details</h2>
+                      <span className="quiet-badge">Safe {safe.version}</span>
+                    </div>
+                    <dl className="account-detail-list">
+                      <div>
+                        <dt>Address</dt>
+                        <dd>
+                          <code>{safe.safe}</code>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Network</dt>
+                        <dd>
+                          {selectedChain?.name}{" "}
+                          <span className="muted">· Chain {safe.chainId}</span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Current nonce</dt>
+                        <dd data-testid="safe-nonce">{safe.nonce}</dd>
+                      </div>
+                    </dl>
+                    <div className="section-heading owners-heading">
+                      <h3>Owners</h3>
+                      <span className="muted">{safe.owners.length} accounts</span>
+                    </div>
+                    <ol className="owners-list">
+                      {safe.owners.map((owner, index) => (
+                        <li key={owner}>
+                          <span className="owner-avatar">{index + 1}</span>
+                          <code>{owner}</code>
+                          {wallet?.account === owner && (
+                            <span className="quiet-badge">Connected</span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                    <p className="field-note">
+                      Owners and nonce checked at block {safe.blockNumber}. Safu rechecks them
+                      before signing.
+                    </p>
+                  </section>
+                  <details className="advanced-actions">
+                    <summary>Advanced actions</summary>
+                    <button
+                      className="button button-light"
+                      data-testid="import-proposal-action"
+                      type="button"
+                      onClick={() => navigate("import")}
+                    >
+                      Import a proposal file
+                    </button>
+                    {activeId && (
+                      <button
+                        className="text-button remove-button"
+                        data-testid="remove-saved-safe"
+                        type="button"
+                        onClick={forget}
+                      >
+                        Remove from this browser
+                      </button>
+                    )}
+                  </details>
+                </>
+              ) : (
+                <div className="loading-account">
+                  <p>
+                    {pending === "safe"
+                      ? "Reading your Safe…"
+                      : "This account could not be loaded."}
+                  </p>
+                  {!pending && (
+                    <button
+                      className="button button-light"
+                      onClick={() => void openAccount(Number(chainId), address, accountName, false)}
+                    >
+                      Try again
+                    </button>
+                  )}
+                  {activeId && (
+                    <button
+                      className="text-button remove-button"
+                      data-testid="remove-saved-safe"
+                      type="button"
+                      onClick={forget}
+                    >
+                      Remove from this browser
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : view === "send" ? (
+            <section className="flow-page" data-testid="send-view">
+              <button
+                className="back-link"
+                data-testid="cancel-transaction"
+                type="button"
+                onClick={() => navigate("overview")}
+              >
+                ← {accountName}
+              </button>
+              <div className="step-label">
+                <span className="active">1. Details</span>
+                <span>2. Review</span>
+                <span>3. Approval</span>
+              </div>
+              <h1 tabIndex={-1}>Send</h1>
+              <p className="subtitle">
+                From {accountName} <span className="chain-tag">{selectedChain?.name}</span>
+              </p>
+              <form className="flow-surface send-form" onSubmit={compose}>
+                <label htmlFor="transaction-to">Recipient address</label>
+                <input
+                  id="transaction-to"
+                  data-testid="transaction-to"
+                  value={draft.to}
+                  onChange={(event) => changeDraft({ ...draft, to: event.target.value })}
+                  placeholder="0x…"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={42}
+                />
+                <label htmlFor="transaction-value">Amount</label>
+                <div className="amount-input">
+                  <input
+                    id="transaction-value"
+                    data-testid="transaction-value"
+                    value={draft.amount}
+                    onChange={(event) => changeDraft({ ...draft, amount: event.target.value })}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    autoComplete="off"
+                    maxLength={120}
+                  />
+                  <span>{selectedChain?.nativeCurrencySymbol}</span>
+                </div>
+                {balanceState === "ready" && balance && selectedChain && (
+                  <p className="available-balance">
+                    Account balance:{" "}
+                    {formatUnits(BigInt(balance.balance), selectedChain.nativeCurrencyDecimals)}{" "}
+                    {selectedChain.nativeCurrencySymbol}
+                  </p>
+                )}
+                <details className="advanced-fields">
+                  <summary>Add contract calldata</summary>
+                  <label htmlFor="transaction-data">Raw calldata</label>
+                  <textarea
+                    id="transaction-data"
+                    data-testid="transaction-data"
+                    value={draft.data}
+                    onChange={(event) => changeDraft({ ...draft, data: event.target.value })}
+                    rows={4}
+                    spellCheck={false}
+                    maxLength={262146}
+                  />
+                  <p className="field-note">
+                    Sending calldata may call a contract. Review the complete hex before signing.
+                  </p>
+                </details>
+                <div className="send-note">
+                  <span aria-hidden="true">⌑</span>
+                  <p>
+                    You’ll review the transaction before your wallet is asked to approve anything.
+                  </p>
+                </div>
+                <button
+                  className="button button-dark full-width"
+                  data-testid="compose-proposal"
+                  disabled={busy || !safe || !draft.to || !draft.amount}
+                >
+                  Review transaction <span>→</span>
                 </button>
               </form>
             </section>
-            {safe ? (
-              <section className="panel safe-state">
-                <div className="loaded-heading">
-                  <span className="state-icon" aria-hidden="true">
-                    S
-                  </span>
-                  <div>
-                    <h2>Safe {safe.version}</h2>
-                    <p>{selectedChain?.name ?? `Chain ${safe.chainId}`}</p>
-                  </div>
-                  <span className="state-badge">Loaded</span>
-                </div>
-                <code className="safe-full-address">{safe.safe}</code>
-                <dl className="state-metrics">
-                  <div>
-                    <dt>Threshold</dt>
-                    <dd>
-                      {safe.threshold} <span>of {safe.owners.length}</span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Current nonce</dt>
-                    <dd data-testid="safe-nonce">{safe.nonce}</dd>
-                  </div>
-                </dl>
-                <div className="owner-heading">
-                  <h3>Owners</h3>
-                  <span>{safe.owners.length}</span>
-                </div>
-                <ol className="owners-list">
-                  {safe.owners.map((owner, index) => (
-                    <li key={owner}>
-                      <span className="owner-avatar" aria-hidden="true">
-                        {String(index + 1).padStart(2, "0")}
-                      </span>
-                      <code>{owner}</code>
-                      {wallet?.account === owner && <span className="you-label">YOU</span>}
-                    </li>
-                  ))}
-                </ol>
-                <div className="block-evidence">
-                  CHECKED AT BLOCK <strong>{safe.blockNumber}</strong>
-                </div>
-                <p className="field-note">
-                  Account state is checked again before signing. Loading a Safe does not change its
-                  owners or threshold.
-                </p>
-              </section>
-            ) : (
-              <div className="account-empty">
-                <span aria-hidden="true">↳</span>
-                <p>Load a Safe to read its current owners, threshold, and nonce.</p>
-              </div>
-            )}
-          </aside>
-          <div className="transaction-column">
-            <section className="panel compose-panel">
-              <div className="panel-heading">
-                <span className="section-index">02</span>
-                <h2>Transaction</h2>
-                <div className="mode-switch" role="group" aria-label="Transaction source">
-                  <button
-                    type="button"
-                    aria-pressed={mode === "compose"}
-                    onClick={() => changeMode("compose")}
-                  >
-                    Compose
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={mode === "import"}
-                    onClick={() => changeMode("import")}
-                  >
-                    Import
-                  </button>
-                </div>
-              </div>
-              {mode === "compose" ? (
-                <form onSubmit={compose}>
-                  <div className="composer-fields">
-                    <div className="recipient-field">
-                      <label htmlFor="transaction-to">Recipient</label>
-                      <input
-                        id="transaction-to"
-                        data-testid="transaction-to"
-                        placeholder="0x…"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={draft.to}
-                        onChange={(event) => changeDraft({ ...draft, to: event.target.value })}
-                        disabled={!safe}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="transaction-value">
-                        Amount{selectedChain ? ` (${selectedChain.nativeCurrencySymbol})` : ""}
-                      </label>
-                      <input
-                        id="transaction-value"
-                        data-testid="transaction-value"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={draft.amount}
-                        onChange={(event) => changeDraft({ ...draft, amount: event.target.value })}
-                        disabled={!safe}
-                      />
-                    </div>
-                    <div className="nonce-field">
-                      <label htmlFor="transaction-nonce">Nonce</label>
-                      <input
-                        id="transaction-nonce"
-                        data-testid="transaction-nonce"
-                        value={safe?.nonce ?? ""}
-                        readOnly
-                        placeholder="Load Safe"
-                      />
-                    </div>
-                    <div className="calldata-field">
-                      <label htmlFor="transaction-data">
-                        Calldata <span>RAW HEX</span>
-                      </label>
-                      <textarea
-                        id="transaction-data"
-                        data-testid="transaction-data"
-                        rows={3}
-                        spellCheck={false}
-                        value={draft.data}
-                        onChange={(event) => changeDraft({ ...draft, data: event.target.value })}
-                        disabled={!safe}
-                        maxLength={262146}
-                      />
-                    </div>
-                  </div>
-                  <div className="form-bottom">
-                    <p className="field-note">
-                      CALL operation. Gas and refund fields are zero. Import a complete proposal to
-                      use other signed fields.
-                    </p>
-                    <button
-                      className="button button-dark"
-                      data-testid="compose-proposal"
-                      type="submit"
-                      disabled={!safe || busy}
-                    >
-                      Review transaction <span aria-hidden="true">→</span>
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <form onSubmit={importJson}>
-                  <div className="import-heading">
-                    <label htmlFor="proposal-import">Canonical proposal JSON</label>
-                    <label className="file-picker" htmlFor="proposal-file">
-                      Choose file <span aria-hidden="true">↗</span>
-                    </label>
-                    <input
-                      className="file-input"
-                      id="proposal-file"
-                      data-testid="proposal-file"
-                      type="file"
-                      accept=".json,application/json"
-                      onChange={(event) => void readFile(event.target.files?.[0])}
-                    />
-                  </div>
+          ) : view === "import" ? (
+            <section className="flow-page">
+              <button className="back-link" type="button" onClick={() => navigate("overview")}>
+                ← {accountName}
+              </button>
+              <p className="eyebrow">ADVANCED</p>
+              <h1 tabIndex={-1}>Import a proposal</h1>
+              <p className="subtitle">
+                Open a complete Safu proposal without changing its signed fields.
+              </p>
+              <form className="flow-surface" onSubmit={importJson}>
+                <label htmlFor="proposal-file">Choose a JSON proposal file</label>
+                <input
+                  id="proposal-file"
+                  data-testid="proposal-file"
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(event) => void readFile(event.target.files?.[0])}
+                />
+                <details className="advanced-fields">
+                  <summary>Or paste proposal JSON</summary>
+                  <label htmlFor="proposal-import">Canonical proposal JSON</label>
                   <textarea
                     id="proposal-import"
                     data-testid="proposal-import"
-                    className="json-input"
-                    maxLength={MAX_JSON_BYTES}
-                    rows={8}
-                    spellCheck={false}
                     value={importText}
                     onChange={(event) => {
                       invalidate(true);
@@ -638,268 +1099,196 @@ export function App() {
                       setProposal(undefined);
                       setInspection(undefined);
                     }}
-                    placeholder={'{ "schemaVersion": "safu.proposal.v1", … }'}
-                  />
-                  <div className="form-bottom">
-                    <p className="field-note">
-                      All signed fields are preserved. Files up to 1 MiB.
-                    </p>
-                    <button
-                      className="button button-dark"
-                      data-testid="import-proposal"
-                      type="submit"
-                      disabled={busy || !importText || chainsLoading}
-                    >
-                      Import proposal <span aria-hidden="true">→</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </section>
-            {proposal ? (
-              <section
-                className="panel review-panel"
-                data-testid="transaction-review"
-                aria-labelledby="review-title"
-              >
-                <div className="panel-heading">
-                  <span className="section-index">03</span>
-                  <h2 id="review-title">Review & approve</h2>
-                  <span
-                    className={`inspection-badge${inspection?.nonceMatches === false ? " conflict" : ""}`}
-                  >
-                    {inspection
-                      ? inspection.nonceMatches
-                        ? "Hash checked"
-                        : "Nonce conflict"
-                      : "Check required"}
-                  </span>
-                </div>
-                <div className="proposal-context">
-                  <div>
-                    <span>CHAIN</span>
-                    <strong>
-                      {chains.find((chain) => chain.chainId === proposal.chainId)?.name ??
-                        "Network"}{" "}
-                      <code>{proposal.chainId}</code>
-                    </strong>
-                  </div>
-                  <div>
-                    <span>SAFE</span>
-                    <code>{proposal.safe}</code>
-                  </div>
-                </div>
-                <div className="hash-field">
-                  <span>SAFE TRANSACTION HASH</span>
-                  <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
-                </div>
-                <div className="transaction-details">
-                  <dl className="signed-fields">
-                    <div className="wide-field">
-                      <dt>
-                        Recipient <span>to</span>
-                      </dt>
-                      <dd data-testid="review-to">{proposal.transaction.to}</dd>
-                    </div>
-                    <div>
-                      <dt>
-                        Value <span>wei</span>
-                      </dt>
-                      <dd data-testid="review-value">
-                        {proposal.transaction.value}
-                        {proposalChain && (
-                          <small>
-                            {formatUnits(
-                              BigInt(proposal.transaction.value),
-                              proposalChain.nativeCurrencyDecimals,
-                            )}{" "}
-                            {proposalChain.nativeCurrencySymbol}
-                          </small>
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Operation</dt>
-                      <dd data-testid="review-operation">
-                        {proposal.transaction.operation}{" "}
-                        <small>
-                          {proposal.transaction.operation === 0 ? "CALL" : "DELEGATECALL"}
-                        </small>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Nonce</dt>
-                      <dd data-testid="review-nonce">{proposal.transaction.nonce}</dd>
-                    </div>
-                    <div>
-                      <dt>
-                        Safe transaction gas <span>safeTxGas</span>
-                      </dt>
-                      <dd data-testid="review-safeTxGas">{proposal.transaction.safeTxGas}</dd>
-                    </div>
-                    <div>
-                      <dt>
-                        Base gas <span>baseGas</span>
-                      </dt>
-                      <dd data-testid="review-baseGas">{proposal.transaction.baseGas}</dd>
-                    </div>
-                    <div>
-                      <dt>
-                        Gas price <span>gasPrice</span>
-                      </dt>
-                      <dd data-testid="review-gasPrice">{proposal.transaction.gasPrice}</dd>
-                    </div>
-                    <div className="wide-field">
-                      <dt>
-                        Gas token <span>gasToken</span>
-                      </dt>
-                      <dd data-testid="review-gasToken">{proposal.transaction.gasToken}</dd>
-                    </div>
-                    <div className="wide-field">
-                      <dt>
-                        Refund receiver <span>refundReceiver</span>
-                      </dt>
-                      <dd data-testid="review-refundReceiver">
-                        {proposal.transaction.refundReceiver}
-                      </dd>
-                    </div>
-                  </dl>
-                  <label className="review-data-label" htmlFor="review-data">
-                    Calldata <span>data · {(proposal.transaction.data.length - 2) / 2} bytes</span>
-                  </label>
-                  <textarea
-                    id="review-data"
-                    data-testid="review-data"
-                    value={proposal.transaction.data}
-                    readOnly
-                    rows={4}
+                    rows={8}
                     spellCheck={false}
+                    maxLength={MAX_JSON_BYTES}
                   />
-                  {proposal.transaction.operation === 1 && (
-                    <p className="delegate-note">
-                      Delegatecall runs target code in the Safe’s storage context. Review the target
-                      and complete calldata carefully.
-                    </p>
-                  )}
+                </details>
+                <p className="field-note">
+                  Files up to 1 MiB. Proposals are validated before requesting an approval.
+                </p>
+                <button
+                  className="button button-dark full-width"
+                  data-testid="import-proposal"
+                  disabled={busy || !importText}
+                >
+                  Review imported proposal <span>→</span>
+                </button>
+              </form>
+            </section>
+          ) : proposal ? (
+            <section className="review-page" data-testid="transaction-review">
+              <button
+                className="back-link"
+                data-testid="edit-transaction"
+                type="button"
+                onClick={() => navigate(proposalSource === "import" ? "import" : "send")}
+              >
+                ← {proposalSource === "import" ? "Back to import" : "Edit transaction"}
+              </button>
+              <div className="step-label">
+                <span>1. Details</span>
+                <span className={!signature ? "active" : ""}>2. Review</span>
+                <span className={signature ? "active" : ""}>3. Approval</span>
+              </div>
+              <div className="review-heading">
+                <div>
+                  <p className="eyebrow">
+                    {signature ? "OWNER APPROVAL" : "CHECK BEFORE APPROVING"}
+                  </p>
+                  <h1 tabIndex={-1}>{signature ? "Approval ready" : "Review transaction"}</h1>
                 </div>
-                <div className="review-actions">
+                {inspection && (
+                  <span className={`quiet-badge${inspection.nonceMatches ? "" : " conflict"}`}>
+                    {inspection.nonceMatches ? "Hash checked" : "Nonce conflict"}
+                  </span>
+                )}
+              </div>
+              {signature && (
+                <div className="approval-success">
+                  <span className="success-icon" aria-hidden="true">
+                    ✓
+                  </span>
+                  <div>
+                    <h2>Your owner signature is verified.</h2>
+                    <p>
+                      This is one of {safe?.threshold ?? "the required"} approvals. The transaction
+                      has not been executed.
+                    </p>
+                  </div>
                   <button
-                    className="button button-light"
+                    className="button button-dark"
+                    data-testid="export-signature"
                     type="button"
-                    onClick={() => void inspect(proposal)}
-                    disabled={busy}
-                  >
-                    Refresh account check
-                  </button>
-                  <button
-                    className="button button-light"
-                    type="button"
-                    data-testid="export-proposal"
                     onClick={() =>
-                      downloadJson(
-                        `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
-                        proposal,
-                      )
+                      downloadJson(`safu-approval-${proposal.safeTxHash.slice(2, 10)}.json`, [
+                        signature,
+                      ])
                     }
                   >
-                    Export proposal <span aria-hidden="true">↓</span>
+                    Download approval <span>↓</span>
                   </button>
                 </div>
-                <div className="approval-area">
-                  <div className="approval-caption">
-                    <span className="eyebrow">OWNER APPROVAL</span>
-                    <p>
-                      {wallet
-                        ? `Connected ${short(wallet.account)}`
-                        : "Connect a current owner wallet to approve."}
-                    </p>
+              )}
+              <div className="review-grid">
+                <div className="review-main">
+                  <div className="payment-summary">
+                    <span className="transfer-icon" aria-hidden="true">
+                      ↗
+                    </span>
+                    <div>
+                      <p>{proposal.transaction.operation === 0 ? "Send" : "Delegatecall"}</p>
+                      <strong>
+                        {nativeAmount} <span>{proposalChain?.nativeCurrencySymbol}</span>
+                      </strong>
+                      <p>
+                        to <code>{proposal.transaction.to}</code>
+                      </p>
+                    </div>
                   </div>
+                  <TransactionFields proposal={proposal} />
+                  <div className="proposal-hash">
+                    <span className="eyebrow">SAFE TRANSACTION HASH</span>
+                    <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
+                  </div>
+                  <div className="review-file-actions">
+                    <button
+                      className="text-button"
+                      data-testid="export-proposal"
+                      type="button"
+                      onClick={() =>
+                        downloadJson(
+                          `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
+                          proposal,
+                        )
+                      }
+                    >
+                      Download proposal ↓
+                    </button>
+                    <button
+                      className="text-button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void inspect(proposal)}
+                    >
+                      Refresh account check ↻
+                    </button>
+                  </div>
+                </div>
+                <aside className="approval-sidebar">
+                  <p className="eyebrow">FROM ACCOUNT</p>
+                  <h2>{accountName}</h2>
+                  <span className="chain-tag">{proposalChain?.name}</span>
+                  <code className="review-safe-address">{proposal.safe}</code>
+                  <div className="approval-rule">
+                    <span>
+                      {safe?.threshold ?? "?"} of {safe?.owners.length ?? "?"}
+                    </span>
+                    <p>owner approvals required</p>
+                  </div>
+                  <div className="wallet-status">
+                    <span className={`connection-dot${wallet ? " connected" : ""}`} />
+                    <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
+                  </div>
+                  {!wallet && (
+                    <button
+                      className="button button-light full-width"
+                      type="button"
+                      onClick={() => void connectWallet()}
+                      disabled={walletBusy || busy}
+                    >
+                      Connect owner wallet
+                    </button>
+                  )}
                   {walletWrongChain && (
-                    <p className="inline-error">The wallet network does not match this proposal.</p>
+                    <p className="inline-error">Your wallet is on another network.</p>
                   )}
                   {walletNotOwner && (
-                    <p className="inline-error">This wallet account is not a current Safe owner.</p>
+                    <p className="inline-error">This wallet is not a current owner.</p>
                   )}
-                  <div className="approval-bottom">
-                    <p>
-                      Safu rechecks the current nonce, owners, and hash before requesting an EIP-712
-                      signature. Signing does not execute a transaction.
-                    </p>
+                  {!signature && (
                     <button
-                      className="button button-dark"
-                      type="button"
+                      className="button button-dark full-width"
                       data-testid="sign-proposal"
+                      type="button"
                       disabled={signBlocked}
                       onClick={() => void sign()}
                     >
-                      Sign proposal <span aria-hidden="true">↗</span>
+                      Approve in wallet <span>↗</span>
                     </button>
-                  </div>
+                  )}
+                  <p className="field-note">
+                    Approval signs the exact fields shown here. It does not send funds or execute
+                    this transaction.
+                  </p>
                   {walletBusy && pending === undefined && (
                     <p className="field-note">
-                      A previous wallet request is still open. Complete or reject it before starting
+                      A previous wallet request is still open. Finish or reject it before starting
                       another.
                     </p>
                   )}
-                  {signature && (
-                    <div className="signature-result">
-                      <div>
-                        <span className="connection-dot connected" aria-hidden="true" />
-                        <strong>Owner signature verified</strong>
-                        <span>1 / {safe?.threshold ?? "?"} required approvals</span>
-                      </div>
-                      <textarea
-                        data-testid="signature-output"
-                        aria-label="Verified owner signature JSON"
-                        readOnly
-                        rows={5}
-                        value={JSON.stringify([signature], null, 2)}
-                      />
-                      <button
-                        className="button button-light"
-                        data-testid="export-signature"
-                        type="button"
-                        onClick={() =>
-                          downloadJson(`safu-approval-${proposal.safeTxHash.slice(2, 10)}.json`, [
-                            signature,
-                          ])
-                        }
-                      >
-                        Export owner signature <span aria-hidden="true">↓</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </section>
-            ) : (
-              <section className="review-empty">
-                <span className="empty-transaction" aria-hidden="true">
-                  <span></span>
-                  <span></span>
-                  <span></span>
-                </span>
-                <h2>Review the exact transaction</h2>
-                <p>
-                  Your complete signed fields and transaction hash will appear here before approval.
-                </p>
-                <div>
-                  <span>PROPOSAL</span>
-                  <span aria-hidden="true">→</span>
-                  <span>REVIEW</span>
-                  <span aria-hidden="true">→</span>
-                  <span>OWNER SIGNATURE</span>
-                </div>
-              </section>
-            )}
-          </div>
-        </div>
-      </main>
-      <footer className="app-footer">
-        <span>Proposal and approval files</span>
-        <a href="https://safu.biz/">
-          About Safu <span aria-hidden="true">↗</span>
-        </a>
-      </footer>
+                </aside>
+              </div>
+              {signature && (
+                <details className="approval-export-details">
+                  <summary>View signature data</summary>
+                  <textarea
+                    data-testid="signature-output"
+                    aria-label="Verified owner signature JSON"
+                    readOnly
+                    rows={6}
+                    value={JSON.stringify([signature], null, 2)}
+                  />
+                </details>
+              )}
+            </section>
+          ) : null}
+          <footer className="workspace-footer">
+            <span>Safu coordinates owner approvals. Your Safe controls your funds.</span>
+            <span>Onchain coordination is planned.</span>
+          </footer>
+        </main>
+      </div>
     </div>
   );
 }

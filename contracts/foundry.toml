@@ -13,6 +13,50 @@ remappings = [
   "forge-std/=dependencies/forge-std-1.11.0/src/",
 ]
 
+[profile.release130]
+src = "src"
+test = "releases/1.3.0/test"
+script = "releases/1.3.0/script"
+out = "out/releases/1.3.0"
+cache_path = "cache/releases/1.3.0"
+solc = "scripts/solc-0.7.6.mjs"
+evm_version = "istanbul"
+remappings = ["safe-release/=dependencies/safe-smart-account-130-1.3.0/contracts/"]
+auto_detect_remappings = false
+
+[profile.release140]
+src = "src"
+test = "releases/1.4.0/test"
+script = "releases/1.4.0/script"
+out = "out/releases/1.4.0"
+cache_path = "cache/releases/1.4.0"
+solc = "scripts/solc-0.7.6.mjs"
+evm_version = "istanbul"
+remappings = ["safe-release/=dependencies/safe-smart-account-140-1.4.0/contracts/"]
+auto_detect_remappings = false
+
+[profile.release141]
+src = "src"
+test = "releases/1.4.1/test"
+script = "releases/1.4.1/script"
+out = "out/releases/1.4.1"
+cache_path = "cache/releases/1.4.1"
+solc = "scripts/solc-0.7.6.mjs"
+evm_version = "istanbul"
+remappings = ["safe-release/=dependencies/safe-smart-account-141-1.4.1/contracts/"]
+auto_detect_remappings = false
+
+[profile.release150]
+src = "src"
+test = "releases/1.5.0/test"
+script = "releases/1.5.0/script"
+out = "out/releases/1.5.0"
+cache_path = "cache/releases/1.5.0"
+solc = "scripts/solc-0.7.6.mjs"
+evm_version = "istanbul"
+remappings = ["safe-release/=dependencies/safe-smart-account-1.5.0/contracts/"]
+auto_detect_remappings = false
+
 [profile.default.fuzz]
 runs = 256
 
@@ -22,6 +66,9 @@ bracket_spacing = true
 
 [dependencies]
 safe-smart-account = { version = "1.5.0", git = "https://github.com/safe-fndn/safe-smart-account.git", rev = "dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be" }
+safe-smart-account-130 = { version = "1.3.0", git = "https://github.com/safe-fndn/safe-smart-account.git", rev = "186a21a74b327f17fc41217a927dea7064f74604" }
+safe-smart-account-140 = { version = "1.4.0", git = "https://github.com/safe-fndn/safe-smart-account.git", rev = "e870f514ad34cd9654c72174d6d4a839e3c6639f" }
+safe-smart-account-141 = { version = "1.4.1", git = "https://github.com/safe-fndn/safe-smart-account.git", rev = "bf943f80fec5ac647159d26161446ac5d716a294" }
 forge-std = { version = "1.11.0", git = "https://github.com/foundry-rs/forge-std.git", rev = "8e40513d678f392f398620b3ef2b418648b33e89" }
 
 [soldeer]

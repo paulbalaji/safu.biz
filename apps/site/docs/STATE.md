@@ -26,3 +26,8 @@ separate from local builds and Depot CI.
 
 Passkeys, hosted coordination, device proof, independent recovery, contract audit,
 and production Safe transaction execution remain product implementation gates.
+
+The architecture page lists supported Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0 base/L2
+variants with current EOA signing scope. OpenZeppelin is explicitly under evaluation:
+no contract or product version is shipped yet. This is compatibility information,
+not a repository progress feed.

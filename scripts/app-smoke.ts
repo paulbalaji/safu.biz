@@ -170,6 +170,13 @@ async function errorVisible(page: Page, message: RegExp) {
   await page.getByTestId("app-error").filter({ hasText: message }).waitFor({ state: "visible" });
 }
 
+async function headingFocused(page: Page, title: string) {
+  await page.waitForFunction((expected) => {
+    const heading = document.querySelector("#main h1");
+    return heading?.textContent === expected && document.activeElement === heading;
+  }, title);
+}
+
 async function connectWallet(page: Page) {
   await page.getByTestId("connect-wallet").click();
   await page
@@ -179,13 +186,29 @@ async function connectWallet(page: Page) {
 }
 
 async function importProposal(page: Page, proposal: unknown) {
-  if (!(await page.getByTestId("proposal-import").isVisible()))
-    await page.getByRole("button", { name: "Import", exact: true }).click();
+  if (!(await page.getByTestId("proposal-import").isVisible())) {
+    assert.ok(record(proposal) && typeof proposal.safe === "string");
+    await page.getByTestId("account-home").click();
+    await page
+      .locator(`[data-testid="saved-safe-card"][data-safe-address="${proposal.safe}"]`)
+      .click();
+    await page.getByTestId("account-overview").waitFor({ state: "visible" });
+    await page.getByText("Advanced actions", { exact: true }).click();
+    await page.getByTestId("import-proposal-action").click();
+    await page.getByText("Or paste proposal JSON", { exact: true }).click();
+  }
   await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
   await page.getByTestId("import-proposal").click();
 }
 
-async function responsiveReview(page: Page) {
+async function fillCalldata(page: Page, value: string) {
+  const data = page.getByTestId("transaction-data");
+  if (!(await data.isVisible()))
+    await page.getByText("Add contract calldata", { exact: true }).click();
+  await data.fill(value);
+}
+
+async function responsiveView(page: Page, stage: string) {
   const screenshots = process.env.SAFU_APP_SCREENSHOTS;
   if (screenshots !== undefined) {
     assert.ok(isAbsolute(screenshots), "SAFU_APP_SCREENSHOTS must be an absolute scratch path");
@@ -214,7 +237,7 @@ async function responsiveReview(page: Page) {
     );
     if (screenshots !== undefined)
       await page.screenshot({
-        path: join(screenshots, `${label}.png`),
+        path: join(screenshots, `${stage}-${label}.png`),
         fullPage: true,
         animations: "disabled",
       });
@@ -294,21 +317,25 @@ async function main() {
         zeroAddress,
       ],
     });
-    const creation = await client.waitForTransactionReceipt({
-      hash: await wallet.writeContract({
-        address: factory,
+    async function createSafe(salt: bigint) {
+      const creation = await client.waitForTransactionReceipt({
+        hash: await wallet.writeContract({
+          address: factory,
+          abi: factoryAbi,
+          functionName: "createProxyWithNonce",
+          args: [singleton, initializer, salt],
+        }),
+      });
+      const [created] = parseEventLogs({
         abi: factoryAbi,
-        functionName: "createProxyWithNonce",
-        args: [singleton, initializer, 0n],
-      }),
-    });
-    const [created] = parseEventLogs({
-      abi: factoryAbi,
-      logs: creation.logs,
-      eventName: "ProxyCreation",
-    });
-    assert.ok(created);
-    const safe = getAddress(created.args.proxy);
+        logs: creation.logs,
+        eventName: "ProxyCreation",
+      });
+      assert.ok(created);
+      return getAddress(created.args.proxy);
+    }
+    const safe = await createSafe(0n);
+    const otherSafe = await createSafe(1n);
     await client.waitForTransactionReceipt({
       hash: await wallet.sendTransaction({ to: safe, value: parseEther("1") }),
     });
@@ -404,6 +431,7 @@ async function main() {
     let walletChainId = 31337;
     let rejectNextSignature = false;
     let accountsGate: Promise<void> | undefined;
+    let signatureGate: Promise<void> | undefined;
     await page.exposeFunction("__safuSmokeWallet", async (serialized: string) => {
       const request: unknown = JSON.parse(serialized);
       assert.ok(record(request) && typeof request.method === "string");
@@ -432,6 +460,7 @@ async function main() {
             rejectNextSignature = false;
             return JSON.stringify({ smokeRejection: true });
           }
+          if (signatureGate) await signatureGate;
           return JSON.stringify(await owners[0].signTypedData(safeTypedData(proposal)));
         }
         default:
@@ -446,6 +475,8 @@ async function main() {
           if (typeof bridge !== "function") throw new Error("Smoke wallet bridge missing");
           if (args.method === "eth_accounts")
             Reflect.set(globalThis, "__safuSmokeAccountsWaiting", true);
+          if (args.method === "eth_signTypedData_v4")
+            Reflect.set(globalThis, "__safuSmokeSigningWaiting", true);
           const reply: unknown = await bridge(JSON.stringify(args));
           if (args.method === "eth_accounts")
             Reflect.set(globalThis, "__safuSmokeAccountsReturned", true);
@@ -469,7 +500,31 @@ async function main() {
         for (const listener of listeners.get(event) ?? []) listener(value);
       });
     });
+    async function openSavedSafe(address: Address) {
+      await page.locator(`[data-testid="saved-safe-card"][data-safe-address="${address}"]`).click();
+      await page.getByTestId("account-overview").waitFor({ state: "visible" });
+      assert.ok((await page.getByTestId("account-overview").textContent())?.includes(address));
+    }
+    async function home() {
+      await page.getByTestId("account-home").click();
+      await page.getByTestId("home-view").waitFor({ state: "visible" });
+    }
+    async function send() {
+      await page.getByTestId("send-transaction").click();
+      await page.getByTestId("send-view").waitFor({ state: "visible" });
+      await headingFocused(page, "Send");
+    }
     await page.goto(appUrl);
+    await page.getByTestId("home-view").waitFor({ state: "visible" });
+    const logo = page.locator("a.brand");
+    assert.equal(await logo.getAttribute("href"), "/", "Logo must target the app home");
+    await logo.click();
+    await page.getByTestId("home-view").waitFor({ state: "visible" });
+    assert.equal(new URL(page.url()).origin, appUrl, "Logo must stay on the current app origin");
+    await responsiveView(page, "home");
+    await page.getByTestId("add-safe").click();
+    await headingFocused(page, "Add an existing Safe");
+    await page.getByTestId("safe-name").fill("Treasury");
     await page.getByTestId("chain-select").selectOption("31337");
     const malformed = [...safe]
       .map((character, index) =>
@@ -486,7 +541,8 @@ async function main() {
     assert.equal(safeReads.length, readsBeforeInvalidAddress, "Bad checksum must fail before RPC");
     await page.getByTestId("safe-address").fill(safe);
     await page.getByTestId("load-safe").click();
-    await page.getByTestId("safe-nonce").waitFor({ state: "visible" });
+    await page.getByTestId("account-overview").waitFor({ state: "visible" });
+    await headingFocused(page, "Treasury");
     const stateResponse = await fetch(`${appUrl}/api/safe?chainId=31337&address=${safe}`, {
       signal: AbortSignal.timeout(5_000),
     });
@@ -504,8 +560,25 @@ async function main() {
     );
     assert.ok(typeof snapshot.blockNumber === "string");
 
-    // A stale Connect result must not cancel a newer Load request. Hold both
-    // independently so the old wallet identity resolves while the new load waits.
+    await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor({ state: "visible" });
+    assert.equal(
+      (await page.getByTestId("native-balance").textContent())?.replace(/\s/g, ""),
+      "1ETH",
+    );
+    await responsiveView(page, "overview");
+
+    // Bookmarks survive a document reload and reopen without entering an address.
+    await page.reload();
+    await page.getByTestId("home-view").waitFor({ state: "visible" });
+    await page
+      .getByTestId("saved-safe-card")
+      .filter({ hasText: "Treasury" })
+      .waitFor({ state: "visible" });
+    await responsiveView(page, "saved-home");
+    await openSavedSafe(safe);
+
+    // Hold the old wallet identity and the new account load independently. A
+    // stale Connect must not cancel the load, query the old Safe, or connect it.
     const oldAccounts = gate();
     const newLoad = gate();
     accountsGate = oldAccounts.promise;
@@ -518,7 +591,10 @@ async function main() {
     await page.waitForFunction(
       () => Reflect.get(globalThis, "__safuSmokeAccountsWaiting") === true,
     );
-    await page.getByTestId("safe-address").fill(safe.toLowerCase());
+    await page.getByTestId("add-another-safe").click();
+    await page.getByTestId("safe-name").fill("Operations");
+    await page.getByTestId("chain-select").selectOption("31337");
+    await page.getByTestId("safe-address").fill(otherSafe);
     const newLoadStarted = page.waitForRequest(
       (request) => new URL(request.url()).pathname === "/api/safe",
     );
@@ -529,17 +605,23 @@ async function main() {
       () => Reflect.get(globalThis, "__safuSmokeAccountsReturned") === true,
     );
     newLoad.release();
-    await page.getByTestId("safe-nonce").waitFor({ state: "visible" });
+    await page.getByTestId("account-overview").waitFor({ state: "visible" });
+    assert.ok((await page.getByTestId("account-overview").textContent())?.includes(otherSafe));
     assert.equal(safeReads.length, readsBeforeRace + 1, "Stale Connect must not read the old Safe");
     assert.ok((await page.getByTestId("connect-wallet").textContent())?.includes("Connect wallet"));
     await page.unroute("**/api/safe?**");
     accountsGate = undefined;
+    await home();
+    await openSavedSafe(safe);
+    await send();
+    await responsiveView(page, "send");
 
     await page.getByTestId("transaction-to").fill(recipient);
     await page.getByTestId("transaction-value").fill("0.01");
-    await page.getByTestId("transaction-data").fill("0x");
+    await fillCalldata(page, "0x");
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor({ state: "visible" });
+    await headingFocused(page, "Review transaction");
     assert.ok(
       (await page.getByTestId("proposal-hash").textContent())?.includes(proposal.safeTxHash),
     );
@@ -569,7 +651,7 @@ async function main() {
       ),
     );
     assert.equal(await page.getByTestId("review-data").inputValue(), proposal.transaction.data);
-    await responsiveReview(page);
+    await responsiveView(page, "review");
     const proposalDownload = page.waitForEvent("download");
     await page.getByTestId("export-proposal").click();
     const proposalPath = join(directory, "proposal.json");
@@ -583,6 +665,19 @@ async function main() {
     await errorVisible(page, /hash|valid Safu proposal/i);
     assert.equal(signingRequests.length, 0);
     await importProposal(page, proposal);
+    await page.getByTestId("transaction-review").waitFor({ state: "visible" });
+    await page.getByTestId("edit-transaction").click();
+    assert.deepEqual(
+      JSON.parse(await page.getByTestId("proposal-import").inputValue()),
+      proposal,
+      "Imported fields remain editable as complete proposal JSON",
+    );
+    await page.getByRole("button", { name: "← Treasury", exact: true }).click();
+    await send();
+    await page.getByTestId("transaction-to").fill(recipient);
+    await page.getByTestId("transaction-value").fill("0.01");
+    await page.getByTestId("compose-proposal").click();
+    await page.getByTestId("transaction-review").waitFor({ state: "visible" });
     await connectWallet(page);
     walletChainId = 1;
     // Do not emit an event: signing must read the live wallet identity itself.
@@ -618,6 +713,52 @@ async function main() {
       ),
       first.owner,
     );
+    await responsiveView(page, "approval");
+
+    // Returning to edit preserves the draft while removing the previous approval.
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("send-view").waitFor({ state: "visible" });
+    assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+    assert.equal(await page.getByTestId("transaction-value").inputValue(), "0.01");
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    await page.getByTestId("transaction-value").fill("0.02");
+    await page.getByTestId("compose-proposal").click();
+    await page.getByTestId("transaction-review").waitFor({ state: "visible" });
+    assert.notEqual(await page.getByTestId("proposal-hash").textContent(), proposal.safeTxHash);
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("transaction-value").fill("0.01");
+    await page.getByTestId("compose-proposal").click();
+    await page.getByTestId("transaction-review").waitFor({ state: "visible" });
+    await connectWallet(page);
+
+    // The next lifecycle phase is a second synthetic local client. Keep the
+    // production per-client request budget intact rather than raising it for tests.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.2" });
+
+    // Resolve a valid wallet signature only after opening a different Safe.
+    // The old result must never become an approval for the new account or view.
+    const oldSignature = gate();
+    signatureGate = oldSignature.promise;
+    await page.evaluate(() => Reflect.set(globalThis, "__safuSmokeSigningWaiting", false));
+    await page.getByTestId("sign-proposal").click();
+    await page.waitForFunction(() => Reflect.get(globalThis, "__safuSmokeSigningWaiting") === true);
+    await home();
+    await openSavedSafe(otherSafe);
+    oldSignature.release();
+    await page.getByTestId("connect-wallet").click({ trial: true });
+    assert.ok((await page.getByTestId("account-overview").textContent())?.includes(otherSafe));
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    signatureGate = undefined;
+    await home();
+    await openSavedSafe(safe);
+    await send();
+    await page.getByTestId("transaction-to").fill(recipient);
+    await page.getByTestId("transaction-value").fill("0.01");
+    await fillCalldata(page, "0x");
+    await page.getByTestId("compose-proposal").click();
+    await page.getByTestId("transaction-review").waitFor({ state: "visible" });
+    await connectWallet(page);
     const second = {
       owner: owners[1].address,
       signature: await owners[1].signTypedData(safeTypedData(proposal)),
@@ -664,9 +805,147 @@ async function main() {
       signatureCount,
       "Stale nonce must be refused before another signing request",
     );
+    // Bookmark management must work even when the account's RPC is unavailable.
+    // Use another document so its deliberate network error stays separate from
+    // the successful main workflow's console-error assertion.
+    const unavailablePage = await context.newPage();
+    await unavailablePage.route("**/api/safe?**", (route) => route.abort("failed"));
+    await unavailablePage.goto(appUrl);
+    await unavailablePage
+      .locator(`[data-testid="saved-safe-card"][data-safe-address="${otherSafe}"]`)
+      .click();
+    await unavailablePage
+      .getByTestId("app-error")
+      .filter({ hasText: /reach|connection/i })
+      .waitFor({ state: "visible" });
+    await unavailablePage.getByTestId("remove-saved-safe").click();
+    await unavailablePage.getByTestId("home-view").waitFor({ state: "visible" });
+    assert.equal(
+      await unavailablePage
+        .locator(`[data-testid="saved-safe-card"][data-safe-address="${otherSafe}"]`)
+        .count(),
+      0,
+      "An unavailable account bookmark can be removed locally",
+    );
+    await unavailablePage.reload();
+    await unavailablePage.getByTestId("home-view").waitFor({ state: "visible" });
+    assert.equal(
+      await unavailablePage.getByTestId("saved-safe-card").count(),
+      1,
+      "Bookmark removal persists independently of RPC availability",
+    );
+    await unavailablePage.close();
+    // Simulate delayed cross-tab storage-event delivery: the second document
+    // deliberately keeps its old list, so its add must read fresh persisted data.
+    await home();
+    const bookmarkTab = await context.newPage();
+    await bookmarkTab.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.3" });
+    await bookmarkTab.addInitScript(() => {
+      window.addEventListener("storage", (event) => event.stopImmediatePropagation(), {
+        capture: true,
+      });
+    });
+    await bookmarkTab.goto(appUrl);
+    await bookmarkTab.getByTestId("saved-safe-card").waitFor({ state: "visible" });
+    async function addBookmark(target: Page, name: string, address: Address) {
+      await target.getByTestId("add-another-safe").click();
+      await target.getByTestId("safe-name").fill(name);
+      await target.getByTestId("safe-address").fill(address);
+      await target.getByTestId("load-safe").click();
+      await target.getByTestId("account-overview").waitFor({ state: "visible" });
+    }
+    await addBookmark(page, "Operations", otherSafe);
+    assert.equal(
+      await bookmarkTab.getByTestId("saved-safe-card").count(),
+      1,
+      "The second document intentionally has a stale bookmark snapshot",
+    );
+    const thirdSafe = await createSafe(2n);
+    const readsBeforeStorageUpdate = safeReads.length;
+    await addBookmark(bookmarkTab, "Reserves", thirdSafe);
+    await page
+      .getByRole("button", { name: "Open Reserves", exact: true })
+      .waitFor({ state: "visible" });
+    assert.equal(
+      safeReads.length,
+      readsBeforeStorageUpdate,
+      "Storage updates must not reload or authorize the active Safe",
+    );
+    assert.ok(
+      (await page.getByTestId("account-overview").textContent())?.includes(otherSafe),
+      "Cross-tab bookmarks must not change the loaded account",
+    );
+    // A rename in the stale document must preserve a newer rename in the other.
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await page.locator("#rename-safe").fill("Operations renamed");
+    await page.getByRole("button", { name: "Save name", exact: true }).click();
+    await bookmarkTab.getByRole("button", { name: "Rename", exact: true }).click();
+    await bookmarkTab.locator("#rename-safe").fill("Reserves renamed");
+    await bookmarkTab.getByRole("button", { name: "Save name", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Open Reserves renamed", exact: true })
+      .waitFor({ state: "visible" });
+    await home();
+    assert.equal(
+      await page.getByTestId("saved-safe-card").count(),
+      3,
+      "A stale tab's add and rename preserve every bookmark",
+    );
+    await page
+      .getByTestId("saved-safe-card")
+      .filter({ hasText: "Operations renamed" })
+      .waitFor({ state: "visible" });
+    await page.reload();
+    await page
+      .getByTestId("saved-safe-card")
+      .filter({ hasText: "Reserves renamed" })
+      .waitFor({ state: "visible" });
+    assert.equal(
+      await page.getByTestId("saved-safe-card").count(),
+      3,
+      "Cross-tab additions and names persist after reload",
+    );
+    // Removing in the other document propagates without resetting a loaded Safe.
+    await bookmarkTab.getByText("Advanced actions", { exact: true }).click();
+    await bookmarkTab.getByTestId("remove-saved-safe").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="saved-safe-card"]').length === 2,
+    );
+    await bookmarkTab.close();
+
+    // Some browsers permit reads but reject writes. Keep unsaved bookmarks usable
+    // in this document rather than dropping them on the next local mutation.
+    const sessionTab = await context.newPage();
+    await sessionTab.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.4" });
+    await sessionTab.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+      };
+    });
+    await sessionTab.goto(appUrl);
+    await sessionTab
+      .getByTestId("saved-safe-card")
+      .filter({ hasText: "Treasury" })
+      .waitFor({ state: "visible" });
+    await addBookmark(sessionTab, "Session reserves", thirdSafe);
+    await sessionTab.getByText(/could not be saved in this browser/i).waitFor({ state: "visible" });
+    await sessionTab.getByRole("button", { name: "Rename", exact: true }).click();
+    await sessionTab.locator("#rename-safe").fill("Session renamed");
+    await sessionTab.getByRole("button", { name: "Save name", exact: true }).click();
+    await sessionTab.getByTestId("account-home").click();
+    await sessionTab
+      .getByTestId("saved-safe-card")
+      .filter({ hasText: "Session renamed" })
+      .waitFor({ state: "visible" });
+    assert.equal(
+      await sessionTab.getByTestId("saved-safe-card").count(),
+      3,
+      "Failed persistence retains session bookmarks across another mutation",
+    );
+    await sessionTab.close();
     assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
     console.log(
-      "App smoke passed: same-origin Worker/assets, pinned Safe oracle/quorum, compose/import/export, browser EIP-712 signature, real Safe transfer effect, and tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+      "App smoke passed: saved Safes across reload, same-origin home, guided send/review/approval, edit and account-switch invalidation, responsive layouts, pinned Safe oracle/quorum, canonical exports/signing, real transfer effects, and checksum/tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
     );
   } catch (error) {
     if (worker) process.stderr.write(worker.logs());

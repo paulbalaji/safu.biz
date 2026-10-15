@@ -115,3 +115,10 @@ components refuse, incomplete inventory fails, and native-check failures
 propagate. Migration tests cover exact/mismatched hash pairs, baseline laundering,
 and real native findings during an authorized policy transition. They contain no
 personal or production fixtures.
+
+The Safe compatibility expansion intentionally changes the policy hash because
+`foundry.toml` and `soldeer.lock` now pin four releases and isolated Solidity 0.7.6
+build profiles. Its Depot workflow records the exact previous/current hash pair.
+The scanner, exclusions, lint rules, and zero accepted findings remain unchanged.
+The root formatter now includes the first-party JavaScript compiler bridge; only
+Solidity and generated/vendor contract paths are excluded from Oxfmt.

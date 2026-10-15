@@ -22,6 +22,7 @@ pnpm build
 pnpm check
 pnpm test
 pnpm demo
+pnpm safe:versions
 ```
 
 The demo starts an isolated Anvil instance on a free loopback port, deploys the
@@ -33,6 +34,12 @@ and gas used, then stops its local chain and removes temporary files.
 
 The demo uses public development accounts. It does not send transactions to a
 public network. These keys must never hold real assets.
+
+`safe:versions` builds and exercises all eight Safe/SafeL2 fixtures across
+1.3.0, 1.4.0, 1.4.1, and 1.5.0 on another isolated Anvil instance. It runs the
+actual CLI through hash inspection, owner signing, simulation, execution, and
+quorum/nonowner/replay refusals, checking the destination effect and each release's
+execution event layout. See [fixture provenance](contracts/README.md).
 
 ## CLI
 
@@ -60,17 +67,24 @@ owners, threshold, all supplied signatures, and a successful simulation. It
 prints an accepted transaction hash before waiting for inclusion. A timeout is
 not evidence that a broadcast failed; inspect that hash before retrying.
 
-The current CLI supports **Safe 1.5.0 and EIP-712 EOA signatures**. Contract-owner
-signatures, passkeys, owner enrollment, and onchain proposal publication are planned. Checking `VERSION()` and hash agreement does not attest
+The CLI supports **Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0**, including their L2
+variants, with **EIP-712 EOA signatures**. Receipt verification uses the selected
+release's event layout: 1.3.0 stores the transaction hash in event data; later
+releases index it. A successful outer receipt alone is insufficient.
+Contract-owner signatures, passkeys, owner enrollment, and onchain proposal
+publication are planned. Checking `VERSION()` and hash agreement does not attest
 an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)
 and [contract provenance](docs/contracts.md) before extending the supported scope.
 
 ## Browser app and service
 
-The app imports an existing Safe 1.5.0, composes a single call or imports a complete
-proposal, checks its hash and account state against a pinned block, and requests
+The app saves named bookmarks for existing Safes from the four supported versions.
+Its account overview reads the native balance, owners, and threshold. A guided
+Send → Review → Approval flow prepares a single call; advanced import preserves
+a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
-and signature JSON used by the CLI. Signing does not execute a transaction.
+and signature JSON used by the CLI. Saved bookmarks contain only network, address,
+and name in browser storage; no signing material or authority state is persisted. Signing does not execute a transaction.
 Pending proposals are exchanged as files until onchain publication and discovery
 are implemented; the app does not display a fabricated pending queue.
 
@@ -116,7 +130,9 @@ remain separate gates.
 `safu.biz` serves all product pages. The application is configured for `app.safu.biz`. There is no separate docs site. Start the site locally with
 `pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
 Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
-dependency is required. Source builds do not fetch live application data.
+dependency is required. Source builds do not fetch live application data. The proposed generic transaction
+reader is described in [transaction decoding](docs/transaction-decoding.md); it is
+not implemented yet.
 
 Turbo uses local caching explicitly. Contract dependencies come from committed
 Soldeer pins; normal installation refuses changes to accepted manifests/locks.
@@ -129,7 +145,8 @@ including Astro templates, runs through Oxfmt.
 
 ## Contribute
 
-Run `pnpm check`, `pnpm test`, `pnpm demo`, and `pnpm app:smoke` before a behavior-changing PR.
+Run `pnpm check`, `pnpm test`, `pnpm demo`, `pnpm safe:versions`, and
+`pnpm app:smoke` before a behavior-changing PR.
 Quality policy and diagnostic fingerprints are checked against the merge base;
 ordinary CI cannot refresh a baseline to hide findings. See
 [quality checks](docs/quality.md), [CI](docs/ci.md), [contribution guidance](CONTRIBUTING.md),

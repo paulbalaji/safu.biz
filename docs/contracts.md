@@ -1,86 +1,120 @@
 # Contract provenance and execution fixtures
 
-Safu currently has no production contracts. The contract workspace tests direct
-execution against upstream Safe v1.5.0 with a singleton, factory-created proxy,
-and three local EOA owners at threshold two. It does not add coordinator authority.
+Safu has no production contracts. Local fixtures exercise Safe 1.3.0, 1.4.0,
+1.4.1, and 1.5.0, each as the base account and SafeL2 variant: eight released
+implementations, factory-created proxies, and three EOA owners at threshold two.
+The coordinator gains no owner or module authority.
 
-## Dependency policy
+## Dependency and compiler policy
 
-The layout follows the public Hyperlane monorepo's Foundry/Soldeer approach:
-manifest and lock in Git, fetched dependencies under `contracts/dependencies/`,
-and explicit import remappings. No Hyperlane source or infrastructure is needed.
-Safu pins complete revisions in both manifest and lock, keeps fetched source
-pristine, and fails dependency installation if downloads fail or either accepted
-file changes. Normal CI installs dependencies; it does not update them.
+Manifest and lock are committed, fetched dependencies live under
+`contracts/dependencies/`, and imports use explicit remappings. Every dependency
+uses an immutable revision. Installation fails on download errors or changes to
+the accepted manifest/lock; normal CI never updates them. Upstream source,
+author notices, and licenses remain pristine.
 
-| Dependency                                                                                | Released version | Immutable revision                         | License           |
-| ----------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------ | ----------------- |
-| [Safe smart account](https://github.com/safe-fndn/safe-smart-account/releases/tag/v1.5.0) | 1.5.0            | `dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be` | LGPL-3.0-only     |
-| [Forge Standard Library](https://github.com/foundry-rs/forge-std/releases/tag/v1.11.0)    | 1.11.0           | `8e40513d678f392f398620b3ef2b418648b33e89` | Apache-2.0 OR MIT |
+| Dependency             | Version | Immutable revision                         | License           |
+| ---------------------- | ------- | ------------------------------------------ | ----------------- |
+| Safe smart account     | 1.3.0   | `186a21a74b327f17fc41217a927dea7064f74604` | LGPL-3.0-only     |
+| Safe smart account     | 1.4.0   | `e870f514ad34cd9654c72174d6d4a839e3c6639f` | LGPL-3.0-only     |
+| Safe smart account     | 1.4.1   | `bf943f80fec5ac647159d26161446ac5d716a294` | LGPL-3.0-only     |
+| Safe smart account     | 1.5.0   | `dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be` | LGPL-3.0-only     |
+| Forge Standard Library | 1.11.0  | `8e40513d678f392f398620b3ef2b418648b33e89` | Apache-2.0 OR MIT |
 
-The release tags were checked against the public upstream Git repositories on
-2026-10-15. Foundry is pinned to 1.5.0; Solidity is pinned to 0.8.30. Safe's default
-upstream compiler is 0.7.6, so these generated local artifacts are **not** evidence
-of released deployment bytecode identity.
+Release tags were checked against public upstream repositories on 2026-10-15.
+See [third-party notices](../THIRD_PARTY_NOTICES.md) for source links and retained
+licenses. No private contract or infrastructure dependency is required.
 
-Dependencies and build artifacts are generated locally and excluded from Git.
-License texts are retained under `contracts/licenses/`. If a future change needs
-an upstream modification, preserve pristine upstream source, put the change in
-an explicit override with its own remapping, and document its exact source,
-reason, license, and behavior tests. Do not edit fetched dependency files.
+Foundry is pinned to 1.5.0. The eight release fixtures use the official pinned
+`solc@0.7.6` JavaScript distribution, checked as
+`0.7.6+commit.7338295f.Emscripten.clang`, through a small standard JSON bridge.
+Profiles select Istanbul output, optimizer 200 runs, and metadata bytecode hash
+`none`. This preserves the upstream default compiler version on Apple Silicon
+and Linux without rewriting source. It does **not** claim identity with every
+released build setting or any deployed bytecode.
+
+First-party tests and the original 1.5.0 demo fixture retain Solidity 0.8.30 with
+Cancun output. Tests deploy the older compiler's artifacts rather than importing
+older implementations into their 0.8.30 compilation. Generated artifacts and
+dependencies stay out of Git. Future upstream changes need explicit, documented
+overrides; never edit fetched source.
 
 ## Local runtime interfaces
 
-Run the contract dependency install and build before consuming artifacts. Artifact
-JSON exposes `abi` and `bytecode.object` (hex with `0x` prefix):
+Run `pnpm build` before reading artifacts. JSON exposes `abi` and
+`bytecode.object` (hex with `0x` prefix). The release prefix is
+`contracts/out/releases/<version>/`:
 
-| Contract          | Artifact relative to repository root                         | Constructor                        |
-| ----------------- | ------------------------------------------------------------ | ---------------------------------- |
-| Safe              | `contracts/out/Safe.sol/Safe.json`                           | none                               |
-| SafeProxyFactory  | `contracts/out/SafeProxyFactory.sol/SafeProxyFactory.json`   | none                               |
-| MultiSendCallOnly | `contracts/out/MultiSendCallOnly.sol/MultiSendCallOnly.json` | none                               |
-| TestToken         | `contracts/out/TestToken.sol/TestToken.json`                 | `(address holder, uint256 amount)` |
+| Release             | Base / L2 artifact suffixes                                            | Factory suffix                                           |
+| ------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------- |
+| 1.3.0               | `GnosisSafe.sol/GnosisSafe.json`, `GnosisSafeL2.sol/GnosisSafeL2.json` | `GnosisSafeProxyFactory.sol/GnosisSafeProxyFactory.json` |
+| 1.4.0, 1.4.1, 1.5.0 | `Safe.sol/Safe.json`, `SafeL2.sol/SafeL2.json`                         | `SafeProxyFactory.sol/SafeProxyFactory.json`             |
 
-`TestToken` lives in `contracts/test/fixtures/` and is deliberately limited to a
-local transfer fixture (`balanceOf`, `totalSupply`, `transfer`, `Transfer`). It is
-not a production ERC-20 implementation or a token integration policy.
+Each prefix also contains `MultiSendCallOnly.sol/MultiSendCallOnly.json`. All of
+these constructors take no arguments. The original demo still consumes
+`contracts/out/Safe.sol/Safe.json`, `SafeProxyFactory.sol/SafeProxyFactory.json`,
+and `MultiSendCallOnly.sol/MultiSendCallOnly.json` under `contracts/out/`.
 
-A local demo deploys Safe and SafeProxyFactory, encodes
-`Safe.setup(owners, 2, address(0), hex"", address(0), address(0), 0, address(0))`,
-and submits `factory.createProxyWithNonce(singleton, initializer, saltNonce)`.
-Read the new Safe proxy address from `ProxyCreation`. Initialization is atomic
-with proxy creation. The singleton itself is not the account.
+`contracts/out/TestToken.sol/TestToken.json` takes `(address holder, uint256 amount)`.
+Its source is a limited local transfer fixture under `contracts/test/fixtures/`,
+not a production ERC-20 implementation or arbitrary token integration policy.
 
-Use the proxy for `getOwners`, `getThreshold`, `nonce`, `getTransactionHash`, and
-`execTransaction`. Every hash includes all ten Safe transaction fields, the
-chain ID, and the proxy address. EOA signatures are `r || s || v` over the EIP-712
-hash, concatenated by ascending recovered owner address. No personal-sign retry
-is needed or implied by this fixture.
+Deploy the selected singleton and matching factory. Encode
+`setup(owners, 2, address(0), hex"", address(0), address(0), 0, address(0))` and pass
+it to `factory.createProxyWithNonce(singleton, initializer, saltNonce)`.
+Initialization is atomic. Decode `ProxyCreation` with that factory's ABI:
+1.3.0 does not index the proxy argument; later releases do. The resulting proxy,
+not the singleton, is the account used for reads and execution.
 
-For a batch, pack each inner call as operation `uint8(0)`, destination `address`,
+All eight variants use the same EOA transaction hash: all ten signed Safe fields,
+chain ID, and proxy address. Signatures are EIP-712 `r || s || v`, concatenated by
+ascending recovered owner address. No personal-sign fallback is implied.
+
+For batching, pack each inner call as operation `uint8(0)`, destination `address`,
 value `uint256`, data length `uint256`, and raw data. Encode
-`MultiSendCallOnly.multiSend(packedCalls)` and make the outer Safe transaction a
-`DelegateCall` to the independently deployed upstream MultiSendCallOnly. Inner
-calls are `Call` only; a nested delegatecall is not supported by that contract.
+`MultiSendCallOnly.multiSend(packedCalls)` and use an outer Safe DelegateCall to
+that release's independently deployed MultiSendCallOnly. Inner calls are Call only.
 
-`execTransaction` does not take an explicit nonce; Safe uses its current nonce.
-A previously signed transaction therefore fails after the nonce changes. Current
-owners and threshold are also checked at execution time. With nonzero
-`safeTxGas`, an inner failure can return false and consume the nonce even when
-the outer transaction succeeds: verify the Safe execution outcome and destination
-effects, not just the outer receipt status.
+## Execution outcomes
+
+`execTransaction` uses the Safe's current nonce; it has no explicit nonce argument.
+Current owners and threshold also apply at execution. With nonzero `safeTxGas`,
+an inner failure can return false and consume the nonce despite an outer
+successful receipt. Verify the Safe outcome and destination effects.
+
+ExecutionSuccess and ExecutionFailure share their event signatures across these
+releases but differ in encoding:
+
+| Release, including L2 | Topics                                    | Data                      |
+| --------------------- | ----------------------------------------- | ------------------------- |
+| 1.3.0                 | Event signature                           | Transaction hash, payment |
+| 1.4.0, 1.4.1, 1.5.0   | Event signature, indexed transaction hash | Payment                   |
+
+The shared receipt verifier selects this layout from freshly inspected `VERSION()`,
+never proposal metadata. It requires one matching success from the exact Safe
+address and hash, and rejects a reverted receipt, matching failure, removed logs,
+malformed layouts, or duplicate matching success. SafeL2 inherits its base layout
+and adds SafeMultiSigTransaction. Version/hash agreement identifies a supported
+interface; it does not attest arbitrary singleton/proxy bytecode.
 
 ## Test evidence and limits
 
-`SafeExecution.t.sol` covers native and token transfers, atomic MultiSend, quorum
-changes, insufficient/duplicate/nonowner signatures, wrong nonce/chain/Safe,
-replay refusal, and inner failure with a consumed nonce. Foundry fuzzing checks:
+`SafeReleaseMatrix.t.sol` runs native/token/MultiSend effects, atomic failure,
+changing quorum, insufficient/duplicate/nonowner signatures, wrong nonce/chain/Safe,
+replay, inner failure, exact event encoding, and L2 event checks against all eight
+variants. The original fixture retains the same suite. The 144 tests include
+independent EIP-712 hash fuzzing and signed-field mutation refusal, with 256 cases
+per property in every suite.
 
-- A high-level EIP-712 reference encoder equals upstream Safe's assembly hash
-  encoder across generated complete transactions, including dynamic calldata.
-- Changing any signed transaction field invalidates the original signatures;
-  wrong-nonce signatures fail against the implicit execution nonce.
+`pnpm safe:versions` builds and starts an isolated Anvil chain, deploys all eight
+released variants, and exercises actual CLI proposal/inspection/signing/simulation/
+execution. It checks native balances, version-correct events, nonce consumption,
+owner ordering, nonowner and insufficient-quorum refusal, and replay refusal.
+`pnpm demo` separately retains native/ERC-20/MultiSend CLI coverage. Both use
+public development keys, clean up their owned local state, and send no public-chain
+transaction.
 
-These are local EOA execution tests. They do not prove passkey or physical-device
-signing, recovery without a domain, production contract identity, an audited Safu
-adapter, a public-chain execution, or a deployed coordinator.
+These are local EOA tests. They do not prove passkey or physical-device signing,
+recovery, production bytecode identity, an audited Safu adapter, public-chain
+execution, or a deployed coordinator. See [implementation state](STATE.md) for
+separate local, CI, and deployment evidence.

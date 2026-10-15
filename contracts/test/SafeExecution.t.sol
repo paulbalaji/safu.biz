@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import { Test } from "forge-std/Test.sol";
+import { Vm } from "forge-std/Vm.sol";
 import { Safe } from "safe-smart-account/Safe.sol";
 import { OwnerManager } from "safe-smart-account/base/OwnerManager.sol";
 import { Enum } from "safe-smart-account/libraries/Enum.sol";
@@ -9,7 +10,7 @@ import { MultiSendCallOnly } from "safe-smart-account/libraries/MultiSendCallOnl
 import { SafeProxyFactory } from "safe-smart-account/proxies/SafeProxyFactory.sol";
 import { TestToken } from "./fixtures/TestToken.sol";
 
-contract SafeExecutionTest is Test {
+abstract contract SafeExecutionTestBase is Test {
     struct Transaction {
         address to;
         uint256 value;
@@ -35,9 +36,10 @@ contract SafeExecutionTest is Test {
     SafeProxyFactory private factory;
 
     function setUp() public {
-        singleton = new Safe();
-        factory = new SafeProxyFactory();
-        multiSend = new MultiSendCallOnly();
+        (address implementation, address proxyFactory, address batcher) = _deployFixtures();
+        singleton = Safe(payable(implementation));
+        factory = SafeProxyFactory(proxyFactory);
+        multiSend = MultiSendCallOnly(batcher);
         safe = _createSafe(1);
         token = new TestToken(address(safe), 1000 ether);
         vm.deal(address(safe), 10 ether);
@@ -45,7 +47,10 @@ contract SafeExecutionTest is Test {
 
     function testNativeTransfer() public {
         Transaction memory transaction = _nativeTransfer();
-        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_TWO)));
+        bytes32 hash = _hash(transaction);
+        vm.recordLogs();
+        assertTrue(_execute(transaction, _sign(hash, OWNER_ONE, OWNER_TWO)));
+        _assertOutcomeLogs(vm.getRecordedLogs(), hash, true);
         assertEq(RECIPIENT.balance, 1 ether);
         assertEq(address(safe).balance, 9 ether);
         assertEq(safe.nonce(), 1);
@@ -94,7 +99,11 @@ contract SafeExecutionTest is Test {
         transaction.operation = uint8(Enum.Operation.DelegateCall);
         transaction.data = abi.encodeCall(MultiSendCallOnly.multiSend, (calls));
         bytes memory signatures = _sign(_hash(transaction), OWNER_ONE, OWNER_TWO);
-        vm.expectRevert(bytes("insufficient balance"));
+        if (keccak256(bytes(_version())) == keccak256("1.5.0")) {
+            vm.expectRevert(bytes("insufficient balance"));
+        } else {
+            vm.expectRevert(bytes("GS013"));
+        }
         _execute(transaction, signatures);
         assertEq(RECIPIENT.balance, 0);
         assertEq(token.balanceOf(RECIPIENT), 0);
@@ -148,7 +157,10 @@ contract SafeExecutionTest is Test {
         transaction.value = 0;
         transaction.safeTxGas = 100000;
         transaction.data = abi.encodeCall(TestToken.transfer, (RECIPIENT, 1001 ether));
-        assertFalse(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_TWO)));
+        bytes32 hash = _hash(transaction);
+        vm.recordLogs();
+        assertFalse(_execute(transaction, _sign(hash, OWNER_ONE, OWNER_TWO)));
+        _assertOutcomeLogs(vm.getRecordedLogs(), hash, false);
         assertEq(token.balanceOf(RECIPIENT), 0);
         assertEq(safe.nonce(), 1);
     }
@@ -246,6 +258,57 @@ contract SafeExecutionTest is Test {
         _assertNoExecution();
     }
 
+    function testVersionAndInitialQuorum() public view {
+        assertEq(safe.VERSION(), _version());
+        assertEq(safe.getThreshold(), 2);
+        assertEq(safe.getOwners().length, 3);
+    }
+
+    function _version() internal pure virtual returns (string memory) {
+        return "1.5.0";
+    }
+
+    function _isL2() internal pure virtual returns (bool) {
+        return false;
+    }
+
+    function _deployFixtures() internal virtual returns (address, address, address) {
+        return
+            (address(new Safe()), address(new SafeProxyFactory()), address(new MultiSendCallOnly()));
+    }
+
+    function _assertOutcomeLogs(Vm.Log[] memory logs, bytes32 hash, bool succeeded) private view {
+        bytes32 successTopic = keccak256("ExecutionSuccess(bytes32,uint256)");
+        bytes32 failureTopic = keccak256("ExecutionFailure(bytes32,uint256)");
+        bytes32 l2Topic = keccak256(
+            "SafeMultiSigTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes,bytes)"
+        );
+        bool sawL2;
+        uint256 outcomes;
+        for (uint256 index; index < logs.length; index++) {
+            Vm.Log memory entry = logs[index];
+            if (entry.emitter != address(safe) || entry.topics.length == 0) continue;
+            if (entry.topics[0] == l2Topic) sawL2 = true;
+            if (entry.topics[0] != successTopic && entry.topics[0] != failureTopic) continue;
+            outcomes++;
+            assertEq(entry.topics[0], succeeded ? successTopic : failureTopic);
+            if (keccak256(bytes(_version())) == keccak256("1.3.0")) {
+                assertEq(entry.topics.length, 1);
+                assertEq(entry.data.length, 64);
+                (bytes32 eventHash, uint256 payment) = abi.decode(entry.data, (bytes32, uint256));
+                assertEq(eventHash, hash);
+                assertEq(payment, 0);
+            } else {
+                assertEq(entry.topics.length, 2);
+                assertEq(entry.topics[1], hash);
+                assertEq(entry.data.length, 32);
+                assertEq(abi.decode(entry.data, (uint256)), 0);
+            }
+        }
+        assertEq(outcomes, 1);
+        assertEq(sawL2, _isL2());
+    }
+
     function _nativeTransfer() private pure returns (Transaction memory transaction) {
         transaction.to = RECIPIENT;
         transaction.value = 1 ether;
@@ -318,3 +381,5 @@ contract SafeExecutionTest is Test {
         assertEq(safe.nonce(), 0);
     }
 }
+
+contract SafeExecutionTest is SafeExecutionTestBase { }

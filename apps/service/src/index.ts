@@ -6,11 +6,13 @@ import {
   inspectProposal,
   parseProposal,
   readSafeState,
+  readSafeBalance,
   SafeReadError,
   serializeProposalInspection,
   serializeSafeState,
   type ConfiguredChains,
   type SafeRpcClient,
+  type SafeBalanceClient,
 } from "@safu/core";
 
 interface Assets {
@@ -290,7 +292,10 @@ const configurationSchema = z
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 interface AppOptions {
-  clientFactory?: (chain: ConfiguredChain, signal: AbortSignal) => SafeRpcClient;
+  clientFactory?: (
+    chain: ConfiguredChain,
+    signal: AbortSignal,
+  ) => SafeRpcClient & SafeBalanceClient;
   now?: () => number;
 }
 type ServiceContext = Context<{ Bindings: ServiceBindings }>;
@@ -494,6 +499,19 @@ export function createApp(options: AppOptions = {}) {
         clientFactory(chain, signal),
       );
       return context.json(serializeSafeState(state));
+    }),
+  );
+  app.get("/api/balance", (context) =>
+    withRead(context, async (signal) => {
+      const query = z
+        .strictObject({ chainId: chainKey, address: z.string() })
+        .parse(context.req.query());
+      const chain = selectedChain(context, Number(query.chainId));
+      const balance = await readSafeBalance(
+        { chainId: chain.chainId, safe: query.address },
+        clientFactory(chain, signal),
+      );
+      return context.json(balance);
     }),
   );
   app.post("/api/proposal/inspect", (context) =>

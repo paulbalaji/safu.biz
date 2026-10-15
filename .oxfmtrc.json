@@ -1,7 +1,12 @@
 {
   "ignorePatterns": [
     "pnpm-lock.yaml",
-    "contracts/**",
+    "contracts/**/*.sol",
+    "contracts/dependencies/**",
+    "contracts/out/**",
+    "contracts/cache/**",
+    "contracts/broadcast/**",
+    "contracts/forge-cache/**",
     "dist/**",
     "node_modules/**",
     ".turbo/**",

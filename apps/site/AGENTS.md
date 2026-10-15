@@ -21,6 +21,8 @@ third-party licenses and provenance.
 - Keep the website about the mission, design, and major milestones. Avoid code-level
   progress reports, tool versions, CLI command lists, test counts, or other copy
   that needs updating with routine repository changes.
+- Show supported Safe contract versions and whether an OpenZeppelin contract is
+  actually used. Contract compatibility is explicitly requested product information.
 - Keep planned capabilities visibly distinct from verified behavior. No invented
   audits, testimonials, stats, device compatibility, or production-readiness claims.
 - Publish the complete dist asset tree. Keep generated output,

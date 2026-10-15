@@ -12,14 +12,19 @@ verification gates. It does not attest a deployed public-chain account.
 - EOA signature recovery, duplicate/current-owner checks, low-s validation,
   deterministic owner sorting, and current-threshold packing.
 - CLI proposal export, block-pinned chain/hash/quorum inspection, local signing,
-  simulation, and direct Safe execution. Success requires a matching Safe event,
+  simulation, and direct Safe execution. Success requires a matching, version-correct Safe event,
   not merely a successful outer receipt. Accepted hashes are reported before
   receipt waiting. Inclusion is distinct from finality.
-- Pinned released Safe 1.5.0 and forge-std through Soldeer, with pristine upstream
-  source and independent Foundry success/refusal/fuzz fixtures.
+- Pinned released Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0 plus forge-std through
+  Soldeer, with pristine upstream source. Both Safe and SafeL2 variants have
+  independent Foundry success/refusal/fuzz fixtures compiled with Solidity 0.7.6.
 - Isolated Anvil CLI demo for native/ERC-20/MultiSend effects and nonce replay
   refusal, plus TypeScript-to-contract hash oracle cases.
-- Browser app for Safe state, single-call composition, canonical proposal import/review,
+- `pnpm safe:versions` exercises the actual CLI against all eight release fixtures,
+  including canonical hashes, owner signing, simulation, execution effects, event
+  layouts, and nonowner/insufficient-quorum/replay refusal.
+- Browser app with named local Safe bookmarks, a real native balance overview,
+  guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
   state before and after the wallet prompt and rejects stale proposal/account results.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
@@ -31,16 +36,33 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Supported transaction scope
 
-The initial transaction fixture is Safe 1.5.0 with EOA owners. The CLI constructs
+Supported releases are Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0, including their L2
+variants, with EOA owners. The CLI constructs
 zero-refund transactions by default. Imported proposals retain all signed fields
 and must simulate successfully before broadcast. A caller supplies the target
 Safe and RPC; the client does not yet attest live singleton/proxy bytecode.
 Arbitrary ERC-20 behavior and external target semantics need their own analysis.
 
+Receipt verification requires a unique matching success event from the selected
+Safe and rejects matching failure, removed, duplicate, or incorrectly encoded outcomes.
+Safe 1.3.0 uses a nonindexed execution hash; 1.4.0, 1.4.1, and 1.5.0 index it.
+SafeL2 inherits its release's layout. An inner failure can consume the nonce
+despite an outer successful receipt.
+
+The release matrix uses official Solidity 0.7.6 with Istanbul output, optimizer
+200 runs, and metadata bytecode hash disabled. First-party tests and the original
+1.5.0 demo fixture retain Solidity 0.8.30/Cancun. Locally compiled release sources,
+version checks, and hash agreement do not attest production bytecode identity.
+See [contract provenance](contracts.md) for exact pins and artifact paths.
+
 The Safe itself checks live authority during execution. API-side policy,
 simulation, cached readiness, or a proposal does not grant authority.
 
 ## Next slices
+
+The [generic decoding design](transaction-decoding.md) is proposed, not implemented.
+It separates exact signed bytes from standard/selector candidates and code-bound
+ABI evidence, with bounded batches and optional enrichment.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.
@@ -103,3 +125,43 @@ Cloudflare listed `ALCHEMY_API_KEY` as `secret_text`. A public example Safe read
 reached the provider and correctly returned `unsupported_safe` for its older
 version. This establishes deployed read access, not public-chain signing or
 execution. Main and PR verification included the isolated browser/Anvil fixture.
+
+## Local Safe version matrix
+
+The expanded contract suite passes 144 tests: 16 against each of eight released
+Safe/SafeL2 variants, plus 16 against the original 1.5.0 fixture. Each suite runs
+256 generated cases for independent EIP-712 hash agreement and 256 for signed
+field mutation refusal. Native/token/MultiSend effects, exact success/failure
+event layouts, L2 events, changing quorum, replay, wrong chain/Safe/nonce, and
+signature refusals are covered. A fresh Soldeer reinstall preserved the manifest
+and lock; build, native formatting, and first-party Solidity lint passed.
+
+After the core and CLI build, `pnpm exec tsx scripts/safe-versions.ts` passed
+against all eight released variants on an isolated Anvil instance. It verified
+canonical contract hashes, reversed owner input ordering, nonowner and
+insufficient-quorum refusal, simulation, version-correct execution events, native
+balance effects, nonce one, and replay refusal. Its local chain was cleaned up.
+
+This records local fixture and CLI evidence. The earlier deployment record above
+remains historical; remote CI and deployment of expanded version support require
+their own verification.
+
+## App workflow and compatibility integration
+
+The app stores only named account bookmarks locally; owners, quorum, nonce, and
+balance are read onchain. Native balance reads pin the fetched block and preserve
+base units. They are independent of signing readiness. No hosted pending queue or
+fiat valuation is inferred. Browser approval exports remain separate from execution.
+
+The expanded browser fixture checks saved-account reload/reopen, guided review,
+all signed fields, draft preservation, same-origin home navigation, and both held
+wallet connection/signature results being discarded after an account switch.
+It also checks responsive layouts at 320, 390, 768, and 1280px.
+
+The combined branch passed local build/check/test, 76 core tests, 41 app tests,
+32 service tests, eight CLI process tests, 144 Foundry tests, and 11 quality
+lifecycle tests. Both CLI demos passed, including all eight release variants.
+The full browser fixture also passed failed-RPC bookmark removal, transition
+focus, cross-tab bookmark mutation, and unavailable-storage session preservation.
+All four marketing pages passed geometry checks at six widths from 320 to 1600px.
+Remote CI, merge, deployment, and live readback are recorded separately.

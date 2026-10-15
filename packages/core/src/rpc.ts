@@ -1,6 +1,7 @@
 import { getAddress, type PublicClient } from "viem";
 import { z } from "zod";
 import { parseProposal, safeAbi, safeTransactionArgs, safeTransactionSchema } from "./index.js";
+import { safeVersionSchema, SUPPORTED_SAFE_VERSIONS } from "./versions.js";
 
 export const MAX_SAFE_OWNERS = 256;
 const chainIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -13,7 +14,7 @@ export const safeStateSchema = z
     chainId: chainIdSchema,
     safe: addressSchema,
     blockNumber: decimalSchema,
-    version: z.literal("1.5.0"),
+    version: safeVersionSchema,
     nonce: decimalSchema,
     owners: z.array(addressSchema).min(1).max(MAX_SAFE_OWNERS),
     threshold: z.number().int().min(1).max(MAX_SAFE_OWNERS),
@@ -80,8 +81,11 @@ export async function readSafeState(
     client.readContract({ ...at, functionName: "getOwners" }),
     client.readContract({ ...at, functionName: "getThreshold" }),
   ]);
-  if (version !== "1.5.0") {
-    throw new SafeReadError("unsupported_safe", "Unsupported Safe version; expected 1.5.0");
+  if (!safeVersionSchema.safeParse(version).success) {
+    throw new SafeReadError(
+      "unsupported_safe",
+      `Unsupported Safe version; supported versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")}`,
+    );
   }
   if (
     owners.length < 1 ||

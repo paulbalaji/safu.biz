@@ -3,6 +3,7 @@ import {
   configuredChainsSchema,
   proposalInspectionSchema,
   safeStateSchema,
+  safeBalanceSchema,
   type SafeProposal,
 } from "@safu/core";
 import { z } from "zod";
@@ -78,6 +79,12 @@ export const api = {
     request(
       `/api/safe?${new URLSearchParams({ chainId: String(chainId), address })}`,
       safeStateSchema,
+      signal,
+    ),
+  balance: (chainId: number, address: string, signal: AbortSignal) =>
+    request(
+      `/api/balance?${new URLSearchParams({ chainId: String(chainId), address })}`,
+      safeBalanceSchema,
       signal,
     ),
   inspect: (proposal: SafeProposal, signal: AbortSignal) =>
