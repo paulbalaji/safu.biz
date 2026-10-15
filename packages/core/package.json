@@ -22,6 +22,10 @@
     "./token-discovery": {
       "types": "./dist/token-discovery.d.ts",
       "import": "./dist/token-discovery.js"
+    },
+    "./native-batch": {
+      "types": "./dist/native-batch.d.ts",
+      "import": "./dist/native-batch.js"
     }
   },
   "scripts": {
