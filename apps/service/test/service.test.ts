@@ -13,6 +13,7 @@ import {
   createProposal,
   proposalInspectionSchema,
   safeStateSchema,
+  SUPPORTED_SAFE_VERSIONS,
 } from "@safu/core";
 import { createApp, supportedChains } from "../src/index.js";
 
@@ -41,7 +42,13 @@ const environment = {
 };
 
 function fixture(
-  options: { chainId?: number; nonce?: bigint; fail?: boolean; wait?: Promise<string> } = {},
+  options: {
+    chainId?: number;
+    nonce?: bigint;
+    fail?: boolean;
+    wait?: Promise<string>;
+    version?: string;
+  } = {},
 ) {
   const methods: string[] = [];
   const client = createPublicClient({
@@ -57,7 +64,7 @@ function fixture(
         const [call] = z.tuple([z.object({ data: z.string() }), z.string()]).parse(params);
         const selector = call.data.slice(0, 10);
         if (selector === toFunctionSelector("VERSION()"))
-          return encodeAbiParameters([{ type: "string" }], ["1.5.0"]);
+          return encodeAbiParameters([{ type: "string" }], [options.version ?? "1.5.0"]);
         if (selector === toFunctionSelector("nonce()"))
           return encodeAbiParameters([{ type: "uint256" }], [options.nonce ?? 7n]);
         if (selector === toFunctionSelector("getOwners()"))
@@ -87,6 +94,41 @@ afterEach(() => {
 });
 
 describe("read-only Worker API", () => {
+  it.each(SUPPORTED_SAFE_VERSIONS)(
+    "returns canonical state and proposal inspection for Safe %s",
+    async (version) => {
+      const { app } = fixture({ version });
+      const stateResponse = await app.request(safePath, {}, environment);
+      expect(stateResponse.status).toBe(200);
+      const state = safeStateSchema.parse(await json(stateResponse));
+      expect(state).toMatchObject({ version, safe, owners: [owner], threshold: 1, nonce: "7" });
+      const inspected = await app.request(
+        "/api/proposal/inspect",
+        inspectRequest(proposal),
+        environment,
+      );
+      expect(inspected.status).toBe(200);
+      expect(proposalInspectionSchema.parse(await json(inspected))).toMatchObject({
+        version,
+        contractHash: proposal.safeTxHash,
+        nonceMatches: true,
+      });
+    },
+  );
+  it.each(["1.2.0", "1.3.1", "1.6.0", "2.0.0", "1.5.0+custom"])(
+    "refuses unsupported Safe version %s",
+    async (version) => {
+      const { app } = fixture({ version });
+      for (const response of [
+        await app.request(safePath, {}, environment),
+        await app.request("/api/proposal/inspect", inspectRequest(proposal), environment),
+      ]) {
+        expect(response.status).toBe(422);
+        expect(apiErrorSchema.parse(await json(response)).error.code).toBe("unsupported_safe");
+      }
+    },
+  );
+
   it("is healthy with no configured RPC and exposes only chain names and IDs", async () => {
     const { app, methods } = fixture();
     expect(await json(await app.request("/api/health", {}, {}))).toEqual({ status: "ok" });

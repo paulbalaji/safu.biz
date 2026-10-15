@@ -1,6 +1,6 @@
 import {
+  assertSafeExecutionReceipt,
   inspectProposal,
-  safeAbi,
   safeTypedData,
   validateAndPackSignatures,
   encodeExecuteTransaction,
@@ -11,9 +11,7 @@ import {
   createPublicClient,
   createWalletClient,
   defineChain,
-  getAddress,
   http,
-  parseEventLogs,
   type Address,
   type PublicClient,
   type HttpTransport,
@@ -95,7 +93,7 @@ export async function executeProposal(
 ) {
   const client = connect(rpcUrl);
   const account = localAccount(privateKey);
-  const { data } = await prepareExecution(proposal, signatures, client, account.address);
+  const { data, state } = await prepareExecution(proposal, signatures, client, account.address);
   const chain = defineChain({
     id: proposal.chainId,
     name: `Chain ${proposal.chainId}`,
@@ -114,21 +112,7 @@ export async function executeProposal(
     hash: transactionHash,
     timeout: 60_000,
   });
-  const events = parseEventLogs({
-    abi: safeAbi,
-    logs: receipt.logs.filter((log) => getAddress(log.address) === proposal.safe),
-  });
-  const succeeded = events.some(
-    (event) => event.eventName === "ExecutionSuccess" && event.args.txHash === proposal.safeTxHash,
-  );
-  const failed = events.some(
-    (event) => event.eventName === "ExecutionFailure" && event.args.txHash === proposal.safeTxHash,
-  );
-  if (receipt.status !== "success" || !succeeded || failed) {
-    throw new Error(
-      `Safe execution failed or success evidence is missing; inspect ${transactionHash} before retrying`,
-    );
-  }
+  assertSafeExecutionReceipt(proposal, state.version, receipt);
   return {
     transactionHash,
     safeTxHash: proposal.safeTxHash,

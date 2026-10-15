@@ -7,6 +7,7 @@ import {
   inspectProposal,
   ownerSignatureSchema,
   parseProposal,
+  SUPPORTED_SAFE_VERSIONS,
   type OwnerSignature,
 } from "@safu/core";
 import {
@@ -17,7 +18,8 @@ import {
   signProposal,
 } from "./runtime.js";
 
-const HELP = `Safu — independent Safe transaction tools (experimental, Safe 1.5.0 EOA owners)
+const HELP = `Safu — independent Safe transaction tools (experimental, EOA owners)
+Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
 
   safu propose --chain-id <id> --safe <address> --to <address> --nonce <n>
                [--value <wei>] [--data <hex>] [--operation <0|1>] --out <file>

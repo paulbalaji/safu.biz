@@ -5,5 +5,5 @@
     "declaration": false,
     "types": ["node"]
   },
-  "include": ["scripts/demo.ts", "scripts/app-smoke.ts"]
+  "include": ["scripts/demo.ts", "scripts/app-smoke.ts", "scripts/safe-versions.ts"]
 }

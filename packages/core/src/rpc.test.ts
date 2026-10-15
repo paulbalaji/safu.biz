@@ -20,6 +20,7 @@ import {
   serializeProposalInspection,
   serializeSafeState,
 } from "./rpc.js";
+import { safeVersionSchema, SUPPORTED_SAFE_VERSIONS } from "./versions.js";
 
 const safe = "0x4444444444444444444444444444444444444444";
 const ownerA = "0x1111111111111111111111111111111111111111";
@@ -145,10 +146,34 @@ describe("shared Safe RPC reads", () => {
     expect(calls.map((call) => call.method)).toEqual(["eth_chainId"]);
   });
 
-  it("rejects unsupported Safe versions and mismatched contract hashes", async () => {
-    await expect(
-      inspectProposal(proposal, fixture({ version: "1.4.1" }).client),
-    ).rejects.toMatchObject({ code: "unsupported_safe" });
+  it.each(SUPPORTED_SAFE_VERSIONS)(
+    "accepts the explicit Safe %s state and inspection schema",
+    async (version) => {
+      const state = await inspectProposal(proposal, fixture({ version }).client);
+      expect(state.version).toBe(version);
+      expect(serializeProposalInspection(state).version).toBe(version);
+      expect(safeVersionSchema.parse(version)).toBe(version);
+    },
+  );
+
+  it.each([
+    "1.2.0",
+    "1.3.1",
+    "1.4.2",
+    "1.5.1",
+    "1.6.0",
+    "v1.4.1",
+    "1.4.1+custom",
+    "1.4.1-beta",
+    "",
+  ])("refuses unrecognized onchain version %s", async (version) => {
+    expect(safeVersionSchema.safeParse(version).success).toBe(false);
+    await expect(inspectProposal(proposal, fixture({ version }).client)).rejects.toMatchObject({
+      code: "unsupported_safe",
+    });
+  });
+
+  it("rejects mismatched contract hashes", async () => {
     await expect(
       inspectProposal(proposal, fixture({ hash: `0x${"00".repeat(32)}` }).client),
     ).rejects.toMatchObject({ code: "hash_mismatch" });
