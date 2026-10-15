@@ -194,6 +194,21 @@ export function App() {
   const previousSavedEdit = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    setDownloadedApprovals((previous) => {
+      if (!previous || previous.hash !== proposal?.safeTxHash) return undefined;
+      const retained = [
+        ...(signature ? [signature] : []),
+        ...(peerCollection?.hash === proposal.safeTxHash ? peerCollection.entries : []),
+      ];
+      const identities = new Set(retained.map((entry) => `${entry.owner}:${entry.signature}`));
+      const records = previous.records.filter((identity) => identities.has(identity));
+      return records.length === previous.records.length
+        ? previous
+        : { hash: previous.hash, records };
+    });
+  }, [proposal?.safeTxHash, signature, peerCollection]);
+
+  useEffect(() => {
     if (
       safePickerOpen &&
       safePickerPendingId &&
