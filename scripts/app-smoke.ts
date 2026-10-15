@@ -230,8 +230,8 @@ async function responsiveView(page: Page, stage: string) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.evaluate(
       () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        new Promise<void>((finished) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => finished())),
         ),
     );
     const dimensions = await page.locator("html").evaluate((element) => ({
@@ -910,8 +910,8 @@ async function main() {
       File.prototype.text = async function () {
         const text = await original.call(this);
         if (this.name === "held-approval.json") {
-          await new Promise<void>((resolve) => {
-            Reflect.set(globalThis, "__safuReleaseFile", resolve);
+          await new Promise<void>((finished) => {
+            Reflect.set(globalThis, "__safuReleaseFile", finished);
             Reflect.set(globalThis, "__safuFileWaiting", true);
           });
         }
