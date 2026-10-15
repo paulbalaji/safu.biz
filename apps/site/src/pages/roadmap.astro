@@ -9,10 +9,12 @@ import Base from "../layouts/Base.astro";
   active="roadmap"
 >
   <main id="main" class="roadmap-page">
-    <section class="roadmap-heading shell" aria-labelledby="roadmap-title">
+    <section class="roadmap-heading product-hero shell" aria-labelledby="roadmap-title">
       <div>
-        <p class="roadmap-eyebrow">THE ROAD AHEAD</p>
-        <h1 id="roadmap-title">Roadmap</h1>
+        <p class="roadmap-eyebrow product-eyebrow">ROADMAP</p>
+        <h1 id="roadmap-title" class="product-title">
+          Roadmap
+        </h1>
         <p class="roadmap-intro">
           We’re building independent Safe coordination, with proposals and approvals available
           onchain.
@@ -58,45 +60,46 @@ import Base from "../layouts/Base.astro";
         <p class="roadmap-stage-copy">
           A working local prototype establishes the transaction and owner approval model.
         </p>
-
-        <ul class="roadmap-transfer-list" aria-label="Transaction foundation">
-          <li>
-            <span class="roadmap-transfer-symbol" aria-hidden="true">
-              ↗
-            </span>
-            <div>
-              <h3>Portable transactions</h3>
-              <p>Keep the full transaction together for review.</p>
-            </div>
-            <span class="roadmap-verified" aria-label="Verified locally">
-              ✓
-            </span>
-          </li>
-          <li>
-            <span class="roadmap-transfer-symbol" aria-hidden="true">
-              ◈
-            </span>
-            <div>
-              <h3>Owner authority</h3>
-              <p>Your Safe keeps its owners and approval rules.</p>
-            </div>
-            <span class="roadmap-verified" aria-label="Verified locally">
-              ✓
-            </span>
-          </li>
-          <li>
-            <span class="roadmap-transfer-symbol" aria-hidden="true">
-              ≡
-            </span>
-            <div>
-              <h3>Independent execution</h3>
-              <p>Submit transactions directly through the Safe.</p>
-            </div>
-            <span class="roadmap-verified" aria-label="Verified locally">
-              ✓
-            </span>
-          </li>
-        </ul>
+        <div class="roadmap-stage-content">
+          <ul class="roadmap-transfer-list" aria-label="Transaction foundation">
+            <li>
+              <span class="roadmap-transfer-symbol" aria-hidden="true">
+                ↗
+              </span>
+              <div>
+                <h3>Portable transactions</h3>
+                <p>Keep the full transaction together for review.</p>
+              </div>
+              <span class="roadmap-verified" aria-label="Verified locally">
+                ✓
+              </span>
+            </li>
+            <li>
+              <span class="roadmap-transfer-symbol" aria-hidden="true">
+                ◈
+              </span>
+              <div>
+                <h3>Owner authority</h3>
+                <p>Your Safe keeps its owners and approval rules.</p>
+              </div>
+              <span class="roadmap-verified" aria-label="Verified locally">
+                ✓
+              </span>
+            </li>
+            <li>
+              <span class="roadmap-transfer-symbol" aria-hidden="true">
+                ≡
+              </span>
+              <div>
+                <h3>Independent execution</h3>
+                <p>Submit transactions directly through the Safe.</p>
+              </div>
+              <span class="roadmap-verified" aria-label="Verified locally">
+                ✓
+              </span>
+            </li>
+          </ul>
+        </div>
         <p class="roadmap-stage-foot">Working locally. The browser application is not live yet.</p>
       </article>
 
@@ -118,37 +121,38 @@ import Base from "../layouts/Base.astro";
           Researching onchain proposal and approval publication, so coordination can work without
           Safe’s hosted transaction service.
         </p>
-
-        <div class="roadmap-review-sketch" aria-label="Onchain coordination research concept">
-          <p class="roadmap-sketch-label">ONCHAIN COORDINATION / RESEARCH</p>
-          <div class="roadmap-sketch-proposal">
-            <span class="roadmap-document" aria-hidden="true">
-              <span></span>
-              <span></span>
-              <span></span>
-            </span>
-            <div>
-              <strong>Proposals & approvals</strong>
-              <span>Available beyond one service</span>
+        <div class="roadmap-stage-content">
+          <div class="roadmap-review-sketch" aria-label="Onchain coordination research concept">
+            <p class="roadmap-sketch-label">ONCHAIN COORDINATION / RESEARCH</p>
+            <div class="roadmap-sketch-proposal">
+              <span class="roadmap-document" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+              </span>
+              <div>
+                <strong>Proposals & approvals</strong>
+                <span>Available beyond one service</span>
+              </div>
+            </div>
+            <div class="roadmap-sketch-connector" aria-hidden="true">
+              ↓
+            </div>
+            <div class="roadmap-sketch-owners">
+              <span>Publish</span>
+              <span aria-hidden="true">→</span>
+              <span>Reconstruct independently</span>
             </div>
           </div>
-          <div class="roadmap-sketch-connector" aria-hidden="true">
-            ↓
+          <div class="roadmap-research-note">
+            <span class="roadmap-cross" aria-hidden="true">
+              +
+            </span>
+            <p>
+              Publish enough information for another client to read proposals, verify approvals, and
+              rebuild coordination history.
+            </p>
           </div>
-          <div class="roadmap-sketch-owners">
-            <span>Publish</span>
-            <span aria-hidden="true">→</span>
-            <span>Reconstruct independently</span>
-          </div>
-        </div>
-        <div class="roadmap-research-note">
-          <span class="roadmap-cross" aria-hidden="true">
-            +
-          </span>
-          <p>
-            Publish enough information for another client to read proposals, verify approvals, and
-            rebuild coordination history.
-          </p>
         </div>
         <p class="roadmap-stage-foot">
           Design and research. The onchain format and publication model remain open.
@@ -173,34 +177,35 @@ import Base from "../layouts/Base.astro";
           A browser application for people and agents, with independent coordination and owner
           authority kept explicit.
         </p>
-
-        <div class="roadmap-app-address">
-          <span class="roadmap-app-icon" aria-hidden="true">
-            ↗
-          </span>
-          <div>
-            <strong>app.safu.biz</strong>
-            <span>Planned application. Not live yet.</span>
+        <div class="roadmap-stage-content">
+          <div class="roadmap-app-address">
+            <span class="roadmap-app-icon" aria-hidden="true">
+              ↗
+            </span>
+            <div>
+              <strong>app.safu.biz</strong>
+              <span>Planned application. Not live yet.</span>
+            </div>
           </div>
+          <ul class="roadmap-future-list">
+            <li>
+              <h3>Browser coordination</h3>
+              <p>Review proposals and exchange approvals in one place.</p>
+            </li>
+            <li>
+              <h3>Device approvals</h3>
+              <p>Use passkeys alongside other owner signing methods.</p>
+            </li>
+            <li>
+              <h3>Independent recovery</h3>
+              <p>Recover with the Safu domain and original devices unavailable.</p>
+            </li>
+            <li>
+              <h3>Interoperable clients</h3>
+              <p>Use proposals across clients, including tools for agents.</p>
+            </li>
+          </ul>
         </div>
-        <ul class="roadmap-future-list">
-          <li>
-            <h3>Browser coordination</h3>
-            <p>Review proposals and exchange approvals in one place.</p>
-          </li>
-          <li>
-            <h3>Device approvals</h3>
-            <p>Use passkeys alongside other owner signing methods.</p>
-          </li>
-          <li>
-            <h3>Independent recovery</h3>
-            <p>Recover with the Safu domain and original devices unavailable.</p>
-          </li>
-          <li>
-            <h3>Interoperable clients</h3>
-            <p>Use proposals across clients, including tools for agents.</p>
-          </li>
-        </ul>
         <p class="roadmap-stage-foot">Planned capabilities. No release dates yet.</p>
       </article>
     </section>
@@ -251,12 +256,11 @@ import Base from "../layouts/Base.astro";
 </Base>
 
 <style>
-  .roadmap-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr);
-    align-items: center;
-    gap: 88px;
-    padding-block: 88px 72px;
+  .roadmap-stage-content {
+    min-width: 0;
+  }
+  .roadmap-stage-content > :last-child {
+    margin-bottom: 0;
   }
   .roadmap-eyebrow {
     display: flex;
@@ -269,18 +273,12 @@ import Base from "../layouts/Base.astro";
     letter-spacing: 1.3px;
     margin: 0;
   }
-  .roadmap-heading h1 {
-    font-size: clamp(64px, 7.5vw, 104px);
-    font-weight: 400;
-    letter-spacing: -5.5px;
-    margin-block: 24px;
-  }
   .roadmap-intro {
-    max-width: 420px;
-    font-size: 20px;
     line-height: 1.5;
     letter-spacing: -0.4px;
     margin: 0;
+    font-size: var(--intro-copy-size);
+    max-width: none;
   }
   .roadmap-route {
     position: relative;
@@ -338,14 +336,18 @@ import Base from "../layouts/Base.astro";
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px;
-    margin-bottom: 88px;
+    margin-bottom: var(--section-space);
+    row-gap: 0;
   }
   .roadmap-stage {
-    display: flex;
     flex-direction: column;
     min-width: 0;
     padding: 27px 25px 23px;
     border: 1px solid var(--line);
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 5;
+    row-gap: 20px;
   }
   .roadmap-stage-current {
     background: #eef2e1;
@@ -363,7 +365,7 @@ import Base from "../layouts/Base.astro";
     justify-content: space-between;
     gap: 12px;
     align-items: center;
-    margin-bottom: 35px;
+    margin-bottom: 0;
   }
   .roadmap-stage-number {
     color: #7b886d;
@@ -385,18 +387,17 @@ import Base from "../layouts/Base.astro";
     background: #929a84;
   }
   .roadmap-stage h2 {
-    font-size: clamp(26px, 2.5vw, 35px);
     font-weight: 400;
     letter-spacing: -1.2px;
     line-height: 1.12;
-    margin: 0 0 19px;
+    font-size: var(--card-title-size);
+    margin: 0;
   }
   .roadmap-stage-copy {
-    min-height: 89px;
-    font-size: 13px;
     line-height: 1.65;
     color: var(--muted);
-    margin-bottom: 25px;
+    margin-bottom: 0;
+    font-size: 14px;
   }
   .roadmap-transfer-list,
   .roadmap-future-list {
@@ -426,18 +427,18 @@ import Base from "../layouts/Base.astro";
   }
   .roadmap-transfer-list h3,
   .roadmap-future-list h3 {
-    font-size: 13px;
     line-height: 1.4;
     font-weight: 500;
     letter-spacing: -0.2px;
     margin-bottom: 5px;
+    font-size: 15px;
   }
   .roadmap-transfer-list p,
   .roadmap-future-list p {
     color: var(--muted);
-    font-size: 11px;
     line-height: 1.6;
     margin: 0;
+    font-size: 13px;
   }
   .roadmap-verified {
     margin-left: auto;
@@ -446,12 +447,12 @@ import Base from "../layouts/Base.astro";
   }
   .roadmap-stage-foot {
     padding-top: 20px;
-    margin: auto 0 0;
     border-top: 1px solid var(--line);
     color: var(--muted);
     font-family: var(--mono);
-    font-size: 9px;
     line-height: 1.7;
+    margin: 0;
+    font-size: 10px;
   }
   .roadmap-review-sketch {
     padding: 18px 15px;
@@ -573,18 +574,18 @@ import Base from "../layouts/Base.astro";
   .roadmap-readiness-inner {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 88px;
-    padding-block: 72px;
+    gap: var(--column-gap);
+    padding-block: var(--section-space);
   }
   .roadmap-readiness-copy > .roadmap-eyebrow {
     color: #c2d4af;
   }
   .roadmap-readiness h2 {
-    font-size: clamp(34px, 4vw, 49px);
     font-weight: 400;
     letter-spacing: -2px;
     line-height: 1.1;
     margin-block: 20px;
+    font-size: var(--section-title-size);
   }
   .roadmap-readiness-copy > p:not(.roadmap-eyebrow) {
     max-width: 370px;
@@ -630,18 +631,20 @@ import Base from "../layouts/Base.astro";
     margin: 0;
   }
   @media (max-width: 1100px) {
-    .roadmap-heading,
     .roadmap-readiness-inner {
-      gap: 40px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
     }
     .roadmap-stage {
       padding-inline: 18px;
     }
     .roadmap-stage h2 {
-      font-size: 27px;
+      font-size: var(--card-title-size);
+      margin: 0;
     }
     .roadmap-stage-copy {
-      min-height: 107px;
+      margin-bottom: 0;
+      font-size: 14px;
     }
     .roadmap-sketch-owners {
       gap: 6px;
@@ -652,27 +655,41 @@ import Base from "../layouts/Base.astro";
       padding: 8px 6px;
     }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 960px) {
+    .roadmap-board {
+      row-gap: 20px;
+    }
+    .roadmap-stage {
+      display: grid;
+      grid-template-rows: auto;
+      grid-row: auto;
+    }
     .roadmap-board {
       grid-template-columns: 1fr;
       gap: 20px;
-      max-width: 600px;
+      margin-bottom: var(--section-space);
+      row-gap: 20px;
     }
     .roadmap-stage {
       padding: 28px;
+      row-gap: 20px;
+      display: grid;
+      grid-template-rows: auto;
+      grid-row: auto;
     }
     .roadmap-stage-current {
       padding-top: 26px;
     }
     .roadmap-stage-top {
-      margin-bottom: 27px;
+      margin-bottom: 0;
     }
     .roadmap-stage h2 {
-      font-size: 36px;
+      font-size: var(--card-title-size);
+      margin: 0;
     }
     .roadmap-stage-copy {
-      min-height: 0;
-      max-width: 390px;
+      margin-bottom: 0;
+      font-size: 14px;
     }
     .roadmap-sketch-owners {
       gap: 12px;
@@ -683,48 +700,36 @@ import Base from "../layouts/Base.astro";
       padding: 10px 15px;
     }
     .roadmap-review-sketch {
-      max-width: 390px;
     }
     .roadmap-stage-foot {
       margin-top: 0;
+      margin: 0;
+      font-size: 10px;
     }
   }
   @media (max-width: 740px) {
-    .roadmap-heading {
-      grid-template-columns: 1fr;
-      gap: 35px;
-      padding-block: 52px 36px;
-    }
-    .roadmap-heading h1 {
-      font-size: 72px;
-      letter-spacing: -4.5px;
-      margin-block: 21px;
-    }
     .roadmap-intro {
-      font-size: 19px;
-      max-width: 350px;
+      font-size: var(--intro-copy-size);
+      max-width: none;
     }
     .roadmap-route {
       max-width: 440px;
       width: 100%;
     }
     .roadmap-board {
-      margin-bottom: 52px;
+      margin-bottom: var(--section-space);
+      row-gap: 20px;
     }
     .roadmap-readiness-inner {
       grid-template-columns: 1fr;
-      gap: 35px;
-      padding-block: 52px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
     }
     .roadmap-readiness h2 {
-      font-size: 39px;
+      font-size: var(--section-title-size);
     }
   }
   @media (max-width: 370px) {
-    .roadmap-heading h1 {
-      font-size: 62px;
-      letter-spacing: -3.5px;
-    }
     .roadmap-route {
       padding-inline: 17px;
     }
@@ -740,9 +745,14 @@ import Base from "../layouts/Base.astro";
     }
     .roadmap-stage {
       padding-inline: 20px;
+      row-gap: 20px;
+      display: grid;
+      grid-template-rows: auto;
+      grid-row: auto;
     }
     .roadmap-stage h2 {
-      font-size: 32px;
+      font-size: var(--card-title-size);
+      margin: 0;
     }
   }
 </style>

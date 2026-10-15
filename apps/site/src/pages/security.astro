@@ -35,10 +35,12 @@ const reviewFields = [
   active="security"
 >
   <main id="main" class="security-page">
-    <section class="security-hero shell" aria-labelledby="security-title">
+    <section class="security-hero product-hero shell" aria-labelledby="security-title">
       <div class="security-intro">
-        <p class="eyebrow">SAFU / SECURITY</p>
-        <h1 id="security-title">Security</h1>
+        <p class="eyebrow product-eyebrow">SECURITY</p>
+        <h1 id="security-title" class="product-title">
+          Security
+        </h1>
         <p class="security-lead">Your Safe’s owners decide what can execute.</p>
         <p class="security-copy">
           Safu coordinates proposals and approvals. It does not become an owner, lower your
@@ -271,45 +273,28 @@ const reviewFields = [
 </Base>
 
 <style>
-  .security-page h1 {
-    font-size: clamp(58px, 6.8vw, 88px);
-    letter-spacing: -4.5px;
-    line-height: 1;
-    margin-bottom: 27px;
-  }
   .security-page h2 {
-    font-size: clamp(32px, 3.4vw, 44px);
     letter-spacing: -1.8px;
     line-height: 1.12;
     font-weight: 400;
+    font-size: var(--section-title-size);
   }
   .security-page h3 {
     font-weight: 500;
   }
-  .security-hero {
-    display: grid;
-    grid-template-columns: 0.95fr 1.05fr;
-    gap: 64px;
-    align-items: center;
-    padding-block: 78px 65px;
-  }
-  .security-intro > .eyebrow {
-    color: var(--muted);
-    margin-bottom: 26px;
-  }
   .security-lead {
-    font-size: 23px;
-    line-height: 1.4;
     letter-spacing: -0.5px;
-    max-width: 360px;
-    margin-bottom: 20px;
+    font-size: var(--intro-copy-size);
+    line-height: 1.5;
+    margin-bottom: 16px;
+    max-width: none;
   }
   .security-copy {
     color: var(--muted);
     font-size: 15px;
     line-height: 1.7;
-    max-width: 385px;
-    margin-bottom: 28px;
+    max-width: 440px;
+    margin-bottom: 20px;
   }
   .security-link {
     display: inline-flex;
@@ -508,9 +493,9 @@ const reviewFields = [
   .review-section {
     display: grid;
     grid-template-columns: 0.85fr 1.15fr;
-    gap: 80px;
-    padding-block: 83px 68px;
     scroll-margin-top: 30px;
+    gap: var(--column-gap);
+    padding-block: var(--section-space);
   }
   .review-intro > .eyebrow {
     color: var(--muted);
@@ -518,6 +503,7 @@ const reviewFields = [
   .review-intro h2 {
     max-width: 310px;
     margin-top: 21px;
+    font-size: var(--section-title-size);
   }
   .review-intro > p:not(.eyebrow) {
     font-size: 15px;
@@ -554,10 +540,10 @@ const reviewFields = [
     margin: 0;
   }
   .review-field > p {
-    font-size: 12px;
     line-height: 1.65;
     color: var(--muted);
     margin-bottom: 18px;
+    font-size: 14px;
   }
   .review-field ul {
     list-style: none;
@@ -576,23 +562,24 @@ const reviewFields = [
   }
   .submission-section {
     border-top: 1px solid var(--line);
-    padding-block: 38px 78px;
+    padding-block: 32px var(--section-space);
   }
   .submission-heading {
     display: flex;
     justify-content: space-between;
-    gap: 24px;
-    align-items: baseline;
     margin-bottom: 32px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
   }
   .submission-heading > .eyebrow {
     color: var(--muted);
     flex-shrink: 0;
   }
   .submission-heading h2 {
-    font-size: 28px;
     letter-spacing: -0.8px;
     margin: 0;
+    font-size: var(--section-title-size);
   }
   .submission-steps {
     margin: 0;
@@ -620,11 +607,11 @@ const reviewFields = [
     margin-bottom: 10px;
   }
   .submission-steps p {
-    font-size: 13px;
     color: var(--muted);
     line-height: 1.65;
     margin: 0;
     max-width: 290px;
+    font-size: 14px;
   }
   .recovery-section {
     background: var(--ink);
@@ -633,9 +620,9 @@ const reviewFields = [
   .publication-section {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 80px;
     border-top: 1px solid var(--line);
-    padding-block: 45px 65px;
+    gap: var(--column-gap);
+    padding-block: 40px var(--section-space);
   }
   .publication-section .eyebrow {
     color: var(--muted);
@@ -655,10 +642,10 @@ const reviewFields = [
     margin-bottom: 0;
   }
   .recovery-inner {
-    padding-block: 70px;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 80px;
+    gap: var(--column-gap);
+    padding-block: var(--section-space);
   }
   .planned-label {
     display: inline-flex;
@@ -678,6 +665,7 @@ const reviewFields = [
   .recovery-intro h2 {
     max-width: 350px;
     margin-block: 24px;
+    font-size: var(--section-title-size);
   }
   .recovery-intro > p {
     color: #ced8c8;
@@ -715,18 +703,18 @@ const reviewFields = [
     margin-bottom: 10px;
   }
   .recovery-plans p {
-    font-size: 13px;
     line-height: 1.65;
     color: #ced8c8;
     margin: 0;
     max-width: 345px;
+    font-size: 14px;
   }
   .security-evidence {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 60px;
-    padding-block: 65px;
+    padding-block: var(--section-space);
   }
   .security-evidence > .security-link {
     flex-shrink: 0;
@@ -735,27 +723,25 @@ const reviewFields = [
     color: var(--muted);
   }
   .security-evidence h2 {
-    font-size: 31px;
     letter-spacing: -1px;
     margin-block: 16px;
+    font-size: var(--section-title-size);
   }
   .security-evidence p:not(.eyebrow) {
     max-width: 700px;
     color: var(--muted);
-    font-size: 13px;
     line-height: 1.75;
     margin-bottom: 0;
+    font-size: 14px;
   }
   @media (max-width: 1050px) {
-    .security-hero {
-      gap: 35px;
-    }
     .authority-model {
       padding-inline: 20px;
     }
     .review-section,
     .recovery-inner {
-      gap: 42px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
     }
     .review-field {
       padding-inline: 15px;
@@ -767,31 +753,22 @@ const reviewFields = [
   @media (max-width: 740px) {
     .publication-section {
       grid-template-columns: 1fr;
-      gap: 10px;
-      padding-block: 35px 42px;
+      gap: var(--column-gap);
+      padding-block: 40px var(--section-space);
     }
     .publication-copy > p {
       font-size: 13px;
     }
-    .security-hero {
-      grid-template-columns: 1fr;
-      gap: 37px;
-      padding-block: 46px 43px;
-    }
-    .security-page h1 {
-      font-size: 64px;
-      letter-spacing: -3.5px;
-      margin-bottom: 23px;
-    }
-    .security-intro > .eyebrow {
-      margin-bottom: 23px;
-    }
     .security-lead {
-      font-size: 22px;
+      font-size: var(--intro-copy-size);
+      line-height: 1.5;
+      margin-bottom: 16px;
+      max-width: none;
     }
     .security-copy {
       font-size: 14px;
-      max-width: 430px;
+      max-width: 440px;
+      margin-bottom: 20px;
     }
     .authority-model {
       padding: 22px 20px;
@@ -818,11 +795,12 @@ const reviewFields = [
     }
     .review-section {
       grid-template-columns: 1fr;
-      gap: 22px;
-      padding-block: 49px 42px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
     }
     .review-intro h2 {
       max-width: 330px;
+      font-size: var(--section-title-size);
     }
     .review-intro > p:not(.eyebrow) {
       max-width: none;
@@ -841,22 +819,25 @@ const reviewFields = [
       font-size: 16px;
     }
     .review-field > p {
-      font-size: 11px;
+      font-size: 14px;
     }
     .review-field li {
       font-size: 7px;
     }
     .submission-section {
-      padding-block: 29px 47px;
+      padding-block: 32px var(--section-space);
     }
     .submission-heading {
       display: block;
       margin-bottom: 27px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 14px;
     }
     .submission-heading h2 {
-      font-size: 28px;
       max-width: 330px;
       margin-top: 18px;
+      font-size: var(--section-title-size);
     }
     .submission-steps {
       grid-template-columns: 1fr;
@@ -878,20 +859,21 @@ const reviewFields = [
     .submission-steps p {
       grid-column: 2;
       max-width: 430px;
-      font-size: 12px;
+      font-size: 14px;
     }
     .recovery-inner {
       grid-template-columns: 1fr;
-      padding-block: 47px;
-      gap: 32px;
+      gap: var(--column-gap);
+      padding-block: var(--section-space);
     }
     .security-page h2 {
-      font-size: 35px;
       letter-spacing: -1.5px;
+      font-size: var(--section-title-size);
     }
     .recovery-intro h2 {
       max-width: 300px;
       margin-top: 20px;
+      font-size: var(--section-title-size);
     }
     .recovery-intro > p {
       font-size: 14px;
@@ -904,19 +886,19 @@ const reviewFields = [
       font-size: 16px;
     }
     .recovery-plans p {
-      font-size: 12px;
+      font-size: 14px;
     }
     .security-evidence {
       flex-direction: column;
       align-items: flex-start;
       gap: 24px;
-      padding-block: 43px;
+      padding-block: var(--section-space);
     }
     .security-evidence h2 {
-      font-size: 29px;
+      font-size: var(--section-title-size);
     }
     .security-evidence p:not(.eyebrow) {
-      font-size: 12px;
+      font-size: 14px;
     }
   }
   @media (max-width: 370px) {
@@ -941,6 +923,7 @@ const reviewFields = [
     }
     .review-field > p {
       max-width: 250px;
+      font-size: 14px;
     }
     .security-status {
       grid-template-columns: 1fr 1.5fr;
@@ -961,9 +944,6 @@ const reviewFields = [
     }
     .model-heading {
       font-size: 7px;
-    }
-    .security-page h1 {
-      font-size: 58px;
     }
     .boundary-label {
       font-size: 6px;
