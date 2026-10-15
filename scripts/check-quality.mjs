@@ -30,6 +30,7 @@ export const SCAN_POLICY = {
     "contracts/broadcast",
     "contracts/forge-cache",
     "apps/site/deploy/marketing/.cloudflare",
+    "apps/service/.cloudflare",
   ],
   oxlintArguments: [
     "--config",

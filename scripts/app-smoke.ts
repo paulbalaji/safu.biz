@@ -1,0 +1,682 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium, type Page } from "playwright";
+import {
+  createPublicClient,
+  createWalletClient,
+  encodeFunctionData,
+  getAddress,
+  http,
+  parseAbi,
+  parseEther,
+  parseEventLogs,
+  recoverTypedDataAddress,
+  serializeTypedData,
+  toHex,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type TypedData,
+} from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import { foundry } from "viem/chains";
+import {
+  createProposal,
+  encodeExecuteTransaction,
+  ownerSignatureSchema,
+  parseProposal,
+  safeAbi,
+  safeStateSchema,
+  safeTransactionArgs,
+  safeTypedData,
+  validateAndPackSignatures,
+  type SafeProposal,
+} from "@safu/core";
+
+// Public Anvil development accounts only. Never fund these accounts on a public chain.
+const mnemonic = "test test test test test test test test test test test junk";
+const deployer = mnemonicToAccount(mnemonic, { addressIndex: 0 });
+const owners = [
+  mnemonicToAccount(mnemonic, { addressIndex: 1 }),
+  mnemonicToAccount(mnemonic, { addressIndex: 2 }),
+  mnemonicToAccount(mnemonic, { addressIndex: 3 }),
+] as const;
+const recipient = mnemonicToAccount(mnemonic, { addressIndex: 4 }).address;
+const factoryAbi = parseAbi([
+  "function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)",
+  "event ProxyCreation(address indexed proxy, address singleton)",
+]);
+const setupAbi = parseAbi([
+  "function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address payable paymentReceiver)",
+]);
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function gate() {
+  let complete: (() => void) | undefined;
+  const promise = new Promise<void>((finished) => {
+    complete = finished;
+  });
+  return {
+    promise,
+    release() {
+      assert.ok(complete);
+      complete();
+    },
+  };
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("Local port unavailable");
+  const port = address.port;
+  await new Promise<void>((finished, failed) =>
+    server.close((error) => (error ? failed(error) : finished())),
+  );
+  return port;
+}
+
+function start(command: string, args: string[], environment = process.env) {
+  const child = spawn(command, args, {
+    env: environment,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
+  let output = "";
+  let failure: Error | undefined;
+  child.on("error", (error: Error) => {
+    failure = error;
+  });
+  function collect(chunk: Buffer) {
+    output = `${output}${chunk.toString()}`.slice(-12_000);
+  }
+  child.stdout.on("data", collect);
+  child.stderr.on("data", collect);
+  return {
+    child,
+    healthy() {
+      if (failure) throw failure;
+      if (child.exitCode !== null)
+        throw new Error(`${command} exited ${child.exitCode}: ${output}`);
+    },
+    logs: () => output,
+  };
+}
+
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.pid === undefined) return;
+  const pid = child.pid;
+  function signal(kind: NodeJS.Signals) {
+    try {
+      if (process.platform === "win32") child.kill(kind);
+      else process.kill(-pid, kind);
+    } catch (error) {
+      if (!record(error) || error.code !== "ESRCH") throw error;
+    }
+  }
+  const exited = once(child, "exit").then(() => true);
+  signal("SIGTERM");
+  const stopped = await Promise.race([exited, delay(3_000).then(() => false)]);
+  if (!stopped) signal("SIGKILL");
+}
+
+async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
+  try {
+    await check();
+  } catch (error) {
+    if (Date.now() >= deadline)
+      throw new Error("Local smoke fixture did not become ready", { cause: error });
+    await delay(100);
+    await eventually(check, deadline);
+  }
+}
+
+async function bytecode(path: string): Promise<Hex> {
+  const artifact: unknown = JSON.parse(await readFile(resolve("contracts/out", path), "utf8"));
+  if (
+    !record(artifact) ||
+    !record(artifact.bytecode) ||
+    typeof artifact.bytecode.object !== "string" ||
+    !/^0x[0-9a-fA-F]+$/.test(artifact.bytecode.object)
+  ) {
+    throw new Error(`Missing built contract artifact: ${path}`);
+  }
+  return `0x${artifact.bytecode.object.slice(2)}`;
+}
+
+async function emitWalletEvent(page: Page, event: string, payload: unknown) {
+  await page.evaluate(
+    ({ name, value }) => {
+      const emit: unknown = Reflect.get(globalThis, "__safuSmokeEmit");
+      if (typeof emit !== "function") throw new Error("Smoke provider missing");
+      emit(name, value);
+    },
+    { name: event, value: payload },
+  );
+}
+
+async function errorVisible(page: Page, message: RegExp) {
+  await page.getByTestId("app-error").filter({ hasText: message }).waitFor({ state: "visible" });
+}
+
+async function connectWallet(page: Page) {
+  await page.getByTestId("connect-wallet").click();
+  await page
+    .getByTestId("status-message")
+    .filter({ hasText: /Owner wallet connected/i })
+    .waitFor({ state: "visible" });
+}
+
+async function importProposal(page: Page, proposal: unknown) {
+  if (!(await page.getByTestId("proposal-import").isVisible()))
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
+  await page.getByTestId("import-proposal").click();
+}
+
+async function responsiveReview(page: Page) {
+  const screenshots = process.env.SAFU_APP_SCREENSHOTS;
+  if (screenshots !== undefined) {
+    assert.ok(isAbsolute(screenshots), "SAFU_APP_SCREENSHOTS must be an absolute scratch path");
+    assert.ok(
+      relative(process.cwd(), screenshots).startsWith(".."),
+      "Keep screenshots outside the repository",
+    );
+    await mkdir(screenshots, { recursive: true });
+  }
+  const sizes = [
+    ["desktop", 1280],
+    ["tablet", 768],
+    ["mobile", 390],
+    ["mobile-small", 320],
+  ] as const;
+  await sizes.reduce(async (previous, [label, width]) => {
+    await previous;
+    await page.setViewportSize({ width, height: 900 });
+    const dimensions = await page.locator("html").evaluate((element) => ({
+      viewport: element.clientWidth,
+      content: element.scrollWidth,
+    }));
+    assert.ok(
+      dimensions.content <= dimensions.viewport,
+      `Horizontal overflow at ${width}px: ${dimensions.content} > ${dimensions.viewport}`,
+    );
+    if (screenshots !== undefined)
+      await page.screenshot({
+        path: join(screenshots, `${label}.png`),
+        fullPage: true,
+        animations: "disabled",
+      });
+  }, Promise.resolve());
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
+function serializedSigningData(proposal: SafeProposal) {
+  const data = safeTypedData(proposal);
+  const types: TypedData = {
+    EIP712Domain: [
+      { name: "chainId", type: "uint256" },
+      { name: "verifyingContract", type: "address" },
+    ],
+    ...data.types,
+  };
+  return serializeTypedData({
+    ...data,
+    types,
+  });
+}
+
+async function main() {
+  const directory = await mkdtemp(join(tmpdir(), "safu-app-smoke-"));
+  const rpcPort = await freePort();
+  const rpcUrl = `http://127.0.0.1:${rpcPort}`;
+  const appPort = await freePort();
+  const appUrl = `http://127.0.0.1:${appPort}`;
+  const anvil = start("anvil", [
+    "--host",
+    "127.0.0.1",
+    "--port",
+    String(rpcPort),
+    "--chain-id",
+    "31337",
+    "--silent",
+  ]);
+  let worker: ReturnType<typeof start> | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    const client = createPublicClient({
+      chain: foundry,
+      transport: http(rpcUrl, { timeout: 2_000, retryCount: 0 }),
+      cacheTime: 0,
+    });
+    const wallet = createWalletClient({
+      account: deployer,
+      chain: foundry,
+      transport: http(rpcUrl, { retryCount: 0 }),
+    });
+    await eventually(async () => {
+      anvil.healthy();
+      assert.equal(await client.getChainId(), 31337);
+    }, Date.now() + 10_000);
+
+    async function deploy(path: string): Promise<Address> {
+      const receipt = await client.waitForTransactionReceipt({
+        hash: await wallet.deployContract({ abi: [], bytecode: await bytecode(path) }),
+      });
+      assert.equal(receipt.status, "success");
+      assert.ok(receipt.contractAddress);
+      return getAddress(receipt.contractAddress);
+    }
+    const singleton = await deploy("Safe.sol/Safe.json");
+    const factory = await deploy("SafeProxyFactory.sol/SafeProxyFactory.json");
+    const initializer = encodeFunctionData({
+      abi: setupAbi,
+      functionName: "setup",
+      args: [
+        owners.map((owner) => owner.address),
+        2n,
+        zeroAddress,
+        "0x",
+        zeroAddress,
+        zeroAddress,
+        0n,
+        zeroAddress,
+      ],
+    });
+    const creation = await client.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: factory,
+        abi: factoryAbi,
+        functionName: "createProxyWithNonce",
+        args: [singleton, initializer, 0n],
+      }),
+    });
+    const [created] = parseEventLogs({
+      abi: factoryAbi,
+      logs: creation.logs,
+      eventName: "ProxyCreation",
+    });
+    assert.ok(created);
+    const safe = getAddress(created.args.proxy);
+    await client.waitForTransactionReceipt({
+      hash: await wallet.sendTransaction({ to: safe, value: parseEther("1") }),
+    });
+    const proposal = createProposal({
+      chainId: 31337,
+      safe,
+      transaction: {
+        to: recipient,
+        value: parseEther("0.01").toString(),
+        data: "0x",
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+        nonce: "0",
+      },
+    });
+    const oracle = await client.readContract({
+      address: safe,
+      abi: safeAbi,
+      functionName: "getTransactionHash",
+      args: [...safeTransactionArgs(proposal.transaction), 0n],
+    });
+    assert.equal(proposal.safeTxHash, oracle);
+
+    const rpcMap = JSON.stringify({
+      "31337": {
+        name: "Local Anvil",
+        nativeCurrencySymbol: "ETH",
+        nativeCurrencyDecimals: 18,
+        rpcUrl,
+      },
+    });
+    const workerEnvironment: NodeJS.ProcessEnv = {
+      ...process.env,
+      SAFU_RPC_URLS_JSON: rpcMap,
+      WRANGLER_SEND_METRICS: "false",
+    };
+    // The smoke uses only its owned Anvil instance, including on developer hosts
+    // that already have credentials in their shell environment.
+    delete workerEnvironment.ALCHEMY_API_KEY;
+    worker = start(
+      "pnpm",
+      [
+        "--filter",
+        "@safu/service",
+        "exec",
+        "wrangler",
+        "dev",
+        "--experimental-new-config",
+        "--local",
+        "--ip",
+        "127.0.0.1",
+        "--port",
+        String(appPort),
+        "--persist-to",
+        join(directory, "worker-state"),
+        "--var",
+        `SAFU_RPC_URLS_JSON:${rpcMap}`,
+      ],
+      workerEnvironment,
+    );
+    const runningWorker = worker;
+    await eventually(async () => {
+      runningWorker.healthy();
+      const response = await fetch(`${appUrl}/api/chains`, { signal: AbortSignal.timeout(2_000) });
+      assert.equal(response.status, 200);
+      const payload: unknown = await response.json();
+      assert.ok(record(payload) && Array.isArray(payload.chains));
+      assert.ok(payload.chains.some((chain: unknown) => record(chain) && chain.chainId === 31337));
+    }, Date.now() + 30_000);
+
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const browserErrors: string[] = [];
+    const safeReads: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") browserErrors.push(message.text());
+    });
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/safe") safeReads.push(request.url());
+    });
+    const signingRequests: string[] = [];
+    const walletMethods: string[] = [];
+    let walletChainId = 31337;
+    let rejectNextSignature = false;
+    let accountsGate: Promise<void> | undefined;
+    await page.exposeFunction("__safuSmokeWallet", async (serialized: string) => {
+      const request: unknown = JSON.parse(serialized);
+      assert.ok(record(request) && typeof request.method === "string");
+      walletMethods.push(request.method);
+      switch (request.method) {
+        case "eth_accounts":
+          if (accountsGate) await accountsGate;
+          return JSON.stringify([owners[0].address]);
+        case "eth_requestAccounts":
+          return JSON.stringify([owners[0].address]);
+        case "eth_chainId":
+          return JSON.stringify(toHex(walletChainId));
+        case "eth_signTypedData_v4": {
+          signingRequests.push(request.method);
+          assert.equal(walletChainId, 31337, "App requested a signature on the wrong wallet chain");
+          assert.ok(Array.isArray(request.params));
+          const [account, data] = request.params;
+          assert.ok(typeof account === "string" && typeof data === "string");
+          assert.equal(getAddress(account), owners[0].address);
+          assert.deepEqual(
+            JSON.parse(data),
+            JSON.parse(serializedSigningData(proposal)),
+            "Browser must request the complete canonical EIP-712 payload",
+          );
+          if (rejectNextSignature) {
+            rejectNextSignature = false;
+            return JSON.stringify({ smokeRejection: true });
+          }
+          return JSON.stringify(await owners[0].signTypedData(safeTypedData(proposal)));
+        }
+        default:
+          throw new Error(`Unexpected wallet method: ${request.method}`);
+      }
+    });
+    await page.addInitScript(() => {
+      const listeners = new Map<string, Set<(value: unknown) => void>>();
+      Reflect.set(globalThis, "ethereum", {
+        async request(args: { method: string; params?: unknown[] }): Promise<unknown> {
+          const bridge: unknown = Reflect.get(globalThis, "__safuSmokeWallet");
+          if (typeof bridge !== "function") throw new Error("Smoke wallet bridge missing");
+          if (args.method === "eth_accounts")
+            Reflect.set(globalThis, "__safuSmokeAccountsWaiting", true);
+          const reply: unknown = await bridge(JSON.stringify(args));
+          if (args.method === "eth_accounts")
+            Reflect.set(globalThis, "__safuSmokeAccountsReturned", true);
+          if (typeof reply !== "string") throw new Error("Malformed smoke wallet reply");
+          const value: unknown = JSON.parse(reply);
+          if (typeof value === "object" && value !== null && "smokeRejection" in value) {
+            throw Object.assign(new Error("User rejected the request"), { code: 4001 });
+          }
+          return value;
+        },
+        on(event: string, listener: (value: unknown) => void) {
+          const entries = listeners.get(event) ?? new Set();
+          entries.add(listener);
+          listeners.set(event, entries);
+        },
+        removeListener(event: string, listener: (value: unknown) => void) {
+          listeners.get(event)?.delete(listener);
+        },
+      });
+      Reflect.set(globalThis, "__safuSmokeEmit", (event: string, value: unknown) => {
+        for (const listener of listeners.get(event) ?? []) listener(value);
+      });
+    });
+    await page.goto(appUrl);
+    await page.getByTestId("chain-select").selectOption("31337");
+    const malformed = [...safe]
+      .map((character, index) =>
+        /[a-fA-F]/.test(character)
+          ? `${safe.slice(0, index)}${character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase()}${safe.slice(index + 1)}`
+          : safe,
+      )
+      .find((candidate) => !safeStateSchema.shape.safe.safeParse(candidate).success);
+    assert.ok(malformed, "Fixture must contain an invalid mixed-case checksum");
+    await page.getByTestId("safe-address").fill(malformed);
+    const readsBeforeInvalidAddress = safeReads.length;
+    await page.getByTestId("load-safe").click();
+    await errorVisible(page, /checksum|valid Safe address/i);
+    assert.equal(safeReads.length, readsBeforeInvalidAddress, "Bad checksum must fail before RPC");
+    await page.getByTestId("safe-address").fill(safe);
+    await page.getByTestId("load-safe").click();
+    await page.getByTestId("safe-nonce").waitFor({ state: "visible" });
+    const stateResponse = await fetch(`${appUrl}/api/safe?chainId=31337&address=${safe}`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    assert.equal(stateResponse.status, 200);
+    const snapshot: unknown = await stateResponse.json();
+    assert.ok(record(snapshot));
+    assert.equal(snapshot.safe, safe);
+    assert.equal(snapshot.chainId, 31337);
+    assert.equal(snapshot.version, "1.5.0");
+    assert.equal(snapshot.nonce, "0");
+    assert.equal(snapshot.threshold, 2);
+    assert.deepEqual(
+      snapshot.owners,
+      owners.map((owner) => owner.address),
+    );
+    assert.ok(typeof snapshot.blockNumber === "string");
+
+    // A stale Connect result must not cancel a newer Load request. Hold both
+    // independently so the old wallet identity resolves while the new load waits.
+    const oldAccounts = gate();
+    const newLoad = gate();
+    accountsGate = oldAccounts.promise;
+    const readsBeforeRace = safeReads.length;
+    await page.route("**/api/safe?**", async (route) => {
+      await newLoad.promise;
+      await route.continue();
+    });
+    await page.getByTestId("connect-wallet").click();
+    await page.waitForFunction(
+      () => Reflect.get(globalThis, "__safuSmokeAccountsWaiting") === true,
+    );
+    await page.getByTestId("safe-address").fill(safe.toLowerCase());
+    const newLoadStarted = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/safe",
+    );
+    await page.getByTestId("load-safe").click();
+    await newLoadStarted;
+    oldAccounts.release();
+    await page.waitForFunction(
+      () => Reflect.get(globalThis, "__safuSmokeAccountsReturned") === true,
+    );
+    newLoad.release();
+    await page.getByTestId("safe-nonce").waitFor({ state: "visible" });
+    assert.equal(safeReads.length, readsBeforeRace + 1, "Stale Connect must not read the old Safe");
+    assert.ok((await page.getByTestId("connect-wallet").textContent())?.includes("Connect wallet"));
+    await page.unroute("**/api/safe?**");
+    accountsGate = undefined;
+
+    await page.getByTestId("transaction-to").fill(recipient);
+    await page.getByTestId("transaction-value").fill("0.01");
+    await page.getByTestId("transaction-data").fill("0x");
+    await page.getByTestId("compose-proposal").click();
+    await page.getByTestId("transaction-review").waitFor({ state: "visible" });
+    assert.ok(
+      (await page.getByTestId("proposal-hash").textContent())?.includes(proposal.safeTxHash),
+    );
+    const reviewFields = [
+      "to",
+      "operation",
+      "safeTxGas",
+      "baseGas",
+      "gasPrice",
+      "gasToken",
+      "refundReceiver",
+      "nonce",
+    ] as const;
+    await Promise.all(
+      reviewFields.map(async (field) => {
+        assert.ok(
+          (await page.getByTestId(`review-${field}`).textContent())?.includes(
+            String(proposal.transaction[field]),
+          ),
+          `Review must display the signed ${field} field`,
+        );
+      }),
+    );
+    assert.ok(
+      (await page.getByTestId("review-value").textContent())?.startsWith(
+        proposal.transaction.value,
+      ),
+    );
+    assert.equal(await page.getByTestId("review-data").inputValue(), proposal.transaction.data);
+    await responsiveReview(page);
+    const proposalDownload = page.waitForEvent("download");
+    await page.getByTestId("export-proposal").click();
+    const proposalPath = join(directory, "proposal.json");
+    await (await proposalDownload).saveAs(proposalPath);
+    assert.deepEqual(parseProposal(JSON.parse(await readFile(proposalPath, "utf8"))), proposal);
+
+    await importProposal(page, {
+      ...proposal,
+      transaction: { ...proposal.transaction, value: "1" },
+    });
+    await errorVisible(page, /hash|valid Safu proposal/i);
+    assert.equal(signingRequests.length, 0);
+    await importProposal(page, proposal);
+    await connectWallet(page);
+    walletChainId = 1;
+    // Do not emit an event: signing must read the live wallet identity itself.
+    await page.getByTestId("sign-proposal").click();
+    await errorVisible(page, /chain|network changed/i);
+    assert.equal(signingRequests.length, 0, "Wrong-chain refusal must precede wallet signing");
+    walletChainId = 31337;
+    await emitWalletEvent(page, "chainChanged", toHex(walletChainId));
+    await connectWallet(page);
+    rejectNextSignature = true;
+    await page.getByTestId("sign-proposal").click();
+    await errorVisible(page, /declin|reject/i);
+    assert.deepEqual(
+      signingRequests,
+      ["eth_signTypedData_v4"],
+      "Rejection must not trigger another signing request",
+    );
+    assert.ok(!walletMethods.includes("personal_sign") && !walletMethods.includes("eth_sign"));
+
+    await page.getByTestId("sign-proposal").click();
+    await page.getByTestId("export-signature").waitFor({ state: "visible" });
+    const signatureDownload = page.waitForEvent("download");
+    await page.getByTestId("export-signature").click();
+    const signaturePath = join(directory, "signature.json");
+    await (await signatureDownload).saveAs(signaturePath);
+    const exportedSignatures: unknown = JSON.parse(await readFile(signaturePath, "utf8"));
+    assert.ok(Array.isArray(exportedSignatures) && exportedSignatures.length === 1);
+    const first = ownerSignatureSchema.parse(exportedSignatures[0]);
+    assert.equal(first.owner, owners[0].address);
+    assert.equal(
+      getAddress(
+        await recoverTypedDataAddress({ ...safeTypedData(proposal), signature: first.signature }),
+      ),
+      first.owner,
+    );
+    const second = {
+      owner: owners[1].address,
+      signature: await owners[1].signTypedData(safeTypedData(proposal)),
+    };
+    const packed = await validateAndPackSignatures(
+      proposal,
+      [first, second],
+      owners.map((owner) => owner.address),
+      2,
+    );
+    const recipientBefore = await client.getBalance({ address: recipient });
+    const receipt = await client.waitForTransactionReceipt({
+      hash: await wallet.sendTransaction({
+        to: safe,
+        data: encodeExecuteTransaction(proposal, packed),
+      }),
+    });
+    assert.equal(receipt.status, "success");
+    const events = parseEventLogs({
+      abi: safeAbi,
+      logs: receipt.logs.filter((log) => getAddress(log.address) === safe),
+    });
+    assert.ok(
+      events.some(
+        (event) =>
+          event.eventName === "ExecutionSuccess" && event.args.txHash === proposal.safeTxHash,
+      ),
+    );
+    assert.equal(
+      await client.getBalance({ address: recipient }),
+      recipientBefore + BigInt(proposal.transaction.value),
+    );
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      1n,
+    );
+    const signatureCount = signingRequests.length;
+    // The displayed proposal was fresh before external execution. Signing must
+    // reread the nonce and refuse it without needing an import or manual refresh.
+    await page.getByTestId("sign-proposal").click();
+    await errorVisible(page, /nonce|stale/i);
+    assert.equal(
+      signingRequests.length,
+      signatureCount,
+      "Stale nonce must be refused before another signing request",
+    );
+    assert.deepEqual(browserErrors, [], "Browser must have no console errors or uncaught errors");
+    console.log(
+      "App smoke passed: same-origin Worker/assets, pinned Safe oracle/quorum, compose/import/export, browser EIP-712 signature, real Safe transfer effect, and tampered JSON/wrong-chain/rejection/stale-nonce refusals.",
+    );
+  } catch (error) {
+    if (worker) process.stderr.write(worker.logs());
+    throw error;
+  } finally {
+    if (browser) await browser.close();
+    if (worker) await stop(worker.child);
+    await stop(anvil.child);
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+await main();

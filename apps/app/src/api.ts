@@ -1,0 +1,85 @@
+import {
+  apiErrorSchema,
+  configuredChainsSchema,
+  proposalInspectionSchema,
+  safeStateSchema,
+  type SafeProposal,
+} from "@safu/core";
+import { z } from "zod";
+
+export const MAX_JSON_BYTES = 1024 * 1024;
+export class AppError extends Error {}
+
+async function readBody(response: Response): Promise<unknown> {
+  if (!response.body) throw new AppError("Safu returned an empty response. Try again.");
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.byteLength;
+    if (length > MAX_JSON_BYTES)
+      throw new AppError("Safu returned too much data. Try a different Safe.");
+    chunks.push(chunk);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new AppError("Safu returned an unreadable response. Try again.");
+  }
+}
+
+async function request<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+  body?: SafeProposal,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      signal,
+      ...(body
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : {}),
+    });
+  } catch {
+    throw new AppError(
+      signal.aborted
+        ? "The request stopped. Try again."
+        : "Could not reach Safu. Check your connection and try again.",
+    );
+  }
+  const data = await readBody(response);
+  if (!response.ok) {
+    const parsed = apiErrorSchema.safeParse(data);
+    throw new AppError(
+      parsed.success
+        ? parsed.data.error.message
+        : "Safu could not complete that request. Try again.",
+    );
+  }
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) throw new AppError("Safu returned unexpected account data. Try again.");
+  return parsed.data;
+}
+
+export const api = {
+  chains: (signal: AbortSignal) => request("/api/chains", configuredChainsSchema, signal),
+  safe: (chainId: number, address: string, signal: AbortSignal) =>
+    request(
+      `/api/safe?${new URLSearchParams({ chainId: String(chainId), address })}`,
+      safeStateSchema,
+      signal,
+    ),
+  inspect: (proposal: SafeProposal, signal: AbortSignal) =>
+    request("/api/proposal/inspect", proposalInspectionSchema, signal, proposal),
+};

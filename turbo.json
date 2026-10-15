@@ -15,7 +15,16 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
-    "typecheck": { "dependsOn": ["^build"] },
-    "test": { "dependsOn": ["build"], "outputs": [] }
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "outputs": []
+    },
+    "@safu/service#build": {
+      "dependsOn": ["^build"],
+      "outputs": [".cloudflare/**"]
+    }
   }
 }

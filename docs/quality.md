@@ -49,8 +49,10 @@ ratchet. Standalone `pnpm lint` runs both gates; components are not silently
 counted as linted JavaScript. Astro source outside this checked root and Vue or
 Svelte source require another dedicated check before being accepted.
 
-The marketing deployment package’s generated `.cloudflare/` type directory is
-excluded. Actual website scripts, Astro configuration, and the Cloudflare
+The marketing deployment package’s and app service’s generated `.cloudflare/`
+build directories are excluded by exact path. The service addition is an explicit
+policy migration: tracked generated source is still refused, and adjacent source
+files and configuration remain scanned. Actual website scripts, Astro configuration, and the Cloudflare
 deployment configuration remain in the
 independent JavaScript/TypeScript scan. No website-wide quality exclusion exists.
 This ratchet is not a claim that Markdown, YAML, shell scripts, or all future

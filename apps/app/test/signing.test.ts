@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from "vitest";
+import { safeTypedData, type ProposalInspectionSnapshot, type SafeStateSnapshot } from "@safu/core";
+import { privateKeyToAccount } from "viem/accounts";
+import { getAddress, type EIP1193Provider } from "viem";
+import { callProposal } from "../src/proposals.js";
+import { signOwnerProposal } from "../src/wallet.js";
+
+// Public synthetic key used only by this isolated test wallet.
+const owner = privateKeyToAccount(`0x${"11".repeat(32)}`);
+const safe: SafeStateSnapshot = {
+  chainId: 31337,
+  safe: getAddress("0x4444444444444444444444444444444444444444"),
+  blockNumber: "123",
+  version: "1.5.0",
+  nonce: "7",
+  owners: [owner.address],
+  threshold: 1,
+};
+const proposal = callProposal(
+  safe,
+  { to: owner.address, amount: "0", data: "0x" },
+  { nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 },
+);
+const inspection: ProposalInspectionSnapshot = {
+  ...safe,
+  contractHash: proposal.safeTxHash,
+  nonceMatches: true,
+};
+const wallet = { account: owner.address, chainId: safe.chainId };
+
+function provider() {
+  const request = vi.fn();
+  const injected: EIP1193Provider = { request, on: vi.fn(), removeListener: vi.fn() };
+  return { injected, request };
+}
+
+async function approvalProvider() {
+  const mocked = provider();
+  const raw = await owner.signTypedData(safeTypedData(proposal));
+  mocked.request
+    .mockResolvedValueOnce([owner.address])
+    .mockResolvedValueOnce("0x7a69")
+    .mockResolvedValueOnce(raw)
+    .mockResolvedValueOnce([owner.address])
+    .mockResolvedValueOnce("0x7a69");
+  return mocked;
+}
+
+describe("wallet approval context", () => {
+  it("does not contact the wallet when inspection is stale", async () => {
+    const mocked = provider();
+    await expect(
+      signOwnerProposal({
+        provider: mocked.injected,
+        proposal,
+        wallet,
+        inspect: async () => ({ ...inspection, nonce: "8", nonceMatches: false }),
+        isCurrent: () => true,
+      }),
+    ).rejects.toThrow(/nonce/);
+    expect(mocked.request).not.toHaveBeenCalled();
+  });
+  it("does not contact the wallet after proposal invalidation during inspection", async () => {
+    const mocked = provider();
+    let current = true;
+    await expect(
+      signOwnerProposal({
+        provider: mocked.injected,
+        proposal,
+        wallet,
+        inspect: async () => {
+          current = false;
+          return inspection;
+        },
+        isCurrent: () => current,
+      }),
+    ).rejects.toThrow(/discarded/);
+    expect(mocked.request).not.toHaveBeenCalled();
+  });
+  it("verifies a real EIP-712 owner signature and rechecks after the wallet prompt", async () => {
+    const mocked = await approvalProvider();
+    const inspect = vi.fn(async () => inspection);
+    const result = await signOwnerProposal({
+      provider: mocked.injected,
+      proposal,
+      wallet,
+      inspect,
+      isCurrent: () => true,
+    });
+    expect(result.signature.owner).toBe(owner.address);
+    expect(inspect).toHaveBeenCalledTimes(2);
+    expect(mocked.request.mock.calls.map(([request]) => request.method)).toEqual([
+      "eth_accounts",
+      "eth_chainId",
+      "eth_signTypedData_v4",
+      "eth_accounts",
+      "eth_chainId",
+    ]);
+  });
+  it("discards a completed wallet result after proposal invalidation", async () => {
+    const mocked = await approvalProvider();
+    const inspect = vi.fn(async () => inspection);
+    await expect(
+      signOwnerProposal({
+        provider: mocked.injected,
+        proposal,
+        wallet,
+        inspect,
+        isCurrent: () => mocked.request.mock.calls.length < 3,
+      }),
+    ).rejects.toThrow(/discarded/);
+    expect(inspect).toHaveBeenCalledTimes(1);
+  });
+  it("refuses an approval if its owner was removed while the wallet prompt was open", async () => {
+    const mocked = await approvalProvider();
+    const inspect = vi
+      .fn(async () => inspection)
+      .mockResolvedValueOnce(inspection)
+      .mockResolvedValueOnce({ ...inspection, owners: [safe.safe] });
+    await expect(
+      signOwnerProposal({
+        provider: mocked.injected,
+        proposal,
+        wallet,
+        inspect,
+        isCurrent: () => true,
+      }),
+    ).rejects.toThrow(/current owner/);
+  });
+  it("discards an otherwise valid signature if the nonce changes during the prompt", async () => {
+    const mocked = await approvalProvider();
+    const inspect = vi
+      .fn(async () => inspection)
+      .mockResolvedValueOnce(inspection)
+      .mockResolvedValueOnce({ ...inspection, nonce: "8", nonceMatches: false });
+    await expect(
+      signOwnerProposal({
+        provider: mocked.injected,
+        proposal,
+        wallet,
+        inspect,
+        isCurrent: () => true,
+      }),
+    ).rejects.toThrow(/nonce/);
+    expect(
+      mocked.request.mock.calls.filter(([request]) => request.method === "eth_signTypedData_v4"),
+    ).toHaveLength(1);
+  });
+});

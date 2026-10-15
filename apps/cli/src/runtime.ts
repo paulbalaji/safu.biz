@@ -1,7 +1,6 @@
 import {
-  parseProposal,
+  inspectProposal,
   safeAbi,
-  safeTransactionArgs,
   safeTypedData,
   validateAndPackSignatures,
   encodeExecuteTransaction,
@@ -29,40 +28,6 @@ export function connect(rpcUrl: string): PublicClient<HttpTransport, undefined> 
 }
 
 export type SafeClient = ReturnType<typeof connect>;
-
-export async function inspectProposal(input: SafeProposal, client: SafeClient) {
-  const proposal = parseProposal(input);
-  const chainId = await client.getChainId();
-  if (chainId !== proposal.chainId) throw new Error("RPC chain does not match the proposal");
-  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
-  const at = { address: proposal.safe, abi: safeAbi, blockNumber };
-  const [version, nonce, owners, threshold, contractHash] = await Promise.all([
-    client.readContract({ ...at, functionName: "VERSION" }),
-    client.readContract({ ...at, functionName: "nonce" }),
-    client.readContract({ ...at, functionName: "getOwners" }),
-    client.readContract({ ...at, functionName: "getThreshold" }),
-    client.readContract({
-      ...at,
-      functionName: "getTransactionHash",
-      args: [...safeTransactionArgs(proposal.transaction), BigInt(proposal.transaction.nonce)],
-    }),
-  ]);
-  if (version !== "1.5.0") throw new Error(`Unsupported Safe version: ${version}; expected 1.5.0`);
-  if (contractHash !== proposal.safeTxHash)
-    throw new Error("Contract and local Safe hashes disagree");
-  if (threshold > BigInt(Number.MAX_SAFE_INTEGER))
-    throw new Error("Safe threshold exceeds supported range");
-  return {
-    chainId,
-    blockNumber,
-    version,
-    nonce,
-    owners: owners.map((owner) => getAddress(owner)),
-    threshold: Number(threshold),
-    nonceMatches: nonce === BigInt(proposal.transaction.nonce),
-    contractHash,
-  };
-}
 
 function requireCurrentNonce(state: Awaited<ReturnType<typeof inspectProposal>>) {
   if (!state.nonceMatches)
