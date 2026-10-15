@@ -242,6 +242,7 @@ async function proposalHandoff(
   browser: Browser,
   appUrl: string,
   safe: Address,
+  otherSafe: Address,
   directory: string,
   oracle: (proposal: SafeProposal) => Promise<Hex>,
 ) {
@@ -482,6 +483,108 @@ async function proposalHandoff(
       0,
       "Opening a proposal must not bookmark its Safe",
     );
+
+    // Hold one real Worker response after inspecting B. The test transport ignores
+    // that request's AbortSignal so even an uncancellable late body reaches App.
+    await proposer.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.82" });
+    await proposer.getByRole("button", { name: "Open Handoff treasury", exact: true }).click();
+    await proposer.getByTestId("safe-nonce").waitFor();
+    await proposer.getByTestId("import-proposal-action").click();
+    const otherProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: otherSafe,
+      transaction: proposal.transaction,
+    });
+    await proposer.getByTestId("proposal-file").setInputFiles({
+      name: "other-safe.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(otherProposal)),
+    });
+    await proposer.getByTestId("import-proposal").click();
+    await proposer.getByTestId("transaction-review").waitFor();
+    assert.equal((await proposer.locator(".review-safe-address").textContent())?.trim(), otherSafe);
+    const restoredReads: string[] = [];
+    proposer.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/safe") restoredReads.push(url.searchParams.get("address") ?? "");
+    });
+    await proposer.evaluate(() => {
+      const original = globalThis.fetch;
+      Reflect.set(globalThis, "__safuHandoffOriginalFetch", original);
+      Reflect.set(globalThis, "__safuHandoffResponseReady", false);
+      Reflect.set(globalThis, "__safuHandoffResponseReturned", false);
+      let consumed = false;
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+        if (consumed || url.pathname !== "/api/proposal/inspect") return original(input, init);
+        consumed = true;
+        const response = await original(input, { ...init, signal: null });
+        const body = await response.text();
+        if (response.status !== 200 || new TextEncoder().encode(body).byteLength > 32 * 1024)
+          throw new Error("Unexpected real handoff inspection response");
+        Reflect.set(globalThis, "__safuHandoffResponseBody", body);
+        Reflect.set(globalThis, "__safuHandoffResponseReady", true);
+        await new Promise<void>((done) =>
+          Reflect.set(globalThis, "__safuHandoffResponseRelease", done),
+        );
+        Reflect.set(globalThis, "__safuHandoffResponseReturned", true);
+        return new Response(body, { status: response.status, headers: response.headers });
+      };
+    });
+    try {
+      const requestsBeforeBack = proposerWallet.methods.length;
+      await proposer.getByRole("button", { name: "Refresh account check" }).click();
+      await proposer.waitForFunction(
+        () => Reflect.get(globalThis, "__safuHandoffResponseReady") === true,
+      );
+      const observed: unknown = JSON.parse(
+        await proposer.evaluate(() => String(Reflect.get(globalThis, "__safuHandoffResponseBody"))),
+      );
+      assert.ok(record(observed));
+      assert.equal(observed.safe, otherSafe);
+      assert.equal(observed.contractHash, otherProposal.safeTxHash);
+      await proposer.getByTestId("edit-transaction").click();
+      await proposer.getByTestId("import-proposal-back").click();
+      await proposer.getByTestId("safe-nonce").waitFor();
+      assert.ok(
+        (await proposer.getByTestId("account-overview").textContent())?.includes(safe),
+        "Importer Back must restore the original Safe A, not imported Safe B",
+      );
+      assert.equal(
+        (await proposer.getByTestId("account-overview").locator("h1").textContent())?.trim(),
+        "Handoff treasury",
+      );
+      assert.deepEqual(
+        restoredReads,
+        [safe],
+        "Restoring another Safe's origin requires one fresh account read",
+      );
+      assert.equal(proposerWallet.methods.length, requestsBeforeBack);
+    } finally {
+      const ready = await proposer.evaluate(() => {
+        const resume: unknown = Reflect.get(globalThis, "__safuHandoffResponseRelease");
+        if (typeof resume === "function") resume();
+        const original: unknown = Reflect.get(globalThis, "__safuHandoffOriginalFetch");
+        if (typeof original !== "function") throw new Error("Missing original handoff fetch");
+        Reflect.set(globalThis, "fetch", original);
+        return Reflect.get(globalThis, "__safuHandoffResponseReady") === true;
+      });
+      if (ready)
+        await proposer.waitForFunction(
+          () => Reflect.get(globalThis, "__safuHandoffResponseReturned") === true,
+        );
+    }
+    await proposer.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    assert.ok(
+      (await proposer.getByTestId("account-overview").textContent())?.includes(safe),
+      "Late inspection of B must not replace restored Safe A",
+    );
+    assert.equal(await proposer.getByTestId("transaction-review").count(), 0);
     assert.deepEqual(errors, []);
     console.log("Independent browser proposal/approval handoff and current-owner checklist passed");
   } finally {
@@ -727,7 +830,7 @@ async function main() {
     }, Date.now() + 30_000);
 
     browser = await chromium.launch({ headless: true });
-    await proposalHandoff(browser, appUrl, handoffSafe, directory, (handoffProposal) =>
+    await proposalHandoff(browser, appUrl, handoffSafe, otherSafe, directory, (handoffProposal) =>
       client.readContract({
         address: handoffSafe,
         abi: safeAbi,
