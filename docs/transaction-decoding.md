@@ -1,8 +1,9 @@
 # Transaction explanations
 
 Safu implements a pure, offline transaction reader in `@safu/core`, consumed by
-the browser review and `safu decode --proposal <file>`. ABI discovery, proxy
-resolution, public selector lookup and token metadata remain future work.
+the browser review and `safu decode --proposal <file>`. Browser review also offers
+an explicit, optional public selector lookup. Code-associated ABI discovery,
+proxy resolution and token metadata remain future work.
 
 The goal is to explain the exact transaction owners are reviewing while keeping
 its raw fields available. An explanation does not authorize execution, establish
@@ -35,9 +36,55 @@ depth four, and 256 KiB of examined calldata. Dynamic arrays are limited to
 Budget exhaustion produces an explicit incomplete explanation with raw bytes
 preserved. Signing and export do not depend on decoding success.
 
-Optional ABI/signature evidence and bounded service lookups are follow-up work;
-they must preserve this offline behavior. No proposal database or plugin framework
-is needed for this slice.
+The optional signature lookup below preserves this offline behavior. No proposal
+database or plugin framework is needed.
+
+## Optional function lookup
+
+“Look up function candidates” queries 4byte.directory through Safu only after an
+explicit action for one call. It sends exactly its four-byte selector, never
+the Safe, target, proposal or full calldata. Expanding a batch, importing a file,
+reviewing, signing and exporting do not trigger lookups. Nested call lookups are
+available only while that call's disclosure is open.
+
+The separate shared `decodeFunctionCandidates(data, evidence)` function validates
+the `safu.function-signatures.v1` packet, recomputes each possible signature's
+selector, then requires an exact full-calldata decode/re-encode. It handles
+canonical integer, address, boolean, bytes, string, tuple and array types within
+the limits below. Unsupported types remain uninterpreted. All surviving
+interpretations remain **unverified function candidates**; even a single match
+does not establish what the selected contract implements. Source and retrieval
+time are displayed separately from signed/exported data. No directory labels
+are used to scale units or infer effects.
+
+Real collision fixtures include `transfer(address,uint256)` and
+`workMyDirefulOwner(uint256,uint256)`, both `0xa9059cbb`, both fitting the same
+complete calldata. Neither result order nor record age chooses an authority.
+Directory pagination, omitted records, unsupported encodings and resource limits
+remain explicit even when only one interpretation survives. A source failure or
+late response cannot change the proposal, approvals or execution checks.
+
+The service accepts at most 100 directory records in 64 KiB of actual streamed
+bytes. Core examines at most 32 distinct signatures, each at most 512 ASCII
+bytes, 16 arguments per tuple/list, 64 type nodes, type depth four, and static
+array expansion at most 64 leaves. Dynamic arrays are bounded to 64 entries;
+dynamic byte/string arguments to 8 KiB each. Before viem decoding, one lookup
+shares limits of 1,024 visited values, 32 KiB conservatively estimated display
+output and 256 KiB of decode/re-encode calldata work. The canonical input cap
+is still 128 KiB. Aliased offsets cannot multiply unbounded decoded output.
+Truncation is displayed as incomplete, not as a unique or verified interpretation.
+
+The selector lookup has a three-second aborting deadline, no redirects or retries,
+two separate active slots, two uncached starts per second, and six attempts per
+minute per client IP in each isolate. It does not occupy Safe/RPC read slots.
+The cache holds at most 64 entries/512 KiB of serialized packets, for one hour
+when nonempty and one minute when empty. It preserves original retrieval time
+and completeness; source Retry-After establishes a bounded cooldown. None of
+these isolate-local limits establishes a global upstream quota. A user can
+cancel a lookup; changing proposal/call or leaving review discards late results.
+
+These resource bounds do not prove Cloudflare Free CPU compatibility. The
+existing browser-execution deployment budget and billing gate remain unchanged.
 
 ## Evidence and ambiguity
 

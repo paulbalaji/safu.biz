@@ -1961,6 +1961,7 @@ export function App() {
                 <div className="review-main">
                   {explanation && (
                     <TransactionExplanation
+                      key={explanation.safeTxHash}
                       explanation={explanation}
                       nativeCurrency={proposalChain}
                     />

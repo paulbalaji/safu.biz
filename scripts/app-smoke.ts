@@ -478,12 +478,15 @@ async function main() {
     const browserErrors: string[] = [];
     const expectedBrowserErrors: string[] = [];
     const safeReads: string[] = [];
+    const functionLookups: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "error") browserErrors.push(message.text());
     });
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/safe") safeReads.push(request.url());
+      if (new URL(request.url()).pathname === "/api/function-signatures")
+        functionLookups.push(request.url());
     });
     const signingRequests: string[] = [];
     const walletMethods: string[] = [];
@@ -870,6 +873,146 @@ async function main() {
       walletCallsBeforeExplanation,
       "Decoding/review/export must not request a wallet",
     );
+    assert.equal(
+      functionLookups.length,
+      0,
+      "Import, batch expansion and review never eagerly query a selector directory",
+    );
+    // This additional review phase is a separate synthetic client; preserve the
+    // production30/min RPC budget instead of spending a later phase's allowance.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.8" });
+    // Independent browser fixture for the real collision pair. These are public
+    // signature candidates, not verified ABI/dispatch evidence for recipient.
+    const lookupPacket = {
+      schemaVersion: "safu.function-signatures.v1",
+      selector: "0xa9059cbb",
+      source: "4byte.directory",
+      retrievedAt: "2026-10-15T00:00:00.000Z",
+      complete: false,
+      signatures: [
+        { signature: "workMyDirefulOwner(uint256,uint256)", sourceRecordId: "1" },
+        { signature: "transfer(address,uint256)", sourceRecordId: "2" },
+      ],
+    };
+    const heldLookup = gate();
+    let lookupMode: "collision" | "held" | "unavailable" = "collision";
+    let heldLookupStarted = false;
+    let heldLookupReleased = false;
+    await page.route("**/api/function-signatures?*", async (route) => {
+      const url = new URL(route.request().url());
+      assert.deepEqual([...url.searchParams], [["selector", "0xa9059cbb"]]);
+      assert.equal(
+        route.request().postData(),
+        null,
+        "No proposal, address or calldata is uploaded",
+      );
+      if (lookupMode === "held") {
+        heldLookupStarted = true;
+        await heldLookup.promise;
+      }
+      await route.fulfill({
+        status: lookupMode === "unavailable" ? 502 : 200,
+        json:
+          lookupMode === "unavailable"
+            ? {
+                error: {
+                  code: "signature_lookup_unavailable",
+                  message:
+                    "Function lookup is unavailable. You can still review the original transaction.",
+                },
+              }
+            : lookupPacket,
+      });
+      if (lookupMode === "held") heldLookupReleased = true;
+    });
+    const candidateProposal = createProposal({
+      chainId: proposal.chainId,
+      safe,
+      transaction: { ...proposal.transaction, data: transferData },
+    });
+    await importProposal(page, candidateProposal);
+    await page.getByTestId("transaction-review").waitFor();
+    assert.equal(functionLookups.length, 0);
+    await page.getByTestId("lookup-function").click();
+    await eventually(
+      async () => assert.equal(await page.getByTestId("function-candidate").count(), 2),
+      Date.now() + 5000,
+    );
+    await page.getByTestId("function-lookup-incomplete").waitFor();
+    const summaries = await page
+      .getByTestId("function-candidate")
+      .locator("summary")
+      .allTextContents();
+    assert.deepEqual(
+      summaries,
+      lookupPacket.signatures.map((entry) => entry.signature),
+    );
+    await page.getByTestId("function-candidate").nth(0).locator("summary").click();
+    await page.getByTestId("function-candidate").nth(1).locator("summary").click();
+    assert.ok(
+      (await page.getByTestId("function-candidate").nth(0).textContent())?.includes(
+        BigInt(recipient).toString(),
+      ),
+    );
+    assert.ok(
+      (await page.getByTestId("function-candidate").nth(1).textContent())?.includes(recipient),
+    );
+    assert.equal(await page.getByTestId("review-data").inputValue(), transferData);
+    assert.equal(
+      await page.getByTestId("proposal-hash").textContent(),
+      candidateProposal.safeTxHash,
+    );
+    const candidateDownload = page.waitForEvent("download");
+    await page.getByTestId("export-proposal").click();
+    const candidateFile = join(directory, "function-candidates-proposal.json");
+    await (await candidateDownload).saveAs(candidateFile);
+    assert.deepEqual(JSON.parse(await readFile(candidateFile, "utf8")), candidateProposal);
+    await responsiveView(page, "function-candidates");
+    lookupMode = "held";
+    await page.getByTestId("lookup-function").click();
+    await eventually(async () => assert.equal(heldLookupStarted, true), Date.now() + 5000);
+    const nextCandidate = createProposal({
+      chainId: proposal.chainId,
+      safe,
+      transaction: {
+        ...proposal.transaction,
+        data: encodeFunctionData({
+          abi: parseAbi(["function transfer(address,uint256)"]),
+          args: [recipient, 8n],
+        }),
+      },
+    });
+    await importProposal(page, nextCandidate);
+    await page.getByTestId("transaction-review").waitFor();
+    heldLookup.release();
+    await eventually(async () => assert.equal(heldLookupReleased, true), Date.now() + 5000);
+    assert.equal(
+      await page.getByTestId("function-lookup-result").count(),
+      0,
+      "A late lookup cannot attach to a changed proposal with the same selector",
+    );
+    assert.equal(
+      await page.getByTestId("review-data").inputValue(),
+      nextCandidate.transaction.data,
+    );
+    lookupMode = "unavailable";
+    const lookupErrorsBefore = browserErrors.length;
+    await page.getByTestId("lookup-function").click();
+    await page.getByTestId("function-lookup-error").waitFor();
+    assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
+    await eventually(
+      async () => assert.equal(browserErrors.length, lookupErrorsBefore + 1),
+      Date.now() + 1000,
+    );
+    const lookupError = browserErrors[lookupErrorsBefore];
+    assert.ok(lookupError && /Failed to load resource.*502/.test(lookupError));
+    expectedBrowserErrors.push(lookupError);
+    assert.equal(
+      walletMethods.length,
+      walletCallsBeforeExplanation,
+      "Lookup success, late completion and source failure never request a wallet",
+    );
+    await page.unroute("**/api/function-signatures?*");
     await page.setExtraHTTPHeaders({});
 
     await importProposal(page, {

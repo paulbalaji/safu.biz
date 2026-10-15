@@ -76,7 +76,11 @@ simulation, cached readiness, or a proposal does not grant authority.
 The [transaction reader](transaction-decoding.md) now explains canonical proposals
 offline in the browser and CLI, with conditional token interpretations and bounded
 MultiSend expansion. Raw signed fields remain available and unchanged. Code-bound
-ABI evidence, selector lookup, proxy resolution and metadata remain future work.
+ABI evidence, proxy resolution and metadata remain future work. An optional
+per-call selector lookup now displays bounded, unverified public function
+candidates separately from the proposal. It sends only a selector and preserves
+ambiguity, source time, incomplete coverage and raw fields; no lookup is eager
+or part of signing authority. Local tests and rollout evidence remain separate.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.

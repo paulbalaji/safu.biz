@@ -12,6 +12,17 @@ import { z } from "zod";
 import { encodeCanonicalExecuteTransaction } from "./rpc.js";
 
 export {
+  decodeFunctionCandidates,
+  functionSelectorSchema,
+  functionSignaturesSchema,
+  FUNCTION_SIGNATURE_LIMITS,
+  type FunctionSignatures,
+  type FunctionCandidates,
+  type FunctionCandidate,
+  type FunctionArgumentValue,
+} from "./function-signatures.js";
+
+export {
   decodeProposal,
   DECODING_LIMITS,
   type ProposalExplanation,

@@ -4,6 +4,7 @@ import { formatUnits } from "viem";
 import { Icon } from "../Icon.js";
 import type { NativeCurrency } from "../proposals.js";
 import "./TransactionExplanation.css";
+import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 
 type Call = ProposalExplanation["root"];
 type Candidate = Call["candidates"][number];
@@ -234,6 +235,7 @@ function CallDetails({ call, currency }: { call: Call; currency: NativeCurrency 
           ))}
         </ul>
       )}
+      {call.selector !== null && <FunctionSignatureCandidates key={call.data} data={call.data} />}
       {call.children !== undefined && (
         <ol className="explanation-calls" aria-label="Possible batch calls in order">
           {call.children.map((child, index) => (
