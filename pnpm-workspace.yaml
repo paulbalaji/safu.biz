@@ -1,0 +1,17 @@
+packages:
+  - .
+  - deploy/*
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - astro
+  - cf
+  - wrangler
+  - oxfmt
+  - oxlint
+  - typescript
+  - prettier
+  - prettier-plugin-astro
+
+allowBuilds:
+  esbuild: true
+  workerd: true

@@ -1,0 +1,27 @@
+# Working on the Safu website
+
+Safu is Paul Balaji’s independent personal project. Keep this repository ready for
+public release from the first commit. First-party code is MIT licensed. Preserve
+third-party licenses and provenance.
+
+- This repository owns marketing at safu.biz and docs at docs.safu.biz. It must not
+  own app.safu.biz, Safe owner authority, wallet connections, or signing flows.
+- Use personal accounts and public dependencies only. Never copy private company
+  links, credentials, operational data, handoffs, or AI transcripts into Git.
+- Use Node from .nvmrc and pnpm from packageManager. Pin dependency versions and
+  preserve the frozen lockfile during CI.
+- Prefer static Astro components and committed Markdown. Add client JavaScript,
+  integrations, persistence, and packages only for a concrete visitor need.
+- Keep planned capabilities visibly distinct from verified behavior. No invented
+  audits, testimonials, stats, device compatibility, or production-readiness claims.
+- Shared hashed assets must accompany both deploy outputs. Keep generated output,
+  local state, secrets, and screenshots ignored.
+- Check mobile layout, semantic structure, contrast, focus, reduced motion, and
+  links after meaningful presentation changes.
+- Run check, lint, format:check, build, and verify. Cloudflare dry-run/build is local
+  verification; deployment and live readback are separate gates.
+- Use Conventional Commits. Review the final diff and preserve unrelated edits.
+- Deployment credentials must never reach untrusted pull-request checks. Use the
+  personal cf CLI account, not company infrastructure.
+
+Read README.md and docs/STATE.md before claiming commands or milestones work.
