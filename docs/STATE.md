@@ -34,6 +34,10 @@ verification gates. It does not attest a deployed public-chain account.
   guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks
   state before and after the wallet prompt and rejects stale proposal/account results.
+- Explicit installed-wallet choice uses bounded EIP-6963 discovery with a legacy
+  option. Only the selected provider receives permission requests. Changing wallets
+  preserves genuine approvals and accepted submission references, refuses stale
+  unfinished results and never queues a second open wallet prompt.
 - Local approval-file collection verifies each supplied EOA signature before merging
   across files, counts each current owner once, and exports sorted CLI-compatible
   approvals. Counts and ownership are qualified by the displayed block snapshot.

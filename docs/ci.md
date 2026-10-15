@@ -32,6 +32,7 @@ pnpm safe:versions
 pnpm exec playwright install --with-deps chromium
 pnpm app:smoke
 SAFU_REVIEW_SCREENSHOTS=/tmp/safu-review-layout pnpm app:review-layout
+pnpm app:wallets
 ```
 
 The build installs the accepted Soldeer contract dependencies and produces the
@@ -49,6 +50,12 @@ browser. It checks native, refund, delegatecall and expanded batch review at fou
 widths, preserving all ten signed fields before the single owner approval action,
 then collection and execution. It checks actual keyboard order, overflow and the
 absence of eager wallet or API actions; it is not contract execution evidence.
+
+The wallet-choice fixture uses two synthetic providers and a conflicting legacy
+provider. It checks explicit provider routing, real EIP-712 recovery, stale
+permission/signature refusal, late accepted references, event-hook failures,
+keyboard focus and four widths. Its APIs and submitted hashes are synthetic;
+actual chain effects remain the separate Worker/Anvil fixture's responsibility.
 
 The final step checks that dependency manifests, lockfiles, and the accepted
 quality baseline were not rewritten. CI never regenerates either lockfiles or

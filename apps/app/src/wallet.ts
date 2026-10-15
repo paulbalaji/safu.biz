@@ -11,17 +11,9 @@ import { z } from "zod";
 import { AppError } from "./api.js";
 import { assertInspection } from "./proposals.js";
 
-declare global {
-  interface Window {
-    ethereum?: EIP1193Provider;
-  }
-}
 export interface WalletIdentity {
   account: Address;
   chainId: number;
-}
-export function injectedProvider(): EIP1193Provider | undefined {
-  return typeof window === "undefined" ? undefined : window.ethereum;
 }
 const accountsSchema = z.array(z.string()).max(256);
 const chainSchema = z

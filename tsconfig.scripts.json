@@ -9,6 +9,7 @@
   "include": [
     "scripts/demo.ts",
     "scripts/app-smoke.ts",
+    "scripts/wallet-choice-smoke.ts",
     "scripts/safe-versions.ts",
     "scripts/publication.ts"
   ]
