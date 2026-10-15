@@ -66,7 +66,10 @@ are bounded to 256. Version/hash checks do not attest arbitrary deployment
 bytecode or the meaning of arbitrary transaction targets.
 
 JSON input is limited to 1 MiB of actual streamed bytes, with a five-second body
-deadline. RPC requests use no retries, a five-second transport timeout, and a
+deadline. RPC responses are bounded to 1 MiB of actual streamed bytes before JSON parsing.
+Contract-selected CCIP Read gateways are disabled, redirects are not followed,
+and the default transport permits only chain ID, block number, balance and
+contract-call reads. RPC requests use no retries, a five-second transport timeout, and a
 ten-second total read deadline with cancellation. Admission is bounded to eight
 concurrent reads and thirty attempts per minute per client IP within an isolate;
 the rate map has at most 512 entries. These local bounds do not establish a

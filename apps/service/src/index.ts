@@ -420,7 +420,14 @@ export function createApp(options: AppOptions = {}) {
     options.clientFactory ??
     ((chain, signal) =>
       createPublicClient({
-        transport: http(chain.rpcUrl, { timeout: 5000, retryCount: 0, fetchOptions: { signal } }),
+        ccipRead: false,
+        transport: http(chain.rpcUrl, {
+          timeout: 5000,
+          retryCount: 0,
+          maxResponseBodySize: MAX_BODY_BYTES,
+          fetchOptions: { signal, redirect: "manual" },
+          methods: { include: ["eth_chainId", "eth_blockNumber", "eth_getBalance", "eth_call"] },
+        }),
       }));
   let activeReads = 0;
   let activeDiscovery = 0;
