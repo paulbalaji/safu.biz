@@ -8,6 +8,7 @@ import {
   type Hex,
 } from "viem";
 import { z } from "zod";
+import { safeTransactionSchema } from "./index.js";
 import {
   approvalReferencesSchema,
   recoverEoaSignaturePublication,
@@ -31,11 +32,8 @@ export const PUBLICATION_HISTORY_LIMITS = {
   resultBytes: 1024 * 1024,
 } as const;
 const UINT256_MAX = (1n << 256n) - 1n;
-const decimal = z
-  .string()
-  .max(78)
-  .regex(/^(0|[1-9][0-9]*)$/)
-  .refine((value) => BigInt(value) <= UINT256_MAX, "Block exceeds uint256");
+// Pipeline stops oversized strings before grammar/BigInt, and reuses the canonical uint256 rule.
+const decimal = z.string().max(78).pipe(safeTransactionSchema.shape.nonce);
 const address = z
   .string()
   .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
@@ -50,12 +48,17 @@ export const publicationHistoryScopeSchema = z
     fromBlock: decimal,
     toBlock: decimal,
   })
-  .refine(
-    (scope) =>
-      BigInt(scope.toBlock) >= BigInt(scope.fromBlock) &&
-      BigInt(scope.toBlock) - BigInt(scope.fromBlock) < BigInt(PUBLICATION_HISTORY_LIMITS.blocks),
-    "Select between one and ten inclusive blocks",
-  );
+  .transform((scope, context) => {
+    // Transforms run only after every field validated; malformed child strings never reach BigInt.
+    if (
+      BigInt(scope.toBlock) < BigInt(scope.fromBlock) ||
+      BigInt(scope.toBlock) - BigInt(scope.fromBlock) >= BigInt(PUBLICATION_HISTORY_LIMITS.blocks)
+    ) {
+      context.addIssue({ code: "custom", message: "Select between one and ten inclusive blocks" });
+      return z.NEVER;
+    }
+    return scope;
+  });
 export type PublicationHistoryScope = z.infer<typeof publicationHistoryScopeSchema>;
 export type PublicationHistoryClient = Pick<
   PublicClient,

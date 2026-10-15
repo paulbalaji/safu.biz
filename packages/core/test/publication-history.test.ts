@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import {
   createPublicClient,
@@ -251,6 +251,22 @@ describe("bounded publication history", () => {
     await expect(scanPublishedProposals({ ...scope, ...change }, input.client)).rejects.toThrow();
     expect(input.requests).toEqual([]);
   });
+
+  it.each(["oops", "0x10", "1".repeat(100_000)])(
+    "does not allocate a bigint for malformed/oversized scope fields",
+    (fromBlock) => {
+      const bigint = vi.spyOn(globalThis, "BigInt");
+      try {
+        expect(publicationHistoryScopeSchema.safeParse({ ...scope, fromBlock }).success).toBe(
+          false,
+        );
+        expect(bigint).not.toHaveBeenCalledWith(fromBlock);
+      } finally {
+        bigint.mockRestore();
+      }
+    },
+  );
+
   it("validates zero/max uint256 and one/ten-block span boundaries", () => {
     expect(
       publicationHistoryScopeSchema.parse({ ...scope, fromBlock: "0", toBlock: "0" }).toBlock,
