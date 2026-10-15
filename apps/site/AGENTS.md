@@ -14,7 +14,7 @@ third-party licenses and provenance.
 - Prefer static Astro components and committed Markdown. Add client JavaScript,
   integrations, persistence, and packages only for a concrete visitor need.
 - Use plain page titles and copy. Avoid dash-separated titles, slogans, and
-  developer/contributor content on product pages. The footer credit is "a pbio project".
+  developer/contributor content on product pages. Keep public branding standalone; do not add a personal project credit.
 - State the project goal clearly: remove reliance on Safe Transaction Service and
   move more proposal and approval coordination onchain. Keep planned onchain
   publication distinct from the current local CLI.

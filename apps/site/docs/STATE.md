@@ -7,7 +7,7 @@ the research gist.
 
 Content describes the mission, design goals, and major milestones rather than
 routine repository changes. Architecture, security, and roadmap have their own
-visual diagrams and cards. The footer credits "a pbio project".
+visual diagrams and cards. Public branding is standalone, with no personal project credit.
 
 Safe already supplies account authorization, execution, and onchain hash approval.
 Safu’s planned contribution is complete pending proposal data, discoverable approval
