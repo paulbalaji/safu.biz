@@ -190,6 +190,7 @@ export function App() {
     hash: string;
     recovery: TransactionInputRecovery;
   }>();
+  const [ownerDisclosure, setOwnerDisclosure] = useState<{ hash: string; open: boolean }>();
   const [executionPlan, setExecutionPlan] = useState<BrowserExecutionPlan>();
   const [executionPhase, setExecutionPhase] = useState<ExecutionActionsProps["phase"]>("idle");
   const [executionError, setExecutionError] = useState<string>();
@@ -1592,6 +1593,33 @@ export function App() {
     ...(signature ? [signature] : []),
     ...peerEntries.filter((entry) => entry.owner !== signature?.owner),
   ].filter((entry) => currentOwners.includes(entry.owner));
+  const matchingInspection =
+    proposal &&
+    inspection?.safe === proposal.safe &&
+    inspection.chainId === proposal.chainId &&
+    inspection.contractHash === proposal.safeTxHash
+      ? inspection
+      : undefined;
+  const quorumCollected =
+    matchingInspection !== undefined &&
+    proposal !== undefined &&
+    matchingInspection.nonceMatches &&
+    matchingInspection.nonce === proposal.transaction.nonce &&
+    executionSignatures.length >= matchingInspection.threshold;
+  const walletApprovalCollected =
+    wallet !== undefined &&
+    matchingInspection !== undefined &&
+    matchingInspection.owners.includes(wallet.account) &&
+    retainedApprovals.some((entry) => entry.owner === wallet.account);
+  useEffect(() => {
+    setOwnerDisclosure((previous) =>
+      proposal
+        ? previous?.hash === proposal.safeTxHash
+          ? previous
+          : { hash: proposal.safeTxHash, open: !quorumCollected }
+        : undefined,
+    );
+  }, [proposal?.safeTxHash, quorumCollected]);
   const executionBlocked = !proposal
     ? "Review a proposal first."
     : (browserExecutionPolicyReason(proposal) ??
@@ -1605,6 +1633,7 @@ export function App() {
                 inspection.safe !== proposal.safe ||
                 inspection.chainId !== proposal.chainId ||
                 inspection.contractHash !== proposal.safeTxHash ||
+                inspection.nonce !== proposal.transaction.nonce ||
                 !inspection.nonceMatches
               ? "Refresh the account check and resolve any nonce conflict."
               : executionSignatures.length < inspection.threshold
@@ -1641,6 +1670,148 @@ export function App() {
     </>
   );
   const explanation = useMemo(() => (proposal ? decodeProposal(proposal) : undefined), [proposal]);
+
+  const ownerPanel = proposal ? (
+    <details
+      key="owner-approval"
+      className="owner-approval-disclosure"
+      data-testid="owner-approval-disclosure"
+      data-optional={quorumCollected}
+      open={
+        !quorumCollected ||
+        (ownerDisclosure?.hash === proposal.safeTxHash ? ownerDisclosure.open : !quorumCollected)
+      }
+      onToggle={(event) =>
+        setOwnerDisclosure({ hash: proposal.safeTxHash, open: event.currentTarget.open })
+      }
+    >
+      <summary>
+        {signature ? "Recorded owner approval" : "Add another owner approval (optional)"}
+      </summary>
+      <section
+        className="owner-approval"
+        aria-labelledby="owner-approval-heading"
+        data-testid="owner-approval"
+      >
+        <div className="owner-approval-heading">
+          <div>
+            <p className="eyebrow">OWNER APPROVAL</p>
+            <h2 id="owner-approval-heading">Your approval</h2>
+          </div>
+          {signature && <span className="quiet-badge">Signed by {short(signature.owner)}</span>}
+        </div>
+        <div className="wallet-status">
+          <span className={`connection-dot${wallet ? " connected" : ""}`} />
+          <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
+        </div>
+        {walletWrongChain && <p className="inline-error">Your wallet is on another network.</p>}
+        {walletNotOwner && (
+          <p className="inline-error">
+            This wallet can pay network fees, but cannot approve as an owner.
+          </p>
+        )}
+        {walletBusy && pending === undefined && (
+          <p className="field-note">
+            A previous wallet request is still open. Finish or reject it before starting another.
+          </p>
+        )}
+        {walletApprovalCollected && (
+          <p className="field-note" data-testid="connected-approval">
+            An approval from this wallet is already in the collection.
+          </p>
+        )}
+        <div className="owner-approval-buttons">
+          {!wallet && (
+            <button
+              className="button button-light full-width"
+              type="button"
+              onClick={() => void connectWallet()}
+              disabled={walletBusy || busy}
+            >
+              Connect wallet
+            </button>
+          )}
+          {!signature && (
+            <button
+              className="button button-dark full-width"
+              data-testid="sign-proposal"
+              type="button"
+              disabled={signBlocked || walletApprovalCollected}
+              onClick={() => void sign()}
+            >
+              Approve in wallet{" "}
+              <span>
+                <Icon name="arrowUpRight" />
+              </span>
+            </button>
+          )}
+        </div>
+        <p className="field-note">
+          Approval signs the exact fields shown here. It does not send funds or execute this
+          transaction.
+        </p>
+      </section>
+    </details>
+  ) : null;
+  const recoveryPanel = proposal ? (
+    recoveredEvidence?.hash === proposal.safeTxHash ? (
+      <RecoveryEvidence
+        key="recovery-evidence"
+        proposalHash={proposal.safeTxHash}
+        recovery={recoveredEvidence.recovery}
+      />
+    ) : null
+  ) : null;
+  const collectionPanel = proposal ? (
+    <ApprovalCollection
+      key={proposal.safeTxHash}
+      proposal={proposal}
+      inspection={inspection}
+      ownSignature={signature}
+      connectedOwner={wallet?.account}
+      entries={peerEntries}
+      onEntriesChange={changeApprovals}
+      disabled={pending !== undefined || walletBusy}
+      onBusyChange={setCollectingApprovals}
+      onMessage={setFeedback}
+      onExport={recordApprovalExport}
+      onError={setError}
+    />
+  ) : null;
+  const executionPanel = proposal ? (
+    <ExecutionActions
+      key="execution-actions"
+      phase={executionPhase}
+      disabledReason={executionBlocked}
+      error={executionError}
+      sender={wallet?.account}
+      ownerInSnapshot={
+        wallet && matchingInspection
+          ? matchingInspection.owners.includes(wallet.account)
+          : undefined
+      }
+      onConnectWallet={
+        quorumCollected && !submission && !browserExecutionPolicyReason(proposal)
+          ? connectWallet
+          : undefined
+      }
+      simulation={
+        executionPlan
+          ? {
+              blockNumber: executionPlan.simulation.state.blockNumber,
+              blockHash: executionPlan.simulation.blockHash,
+              gas: executionPlan.simulation.gas,
+              gasPrice: executionPlan.simulation.gasPrice,
+              sender: executionPlan.simulation.sender,
+            }
+          : undefined
+      }
+      canExecute={executionPlan !== undefined && executionBlocked === undefined}
+      busy={busy || walletBusy}
+      onSimulate={() => void simulateExecution()}
+      onExecute={() => void executeTransaction()}
+    />
+  ) : null;
 
   return (
     <div className="app">
@@ -2725,17 +2896,10 @@ export function App() {
                 <Icon name="arrowLeft" />{" "}
                 {proposalSource === "import" ? "Back to import" : "Edit transaction"}
               </button>
-              <div className="step-label">
-                <span>1. Details</span>
-                <span className={!signature ? "active" : ""}>2. Review</span>
-                <span className={signature ? "active" : ""}>3. Approval</span>
-              </div>
               <div className="review-heading">
                 <div>
-                  <p className="eyebrow">
-                    {signature ? "OWNER APPROVAL" : "CHECK BEFORE APPROVING"}
-                  </p>
-                  <h1 tabIndex={-1}>{signature ? "Approval ready" : "Review transaction"}</h1>
+                  <p className="eyebrow">TRANSACTION REVIEW</p>
+                  <h1 tabIndex={-1}>Review transaction</h1>
                 </div>
                 {inspection && (
                   <span className={`quiet-badge${inspection.nonceMatches ? "" : " conflict"}`}>
@@ -2743,6 +2907,16 @@ export function App() {
                   </span>
                 )}
               </div>
+              <p className="review-approval-status" data-testid="review-approval-status">
+                {matchingInspection
+                  ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
+                  : "Current owner approvals are not checked. Refresh the account check."}
+                {matchingInspection &&
+                  !quorumCollected &&
+                  (!matchingInspection.nonceMatches ||
+                    matchingInspection.nonce !== proposal.transaction.nonce) &&
+                  " This proposal's nonce is not current."}
+              </p>
               {signature && (
                 <div className="approval-success">
                   <span className="success-icon" aria-hidden="true">
@@ -2840,110 +3014,9 @@ export function App() {
                     approval file. Download collected approvals before leaving this review; they are
                     kept only in this tab and cleared on navigation.
                   </p>
-                  <section
-                    className="owner-approval"
-                    aria-labelledby="owner-approval-heading"
-                    data-testid="owner-approval"
-                  >
-                    <div className="owner-approval-heading">
-                      <div>
-                        <p className="eyebrow">OWNER APPROVAL</p>
-                        <h2 id="owner-approval-heading">Your approval</h2>
-                      </div>
-                      {signature && (
-                        <span className="quiet-badge">Signed by {short(signature.owner)}</span>
-                      )}
-                    </div>
-                    <div className="wallet-status">
-                      <span className={`connection-dot${wallet ? " connected" : ""}`} />
-                      <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
-                    </div>
-                    {walletWrongChain && (
-                      <p className="inline-error">Your wallet is on another network.</p>
-                    )}
-                    {walletNotOwner && (
-                      <p className="inline-error">
-                        This wallet can pay network fees, but cannot approve as an owner.
-                      </p>
-                    )}
-                    {walletBusy && pending === undefined && (
-                      <p className="field-note">
-                        A previous wallet request is still open. Finish or reject it before starting
-                        another.
-                      </p>
-                    )}
-                    <div className="owner-approval-buttons">
-                      {!wallet && (
-                        <button
-                          className="button button-light full-width"
-                          type="button"
-                          onClick={() => void connectWallet()}
-                          disabled={walletBusy || busy}
-                        >
-                          Connect wallet
-                        </button>
-                      )}
-                      {!signature && (
-                        <button
-                          className="button button-dark full-width"
-                          data-testid="sign-proposal"
-                          type="button"
-                          disabled={signBlocked}
-                          onClick={() => void sign()}
-                        >
-                          Approve in wallet{" "}
-                          <span>
-                            <Icon name="arrowUpRight" />
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                    <p className="field-note">
-                      Approval signs the exact fields shown here. It does not send funds or execute
-                      this transaction.
-                    </p>
-                  </section>
-                  {recoveredEvidence?.hash === proposal.safeTxHash && (
-                    <RecoveryEvidence
-                      proposalHash={proposal.safeTxHash}
-                      recovery={recoveredEvidence.recovery}
-                    />
-                  )}
-                  <ApprovalCollection
-                    key={proposal.safeTxHash}
-                    proposal={proposal}
-                    inspection={inspection}
-                    ownSignature={signature}
-                    connectedOwner={wallet?.account}
-                    entries={peerEntries}
-                    onEntriesChange={changeApprovals}
-                    disabled={pending !== undefined || walletBusy}
-                    onBusyChange={setCollectingApprovals}
-                    onMessage={setFeedback}
-                    onExport={recordApprovalExport}
-                    onError={setError}
-                  />
-                  <ExecutionActions
-                    phase={executionPhase}
-                    disabledReason={executionBlocked}
-                    error={executionError}
-                    sender={wallet?.account}
-                    simulation={
-                      executionPlan
-                        ? {
-                            blockNumber: executionPlan.simulation.state.blockNumber,
-                            blockHash: executionPlan.simulation.blockHash,
-                            gas: executionPlan.simulation.gas,
-                            gasPrice: executionPlan.simulation.gasPrice,
-                            sender: executionPlan.simulation.sender,
-                          }
-                        : undefined
-                    }
-                    canExecute={executionPlan !== undefined && executionBlocked === undefined}
-                    busy={busy || walletBusy}
-                    onSimulate={() => void simulateExecution()}
-                    onExecute={() => void executeTransaction()}
-                  />
+                  {quorumCollected
+                    ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
+                    : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}
                 </div>
               </div>
             </section>

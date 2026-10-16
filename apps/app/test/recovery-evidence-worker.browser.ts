@@ -51,6 +51,65 @@ async function fields(page: Page, proposal: SafeProposal) {
     proposal.safeTxHash,
   );
 }
+async function reviewLayout(page: Page, proposal: SafeProposal) {
+  return page.evaluate((transactionFields) => {
+    const execution = document.querySelector('[data-testid="execution-actions"]');
+    const collection = document.querySelector(".approval-collection");
+    const evidence = document.querySelector('[data-testid="recovery-evidence"]');
+    const hash = document.querySelector('[data-testid="proposal-hash"]');
+    const simulate = document.querySelector('[data-testid="simulate-execution"]');
+    const owner = document.querySelector('[data-testid="owner-approval"]');
+    const ownerDetails = owner?.closest("details");
+    const connect = Array.from(execution?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.trim() === "Connect wallet for fees",
+    );
+    const nextAction = connect ?? owner?.querySelector("button");
+    const safe = document.querySelector(".review-safe-address");
+    return {
+      width: innerWidth,
+      pageHeight: document.documentElement.scrollHeight,
+      executionBeforeCollection: Boolean(
+        execution &&
+        collection &&
+        execution.compareDocumentPosition(collection) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      evidenceBeforeExecution: Boolean(
+        evidence &&
+        execution &&
+        evidence.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      signedFieldsBeforeExecution: transactionFields.every((field) => {
+        const element = document.querySelector(`[data-testid="review-${field}"]`);
+        return Boolean(
+          element &&
+          execution &&
+          element.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+      }),
+      safeBeforeExecution: Boolean(
+        safe &&
+        execution &&
+        safe.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      hashBeforeExecution: Boolean(
+        hash &&
+        execution &&
+        hash.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      contextualFeeConnect: Boolean(connect),
+      optionalOwnerCollapsed: Boolean(ownerDetails && !ownerDetails.open),
+      nextActionLabel: nextAction?.textContent?.trim() ?? null,
+      hashToNextActionPixels:
+        nextAction && hash
+          ? Math.round(nextAction.getBoundingClientRect().top - hash.getBoundingClientRect().bottom)
+          : null,
+      hashToSimulationPixels:
+        simulate && hash && simulate.getClientRects().length > 0
+          ? Math.round(simulate.getBoundingClientRect().top - hash.getBoundingClientRect().bottom)
+          : null,
+    };
+  }, Object.keys(proposal.transaction));
+}
 /** Actual publication evidence and Worker responses; no API/RPC/source mock. */
 export async function runRecoveryEvidenceWorkerBrowser(
   browser: Browser,
@@ -192,6 +251,7 @@ export async function runRecoveryEvidenceWorkerBrowser(
       JSON.parse(await readFile(input.mainEvidence.evidenceFile, "utf8")),
     );
     const geometry: { width: number; scroll: number }[] = [];
+    const quorumLayout: Awaited<ReturnType<typeof reviewLayout>>[] = [];
     await [320, 390, 768, 1280].reduce(async (previous, width) => {
       await previous;
       await first.setViewportSize({ width, height: 900 });
@@ -202,11 +262,47 @@ export async function runRecoveryEvidenceWorkerBrowser(
       }));
       assert.ok(dimensions.scroll <= dimensions.width);
       geometry.push(dimensions);
+      quorumLayout.push(await reviewLayout(first, input.mainEvidence.proposal));
       await first.screenshot({
         path: join(input.reportDirectory, `recovery-evidence-${width}.png`),
         fullPage: true,
       });
     }, Promise.resolve());
+    console.log(JSON.stringify({ phase: "retained-quorum-layout", quorumLayout }));
+    assert.ok(
+      quorumLayout.every((layout) => layout.executionBeforeCollection),
+      "A complete matching recovered quorum places execution before the large approval collection",
+    );
+    assert.ok(
+      quorumLayout.every(
+        (layout) =>
+          layout.evidenceBeforeExecution &&
+          layout.signedFieldsBeforeExecution &&
+          layout.safeBeforeExecution &&
+          layout.hashBeforeExecution,
+      ),
+      "All ten signed fields, full Safe/hash and unverified evidence remain before execution",
+    );
+    assert.ok(quorumLayout.every((layout) => layout.contextualFeeConnect));
+    assert.ok(quorumLayout.every((layout) => layout.optionalOwnerCollapsed));
+    assert.equal(await first.getByTestId("sign-proposal").count(), 1);
+    assert.equal(await first.getByTestId("sign-proposal").isVisible(), false);
+    assert.equal(
+      (await first.getByRole("heading", { level: 1 }).textContent())?.trim(),
+      "Review transaction",
+    );
+    const approvalStatus = (await first.getByTestId("review-approval-status").textContent()) ?? "";
+    assert.match(approvalStatus, /2\s*\/\s*2/);
+    assert.match(approvalStatus, /block/i);
+    const optionalApproval = first.getByTestId("owner-approval-disclosure");
+    const beforeOptional = api.length;
+    await optionalApproval.locator("summary").click();
+    assert.equal(await first.getByTestId("sign-proposal").isVisible(), true);
+    assert.equal(await first.getByTestId("sign-proposal").isDisabled(), true);
+    await fields(first, input.mainEvidence.proposal);
+    await optionalApproval.locator("summary").click();
+    assert.equal(await first.getByTestId("sign-proposal").isVisible(), false);
+    assert.equal(api.length, beforeOptional, "Optional owner actions do not inspect or simulate");
     assert.deepEqual(methods, []);
     await first.close();
     const execute = await freshPage("198.51.100.152", true);
@@ -229,12 +325,48 @@ export async function runRecoveryEvidenceWorkerBrowser(
       sorted(input.mainEvidence.signatures),
     );
     assert.equal(methods.length, 0);
-    await execute.getByTestId("connect-wallet").click();
+    assert.equal(await execute.getByTestId("simulate-execution").isDisabled(), true);
+    assert.equal(await execute.getByTestId("execute-transaction").isDisabled(), true);
+    const beforeConnect = api.length;
+    await execute
+      .getByTestId("execution-actions")
+      .getByRole("button", { name: "Connect wallet for fees", exact: true })
+      .click();
     await execute.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
     await execute
       .getByTestId("status-message")
       .filter({ hasText: /network fee payer/i })
       .waitFor();
+    assert.equal(
+      (
+        await execute
+          .getByTestId("execution-actions")
+          .locator(".execution-sender code")
+          .textContent()
+      )?.trim(),
+      input.payer,
+      "The unrelated fee payer is shown in full before simulation",
+    );
+    assert.equal(api.filter((request) => request.path === "/api/proposal/simulate").length, 0);
+    assert.equal(await execute.getByTestId("simulate-execution").isDisabled(), false);
+    assert.match(
+      (await execute.getByTestId("simulate-execution").getAttribute("class")) ?? "",
+      /button-dark/,
+    );
+    assert.doesNotMatch(
+      (await execute.getByTestId("execute-transaction").getAttribute("class")) ?? "",
+      /button-dark/,
+    );
+    assert.equal(await execute.getByTestId("execute-transaction").isDisabled(), true);
+    assert.equal(
+      api.slice(beforeConnect).filter((request) => request.path === "/api/safe").length,
+      1,
+      "Connecting uses the existing fresh Safe read",
+    );
+    assert.ok(
+      api.slice(beforeConnect).every((request) => request.path === "/api/safe"),
+      "Connecting does not add proposal inspection, simulation or discovery requests",
+    );
     let finish: ((value: Buffer) => void) | undefined, fail: ((error: unknown) => void) | undefined;
     const captured = new Promise<Buffer>((done, reject) => {
       finish = done;
@@ -267,7 +399,19 @@ export async function runRecoveryEvidenceWorkerBrowser(
       simulation = browserSimulationResponseSchema.parse(JSON.parse(body.toString("utf8")));
       assert.equal(simulation.state.contractHash, input.mainEvidence.proposal.safeTxHash);
       assert.equal(simulation.sender, input.payer);
+      assert.ok(
+        !simulation.state.owners.some((owner) => owner.toLowerCase() === input.payer.toLowerCase()),
+      );
       await execute.getByTestId("simulation-summary").waitFor();
+      assert.match(
+        (await execute.getByTestId("execute-transaction").getAttribute("class")) ?? "",
+        /button-dark/,
+      );
+      assert.doesNotMatch(
+        (await execute.getByTestId("simulate-execution").getAttribute("class")) ?? "",
+        /button-dark/,
+      );
+      await fields(execute, input.mainEvidence.proposal);
     } finally {
       clearTimeout(timer);
       await execute.unroute(pattern, capture);
@@ -299,6 +443,11 @@ export async function runRecoveryEvidenceWorkerBrowser(
     await future.getByTestId("approval-stale").waitFor();
     assert.equal(await future.getByTestId("sign-proposal").isDisabled(), true);
     assert.equal(await future.getByTestId("simulate-execution").isDisabled(), true);
+    assert.equal(
+      (await reviewLayout(future, input.futureEvidence.proposal)).executionBeforeCollection,
+      false,
+      "A historical quorum at a future nonce does not promote execution",
+    );
     assert.equal((await future.getByTestId("review-nonce").textContent())?.trim(), "1");
     await future.close();
     await input.removeOwner();
@@ -310,6 +459,11 @@ export async function runRecoveryEvidenceWorkerBrowser(
     assert.ok((await excluded.textContent())?.includes(input.removedOwner));
     assert.match((await excluded.textContent()) ?? "", /Not a current owner; excluded/);
     assert.equal(await removed.getByTestId("simulate-execution").isDisabled(), true);
+    assert.equal(
+      (await reviewLayout(removed, input.futureEvidence.proposal)).executionBeforeCollection,
+      false,
+      "A matching nonce with an excluded former owner retains the owner-first flow",
+    );
     assert.equal((await removed.getByTestId("review-nonce").textContent())?.trim(), "1");
     const currentDownload = removed.waitForEvent("download");
     await removed.getByTestId("export-signature").click();
@@ -431,6 +585,11 @@ export async function runRecoveryEvidenceWorkerBrowser(
     }
     await cancelled.close();
     assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
+    assert.equal(
+      api.filter((request) => request.path === "/api/proposal/simulate").length,
+      2,
+      "One explicit simulation and the unchanged mandatory execution recheck only",
+    );
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     assert.ok(
@@ -464,6 +623,16 @@ export async function runRecoveryEvidenceWorkerBrowser(
       methods,
       api,
       geometry,
+      quorumLayout,
+      quorumAwareActions: {
+        contextualFeeConnect: true,
+        optionalOwnerDisclosureInitiallyCollapsed: true,
+        mountedSigningControls: 1,
+        explicitSimulations: 1,
+        walletSubmissions: 1,
+        unrelatedPayer: input.payer,
+        extraSigningRequests: 0,
+      },
       offlineHistoryUnverified: true,
       originalInputsAbsent: true,
       futureNonceUnchanged: true,

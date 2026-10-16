@@ -5,6 +5,21 @@ wallet submission and receipt verification. The service never signs or submits.
 A complete current-owner EIP-712 EOA quorum can be executed by a connected payer;
 the payer does not need to be an owner. Owner signing retains its membership check.
 
+## Review actions
+
+Every signed field, the account, network and full transaction hash remain visible
+before approval or execution. The approval count names its observed account block;
+it is not execution permission. A matching current nonce and enough verified
+current-owner signatures bring fee-payer connection and execution above the full
+approval collection. Further owner approval stays available as an optional disclosure.
+Below quorum, the owner approval and collection remain first. Reordering preserves
+the collection, selected inputs and keyboard focus.
+
+Connect a wallet for network fees, then explicitly simulate. Only a checked plan
+promotes Execute; it still repeats fresh validation before one wallet submission.
+The payer may be a nonowner. A connected owner's already-collected signature is
+shown instead of requesting a redundant approval. No action happens automatically.
+
 ## Before a wallet request
 
 The browser clones the reviewed proposal and approvals, recomputes the canonical

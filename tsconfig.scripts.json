@@ -24,6 +24,7 @@
     "apps/app/test/native-batch-worker.browser.ts",
     "apps/app/test/recovery-evidence.browser.ts",
     "scripts/recovery-evidence-worker-smoke.ts",
-    "apps/app/test/recovery-evidence-worker.browser.ts"
+    "apps/app/test/recovery-evidence-worker.browser.ts",
+    "apps/app/test/quorum-actions.browser.ts"
   ]
 }

@@ -79,6 +79,11 @@ verification gates. It does not attest a deployed public-chain account.
   Unknown state disables import/export; stale nonces are explicit and do not imply
   executability. Collection lasts only in the open review, with bounded files,
   bytes and entries; download before leaving or reloading.
+- Quorum-aware review keeps all signed fields visible, names the observed approval
+  snapshot, and foregrounds explicit fee-payer connection/simulation/execution once
+  that matching snapshot has enough current-owner signatures. Extra owner approval
+  remains optional; collection state and focus survive reordered actions. These
+  presentation checks do not replace fresh execution authorization.
 - [Portable browser handoff](browser-handoff.md) makes opening a received proposal
   a normal Home/account action. A snapshot-qualified owner checklist distinguishes
   collected approvals, signatures not held in this tab, excluded retained records
@@ -262,3 +267,17 @@ add ERC-1271 support, execution authority, hosted persistence or an onchain queu
 Browser collection, simulation and wallet submission remain separate operations.
 The shared execution preparation also serves the CLI; browser execution and
 receipt tracking are described in [execution checks](browser-execution.md).
+
+## Retained-evidence production readback
+
+Source `d6e9fc90` (PR32) passed both required personal Depot checks on the reviewed
+head and merged main, with identical source trees. After Workers Paid activation,
+Worker `c2491afc-a443-4fc4-9ab9-a00d7dc677b1` began serving 100% of app traffic at
+2026-10-16 01:04 UTC. API readback confirms standard usage and the explicit 250 ms
+CPU limit. Strict HTTPS HTML and all six built asset files match the clean release
+build byte-for-byte. The existing Alchemy binding remains `secret_text`, without
+custom RPC overrides. The live API returns 31 configured networks and reads Safe's
+public example 1.3.0 account. This verifies production read access and static
+rollout; upload-reported startup time is not invocation CPU or capacity evidence.
+Physical wallets, public-chain transactions/finality, publisher deployment/runtime
+attestation and audit remain separate gates. Marketing was unchanged.

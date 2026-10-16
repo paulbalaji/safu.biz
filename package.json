@@ -34,7 +34,8 @@
     "history:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication-history.ts",
     "app:native-batch-worker": "tsx scripts/native-batch-worker-smoke.ts",
     "app:recovery-evidence": "tsx apps/app/test/recovery-evidence.browser.ts",
-    "app:recovery-evidence-worker": "tsx scripts/recovery-evidence-worker-smoke.ts"
+    "app:recovery-evidence-worker": "tsx scripts/recovery-evidence-worker-smoke.ts",
+    "app:quorum-actions": "tsx apps/app/test/quorum-actions.browser.ts"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",

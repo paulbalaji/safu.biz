@@ -6,6 +6,8 @@ export interface ExecutionActionsProps {
   disabledReason?: string | undefined;
   error?: string | undefined;
   sender?: string | undefined;
+  ownerInSnapshot?: boolean | undefined;
+  onConnectWallet?: (() => void) | undefined;
   simulation?:
     | {
         blockNumber: string;
@@ -26,6 +28,8 @@ export function ExecutionActions({
   disabledReason,
   error,
   sender,
+  ownerInSnapshot,
+  onConnectWallet,
   simulation,
   canExecute,
   busy,
@@ -35,6 +39,8 @@ export function ExecutionActions({
   const waiting = phase === "waiting-wallet";
   const checking = phase === "checking";
   const unavailable = busy || checking || waiting || Boolean(disabledReason);
+  const needsWallet = !sender && onConnectWallet !== undefined;
+  const executionChecked = phase === "checked" && canExecute;
 
   return (
     <section
@@ -63,6 +69,11 @@ export function ExecutionActions({
             </dd>
           </div>
         </dl>
+      )}
+      {sender && ownerInSnapshot === false && (
+        <p className="execution-description" data-testid="execution-payer-role">
+          This wallet pays network fees. It does not need to be a Safe owner.
+        </p>
       )}
       {simulation && (
         <div className="simulation-summary" data-testid="simulation-summary">
@@ -104,10 +115,24 @@ export function ExecutionActions({
           {error}
         </p>
       )}
-      <div className="execution-buttons">
+      {onConnectWallet && (
+        <button
+          className={
+            needsWallet ? "button button-dark execution-connect" : "text-button execution-connect"
+          }
+          data-testid="execution-connect-wallet"
+          type="button"
+          onClick={onConnectWallet}
+          disabled={busy || checking || waiting}
+        >
+          {needsWallet ? "Connect wallet for fees" : "Change wallet"}
+          {needsWallet && <Icon name="arrowUpRight" />}
+        </button>
+      )}
+      <div className="execution-buttons" hidden={needsWallet}>
         <button
           type="button"
-          className="button button-light"
+          className={`button ${executionChecked ? "button-light" : "button-dark"}`}
           data-testid="simulate-execution"
           disabled={unavailable}
           onClick={onSimulate}
@@ -117,7 +142,7 @@ export function ExecutionActions({
         </button>
         <button
           type="button"
-          className="button button-dark"
+          className={`button ${executionChecked ? "button-dark" : "button-light"}`}
           data-testid="execute-transaction"
           disabled={unavailable || !canExecute || phase !== "checked"}
           onClick={onExecute}
