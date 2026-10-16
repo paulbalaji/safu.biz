@@ -29,6 +29,7 @@
     "apps/app/test/safe-activity.browser.ts",
     "apps/app/test/safe-activity-details.browser.ts",
     "apps/app/test/desktop-safe-switch.browser.ts",
+    "apps/app/test/native-batch-feedback.browser.ts",
     "scripts/safe-import-worker-smoke.ts",
     "apps/app/test/safe-import-worker.browser.ts"
   ]

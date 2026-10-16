@@ -111,6 +111,8 @@ verification gates. It does not attest a deployed public-chain account.
   preparation; the same signed-target policy covers imports to that helper.
   Missing code fails closed. Token and arbitrary contract batch composition remain
   outside this slice, and chain deployment is not inferred from the registry.
+  Preparation and helper-check failures appear beside Review, preserving payment
+  inputs. Editing, retrying or changing context clears stale batch feedback.
 - [Token suggestions](token-discovery.md) explicitly query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;

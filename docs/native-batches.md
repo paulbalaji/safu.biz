@@ -7,6 +7,12 @@ remain separate actions. Editing the draft and returning through **Edit** requir
 no RPC or wallet requests. Token and arbitrary contract batches are not part of
 this composer.
 
+Preparation and helper-check failures appear beside Review and preserve all payment
+inputs. Correcting the draft or starting a new attempt clears the old message;
+leaving the composer prevents late results from showing in another context. Invalid
+input is refused before account inspection. Successful Review still checks the
+complete proposal and helper before offering approval.
+
 Amounts use strict decimal conversion to exact base units. Every payment needs
 a nonzero recipient and positive uint256 value; the total must also fit uint256.
 The shared `@safu/core/native-batch` constructor creates CALL-only entries with
