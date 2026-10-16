@@ -169,7 +169,15 @@ const server = createServer((request, response) => {
       });
     }
     assert.ok(!url.pathname.startsWith("/api/"), `Unexpected API ${url.pathname}`);
-    const file = resolve(assets, url.pathname === "/" ? "index.html" : `.${url.pathname}`);
+    const file = resolve(
+      assets,
+      url.pathname === "/" ||
+        (request.headers.accept?.includes("text/html") &&
+          !url.pathname.startsWith("/api/") &&
+          extname(url.pathname) === "")
+        ? "index.html"
+        : `.${url.pathname}`,
+    );
     assert.ok(file.startsWith(assets + sep));
     response.setHeader(
       "Content-Type",

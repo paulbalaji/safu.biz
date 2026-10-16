@@ -1,4 +1,4 @@
-import { openActivityCategory } from "./account-ui-fixture.js";
+import { openActivityCategory, openActivityStorage } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -165,7 +165,7 @@ try {
           await page.getByTestId("account-overview").waitFor();
           await page
             .getByTestId("token-discovery-status")
-            .filter({ hasText: "0 assets from 0 indexed records." })
+            .filter({ hasText: "No additional assets found." })
             .waitFor();
           await openActivityCategory(page);
           const holder = await context.newPage();
@@ -188,8 +188,10 @@ try {
           });
           const before = calls.length;
           await page.getByTestId("continue-safe-activity-pending").click();
-          if (action === "clear") await page.getByTestId("clear-safe-activity").click();
-          else await page.getByTestId("account-home").click();
+          if (action === "clear") {
+            await openActivityStorage(page);
+            await page.getByTestId("clear-safe-activity").click();
+          } else await page.getByTestId("account-home").click();
           // Read the native lock ledger after both UI events; no lock is substituted.
           const pending = await holder.evaluate(
             async () =>

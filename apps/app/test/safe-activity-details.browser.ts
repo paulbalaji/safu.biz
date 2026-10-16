@@ -151,7 +151,15 @@ const results: unknown[] = [];
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    const file = resolve(dist, url.pathname === "/" ? "index.html" : `.${url.pathname}`);
+    const file = resolve(
+      dist,
+      url.pathname === "/" ||
+        (request.headers.accept?.includes("text/html") &&
+          !url.pathname.startsWith("/api/") &&
+          extname(url.pathname) === "")
+        ? "index.html"
+        : `.${url.pathname}`,
+    );
     assert.equal(relative(dist, file).startsWith(".."), false);
     const mime: Record<string, string> = {
       ".html": "text/html",
@@ -318,9 +326,11 @@ async function runViewport(width: number) {
   );
   assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
   await tab.screenshot({ path: resolve(reportDirectory, `transfer-${width}.png`), fullPage: true });
+  await openActivityCategory(tab);
+  assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
   await rowFor(approval).getByTestId("toggle-activity-details").click();
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 1);
-  assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
+  assert.equal(await transferRow.count(), 0, "The linked transaction has its own page");
   assert.match(
     await tab.getByTestId("activity-calldata-details").innerText(),
     /Amount or token ID/,
@@ -342,11 +352,13 @@ async function runViewport(width: number) {
   assert.match(await innerChild.innerText(), /No built-in candidate matches/);
   assert.equal(await tab.getByTestId("lookup-function").count(), 0);
   assert.equal(await tab.getByTestId("lookup-contract-abi").count(), 0);
+  await openActivityCategory(tab, "history");
   await rowFor(incomplete).getByTestId("toggle-activity-details").click();
   assert.match(
     await tab.getByTestId("activity-calldata-details").innerText(),
     /127 expanded calls · interpretation incomplete/,
   );
+  await openActivityCategory(tab, "history");
   await rowFor(forged).getByTestId("toggle-activity-details").click();
   await tab.getByTestId("activity-details-refusal").waitFor();
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
@@ -355,6 +367,12 @@ async function runViewport(width: number) {
   await transferButton.click();
   await transferButton.focus();
   await tab.keyboard.press("Space");
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    1,
+    "Space preserves native link semantics",
+  );
+  await tab.keyboard.press("Enter");
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
   assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
   await transferButton.click();
@@ -404,10 +422,16 @@ async function runViewport(width: number) {
     },
     { activityKey, initialPages, safe, otherSafe },
   );
-  await tab.waitForFunction(
-    () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 4,
-  );
+  await tab.getByTestId("transaction-unavailable").waitFor();
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
+  assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
+  assert.equal(
+    new URL(tab.url()).pathname.endsWith(transfer.safeTxHash),
+    true,
+    "Deleting source evidence retains the public transaction reference",
+  );
+  await openActivityCategory(tab);
+  assert.equal(await tab.getByTestId("toggle-activity-details").count(), 4);
   await writer.evaluate(
     (seed) => {
       localStorage.setItem(
@@ -435,7 +459,11 @@ async function runViewport(width: number) {
     0,
     "Removed then restored row starts closed",
   );
-  assert.equal(ledger.length, requestsBefore, "Native cross-tab replacement adds no API requests");
+  assert.equal(
+    ledger.length,
+    requestsBefore,
+    `Native cross-tab replacement adds no API requests: ${JSON.stringify(ledger.slice(requestsBefore))}`,
+  );
   assert.deepEqual(await storage(tab), before);
   await transferButton.click();
   const goHome = async () => {

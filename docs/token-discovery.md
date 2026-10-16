@@ -6,14 +6,19 @@ sharing two workers with tracked addresses. Indexed labels never supply trusted
 units or Send data. **Send** works without tracking; **Track** explicitly saves an
 address preference. **Hide** affects the current visit only.
 
-The union contains at most eight tracked and eight current candidate addresses,
+Native, tracked and discovered observations appear together in Assets; Send does
+not require Track. Primary rows use compact decimal-string display. Exact amounts,
+base units, contract addresses and observation context live in a full-width
+Details row; Track/Hide/Remove are secondary explicit actions.
+
+The union contains at most eight tracked and twenty-four discovered addresses,
 deduplicated before fresh reads. A bounded cache avoids repeating successful reads
 within sixty seconds. A verified matching receipt or stale foreground visit refreshes
 successful observations. Known source failures have a five-minute cooldown;
 explicit Refresh/Retry can retry sooner. Cancellation is not cached as a failure.
 Only the current Safe is read; there is no sweep of saved accounts or networks.
 
-**More suggestions** remains explicit, with at most three started pages per visit
+**Find more assets** remains explicit, with at most three started pages per visit
 and eight raw records per page. Repeated cursors stop continuation. Hiding the page
 or changing accounts cancels avoidable work. Eight tracked tokens per Safe and 256
 address-only preferences remain the storage limits. A short-lived read cache is not
@@ -52,10 +57,14 @@ are distinct from HTTP concurrency. These limits do not establish a global
 provider quota, spending limit or total process-memory ceiling.
 
 The current documented index and metadata costs are 20 and 10 compute units
-respectively: at most 100 for a full page, plus the chain check. Three pages plus
-eight separately tracked tokens can require 78 upstream requests across those
-user actions. Tracking each selection uses the existing six-RPC token read.
-Visible untracked candidates now receive bounded fresh chain reads; indexed suggestions alone still supply no trusted balance or units. Provider prices and support
+respectively: at most 100 for a full page, plus the chain check. Three full pages can make up to thirty index/metadata requests. Fresh token
+observations use at most six sequential RPCs per distinct address: the 32-address
+union can therefore add up to 192 RPCs across those actions, before cancellation,
+caching, skipped records or failure. This 222-request upper bound excludes account
+and native-balance reads. Existing two-worker concurrency and the observation
+operation deadline bound active and queued work; it is not a capacity guarantee.
+Tracking an already observed candidate reuses that observation instead of
+requesting it again. Indexed suggestions alone supply no trusted balance or units. Provider prices and support
 can change; neither estimate is a live billing measurement.
 
 The local Worker/Anvil fixture mocks only the two provider-specific index and

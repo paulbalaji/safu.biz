@@ -9,7 +9,20 @@ verification gates. It does not attest a deployed public-chain account.
   Transactions (Queue/History), and Settings around persistent account context.
   New transaction groups existing composition/import paths; Receive uses a local
   chain-aware QR. Account navigation keeps approval-loss guards and cancels stale
-  imported-row checks. Hidden panels stop their read observers.
+  imported-row checks. Hidden token/pagination panels stop their read observers.
+  Chain-scoped account, queue/history, transaction, approval-owner and composition
+  URLs support direct loads, reloads and native Back/Forward. Viewing a public
+  account link does not save it or connect a wallet. Transaction links locate
+  retained/imported evidence, with an explicit unavailable state when missing;
+  they are not a universal hosted resolver. Undownloaded approvals protect native
+  history navigation and document unload; a skip link preserves Review.
+  Native, tracked and discovered assets share one compact table with full-width
+  exact details and secondary management. Standard decoded row summaries, numeric
+  nonce ordering and snapshot-qualified position labels replace generic raw rows.
+  Send selects current observed assets without another paste; switching clears
+  amount/calldata and preserves recipient. Send/contract/batch refusals reveal
+  Review above fixed mobile navigation. [The parity audit](safe-ui-parity.md)
+  separates this existing-workflow pass from further functional milestones.
 
 - Read-only work starts automatically for visible token holdings, settled valid
   contract targets, unresolved root CALL explanations and ready execution contexts.

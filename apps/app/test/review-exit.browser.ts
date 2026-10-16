@@ -397,7 +397,10 @@ async function start(
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
-  await page.getByTestId("refresh-token-suggestions").waitFor();
+  await page
+    .getByTestId("token-discovery-status")
+    .filter({ hasText: "No additional assets found." })
+    .waitFor();
   if (acceptedSeed)
     await page
       .getByTestId("submission-status")

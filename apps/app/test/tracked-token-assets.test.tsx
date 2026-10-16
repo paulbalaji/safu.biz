@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ComponentProps } from "react";
 import type { SafeTokenSnapshot } from "@safu/core";
 import { TrackedTokens } from "../src/components/TrackedTokens.js";
+import { assetBalanceLabel } from "../src/asset-format.js";
 import { TokenDiscovery } from "../src/components/TokenDiscovery.js";
 import { useAssetsVisible, useAssetTokenReads } from "../src/assets-automation.js";
 
@@ -59,21 +60,37 @@ beforeEach(() => {
   vi.mocked(useAssetTokenReads).mockReturnValue({ [token]: { snapshot } });
 });
 describe("observed Safe asset table", () => {
-  it("keeps exact native and token amounts in one semantic table with accessible full contract context", () => {
+  it("keeps compact native and token amounts in one table with exact balances and source context in details", () => {
     const html = markup();
     expect(html).toContain(
       '<table class="tracked-token-table" aria-label="Observed asset balances">',
     );
-    expect(html).toContain('data-testid="native-asset-balance">1.000000000000000001 ETH');
-    expect(html).toContain('data-testid="token-balance">1.234567');
+    expect(html).toContain('data-testid="native-asset-balance">≈1 ETH');
+    expect(html).toContain('data-testid="token-balance">≈1.2345');
     expect(html).toContain("1000000000000000001 base units");
     expect(html).toContain("1234567 base units.");
-    expect(html).toContain(`aria-label="Token contract ${token}"`);
+    expect(html).toContain(`aria-label="Details for LOCAL ${token}"`);
+    expect(html).toContain('<p data-testid="native-exact-balance">1.000000000000000001 ETH</p>');
+    expect(html).toContain('<p data-testid="token-exact-balance">1.234567</p>');
+    expect(html).not.toContain("HOLDINGS");
+    expect(html).not.toContain("Track an asset");
     expect(html).toContain(`<code>${token}</code>`);
     expect(html).toContain("Contract-reported symbol.");
     expect(html).toContain("Observed at block 123");
     expect(html).toContain('data-testid="send-token"');
     expect(html).toContain('data-testid="remove-token"');
+    const summary = html.match(/<tr data-testid="token-row"[^>]*>[\s\S]*?<\/tr>/)?.[0];
+    expect(summary).toContain('aria-expanded="false"');
+    expect(summary).toContain(`aria-controls="asset-details-1-${safe}-${token}"`);
+    expect(summary).not.toContain("1234567 base units");
+    const details = html.match(
+      new RegExp(
+        `<tr data-testid="asset-details-row" data-token="${token}"[^>]*>[\\s\\S]*?<\\/tr>`,
+      ),
+    )?.[0];
+    expect(details).toContain('hidden=""');
+    expect(details).toContain('colSpan="3"');
+    expect(details).toContain("1234567 base units.");
   });
   it("defaults to active while hidden sections and document visibility disable both automatic read consumers", () => {
     markup();
@@ -131,7 +148,7 @@ describe("observed Safe asset table", () => {
       [token]: { snapshot: { ...snapshot, decimals: null } },
     });
     const html = markup();
-    expect(html).toContain("Balance or supported decimals could not be read.");
+    expect(html).toContain("Balance or decimals unavailable.");
     expect(html).toMatch(/data-testid="send-token"[^>]*disabled/);
   });
   it("keeps existing callers without native props usable and never invokes action callbacks during rendering", () => {
@@ -143,4 +160,27 @@ describe("observed Safe asset table", () => {
     input.nativeAsset = undefined;
     expect(markup(input)).not.toContain('data-testid="native-asset-row"');
   });
+});
+
+describe("asset balance display", () => {
+  it.each([
+    ["0", 18, "0"],
+    ["1", 18, "<0.000001"],
+    ["1000000000000", 18, "0.000001"],
+    ["1234567890123456789", 18, "≈1.2345"],
+    ["589695323984173189158981", 18, "≈589,695.323"],
+    [
+      "123456789012345678901234567890000000000000000000000000000000000000000000000000",
+      18,
+      "123,456,789,012,345,678,901,234,567,890,000,000,000,000,000,000,000,000,000,000",
+    ],
+    ["1234500000", 6, "1,234.5"],
+    ["999999", 6, "0.999999"],
+    ["42", 0, "42"],
+  ] as const)(
+    "formats %s base units at %s decimals without floating-point loss",
+    (units, decimals, expected) => {
+      expect(assetBalanceLabel(units, decimals)).toBe(expected);
+    },
+  );
 });

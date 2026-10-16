@@ -99,7 +99,7 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 
 The app saves named bookmarks for existing Safes from the four supported versions.
 Each account has an [Overview, Assets, Transactions and Settings workspace](docs/account-workspace.md),
-with Queue/History tabs, a New transaction chooser and a network-aware Receive QR.
+with shareable account/transaction URLs, Queue/History tabs, a New transaction chooser and a network-aware Receive QR. Native Back/Forward protects undownloaded approvals; missing transaction evidence stays explicit.
 Connect an owner wallet to discover and select accounts, or import by address.
 The optional owner index is used only during import; selected membership is
 verified through fresh RPC reads. Discovery rows link to the matching account in Safe
@@ -157,7 +157,10 @@ History stays unverified; current ownership and nonce remain separate. See
 [browser recovery](docs/browser-recovery-evidence.md) for limits and local proof.
 
 **Assets** automatically requests a small first page of Alchemy suggestions for
-the selected Safe, then checks current balances and units independently. Labels
+the selected Safe, then checks current balances and units independently. Native,
+tracked and discovered assets share one compact holdings table, with exact values
+and management in Details. Send can choose from current observed assets without
+another data paste. Labels
 are unverified. Tracking stores an address preference; suggestions never supply
 Send metadata or signing state. Manual tracking and additional pages remain available. See [token suggestions](docs/token-discovery.md)
 for coverage, paging and resource limits.
@@ -189,6 +192,8 @@ personal accounts; the explicitly approved Alchemy project is the RPC exception.
 ```sh
 pnpm exec playwright install chromium
 pnpm app:smoke
+SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes.json pnpm app:account-routes
+SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes-webkit.json pnpm app:account-routes
 SAFU_ACCOUNT_SCREENSHOTS=/tmp/safu-account-workspace pnpm app:account-workspace
 SAFU_ACCOUNT_RACE_REPORT=/tmp/safu-account-section-race.json pnpm app:account-section-race
 pnpm app:native-batch-worker

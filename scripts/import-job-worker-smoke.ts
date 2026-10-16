@@ -1,4 +1,4 @@
-import { openActivityCategory } from "../apps/app/test/account-ui-fixture.js";
+import { openActivityCategory, openActivityStorage } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -886,6 +886,7 @@ async function browserConsumer() {
     phase = "explicit Clear";
     assert.equal(posts(), 1);
     assert.equal(sourceCount(), 2);
+    await openActivityStorage(tab);
     await tab.getByTestId("clear-safe-activity").click();
     await eventually(async () => {
       assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);

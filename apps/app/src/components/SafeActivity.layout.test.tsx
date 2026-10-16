@@ -81,7 +81,7 @@ describe("Safe activity account layouts", () => {
     const html = markup();
     expect(html).toContain("Imported transactions");
     expect(html).not.toContain('role="tab"');
-    expect(html).not.toContain('hidden=""');
+    expect(html).not.toMatch(/data-testid="safe-activity-(?:pending|history)" hidden=""/);
     expect(html.match(/data-testid="safe-activity-row"/g)).toHaveLength(3);
   });
 
@@ -112,5 +112,91 @@ describe("Safe activity account layouts", () => {
     } finally {
       fetcher.mockRestore();
     }
+  });
+});
+
+describe("Addressable transaction evidence", () => {
+  it("sorts pending nonces without modifying snapshots or hiding competing proposals", () => {
+    const original = page("pending");
+    const rows = [makeProposal("1", "12"), makeProposal("2", "6"), ...competing];
+    const pages = rows.map((proposal, index) =>
+      safeImportPageSchema.parse({
+        ...original,
+        offset: index * 2,
+        examined: 1,
+        rows: [{ ...original.rows[0], proposal }],
+      }),
+    );
+    const before = JSON.stringify(pages);
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        currentNonce="7"
+        account={{ chainId: 1, safe, pages }}
+        busy={false}
+        paused={false}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onReview={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    const ordered = html.matchAll(/data-proposal-hash="([^"]+)"/g);
+    expect([...ordered].map((match) => match[1])).toEqual([
+      rows[1]?.safeTxHash,
+      ...competing.map((proposal) => proposal.safeTxHash).sort(),
+      rows[0]?.safeTxHash,
+    ]);
+    expect(html.match(/data-testid="activity-nonce-position"/g)).toHaveLength(4);
+    expect(html).toContain(">Older nonce</small>");
+    expect(html).toContain(">Queued</small>");
+    expect(html.match(/>Next<\/small>/g)).toHaveLength(2);
+    expect(html).toContain("Review checks fresh state");
+    expect(JSON.stringify(pages)).toBe(before);
+  });
+  it("gives duplicate claimed owners one approval link while retaining every candidate byte", () => {
+    const first = `0x${"11".repeat(64)}1b`,
+      second = `0x${"22".repeat(64)}1c`;
+    const original = page("pending");
+    const entry = original.rows[0];
+    expect(entry).toBeDefined();
+    const imported = safeImportPageSchema.parse({
+      ...original,
+      examined: 1,
+      rows: [
+        {
+          ...entry,
+          examinedApprovals: 2,
+          approvalCandidates: [
+            { owner: target, signature: first },
+            { owner: target, signature: second },
+          ],
+        },
+      ],
+    });
+    const proposal = imported.rows[0]?.proposal;
+    expect(proposal).toBeDefined();
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        selectedHash={proposal?.safeTxHash}
+        selectedOwner={target}
+        account={{ chainId: 1, safe, pages: [imported] }}
+        busy={false}
+        paused={false}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onReview={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html.match(new RegExp(`id="approval-${target}"`, "g"))).toHaveLength(1);
+    expect(html.match(/data-testid="activity-approval"/g)).toHaveLength(1);
+    expect(html).toContain("2 candidates");
+    expect(html).toContain(first);
+    expect(html).toContain(second);
+    expect(html).toContain("Review verifies their bytes and");
   });
 });

@@ -292,19 +292,30 @@ async function localError(page: Page, width: number) {
     const review = document
       .querySelector("[data-testid=review-native-batch]")
       ?.getBoundingClientRect();
+    const navigation = document.querySelector(".account-navigation");
+    const navigationTop =
+      navigation && getComputedStyle(navigation).position === "fixed"
+        ? navigation.getBoundingClientRect().top
+        : innerHeight;
     return {
       error: error ? { top: error.top, bottom: error.bottom } : null,
       global: global ? { top: global.top, bottom: global.bottom } : null,
       review: review ? { top: review.top, bottom: review.bottom } : null,
       height: innerHeight,
+      navigationTop,
     };
   });
+  await page.screenshot({ path: resolve(reportDirectory, `refusal-visible-${width}.png`) });
   assert.ok(bounds.error, `Review refusal must be local at ${width}: ${JSON.stringify(bounds)}`);
   assert.ok(bounds.review);
   assert.ok(bounds.error.top >= 0 && bounds.error.bottom <= bounds.height, JSON.stringify(bounds));
   assert.ok(
     bounds.review.top >= 0 && bounds.review.bottom <= bounds.height,
     JSON.stringify(bounds),
+  );
+  assert.ok(
+    bounds.error.bottom <= bounds.navigationTop && bounds.review.bottom <= bounds.navigationTop,
+    `Batch refusal and Review must remain above fixed account navigation: ${JSON.stringify(bounds)}`,
   );
   assert.equal(await page.getByTestId("native-batch-review-error").getAttribute("role"), "alert");
   assert.equal(

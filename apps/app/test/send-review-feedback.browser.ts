@@ -285,13 +285,20 @@ async function localError(page: Page, name: string) {
     const review = document
       .querySelector("[data-testid=compose-proposal]")
       ?.getBoundingClientRect();
+    const navigation = document.querySelector(".account-navigation");
+    const navigationTop =
+      navigation && getComputedStyle(navigation).position === "fixed"
+        ? navigation.getBoundingClientRect().top
+        : innerHeight;
     return {
       error: error ? { top: error.top, bottom: error.bottom } : null,
       global: global ? { top: global.top, bottom: global.bottom } : null,
       review: review ? { top: review.top, bottom: review.bottom } : null,
       height: innerHeight,
+      navigationTop,
     };
   });
+  await page.screenshot({ path: resolve(reportDirectory, `${name}.png`) });
   assert.ok(bounds.error, `Send refusal must be local in ${name}: ${JSON.stringify(bounds)}`);
   assert.ok(bounds.review);
   assert.ok(bounds.error.top >= 0 && bounds.error.bottom <= bounds.height, JSON.stringify(bounds));
@@ -299,13 +306,16 @@ async function localError(page: Page, name: string) {
     bounds.review.top >= 0 && bounds.review.bottom <= bounds.height,
     JSON.stringify(bounds),
   );
+  assert.ok(
+    bounds.error.bottom <= bounds.navigationTop && bounds.review.bottom <= bounds.navigationTop,
+    `Send refusal and Review must remain above fixed account navigation: ${JSON.stringify(bounds)}`,
+  );
   assert.equal(await page.getByTestId("send-review-error").getAttribute("role"), "alert");
   assert.equal(
     await page.getByTestId("compose-proposal").getAttribute("aria-describedby"),
     "send-review-error",
   );
   assert.equal(await page.getByTestId("app-error").count(), 0);
-  await page.screenshot({ path: resolve(reportDirectory, `${name}.png`) });
   return bounds;
 }
 async function exactReview(page: Page, proposal: SafeProposal = expected) {

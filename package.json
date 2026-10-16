@@ -55,6 +55,7 @@
     "app:automatic-execution": "tsx apps/app/test/automatic-execution.browser.ts",
     "app:activity-preflight": "tsx apps/app/test/activity-preflight.browser.ts",
     "app:import-job-worker": "tsx scripts/import-job-worker-smoke.ts",
+    "app:account-routes": "tsx apps/app/test/account-routes.browser.ts",
     "app:account-workspace": "tsx apps/app/test/account-workspace.browser.ts",
     "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts"
   },

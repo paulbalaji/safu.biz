@@ -8,6 +8,7 @@ import {
 import { zeroAddress } from "viem";
 import { AppError } from "../api.js";
 import { readContractEvidence } from "../evidence-lookup.js";
+import { useReviewFeedbackScroll } from "../use-review-feedback-scroll.js";
 import { useAutomaticLookup } from "../use-automatic-lookup.js";
 import { safeAddress } from "../proposals.js";
 import {
@@ -45,6 +46,7 @@ export function ContractInteraction({
   const [error, setError] = useState<string>();
   const [preparationError, setPreparationError] = useState<string>();
   const displayedReviewError = preparationError ?? reviewError;
+  const reviewButton = useReviewFeedbackScroll(displayedReviewError);
   const request = useRef<AbortController | undefined>(undefined);
   const revision = useRef(0);
   const lookupButton = useRef<HTMLButtonElement>(null);
@@ -461,6 +463,7 @@ export function ContractInteraction({
         <button
           className="button button-dark"
           type="submit"
+          ref={reviewButton}
           data-testid="review-contract-transaction"
           aria-describedby={displayedReviewError ? "contract-review-error" : undefined}
           disabled={disabled || pending || !selected?.supported}

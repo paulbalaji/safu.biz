@@ -16,6 +16,8 @@ export async function openAccountSection(
 
 export async function openActivityCategory(page: Page, kind: "pending" | "history" = "pending") {
   await openAccountSection(page, "transactions");
+  const back = page.locator(".transaction-back");
+  if (await back.isVisible()) await back.click();
   const tab = page.getByTestId(`activity-tab-${kind}`);
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
   await page.getByTestId(`safe-activity-${kind}`).waitFor();
@@ -31,4 +33,10 @@ export async function openTransactionAction(
   await dialog.waitFor();
   await dialog.getByTestId(action).click();
   await dialog.waitFor({ state: "hidden" });
+}
+
+/** Open secondary storage controls through their visible disclosure. */
+export async function openActivityStorage(page: Page) {
+  const details = page.locator(".safe-activity-retention");
+  if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
 }

@@ -3,7 +3,7 @@
 Safu keeps an imported account in view while moving between four destinations:
 
 - **Overview:** native balance, imported queue summary and holdings.
-- **Assets:** native and tracked tokens in one table, with contextual Send actions.
+- **Assets:** native, tracked and discovered tokens in one compact table, with contextual Send actions.
 - **Transactions:** Queue and History tabs, with offline Details and explicit Review.
 - **Settings:** local name, address, network, contract version, nonce and owners.
 
@@ -12,7 +12,49 @@ small screens, the four destinations use bottom navigation. New transaction open
 one chooser for sending native currency, batch payments, contract interaction or
 opening an existing proposal. Receive displays the complete Safe address and a
 locally generated EIP-681 QR containing the chain ID. Copy feedback waits for the
-clipboard operation to succeed.
+clipboard operation to succeed and does not move page content. Send can select native
+currency or currently observed tokens; changing the asset preserves the recipient
+but clears amount and calldata. Explicit preparation errors reveal the nearby
+Review action above fixed mobile navigation without moving focus.
+
+## Account and transaction URLs
+
+Account addresses always include the decimal chain ID:
+
+| View                               | Path                                                          |
+| ---------------------------------- | ------------------------------------------------------------- |
+| Overview                           | `/safes/{chainId}/{safe}`                                     |
+| Assets                             | `/safes/{chainId}/{safe}/assets`                              |
+| Queue                              | `/safes/{chainId}/{safe}/transactions/queue`                  |
+| History                            | `/safes/{chainId}/{safe}/transactions/history`                |
+| Transaction                        | `/safes/{chainId}/{safe}/transactions/{safeTxHash}`           |
+| Imported owner approval candidates | Transaction path plus `#approval-{owner}`                     |
+| Settings                           | `/safes/{chainId}/{safe}/settings`                            |
+| Composition                        | Account path plus `/send`, `/batch`, `/contract` or `/import` |
+
+`/` lists saved accounts, `/import` imports an account, `/manage` edits local
+bookmarks and `/open` opens a transaction file. Account and transaction links are
+native hyperlinks. Direct loads, reloads and native Back/Forward restore their
+context; Back/Forward asks before discarding approvals not marked downloaded.
+Reloading or leaving the document uses the browser's unload warning for those
+approvals. A same-page keyboard skip link preserves the open review.
+
+Viewing an unsaved Safe by URL reads it without saving a bookmark or connecting a
+wallet. A transaction link locates evidence already retained/imported for that
+chain and Safe. Missing evidence has an explicit unavailable state; the app does
+not reconstruct a full proposal or signature from a hash alone. Cross-browser
+retrieval needs the durable evidence milestone in the [parity plan](safe-ui-parity.md).
+Approval fragments identify a claimed owner within that transaction. Duplicate
+owner claims share one panel preserving all candidate bytes; they do not imply a
+verified signature or extra vote. No URL or history entry contains proposal fields,
+calldata, signatures, aliases, API credentials or private browser state.
+
+Queue rows interpret canonical standard calldata locally, show readable amounts
+when scoped token observations exist, and retain ambiguity and exact raw fields in
+Details. Nonces sort numerically, retaining competing proposals. Next/Queued/Older
+nonce compares with the displayed account snapshot; Review still checks fresh
+state. Custom ABI names, target labels and complete simulation effects remain
+separate gaps in the parity plan.
 
 This structure follows the familiar account workflows in
 [Safe's frontend](https://github.com/safe-global/safe-wallet-monorepo/tree/6d27e4e97135b4012933af5c442c15720025cb27/apps/web).
@@ -41,6 +83,12 @@ cannot activate its confirmation buttons. Keyboard activation and ordinary singl
 clicks remain available. Signing and submission still require separate actions.
 
 ## Verification
+
+`SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes.json pnpm app:account-routes`
+exercises real native URLs, reloads, new tabs, approval-loss Back/Forward guards,
+account-read cancellation, catalog failure, asset switching and exact token/native
+proposal fields. Set `SAFU_ACCOUNT_ROUTES_BROWSER=webkit` for WebKit. The fixture
+makes no wallet or external request. The regular Depot check runs both engines.
 
 `SAFU_ACCOUNT_SCREENSHOTS=/tmp/safu-account-workspace pnpm app:account-workspace`
 checks all four destinations at four widths in Chromium and WebKit, native dialog

@@ -211,6 +211,8 @@ try {
   }
   const row = (address: string) =>
     page.locator(`[data-testid="token-row"][data-token="${address}"]`);
+  const details = (address: string) =>
+    page.locator(`[data-testid="asset-details-row"][data-token="${address}"]`);
   async function openToken() {
     await row(token).getByTestId("send-token").waitFor();
     await page.waitForFunction(
@@ -428,7 +430,8 @@ try {
     },
     { key: TRACKED_TOKENS_KEY, safe: anotherSafe, token },
   );
-  await row(unavailableToken).getByTestId("remove-token").click();
+  await row(unavailableToken).getByTestId("asset-details").click();
+  await details(unavailableToken).getByTestId("remove-token").click();
   const saved = await page.evaluate((key) => localStorage.getItem(key), TRACKED_TOKENS_KEY);
   assert.ok(saved?.includes(anotherSafe));
   assert.equal(await row(unavailableToken).count(), 0);
@@ -472,7 +475,17 @@ try {
     token,
   );
   const anotherBalance = await row(token).getByTestId("token-balance").textContent();
-  assert.equal(anotherBalance?.trim(), "0.000000000007");
+  assert.equal(anotherBalance?.trim(), "<0.000001");
+  await row(token).getByTestId("asset-details").click();
+  assert.equal(
+    (await details(token).getByTestId("token-exact-balance").innerText()).trim(),
+    "0.000000000007",
+  );
+  assert.equal(
+    (await details(token).getByTestId("token-base-units").innerText()).trim(),
+    "7000000 base units.",
+  );
+  await row(token).getByTestId("asset-details").click();
   oldSafeGate.release();
   held = undefined;
   await page.getByTestId("account-overview").waitFor();

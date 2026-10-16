@@ -36,23 +36,14 @@ describe("token suggestion boundary", () => {
           owners: [safe],
           threshold: 1,
         }}
-        tracked={[]}
         disabled={false}
-        onTrack={unexpected}
-        onSend={unexpected}
         onCandidates={unexpected}
-        observations={{}}
-        hidden={[]}
-        onHide={unexpected}
-        onRefresh={unexpected}
         revision="0:0"
         visible
-
-        onCloseFocus={unexpected}
       />,
     );
-    expect(markup).toContain('data-testid="find-tokens"');
-    expect(markup).toContain('aria-expanded="true"');
+    expect(markup).not.toContain("Tokens found");
+    expect(markup).not.toContain('data-testid="find-tokens"');
     expect(markup).toContain('data-testid="token-discovery"');
     expect(markup).not.toContain("<input");
   });
