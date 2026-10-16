@@ -349,10 +349,12 @@ export function App() {
           if (!callback) throw new AppError("Execution context is unavailable.");
           await callback.prepare(signal, isCurrent);
         },
-        onFailure: () =>
+        onFailure: () => {
+          setExecutionPhase("idle");
           setExecutionError(
             "Execution could not be checked automatically. Use Check again to retry. Nothing was submitted.",
-          ),
+          );
+        },
       }),
     [],
   );
@@ -844,9 +846,10 @@ export function App() {
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(30_000)]);
     try {
       const fences = new Map<string, ActivityFence>();
-      for (const query of batch) {
+      await batch.reduce<Promise<void>>(async (previous, query) => {
+        await previous;
         const scope = activityScope(query);
-        if (fences.has(scope)) continue;
+        if (fences.has(scope)) return;
         const fence =
           automatic?.find((task) => activityScope(task.query) === scope)?.fence ??
           (await captureSafeActivityFence(query, { signal }));
@@ -856,7 +859,9 @@ export function App() {
           return;
         }
         fences.set(scope, fence);
-      }
+      }, Promise.resolve());
+      signal.throwIfAborted();
+      if (token !== activityRevision.current) return;
       await readSafeActivityPages(batch, {
         signal,
         onStart: async (query) => {
@@ -981,11 +986,14 @@ export function App() {
       const control = new AbortController();
       const signal = AbortSignal.any([control.signal, AbortSignal.timeout(1500)]);
       try {
-        for (const query of queries) {
-          const fence = await captureSafeActivityFence(query, { signal });
-          await enableSafeActivityAutomation(query, { ...fence, signal });
-          activityAutomation.retry(query);
-        }
+        await queries.reduce<Promise<void>>(async (previous, query) => {
+          await previous;
+          if (query.offset === 0) {
+            const fence = await captureSafeActivityFence(query, { signal });
+            await enableSafeActivityAutomation(query, { ...fence, signal });
+            activityAutomation.retry(query);
+          }
+        }, Promise.resolve());
       } catch (failure) {
         setActivityWarning(
           failure instanceof AppError
