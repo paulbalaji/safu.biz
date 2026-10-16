@@ -101,6 +101,8 @@ verification gates. It does not attest a deployed public-chain account.
   before browser-local bookmarks are created. Manual address import remains available;
   index failures and partial coverage are visible, with bounded retries and manual resume.
   Saved account names can be edited in discovery or Manage Safes without account RPC.
+  Discovery rows link to the same network/account in Safe where a known prefix exists;
+  opening that link does not select or import an account.
 - Static Astro product website with overview, architecture, security, and roadmap
   pages on safu.biz, one deployment, and no client JavaScript.
 - Zero-debt quality baseline, owned-source inventory, merge-base checks,
