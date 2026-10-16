@@ -254,7 +254,7 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    assert.ok(ledger.length < 200, "Bounded controlled API ledger");
+    assert.ok(ledger.length < 230, "Bounded controlled API ledger, including reset start ordering");
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -468,6 +468,685 @@ async function activityReadFault(page: Page, enabled: boolean) {
 try {
   const activeBrowser = await chromium.launch();
   browser = activeBrowser;
+  await (["open", "more", "unknown-queue"] as const).reduce<Promise<void>>(
+    async (previous, action) => {
+      await previous;
+      const context = await activeBrowser.newContext();
+      try {
+        await context.addInitScript(() => {
+          Reflect.set(window, "newStartEvents", []);
+          window.addEventListener(
+            "storage",
+            (event) => {
+              if (event.key !== "safu.safe-activity.v1") return;
+              const observed: unknown = Reflect.get(window, "newStartEvents");
+              if (Array.isArray(observed)) observed.push(event.newValue);
+              if (Reflect.get(window, "holdNewStartNotifications"))
+                event.stopImmediatePropagation();
+            },
+            true,
+          );
+        });
+        const scenario: Scenario = {
+          name: `new-start-after-reset-${action}`,
+          mode: "current",
+          status: "ok",
+        };
+        const page = await start(
+          context,
+          scenario,
+          action === "unknown-queue" ? "corrupt" : "saved",
+        );
+        if (action === "unknown-queue") {
+          await page.getByTestId("add-safe").click();
+          await page.getByTestId("safe-name").fill("Queued Safe");
+          await page.getByTestId("chain-select").selectOption("31337");
+          await page.getByTestId("safe-address").fill(otherSafe);
+          await page.getByTestId("load-safe").click();
+          await page.getByTestId("account-overview").waitFor();
+          await page.getByTestId("continue-activity-import").waitFor();
+          await waitForQuiet(page);
+        } else {
+          await openSaved(page);
+          await page.evaluate(() => Reflect.set(window, "holdNewStartNotifications", true));
+        }
+        assert.equal(sourceReads(scenario).length, 0);
+        const second = await start(context, scenario, "none");
+        if (action !== "unknown-queue")
+          await page.evaluate((key) => localStorage.setItem(key, "{broken"), activityKey);
+        await second.getByTestId("activity-storage-repair").waitFor();
+        await second.getByTestId("reset-unreadable-activity").click();
+        await second.getByTestId("confirm-activity-reset").click();
+        await second.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+        const marker = await second.evaluate((key) => localStorage.getItem(key), activityKey);
+        assert.ok(marker && marker !== "{broken");
+        await page.waitForFunction((value) => {
+          const observed: unknown = Reflect.get(window, "newStartEvents");
+          return Array.isArray(observed) && observed.includes(value);
+        }, marker);
+        if (action === "open") {
+          await page
+            .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+            .getByTestId("open-imported-proposal")
+            .click();
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=transaction-review]") !== null ||
+              document
+                .querySelector("[data-testid=activity-import-progress]")
+                ?.textContent?.includes("Imported snapshots changed"),
+          );
+          assert.equal(await page.getByTestId("transaction-review").count(), 0);
+          assert.equal(inspectReads(scenario).length, 0, "An old row refuses before fresh RPC");
+        } else if (action === "more") {
+          await page.getByTestId("continue-safe-activity-pending").click();
+          await page
+            .getByTestId("activity-import-progress")
+            .filter({ hasText: "Imported snapshots changed" })
+            .waitFor();
+          await waitForQuiet(page);
+          assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+        } else {
+          await frames(page);
+          assert.equal(
+            await page.getByTestId("continue-activity-import").count(),
+            0,
+            "The delivered reset event clears a queue even when its old generation was unknown",
+          );
+        }
+        assert.equal(sourceReads(scenario).length, 0, "Old queued scopes/cursors do not restart");
+        assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), marker);
+        measurements.push({ resetBeforeNewStart: action, sourceReads: 0, inspectionReads: 0 });
+      } finally {
+        await context.close();
+      }
+    },
+    Promise.resolve(),
+  );
+  const orphanContext = await activeBrowser.newContext();
+  try {
+    await orphanContext.addInitScript(() => {
+      window.addEventListener(
+        "storage",
+        (event) => {
+          if (
+            Reflect.get(window, "delayOrphanNotifications") &&
+            (event.key === "safu.safe-activity.v1" || event.key === "safu.saved-safes.v1")
+          )
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
+    });
+    const scenario: Scenario = {
+      name: "orphan-readded-during-lock",
+      mode: "current",
+      status: "ok",
+      hold: "source",
+    };
+    const first = await start(orphanContext, scenario);
+    await first.evaluate(
+      (input) => {
+        localStorage.setItem(
+          input.bookmarkKey,
+          JSON.stringify({
+            schemaVersion: input.bookmarkKey,
+            safes: [input.bookmark, input.otherBookmark],
+          }),
+        );
+        localStorage.setItem(
+          input.activityKey,
+          JSON.stringify({ schemaVersion: input.activityKey, pages: input.pages }),
+        );
+        window.dispatchEvent(new StorageEvent("storage", { key: input.bookmarkKey }));
+      },
+      {
+        bookmarkKey,
+        activityKey,
+        bookmark,
+        otherBookmark,
+        pages: [sourcePage("pending"), scopedPage(otherSafe, "pending")],
+      },
+    );
+    const second = await start(orphanContext, scenario, "none");
+    await openSaved(second, "Operations");
+    await second.evaluate(() => Reflect.set(window, "delayOrphanNotifications", true));
+    await second.getByTestId("continue-safe-activity-history").click();
+    await assertEventually(() => scenario.entered === true);
+    const controller = await orphanContext.newPage();
+    await controller.goto(`${origin}/blank`);
+    await controller.evaluate(() => {
+      void navigator.locks.request(
+        "safu.safe-activity",
+        () =>
+          new Promise<void>((finish) => {
+            Reflect.set(window, "releaseOrphanLock", finish);
+          }),
+      );
+    });
+    await controller.waitForFunction(
+      () => typeof Reflect.get(window, "releaseOrphanLock") === "function",
+    );
+    await controller.evaluate(
+      (key) => localStorage.setItem(key, JSON.stringify({ schemaVersion: key, safes: [] })),
+      bookmarkKey,
+    );
+    await controller.waitForFunction(
+      async () =>
+        ((await navigator.locks.query()).pending ?? []).filter(
+          (lock) => lock.name === "safu.safe-activity",
+        ).length >= 1,
+    );
+    // The first tab has already selected both scopes for cleanup. Hold subsequent
+    // notifications so only the callback's fresh membership read can preserve B.
+    await first.evaluate(() => Reflect.set(window, "delayOrphanNotifications", true));
+    await controller.evaluate(
+      (input) =>
+        localStorage.setItem(
+          input.key,
+          JSON.stringify({ schemaVersion: input.key, safes: [input.bookmark] }),
+        ),
+      { key: bookmarkKey, bookmark: otherBookmark },
+    );
+    scenario.release?.();
+    await controller.waitForFunction(
+      async () =>
+        ((await navigator.locks.query()).pending ?? []).filter(
+          (lock) => lock.name === "safu.safe-activity",
+        ).length >= 2,
+    );
+    await controller.evaluate(() => {
+      const release: unknown = Reflect.get(window, "releaseOrphanLock");
+      if (typeof release === "function") release();
+    });
+    await waitForQuiet(second);
+    await controller.waitForFunction(async () => {
+      const state = await navigator.locks.query();
+      return [...(state.pending ?? []), ...(state.held ?? [])].every(
+        (lock) => lock.name !== "safu.safe-activity",
+      );
+    });
+    const preserved: unknown = await controller.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(
+      preserved &&
+        typeof preserved === "object" &&
+        "pages" in preserved &&
+        Array.isArray(preserved.pages),
+    );
+    const pages = preserved.pages.map((item: unknown) => safeImportPageSchema.parse(item));
+    assert.equal(
+      pages.filter((page) => page.safe === safe).length,
+      0,
+      "The actual orphan A is removed",
+    );
+    assert.deepEqual(
+      pages
+        .filter((page) => page.safe === otherSafe)
+        .map((page) => page.kind)
+        .sort(),
+      ["history", "pending"],
+      "Re-added B preserves its original and newly saved pages despite the stale cleanup list",
+    );
+    assert.deepEqual(
+      (
+        await second
+          .getByTestId("safe-activity-row")
+          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-proposal-hash")))
+      ).sort(),
+      pages.flatMap((page) => page.rows.map((row) => row.proposal.safeTxHash)).sort(),
+      "The re-added Safe also retains every pending/history row in the tab",
+    );
+    assert.equal(sourceReads(scenario).length, 1);
+    measurements.push({
+      orphanCleanup: "fresh-membership-inside-lock",
+      preservedNewPage: true,
+      sourceReads: 1,
+    });
+  } finally {
+    await orphanContext.close();
+  }
+  const repairContext = await activeBrowser.newContext({
+    acceptDownloads: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const scenario: Scenario = { name: "explicit-storage-repair", mode: "current", status: "ok" };
+    const page = await start(repairContext, scenario);
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "safu.tracked-tokens.v1",
+        JSON.stringify({ schemaVersion: "safu.tracked-tokens.v1", tokens: [] }),
+      );
+      sessionStorage.setItem(
+        "safu.submission.v1",
+        JSON.stringify({
+          schemaVersion: "safu.submission.v1",
+          status: "submitted",
+          chainId: 31337,
+          safe: "0x4444444444444444444444444444444444444444",
+          transactionHash: `0x${"ab".repeat(32)}`,
+        }),
+      );
+    });
+    await page.reload();
+    await openSaved(page);
+    await review(page);
+    await fields(page);
+    const unrelated = await page.evaluate(() => ({
+      bookmarks: localStorage.getItem("safu.saved-safes.v1"),
+      tokens: localStorage.getItem("safu.tracked-tokens.v1"),
+      submitted: sessionStorage.getItem("safu.submission.v1"),
+    }));
+    const raw = "{broken 😀";
+    await page.evaluate(
+      (input) => {
+        localStorage.setItem(input.key, input.raw);
+        window.dispatchEvent(new StorageEvent("storage", { key: input.key }));
+      },
+      { key: activityKey, raw },
+    );
+    const repair = page.getByTestId("activity-storage-repair");
+    await repair.waitFor();
+    const requests = ledger.length;
+    await page.getByTestId("reset-unreadable-activity").click();
+    await page.getByTestId("activity-reset-dialog").waitFor();
+    await page.getByTestId("cancel-activity-reset").click();
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), raw);
+    assert.equal(ledger.length, requests, "Opening/canceling reset does not fetch");
+    const downloaded = page.waitForEvent("download");
+    await page.getByTestId("backup-unreadable-activity").click();
+    const backup = await (await downloaded).path();
+    assert.ok(backup);
+    assert.equal(
+      await readFile(backup, "utf8"),
+      raw,
+      "The raw backup is exact, not JSON stringification",
+    );
+    assert.match(await page.getByTestId("activity-repair-message").innerText(), /does not prove/);
+    await page.getByTestId("reset-unreadable-activity").click();
+    await page.evaluate((key) => localStorage.setItem(key, "{changed"), activityKey);
+    await page.getByTestId("confirm-activity-reset").click();
+    await page.getByTestId("activity-repair-message").filter({ hasText: "data changed" }).waitFor();
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{changed");
+    await page.getByTestId("cancel-activity-reset").click();
+    await page.evaluate((input) => localStorage.setItem(input.key, input.raw), {
+      key: activityKey,
+      raw,
+    });
+    await page.evaluate((key) => {
+      const originalSet = Storage.prototype.setItem;
+      const originalGet = Storage.prototype.getItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && Reflect.get(window, "resetWriteFault"))
+          throw new DOMException("Controlled quota", "QuotaExceededError");
+        originalSet.call(this, name, value);
+        if (name === key && Reflect.get(window, "resetReadbackFault"))
+          Reflect.set(window, "resetWritten", true);
+      };
+      Storage.prototype.getItem = function (name) {
+        if (name === key && Reflect.get(window, "resetWritten"))
+          throw new DOMException("Controlled readback", "SecurityError");
+        return originalGet.call(this, name);
+      };
+      Reflect.set(window, "resetWriteFault", true);
+    }, activityKey);
+    await page.getByTestId("reset-unreadable-activity").click();
+    await page.getByTestId("confirm-activity-reset").click();
+    await page
+      .getByTestId("activity-repair-message")
+      .filter({ hasText: "could not be reset" })
+      .waitFor();
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), raw);
+    await page.evaluate(() => {
+      Reflect.set(window, "resetWriteFault", false);
+      Reflect.set(window, "resetReadbackFault", true);
+    });
+    await page.getByTestId("confirm-activity-reset").click();
+    await page
+      .getByTestId("activity-repair-message")
+      .filter({ hasText: "written but could not be confirmed" })
+      .waitFor();
+    await page.evaluate(() => {
+      Reflect.set(window, "resetReadbackFault", false);
+      Reflect.set(window, "resetWritten", false);
+    });
+    const unconfirmed = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v2"'));
+    assert.equal(await page.getByTestId("activity-storage-repair").count(), 1);
+    await fields(page);
+    await page.getByTestId("cancel-activity-reset").click();
+    // Controlled restoration only: exercise the successful branch from the same
+    // unreadable bytes after the independent write/readback fault probes.
+    await page.evaluate(
+      (input) => {
+        localStorage.setItem(input.key, input.raw);
+        window.dispatchEvent(new StorageEvent("storage", { key: input.key }));
+      },
+      { key: activityKey, raw },
+    );
+    assert.equal(ledger.length, requests, "Confirmation faults perform no network work");
+    // Hold the actual browser lock briefly. Reset queues, then succeeds once the
+    // owner releases it; no network or user interaction runs under Safu's lock.
+    const lockPage = await start(repairContext, scenario, "none");
+    await lockPage.evaluate(() => {
+      const waiting = navigator.locks.request(
+        "safu.safe-activity",
+        () =>
+          new Promise<void>((done) => {
+            Reflect.set(window, "releaseActivityLock", done);
+          }),
+      );
+      Reflect.set(window, "heldActivityLock", waiting);
+    });
+    await lockPage.waitForFunction(
+      () => typeof Reflect.get(window, "releaseActivityLock") === "function",
+    );
+    await page.getByTestId("reset-unreadable-activity").click();
+    await page.getByTestId("confirm-activity-reset").click();
+    assert.equal(await page.getByTestId("confirm-activity-reset").isDisabled(), true);
+    await lockPage.evaluate(() => {
+      const release: unknown = Reflect.get(window, "releaseActivityLock");
+      if (typeof release === "function") release();
+    });
+    await page.getByTestId("activity-reset-dialog").waitFor({ state: "detached" });
+    assert.equal(ledger.length, requests + 1, "Only the new controlled tab loaded chain metadata");
+    const stored: unknown = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(
+      stored &&
+        typeof stored === "object" &&
+        "generation" in stored &&
+        typeof stored.generation === "string" &&
+        "pages" in stored &&
+        Array.isArray(stored.pages),
+    );
+    assert.match(stored.generation, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(stored.pages, []);
+    await fields(page);
+    assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "2 / 2");
+    assert.match(
+      await page.getByTestId("submission-hash").inputValue(),
+      new RegExp("ab".repeat(32)),
+    );
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        bookmarks: localStorage.getItem("safu.saved-safes.v1"),
+        tokens: localStorage.getItem("safu.tracked-tokens.v1"),
+        submitted: sessionStorage.getItem("safu.submission.v1"),
+      })),
+      unrelated,
+    );
+    const approvalDownload = page.waitForEvent("download");
+    await page.getByTestId("export-signature").click();
+    const approvalFile = await (await approvalDownload).path();
+    assert.ok(approvalFile);
+    assert.equal(JSON.parse(await readFile(approvalFile, "utf8")).length, 2);
+    await page.getByRole("button", { name: "Back to account", exact: true }).click();
+    await page.getByTestId("continue-safe-activity-pending").click();
+    await page.getByTestId("safe-activity-row").first().waitFor();
+    const epoch = stored.generation;
+    await page.reload();
+    await openSaved(page);
+    assert.equal(
+      await page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row").count(),
+      2,
+    );
+    assert.equal(sourceReads(scenario).length, 1);
+    const after: unknown = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(after && typeof after === "object" && "generation" in after);
+    assert.equal(after.generation, epoch);
+    measurements.push({
+      repair: "explicit-only",
+      rawBackupExact: true,
+      checkedReviewPreserved: true,
+      submittedReferencePreserved: true,
+      generation: epoch,
+    });
+  } finally {
+    await repairContext.close();
+  }
+
+  await (["source", "inspect"] as const).reduce<Promise<void>>(async (previous, hold) => {
+    await previous;
+    const context = await activeBrowser.newContext();
+    await context.addInitScript(() => {
+      window.addEventListener(
+        "storage",
+        (event) => {
+          if (
+            event.key !== "safu.safe-activity.v1" ||
+            !Reflect.get(window, "delayActivityNotifications")
+          )
+            return;
+          event.stopImmediatePropagation();
+          const delayed: unknown = Reflect.get(window, "delayedActivityNotifications");
+          if (Array.isArray(delayed))
+            delayed.push({ key: event.key, oldValue: event.oldValue, newValue: event.newValue });
+        },
+        true,
+      );
+    });
+    try {
+      const scenario: Scenario = {
+        name: `reset-before-late-${hold}`,
+        mode: "current",
+        status: "ok",
+        hold,
+      };
+      const page = await start(context, scenario);
+      await openSaved(page);
+      if (hold === "inspect") {
+        await page.evaluate((key) => {
+          Reflect.set(window, "activityQuota", true);
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (name, value) {
+            if (name === key && Reflect.get(window, "activityQuota"))
+              throw new DOMException("Controlled quota", "QuotaExceededError");
+            original.call(this, name, value);
+          };
+        }, activityKey);
+        await page.getByTestId("continue-safe-activity-pending").click();
+        await page.getByTestId("activity-recovery").waitFor();
+        await page.evaluate(() => Reflect.set(window, "activityQuota", false));
+      }
+      const priorRows = await page.getByTestId("safe-activity-row").count();
+      await page.evaluate(() => {
+        Reflect.set(window, "delayActivityNotifications", true);
+        Reflect.set(window, "delayedActivityNotifications", []);
+      });
+      if (hold === "source") await page.getByTestId("continue-safe-activity-pending").click();
+      else await page.getByTestId("open-imported-proposal").first().click();
+      await assertEventually(() => scenario.entered === true);
+      const second = await start(context, scenario, "none");
+      await second.evaluate((key) => {
+        localStorage.setItem(key, "{broken");
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      }, activityKey);
+      await second.getByTestId("reset-unreadable-activity").click();
+      await second.getByTestId("confirm-activity-reset").click();
+      await second.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+      const marker = await second.evaluate((key) => localStorage.getItem(key), activityKey);
+      assert.equal(await page.getByTestId("safe-activity-row").count(), priorRows);
+      assert.equal(
+        (await page.getByTestId("activity-import-progress").allTextContents())
+          .join(" ")
+          .includes("another tab"),
+        false,
+        "The old document has not received the reset notification",
+      );
+      scenario.release?.();
+      await pause(100);
+      await writeFile(
+        resolve(output, `reset-${hold}-debug.json`),
+        JSON.stringify(
+          {
+            body: await page.locator("body").innerText(),
+            delayed: await page.evaluate(() => Reflect.get(window, "delayedActivityNotifications")),
+            ledger: ledger.filter((entry) => entry.scenario === scenario.name),
+          },
+          null,
+          2,
+        ),
+      );
+      await page
+        .getByTestId("activity-import-progress")
+        .filter({ hasText: "snapshots changed" })
+        .waitFor();
+      assert.equal(await page.getByTestId("transaction-review").count(), 0);
+      assert.equal(await page.getByTestId("approval-count").count(), 0);
+      assert.equal(
+        await page.evaluate((key) => localStorage.getItem(key), activityKey),
+        marker,
+        "A reset epoch fences a late response before any notification reaches the old UI",
+      );
+      assert.equal(
+        await page.getByTestId("activity-recovery").count(),
+        hold === "inspect" ? 1 : 0,
+        "Only a page received before the remote reset remains available for download",
+      );
+      assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+      assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+      if (hold === "inspect") {
+        assert.match(await page.getByTestId("activity-recovery").innerText(), /download only/);
+        assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), true);
+      }
+      assert.equal(sourceReads(scenario).length, 1);
+      assert.equal(inspectReads(scenario).length, hold === "inspect" ? 1 : 0);
+      await page.evaluate(() => {
+        Reflect.set(window, "delayActivityNotifications", false);
+        window.dispatchEvent(new StorageEvent("storage", { key: "safu.safe-activity.v1" }));
+      });
+      await page.getByTestId("safe-activity-row").first().waitFor({ state: "detached" });
+      assert.equal(await page.getByTestId("activity-review-error").count(), 0);
+      if (hold === "inspect") {
+        assert.equal(
+          await page.getByTestId("activity-recovery").count(),
+          1,
+          "Delayed notification also preserves only the download copy",
+        );
+        const download = page.waitForEvent("download");
+        await page.getByTestId("download-activity-recovery").click();
+        const saved = await (await download).path();
+        assert.ok(saved);
+        assert.deepEqual(
+          safeImportPageSchema.parse(JSON.parse(await readFile(saved, "utf8"))),
+          sourcePage("pending", 2),
+        );
+        await page.getByTestId("activity-recovery").waitFor({ state: "detached" });
+        assert.equal(
+          await page.getByTestId("safe-activity-row").count(),
+          0,
+          "Acknowledging the fenced page never redisplays it",
+        );
+        assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), marker);
+        assert.equal(
+          sourceReads(scenario).length,
+          1,
+          "Acknowledgement does not rescan or save the copy",
+        );
+
+        // A normally delivered remote reset also keeps an already received page,
+        // while a confirmed reset in the owning tab deliberately discards its copy.
+        await page.evaluate(() => Reflect.set(window, "activityQuota", true));
+        await page.getByTestId("continue-safe-activity-pending").click();
+        await page.getByTestId("activity-recovery").waitFor();
+        await page.evaluate(() => Reflect.set(window, "activityQuota", false));
+        await second.evaluate((key) => {
+          localStorage.setItem(key, "{remote again");
+          window.dispatchEvent(new StorageEvent("storage", { key }));
+        }, activityKey);
+        await second.getByTestId("reset-unreadable-activity").click();
+        await second.getByTestId("confirm-activity-reset").click();
+        await second.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+        await page.getByTestId("activity-recovery").filter({ hasText: "download only" }).waitFor();
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+        const remoteMarker = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+        await page.getByTestId("discard-activity-recovery").click();
+        await page.getByTestId("activity-recovery").waitFor({ state: "detached" });
+        assert.equal(
+          await page.evaluate((key) => localStorage.getItem(key), activityKey),
+          remoteMarker,
+          "Discarding the tab copy never writes over remote state",
+        );
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+
+        await page.evaluate(() => Reflect.set(window, "activityQuota", true));
+        await page.getByTestId("continue-safe-activity-pending").click();
+        await page.getByTestId("activity-recovery").waitFor();
+        await page.evaluate((key) => {
+          Reflect.set(window, "activityQuota", false);
+          localStorage.setItem(key, "{local reset");
+          window.dispatchEvent(new StorageEvent("storage", { key }));
+        }, activityKey);
+        await page.getByTestId("reset-unreadable-activity").click();
+        await page.getByTestId("confirm-activity-reset").click();
+        await page.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+        assert.equal(
+          await page.getByTestId("activity-recovery").count(),
+          0,
+          "Local confirmation explicitly discards this tab's unsaved copy",
+        );
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+        assert.equal(sourceReads(scenario).length, 3);
+      }
+      measurements.push({
+        repairRace: hold,
+        preexistingPageDownloadOnly: hold === "inspect",
+        delayedNotifications: true,
+        oldResponseDiscarded: true,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
+  const noLocksContext = await activeBrowser.newContext();
+  try {
+    await noLocksContext.addInitScript(() =>
+      Object.defineProperty(navigator, "locks", { value: undefined }),
+    );
+    const scenario: Scenario = { name: "missing-storage-locks", mode: "current", status: "ok" };
+    const page = await start(noLocksContext, scenario);
+    await openSaved(page);
+    await page.getByTestId("open-imported-proposal").first().click();
+    await page
+      .getByTestId("activity-review-error")
+      .filter({ hasText: "could not be locked" })
+      .waitFor();
+    await page.getByTestId("continue-safe-activity-pending").click();
+    await page
+      .getByTestId("activity-import-progress")
+      .filter({ hasText: "could not be locked" })
+      .waitFor();
+    assert.equal(inspectReads(scenario).length, 0);
+    assert.equal(sourceReads(scenario).length, 0);
+    await page.getByTestId("account-home").click();
+    await page.getByTestId("open-transaction-home").click();
+    await page.getByTestId("proposal-file").setInputFiles({
+      name: "proposal.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(proposal)),
+    });
+    await page.getByTestId("import-proposal").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await fields(page);
+    assert.equal(
+      inspectReads(scenario).length,
+      1,
+      "Ordinary proposal files do not depend on snapshot locks",
+    );
+  } finally {
+    await noLocksContext.close();
+  }
+
   await [320, 390, 1280].reduce<Promise<void>>(async (step, width) => {
     await step;
     const context = await activeBrowser.newContext({ viewport: { width, height: 844 } });
@@ -713,6 +1392,9 @@ try {
     await page.getByRole("button", { name: "Back to account", exact: true }).click();
     assert.equal(sourceReads(scenario).length, 4);
     await page.getByTestId("clear-safe-activity").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-testid=safe-activity-row]").length === 0,
+    );
     assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
     assert.equal(
       sourceReads(scenario).length,
@@ -1375,6 +2057,21 @@ try {
     await page.getByTestId("safe-activity-warning").waitFor();
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
     assert.equal(sourceReads(scenario).length, 0);
+    await page.getByTestId("continue-safe-activity-pending").click();
+    await page.getByTestId("activity-import-progress").filter({ hasText: "Repair it" }).waitFor();
+    assert.equal(await page.getByTestId("continue-activity-import").count(), 1);
+    const advanced = page.locator("details").filter({ has: page.getByTestId("remove-saved-safe") });
+    await advanced.locator("summary").click();
+    await page.getByTestId("remove-saved-safe").click();
+    await page.getByTestId("home-view").waitFor();
+    assert.equal(
+      await page.getByTestId("continue-activity-import").count(),
+      0,
+      "Own removal clears queued scope even when generation is unknown",
+    );
+    assert.equal(await page.getByTestId("activity-review-error").count(), 0);
+    assert.equal(sourceReads(scenario).length, 0);
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
   } finally {
     await corruptContext.close();
   }
@@ -1427,6 +2124,9 @@ try {
         ).length === 1,
     );
     await page.getByTestId("clear-safe-activity").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-testid=safe-activity-row]").length === 0,
+    );
     const stored: unknown = await page.evaluate(
       (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
       activityKey,

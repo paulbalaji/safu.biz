@@ -11,35 +11,69 @@ import { loadSavedSafes } from "./saved-safes.js";
 import { api, AppError } from "./api.js";
 
 export const SAFE_ACTIVITY_KEY = "safu.safe-activity.v1";
+export const SAFE_ACTIVITY_LOCK = "safu.safe-activity";
 export const MAX_SAFE_ACTIVITY_BYTES = 2 * 1024 * 1024;
 export const MAX_SAFE_ACTIVITY_ACCOUNTS = 32;
 export const MAX_SAFE_ACTIVITY_ROWS = 12;
+const LOCK_WAIT_MS = 1500;
 type ActivityStorage = Pick<Storage, "getItem" | "setItem">;
 type Scope = Pick<SafeImportPage, "chainId" | "safe">;
+const generationSchema = z.union([z.literal("legacy"), z.uuid()]);
+export type ActivityGeneration = z.infer<typeof generationSchema>;
+interface ActivityLocks {
+  request<T>(
+    name: string,
+    options: { mode: "exclusive"; signal: AbortSignal },
+    action: () => T,
+  ): Promise<T>;
+}
+export interface ActivityAccess {
+  signal?: AbortSignal;
+  storage?: ActivityStorage;
+  locks?: ActivityLocks;
+}
+export interface ActivityMutation extends ActivityAccess {
+  generation: ActivityGeneration;
+}
 export interface SafeActivityAccount extends Scope {
   pages: SafeImportPage[];
 }
 export interface SafeActivityResult {
   accounts: SafeActivityAccount[];
+  generation?: ActivityGeneration;
   warning?: string;
+  unreadable?: { raw: string | undefined };
 }
 export interface SafeActivityWriteResult extends SafeActivityResult {
   persisted: boolean;
   transient?: SafeImportPage;
-  discarded?: boolean;
+  discarded?: "generation" | "removed";
 }
-const storedSchema = z.strictObject({
-  schemaVersion: z.literal("safu.safe-activity.v1"),
-  pages: z
-    .unknown()
-    .refine((value) => Array.isArray(value) && value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS * 6, {
-      abort: true,
-    })
-    .pipe(z.array(safeImportPageSchema)),
-});
+const pagesSchema = z
+  .unknown()
+  .refine((value) => Array.isArray(value) && value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS * 6, {
+    abort: true,
+  })
+  .pipe(z.array(safeImportPageSchema));
+const storedSchema = z.discriminatedUnion("schemaVersion", [
+  z.strictObject({ schemaVersion: z.literal("safu.safe-activity.v1"), pages: pagesSchema }),
+  z.strictObject({
+    schemaVersion: z.literal("safu.safe-activity.v2"),
+    generation: generationSchema,
+    pages: pagesSchema,
+  }),
+]);
 export const activityScope = (scope: Scope) => `${scope.chainId}:${scope.safe}`;
 const pageKey = (page: Pick<SafeImportQuery, "kind" | "offset">) => `${page.kind}:${page.offset}`;
 
+export class ActivityStorageError extends AppError {
+  constructor(
+    readonly kind: "unavailable" | "generation",
+    message: string,
+  ) {
+    super(message);
+  }
+}
 function storageOrBrowser(storage?: ActivityStorage): ActivityStorage {
   if (storage) return storage;
   if (typeof window === "undefined") throw new Error("Browser storage unavailable");
@@ -70,9 +104,10 @@ function grouped(pages: SafeImportPage[]): SafeActivityAccount[] {
   }
   return [...accounts.values()];
 }
-function serialized(accounts: readonly SafeActivityAccount[]) {
+function serialized(accounts: readonly SafeActivityAccount[], generation: ActivityGeneration) {
   const value = storedSchema.parse({
-    schemaVersion: SAFE_ACTIVITY_KEY,
+    schemaVersion: "safu.safe-activity.v2",
+    generation: generationSchema.parse(generation),
     pages: accounts.flatMap((account) => account.pages),
   });
   grouped(value.pages);
@@ -81,120 +116,304 @@ function serialized(accounts: readonly SafeActivityAccount[]) {
     throw new AppError("Saved transaction snapshots are full. Download or clear a snapshot first.");
   return { text, accounts: grouped(value.pages) };
 }
-
-/** Shape/context validation only. Canonical hash and every EOA are rechecked on explicit Open. */
+function parsedStore(text: string | null): SafeActivityResult {
+  if (text === null) return { accounts: [], generation: "legacy" };
+  if (text.length > MAX_SAFE_ACTIVITY_BYTES || bytes(text) > MAX_SAFE_ACTIVITY_BYTES)
+    throw new Error("Oversized stored activity");
+  const stored = storedSchema.parse(JSON.parse(text));
+  return {
+    accounts: grouped(stored.pages),
+    generation: stored.schemaVersion === "safu.safe-activity.v1" ? "legacy" : stored.generation,
+  };
+}
+/** Shape/context validation only. Hydration never migrates or writes. */
 export function loadSafeActivity(storage?: ActivityStorage): SafeActivityResult {
+  let raw: string | undefined;
   try {
     const text = storageOrBrowser(storage).getItem(SAFE_ACTIVITY_KEY);
-    if (text === null) return { accounts: [] };
-    if (text.length > MAX_SAFE_ACTIVITY_BYTES || bytes(text) > MAX_SAFE_ACTIVITY_BYTES)
-      throw new Error("Oversized stored activity");
-    const input: unknown = JSON.parse(text);
-    const stored = storedSchema.parse(input);
-    return { accounts: grouped(stored.pages) };
+    raw = text ?? undefined;
+    return parsedStore(text);
   } catch {
     return {
       accounts: [],
       warning:
         "Saved transaction snapshots could not be read. Existing stored data was left unchanged.",
+      unreadable: { raw },
     };
   }
 }
-
-/** Fresh read preserves observed other-tab updates; localStorage is not a cross-tab transaction. */
-export function saveSafeActivityPage(
+async function lockedActivity<T>(options: ActivityAccess, action: () => T): Promise<T> {
+  options.signal?.throwIfAborted();
+  const signal = AbortSignal.any([
+    ...(options.signal ? [options.signal] : []),
+    AbortSignal.timeout(LOCK_WAIT_MS),
+  ]);
+  try {
+    const locks = options.locks ?? (typeof navigator === "undefined" ? undefined : navigator.locks);
+    if (!locks) throw new Error("Web Locks unavailable");
+    return await locks.request(SAFE_ACTIVITY_LOCK, { mode: "exclusive", signal }, () => {
+      signal.throwIfAborted();
+      return action();
+    });
+  } catch (failure) {
+    options.signal?.throwIfAborted();
+    if (failure instanceof AppError) throw failure;
+    throw new ActivityStorageError(
+      "unavailable",
+      "Snapshot storage could not be locked. Try again in a supported browser; no unlocked write was made.",
+    );
+  }
+}
+function checkedStore(options: ActivityAccess, expected?: ActivityGeneration) {
+  const stored = loadSafeActivity(options.storage);
+  if (stored.generation === undefined)
+    throw new ActivityStorageError(
+      "unavailable",
+      "Snapshot storage cannot be checked. Repair it before importing or opening indexed transactions.",
+    );
+  if (expected !== undefined && stored.generation !== expected)
+    throw new ActivityStorageError(
+      "generation",
+      "Imported snapshots changed. Old import work was discarded; request a new import explicitly.",
+    );
+  return { ...stored, generation: stored.generation };
+}
+/** Check before avoidable source work, and again inside the final commit lock. */
+export function captureActivityGeneration(options: ActivityAccess = {}) {
+  return lockedActivity(options, () => checkedStore(options).generation);
+}
+export function checkActivityGeneration(
+  generation: ActivityGeneration,
+  options: ActivityAccess = {},
+) {
+  return lockedActivity(options, () => {
+    checkedStore(options, generation);
+  });
+}
+/** No RPC/crypto/UI waits in this callback: admission is ordered with resets. */
+export function admitSafeActivity(
+  generation: ActivityGeneration,
+  admit: () => void,
+  options: ActivityAccess = {},
+) {
+  return lockedActivity(options, () => {
+    checkedStore(options, generation);
+    options.signal?.throwIfAborted();
+    admit();
+  });
+}
+/** Cooperating mutations share a lock; old bundles/external storage writes do not. */
+export async function saveSafeActivityPage(
   session: readonly SafeActivityAccount[],
   input: unknown,
-  storage?: ActivityStorage,
-): SafeActivityWriteResult {
+  options: ActivityMutation,
+): Promise<SafeActivityWriteResult> {
   const page = safeImportPageSchema.parse(input);
   if (bytes(JSON.stringify(page)) > SAFE_IMPORT_LIMITS.responseBytes)
     throw new AppError("This transaction page is too large to retain.");
-  const stored = loadSafeActivity(storage);
-  const current = stored.warning ? serialized(session).accounts : stored.accounts;
-  const bookmarks = loadSavedSafes(storage);
-  if (
-    !bookmarks.warning &&
-    !bookmarks.safes.some((safe) => activityScope(safe) === activityScope(page))
-  )
-    return {
-      accounts: current,
-      persisted: false,
-      discarded: true,
-      warning: "This Safe is no longer saved. Its late transaction page was discarded.",
-    };
-  if (stored.warning || bookmarks.warning)
-    return {
-      accounts: current,
-      transient: page,
-      persisted: false,
-      warning:
-        page.rows.length > 0
-          ? "This page is kept only in this tab. Browser storage could not be checked; download it before leaving."
-          : "This source page is kept only in this tab. Browser storage could not be checked.",
-    };
-  // A failed attempt must never replace a previously retained successful page with empty data.
-  if (
-    page.status !== "ok" &&
-    current.some(
-      (account) =>
-        activityScope(account) === activityScope(page) &&
-        account.pages.some(
-          (previous) => pageKey(previous) === pageKey(page) && previous.status === "ok",
-        ),
-    )
-  )
-    return { accounts: current, transient: page, persisted: false };
-  const next = current.map((account) => ({ ...account, pages: [...account.pages] }));
-  const index = next.findIndex((account) => activityScope(account) === activityScope(page));
-  if (index < 0) next.push({ chainId: page.chainId, safe: page.safe, pages: [page] });
-  else {
-    const account = next[index];
-    if (!account) throw new AppError("The saved Safe snapshot could not be updated.");
-    account.pages = [
-      ...account.pages.filter((previous) => pageKey(previous) !== pageKey(page)),
-      page,
-    ];
-  }
+  const fallback = serialized(session, options.generation).accounts;
   try {
-    const saved = serialized(next);
-    storageOrBrowser(storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
-    return { accounts: saved.accounts, persisted: true };
-  } catch {
+    return await lockedActivity(options, () => {
+      const observed = loadSafeActivity(options.storage);
+      if (observed.generation !== undefined && observed.generation !== options.generation)
+        throw new ActivityStorageError(
+          "generation",
+          "Imported snapshots changed. Old import work was discarded.",
+        );
+      const bookmarks = loadSavedSafes(options.storage);
+      if (bookmarks.warning)
+        throw new ActivityStorageError(
+          "unavailable",
+          "Bookmarks could not be checked. This page is kept only in this tab.",
+        );
+      if (!bookmarks.safes.some((safe) => activityScope(safe) === activityScope(page)))
+        return {
+          ...observed,
+          accounts: observed.generation === undefined ? fallback : observed.accounts,
+          persisted: false,
+          discarded: "removed" as const,
+          warning: "This Safe is no longer saved. Its late transaction page was discarded.",
+        };
+      if (observed.generation === undefined)
+        throw new ActivityStorageError("unavailable", "Snapshot storage cannot be checked.");
+      const stored = { ...observed, generation: observed.generation };
+      if (
+        page.status !== "ok" &&
+        stored.accounts.some(
+          (account) =>
+            activityScope(account) === activityScope(page) &&
+            account.pages.some(
+              (previous) => pageKey(previous) === pageKey(page) && previous.status === "ok",
+            ),
+        )
+      )
+        return { ...stored, transient: page, persisted: false };
+      const next = stored.accounts.map((account) => ({ ...account, pages: [...account.pages] }));
+      const account = next.find((entry) => activityScope(entry) === activityScope(page));
+      if (account)
+        account.pages = [
+          ...account.pages.filter((previous) => pageKey(previous) !== pageKey(page)),
+          page,
+        ];
+      else next.push({ chainId: page.chainId, safe: page.safe, pages: [page] });
+      const saved = serialized(next, stored.generation);
+      storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
+      return { accounts: saved.accounts, generation: stored.generation, persisted: true };
+    });
+  } catch (failure) {
+    // The caller decides whether cancellation was intentional. A returned page
+    // remains recoverable when a deadline/read/lock failure prevents committing it.
+    const current = loadSafeActivity(options.storage);
+    if (
+      (current.generation !== undefined && current.generation !== options.generation) ||
+      (failure instanceof ActivityStorageError && failure.kind === "generation")
+    )
+      return {
+        ...current,
+        persisted: false,
+        discarded: "generation",
+        warning:
+          "Imported snapshots changed. Old import work was discarded; request a new import explicitly.",
+      };
     return {
-      accounts: current,
+      accounts: fallback,
       transient: page,
       persisted: false,
       warning:
         page.rows.length > 0
-          ? "This page was not saved. Storage may be full; download or clear a snapshot before importing more."
-          : "This source page was not saved. Browser storage may be full; previously saved records are unchanged.",
+          ? failure instanceof AppError && !(failure instanceof ActivityStorageError)
+            ? `${failure.message} This page is kept only in this tab; download it before continuing.`
+            : "This page is kept only in this tab. Storage could not be updated; download it before continuing."
+          : "This source page was not saved. Previously saved records are unchanged.",
     };
   }
 }
-
-export function removeSafeActivity(
+export async function removeSafeActivity(
   session: readonly SafeActivityAccount[],
   scope: Scope,
-  storage?: ActivityStorage,
-): SafeActivityWriteResult {
-  const stored = loadSafeActivity(storage);
-  const current = stored.warning ? serialized(session).accounts : stored.accounts;
-  const remaining = current.filter((account) => activityScope(account) !== activityScope(scope));
-  if (!stored.warning) {
-    try {
-      storageOrBrowser(storage).setItem(SAFE_ACTIVITY_KEY, serialized(remaining).text);
-      return { accounts: remaining, persisted: true };
-    } catch {
-      // Preserve other accounts and report failed cleanup rather than clearing the whole key.
-    }
+  options: ActivityMutation & { intent?: "orphan-cleanup" },
+): Promise<SafeActivityWriteResult> {
+  try {
+    return await lockedActivity(options, () => {
+      const stored = checkedStore(options, options.generation);
+      if (options.intent === "orphan-cleanup") {
+        const bookmarks = loadSavedSafes(options.storage);
+        if (bookmarks.warning)
+          return {
+            ...stored,
+            persisted: false,
+            warning:
+              "Bookmarks could not be checked. Automatic snapshot cleanup was skipped; stored snapshots were left unchanged.",
+          };
+        if (bookmarks.safes.some((saved) => activityScope(saved) === activityScope(scope)))
+          return { ...stored, persisted: true };
+      }
+      const remaining = stored.accounts.filter(
+        (account) => activityScope(account) !== activityScope(scope),
+      );
+      storageOrBrowser(options.storage).setItem(
+        SAFE_ACTIVITY_KEY,
+        serialized(remaining, stored.generation).text,
+      );
+      return { accounts: remaining, generation: stored.generation, persisted: true };
+    });
+  } catch (failure) {
+    options.signal?.throwIfAborted();
+    if (failure instanceof ActivityStorageError && failure.kind === "generation")
+      return {
+        ...loadSafeActivity(options.storage),
+        persisted: false,
+        discarded: "generation",
+        warning: failure.message,
+      };
+    const previous = serialized(session, options.generation).accounts;
+    return options.intent === "orphan-cleanup"
+      ? {
+          accounts: previous,
+          persisted: false,
+          warning:
+            "Automatic snapshot cleanup could not be confirmed. Previously displayed snapshots were kept in this tab.",
+        }
+      : {
+          accounts: previous.filter((account) => activityScope(account) !== activityScope(scope)),
+          persisted: false,
+          warning:
+            "This snapshot was cleared from this tab, but browser storage could not be updated. Its saved data may remain after reloading.",
+        };
   }
-  return {
-    accounts: remaining,
-    persisted: false,
-    warning:
-      "This snapshot was cleared from this tab, but browser storage could not be updated. Its saved data may remain after reloading.",
-  };
+}
+export function activityRawBackup(
+  raw: string,
+): { available: true } | { available: false; reason: string } {
+  if (raw.length > MAX_SAFE_ACTIVITY_BYTES)
+    return { available: false, reason: "The unreadable data exceeds the 2 MiB backup limit." };
+  for (let index = 0; index < raw.length; index++) {
+    const code = raw.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = raw.charCodeAt(++index);
+      if (!(next >= 0xdc00 && next <= 0xdfff))
+        return {
+          available: false,
+          reason:
+            "The unreadable data contains unpaired Unicode surrogates; an exact text backup is unavailable.",
+        };
+    } else if (code >= 0xdc00 && code <= 0xdfff)
+      return {
+        available: false,
+        reason:
+          "The unreadable data contains unpaired Unicode surrogates; an exact text backup is unavailable.",
+      };
+  }
+  return bytes(raw) <= MAX_SAFE_ACTIVITY_BYTES
+    ? { available: true }
+    : { available: false, reason: "The unreadable data exceeds the 2 MiB backup limit." };
+}
+export type ActivityResetResult =
+  | { status: "reset"; generation: ActivityGeneration }
+  | { status: "changed" | "failed" | "unconfirmed"; message: string };
+export async function resetUnreadableSafeActivity(
+  expected: string,
+  options: ActivityAccess = {},
+): Promise<ActivityResetResult> {
+  let wrote = false;
+  try {
+    return await lockedActivity(options, () => {
+      const storage = storageOrBrowser(options.storage);
+      const raw = storage.getItem(SAFE_ACTIVITY_KEY);
+      if (raw !== expected)
+        return {
+          status: "changed" as const,
+          message: "Snapshot data changed. Review the current data before confirming a reset.",
+        };
+      try {
+        parsedStore(raw);
+        return {
+          status: "changed" as const,
+          message: "Snapshot data is now readable. It was not reset.",
+        };
+      } catch {
+        /* Explicit confirmation applies only to unreadable exact bytes. */
+      }
+      const generation = generationSchema.parse(crypto.randomUUID());
+      const next = serialized([], generation).text;
+      storage.setItem(SAFE_ACTIVITY_KEY, next);
+      wrote = true;
+      if (storage.getItem(SAFE_ACTIVITY_KEY) !== next)
+        return {
+          status: "unconfirmed" as const,
+          message:
+            "The reset was written but could not be confirmed. Keep your backup and reload before importing again.",
+        };
+      return { status: "reset" as const, generation };
+    });
+  } catch {
+    return {
+      status: wrote ? "unconfirmed" : "failed",
+      message: wrote
+        ? "The reset was written but could not be confirmed. Keep your backup and reload before importing again."
+        : "Imported snapshots could not be reset. No reset was confirmed; the recoverable copy is still kept in this tab.",
+    };
+  }
 }
 
 /** Latest source observation wins display only; same-nonce different hashes remain separate. */
@@ -234,8 +453,8 @@ export async function readSafeActivityPages(
   inputs: readonly SafeImportQuery[],
   options: {
     signal: AbortSignal;
-    onStart?: (query: SafeImportQuery) => void;
-    onPage(page: SafeImportPage): boolean;
+    onStart?: (query: SafeImportQuery) => void | Promise<void>;
+    onPage(page: SafeImportPage): boolean | Promise<boolean>;
   },
 ) {
   if (inputs.length < 1 || inputs.length > 8)
@@ -258,12 +477,16 @@ export async function readSafeActivityPages(
     // Even the first start waits: consecutive explicit groups remain paced without a global cache.
     await paceSource(600, signal);
     signal.throwIfAborted();
-    options.onStart?.(query);
+    await options.onStart?.(query);
     signal.throwIfAborted();
     const page = await api.safeImport(query, signal);
     signal.throwIfAborted();
     completed += 1;
-    if (!options.onPage(page) || page.status === "rate_limited" || page.status === "auth_required")
+    if (
+      !(await options.onPage(page)) ||
+      page.status === "rate_limited" ||
+      page.status === "auth_required"
+    )
       return { completed, stopped: true };
     return visit(index + 1);
   }

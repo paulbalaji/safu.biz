@@ -51,6 +51,7 @@ import { ApprovalCollection } from "./components/ApprovalCollection.js";
 import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
 import { SafeActivity, type ActivityReviewFeedback } from "./components/SafeActivity.js";
 import { recoverActivityInput } from "./activity-input.js";
+import { ActivityStorageRepair } from "./components/ActivityStorageRepair.js";
 import {
   type SafeImportPage,
   type SafeImportQuery,
@@ -58,6 +59,12 @@ import {
 } from "@safu/core/safe-import";
 import {
   SAFE_ACTIVITY_KEY,
+  ActivityStorageError,
+  captureActivityGeneration,
+  checkActivityGeneration,
+  admitSafeActivity,
+  resetUnreadableSafeActivity,
+  type ActivityGeneration,
   activityScope,
   loadSafeActivity,
   saveSafeActivityPage,
@@ -246,21 +253,31 @@ export function App() {
   const [activityAccounts, setActivityAccounts] = useState(restoredActivity.accounts);
   const activityAccountsRef = useRef(restoredActivity.accounts);
   const [activityWarning, setActivityWarning] = useState(restoredActivity.warning);
+  const [activityUnreadable, setActivityUnreadable] = useState(restoredActivity.unreadable);
+  const activityGenerationRef = useRef(restoredActivity.generation);
+  const activityCleanup = useRef<AbortController | undefined>(undefined);
   const [activityRetention, setActivityRetention] = useState<{
     page: SafeImportPage;
     needsDownload: boolean;
+    downloadOnly: boolean;
   }>();
   const activityRetentionRef = useRef(activityRetention);
-  const activityTransient = activityRetention?.page;
+  const activityTransient = activityRetention?.downloadOnly ? undefined : activityRetention?.page;
+  const activityRecoveryPage = activityRetention?.page;
   const activityProtected = activityRetention?.needsDownload === true;
   const rememberActivityRetention = useCallback(
-    (page: SafeImportPage | undefined, needsDownload = false) => {
-      const retained = page ? { page, needsDownload } : undefined;
+    (page: SafeImportPage | undefined, needsDownload = false, downloadOnly = false) => {
+      const retained = page ? { page, needsDownload, downloadOnly } : undefined;
       activityRetentionRef.current = retained;
       setActivityRetention(retained);
     },
     [],
   );
+  const fenceActivityRetention = useCallback(() => {
+    const retained = activityRetentionRef.current;
+    if (retained?.needsDownload) rememberActivityRetention(retained.page, true, true);
+    else rememberActivityRetention(undefined);
+  }, [rememberActivityRetention]);
   const [activityBusy, setActivityBusy] = useState(false);
   const [activityMessage, setActivityMessage] = useState<string>();
   const [activityQueue, setActivityQueue] = useState<SafeImportQuery[]>([]);
@@ -436,6 +453,7 @@ export function App() {
       controller.current?.abort();
       outcomeController.current?.abort();
       activityControl.current?.abort();
+      activityCleanup.current?.abort();
       activityRevision.current++;
       outcomeRevision.current++;
       revision.current++;
@@ -465,6 +483,20 @@ export function App() {
       if (event.key !== SAFE_ACTIVITY_KEY && event.key !== SAVED_SAFES_KEY && event.key !== null)
         return;
       const current = loadSafeActivity();
+      const previousGeneration = activityGenerationRef.current;
+      setActivityUnreadable(current.unreadable);
+      if (current.generation !== undefined) activityGenerationRef.current = current.generation;
+      if (current.generation !== undefined && current.generation !== previousGeneration) {
+        stopActivity();
+        activityQueueRef.current = [];
+        setActivityQueue([]);
+        fenceActivityRetention();
+        setActivityReviewFeedback(undefined);
+        if (activityOpening.current) invalidate(true);
+        setActivityMessage(
+          "Imported snapshots changed in another tab. Old import work was discarded; request any new import explicitly.",
+        );
+      }
       if (current.warning) setActivityWarning(current.warning);
       else {
         activityAccountsRef.current = current.accounts;
@@ -494,19 +526,39 @@ export function App() {
       const orphaned = activityAccountsRef.current.filter(
         (account) => !allowed.has(activityScope(account)),
       );
-      for (const account of orphaned) {
-        const removed = removeSafeActivity(activityAccountsRef.current, account);
-        activityAccountsRef.current = removed.accounts;
-        setActivityAccounts(removed.accounts);
-        if (removed.warning) {
-          if (activityRetentionRef.current?.needsDownload) setActivityMessage(removed.warning);
-          else setActivityWarning(removed.warning);
-        }
-      }
+      activityCleanup.current?.abort();
+      const cleanup = new AbortController();
+      activityCleanup.current = cleanup;
+      const cleanupSignal = AbortSignal.any([cleanup.signal, AbortSignal.timeout(1500)]);
+      const generation = current.generation;
+      if (generation !== undefined)
+        void orphaned
+          .reduce<Promise<void>>(async (previous, account) => {
+            await previous;
+            cleanupSignal.throwIfAborted();
+            const removed = await removeSafeActivity(activityAccountsRef.current, account, {
+              generation,
+              signal: cleanupSignal,
+              intent: "orphan-cleanup",
+            });
+            if (cleanup.signal.aborted || activityGenerationRef.current !== generation) return;
+            activityAccountsRef.current = removed.accounts;
+            setActivityAccounts(removed.accounts);
+            if (removed.warning) {
+              if (activityRetentionRef.current?.needsDownload) setActivityMessage(removed.warning);
+              else setActivityWarning(removed.warning);
+            }
+          }, Promise.resolve())
+          .catch(() => {
+            if (!cleanup.signal.aborted)
+              setActivityMessage(
+                "Snapshot cleanup could not be confirmed. Other stored data was left alone.",
+              );
+          });
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [invalidate, stopActivity, rememberActivityRetention]);
+  }, [invalidate, stopActivity, rememberActivityRetention, fenceActivityRetention]);
 
   useEffect(() => {
     if (!safe) {
@@ -665,6 +717,20 @@ export function App() {
   const activityQueryKey = (query: SafeImportQuery) =>
     `${activityScope(query)}:${query.kind}:${query.offset}`;
 
+  function discardObsoleteActivity() {
+    const current = loadSafeActivity();
+    rememberActivityAccounts(current.accounts);
+    fenceActivityRetention();
+    setActivityWarning(current.warning);
+    setActivityUnreadable(current.unreadable);
+    if (current.generation !== undefined) activityGenerationRef.current = current.generation;
+    activityQueueRef.current = [];
+    setActivityQueue([]);
+    setActivityReviewFeedback(undefined);
+    setActivityMessage(
+      "Imported snapshots changed. Old import work was discarded; request a new import explicitly.",
+    );
+  }
   async function runActivityBatch(batch: SafeImportQuery[]) {
     if (
       activityControl.current ||
@@ -677,11 +743,21 @@ export function App() {
     activityControl.current = control;
     setActivityBusy(true);
     let completed = 0;
-    let discardedPage = false;
+    let discardedPage: "generation" | "removed" | undefined;
+    const signal = AbortSignal.any([control.signal, AbortSignal.timeout(30_000)]);
     try {
+      const generation = await captureActivityGeneration({ signal });
+      if (signal.aborted || token !== activityRevision.current) return;
+      if (generation !== activityGenerationRef.current) {
+        discardObsoleteActivity();
+        return;
+      }
       await readSafeActivityPages(batch, {
-        signal: control.signal,
-        onStart: (query) => {
+        signal,
+        onStart: async (query) => {
+          await checkActivityGeneration(generation, { signal });
+          if (signal.aborted || token !== activityRevision.current)
+            throw signal.reason ?? new AppError("Transaction import stopped.");
           const bookmarks = loadSavedSafes();
           if (bookmarks.warning) {
             control.abort();
@@ -700,16 +776,27 @@ export function App() {
             `Safes saved. Importing transaction pages: ${completed + 1} of ${batch.length}…`,
           );
         },
-        onPage: (page) => {
+        onPage: async (page) => {
+          if (signal.aborted || token !== activityRevision.current) return false;
+          const result = await saveSafeActivityPage(activityAccountsRef.current, page, {
+            generation,
+            signal,
+          });
+          // Intentional cancellation invalidates this result; an acquisition/deadline
+          // failure after a page arrived must still preserve its recovery copy.
           if (control.signal.aborted || token !== activityRevision.current) return false;
-          const result = saveSafeActivityPage(activityAccountsRef.current, page);
           rememberActivityAccounts(result.accounts);
+          setActivityUnreadable(loadSafeActivity().unreadable);
           completed += 1;
           if (result.discarded) {
-            discardedPage = true;
-            const remaining = activityQueueRef.current.filter(
-              (query) => activityScope(query) !== activityScope(page),
-            );
+            discardedPage = result.discarded;
+            if (result.discarded === "generation") discardObsoleteActivity();
+            const remaining =
+              result.discarded === "generation"
+                ? []
+                : activityQueueRef.current.filter(
+                    (query) => activityScope(query) !== activityScope(page),
+                  );
             activityQueueRef.current = remaining;
             setActivityQueue(remaining);
             return false;
@@ -734,19 +821,25 @@ export function App() {
       });
       if (token === activityRevision.current)
         setActivityMessage(
-          `${discardedPage ? "A removed Safe's late transaction page was discarded. " : ""}${
+          `${discardedPage === "generation" ? "Imported snapshots changed. Old import work was discarded. " : discardedPage === "removed" ? "A removed Safe's late transaction page was discarded. " : ""}${
             activityQueueRef.current.length
               ? `Safes remain saved. ${activityQueueRef.current.length} transaction categories are not imported. Continue explicitly when the source and browser storage are available.`
               : "Transaction import checks finished. Each category shows what was available."
           }`,
         );
     } catch (failure) {
-      if (token === activityRevision.current)
+      if (token === activityRevision.current) {
+        const current = loadSafeActivity();
+        setActivityUnreadable(current.unreadable);
+        if (current.warning) setActivityWarning(current.warning);
+        if (failure instanceof ActivityStorageError && failure.kind === "generation")
+          discardObsoleteActivity();
         setActivityMessage(
           control.signal.aborted
             ? "Transaction import stopped. Your saved Safes are unchanged."
             : `Safes remain saved. ${failure instanceof AppError ? failure.message.slice(0, 160) : "Transaction pages could not be imported. Try again later."}`,
         );
+      }
     } finally {
       if (activityControl.current === control) {
         activityControl.current = undefined;
@@ -824,7 +917,7 @@ export function App() {
     const remaining = activityQueueRef.current.filter(
       (query) => activityQueryKey(query) !== activityQueryKey(retained.page),
     );
-    rememberActivityRetention(retained.page);
+    rememberActivityRetention(retained.downloadOnly ? undefined : retained.page);
     activityQueueRef.current = remaining;
     setActivityQueue(remaining);
     setActivityWarning(undefined);
@@ -832,18 +925,12 @@ export function App() {
       "Source snapshot download requested. Check the file was saved before continuing; browser snapshot storage may still be unavailable.",
     );
   }
-  function clearActivity(scope: Pick<SafeImportQuery, "chainId" | "safe">) {
+  async function clearActivity(scope: Pick<SafeImportQuery, "chainId" | "safe">) {
     stopActivity();
     if (activityOpening.current?.scope === activityScope(scope)) invalidate(true);
-    const result = removeSafeActivity(activityAccountsRef.current, scope);
-    rememberActivityAccounts(result.accounts);
     if (activityReviewFeedback && activityScope(activityReviewFeedback) === activityScope(scope))
       setActivityReviewFeedback(undefined);
-    // Clearing another Safe must not release the only unsaved page for this tab.
     const retained = activityRetentionRef.current;
-    if (retained?.needsDownload && activityScope(retained.page) !== activityScope(scope)) {
-      if (result.warning) setActivityMessage(result.warning);
-    } else setActivityWarning(result.warning);
     if (retained && activityScope(retained.page) === activityScope(scope))
       rememberActivityRetention(undefined);
     const remaining = activityQueueRef.current.filter(
@@ -851,6 +938,48 @@ export function App() {
     );
     activityQueueRef.current = remaining;
     setActivityQueue(remaining);
+    const generation = activityGenerationRef.current;
+    if (generation === undefined) {
+      const message =
+        "Unreadable imported snapshots need explicit repair before persistent cleanup.";
+      if (activityRetentionRef.current?.needsDownload) setActivityMessage(message);
+      else setActivityWarning(message);
+      return;
+    }
+    const result = await removeSafeActivity(activityAccountsRef.current, scope, { generation });
+    if (activityGenerationRef.current !== generation) return;
+    if (result.discarded === "generation") {
+      discardObsoleteActivity();
+      return;
+    }
+    rememberActivityAccounts(result.accounts);
+    // Clearing another Safe must not release the only unsaved page for this tab.
+    if (activityRetentionRef.current?.needsDownload) {
+      if (result.warning) setActivityMessage(result.warning);
+    } else setActivityWarning(result.warning);
+  }
+  async function resetActivity(raw: string) {
+    stopActivity();
+    activityCleanup.current?.abort();
+    if (activityOpening.current) invalidate(true);
+    const result = await resetUnreadableSafeActivity(raw);
+    if (result.status === "reset") {
+      activityGenerationRef.current = result.generation;
+      rememberActivityAccounts([]);
+      rememberActivityRetention(undefined);
+      activityQueueRef.current = [];
+      setActivityQueue([]);
+      setActivityWarning(undefined);
+      setActivityUnreadable(undefined);
+      setActivityReviewFeedback(undefined);
+      setActivityMessage(
+        "Imported snapshots were reset. Saved Safes and checked transaction files are separate; new imports require an explicit request.",
+      );
+    } else {
+      setActivityMessage(result.message);
+      // Preserve the raw confirmation/recovery copy, including unconfirmed writes.
+    }
+    return result;
   }
   async function openActivity(row: SafeImportRow, page: SafeImportPage) {
     if (!safe || busy || walletBusy || activityControl.current) return;
@@ -889,13 +1018,21 @@ export function App() {
     });
     setPending("inspection");
     try {
+      const generation = activityGenerationRef.current;
+      if (generation === undefined)
+        throw new AppError("Repair imported snapshots before opening an indexed transaction.");
+      await checkActivityGeneration(generation, { signal });
+      if (token !== revision.current || signal.aborted) return;
       const recovered = await recoverActivityInput(row, signal);
       if (token !== revision.current || signal.aborted) return;
       if (!chains.some((chain) => chain.chainId === recovered.proposal.chainId))
         throw new AppError("This proposal's network is not configured in this app.");
+      await checkActivityGeneration(generation, { signal });
+      if (token !== revision.current || signal.aborted) return;
       await inspect(recovered.proposal, {
         token,
         signal,
+        activityGeneration: generation,
         activity: {
           hash: recovered.proposal.safeTxHash,
           retrievedAt: page.retrievedAt,
@@ -906,7 +1043,13 @@ export function App() {
       });
       if (token === revision.current && !signal.aborted) setActivityReviewFeedback(undefined);
     } catch (failure) {
-      if (token === revision.current)
+      if (
+        token === revision.current &&
+        failure instanceof ActivityStorageError &&
+        failure.kind === "generation"
+      ) {
+        discardObsoleteActivity();
+      } else if (token === revision.current)
         setActivityReviewFeedback({
           ...feedbackScope,
           status: "error",
@@ -1205,7 +1348,7 @@ export function App() {
   function removeManagedSafe(saved: SavedSafe) {
     try {
       updateSafes((current) => removeSavedSafe(current, saved.id));
-      clearActivity(saved);
+      void clearActivity(saved);
       if (editingSavedId === saved.id) cancelSavedName();
       setFeedback(`${saved.name} was removed from this browser.`);
       mainElement.current?.querySelector("h1")?.focus();
@@ -1231,7 +1374,7 @@ export function App() {
     if (!activeId) return;
     updateSafes((current) => removeSavedSafe(current, activeId));
     const removed = savedSafes.find((saved) => saved.id === activeId);
-    if (removed) clearActivity(removed);
+    if (removed) void clearActivity(removed);
     goHome();
   }
   async function copyAddress(value: string) {
@@ -1250,6 +1393,7 @@ export function App() {
       signal: AbortSignal;
       recovery?: TransactionInputRecovery;
       activity?: ImportedActivityReview;
+      activityGeneration?: ActivityGeneration;
     },
   ) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
@@ -1282,61 +1426,79 @@ export function App() {
         state.contractHash !== next.safeTxHash
       )
         throw new AppError("The account check does not match this transaction.");
-      // Offline evidence and its historical approvals enter the review together only
-      // after the ordinary fresh account/hash/helper checks have succeeded.
-      if (imported) {
-        setProposal(next);
-        setProposalSource(imported.activity ? "activity" : "import");
-        setSendToken(undefined);
-        setTokenReview(undefined);
-        setContractReview(undefined);
-        setNativeBatchReview(undefined);
-        setDownloadedApprovals(undefined);
-        const importedSignatures = imported.activity?.signatures ?? imported.recovery?.signatures;
-        setPeerCollection(
-          importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
+      const admit = () => {
+        signal.throwIfAborted();
+        if (token !== revision.current) return;
+        if (imported?.activity) {
+          const bookmarks = loadSavedSafes();
+          if (
+            bookmarks.warning ||
+            !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(next))
+          )
+            throw new AppError(
+              "This Safe is no longer saved. Its imported transaction was not opened.",
+            );
+        }
+        // Offline evidence and its historical approvals enter the review together only
+        // after the ordinary fresh account/hash/helper checks have succeeded.
+        if (imported) {
+          setProposal(next);
+          setProposalSource(imported.activity ? "activity" : "import");
+          setSendToken(undefined);
+          setTokenReview(undefined);
+          setContractReview(undefined);
+          setNativeBatchReview(undefined);
+          setDownloadedApprovals(undefined);
+          const importedSignatures = imported.activity?.signatures ?? imported.recovery?.signatures;
+          setPeerCollection(
+            importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
+          );
+          setActivityReview(imported.activity);
+          setRecoveredEvidence(
+            imported.recovery ? { hash: next.safeTxHash, recovery: imported.recovery } : undefined,
+          );
+          const bookmark = savedSafes.find(
+            (saved) => saved.chainId === next.chainId && saved.safe === next.safe,
+          );
+          setActiveId(bookmark?.id);
+          setSafeName(bookmark?.name ?? `Safe ${short(next.safe)}`);
+        }
+        setSafe(state);
+        setView("review");
+        setInspection(state);
+        // An already verified EOA approval still binds the same canonical hash.
+        // Retain it only when the fresh account snapshot still admits that owner/nonce.
+        if (
+          previousSignature &&
+          state.nonceMatches &&
+          state.owners.includes(previousSignature.owner)
+        ) {
+          setSignature(previousSignature);
+          // Restore only the existing marker for the exact approval admitted by this fresh
+          // snapshot. Temporary clearing during inspection must not imply a new signature.
+          if (previousDownloadRequested)
+            setDownloadedApprovals((previous) => ({
+              hash: next.safeTxHash,
+              records: [
+                ...new Set([
+                  ...(previous?.hash === next.safeTxHash ? previous.records : []),
+                  `${previousSignature.owner}:${previousSignature.signature}`,
+                ]),
+              ],
+            }));
+        }
+        setChainId(String(next.chainId));
+        setAddress(next.safe);
+        setFeedback(
+          state.nonceMatches
+            ? "Transaction checked against the Safe. Review all fields before approval."
+            : `Nonce conflict: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Prepare a new proposal.`,
         );
-        setActivityReview(imported.activity);
-        setRecoveredEvidence(
-          imported.recovery ? { hash: next.safeTxHash, recovery: imported.recovery } : undefined,
-        );
-        const bookmark = savedSafes.find(
-          (saved) => saved.chainId === next.chainId && saved.safe === next.safe,
-        );
-        setActiveId(bookmark?.id);
-        setSafeName(bookmark?.name ?? `Safe ${short(next.safe)}`);
-      }
-      setSafe(state);
-      setView("review");
-      setInspection(state);
-      // An already verified EOA approval still binds the same canonical hash.
-      // Retain it only when the fresh account snapshot still admits that owner/nonce.
-      if (
-        previousSignature &&
-        state.nonceMatches &&
-        state.owners.includes(previousSignature.owner)
-      ) {
-        setSignature(previousSignature);
-        // Restore only the existing marker for the exact approval admitted by this fresh
-        // snapshot. Temporary clearing during inspection must not imply a new signature.
-        if (previousDownloadRequested)
-          setDownloadedApprovals((previous) => ({
-            hash: next.safeTxHash,
-            records: [
-              ...new Set([
-                ...(previous?.hash === next.safeTxHash ? previous.records : []),
-                `${previousSignature.owner}:${previousSignature.signature}`,
-              ]),
-            ],
-          }));
-      }
-      setChainId(String(next.chainId));
-      setAddress(next.safe);
-      setFeedback(
-        state.nonceMatches
-          ? "Transaction checked against the Safe. Review all fields before approval."
-          : `Nonce conflict: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Prepare a new proposal.`,
-      );
+        if (imported?.activity) activityOpening.current = undefined;
+      };
+      if (imported?.activity && imported.activityGeneration !== undefined)
+        await admitSafeActivity(imported.activityGeneration, admit, { signal });
+      else admit();
     } catch (failure) {
       // Activity Open owns contextual feedback; preserve every other inspection caller.
       if (imported?.activity) throw failure;
@@ -2419,15 +2581,20 @@ export function App() {
               )}
             </div>
           )}
-          {activityTransient && activityProtected && (
+          {activityUnreadable && (
+            <ActivityStorageRepair raw={activityUnreadable.raw} onReset={resetActivity} />
+          )}
+          {activityRecoveryPage && activityProtected && (
             <section className="message" role="status" data-testid="activity-recovery">
               <p>
                 {activityWarning} The retained page belongs to Safe{" "}
-                <code>{activityTransient.safe}</code> on{" "}
-                {chains.find((chain) => chain.chainId === activityTransient.chainId)?.name ??
-                  `network ${activityTransient.chainId}`}
-                . New transaction imports are paused until you request its download or clear that
-                Safe's snapshot or remove that Safe.
+                <code>{activityRecoveryPage.safe}</code> on{" "}
+                {chains.find((chain) => chain.chainId === activityRecoveryPage.chainId)?.name ??
+                  `network ${activityRecoveryPage.chainId}`}
+                .
+                {activityRetention?.downloadOnly
+                  ? " Snapshots changed in another tab. This copy is available for download only; it cannot be opened or saved. New imports remain paused until you request its download, discard this tab's copy or remove that Safe."
+                  : " New transaction imports are paused until you request its download or clear that Safe's snapshot or remove that Safe."}
               </p>
               <button
                 className="text-button"
@@ -2435,11 +2602,11 @@ export function App() {
                 onClick={() => {
                   try {
                     downloadJson(
-                      `safu-source-${activityTransient.chainId}-${activityTransient.safe}-${activityTransient.kind}-${activityTransient.offset}.json`,
-                      activityTransient,
+                      `safu-source-${activityRecoveryPage.chainId}-${activityRecoveryPage.safe}-${activityRecoveryPage.kind}-${activityRecoveryPage.offset}.json`,
+                      activityRecoveryPage,
                       0,
                     );
-                    activityDownloadRequested(activityTransient);
+                    activityDownloadRequested(activityRecoveryPage);
                   } catch {
                     setActivityMessage(
                       "Could not start the source snapshot download. The page is still kept in this tab; please try again.",
@@ -2449,6 +2616,21 @@ export function App() {
               >
                 Download retained source snapshot
               </button>
+              {activityRetention?.downloadOnly && (
+                <button
+                  className="text-button"
+                  data-testid="discard-activity-recovery"
+                  onClick={() => {
+                    rememberActivityRetention(undefined);
+                    setActivityWarning(undefined);
+                    setActivityMessage(
+                      "The tab-only copy was discarded. Stored snapshots were unchanged.",
+                    );
+                  }}
+                >
+                  Discard this tab's retained copy
+                </button>
+              )}
             </section>
           )}
           {storageWarning && (
@@ -3062,7 +3244,7 @@ export function App() {
                       queueActivityPages([{ chainId: safe.chainId, safe: safe.safe, kind, offset }])
                     }
                     onReview={(row, page) => void openActivity(row, page)}
-                    onClear={() => clearActivity(safe)}
+                    onClear={() => void clearActivity(safe)}
                     onExportTransient={activityDownloadRequested}
                   />
                   <section className="account-details">

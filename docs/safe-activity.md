@@ -51,16 +51,52 @@ asset delivery, current ownership or quorum, and does not admit a proposal to Re
 ## Browser retention and recovery
 
 Bookmarks retain network, address and alias under the existing bookmark key.
-Snapshots use a separate `safu.safe-activity.v1` store, capped at 2 MiB, 32 accounts,
-192 pages and twelve source rows per account. Hydration checks bounded structure
-and context; it does not perform signature recovery or account RPC. Writes reread
-storage to preserve observed updates. This is not a cross-tab transaction.
+Snapshots use the separate `safu.safe-activity.v1` key, capped at 2 MiB, 32 accounts,
+192 pages and twelve source rows per account. Hydration accepts the earlier v1
+format and the generation-bearing v2 format without writing. It checks bounded
+structure and context, without signature recovery or account RPC. An explicit
+mutation preserves readable earlier pages while writing the v2 envelope.
+
+Updated tabs order snapshot writes, cleanup, reset and final indexed-transaction
+admission with one short Web Lock. Source work captures a store generation before
+starting and checks it again before queued reads and final persistence or admission.
+A confirmed reset leaves an empty store with a new generation, so older work is
+discarded rather than recreating the snapshot. Actions from stale visible rows or
+continuation cursors refuse before adopting the new generation. Network calls, signature recovery,
+downloads and confirmation dialogs happen outside that lock. Lock acquisition is
+abortable and bounded to 1.5 seconds; there is no unlocked write fallback.
 
 Snapshots can contain public approvals that are executable capabilities. They
 remain until Clear snapshot or removing the Safe. Those actions affect local
 retention, not onchain transactions. A failed cleanup warns that saved data may
-remain after reload. Unreadable data is preserved rather than silently overwritten;
-repair or remove that browser storage explicitly before relying on persistence.
+remain after reload. Unreadable data is preserved rather than silently overwritten.
+
+### Repairing unreadable snapshots
+
+Home offers **Reset imported snapshots** only when this store cannot be read.
+Opening or cancelling confirmation makes no network or wallet request and changes
+no stored data. If the raw text is available, an optional download preserves it
+exactly within the 2 MiB UTF-8 limit. Oversized data and unpaired Unicode surrogates
+cannot be offered as an exact text backup. A requested download does not prove the
+file was saved.
+
+Confirmation checks the exact unreadable bytes again under the lock. Data changed
+or repaired in another tab is left alone; inaccessible storage cannot be reset.
+Only a confirmed reset clears imported snapshots, their queue and this tab's
+retained source pages. A reset in another tab leaves an earlier protected unsaved
+page available only for download or explicit discard. It is excluded from the
+transaction list and cannot be opened, persisted or restored by acknowledging
+its exact download. Further imports stay paused until that copy is acknowledged
+or discarded. Old in-flight responses still cannot recreate the reset snapshot. Saved Safes, tracked tokens, checked transaction files and accepted submission
+references are separate. A failed write retains the recoverable copy; a write with
+unconfirmed readback asks you to keep the backup and reload.
+
+Download any unsaved pages before reloading or closing other Safu tabs. Ordering applies to updated cooperating
+tabs, not older open bundles, extensions or external storage clearing, and does
+not guarantee disk durability. Browsers without Web Locks can read/export retained
+snapshots and use ordinary manual/file workflows, but cannot start indexed imports,
+open indexed proposals or mutate snapshot storage through an unlocked fallback.
+An already admitted, checked transaction remains separate from later snapshot reset.
 
 A failed write leaves the old persisted snapshot and one bounded page in this
 tab. If that page contains accepted records, further imports pause so another page

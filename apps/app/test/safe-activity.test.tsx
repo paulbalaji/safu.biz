@@ -10,6 +10,13 @@ import {
 import { numberToHex, zeroAddress } from "viem";
 import {
   loadSafeActivity,
+  captureActivityGeneration,
+  checkActivityGeneration,
+  admitSafeActivity,
+  resetUnreadableSafeActivity,
+  activityRawBackup,
+  SAFE_ACTIVITY_LOCK,
+  type ActivityMutation,
   saveSafeActivityPage,
   removeSafeActivity,
   safeActivityRows,
@@ -33,6 +40,19 @@ function memory() {
     }),
   };
   return { data, storage };
+}
+function mutation(storage: ReturnType<typeof memory>["storage"]): ActivityMutation {
+  return {
+    storage,
+    generation: "legacy",
+    locks: {
+      async request(name, options, action) {
+        expect(name).toBe(SAFE_ACTIVITY_LOCK);
+        options.signal.throwIfAborted();
+        return action();
+      },
+    },
+  };
 }
 function bookmarks(storage: ReturnType<typeof memory>["storage"], scopes = [{ chainId: 1, safe }]) {
   const saved = scopes.reduce<SavedSafe[]>(
@@ -108,11 +128,11 @@ afterEach(() => {
 });
 
 describe("retained import snapshots", () => {
-  it("roundtrips a source snapshot separately from authority-free bookmarks", () => {
+  it("roundtrips a source snapshot separately from authority-free bookmarks", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
     const source = page();
-    const result = saveSafeActivityPage([], source, storage);
+    const result = await saveSafeActivityPage([], source, mutation(storage));
     expect(result.persisted).toBe(true);
     expect(loadSafeActivity(storage).accounts).toEqual(result.accounts);
     expect(JSON.parse(data.get("safu.saved-safes.v1") ?? "null")).toEqual({
@@ -121,66 +141,76 @@ describe("retained import snapshots", () => {
     });
     expect(result.accounts[0]?.pages[0]).toEqual(source);
   });
-  it("rereads persisted scopes before writes/removals without resurrecting another tab's deletion", () => {
+  it("rereads persisted scopes before writes/removals without resurrecting another tab's deletion", async () => {
     const { storage } = memory();
     bookmarks(storage, [
       { chainId: 1, safe },
       { chainId: 1, safe: other },
     ]);
-    const tabA = saveSafeActivityPage([], page(), storage).accounts;
-    const tabB = saveSafeActivityPage(tabA, page({ safe: other }), storage).accounts;
-    const fresh = saveSafeActivityPage(tabA, page({ kind: "history" }), storage);
+    const tabA = (await saveSafeActivityPage([], page(), mutation(storage))).accounts;
+    const tabB = (await saveSafeActivityPage(tabA, page({ safe: other }), mutation(storage)))
+      .accounts;
+    const fresh = await saveSafeActivityPage(tabA, page({ kind: "history" }), mutation(storage));
     expect(fresh.accounts.find((item) => item.safe === other)).toEqual(
       tabB.find((item) => item.safe === other),
     );
-    removeSafeActivity(tabA, { chainId: 1, safe: other }, storage);
+    await removeSafeActivity(tabA, { chainId: 1, safe: other }, mutation(storage));
     expect(
-      saveSafeActivityPage(tabB, page({ offset: 2 }), storage).accounts.map((item) => item.safe),
+      (await saveSafeActivityPage(tabB, page({ offset: 2 }), mutation(storage))).accounts.map(
+        (item) => item.safe,
+      ),
     ).toEqual([safe]);
   });
-  it("discards a late page when the account was removed, without restoring its snapshot", () => {
+  it("discards a late page when the account was removed, without restoring its snapshot", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
-    const initial = saveSafeActivityPage([], page(), storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
     expect(saveSavedSafes([], storage).warning).toBeUndefined();
-    removeSafeActivity(initial.accounts, { chainId: 1, safe }, storage);
+    await removeSafeActivity(initial.accounts, { chainId: 1, safe }, mutation(storage));
     const before = data.get(SAFE_ACTIVITY_KEY);
-    const late = saveSafeActivityPage(initial.accounts, page(), storage);
-    expect(late.discarded).toBe(true);
+    const late = await saveSafeActivityPage(initial.accounts, page(), mutation(storage));
+    expect(late.discarded).toBe("removed");
     expect(late.transient).toBeUndefined();
     expect(late.accounts).toEqual([]);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
   });
-  it("never replaces retained rows with an unavailable/limited/auth-required page", () => {
+  it("never replaces retained rows with an unavailable/limited/auth-required page", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
-    const initial = saveSafeActivityPage([], page(), storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
     const before = data.get(SAFE_ACTIVITY_KEY);
-    for (const status of ["unavailable", "rate_limited", "auth_required", "unsupported"] as const) {
+    await (["unavailable", "rate_limited", "auth_required", "unsupported"] as const).reduce<
+      Promise<void>
+    >(async (previous, status) => {
+      await previous;
       const failed = page({ status, rows: [], examined: 0 });
-      const result = saveSafeActivityPage(initial.accounts, failed, storage);
+      const result = await saveSafeActivityPage(initial.accounts, failed, mutation(storage));
       expect(result.accounts).toEqual(initial.accounts);
       expect(result.transient).toEqual(failed);
       expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
-    }
+    }, Promise.resolve());
   });
-  it("bounds per-account pages and deduplicates display hashes without collapsing nonce competitors", () => {
+  it("bounds per-account pages and deduplicates display hashes without collapsing nonce competitors", async () => {
     const { storage } = memory();
     bookmarks(storage);
     const first = row(),
       competitor = row({}, "8");
-    const initial = saveSafeActivityPage([], page({ rows: [first, competitor] }), storage);
-    const duplicate = saveSafeActivityPage(
+    const initial = await saveSafeActivityPage(
+      [],
+      page({ rows: [first, competitor] }),
+      mutation(storage),
+    );
+    const duplicate = await saveSafeActivityPage(
       initial.accounts,
       page({ offset: 2, rows: [first] }),
-      storage,
+      mutation(storage),
     );
     expect(safeActivityRows(duplicate.accounts[0])).toHaveLength(2);
     const moved = { ...first, source: { ...first.source, isExecuted: true } };
-    const history = saveSafeActivityPage(
+    const history = await saveSafeActivityPage(
       duplicate.accounts,
       page({ kind: "history", rows: [moved], retrievedAt: "2026-10-16T01:00:00Z" }),
-      storage,
+      mutation(storage),
     );
     const rows = safeActivityRows(history.accounts[0]);
     expect(
@@ -194,44 +224,165 @@ describe("retained import snapshots", () => {
       new Set(["7"]),
     );
   });
-  it("keeps old persisted data on write quota failure and returns only the incoming transient page", () => {
+  it("rechecks orphan membership after acquisition and preserves freshly saved pages", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage, [
+      { chainId: 1, safe },
+      { chainId: 1, safe: other },
+    ]);
+    const initial = await saveSafeActivityPage([], page({ safe: other }), mutation(storage));
+    bookmarks(storage, []);
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((finish) => {
+      release = finish;
+    });
+    const options: ActivityMutation & { intent: "orphan-cleanup" } = {
+      ...mutation(storage),
+      intent: "orphan-cleanup",
+      locks: {
+        async request(_name, supplied, action) {
+          await gate;
+          supplied.signal.throwIfAborted();
+          return action();
+        },
+      },
+    };
+    const pending = removeSafeActivity(initial.accounts, { chainId: 1, safe: other }, options);
+    bookmarks(storage, [{ chainId: 1, safe: other }]);
+    const fresh = await saveSafeActivityPage(
+      initial.accounts,
+      page({ safe: other, kind: "history" }),
+      mutation(storage),
+    );
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockClear();
+    expect(release).toBeDefined();
+    release?.();
+    const result = await pending;
+    expect(result.accounts).toEqual(fresh.accounts);
+    expect(result.accounts[0]?.pages).toHaveLength(2);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const explicit = await removeSafeActivity(
+      result.accounts,
+      { chainId: 1, safe: other },
+      mutation(storage),
+    );
+    expect(explicit.accounts).toEqual([]);
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses orphan cleanup on unreadable bookmarks without clearing stored or tab accounts", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
-    const initial = saveSafeActivityPage([], page(), storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    data.set("safu.saved-safes.v1", "{broken");
+    storage.setItem.mockClear();
+    const options: ActivityMutation & { intent: "orphan-cleanup" } = {
+      ...mutation(storage),
+      intent: "orphan-cleanup",
+    };
+    const result = await removeSafeActivity(initial.accounts, { chainId: 1, safe }, options);
+    expect(result.accounts).toEqual(initial.accounts);
+    expect(result.warning).toMatch(/bookmarks.*checked/i);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("retains tab accounts when an automatic cleanup lock cannot be acquired", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockClear();
+    const options: ActivityMutation & { intent: "orphan-cleanup" } = {
+      ...mutation(storage),
+      intent: "orphan-cleanup",
+      locks: {
+        async request() {
+          throw new Error("unavailable");
+        },
+      },
+    };
+    const result = await removeSafeActivity(initial.accounts, { chainId: 1, safe }, options);
+    expect(result.accounts).toEqual(initial.accounts);
+    expect(result.warning).toMatch(/cleanup/i);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("keeps old persisted data on write quota failure and returns only the incoming transient page", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
     const before = data.get(SAFE_ACTIVITY_KEY);
     storage.setItem.mockImplementation(() => {
       throw new Error("quota");
     });
     const incoming = page({ kind: "history" });
-    const failed = saveSafeActivityPage(initial.accounts, incoming, storage);
+    const failed = await saveSafeActivityPage(initial.accounts, incoming, mutation(storage));
     expect(failed.persisted).toBe(false);
-    expect(failed.warning).toMatch(/not saved/);
+    expect(failed.warning).toMatch(/kept only in this tab/);
     expect(failed.accounts).toEqual(initial.accounts);
     expect(failed.transient).toEqual(incoming);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
-    const cleared = removeSafeActivity(initial.accounts, { chainId: 1, safe }, storage);
+    const cleared = await removeSafeActivity(
+      initial.accounts,
+      { chainId: 1, safe },
+      mutation(storage),
+    );
     expect(cleared.accounts).toEqual([]);
     expect(cleared.warning).toMatch(/may remain/);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
   });
-  it("does not overwrite unreadable or oversized storage and preserves the bounded session copy", () => {
+  it("retains the actionable local capacity hint without reflecting arbitrary storage errors", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
-    const session = saveSafeActivityPage([], page(), storage).accounts;
-    for (const text of [
+    const pages = Array.from({ length: 32 }, (_, index) =>
+      page({ safe: numberToHex(index + 100, { size: 20 }) }),
+    );
+    data.set(SAFE_ACTIVITY_KEY, JSON.stringify({ schemaVersion: SAFE_ACTIVITY_KEY, pages }));
+    const session = loadSafeActivity(storage).accounts;
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    const full = await saveSafeActivityPage(session, page(), mutation(storage));
+    expect(full.warning).toContain(
+      "There is room for snapshots from 32 Safes. Clear a snapshot first.",
+    );
+    expect(full.transient).toEqual(page());
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    data.delete(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockImplementation(() => {
+      throw new Error("private arbitrary diagnostic");
+    });
+    const failed = await saveSafeActivityPage([], page(), mutation(storage));
+    expect(failed.warning).toMatch(/kept only in this tab/);
+    expect(failed.warning).not.toContain("private arbitrary diagnostic");
+  });
+
+  it("does not overwrite unreadable or oversized storage and preserves the bounded session copy", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const session = (await saveSafeActivityPage([], page(), mutation(storage))).accounts;
+    await [
       "{broken",
       " ".repeat(MAX_SAFE_ACTIVITY_BYTES + 1),
       JSON.stringify({ schemaVersion: "other", pages: [] }),
-    ]) {
+    ].reduce<Promise<void>>(async (previous, text) => {
+      await previous;
       data.set(SAFE_ACTIVITY_KEY, text);
       expect(loadSafeActivity(storage).warning).toBeDefined();
-      const result = saveSafeActivityPage(session, page({ kind: "history" }), storage);
+      const result = await saveSafeActivityPage(
+        session,
+        page({ kind: "history" }),
+        mutation(storage),
+      );
       expect(result.accounts).toEqual(session);
       expect(result.warning).toBeDefined();
       expect(data.get(SAFE_ACTIVITY_KEY)).toBe(text);
-    }
+    }, Promise.resolve());
   });
-  it("refuses over32 scopes or repeated pages on hydration before exposing rows", () => {
+  it("refuses over32 scopes or repeated pages on hydration before exposing rows", async () => {
     const { storage, data } = memory();
     const pages = Array.from({ length: 33 }, (_, index) =>
       page({ safe: numberToHex(index + 1, { size: 20 }) }),
@@ -245,24 +396,25 @@ describe("retained import snapshots", () => {
       expect(loadSafeActivity(storage).warning).toBeDefined();
     }
   });
-  it("enforces2MiB without silent eviction while preserving one bounded incoming page", () => {
+  it("enforces2MiB without silent eviction while preserving one bounded incoming page", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
     const large: `0x${string}` = `0x${"12".repeat(128 * 1024)}`;
     const sourceRows = [row({}, "7", large), row({}, "8", large)];
-    let accounts = saveSafeActivityPage([], page({ rows: sourceRows }), storage).accounts;
-    for (const offset of [2, 4] as const)
-      accounts = saveSafeActivityPage(
-        accounts,
-        page({ rows: sourceRows, offset }),
-        storage,
+    let accounts = (await saveSafeActivityPage([], page({ rows: sourceRows }), mutation(storage)))
+      .accounts;
+    await ([2, 4] as const).reduce<Promise<void>>(async (previous, offset) => {
+      await previous;
+      accounts = (
+        await saveSafeActivityPage(accounts, page({ rows: sourceRows, offset }), mutation(storage))
       ).accounts;
+    }, Promise.resolve());
     const before = data.get(SAFE_ACTIVITY_KEY);
     const incoming = page({
       kind: "history",
       rows: sourceRows.map((item) => ({ ...item, source: { ...item.source, isExecuted: true } })),
     });
-    const failed = saveSafeActivityPage(accounts, incoming, storage);
+    const failed = await saveSafeActivityPage(accounts, incoming, mutation(storage));
     expect(failed.persisted).toBe(false);
     expect(failed.accounts).toEqual(accounts);
     expect(failed.transient).toEqual(incoming);
@@ -279,7 +431,7 @@ describe("retained import snapshots", () => {
       ...original,
       proposal: { ...original.proposal, safeTxHash: numberToHex(99, { size: 32 }) },
     };
-    const result = saveSafeActivityPage([], page({ rows: [forged] }), storage);
+    const result = await saveSafeActivityPage([], page({ rows: [forged] }), mutation(storage));
     expect(loadSafeActivity(storage).accounts).toEqual(result.accounts);
     await expect(
       recoverSafeImportApprovals(forged, { signal: new AbortController().signal }),
@@ -288,11 +440,11 @@ describe("retained import snapshots", () => {
 });
 
 describe("source page boundary and presentation", () => {
-  it("retains failed category status across reload without fabricating an empty successful import", () => {
+  it("retains failed category status across reload without fabricating an empty successful import", async () => {
     const { storage } = memory();
     bookmarks(storage);
     const failed = page({ status: "auth_required", rows: [], examined: 0 });
-    const result = saveSafeActivityPage([], failed, storage);
+    const result = await saveSafeActivityPage([], failed, mutation(storage));
     expect(result.persisted).toBe(true);
     const account = loadSafeActivity(storage).accounts[0];
     const markup = renderToStaticMarkup(
@@ -311,7 +463,7 @@ describe("source page boundary and presentation", () => {
     expect(markup).toContain("category was not imported");
     expect(markup).not.toContain("No proposals in the retained");
   });
-  it("formats signed native values only using the matching configured chain", () => {
+  it("formats signed native values only using the matching configured chain", async () => {
     const account: SafeActivityAccount = { chainId: 1, safe, pages: [page()] };
     const render = (chainId: number) =>
       renderToStaticMarkup(
@@ -355,7 +507,7 @@ describe("source page boundary and presentation", () => {
     ).rejects.toThrow();
     expect(fetcher.mock.calls).toHaveLength(before);
   });
-  it("does no source/wallet work on render and keeps source history read-only", () => {
+  it("does no source/wallet work on render and keeps source history read-only", async () => {
     const unexpected = vi.fn(() => {
       throw new Error("Unexpected work");
     });
@@ -394,7 +546,7 @@ describe("source page boundary and presentation", () => {
     expect(markup).toContain("not a complete account history");
     expect(markup).toContain("Public proposals and compatible approval records");
   });
-  it("hides a neighboring account and exposes rejected/unsupported/unknown status without readiness claims", () => {
+  it("hides a neighboring account and exposes rejected/unsupported/unknown status without readiness claims", async () => {
     const source = page({
       rows: [{ ...row(), unsupportedApprovals: 1, examinedApprovals: 1 }],
       rejected: 1,
@@ -515,4 +667,243 @@ describe("explicit source import work", () => {
     ).rejects.toThrow();
     expect(source).not.toHaveBeenCalled();
   });
+});
+
+describe("generation-fenced snapshot repair", () => {
+  it("hydrates valid v1 without writes, then preserves every page in stable legacy v2", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage, [
+      { chainId: 1, safe },
+      { chainId: 1, safe: other },
+    ]);
+    const original = [page(), page({ safe: other })];
+    const text = JSON.stringify({ schemaVersion: SAFE_ACTIVITY_KEY, pages: original });
+    data.set(SAFE_ACTIVITY_KEY, text);
+    storage.setItem.mockClear();
+    const loaded = loadSafeActivity(storage);
+    expect(loaded.generation).toBe("legacy");
+    expect(loaded.accounts.flatMap((account) => account.pages)).toEqual(original);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const options = mutation(storage);
+    expect(await captureActivityGeneration(options)).toBe("legacy");
+    await checkActivityGeneration("legacy", options);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const result = await saveSafeActivityPage(loaded.accounts, page({ kind: "history" }), options);
+    expect(result.persisted).toBe(true);
+    expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null")).toEqual({
+      schemaVersion: "safu.safe-activity.v2",
+      generation: "legacy",
+      pages: [original[0], page({ kind: "history" }), original[1]],
+    });
+    expect(await captureActivityGeneration(options)).toBe("legacy");
+  });
+
+  it("writes only an empty fresh epoch after exact unreadable confirmation", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    data.set("tracked-token-fixture", "unchanged");
+    data.set("submitted-reference-fixture", "accepted hash");
+    data.set(SAFE_ACTIVITY_KEY, "{broken");
+    const unrelated = [...data].filter(([key]) => key !== SAFE_ACTIVITY_KEY);
+    const options = mutation(storage);
+    expect(loadSafeActivity(storage).unreadable?.raw).toBe("{broken");
+    const result = await resetUnreadableSafeActivity("{broken", options);
+    expect(result.status).toBe("reset");
+    const loaded = loadSafeActivity(storage);
+    expect(loaded.generation).not.toBe("legacy");
+    expect(loaded.generation).toMatch(/^[0-9a-f-]{36}$/);
+    expect(loaded.accounts).toEqual([]);
+    expect([...data].filter(([key]) => key !== SAFE_ACTIVITY_KEY)).toEqual(unrelated);
+    const next = { ...options, generation: loaded.generation ?? "legacy" };
+    const incoming = await saveSafeActivityPage([], page(), next);
+    expect(incoming.persisted).toBe(true);
+    expect(loadSafeActivity(storage).accounts).toEqual(incoming.accounts);
+    expect(loadSafeActivity(storage).generation).toBe(loaded.generation);
+  });
+
+  it.each(["changed unreadable", "repaired"])(
+    "refuses stale confirmation after %s bytes",
+    async (mode) => {
+      const { storage, data } = memory();
+      const current =
+        mode === "repaired"
+          ? JSON.stringify({ schemaVersion: SAFE_ACTIVITY_KEY, pages: [page()] })
+          : "{different";
+      data.set(SAFE_ACTIVITY_KEY, current);
+      const result = await resetUnreadableSafeActivity("{old", mutation(storage));
+      expect(result.status).toBe("changed");
+      expect(data.get(SAFE_ACTIVITY_KEY)).toBe(current);
+      expect(storage.setItem).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not reset even exact bytes that are already a valid v1 store", async () => {
+    const { storage, data } = memory();
+    const text = JSON.stringify({ schemaVersion: SAFE_ACTIVITY_KEY, pages: [page()] });
+    data.set(SAFE_ACTIVITY_KEY, text);
+    expect((await resetUnreadableSafeActivity(text, mutation(storage))).status).toBe("changed");
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("refuses inaccessible confirmation and preserves bytes on a failed write", async () => {
+    const { storage, data } = memory();
+    data.set(SAFE_ACTIVITY_KEY, "{broken");
+    const original = storage.getItem.getMockImplementation();
+    storage.getItem.mockImplementation(() => {
+      throw new Error("denied");
+    });
+    expect(loadSafeActivity(storage).unreadable?.raw).toBeUndefined();
+    expect((await resetUnreadableSafeActivity("{broken", mutation(storage))).status).toBe("failed");
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(original).toBeDefined();
+    storage.getItem.mockImplementation((key) => data.get(key) ?? null);
+    storage.setItem.mockImplementation(() => {
+      throw new Error("quota");
+    });
+    expect((await resetUnreadableSafeActivity("{broken", mutation(storage))).status).toBe("failed");
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe("{broken");
+  });
+
+  it("distinguishes successful write with failed readback from unchanged data", async () => {
+    const { storage, data } = memory();
+    data.set(SAFE_ACTIVITY_KEY, "{broken");
+    let reads = 0;
+    storage.getItem.mockImplementation((key) => {
+      if (++reads === 2) throw new Error("readback denied");
+      return data.get(key) ?? null;
+    });
+    const result = await resetUnreadableSafeActivity("{broken", mutation(storage));
+    expect(result.status).toBe("unconfirmed");
+    if (result.status !== "reset")
+      expect(result.message).toMatch(/written but could not be confirmed/);
+    expect(data.get(SAFE_ACTIVITY_KEY)).not.toBe("{broken");
+  });
+
+  it("discarding an obsolete epoch is different from an unknown fence or removed Safe", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const options = mutation(storage);
+    const generation = await captureActivityGeneration(options);
+    data.set(SAFE_ACTIVITY_KEY, "{broken");
+    const unknown = await saveSafeActivityPage([], page(), { ...options, generation });
+    expect(unknown.transient).toEqual(page());
+    expect(unknown.discarded).toBeUndefined();
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe("{broken");
+    await resetUnreadableSafeActivity("{broken", options);
+    const marker = data.get(SAFE_ACTIVITY_KEY);
+    const stale = await saveSafeActivityPage([], page(), { ...options, generation });
+    expect(stale.discarded).toBe("generation");
+    expect(stale.transient).toBeUndefined();
+    expect(stale.warning).toMatch(/snapshots changed/i);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(marker);
+    const admit = vi.fn();
+    await expect(admitSafeActivity(generation, admit, options)).rejects.toThrow(
+      /snapshots changed/i,
+    );
+    expect(admit).not.toHaveBeenCalled();
+  });
+
+  it("refuses avoidable source/admission work without a lock API, while retaining returned records", async () => {
+    vi.stubGlobal("navigator", {});
+    const { storage } = memory();
+    bookmarks(storage);
+    await expect(captureActivityGeneration({ storage })).rejects.toThrow(/could not be locked/);
+    const result = await saveSafeActivityPage([], page(), { storage, generation: "legacy" });
+    expect(result.persisted).toBe(false);
+    expect(result.transient).toEqual(page());
+    expect(storage.setItem).toHaveBeenCalledTimes(1); // bookmark setup only
+    const admit = vi.fn();
+    await expect(admitSafeActivity("legacy", admit, { storage })).rejects.toThrow();
+    expect(admit).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("bounds a queued lock and observes caller cancellation before any mutation", async () => {
+    vi.useFakeTimers();
+    const { storage } = memory();
+    bookmarks(storage);
+    const waiting = {
+      request<T>(_name: string, options: { signal: AbortSignal }, _action: () => T): Promise<T> {
+        return new Promise((_finish, fail) =>
+          options.signal.addEventListener("abort", () => fail(options.signal.reason), {
+            once: true,
+          }),
+        );
+      },
+    };
+    // AbortSignal.timeout is a native timer; use a caller-controlled deadline here.
+    const control = new AbortController();
+    const pending = captureActivityGeneration({ storage, locks: waiting, signal: control.signal });
+    const rejected = expect(pending).rejects.toThrow("stop waiting");
+    control.abort(new Error("stop waiting"));
+    await rejected;
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("keeps admission synchronous inside the same exclusive resource as mutations", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    let held = false;
+    const options: ActivityMutation = {
+      storage,
+      generation: "legacy",
+      locks: {
+        async request(name, supplied, action) {
+          expect(name).toBe(SAFE_ACTIVITY_LOCK);
+          expect(supplied.mode).toBe("exclusive");
+          held = true;
+          try {
+            return action();
+          } finally {
+            held = false;
+          }
+        },
+      },
+    };
+    await admitSafeActivity("legacy", () => expect(held).toBe(true), options);
+    storage.setItem.mockImplementation(() => expect(held).toBe(true));
+    await saveSafeActivityPage([], page(), options);
+  });
+
+  it("exports raw text exactly only when well-formed and within actual UTF8 bounds", async () => {
+    const vectors = [
+      "",
+      "{broken",
+      "\u0000\n\r",
+      "é",
+      "世界",
+      "😀",
+      "\ud800",
+      "\udfff",
+      "x\ud800y",
+      "\ud83d\ude00",
+    ];
+    await vectors.reduce<Promise<void>>(async (previous, value) => {
+      await previous;
+      const roundtrip = new TextDecoder().decode(new TextEncoder().encode(value));
+      expect(activityRawBackup(value).available).toBe(roundtrip === value);
+      if (activityRawBackup(value).available) expect(await new Blob([value]).text()).toBe(value);
+    }, Promise.resolve());
+    expect(activityRawBackup("é".repeat(MAX_SAFE_ACTIVITY_BYTES / 2)).available).toBe(true);
+    expect(activityRawBackup("é".repeat(MAX_SAFE_ACTIVITY_BYTES / 2 + 1)).available).toBe(false);
+    expect(activityRawBackup("x".repeat(MAX_SAFE_ACTIVITY_BYTES + 1)).available).toBe(false);
+  });
+});
+
+it("retains a returned page when its lock deadline expires, without making an unlocked write", async () => {
+  const { storage } = memory();
+  bookmarks(storage);
+  const locks = {
+    request<T>(_name: string, options: { signal: AbortSignal }, _action: () => T): Promise<T> {
+      return new Promise((_done, fail) =>
+        options.signal.addEventListener("abort", () => fail(options.signal.reason), { once: true }),
+      );
+    },
+  };
+  const result = await saveSafeActivityPage([], page(), { storage, generation: "legacy", locks });
+  expect(result.persisted).toBe(false);
+  expect(result.transient).toEqual(page());
+  expect(result.discarded).toBeUndefined();
+  expect(storage.setItem).toHaveBeenCalledTimes(1);
 });
