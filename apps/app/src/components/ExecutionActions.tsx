@@ -125,7 +125,7 @@ export function ExecutionActions({
           onClick={onConnectWallet}
           disabled={busy || checking || waiting}
         >
-          {needsWallet ? "Connect wallet for fees" : "Change fee-paying wallet"}
+          {needsWallet ? "Connect wallet for fees" : "Change wallet"}
           {needsWallet && <Icon name="arrowUpRight" />}
         </button>
       )}

@@ -1687,7 +1687,7 @@ export function App() {
       }
     >
       <summary>
-        {signature ? "Your recorded owner approval" : "Add another owner approval (optional)"}
+        {signature ? "Recorded owner approval" : "Add another owner approval (optional)"}
       </summary>
       <section
         className="owner-approval"
