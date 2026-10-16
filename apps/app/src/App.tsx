@@ -462,10 +462,13 @@ export function App() {
 
   const stopActivity = useCallback(
     (reason: "pause" | "cancel" = "cancel") => {
-      if (reason === "cancel") activityAutomation.cancel();
+      if (reason === "cancel") {
+        activityAutomation.cancel();
+        if (activityControl.current) activityStopReason.current = "cancel";
+      }
       activityRevision.current++;
       if (activityControl.current && !activityControl.current.signal.aborted) {
-        activityStopReason.current = reason;
+        if (activityStopReason.current !== "cancel") activityStopReason.current = reason;
         activityControl.current.abort();
         setActivityMessage("Transaction import stopped. Your saved Safes are unchanged.");
       }
