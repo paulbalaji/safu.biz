@@ -182,6 +182,7 @@ pnpm app:native-batch-worker
 SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity
 SAFU_ACTIVITY_DETAILS_SCREENSHOTS=/tmp/safu-activity-details-screens pnpm app:safe-activity-details
 SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-screens pnpm app:desktop-safe-switch
+SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-webkit pnpm app:desktop-safe-switch
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 

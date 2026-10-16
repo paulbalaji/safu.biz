@@ -2255,7 +2255,10 @@ export function App() {
         data-testid="safe-picker-trigger"
         aria-haspopup="dialog"
         aria-expanded={safePickerOpen}
-        onClick={openSafePicker}
+        onClick={(event) => {
+          event.currentTarget.focus();
+          openSafePicker();
+        }}
       >
         <span>{accountName}</span>
         <span className="safe-picker-chevron" aria-hidden="true">
@@ -2511,7 +2514,10 @@ export function App() {
                 key={saved.id}
                 type="button"
                 className={`sidebar-safe${activeId === saved.id && !home && view !== "manage" ? " selected" : ""}`}
-                onClick={() => selectSavedSafe(saved.id)}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  selectSavedSafe(saved.id);
+                }}
                 disabled={chainsLoading}
                 aria-label={`Open ${saved.name}`}
               >

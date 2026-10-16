@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, webkit, type BrowserContext, type Page } from "playwright";
 import { createProposal, parseProposal, safeTypedData } from "@safu/core";
 import { numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -14,6 +14,9 @@ import { privateKeyToAccount } from "viem/accounts";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_DESKTOP_SWITCH_DIST ?? resolve(project, "apps/app/dist"));
 const output = process.env.SAFU_DESKTOP_SWITCH_SCREENSHOTS;
+const engine = process.env.SAFU_DESKTOP_SWITCH_BROWSER ?? "chromium";
+if (engine !== "chromium" && engine !== "webkit")
+  throw new Error("Choose chromium or webkit for the desktop Safe switching checks");
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error(
     "Set SAFU_DESKTOP_SWITCH_SCREENSHOTS to an absolute scratch directory outside the repo",
@@ -92,7 +95,7 @@ await once(server, "listening");
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
-const browser = await chromium.launch();
+const browser = await (engine === "webkit" ? webkit : chromium).launch();
 interface Fixture {
   context: BrowserContext;
   page: Page;
@@ -295,6 +298,7 @@ async function cancellation() {
     assert.equal(
       await sidebar(page, "Operations").evaluate((element) => element === document.activeElement),
       true,
+      "Closing desktop confirmation restores its invoking control",
     );
     await confirmDialog(page, before);
     await page.getByTestId("close-safe-picker").click();
@@ -309,6 +313,7 @@ async function cancellation() {
     assert.equal(
       await sidebar(page, "Operations").evaluate((element) => element === document.activeElement),
       true,
+      "Closing desktop confirmation restores its invoking control",
     );
     results.push({
       scenario: "stay",
@@ -455,6 +460,13 @@ async function mobile() {
     await page.getByTestId("stay-on-safe").click();
     await frames(page);
     await retained(page);
+    assert.equal(
+      await page
+        .getByTestId("safe-picker-trigger")
+        .evaluate((element) => element === document.activeElement),
+      true,
+      "Closing mobile picker restores its invoking control",
+    );
     assert.equal(requests.length, before);
     results.push({ scenario: "mobile-control", preserved: "2 / 2", requests: 0 });
   } finally {
@@ -491,6 +503,7 @@ try {
     resolve(reportDirectory, "results.json"),
     JSON.stringify(
       {
+        engine,
         dist,
         results,
         requests,
@@ -504,6 +517,7 @@ try {
   );
   console.log(
     JSON.stringify({
+      engine,
       scenarios: results.length,
       controlledApiCalls: requests.length,
       walletCalls: wallet.length,
