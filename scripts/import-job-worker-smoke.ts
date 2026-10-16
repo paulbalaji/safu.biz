@@ -313,6 +313,7 @@ async function browserConsumer() {
   const mocked: string[] = [];
   const walletCalls: string[] = [];
   const statuses: { path: string; status: number }[] = [];
+  const transportNotifications: { method: string; path: string; reason: string }[] = [];
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -428,9 +429,13 @@ async function browserConsumer() {
     tab.on("console", (message) => {
       if (message.type() === "error") failures.push(message.text().slice(0, 160));
     });
-    tab.on("requestfailed", (request) =>
-      failures.push(`Failed ${new URL(request.url()).pathname}`),
-    );
+    tab.on("requestfailed", (request) => {
+      transportNotifications.push({
+        method: request.method(),
+        path: new URL(request.url()).pathname,
+        reason: request.failure()?.errorText ?? "unknown",
+      });
+    });
     tab.on("response", (response) => {
       const url = new URL(response.url());
       if (url.pathname.startsWith("/api/import-jobs"))
@@ -465,6 +470,9 @@ async function browserConsumer() {
     await importedRow.getByTestId("toggle-activity-details").click();
     const details = importedRow.getByTestId("activity-calldata-details");
     await details.getByTestId("review-data").waitFor();
+    await details.getByTestId("transaction-explanation").waitFor();
+    const detailsScreenshot = reportPath + ".browser-details-390.png";
+    await tab.screenshot({ path: detailsScreenshot, fullPage: true });
     const exact: Record<string, string> = {};
     const fieldValues = await Promise.all(
       Object.entries(expected.transaction).map(async ([field, value]) => {
@@ -536,6 +544,10 @@ async function browserConsumer() {
         2,
       ),
     );
+    await tab
+      .getByTestId("activity-calldata-details")
+      .getByTestId("transaction-explanation")
+      .waitFor();
     await readServerExplanation();
     assert.equal(posts(), 1);
     assert.equal(sourceCount(), 2);
@@ -595,6 +607,20 @@ async function browserConsumer() {
       .parse(await tab.evaluate(() => Reflect.get(window, "__jobFixtureWalletCalls")));
     assert.deepEqual(wallets, []);
     assert.deepEqual(walletCalls, []);
+    // Chromium153 also emits ERR_ABORTED for a successful native fetch of an empty204
+    // in an isolated NodeHTTP probe without interception or body cancellation. Keep
+    // this exact notification visible; every other request failure remains fatal.
+    const noContentNotifications = transportNotifications.filter(
+      (event) =>
+        event.method === "DELETE" &&
+        event.path === `/api/import-jobs/${handle.jobId}` &&
+        event.reason === "net::ERR_ABORTED" &&
+        statuses.some((entry) => entry.path === event.path && entry.status === 204),
+    );
+    for (const event of transportNotifications)
+      if (!noContentNotifications.includes(event))
+        failures.push(`Failed ${event.method} ${event.path}: ${event.reason}`);
+    assert.ok(noContentNotifications.length <= 1);
     assert.deepEqual(failures, []);
     assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth), 390);
     const screenshot = reportPath + ".browser-390.png";
@@ -623,10 +649,12 @@ async function browserConsumer() {
       safeTxHash: expected.safeTxHash,
       ledger,
       statuses,
+      noContentNotifications,
       mockedAccountReads: mocked,
       walletCalls,
       failures,
       screenshot,
+      detailsScreenshot,
       qualification:
         "Actual built App + actual Worker/SQLite/alarms/source bridge; only Safe snapshot, native balance and empty token suggestion account reads mocked. No RPC, wallet permission, signature, simulation or transaction.",
     };
