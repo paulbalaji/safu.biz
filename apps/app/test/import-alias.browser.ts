@@ -82,7 +82,18 @@ const pages = saved.map((bookmark) =>
     hasMore: false,
   }),
 );
-const storedSnapshot = JSON.stringify({ schemaVersion: "safu.safe-activity.v1", pages });
+// Complete retained categories isolate alias edits from missing-category importing.
+const storedSnapshot = JSON.stringify({
+  schemaVersion: "safu.safe-activity.v1",
+  pages: pages.flatMap((page) => [
+    page,
+    unsupportedSafeImportFixture(
+      new URL(
+        `http://fixture/api/safe-import?chainId=${page.chainId}&safe=${page.safe}&kind=pending&offset=0`,
+      ),
+    ),
+  ]),
+});
 const initialBookmarks = JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved });
 const ledger: { name: string; path: string; query: string }[] = [];
 const wallet: unknown[] = [],
