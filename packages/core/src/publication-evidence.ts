@@ -6,8 +6,13 @@ export const MAX_PUBLICATION_RECEIPT_DATA_BYTES = 1_048_576;
 const MAX_PUBLICATION_LOG_BYTES = 128 * 1024 + 480 + 64;
 const addressSchema = z
   .string()
-  .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
-  .transform((value) => getAddress(value));
+  .length(42)
+  .pipe(
+    z
+      .string()
+      .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
+      .transform((value) => getAddress(value)),
+  );
 const hashSchema = z
   .string()
   .regex(/^0x[0-9a-fA-F]{64}$/)
