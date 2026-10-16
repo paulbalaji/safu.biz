@@ -180,17 +180,36 @@ export const decodingEvidenceSchema = z
         result.root.value !== proposal.transaction.value
       )
         return refuse();
-      const nodes = [{ call: result.root, depth: 0 }];
+      for (const field of [
+        "safeTxGas",
+        "baseGas",
+        "gasPrice",
+        "gasToken",
+        "refundReceiver",
+        "nonce",
+      ] as const) {
+        const value: unknown = Reflect.get(result.root, field);
+        if (value !== undefined && value !== proposal.transaction[field]) return refuse();
+      }
+      const nodes: { call: CallExplanation; depth: number; path: number[] }[] = [
+        { call: result.root, depth: 0, path: [] },
+      ];
       let count = 0;
       let bytes = 0;
       while (nodes.length) {
         const current = nodes.pop();
         if (!current || ++count > DECODING_LIMITS.nodes || current.depth > DECODING_LIMITS.depth)
           return refuse();
+        if (
+          current.call.path.length !== current.path.length ||
+          current.call.path.some((part, index) => part !== current.path[index])
+        )
+          return refuse();
         bytes += (current.call.data.length - 2) / 2;
         if (bytes > DECODING_LIMITS.bytes) return refuse();
-        for (const call of current.call.children ?? [])
-          nodes.push({ call, depth: current.depth + 1 });
+        (current.call.children ?? []).forEach((call, index) => {
+          nodes.push({ call, depth: current.depth + 1, path: [...current.path, index] });
+        });
       }
       return { ...result, transaction: proposal.transaction };
     } catch {

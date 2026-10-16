@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProposal, decodeProposal } from "@safu/core";
+import { importJobScopeSchema } from "@safu/core/import-job";
 import { safeImportQuerySchema } from "@safu/core/safe-import";
 import { createImportJobClient } from "../src/import-job-client.js";
-const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" };
+const scope = importJobScopeSchema.parse({
+  chainId: 1,
+  safe: "0x1111111111111111111111111111111111111111",
+});
 const capability = "a0dd0792-fd54-4215-bd1f-a3955725883c";
 const query = safeImportQuerySchema.parse({ ...scope, kind: "pending", offset: 0 });
 function fixture() {
@@ -275,4 +279,64 @@ describe("tab-scoped durable import consumer", () => {
     expect(String(error)).not.toContain("secret-provider");
     expect(f.fetcher).toHaveBeenCalledTimes(1);
   });
+});
+
+it("caps session jobs at 32 exact scopes before any additional creation request", async () => {
+  const handles = new Map<string, ReturnType<typeof importJobScopeSchema.parse>>();
+  let creates = 0;
+  const expiresAt = new Date(Date.now() + 600000).toISOString();
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    if (init?.method === "POST") {
+      if (typeof init.body !== "string") throw new Error("Missing scope");
+      const selected = importJobScopeSchema.parse(JSON.parse(init.body));
+      const jobId = (++creates).toString(16).padStart(64, "0");
+      handles.set(jobId, selected);
+      return Response.json({ jobId, capability, scope: selected, expiresAt });
+    }
+    const url = new URL(String(input), "https://local");
+    const selected = handles.get(url.pathname.split("/")[3] ?? "");
+    if (!selected) throw new Error("Unexpected job");
+    return Response.json({
+      schemaVersion: "safu.import-job.v1",
+      scope: selected,
+      state: "complete",
+      expiresAt,
+      page: {
+        schemaVersion: "safu.safe-import.v1",
+        ...selected,
+        kind: "pending",
+        offset: 0,
+        source: "safe-transaction-service",
+        retrievedAt: new Date().toISOString(),
+        status: "ok",
+        coverage: "source-page",
+        rows: [],
+        examined: 0,
+        rejected: 0,
+        duplicates: 0,
+        nextOffset: null,
+        hasMore: false,
+      },
+    });
+  });
+  const client = createImportJobClient(fetcher, { storage: null });
+  const queries = Array.from({ length: 33 }, (_, i) =>
+    safeImportQuerySchema.parse({
+      chainId: 1,
+      safe: `0x${(i + 1).toString(16).padStart(40, "0")}`,
+      kind: "pending",
+      offset: 0,
+    }),
+  );
+  await Promise.all(
+    queries
+      .slice(0, 32)
+      .map((input) => client.readImportJobPage(input, new AbortController().signal)),
+  );
+  const extra = queries[32];
+  if (!extra) throw new Error("Missing extra query");
+  await expect(client.readImportJobPage(extra, new AbortController().signal)).rejects.toThrow(
+    "Background import",
+  );
+  expect(creates).toBe(32);
 });

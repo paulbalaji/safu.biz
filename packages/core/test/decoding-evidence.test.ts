@@ -147,3 +147,28 @@ describe("bounded background decoding evidence", () => {
     ).toBe(false);
   });
 });
+
+it("preserves independently packed MultiSend children through the 128-node boundary", () => {
+  const word = (value: number) => value.toString(16).padStart(64, "0");
+  for (const count of [2, 8, 127]) {
+    const packed = Array.from(
+      { length: count },
+      (_, index) => `00${target.slice(2)}${word(index + 1)}${word(0)}`,
+    ).join("");
+    const data: Hex = `0x8d80ff0a${word(32)}${word(packed.length / 2)}${packed.padEnd(Math.ceil(packed.length / 64) * 64, "0")}`;
+    const decoded = decodeProposal(proposal(data));
+    expect(decoded.root.children).toHaveLength(count);
+    const parsed = parseDecodingEvidence(decoded);
+    expect(parsed).toEqual(decoded);
+    expect(parsed.root.children?.map((child) => child.value)).toEqual(
+      Array.from({ length: count }, (_, index) => String(index + 1)),
+    );
+    expect(parsed.root.children?.map((child) => child.path)).toEqual(
+      Array.from({ length: count }, (_, index) => [index]),
+    );
+    const first = parsed.root.children?.[0];
+    if (!first) throw new Error("Missing child");
+    first.path = [1];
+    expect(decodingEvidenceSchema.safeParse(parsed).success).toBe(false);
+  }
+});

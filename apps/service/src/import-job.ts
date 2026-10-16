@@ -31,6 +31,7 @@ export interface ImportJobRecord {
   prefix: string;
   expires: number;
   generation: number;
+  attempts: number;
   state: State;
   reason?: Reason;
   queue: { kind: SafeImportQuery["kind"]; offset: number }[];
@@ -62,6 +63,7 @@ const startSchema = z.strictObject({
     .regex(/^[a-z0-9-]{1,40}$/),
 });
 const encoder = new TextEncoder();
+const RECORD_BYTES = IMPORT_JOB_LIMITS.storedBytes - 8192;
 const size = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 const sameScope = (a: ImportJobScope, b: ImportJobScope) =>
   a.chainId === b.chainId && a.safe === b.safe;
@@ -142,6 +144,7 @@ export class ImportJobController {
             ...start,
             expires: this.now() + IMPORT_JOB_LIMITS.ttlMs,
             generation: 0,
+            attempts: 0,
             state: "running",
             queue: [
               { kind: "pending", offset: 0 },
@@ -186,6 +189,9 @@ export class ImportJobController {
             state: "cancelled",
             reason: "cancelled",
             queue: [],
+            pages: [],
+            explanations: [],
+            attempts: 0,
           });
         });
         await this.storage.alarm(job.expires);
@@ -267,8 +273,13 @@ export class ImportJobController {
           (value.lease && value.lease.until > this.now())
         )
           return undefined;
+        if (value.attempts >= 2) {
+          const { lease: _lease, ...rest } = value;
+          await values.write({ ...rest, state: "stopped", reason: "interrupted", queue: [] });
+          return undefined;
+        }
         // Reserve the maximum incoming source page before starting work; never evict retained evidence.
-        if (size(value) + IMPORT_JOB_LIMITS.responseBytes + 4096 > IMPORT_JOB_LIMITS.storedBytes) {
+        if (size(value) + IMPORT_JOB_LIMITS.responseBytes + 4096 > RECORD_BYTES) {
           await values.write({ ...value, state: "stopped", reason: "storage_limit", queue: [] });
           return undefined;
         }
@@ -282,6 +293,8 @@ export class ImportJobController {
       });
       if (!leased) {
         await this.storage.alarm(current.expires);
+        const stopped = await this.storage.read();
+        if (!stopped || stopped.state !== "running") await this.admission.release();
         return;
       }
       const startAt = await this.admission.source(leased.expires);
@@ -309,6 +322,20 @@ export class ImportJobController {
         this.now() >= beforeFetch.expires
       )
         return;
+      const charged = await this.storage.atomic(async (values) => {
+        const value = await values.read();
+        if (
+          !value ||
+          value.state !== "running" ||
+          value.generation !== leased?.generation ||
+          value.lease?.id !== leased?.lease?.id ||
+          value.attempts >= 2
+        )
+          return false;
+        await values.write({ ...value, attempts: value.attempts + 1 });
+        return true;
+      });
+      if (!charged) return;
       const next = leased.queue[0];
       if (!next) throw new Error("Missing queued source page");
       const controller = new AbortController();
@@ -363,7 +390,11 @@ export class ImportJobController {
           return;
         }
         const queue = latest.queue.slice(1);
-        if (page.status === "ok" && page.nextOffset !== null)
+        if (
+          page.status === "ok" &&
+          page.nextOffset !== null &&
+          page.offset < (IMPORT_JOB_LIMITS.pagesPerKind - 1) * 2
+        )
           queue.push({ kind: page.kind, offset: page.nextOffset });
         const reason: Reason =
           page.status === "unavailable"
@@ -378,20 +409,19 @@ export class ImportJobController {
         const record: ImportJobRecord = {
           ...rest,
           pages: [...latest.pages, page],
+          attempts: 0,
           queue: reason ? [] : queue,
           state: reason ? "stopped" : queue.length ? "running" : "complete",
           ...(reason ? { reason } : {}),
         };
-        if (size(record) > IMPORT_JOB_LIMITS.storedBytes) {
+        if (size(record) > RECORD_BYTES) {
           await values.write({ ...rest, state: "stopped", reason: "storage_limit", queue: [] });
           return;
         }
         for (const item of explanations) {
           if (record.explanations.some((entry) => entry.hash === item.hash)) continue;
           const candidate = { ...record, explanations: [...record.explanations, item] };
-          record.explanations.push(
-            size(candidate) <= IMPORT_JOB_LIMITS.storedBytes ? item : { hash: item.hash },
-          );
+          record.explanations.push(size(candidate) <= RECORD_BYTES ? item : { hash: item.hash });
         }
         await values.write(record);
       });
@@ -426,7 +456,7 @@ export class ImportJobController {
   }
 }
 
-/** SQLite-backed KV and alarms; no network or cryptography inside a storage transaction. */
+/** SQLite-backed KV (2MiB per key/value) and alarms. No network or crypto in transactions. */
 export class SafeImportJob extends DurableObject<ImportJobEnv> {
   private readonly job: ImportJobController;
   constructor(

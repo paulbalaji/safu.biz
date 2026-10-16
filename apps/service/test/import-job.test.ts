@@ -1,3 +1,5 @@
+import * as core from "@safu/core";
+import { zeroAddress } from "viem";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({
   DurableObject: class {
@@ -29,9 +31,22 @@ function fixture(
       record = structuredClone(value);
     },
   };
+  let gate = Promise.resolve();
   const storage: ImportJobStorage = {
     ...values,
-    atomic: async (action) => action(values),
+    atomic: async (action) => {
+      const previous = gate;
+      let release = () => {};
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
+      try {
+        return await action(values);
+      } finally {
+        release();
+      }
+    },
     alarm: async (at) => {
       alarmAt = at;
     },
@@ -270,4 +285,189 @@ it("rejects overflowing source bodies before JSON normalization", async () => {
   expect(cancelled).toBe(true);
   expect(f.record()?.state).toBe("stopped");
   expect(f.record()?.pages[0]?.status).toBe("unavailable");
+});
+
+function sourceRow(nonce = "0", history = false) {
+  const proposal = core.createProposal({
+    ...scope,
+    transaction: {
+      to: zeroAddress,
+      value: "1",
+      data: "0x",
+      operation: 0,
+      safeTxGas: "0",
+      baseGas: "0",
+      gasPrice: "0",
+      gasToken: zeroAddress,
+      refundReceiver: zeroAddress,
+      nonce,
+    },
+  });
+  return {
+    safe: proposal.safe,
+    ...proposal.transaction,
+    safeTxHash: proposal.safeTxHash,
+    confirmations: [],
+    isExecuted: history,
+    isSuccessful: null,
+    transactionHash: null,
+    blockNumber: null,
+    submissionDate: "2026-10-16T12:00:00.000Z",
+    executionDate: null,
+  };
+}
+it("persists typed decoder evidence and preserves the raw page on a decoder failure", async () => {
+  const raw = sourceRow();
+  const f = fixture(async () => Response.json({ count: 1, next: null, results: [raw] }));
+  const spy = vi.spyOn(core, "decodeProposal").mockImplementationOnce(() => {
+    throw new Error("Untrusted decoder detail");
+  });
+  try {
+    await f.start();
+    await f.controller.alarm();
+    expect(f.record()?.pages[0]?.rows[0]?.proposal.safeTxHash).toBe(raw.safeTxHash);
+    expect(f.record()?.explanations).toEqual([{ hash: raw.safeTxHash }]);
+    expect(JSON.stringify(f.record())).not.toContain("Untrusted decoder detail");
+  } finally {
+    spy.mockRestore();
+  }
+  const good = fixture(async () => Response.json({ count: 1, next: null, results: [raw] }));
+  await good.start();
+  await good.controller.alarm();
+  const decoded = good.record()?.explanations[0]?.explanation;
+  expect(decoded?.safeTxHash).toBe(raw.safeTxHash);
+  expect(decoded?.transaction).toEqual(good.record()?.pages[0]?.rows[0]?.proposal.transaction);
+});
+it("caps alternating backfill at ten pages per kind and derives every source cursor locally", async () => {
+  const ledger: { kind: string; offset: number }[] = [];
+  const f = fixture(async (input, init) => {
+    const url = new URL(String(input));
+    const offset = Number(url.searchParams.get("offset"));
+    const history = url.searchParams.get("executed") === "true";
+    ledger.push({ kind: history ? "history" : "pending", offset });
+    expect(url.origin).toBe("https://api.safe.global");
+    expect(init?.redirect).toBe("manual");
+    const next = new URL(url);
+    next.searchParams.set("offset", String(offset + 2));
+    return Response.json({
+      count: 20,
+      next: offset < 18 ? next.toString() : null,
+      results: [sourceRow(String(offset), history), sourceRow(String(offset + 1), history)],
+    });
+  });
+  await f.start();
+  async function run(remaining: number): Promise<void> {
+    if (remaining === 0) return;
+    await f.controller.alarm();
+    f.next();
+    return run(remaining - 1);
+  }
+  await run(20);
+  expect(f.record()?.state).toBe("complete");
+  expect(f.record()?.pages).toHaveLength(20);
+  for (const kind of ["pending", "history"])
+    expect(ledger.filter((item) => item.kind === kind).map((item) => item.offset)).toEqual(
+      Array.from({ length: 10 }, (_, i) => i * 2),
+    );
+});
+
+it("releases global admission when a retained large page stops the next source reservation", async () => {
+  const largeRows = [0, 1].map((nonce) => {
+    const small = sourceRow(String(nonce));
+    const p = core.createProposal({
+      ...scope,
+      transaction: {
+        to: small.to,
+        value: small.value,
+        data: `0x${"ff".repeat(131072)}`,
+        operation: small.operation,
+        safeTxGas: small.safeTxGas,
+        baseGas: small.baseGas,
+        gasPrice: small.gasPrice,
+        gasToken: small.gasToken,
+        refundReceiver: small.refundReceiver,
+        nonce: small.nonce,
+      },
+    });
+    return { ...small, data: p.transaction.data, safeTxHash: p.safeTxHash };
+  });
+  const fetcher = vi.fn<typeof fetch>(async () =>
+    Response.json({ count: 2, next: null, results: largeRows }),
+  );
+  const f = fixture(fetcher);
+  const release = vi.fn(async () => {});
+  f.admission.release = release;
+  await f.start();
+  await f.controller.alarm();
+  expect(f.record()?.pages[0]?.rows).toHaveLength(2);
+  expect(f.record()?.explanations.filter((item) => item.explanation)).toHaveLength(2);
+  expect(f.record()?.state).toBe("running");
+  expect(release).toHaveBeenCalledTimes(0);
+  f.next();
+  await f.controller.alarm();
+  expect(f.record()?.state).toBe("stopped");
+  expect(f.record()?.reason).toBe("storage_limit");
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(f.record()?.pages[0]?.rows.map((row) => row.proposal.safeTxHash)).toEqual(
+    largeRows.map((row) => row.safeTxHash),
+  );
+});
+it("does not release another controller's running lease when concurrent acquisition loses", async () => {
+  let finish: ((response: Response) => void) | undefined;
+  const fetcher = vi.fn<typeof fetch>(
+    async () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const f = fixture(fetcher);
+  const release = vi.fn(async () => {});
+  f.admission.release = release;
+  await f.start();
+  const other = new ImportJobController(f.storage, {}, fetcher, Date.now, f.admission);
+  const first = f.controller.alarm();
+  const second = other.alarm();
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  await second;
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(0);
+  finish?.(Response.json({ count: 0, next: null, results: [] }));
+  await first;
+  expect(release).toHaveBeenCalledTimes(0);
+  expect(f.record()?.state).toBe("running");
+});
+
+it("caps a repeatedly interrupted page at two persisted source attempts", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const f = fixture(fetcher);
+  const release = vi.fn(async () => {});
+  f.admission.release = release;
+  await f.start();
+  const saved = f.record();
+  if (!saved) throw new Error("Missing job");
+  await f.storage.write({ ...saved, attempts: 2, lease: { id: crypto.randomUUID(), until: 0 } });
+  await f.controller.alarm();
+  expect(f.record()?.state).toBe("stopped");
+  expect(f.record()?.reason).toBe("interrupted");
+  expect(fetcher).toHaveBeenCalledTimes(0);
+  expect(release).toHaveBeenCalledTimes(1);
+});
+it("charges source attempts only after admission and clears retained payloads on explicit cancellation", async () => {
+  const f = fixture(async () => Response.json({ count: 1, next: null, results: [sourceRow()] }));
+  await f.start();
+  f.admission.source = async () => Date.now() + 1000;
+  await f.controller.alarm();
+  expect(f.record()?.attempts).toBe(0);
+  f.next();
+  f.admission.source = async () => 0;
+  await f.controller.alarm();
+  expect(f.record()?.attempts).toBe(0);
+  expect(f.record()?.pages[0]?.rows).toHaveLength(1);
+  expect(f.record()?.explanations).toHaveLength(1);
+  await f.cancel();
+  expect(f.record()?.pages).toEqual([]);
+  expect(f.record()?.explanations).toEqual([]);
+  expect(f.record()?.state).toBe("cancelled");
+  expect(f.record()?.generation).toBe(1);
 });
