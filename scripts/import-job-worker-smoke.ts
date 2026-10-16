@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { chromium } from "playwright";
 import { getAddress, zeroAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createProposal, decodeProposal } from "@safu/core";
@@ -26,6 +27,7 @@ import { parseDecodingEvidence } from "@safu/core/decoding-evidence";
 const sourceLedger: { safe: string; kind: string; offset: number; at: number }[] = [];
 const directory = await mkdtemp(join(tmpdir(), "safu-import-job-"));
 const reportPath = resolve(process.env.SAFU_IMPORT_JOB_REPORT ?? join(directory, "proof.json"));
+const appDist = resolve(process.env.SAFU_IMPORT_JOB_APP_DIST ?? "apps/app/dist");
 let worker: { child: ChildProcess; healthy: () => void } | undefined;
 let bridgeStarted = false;
 let origin = "";
@@ -216,6 +218,12 @@ export default {fetch(request,env,ctx){if(new URL(request.url).pathname==="/fixt
       name: "safu-import-job-local-proof",
       main: entry,
       compatibility_date: "2026-10-15",
+      assets: {
+        directory: appDist,
+        binding: "ASSETS",
+        run_worker_first: true,
+        not_found_handling: "single-page-application",
+      },
       durable_objects: { bindings: [{ name: "SAFE_IMPORT_JOBS", class_name: "FixtureJob" }] },
       migrations: [{ tag: "v1", new_sqlite_classes: ["FixtureJob"] }],
       vars: {
@@ -297,6 +305,353 @@ async function complete(handle: ImportJobHandle, kind: "pending" | "history", of
     return value;
   });
 }
+async function browserConsumer() {
+  const selected = safeFor(10);
+  const expected = proposal(selected, 0);
+  const ledger: { method: string; path: string }[] = [];
+  const failures: string[] = [];
+  const mocked: string[] = [];
+  const walletCalls: string[] = [];
+  const statuses: { path: string; status: number }[] = [];
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.exposeFunction("recordJobWalletCall", (method: unknown) => {
+      if (typeof method === "string" && method.length <= 80) walletCalls.push(method);
+      else failures.push("Invalid wallet fixture request");
+    });
+    await context.addInitScript((safe) => {
+      if (localStorage.getItem("safu.saved-safes.v1") === null)
+        localStorage.setItem(
+          "safu.saved-safes.v1",
+          JSON.stringify({
+            schemaVersion: "safu.saved-safes.v1",
+            safes: [{ chainId: 31337, safe, name: "Job treasury" }],
+          }),
+        );
+      const calls: string[] = [];
+      Object.defineProperty(window, "__jobFixtureWalletCalls", { value: calls });
+      Object.defineProperty(window, "ethereum", {
+        configurable: true,
+        value: {
+          request(input: { method: string }) {
+            calls.push(input.method);
+            const record = Reflect.get(window, "recordJobWalletCall");
+            if (typeof record === "function") void record(input.method);
+            return Promise.reject(new Error("No wallet request is allowed"));
+          },
+        },
+      });
+    }, selected);
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) {
+        failures.push("External request");
+        await route.abort();
+        return;
+      }
+      if (!url.pathname.startsWith("/api/")) {
+        await route.continue();
+        return;
+      }
+      ledger.push({ method: request.method(), path: url.pathname + url.search });
+      if (ledger.length > 100) {
+        failures.push("Browser API budget exceeded");
+        await route.abort();
+        return;
+      }
+      if (["/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname)) {
+        if (
+          request.method() !== "GET" ||
+          url.searchParams.get("chainId") !== "31337" ||
+          (url.searchParams.get("address") ?? url.searchParams.get("safe")) !== selected
+        ) {
+          failures.push("Synthetic account context disagrees");
+          await route.abort();
+          return;
+        }
+        mocked.push(url.pathname);
+        const body =
+          url.pathname === "/api/safe"
+            ? {
+                chainId: 31337,
+                safe: selected,
+                blockNumber: "100",
+                version: "1.5.0",
+                nonce: "0",
+                owners: [
+                  privateKeyToAccount(`0x${"1".padStart(64, "0")}`).address,
+                  privateKeyToAccount(`0x${"2".padStart(64, "0")}`).address,
+                ],
+                threshold: 2,
+              }
+            : url.pathname === "/api/balance"
+              ? {
+                  chainId: 31337,
+                  safe: selected,
+                  blockNumber: "100",
+                  balance: "1000000000000000000",
+                }
+              : {
+                  chainId: 31337,
+                  safe: selected,
+                  source: "alchemy-token-api",
+                  retrievedAt: new Date().toISOString(),
+                  candidates: [],
+                  nextPageKey: null,
+                  examined: 0,
+                  skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+                  labelsIncomplete: false,
+                };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(body),
+        });
+        return;
+      }
+      if (
+        url.pathname === "/api/chains" ||
+        url.pathname === "/api/import-jobs" ||
+        /^\/api\/import-jobs\/[a-f0-9]{64}(?:\/(?:pages|explanations))?$/.test(url.pathname)
+      ) {
+        await route.continue();
+        return;
+      }
+      failures.push(`Unexpected API ${url.pathname}`);
+      await route.abort();
+    });
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(15000);
+    tab.on("pageerror", (error) => failures.push(error.message.slice(0, 160)));
+    tab.on("console", (message) => {
+      if (message.type() === "error") failures.push(message.text().slice(0, 160));
+    });
+    tab.on("requestfailed", (request) =>
+      failures.push(`Failed ${new URL(request.url()).pathname}`),
+    );
+    tab.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith("/api/import-jobs"))
+        statuses.push({ path: url.pathname + url.search, status: response.status() });
+    });
+    const open = async () => {
+      await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
+      await tab.getByTestId("safe-nonce").waitFor();
+      assert.equal(await tab.getByTestId("safe-nonce").innerText(), "0");
+    };
+    await tab.goto(origin);
+    await tab.getByTestId("home-view").waitFor();
+    assert.equal(
+      ledger.filter((call) => call.method === "POST" && call.path === "/api/import-jobs").length,
+      0,
+    );
+    await open();
+    await eventually(async () =>
+      assert.equal(await tab.getByTestId("safe-activity-row").count(), 4),
+    );
+    await eventually(async () =>
+      assert.equal(await tab.getByTestId("safe-activity").getAttribute("aria-busy"), "false"),
+    );
+    const sourceCount = () => sourceLedger.filter((item) => item.safe === selected).length;
+    assert.equal(sourceCount(), 2);
+    const posts = () =>
+      ledger.filter((call) => call.method === "POST" && call.path === "/api/import-jobs").length;
+    assert.equal(posts(), 1);
+    const importedRow = tab.locator(
+      `[data-testid="safe-activity-row"][data-proposal-hash="${expected.safeTxHash}"]`,
+    );
+    await importedRow.getByTestId("toggle-activity-details").click();
+    const details = importedRow.getByTestId("activity-calldata-details");
+    await details.getByTestId("review-data").waitFor();
+    const exact: Record<string, string> = {};
+    const fieldValues = await Promise.all(
+      Object.entries(expected.transaction).map(async ([field, value]) => {
+        const actual =
+          field === "data"
+            ? await details.getByTestId("review-data").inputValue()
+            : await details.getByTestId(`review-${field}`).innerText();
+        assert.equal(actual, field === "operation" ? "0 · CALL" : value);
+        return { field, value: actual };
+      }),
+    );
+    for (const item of fieldValues) exact[item.field] = item.value;
+
+    assert.equal(
+      await details.getByTestId("activity-details-hash").innerText(),
+      expected.safeTxHash,
+    );
+    await eventually(async () =>
+      assert.ok(
+        statuses.some(
+          (entry) =>
+            entry.path.endsWith(`/explanations?hash=${expected.safeTxHash}`) &&
+            entry.status === 200,
+        ),
+      ),
+    );
+    const handlesText = await tab.evaluate(() =>
+      sessionStorage.getItem("safu.import-job-handles.v1"),
+    );
+    assert.ok(handlesText);
+    const handles = z
+      .strictObject({
+        schemaVersion: z.literal("safu.import-job-handles.v1"),
+        jobs: z.array(importJobHandleSchema).max(32),
+      })
+      .parse(JSON.parse(handlesText));
+    const handle = handles.jobs.find((item) => item.scope.safe === selected);
+    assert.ok(handle);
+    const readServerExplanation = async () => {
+      const response = await fetch(
+        `${origin}/api/import-jobs/${handle.jobId}/explanations?hash=${expected.safeTxHash}`,
+        { headers: { Authorization: `Bearer ${handle.capability}` } },
+      );
+      assert.equal(response.status, 200);
+      const packet = importJobExplanationResponseSchema.parse(await response.json());
+      assert.equal(packet.status, "available");
+      assert.deepEqual(packet.explanation, decodeProposal(expected));
+    };
+    await readServerExplanation();
+    const homes = tab.locator("button.mobile-home");
+    await homes.click();
+    await tab.getByTestId("home-view").waitFor();
+    await open();
+    assert.equal(await tab.getByTestId("safe-activity-row").count(), 4);
+    assert.equal(posts(), 1);
+    assert.equal(sourceCount(), 2);
+    await tab.reload();
+    await tab.getByTestId("home-view").waitFor();
+    await open();
+    assert.equal(await tab.getByTestId("safe-activity-row").count(), 4);
+    await tab
+      .locator(`[data-testid="safe-activity-row"][data-proposal-hash="${expected.safeTxHash}"]`)
+      .getByTestId("toggle-activity-details")
+      .click();
+    await eventually(async () =>
+      assert.equal(
+        ledger.filter((entry) => entry.path.includes(`/explanations?hash=${expected.safeTxHash}`))
+          .length,
+        2,
+      ),
+    );
+    await readServerExplanation();
+    assert.equal(posts(), 1);
+    assert.equal(sourceCount(), 2);
+    await tab.getByTestId("clear-safe-activity").click();
+    await eventually(async () => {
+      assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
+      assert.equal(
+        ledger.filter(
+          (entry) => entry.method === "DELETE" && entry.path === `/api/import-jobs/${handle.jobId}`,
+        ).length,
+        1,
+      );
+    });
+    const storeText = await tab.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
+    assert.ok(storeText);
+    const store = z
+      .object({
+        pages: z.array(z.unknown()),
+        scopes: z.array(
+          z.object({ chainId: z.number(), safe: z.string(), automatic: z.boolean() }),
+        ),
+      })
+      .parse(JSON.parse(storeText));
+    assert.equal(store.pages.length, 0);
+    assert.equal(
+      store.scopes.find((entry) => entry.chainId === 31337 && entry.safe === selected)?.automatic,
+      false,
+    );
+    await eventually(async () => {
+      const tombstone = await page(handle, "pending");
+      assert.equal(tombstone.state, "cancelled");
+      assert.equal(tombstone.page, undefined);
+    });
+    const removedExplanation = await fetch(
+      `${origin}/api/import-jobs/${handle.jobId}/explanations?hash=${expected.safeTxHash}`,
+      { headers: { Authorization: `Bearer ${handle.capability}` } },
+    );
+    const removed = importJobExplanationResponseSchema.parse(await removedExplanation.json());
+    assert.equal(removed.status, "unavailable");
+    assert.equal(removed.explanation, undefined);
+    await delay(1200);
+    assert.equal(posts(), 1);
+    assert.equal(sourceCount(), 2);
+    await tab.reload();
+    await tab.getByTestId("home-view").waitFor();
+    await open();
+    await delay(800);
+    assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
+    assert.equal(posts(), 1);
+    assert.equal(sourceCount(), 2);
+    assert.equal(
+      ledger.some((entry) => entry.path.startsWith("/api/safe-import")),
+      false,
+    );
+    const wallets = z
+      .array(z.string())
+      .parse(await tab.evaluate(() => Reflect.get(window, "__jobFixtureWalletCalls")));
+    assert.deepEqual(wallets, []);
+    assert.deepEqual(walletCalls, []);
+    assert.deepEqual(failures, []);
+    assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth), 390);
+    const screenshot = reportPath + ".browser-390.png";
+    await tab.screenshot({ path: screenshot, fullPage: true });
+    const html = await readFile(join(appDist, "index.html"), "utf8");
+    const entry = /src="([^"]+\.js)"/.exec(html)?.[1];
+    assert.ok(entry);
+    const asset = await readFile(join(appDist, entry));
+    return {
+      engine: browser.version(),
+      appProducerHead: execFileSync(
+        "git",
+        ["-C", resolve(appDist, "../../.."), "rev-parse", "HEAD"],
+        { encoding: "utf8" },
+      ).trim(),
+      appEntry: entry,
+      appEntrySha256: createHash("sha256").update(asset).digest("hex"),
+      sourceReads: sourceCount(),
+      jobCreates: posts(),
+      explanationReads: 2,
+      clearCancels: 1,
+      rowsBeforeClear: 4,
+      rowsAfterClear: 0,
+      automaticAfterClear: false,
+      exactFields: exact,
+      safeTxHash: expected.safeTxHash,
+      ledger,
+      statuses,
+      mockedAccountReads: mocked,
+      walletCalls,
+      failures,
+      screenshot,
+      qualification:
+        "Actual built App + actual Worker/SQLite/alarms/source bridge; only Safe snapshot, native balance and empty token suggestion account reads mocked. No RPC, wallet permission, signature, simulation or transaction.",
+    };
+  } catch (error) {
+    await writeFile(
+      reportPath + ".browser-failure.json",
+      JSON.stringify(
+        {
+          error: String(error),
+          ledger,
+          statuses,
+          failures,
+          mockedAccountReads: mocked,
+          walletCalls,
+        },
+        null,
+        2,
+      ),
+    );
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+
 try {
   bridge.listen(0, "127.0.0.1");
   await once(bridge, "listening");
@@ -407,6 +762,7 @@ try {
   const purged = await page(large, "pending");
   assert.equal(purged.state, "cancelled");
   assert.equal(purged.page, undefined);
+  const browserProof = await browserConsumer();
   const leaseIds = Array.from({ length: 33 }, (_, i) =>
     createHash("sha256").update(`local-lease-${i}`).digest("hex"),
   );
@@ -489,6 +845,7 @@ try {
   }
   const source = await readFile(resolve("apps/service/src/import-job.ts"));
   const proof = {
+    browser: browserProof,
     head: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     localNodeSamplesAfterTwoWarmups: localCpu,
     sourceSha256: createHash("sha256").update(source).digest("hex"),
