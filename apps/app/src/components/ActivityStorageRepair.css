@@ -1,0 +1,33 @@
+.activity-storage-repair {
+  margin-block: 20px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.activity-storage-repair h2,
+.activity-reset-dialog h2 {
+  font-size: 20px;
+}
+.activity-storage-repair > button {
+  margin: 8px 16px 0 0;
+}
+.activity-reset-dialog {
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.activity-reset-dialog::backdrop {
+  background: #183b3066;
+}
+.activity-reset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
