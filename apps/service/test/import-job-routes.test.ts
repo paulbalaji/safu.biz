@@ -1,0 +1,167 @@
+import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/index.js";
+
+const jobId = "1".repeat(64);
+const safe = "0x1111111111111111111111111111111111111111";
+const scope = { chainId: 31337, safe };
+const capability = "11111111-1111-4111-8111-111111111111";
+const env = {
+  SAFU_RPC_URLS_JSON: JSON.stringify({
+    "31337": { name: "Local", rpcUrl: "http://127.0.0.1:8545" },
+  }),
+};
+function fixture() {
+  const fetcher = vi.fn(async (request: Request) => {
+    if (new URL(request.url).pathname === "/start") {
+      const input: unknown = await request.clone().json();
+      if (!input || typeof input !== "object" || !("capability" in input))
+        throw new Error("Missing capability");
+      return Response.json({
+        jobId,
+        capability: input.capability,
+        scope,
+        expiresAt: "2026-10-16T12:10:00Z",
+      });
+    }
+    return Response.json({
+      schemaVersion: "safu.import-job.v1",
+      scope,
+      state: "running",
+      expiresAt: "2026-10-16T12:10:00Z",
+    });
+  });
+  const namespace = {
+    newUniqueId: vi.fn(() => ({ toString: () => jobId })),
+    idFromString: vi.fn((input: string) => ({ toString: () => input })),
+    get: vi.fn(() => ({ fetch: fetcher })),
+  };
+  return {
+    app: createApp({ discoveryChainPrefixes: { 31337: "fixture" } }),
+    env: { ...env, SAFE_IMPORT_JOBS: namespace },
+    namespace,
+    fetcher,
+  };
+}
+const start = (body: unknown = scope) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+describe("durable import HTTP boundary", () => {
+  it("advertises background importing only when its binding exists", async () => {
+    const { app, env: configured } = fixture();
+    expect(await (await app.request("/api/chains", {}, env)).json()).not.toHaveProperty(
+      "backgroundImports",
+    );
+    expect(await (await app.request("/api/chains", {}, configured)).json()).toHaveProperty(
+      "backgroundImports",
+      true,
+    );
+  });
+  it("starts only a fixed supported source and returns a scoped opaque capability", async () => {
+    const { app, env, fetcher } = fixture();
+    const response = await app.request("/api/import-jobs", start(), env);
+    expect(response.status).toBe(201);
+    const result: unknown = await response.json();
+    expect(result).toMatchObject({ jobId, scope });
+    const request = fetcher.mock.calls[0]?.[0];
+    expect(request?.url).toBe("https://import-job.internal/start");
+    expect(await request?.clone().json()).toMatchObject({ scope, prefix: "fixture" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(JSON.stringify(result)).not.toMatch(/fixture|127\.0\.0\.1|apiKey/);
+  });
+  it.each([
+    { ...scope, prefix: "attacker" },
+    { ...scope, apiKey: "caller-key" },
+    { ...scope, url: "https://attacker.invalid" },
+    { ...scope, safe: "0x0" },
+    { ...scope, chainId: 0 },
+  ])("refuses caller source/configuration before provisioning: %j", async (body) => {
+    const { app, env, namespace } = fixture();
+    expect((await app.request("/api/import-jobs", start(body), env)).status).toBe(400);
+    expect(namespace.newUniqueId).not.toHaveBeenCalled();
+  });
+  it("refuses foreign-origin creation and leaves no background work", async () => {
+    const { app, env, namespace } = fixture();
+    const request = start();
+    expect(
+      (
+        await app.request(
+          "/api/import-jobs",
+          { ...request, headers: { ...request.headers, Origin: "https://attacker.invalid" } },
+          env,
+        )
+      ).status,
+    ).toBe(400);
+    expect(namespace.newUniqueId).not.toHaveBeenCalled();
+  });
+  it("does not provision a job without a namespace or configured chain", async () => {
+    const { app, env: configured, namespace } = fixture();
+    expect((await app.request("/api/import-jobs", start(), env)).status).toBe(503);
+    expect(
+      (await app.request("/api/import-jobs", start({ ...scope, chainId: 2 }), configured)).status,
+    ).toBe(404);
+    expect(namespace.newUniqueId).not.toHaveBeenCalled();
+  });
+  it.each([
+    "/pages?kind=pending&offset=20",
+    "/pages?kind=pending&offset=02",
+    "/pages?kind=pending&kind=history",
+    "/pages?kind=pending&url=https://attacker.invalid",
+    "/explanations?hash=0x1234",
+  ])("refuses malformed reads before namespace access: %s", async (suffix) => {
+    const { app, env, namespace } = fixture();
+    const response = await app.request(
+      `/api/import-jobs/${jobId}${suffix}`,
+      { headers: { Authorization: `Bearer ${capability}` } },
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(namespace.get).not.toHaveBeenCalled();
+  });
+  it("forwards only validated page coordinates and a header capability", async () => {
+    const { app, env, fetcher } = fixture();
+    const response = await app.request(
+      `/api/import-jobs/${jobId}/pages?kind=history&offset=18`,
+      { headers: { Authorization: `Bearer ${capability}` } },
+      env,
+    );
+    expect(response.status).toBe(200);
+    const request = fetcher.mock.calls[0]?.[0];
+    expect(request?.url).toBe("https://import-job.internal/pages?kind=history&offset=18");
+    expect(request?.headers.get("Authorization")).toBe(`Bearer ${capability}`);
+    expect(request?.url).not.toContain(capability);
+  });
+  it("refuses missing capabilities and never forwards the admission path", async () => {
+    const { app, env, namespace } = fixture();
+    expect(
+      (await app.request(`/api/import-jobs/${jobId}/pages?kind=pending`, {}, env)).status,
+    ).toBe(400);
+    expect(
+      (await app.request(`/api/import-jobs/${jobId}/admission`, { method: "POST" }, env)).status,
+    ).toBe(404);
+    expect(namespace.get).not.toHaveBeenCalled();
+  });
+  it("bounds metadata polling separately from the RPC budget", async () => {
+    const { app, env, fetcher } = fixture();
+    for (let index = 0; index < 120; index++) {
+      const response = await app.request(
+        `/api/import-jobs/${jobId}/pages?kind=pending`,
+        { headers: { Authorization: `Bearer ${capability}` } },
+        env,
+      );
+      expect(response.status).toBe(200);
+    }
+    expect(
+      (
+        await app.request(
+          `/api/import-jobs/${jobId}/pages?kind=pending`,
+          { headers: { Authorization: `Bearer ${capability}` } },
+          env,
+        )
+      ).status,
+    ).toBe(429);
+    expect(fetcher).toHaveBeenCalledTimes(120);
+  });
+});
