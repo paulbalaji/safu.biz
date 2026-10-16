@@ -42,6 +42,12 @@ const candidate = z.strictObject({
 const node: z.ZodType<CallExplanation> = z.lazy(() =>
   z
     .strictObject({
+      safeTxGas: z.lazy(() => safeTransactionSchema.shape.safeTxGas).optional(),
+      baseGas: z.lazy(() => safeTransactionSchema.shape.baseGas).optional(),
+      gasPrice: z.lazy(() => safeTransactionSchema.shape.gasPrice).optional(),
+      gasToken: address.optional(),
+      refundReceiver: address.optional(),
+      nonce: z.lazy(() => safeTransactionSchema.shape.nonce).optional(),
       path: z.array(z.number().int().nonnegative().max(127)).max(DECODING_LIMITS.depth),
       operation: z.union([z.literal(0), z.literal(1)]),
       to: address,
@@ -65,53 +71,74 @@ const node: z.ZodType<CallExplanation> = z.lazy(() =>
 );
 
 // Bound traversal and allocation before a recursive schema or serialization sees unknown input.
-function preflight(input: unknown): boolean {
+function snapshot(input: unknown): unknown {
   const seen = new Set<object>();
-  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
   let strings = 0;
-  let objects = 0;
-  while (stack.length) {
-    const current = stack.pop();
-    if (!current) return false;
-    const value = current.value;
+  let visited = 0;
+  function copy(value: unknown, depth: number): unknown {
+    if (++visited > 32768 || depth > 24) throw new Error("Evidence work limit");
     if (typeof value === "string") {
       strings += value.length;
-      if (strings > MAX_DECODING_EVIDENCE_BYTES) return false;
-    } else if (value !== null && typeof value === "object") {
-      if (seen.has(value) || ++objects > 8192 || current.depth > 24) return false;
-      seen.add(value);
-      if (Array.isArray(value)) {
-        const length = value.length;
-        if (length > 128) return false;
-        for (let i = 0; i < length; i++) stack.push({ value: value[i], depth: current.depth + 1 });
-      } else {
-        const keys = Object.keys(value);
-        if (keys.length > 24) return false;
-        for (const key of keys) {
-          strings += key.length;
-          stack.push({ value: Reflect.get(value, key), depth: current.depth + 1 });
-        }
-      }
-    } else if (
-      value !== null &&
-      typeof value !== "number" &&
-      typeof value !== "boolean" &&
-      value !== undefined
-    )
-      return false;
-  }
-  try {
-    const json = JSON.stringify(input);
-    let bytes = 0;
-    for (const character of json) {
-      const point = character.codePointAt(0) ?? 0;
-      bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
-      if (bytes > MAX_DECODING_EVIDENCE_BYTES) return false;
+      if (strings > MAX_DECODING_EVIDENCE_BYTES) throw new Error("Evidence string limit");
+      return value;
     }
-    return true;
-  } catch {
-    return false;
+    if (
+      value === null ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      value === undefined
+    )
+      return value;
+    if (typeof value !== "object" || seen.has(value)) throw new Error("Invalid evidence object");
+    seen.add(value);
+    if (Array.isArray(value)) {
+      const length = value.length;
+      if (length > 128) throw new Error("Evidence array limit");
+      const result: unknown[] = [];
+      for (let i = 0; i < length; i++) result.push(copy(value[i], depth + 1));
+      return result;
+    }
+    const keys = Object.keys(value);
+    if (keys.length > 24) throw new Error("Evidence object limit");
+    const result: Record<string, unknown> = {};
+    for (const key of keys) {
+      strings += key.length;
+      Object.defineProperty(result, key, {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: copy(Reflect.get(value, key), depth + 1),
+      });
+    }
+    return result;
   }
+  const result = copy(input, 0);
+  const json = JSON.stringify(result);
+  let bytes = 0;
+  for (const character of json) {
+    const point = character.codePointAt(0) ?? 0;
+    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+    if (bytes > MAX_DECODING_EVIDENCE_BYTES) throw new Error("Evidence byte limit");
+  }
+  // Bound the call tree before recursive schema evaluation.
+  if (result !== null && typeof result === "object" && "root" in result) {
+    const stack = [{ value: result.root, depth: 0 }];
+    let nodes = 0;
+    while (stack.length) {
+      const current = stack.pop();
+      if (!current || ++nodes > DECODING_LIMITS.nodes || current.depth > DECODING_LIMITS.depth)
+        throw new Error("Evidence call limit");
+      if (
+        current.value !== null &&
+        typeof current.value === "object" &&
+        "children" in current.value &&
+        Array.isArray(current.value.children)
+      )
+        for (const child of current.value.children)
+          stack.push({ value: child, depth: current.depth + 1 });
+    }
+  }
+  return result;
 }
 
 export const decodingEvidenceSchema = z
@@ -122,7 +149,7 @@ export const decodingEvidenceSchema = z
       return z.NEVER;
     }
     try {
-      if (!preflight(input)) return refuse();
+      const cloned = snapshot(input);
       const parsed = z
         .strictObject({
           schemaVersion: z.literal("safu.explanation.v1"),
@@ -134,7 +161,7 @@ export const decodingEvidenceSchema = z
           transaction: safeTransactionSchema,
           root: node,
         })
-        .safeParse(input);
+        .safeParse(cloned);
       if (!parsed.success) return refuse();
       const result = parsed.data;
       const proposal = parseProposal({

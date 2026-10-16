@@ -1,0 +1,91 @@
+import { expect, it } from "vitest";
+import { zeroAddress } from "viem";
+import { createProposal, decodeProposal } from "../src/index.js";
+import {
+  importJobHandleSchema,
+  importJobPageResponseSchema,
+  importJobExplanationResponseSchema,
+  importJobPageQuerySchema,
+} from "../src/import-job.js";
+const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" };
+const status = {
+  schemaVersion: "safu.import-job.v1",
+  scope,
+  state: "running",
+  expiresAt: "2026-10-16T12:00:00.000Z",
+};
+it("bounds opaque handles and rejects unknown data, credentials and arbitrary endpoints", () => {
+  const value = {
+    jobId: "aa".repeat(32),
+    capability: "a0dd0792-fd54-4215-bd1f-a3955725883c",
+    scope,
+    expiresAt: status.expiresAt,
+  };
+  expect(importJobHandleSchema.parse(value)).toEqual(value);
+  for (const mutation of [
+    { jobId: "../other" },
+    { capability: "key" },
+    { url: "https://provider" },
+    { scope: { ...scope, rpc: "secret" } },
+  ])
+    expect(importJobHandleSchema.safeParse({ ...value, ...mutation }).success).toBe(false);
+});
+it("keeps one exact contextual page and strict local pagination", () => {
+  for (let offset = 0; offset <= 18; offset += 2)
+    expect(importJobPageQuerySchema.parse({ kind: "pending", offset }).offset).toBe(offset);
+  for (const offset of [-2, 1, 20, "2", Infinity])
+    expect(importJobPageQuerySchema.safeParse({ kind: "pending", offset }).success).toBe(false);
+  const page = {
+    schemaVersion: "safu.safe-import.v1",
+    ...scope,
+    kind: "pending",
+    offset: 0,
+    source: "safe-transaction-service",
+    retrievedAt: status.expiresAt,
+    status: "ok",
+    coverage: "source-page",
+    rows: [],
+    examined: 0,
+    rejected: 0,
+    duplicates: 0,
+    nextOffset: null,
+    hasMore: false,
+  };
+  expect(importJobPageResponseSchema.safeParse({ ...status, page }).success).toBe(true);
+  expect(
+    importJobPageResponseSchema.safeParse({ ...status, page: { ...page, chainId: 2 } }).success,
+  ).toBe(false);
+  expect(importJobPageResponseSchema.safeParse({ ...status, pages: [page] }).success).toBe(false);
+});
+it("binds a typed explanation to the requested Safe/hash and availability", () => {
+  const proposal = createProposal({
+    ...scope,
+    transaction: {
+      to: zeroAddress,
+      value: "0",
+      data: "0x",
+      operation: 0,
+      safeTxGas: "0",
+      baseGas: "0",
+      gasPrice: "0",
+      gasToken: zeroAddress,
+      refundReceiver: zeroAddress,
+      nonce: "0",
+    },
+  });
+  const value = {
+    ...status,
+    safeTxHash: proposal.safeTxHash,
+    status: "available",
+    explanation: decodeProposal(proposal),
+  };
+  expect(importJobExplanationResponseSchema.safeParse(value).success).toBe(true);
+  for (const mutation of [
+    { status: "unavailable" },
+    { safeTxHash: `0x${"00".repeat(32)}` },
+    { scope: { ...scope, chainId: 2 } },
+  ])
+    expect(importJobExplanationResponseSchema.safeParse({ ...value, ...mutation }).success).toBe(
+      false,
+    );
+});

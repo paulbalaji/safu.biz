@@ -1,0 +1,278 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createProposal, decodeProposal } from "@safu/core";
+import { safeImportQuerySchema } from "@safu/core/safe-import";
+import { createImportJobClient } from "../src/import-job-client.js";
+const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" };
+const capability = "a0dd0792-fd54-4215-bd1f-a3955725883c";
+const query = safeImportQuerySchema.parse({ ...scope, kind: "pending", offset: 0 });
+function fixture() {
+  const ledger: { path: string; method: string; headers: Headers }[] = [];
+  let value: string | null = null;
+  const storage = {
+    getItem: () => value,
+    setItem: (_key: string, text: string) => {
+      value = text;
+    },
+  };
+  const expiresAt = new Date(Date.now() + 600000).toISOString();
+  const handle = { jobId: "aa".repeat(32), capability, scope, expiresAt };
+  const status = { schemaVersion: "safu.import-job.v1", scope, expiresAt, state: "complete" };
+  const page = {
+    schemaVersion: "safu.safe-import.v1",
+    ...query,
+    source: "safe-transaction-service",
+    retrievedAt: new Date().toISOString(),
+    status: "ok",
+    coverage: "source-page",
+    rows: [],
+    examined: 0,
+    rejected: 0,
+    duplicates: 0,
+    nextOffset: null,
+    hasMore: false,
+  };
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const path = String(input);
+    const method = init?.method ?? "GET";
+    ledger.push({ path, method, headers: new Headers(init?.headers) });
+    if (method === "POST") return Response.json(handle, { status: 201 });
+    if (method === "DELETE") return new Response(null, { status: 204 });
+    return Response.json({ ...status, page });
+  });
+  return {
+    ledger,
+    storage,
+    handle,
+    status,
+    page,
+    fetcher,
+    saved: () => value,
+    client: createImportJobClient(fetcher, { storage }),
+  };
+}
+afterEach(() => vi.useRealTimers());
+describe("tab-scoped durable import consumer", () => {
+  it("deduplicates concurrent categories to one Safe job and preserves exact page identity", async () => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    const pages = await Promise.all([
+      f.client.readImportJobPage(query, signal),
+      f.client.readImportJobPage(query, signal),
+    ]);
+    expect(pages).toEqual([f.page, f.page]);
+    expect(f.ledger.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(
+      f.ledger
+        .filter((call) => call.method === "GET")
+        .every((call) => call.headers.get("Authorization") === `Bearer ${capability}`),
+    ).toBe(true);
+    expect(f.ledger.every((call) => !call.path.includes(capability))).toBe(true);
+    expect(f.saved()).toContain(capability);
+    const restored = createImportJobClient(f.fetcher, { storage: f.storage });
+    await restored.readImportJobPage(query, signal);
+    expect(f.ledger.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+  it("view abort does not cancel durable creation and a later consumer reuses its handle", async () => {
+    const f = fixture();
+    let finish: ((response: Response) => void) | undefined;
+    f.fetcher.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const controller = new AbortController();
+    const read = f.client.readImportJobPage(query, controller.signal);
+    const refused = expect(read).rejects.toThrow("Background import");
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    controller.abort();
+    await refused;
+    finish?.(Response.json(f.handle));
+    await f.client.readImportJobPage(query, new AbortController().signal);
+    expect(f.fetcher.mock.calls.filter((call) => call[1]?.method === "POST")).toHaveLength(1);
+    expect(f.fetcher.mock.calls.filter((call) => call[1]?.method === "DELETE")).toHaveLength(0);
+  });
+  it("explicit Clear deletes once even while create is held, forgets the handle and fences stale callers", async () => {
+    const f = fixture();
+    let finish: ((response: Response) => void) | undefined;
+    f.fetcher.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const signal = new AbortController().signal;
+    const old = f.client.readImportJobPage(query, signal);
+    const refused = expect(old).rejects.toThrow();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const clear = f.client.cancelImportJob(scope);
+    finish?.(Response.json(f.handle));
+    await clear;
+    await refused;
+    expect(f.fetcher.mock.calls.filter((call) => call[1]?.method === "DELETE")).toHaveLength(1);
+    await f.client.readImportJobPage(query, signal);
+    expect(f.fetcher.mock.calls.filter((call) => call[1]?.method === "POST")).toHaveLength(2);
+  });
+  it("stops polling immediately on a persisted source failure without retrying or exposing provider data", async () => {
+    const f = fixture();
+    f.fetcher.mockImplementation(async (_input, init) =>
+      init?.method === "POST"
+        ? Response.json(f.handle)
+        : Response.json({
+            ...f.status,
+            state: "stopped",
+            reason: "source_rate_limited",
+            page: { ...f.page, status: "rate_limited" },
+          }),
+    );
+    expect((await f.client.readImportJobPage(query, new AbortController().signal)).status).toBe(
+      "rate_limited",
+    );
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+  it.each(["chain", "safe", "kind", "offset", "expiry"])(
+    "refuses mismatched %s responses",
+    async (field) => {
+      const f = fixture();
+      const page = {
+        ...f.page,
+        ...(field === "chain"
+          ? { chainId: 2 }
+          : field === "safe"
+            ? { safe: "0x2222222222222222222222222222222222222222" }
+            : field === "kind"
+              ? { kind: "history" }
+              : field === "offset"
+                ? { offset: 2 }
+                : {}),
+      };
+      f.fetcher.mockImplementation(async (_input, init) =>
+        init?.method === "POST"
+          ? Response.json(f.handle)
+          : Response.json({
+              ...f.status,
+              page,
+              ...(field === "expiry"
+                ? { expiresAt: new Date(Date.now() + 1000).toISOString() }
+                : {}),
+            }),
+      );
+      await expect(f.client.readImportJobPage(query, new AbortController().signal)).rejects.toThrow(
+        "Background import",
+      );
+    },
+  );
+  it("bounds polling and makes an aborted wait start no additional reads", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.fetcher.mockImplementation(async (_input, init) =>
+      init?.method === "POST"
+        ? Response.json(f.handle)
+        : Response.json({ ...f.status, state: "running" }),
+    );
+    const controller = new AbortController();
+    const read = f.client.readImportJobPage(query, controller.signal);
+    const refused = expect(read).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(1001);
+    const count = f.fetcher.mock.calls.length;
+    controller.abort();
+    await refused;
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(f.fetcher.mock.calls.length).toBe(count);
+  });
+  it("never starts a background job for details alone; an existing job returns typed bound evidence", async () => {
+    const f = fixture();
+    const proposal = createProposal({
+      ...scope,
+      transaction: {
+        to: scope.safe,
+        value: "0",
+        data: "0x",
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: "0x0000000000000000000000000000000000000000",
+        refundReceiver: "0x0000000000000000000000000000000000000000",
+        nonce: "0",
+      },
+    });
+    const signal = new AbortController().signal;
+    expect(
+      await f.client.readImportJobExplanation(scope, proposal.safeTxHash, signal),
+    ).toBeUndefined();
+    expect(f.fetcher).toHaveBeenCalledTimes(0);
+    await f.client.readImportJobPage(query, signal);
+    const explanation = decodeProposal(proposal);
+    f.fetcher.mockImplementationOnce(async () =>
+      Response.json({
+        ...f.status,
+        safeTxHash: proposal.safeTxHash,
+        status: "available",
+        explanation,
+      }),
+    );
+    expect(await f.client.readImportJobExplanation(scope, proposal.safeTxHash, signal)).toEqual(
+      explanation,
+    );
+  });
+  it("continues with explicit memory-only warning when storage fails, never stores raw pages", async () => {
+    const f = fixture();
+    const storage = {
+      getItem() {
+        throw new Error("private storage detail");
+      },
+      setItem() {
+        throw new Error("quota");
+      },
+    };
+    const client = createImportJobClient(f.fetcher, { storage });
+    await client.readImportJobPage(query, new AbortController().signal);
+    expect(client.getImportJobPersistenceWarning()).toContain("Reloading may start a new import");
+    expect(client.getImportJobPersistenceWarning()).not.toContain("private storage detail");
+    await f.client.readImportJobPage(query, new AbortController().signal);
+    expect(f.saved()).not.toContain("safe-import");
+    expect(f.saved()).not.toContain("approvalCandidates");
+  });
+  it.each([undefined, "1", "1048577"])(
+    "bounds actual Content-Length %s streams and cancels them",
+    async (declared) => {
+      const f = fixture();
+      let cancelled = false;
+      f.fetcher.mockImplementationOnce(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new Uint8Array(1048577));
+              },
+              cancel() {
+                cancelled = true;
+              },
+            }),
+            {
+              headers: {
+                "content-type": "application/json",
+                ...(declared ? { "content-length": declared } : {}),
+              },
+            },
+          ),
+      );
+      await expect(f.client.readImportJobPage(query, new AbortController().signal)).rejects.toThrow(
+        "Background import",
+      );
+      expect(cancelled).toBe(true);
+      expect(f.fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("does not leak arbitrary error messages or retry transport failures", async () => {
+    const f = fixture();
+    f.fetcher.mockRejectedValue(new Error("https://secret-provider/key"));
+    const error = await f.client
+      .readImportJobPage(query, new AbortController().signal)
+      .catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).not.toContain("secret-provider");
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+  });
+});
