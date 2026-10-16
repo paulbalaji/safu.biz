@@ -113,3 +113,23 @@
     justify-self: start;
   }
 }
+
+.safe-activity-review-action {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  max-width: 30ch;
+}
+.safe-activity-review-error,
+.safe-activity-review-pending {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.safe-activity-review-error {
+  color: #8c5737;
+}
+.safe-activity-review-pending {
+  color: var(--muted);
+}
