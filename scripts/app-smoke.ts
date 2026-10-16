@@ -1,3 +1,4 @@
+import { openAccountSection, openTransactionAction } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -281,7 +282,7 @@ async function importProposal(page: Page, proposal: unknown) {
       .locator(`[data-testid="saved-safe-card"][data-safe-address="${proposal.safe}"]`)
       .click();
     await page.getByTestId("account-overview").waitFor({ state: "visible" });
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     await page.getByText("Or paste transaction JSON", { exact: true }).click();
   }
   await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
@@ -722,7 +723,7 @@ async function savedSafePicker(
         nonce: "0",
       },
     });
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     await page.getByText("Or paste transaction JSON", { exact: true }).click();
     await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
     await page.getByTestId("import-proposal").click();
@@ -1082,7 +1083,7 @@ async function proposalHandoff(
     await leaveCollectedReview(proposer, proposal, "2 / 2");
     await proposer.getByRole("button", { name: "Open Handoff treasury", exact: true }).click();
     await proposer.getByTestId("safe-nonce").waitFor();
-    await proposer.getByTestId("import-proposal-action").click();
+    await openTransactionAction(proposer, "import-proposal-action");
     const otherProposal = createProposal({
       chainId: proposal.chainId,
       safe: otherSafe,
@@ -1144,7 +1145,12 @@ async function proposalHandoff(
         "Importer Back must restore the original Safe A, not imported Safe B",
       );
       assert.equal(
-        (await proposer.getByTestId("account-overview").locator("h1").innerText()).trim(),
+        (
+          await proposer
+            .getByTestId("safe-context")
+            .locator(".safe-picker-desktop-name")
+            .textContent()
+        )?.trim(),
         "Handoff treasury",
       );
       assert.deepEqual(
@@ -1820,7 +1826,7 @@ async function main() {
     // editing limit, decide whether it can enter the fresh-inspection boundary.
     await page.getByTestId("edit-transaction").click();
     await page.getByTestId("cancel-transaction").click();
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     await page.getByText("Or paste transaction JSON", { exact: true }).click();
     const proposalJson = JSON.stringify(proposal);
     const jsonCap = 1024 * 1024;
@@ -2602,10 +2608,12 @@ async function main() {
       "Cross-tab bookmarks must not change the loaded account",
     );
     // A rename in the stale document must preserve a newer rename in the other.
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await openAccountSection(page, "settings");
+    await page.getByRole("button", { name: "Rename Safe", exact: true }).click();
     await page.locator("#rename-safe").fill("Operations renamed");
     await page.getByRole("button", { name: "Save name", exact: true }).click();
-    await bookmarkTab.getByRole("button", { name: "Rename", exact: true }).click();
+    await openAccountSection(bookmarkTab, "settings");
+    await bookmarkTab.getByRole("button", { name: "Rename Safe", exact: true }).click();
     await bookmarkTab.locator("#rename-safe").fill("Reserves renamed");
     await bookmarkTab.getByRole("button", { name: "Save name", exact: true }).click();
     await page
@@ -2632,7 +2640,7 @@ async function main() {
       "Cross-tab additions and names persist after reload",
     );
     // Removing in the other document propagates without resetting a loaded Safe.
-    await bookmarkTab.getByText("Advanced actions", { exact: true }).click();
+    await openAccountSection(bookmarkTab, "settings");
     await bookmarkTab.getByTestId("remove-saved-safe").click();
     await page.waitForFunction(
       () => document.querySelectorAll('[data-testid="saved-safe-card"]').length === 2,
@@ -2655,7 +2663,8 @@ async function main() {
       .waitFor({ state: "visible" });
     await addBookmark(sessionTab, "Session reserves", thirdSafe);
     await sessionTab.getByText(/could not be saved in this browser/i).waitFor({ state: "visible" });
-    await sessionTab.getByRole("button", { name: "Rename", exact: true }).click();
+    await openAccountSection(sessionTab, "settings");
+    await sessionTab.getByRole("button", { name: "Rename Safe", exact: true }).click();
     await sessionTab.locator("#rename-safe").fill("Session renamed");
     await sessionTab.getByRole("button", { name: "Save name", exact: true }).click();
     await sessionTab.getByTestId("account-home").click();

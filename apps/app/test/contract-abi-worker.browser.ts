@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -171,7 +172,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
     const state = safeStateSchema.parse(await stateResponse.json());
     const quiet = apiRequests.length;
     // This actual user entry is deliberately absent in the pre-feature app.
-    await page.getByTestId("interact-with-contract").click();
+    await openTransactionAction(page, "interact-with-contract");
     await page.getByTestId("contract-target").fill(input.token);
     assert.equal(apiRequests.length, quiet, "Opening and typing have no API work");
     assert.deepEqual(walletMethods, [], "Guided contract composition has no wallet authority");
@@ -445,7 +446,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       .click();
     await page.getByTestId("account-overview").waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
-    await page.getByTestId("interact-with-contract").click();
+    await openTransactionAction(page, "interact-with-contract");
     await page.getByTestId("contract-target").fill(input.token);
     await page.getByTestId("contract-function").waitFor();
     assert.deepEqual(
@@ -647,7 +648,7 @@ export async function runContractAbiWorkerBrowser(
     assert.equal(state.safe, input.safe);
     assert.equal(state.threshold, 2);
     assert.equal(state.owners.length, 3);
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     const proposal = createProposal({
       chainId: state.chainId,
       safe: state.safe,

@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -344,7 +345,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     }
   }
   async function enter(recipients: readonly Address[], amounts: readonly string[]) {
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     await recipients.reduce(async (previous, address, index) => {
       await previous;
       const row = page.getByTestId("native-payment-row").nth(index);
@@ -361,7 +362,11 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     await page.getByTestId("load-safe").click();
     await page.getByTestId("account-overview").waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
-    await page.locator('[data-testid="safe-activity"][aria-busy="false"]').waitFor();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="safe-activity"]')?.getAttribute("aria-busy") ===
+        "false",
+    );
     const quiet = api.length;
     await enter(input.recipients, ["0.01", "0.02"]);
     const ids = await page
@@ -428,7 +433,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     await page.getByTestId("batch-back").click();
     await page.getByTestId("account-overview").waitFor();
     assert.equal(api.length, quiet, "Capacity and Cancel remain local");
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     assert.deepEqual(
       await currentDraft(),
       retainedDraft,
@@ -518,7 +523,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       await page.unroute(inspectPattern, holdInspection);
     }
     assert.deepEqual(methods, [], "Inspection/navigation never requests wallet authority");
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     assert.deepEqual(await currentDraft(), [
       { id: "1", recipient: "", amount: "" },
       { id: "2", recipient: "", amount: "" },

@@ -1,3 +1,8 @@
+import {
+  openAccountSection,
+  openActivityCategory,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -400,19 +405,22 @@ try {
       .getByTestId("token-discovery-status")
       .filter({ hasText: "0 assets from 0 indexed records." })
       .waitFor();
+    await openActivityCategory(page, "pending");
     await page
       .getByTestId("safe-activity-pending")
       .getByText("This network has no supported Safe index for transaction import.", {
         exact: true,
       })
       .waitFor();
+    await openActivityCategory(page, "history");
     await page
       .getByTestId("safe-activity-history")
       .getByText("This network has no supported Safe index for transaction import.", {
         exact: true,
       })
       .waitFor();
-    await page.getByTestId("import-proposal-action").click();
+    await openAccountSection(page, "overview");
+    await openTransactionAction(page, "import-proposal-action");
   }
   await openAccount();
   await importProposal(page, initial);
@@ -611,7 +619,7 @@ try {
   await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", false));
   await openAccount();
   await page.locator("main .back-link").click();
-  await page.getByTestId("interact-with-contract").click();
+  await openTransactionAction(page, "interact-with-contract");
   await page.getByTestId("contract-target").fill(target);
   await page.getByTestId("lookup-contract-functions").click();
   await page.getByTestId("contract-function").selectOption("setRecipient(address,uint256)");
@@ -619,7 +627,7 @@ try {
   await page.getByTestId("contract-argument-1").fill("7");
   const lookupsBeforeReopen = requests.length;
   await page.getByTestId("contract-back").click();
-  await page.getByTestId("interact-with-contract").click();
+  await openTransactionAction(page, "interact-with-contract");
   assert.equal(
     await page.getByTestId("contract-target").inputValue(),
     target,
@@ -636,7 +644,7 @@ try {
 
   await openAccount(8453);
   await page.locator("main .back-link").click();
-  await page.getByTestId("interact-with-contract").click();
+  await openTransactionAction(page, "interact-with-contract");
   assert.equal(await page.getByTestId("contract-target").inputValue(), "");
   assert.equal(await page.getByTestId("contract-function").count(), 0);
   assert.equal(requests.length, lookupsBeforeReopen, "A network change clears without a lookup");
@@ -650,7 +658,7 @@ try {
   const oldForm = held.shift();
   assert.ok(oldForm);
   await page.getByTestId("contract-back").click();
-  await page.getByTestId("interact-with-contract").click();
+  await openTransactionAction(page, "interact-with-contract");
   await releaseResponse(page, oldForm);
   assert.equal(await page.getByTestId("contract-target").inputValue(), target);
   assert.equal(await page.getByTestId("contract-function").count(), 0);

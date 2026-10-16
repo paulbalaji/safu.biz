@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -296,7 +297,7 @@ async function retained(page: Page) {
   );
 }
 async function review(page: Page) {
-  await page.getByTestId("import-proposal-action").click();
+  await openTransactionAction(page, "import-proposal-action");
   await page.getByTestId("proposal-file").setInputFiles({
     name: "proposal.json",
     mimeType: "application/json",

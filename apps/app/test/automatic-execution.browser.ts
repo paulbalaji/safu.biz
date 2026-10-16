@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -418,7 +419,7 @@ async function start(browser: Browser, name: string, width = 1280) {
     .getByTestId("token-balance")
     .filter({ hasText: "2" })
     .waitFor();
-  await page.getByTestId("import-proposal-action").click();
+  await openTransactionAction(page, "import-proposal-action");
   await page.getByText("Or paste transaction JSON", { exact: true }).click();
   await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
   await page.getByTestId("import-proposal").click();

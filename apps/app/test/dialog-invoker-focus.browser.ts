@@ -1,3 +1,8 @@
+import {
+  openAccountSection,
+  openActivityCategory,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -268,15 +273,17 @@ async function start(
     .getByTestId("token-discovery-status")
     .filter({ hasText: "0 assets from 0 indexed records." })
     .waitFor();
+  await openActivityCategory(page, "history");
   await page
     .getByTestId("safe-activity-history")
     .getByText("This network has no supported Safe index for transaction import.", { exact: true })
     .waitFor();
+  await openAccountSection(page, "overview");
   await frames(page);
   return { context, page, name };
 }
 async function openReview(page: Page) {
-  await page.getByTestId("import-proposal-action").click();
+  await openTransactionAction(page, "import-proposal-action");
   await page.getByTestId("proposal-file").setInputFiles({
     name: "proposal.json",
     mimeType: "application/json",

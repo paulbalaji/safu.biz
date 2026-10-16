@@ -1,3 +1,8 @@
+import {
+  openAccountSection,
+  openActivityCategory,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -296,10 +301,12 @@ async function start(name: string, width: number): Promise<Fixture> {
     .getByTestId("token-discovery-status")
     .filter({ hasText: "0 assets from 0 indexed records." })
     .waitFor();
+  await openActivityCategory(page, "history");
   await page
     .getByTestId("safe-activity-history")
     .getByText("This network has no supported Safe index for transaction import.", { exact: true })
     .waitFor();
+  await openAccountSection(page, "overview");
   await frames(page);
   return {
     context,
@@ -315,7 +322,7 @@ async function start(name: string, width: number): Promise<Fixture> {
   };
 }
 async function compose(page: Page) {
-  await page.getByTestId("interact-with-contract").click();
+  await openTransactionAction(page, "interact-with-contract");
   await page.getByTestId("contract-target").fill(target);
   await page.getByTestId("lookup-contract-functions").click();
   await page.getByTestId("contract-function").selectOption(signature);
@@ -497,7 +504,7 @@ async function lookupControl() {
   const fixture = await start("lookup-control", 390),
     { page, context } = fixture;
   try {
-    await page.getByTestId("interact-with-contract").click();
+    await openTransactionAction(page, "interact-with-contract");
     await page.getByTestId("contract-target").fill(target);
     fixture.setLookupFailure(true);
     const before = ledger.length;
@@ -537,7 +544,7 @@ async function contextChange(mode: "held-good" | "held-refusal") {
     await page.getByTestId("account-overview").waitFor();
     fixture.release();
     await frames(page);
-    await page.getByTestId("interact-with-contract").click();
+    await openTransactionAction(page, "interact-with-contract");
     assert.equal(await page.getByTestId("contract-review-error").count(), 0);
     assert.equal(await page.getByTestId("contract-error").count(), 0);
     assert.equal(await page.getByTestId("app-error").count(), 0);
@@ -564,7 +571,7 @@ async function isolation() {
     const before = await values(page),
       requestsBefore = ledger.length;
     await page.getByTestId("contract-back").click();
-    await page.getByTestId("interact-with-contract").click();
+    await openTransactionAction(page, "interact-with-contract");
     assert.deepEqual(await values(page), before, "Back/reopen retains ABI selection and arguments");
     assert.equal(await page.getByTestId("contract-review-error").count(), 0);
     assert.equal(ledger.length, requestsBefore, "Reopen does not look up retained ABI");
@@ -576,7 +583,7 @@ async function isolation() {
     await page.getByTestId("send-review-error").waitFor();
     assert.equal(await page.getByTestId("contract-review-error").count(), 0);
     await page.getByTestId("cancel-transaction").click();
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     await page.getByText("Or paste transaction JSON", { exact: true }).click();
     await page.getByTestId("proposal-import").fill("{bad json");
     await page.getByTestId("import-proposal").click();

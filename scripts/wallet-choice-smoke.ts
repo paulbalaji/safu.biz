@@ -1,3 +1,4 @@
+import { openTransactionAction } from "../apps/app/test/account-ui-fixture.js";
 import { unsupportedSafeImportFixture } from "../apps/app/test/safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -485,7 +486,7 @@ async function addSafe(page: Page) {
   await page.getByTestId("account-overview").waitFor();
 }
 async function review(page: Page) {
-  await page.getByTestId("import-proposal-action").click();
+  await openTransactionAction(page, "import-proposal-action");
   await page.getByText("Or paste transaction JSON", { exact: true }).click();
   await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
   await page.getByTestId("import-proposal").click();

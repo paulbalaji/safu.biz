@@ -1,3 +1,4 @@
+import { openActivityCategory } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -233,6 +234,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     assert.deepEqual(methods, []);
     await page.getByTestId("load-safe").click();
     await page.getByTestId("account-overview").waitFor();
+    await openActivityCategory(page);
     await page.getByTestId("safe-activity").waitFor();
     await page
       .locator(
@@ -294,6 +296,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       1,
       "Competing proposals at the same nonce are not collapsed",
     );
+    await openActivityCategory(page, "history");
     const history = page.getByTestId("safe-activity-history");
     assert.equal(
       await history.getByTestId("open-imported-proposal").count(),
@@ -349,6 +352,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     );
     assert.deepEqual(methods, []);
     const beforeOpenRpc = input.rpcCalls().length;
+    await openActivityCategory(page);
     await mainRow.getByTestId("open-imported-proposal").click();
     await page.getByTestId("transaction-review").waitFor();
     await fields(page, input.proposal);

@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -505,7 +506,7 @@ async function contextChange(mode: "held-good" | "held-refusal") {
 async function globalControl() {
   const { page, context } = await start("global-control", 390);
   try {
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     await page.getByText("Or paste transaction JSON", { exact: true }).click();
     await page.getByTestId("proposal-import").fill("{bad json");
     const before = ledger.length;

@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -282,7 +283,7 @@ try {
       await page.getByTestId("safe-address").fill(safe);
       await page.getByTestId("load-safe").click();
       await page.getByTestId("account-overview").waitFor();
-      await page.getByTestId("interact-with-contract").click();
+      await openTransactionAction(page, "interact-with-contract");
       await page.getByTestId("contract-target").fill("0x");
       await page.waitForTimeout(550);
       await page.getByTestId("contract-target").fill(zeroAddress);

@@ -594,7 +594,10 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
             .waitFor();
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 0);
           assert.equal(
-            await late.page.getByTestId("account-overview").locator("h1").innerText(),
+            await late.page
+              .getByTestId("safe-context")
+              .locator(".safe-picker-desktop-name")
+              .textContent(),
             "Other actual Safe",
           );
         }
