@@ -75,7 +75,10 @@ export function readSafeExecutionOutcome(
   for (const log of receipt.logs) {
     let source: Address;
     try {
-      source = getAddress(log.address);
+      const address = log.address;
+      if (typeof address !== "string" || address.length !== 42)
+        return { status: "unverified", reason: "invalid_receipt" };
+      source = getAddress(address);
     } catch {
       return { status: "unverified", reason: "invalid_receipt" };
     }

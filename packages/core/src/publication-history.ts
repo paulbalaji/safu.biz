@@ -36,8 +36,13 @@ const UINT256_MAX = (1n << 256n) - 1n;
 const decimal = z.string().max(78).pipe(safeTransactionSchema.shape.nonce);
 const address = z
   .string()
-  .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
-  .transform((value) => getAddress(value))
+  .length(42)
+  .pipe(
+    z
+      .string()
+      .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
+      .transform((value) => getAddress(value)),
+  )
   .refine((value) => value !== zeroAddress, "Address must be nonzero");
 export const publicationHistoryScopeSchema = z
   .strictObject({
