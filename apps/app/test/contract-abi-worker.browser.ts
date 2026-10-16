@@ -19,6 +19,48 @@ import {
 import { encodeFunctionData, parseAbi, toHex, zeroAddress, type Address, type Hex } from "viem";
 import { setTimeout as delay } from "node:timers/promises";
 
+// The local Anvil has no Alchemy index. Validate each real, scoped refusal
+// before accepting its browser resource diagnostic; all other errors stay fatal.
+async function observeUnavailableTokenIndex(page: Page, input: ContractAbiWorkerBrowserInput) {
+  const observed: string[] = [];
+  const failures: unknown[] = [];
+  const pattern = `${new URL(input.origin).origin}/api/token-discovery?*`;
+  const capture = async (route: Route) => {
+    try {
+      const url = new URL(route.request().url());
+      assert.deepEqual([...url.searchParams.keys()].sort(), ["chainId", "safe"]);
+      assert.equal(url.searchParams.get("chainId"), String(input.chainId));
+      assert.equal(url.searchParams.get("safe"), input.safe);
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 15000 });
+      const body = await response.body();
+      assert.equal(response.status(), 502);
+      assert.ok(body.byteLength < 4096);
+      assert.deepEqual(JSON.parse(body.toString("utf8")), {
+        error: {
+          code: "token_discovery_unavailable",
+          message: "Token suggestions are unavailable. You can still track a token by address.",
+        },
+      });
+      observed.push(input.safe);
+      await route.fulfill({ response, body });
+    } catch (failure) {
+      failures.push(failure);
+      await route.abort();
+    }
+  };
+  await page.route(pattern, capture);
+  return {
+    errors() {
+      assert.deepEqual(failures, []);
+      assert.deepEqual(observed, [input.safe], "One automatic first-page attempt for this account");
+      return ["Failed to load resource: the server responded with a status of 502 (Bad Gateway)"];
+    },
+    dispose() {
+      return page.unroute(pattern, capture);
+    },
+  };
+}
+
 export interface ContractAbiWorkerBrowserInput {
   origin: string;
   safe: Address;
@@ -38,8 +80,10 @@ interface GuidedContractWorkerInput extends ContractAbiWorkerBrowserInput {
 
 /** A source response is mocked by the launcher; all app APIs, RPC and wallet submission are real. */
 export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedContractWorkerInput) {
+  const tokenIndex = await observeUnavailableTokenIndex(page, input);
   const origin = new URL(input.origin).origin;
   const apiRequests: string[] = [];
+  const abiTargets: string[] = [];
   const walletMethods: string[] = [];
   const errors: string[] = [];
   const external: string[] = [];
@@ -50,13 +94,15 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
     if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
+    if (url.pathname === "/api/contract-abi")
+      abiTargets.push(url.searchParams.get("address") ?? "");
   };
   const onError = (error: Error) => errors.push(error.message);
   const onConsole = (message: { type(): string; text(): string }) => {
     if (message.type() === "error") errors.push(message.text());
   };
   const blockExternal = async (route: Route) => {
-    if (new URL(route.request().url()).origin === origin) await route.continue();
+    if (new URL(route.request().url()).origin === origin) await route.fallback();
     else {
       external.push(route.request().url());
       await route.abort();
@@ -335,6 +381,14 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       clearTimeout(timer);
       await page.unroute(pattern, capture);
     }
+    const refreshedBalance = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/balance" &&
+        url.searchParams.get("address") === input.safe &&
+        response.status() === 200
+      );
+    });
     await page.getByTestId("execute-transaction").click();
     await page.getByTestId("submission-hash").waitFor();
     assert.ok(accepted);
@@ -347,11 +401,14 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
         ),
       ),
     );
-    await page.getByTestId("check-submission").click();
     await page
       .getByTestId("submission-status")
       .filter({ hasText: "Safe execution verified" })
       .waitFor();
+    await refreshedBalance;
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLButtonElement>("[data-testid=check-submission]")?.disabled,
+    );
     const walletAfterExecution = walletMethods.length;
     await assertSignedFields(page, proposal);
     assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
@@ -390,6 +447,12 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
     await page.getByTestId("interact-with-contract").click();
     await page.getByTestId("contract-target").fill(input.token);
+    await page.getByTestId("contract-function").waitFor();
+    assert.deepEqual(
+      abiTargets,
+      [input.token, input.token],
+      "The reopened composer reuses cached target evidence before explicit refresh tests",
+    );
     // Release a real Worker response only after cancellation/context change.
     // No app API response or RPC result is substituted by this delivery gate.
     async function lateLookup(invalidate: () => Promise<void>) {
@@ -477,8 +540,12 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       "Late evidence cannot reopen a dismissed form",
     );
     assert.equal(walletMethods.length, walletAfterExecution);
-    assert.equal(apiRequests.filter((path) => path === "/api/contract-abi").length, 5);
-    assert.deepEqual(errors, []);
+    assert.deepEqual(
+      abiTargets,
+      Array.from({ length: 6 }, () => input.token),
+      "Initial lookup and refresh, one automatic settled-target read after cancellation, and three held explicit refreshes",
+    );
+    assert.deepEqual(errors, await tokenIndex.errors());
     assert.deepEqual(external, []);
     return {
       proposal: reviewed,
@@ -491,6 +558,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       external,
     };
   } finally {
+    await tokenIndex.dispose();
     page.off("request", onRequest);
     page.off("pageerror", onError);
     page.off("console", onConsole);
@@ -531,6 +599,7 @@ export async function runContractAbiWorkerBrowser(
       relative(projectRoot, input.reportDirectory).startsWith(".."),
     "Browser reports must be outside the repository",
   );
+  const tokenIndex = await observeUnavailableTokenIndex(page, input);
   const origin = new URL(input.origin).origin;
   assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname));
   await mkdir(input.reportDirectory, { recursive: true });
@@ -545,7 +614,7 @@ export async function runContractAbiWorkerBrowser(
   };
   const recordError = (error: Error) => errors.push(error.message);
   const blockExternal = async (route: Route) => {
-    if (new URL(route.request().url()).origin === origin) await route.continue();
+    if (new URL(route.request().url()).origin === origin) await route.fallback();
     else {
       if (external.length < 16) external.push(route.request().url());
       await route.abort();
@@ -679,7 +748,7 @@ export async function runContractAbiWorkerBrowser(
     }, Promise.resolve());
     assert.equal(requests.length, 1, "Resizing and opening disclosures must not requery");
     assert.deepEqual(errors, []);
-    assert.deepEqual(consoleErrors, []);
+    assert.deepEqual(consoleErrors, await tokenIndex.errors());
     assert.deepEqual(external, []);
     return {
       chainId: input.chainId,
@@ -700,6 +769,7 @@ export async function runContractAbiWorkerBrowser(
       signedFieldsAndProposalDownloadUnchanged: true,
     };
   } finally {
+    await tokenIndex.dispose();
     page.off("request", recordRequest);
     page.off("pageerror", recordError);
     page.off("console", recordConsole);

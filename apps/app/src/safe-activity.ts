@@ -14,7 +14,7 @@ export const SAFE_ACTIVITY_KEY = "safu.safe-activity.v1";
 export const SAFE_ACTIVITY_LOCK = "safu.safe-activity";
 export const MAX_SAFE_ACTIVITY_BYTES = 2 * 1024 * 1024;
 export const MAX_SAFE_ACTIVITY_ACCOUNTS = 32;
-export const MAX_SAFE_ACTIVITY_ROWS = 12;
+export const MAX_SAFE_ACTIVITY_ROWS = SAFE_IMPORT_LIMITS.pageSize * SAFE_IMPORT_LIMITS.pages * 2;
 const LOCK_WAIT_MS = 1500;
 type ActivityStorage = Pick<Storage, "getItem" | "setItem">;
 type Scope = Pick<SafeImportPage, "chainId" | "safe">;
@@ -32,8 +32,19 @@ export interface ActivityAccess {
   storage?: ActivityStorage;
   locks?: ActivityLocks;
 }
+export interface ActivityFence {
+  generation: ActivityGeneration;
+  scopeEpoch: ActivityGeneration;
+}
 export interface ActivityMutation extends ActivityAccess {
   generation: ActivityGeneration;
+  /** Omitted only for an untouched legacy scope. */
+  scopeEpoch?: ActivityGeneration;
+  initialOnly?: boolean;
+}
+export interface ActivityScopeState extends Scope {
+  epoch: ActivityGeneration;
+  automatic: boolean;
 }
 export interface SafeActivityAccount extends Scope {
   pages: SafeImportPage[];
@@ -43,24 +54,54 @@ export interface SafeActivityResult {
   generation?: ActivityGeneration;
   warning?: string;
   unreadable?: { raw: string | undefined };
+  scopes?: ActivityScopeState[];
 }
 export interface SafeActivityWriteResult extends SafeActivityResult {
   persisted: boolean;
   transient?: SafeImportPage;
-  discarded?: "generation" | "removed";
+  discarded?: "generation" | "removed" | "scope";
+  skipped?: "existing";
 }
 const pagesSchema = z
   .unknown()
-  .refine((value) => Array.isArray(value) && value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS * 6, {
+  .refine(
+    (value) =>
+      Array.isArray(value) &&
+      value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS * SAFE_IMPORT_LIMITS.pages * 2,
+    {
+      abort: true,
+    },
+  )
+  .pipe(z.array(safeImportPageSchema));
+const scopeStateSchema = z.strictObject({
+  chainId: safeImportQuerySchema.shape.chainId,
+  safe: safeImportQuerySchema.shape.safe,
+  epoch: generationSchema,
+  automatic: z.boolean(),
+});
+const scopeStatesSchema = z
+  .unknown()
+  .refine((value) => Array.isArray(value) && value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS, {
     abort: true,
   })
-  .pipe(z.array(safeImportPageSchema));
+  .pipe(z.array(scopeStateSchema))
+  .refine(
+    (scopes) =>
+      new Set(scopes.map((scope) => `${scope.chainId}:${scope.safe}`)).size === scopes.length,
+    "Repeated snapshot automation scope",
+  );
 const storedSchema = z.discriminatedUnion("schemaVersion", [
   z.strictObject({ schemaVersion: z.literal("safu.safe-activity.v1"), pages: pagesSchema }),
   z.strictObject({
     schemaVersion: z.literal("safu.safe-activity.v2"),
     generation: generationSchema,
     pages: pagesSchema,
+  }),
+  z.strictObject({
+    schemaVersion: z.literal("safu.safe-activity.v3"),
+    generation: generationSchema,
+    pages: pagesSchema,
+    scopes: scopeStatesSchema,
   }),
 ]);
 export const activityScope = (scope: Scope) => `${scope.chainId}:${scope.safe}`;
@@ -100,21 +141,26 @@ function grouped(pages: SafeImportPage[]): SafeActivityAccount[] {
       account.pages.length > SAFE_IMPORT_LIMITS.pages * 2 ||
       account.pages.reduce((count, item) => count + item.rows.length, 0) > MAX_SAFE_ACTIVITY_ROWS
     )
-      throw new AppError("A Safe snapshot can retain up to 12 source rows.");
+      throw new AppError(`A Safe snapshot can retain up to ${MAX_SAFE_ACTIVITY_ROWS} source rows.`);
   }
   return [...accounts.values()];
 }
-function serialized(accounts: readonly SafeActivityAccount[], generation: ActivityGeneration) {
+function serialized(
+  accounts: readonly SafeActivityAccount[],
+  generation: ActivityGeneration,
+  scopes: readonly ActivityScopeState[] = [],
+) {
   const value = storedSchema.parse({
-    schemaVersion: "safu.safe-activity.v2",
+    schemaVersion: "safu.safe-activity.v3",
     generation: generationSchema.parse(generation),
+    scopes,
     pages: accounts.flatMap((account) => account.pages),
   });
   grouped(value.pages);
   const text = JSON.stringify(value);
   if (text.length > MAX_SAFE_ACTIVITY_BYTES || bytes(text) > MAX_SAFE_ACTIVITY_BYTES)
     throw new AppError("Saved transaction snapshots are full. Download or clear a snapshot first.");
-  return { text, accounts: grouped(value.pages) };
+  return { text, accounts: grouped(value.pages), scopes: "scopes" in value ? value.scopes : [] };
 }
 function parsedStore(text: string | null): SafeActivityResult {
   if (text === null) return { accounts: [], generation: "legacy" };
@@ -124,6 +170,7 @@ function parsedStore(text: string | null): SafeActivityResult {
   return {
     accounts: grouped(stored.pages),
     generation: stored.schemaVersion === "safu.safe-activity.v1" ? "legacy" : stored.generation,
+    scopes: stored.schemaVersion === "safu.safe-activity.v3" ? stored.scopes : [],
   };
 }
 /** Shape/context validation only. Hydration never migrates or writes. */
@@ -182,6 +229,96 @@ function checkedStore(options: ActivityAccess, expected?: ActivityGeneration) {
 export function captureActivityGeneration(options: ActivityAccess = {}) {
   return lockedActivity(options, () => checkedStore(options).generation);
 }
+export function safeActivityScopeState(
+  stored: SafeActivityResult,
+  scope: Scope,
+): ActivityScopeState {
+  return (
+    stored.scopes?.find((item) => activityScope(item) === activityScope(scope)) ?? {
+      chainId: scope.chainId,
+      safe: scope.safe,
+      epoch: "legacy",
+      automatic: true,
+    }
+  );
+}
+function checkedScope(stored: SafeActivityResult, scope: Scope, epoch: ActivityGeneration) {
+  if (safeActivityScopeState(stored, scope).epoch !== epoch)
+    throw new ActivityStorageError(
+      "generation",
+      "This Safe's snapshot import changed. Old work was discarded.",
+    );
+}
+export function captureSafeActivityFence(
+  scope: Scope,
+  options: ActivityAccess = {},
+): Promise<ActivityFence> {
+  const parsed = scopeStateSchema
+    .pick({ chainId: true, safe: true })
+    .parse({ chainId: scope.chainId, safe: scope.safe });
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options);
+    return {
+      generation: stored.generation,
+      scopeEpoch: safeActivityScopeState(stored, parsed).epoch,
+    };
+  });
+}
+export function checkSafeActivityFence(
+  scope: Scope,
+  fence: ActivityFence,
+  options: ActivityAccess = {},
+) {
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options, fence.generation);
+    checkedScope(stored, scope, fence.scopeEpoch);
+  });
+}
+export function admitSafeActivityScope(
+  scope: Scope,
+  fence: ActivityFence,
+  admit: () => void,
+  options: ActivityAccess = {},
+) {
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options, fence.generation);
+    checkedScope(stored, scope, fence.scopeEpoch);
+    options.signal?.throwIfAborted();
+    admit();
+  });
+}
+/** Explicit Import resumes only this scope; it never changes retained pages. */
+export function enableSafeActivityAutomation(
+  scope: Scope,
+  options: ActivityMutation & { scopeEpoch: ActivityGeneration },
+): Promise<ActivityFence> {
+  const parsed = scopeStateSchema
+    .pick({ chainId: true, safe: true })
+    .parse({ chainId: scope.chainId, safe: scope.safe });
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options, options.generation);
+    checkedScope(stored, parsed, options.scopeEpoch);
+    const bookmarks = loadSavedSafes(options.storage);
+    if (
+      bookmarks.warning ||
+      !bookmarks.safes.some((saved) => activityScope(saved) === activityScope(parsed))
+    )
+      throw new ActivityStorageError(
+        "unavailable",
+        "Save this Safe before importing its transactions.",
+      );
+    const state = safeActivityScopeState(stored, parsed);
+    if (state.automatic) return { generation: stored.generation, scopeEpoch: state.epoch };
+    const epoch = generationSchema.parse(crypto.randomUUID());
+    const scopes = [
+      ...(stored.scopes ?? []).filter((item) => activityScope(item) !== activityScope(parsed)),
+      { ...parsed, epoch, automatic: true },
+    ];
+    const saved = serialized(stored.accounts, stored.generation, scopes);
+    storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
+    return { generation: stored.generation, scopeEpoch: epoch };
+  });
+}
 export function checkActivityGeneration(
   generation: ActivityGeneration,
   options: ActivityAccess = {},
@@ -237,6 +374,32 @@ export async function saveSafeActivityPage(
       if (observed.generation === undefined)
         throw new ActivityStorageError("unavailable", "Snapshot storage cannot be checked.");
       const stored = { ...observed, generation: observed.generation };
+      if (safeActivityScopeState(stored, page).epoch !== (options.scopeEpoch ?? "legacy"))
+        return {
+          ...stored,
+          persisted: false,
+          discarded: "scope" as const,
+          warning: "This Safe's snapshot import changed. Its old page was discarded.",
+        };
+      if (options.initialOnly) {
+        if (page.offset !== 0)
+          throw new AppError("Only initial pages can use initial-only retention.");
+        if (!safeActivityScopeState(stored, page).automatic)
+          return {
+            ...stored,
+            persisted: false,
+            discarded: "scope" as const,
+            warning: "Automatic import is disabled for this Safe. Import explicitly to resume.",
+          };
+        if (
+          stored.accounts.some(
+            (account) =>
+              activityScope(account) === activityScope(page) &&
+              account.pages.some((previous) => previous.kind === page.kind),
+          )
+        )
+          return { ...stored, persisted: false, skipped: "existing" as const };
+      }
       if (
         page.status !== "ok" &&
         stored.accounts.some(
@@ -256,14 +419,29 @@ export async function saveSafeActivityPage(
           page,
         ];
       else next.push({ chainId: page.chainId, safe: page.safe, pages: [page] });
-      const saved = serialized(next, stored.generation);
+      const saved = serialized(next, stored.generation, stored.scopes);
       storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
-      return { accounts: saved.accounts, generation: stored.generation, persisted: true };
+      return {
+        accounts: saved.accounts,
+        generation: stored.generation,
+        scopes: saved.scopes,
+        persisted: true,
+      };
     });
   } catch (failure) {
     // The caller decides whether cancellation was intentional. A returned page
     // remains recoverable when a deadline/read/lock failure prevents committing it.
     const current = loadSafeActivity(options.storage);
+    if (
+      current.generation === options.generation &&
+      safeActivityScopeState(current, page).epoch !== (options.scopeEpoch ?? "legacy")
+    )
+      return {
+        ...current,
+        persisted: false,
+        discarded: "scope",
+        warning: "This Safe's snapshot import changed. Its old page was discarded.",
+      };
     if (
       (current.generation !== undefined && current.generation !== options.generation) ||
       (failure instanceof ActivityStorageError && failure.kind === "generation")
@@ -296,6 +474,7 @@ export async function removeSafeActivity(
   try {
     return await lockedActivity(options, () => {
       const stored = checkedStore(options, options.generation);
+      if (options.scopeEpoch !== undefined) checkedScope(stored, scope, options.scopeEpoch);
       if (options.intent === "orphan-cleanup") {
         const bookmarks = loadSavedSafes(options.storage);
         if (bookmarks.warning)
@@ -311,11 +490,33 @@ export async function removeSafeActivity(
       const remaining = stored.accounts.filter(
         (account) => activityScope(account) !== activityScope(scope),
       );
-      storageOrBrowser(options.storage).setItem(
-        SAFE_ACTIVITY_KEY,
-        serialized(remaining, stored.generation).text,
+      const bookmarks = loadSavedSafes(options.storage);
+      if (bookmarks.warning)
+        throw new ActivityStorageError(
+          "unavailable",
+          "Bookmarks could not be checked; snapshot cleanup was not confirmed.",
+        );
+      const bookmarked = bookmarks.safes.some(
+        (saved) => activityScope(saved) === activityScope(scope),
       );
-      return { accounts: remaining, generation: stored.generation, persisted: true };
+      const scopes = (stored.scopes ?? []).filter(
+        (item) => activityScope(item) !== activityScope(scope),
+      );
+      // Removing a bookmark rotates the global fence before pruning its metadata:
+      // remove/re-add cannot turn an old scope back into the legacy epoch (ABA).
+      const generation = bookmarked
+        ? stored.generation
+        : generationSchema.parse(crypto.randomUUID());
+      if (bookmarked)
+        scopes.push({
+          chainId: scope.chainId,
+          safe: scope.safe,
+          epoch: generationSchema.parse(crypto.randomUUID()),
+          automatic: false,
+        });
+      const saved = serialized(remaining, generation, scopes);
+      storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
+      return { accounts: saved.accounts, generation, scopes: saved.scopes, persisted: true };
     });
   } catch (failure) {
     options.signal?.throwIfAborted();
@@ -395,7 +596,14 @@ export async function resetUnreadableSafeActivity(
         /* Explicit confirmation applies only to unreadable exact bytes. */
       }
       const generation = generationSchema.parse(crypto.randomUUID());
-      const next = serialized([], generation).text;
+      const bookmarks = loadSavedSafes(storage);
+      const scopes = bookmarks.safes.map(({ chainId, safe }) => ({
+        chainId,
+        safe,
+        epoch: generation,
+        automatic: false,
+      }));
+      const next = serialized([], generation, scopes).text;
       storage.setItem(SAFE_ACTIVITY_KEY, next);
       wrote = true;
       if (storage.getItem(SAFE_ACTIVITY_KEY) !== next)

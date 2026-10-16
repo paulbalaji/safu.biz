@@ -11,6 +11,7 @@
   border: 1px solid var(--line);
   background: var(--paper);
   min-width: 0;
+  container-type: inline-size;
 }
 .token-discovery-heading {
   display: flex;
@@ -70,6 +71,7 @@
 }
 .token-discovery > .text-button {
   margin-top: 16px;
+  margin-right: 16px;
   font-size: 12px;
 }
 .token-discovery-source {
@@ -86,5 +88,39 @@
   }
   .token-suggestion-identity {
     width: 100%;
+  }
+}
+.token-suggestion-balance {
+  margin-left: auto;
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.token-suggestion-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.token-suggestion-actions > .text-button {
+  font-size: 11px;
+}
+@container (max-width: 620px) {
+  .token-suggestion-list > li {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .token-suggestion-identity {
+    width: 100%;
+  }
+  .token-suggestion-balance {
+    margin-left: 0;
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .token-suggestion-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 }

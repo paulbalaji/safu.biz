@@ -11,6 +11,9 @@ import {
 } from "@safu/core/implementation-abi";
 import { keccak256, zeroAddress, type Address, type Hex } from "viem";
 import { api, AppError } from "../api.js";
+import { readContractEvidence } from "../evidence-lookup.js";
+import { useAutomaticLookup } from "../use-automatic-lookup.js";
+import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 import { functionArgumentText } from "../function-argument.js";
 import "./ContractAbiCandidates.css";
 
@@ -20,6 +23,7 @@ interface Props {
   call: ProposalExplanation["root"];
   frozenEvidence?: ContractAbiEvidence | undefined;
   allowImplementationLookup?: boolean;
+  automatic?: boolean;
 }
 interface LookupProps {
   chainId: number;
@@ -29,6 +33,7 @@ interface LookupProps {
   operation: 0 | 1;
   frozenEvidence?: ContractAbiEvidence | undefined;
   implementationEligible: boolean;
+  automatic: boolean;
 }
 interface Result {
   evidence: ContractAbiEvidence;
@@ -43,6 +48,7 @@ export function ContractAbiCandidates({
   call,
   frozenEvidence,
   allowImplementationLookup = false,
+  automatic = false,
 }: Props) {
   const implementationEligible =
     allowImplementationLookup &&
@@ -64,6 +70,7 @@ export function ContractAbiCandidates({
       operation={call.operation}
       frozenEvidence={seed}
       implementationEligible={implementationEligible}
+      automatic={automatic && !seed && call.path.length === 0 && call.operation === 0}
     />
   );
 }
@@ -76,6 +83,7 @@ function ContractAbiLookup({
   operation,
   frozenEvidence,
   implementationEligible,
+  automatic,
 }: LookupProps) {
   const [result, setResult] = useState<Result | undefined>(() => {
     if (!frozenEvidence) return undefined;
@@ -97,6 +105,11 @@ function ContractAbiLookup({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef<"direct" | "implementation" | undefined>(undefined);
   const unavailable = address === zeroAddress || data.length < 10;
+  const markLookupAttempted = useAutomaticLookup(
+    automatic && !unavailable ? `${chainId}:${address}:${data}` : undefined,
+    () => void lookup("direct", false),
+    pending !== undefined,
+  );
 
   useEffect(
     () => () => {
@@ -120,8 +133,9 @@ function ContractAbiLookup({
     setPending(undefined);
   }
 
-  async function lookup(mode: "direct" | "implementation") {
+  async function lookup(mode: "direct" | "implementation", refresh = true) {
     if (unavailable || pending || (mode === "implementation" && !implementationEligible)) return;
+    markLookupAttempted();
     const token = ++revision.current;
     request.current?.abort();
     const controller = new AbortController();
@@ -136,7 +150,7 @@ function ContractAbiLookup({
     }
     try {
       if (mode === "direct") {
-        const evidence = await api.contractAbi(chainId, address, controller.signal);
+        const evidence = await readContractEvidence(chainId, address, controller.signal, refresh);
         if (controller.signal.aborted || token !== revision.current) return;
         const decoded = decodeContractAbiCandidates({ chainId, address, data }, evidence);
         if (controller.signal.aborted || token !== revision.current) return;
@@ -172,6 +186,9 @@ function ContractAbiLookup({
 
   return (
     <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
+      {automatic && (error || (result && result.decoded.candidates.length === 0)) && (
+        <FunctionSignatureCandidates key={data} data={data} automatic />
+      )}
       {(!frozenEvidence || implementationEligible) && (
         <div className="contract-abi-actions">
           {!frozenEvidence && (

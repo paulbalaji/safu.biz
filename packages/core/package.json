@@ -38,6 +38,14 @@
     "./implementation-abi": {
       "types": "./dist/implementation-abi.d.ts",
       "import": "./dist/implementation-abi.js"
+    },
+    "./import-job": {
+      "types": "./dist/import-job.d.ts",
+      "import": "./dist/import-job.js"
+    },
+    "./decoding-evidence": {
+      "types": "./dist/decoding-evidence.d.ts",
+      "import": "./dist/decoding-evidence.js"
     }
   },
   "scripts": {

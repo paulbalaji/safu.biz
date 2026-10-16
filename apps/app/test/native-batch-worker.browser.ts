@@ -109,6 +109,33 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     errors: string[] = [],
     expectedErrors: string[] = [],
     external: string[] = [];
+  const automaticTokenResponses: { safe: string; status: number }[] = [];
+  let tokenObservationFailure: unknown;
+  const tokenPattern = `${origin}/api/token-discovery?*`;
+  const captureTokenRefusal = async (route: Route) => {
+    try {
+      const url = new URL(route.request().url());
+      assert.deepEqual([...url.searchParams.keys()].sort(), ["chainId", "safe"]);
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      const safe = url.searchParams.get("safe");
+      assert.ok(safe === input.safe || safe === input.otherSafe);
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 15000 });
+      const body = await response.body();
+      assert.equal(response.status(), 502);
+      assert.ok(body.byteLength < 4096);
+      assert.deepEqual(JSON.parse(body.toString("utf8")), {
+        error: {
+          code: "token_discovery_unavailable",
+          message: "Token suggestions are unavailable. You can still track a token by address.",
+        },
+      });
+      automaticTokenResponses.push({ safe, status: response.status() });
+      await route.fulfill({ response, body });
+    } catch (failure) {
+      tokenObservationFailure = failure;
+      await route.abort();
+    }
+  };
   let reviewed: SafeProposal | undefined;
   let simulation: BrowserSimulationResponse | undefined;
   let packed: Hex | undefined;
@@ -140,6 +167,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
   page.on("pageerror", errorListener);
   page.on("console", consoleListener);
   await page.route("**/*", ownOnly);
+  await page.route(tokenPattern, captureTokenRefusal);
   page.setDefaultTimeout(10_000);
   await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "198.51.100.141" });
   await page.exposeFunction("__safuNativeWallet", async (serialized: string) => {
@@ -711,7 +739,18 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       1,
       "Reverting recipient simulation never reaches wallet send",
     );
-    assert.deepEqual(errors, expectedErrors);
+    assert.equal(tokenObservationFailure, undefined);
+    const tokenResponses = automaticTokenResponses;
+    assert.deepEqual(
+      tokenResponses.map((entry) => entry.safe).sort(),
+      [input.safe, input.otherSafe].sort(),
+    );
+    // Anvil has no Alchemy index. Every additional resource error is tied to an
+    // exact scoped, sanitized real Worker refusal above; other errors remain fatal.
+    const tokenResourceErrors = tokenResponses.map(
+      () => "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+    );
+    assert.deepEqual([...errors].sort(), [...expectedErrors, ...tokenResourceErrors].sort());
     assert.deepEqual(external, []);
     return {
       proposal,
@@ -722,6 +761,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       methods,
       api,
       expectedErrors,
+      automaticTokenResponses: tokenResponses,
       helperInspectionRpc: inspect,
       lateHashRetainedAcrossSafeChange: true,
       lateInspectionDiscardedAcrossSafeChange: true,
@@ -739,6 +779,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
   } finally {
     releaseHash?.();
     page.off("request", requestListener);
+    await page.unroute(tokenPattern, captureTokenRefusal);
     page.off("pageerror", errorListener);
     page.off("console", consoleListener);
     await page.unroute("**/*", ownOnly);

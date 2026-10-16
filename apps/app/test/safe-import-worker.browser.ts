@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Browser, Page, Request } from "playwright";
+import type { Browser, Page, Request, Route } from "playwright";
 import { type Address, type Hex } from "viem";
 import {
+  apiErrorSchema,
+  safeBalanceSchema,
   encodeExecuteTransaction,
   parseProposal,
   validateAndPackSignatures,
@@ -21,6 +23,7 @@ interface Input {
   history: SafeProposal;
   signatures: OwnerSignature[];
   payer: Address;
+  balanceBefore: bigint;
   reportDirectory: string;
   sourceCalls(): readonly { url: string; available: boolean }[];
   rpcCalls(): readonly { method: string; params?: unknown[] | undefined }[];
@@ -48,9 +51,19 @@ async function fields(page: Page, proposal: SafeProposal) {
   );
 }
 const storeSchema = z.strictObject({
-  schemaVersion: z.literal("safu.safe-activity.v2"),
+  schemaVersion: z.literal("safu.safe-activity.v3"),
   generation: z.union([z.literal("legacy"), z.uuid()]),
   pages: z.array(safeImportPageSchema).length(2),
+  scopes: z
+    .array(
+      z.strictObject({
+        chainId: z.literal(31337),
+        safe: z.string(),
+        epoch: z.union([z.literal("legacy"), z.uuid()]),
+        automatic: z.literal(true),
+      }),
+    )
+    .max(1),
 });
 const submissionSchema = z.strictObject({
   from: z.string(),
@@ -76,6 +89,49 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     errors: string[] = [],
     external: string[] = [];
   const api: { path: string; method: string; body: string | null }[] = [];
+  const expectedTokenFailures: { url: string; status: number; code: string }[] = [];
+  let tokenCaptureFailure: unknown;
+  const tokenPattern = `${origin}/api/token-discovery?*`;
+  const captureTokenRefusal = async (route: Route) => {
+    try {
+      const request = route.request();
+      const url = new URL(request.url());
+      assert.equal(request.method(), "GET");
+      assert.deepEqual([...url.searchParams.entries()].sort(), [
+        ["chainId", "31337"],
+        ["safe", input.safe],
+      ]);
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+      const bytes = await response.body();
+      assert.equal(
+        response.status(),
+        502,
+        "Actual local Anvil cannot supply Alchemy's token index",
+      );
+      assert.ok(bytes.byteLength <= 4096);
+      const body = apiErrorSchema.parse(JSON.parse(bytes.toString("utf8")));
+      assert.equal(body.error.code, "token_discovery_unavailable");
+      assert.equal(
+        body.error.message,
+        "Token suggestions are unavailable. You can still track a token by address.",
+      );
+      expectedTokenFailures.push({
+        url: request.url(),
+        status: response.status(),
+        code: body.error.code,
+      });
+      // Read the actual bytes before browser fulfillment; even immediate CDP reads can fail.
+      await route.fulfill({ response, body: bytes });
+    } catch (failure) {
+      tokenCaptureFailure ??= failure;
+      try {
+        await route.abort();
+      } catch (abortFailure) {
+        tokenCaptureFailure ??= abortFailure;
+      }
+    }
+  };
+  const tokenConsoleErrors: string[] = [];
   let transactionHash: Hex | undefined;
   let reviewedFees: { gas: bigint; gasPrice: bigint } | undefined;
   try {
@@ -99,7 +155,18 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (message.type() !== "error") return;
+      const location = new URL(message.location().url || origin);
+      if (
+        location.origin === origin &&
+        location.pathname === "/api/token-discovery" &&
+        location.searchParams.get("chainId") === "31337" &&
+        location.searchParams.get("safe") === input.safe &&
+        message.text() ===
+          "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      )
+        tokenConsoleErrors.push(message.text());
+      else errors.push(message.text());
     });
     await page.route("**/*", async (route) => {
       if (new URL(route.request().url()).origin === origin) await route.continue();
@@ -108,6 +175,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         await route.abort();
       }
     });
+    await page.route(tokenPattern, captureTokenRefusal);
     await page.exposeFunction("__safuImportWallet", async (serialized: string) => {
       const request: unknown = JSON.parse(serialized);
       assert.ok(object(request));
@@ -171,12 +239,20 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         `[data-testid="safe-activity-row"][data-proposal-hash="${input.history.safeTxHash}"]`,
       )
       .waitFor();
+    await page
+      .getByTestId("token-discovery-error")
+      .filter({ hasText: "Token suggestions are unavailable" })
+      .waitFor();
     assert.equal(input.sourceCalls().length, 2);
     assert.ok(input.sourceCalls().every((call) => call.available));
     const storedText = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storedText);
     const stored = storeSchema.parse(JSON.parse(storedText));
     assert.equal(stored.generation, "legacy", "Ordinary import does not reset the snapshot epoch");
+    assert.ok(
+      stored.scopes.every((scope) => scope.safe === input.safe && scope.epoch === "legacy"),
+      "Only the imported Safe may have an unchanged automation scope",
+    );
     assert.equal(
       stored.pages.reduce((count, entry) => count + entry.rows.length, 0),
       3,
@@ -262,6 +338,10 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     await page.getByTestId("saved-safe-card").filter({ hasText: "Imported local Safe" }).click();
     await page.getByTestId("account-overview").waitFor();
     await mainRow.waitFor();
+    await page
+      .getByTestId("token-discovery-error")
+      .filter({ hasText: "Token suggestions are unavailable" })
+      .waitFor();
     assert.equal(
       input.sourceCalls().length,
       beforeReloadSource,
@@ -309,9 +389,13 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       .getByTestId("status-message")
       .filter({ hasText: /network fee payer/i })
       .waitFor();
-    await page.getByTestId("simulate-execution").click();
     const summary = page.getByTestId("simulation-summary");
     await summary.waitFor();
+    assert.equal(
+      methods.filter((method) => method === "eth_sendTransaction").length,
+      0,
+      "Automatic preparation never submits before explicit Execute",
+    );
     const gas = await summary
       .getByText("Gas limit", { exact: true })
       .locator("..")
@@ -329,31 +413,125 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       gasPrice: BigInt(gasPrice.replace(" wei per gas", "")),
     };
     await fields(page, input.proposal);
-    await page.getByTestId("execute-transaction").click();
-    await page.getByTestId("submission-hash").waitFor();
-    assert.ok(transactionHash);
-    assert.equal(await page.getByTestId("submission-hash").inputValue(), transactionHash);
-    assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
-    assert.ok(
-      !methods.some((method) =>
-        ["eth_signTypedData_v4", "eth_sign", "personal_sign", "wallet_sendTransaction"].includes(
-          method,
+    const balanceReadsBeforeSend = api.filter(
+      (entry) => new URL(entry.path, origin).pathname === "/api/balance",
+    ).length;
+    let refreshedBalanceBody: Buffer | undefined;
+    let balanceCaptureFailure: unknown;
+    let finishBalance: (() => void) | undefined;
+    let balanceTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshedBalance = new Promise<void>((done) => {
+      finishBalance = done;
+    });
+    const balancePattern = `${origin}/api/balance?*`;
+    const captureBalance = async (route: Route) => {
+      try {
+        const url = new URL(route.request().url());
+        assert.equal(route.request().method(), "GET");
+        assert.deepEqual([...url.searchParams.entries()].sort(), [
+          ["address", input.safe],
+          ["chainId", "31337"],
+        ]);
+        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+        const body = await response.body();
+        assert.equal(response.status(), 200);
+        assert.ok(body.byteLength <= 4096);
+        // Retain the actual packet before fulfillment, rather than a later CDP body read.
+        refreshedBalanceBody = body;
+        await route.fulfill({ response, body });
+      } catch (failure) {
+        balanceCaptureFailure = failure;
+        await route.abort();
+      } finally {
+        clearTimeout(balanceTimer);
+        finishBalance?.();
+      }
+    };
+    await page.route(balancePattern, captureBalance);
+    balanceTimer = setTimeout(() => {
+      balanceCaptureFailure = new Error("Verified native balance response timed out");
+      finishBalance?.();
+    }, 10000);
+    try {
+      await page.getByTestId("execute-transaction").click();
+      await page.getByTestId("submission-hash").waitFor();
+      assert.ok(transactionHash);
+      assert.equal(await page.getByTestId("submission-hash").inputValue(), transactionHash);
+      assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
+      assert.ok(
+        !methods.some((method) =>
+          ["eth_signTypedData_v4", "eth_sign", "personal_sign", "wallet_sendTransaction"].includes(
+            method,
+          ),
         ),
-      ),
+      );
+      await page
+        .getByTestId("submission-status")
+        .filter({ hasText: "Safe execution verified" })
+        .waitFor();
+      await refreshedBalance;
+      if (balanceCaptureFailure) throw balanceCaptureFailure;
+    } finally {
+      clearTimeout(balanceTimer);
+      await page.unroute(balancePattern, captureBalance);
+    }
+    assert.ok(refreshedBalanceBody);
+    const balance = safeBalanceSchema.parse(JSON.parse(refreshedBalanceBody.toString("utf8")));
+    assert.equal(balance.safe, input.safe);
+    assert.equal(balance.chainId, input.proposal.chainId);
+    assert.equal(
+      BigInt(balance.balance),
+      input.balanceBefore - BigInt(input.proposal.transaction.value),
     );
-    await page.getByTestId("check-submission").click();
-    await page
-      .getByTestId("submission-status")
-      .filter({ hasText: "Safe execution verified" })
-      .waitFor();
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/balance").length,
+      balanceReadsBeforeSend + 1,
+      "Verified execution refreshes only the selected Safe's native balance once",
+    );
     assert.equal(
       input.sourceCalls().length,
       2,
       "Source is unavailable throughout Review/simulation/execution",
     );
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/proposal/simulate")
+        .length,
+      2,
+      "One automatic readiness simulation and one mandatory submission recheck",
+    );
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/execution").length,
+      1,
+      "The first actual receipt verifies inclusion without another manual check",
+    );
+    if (tokenCaptureFailure) throw tokenCaptureFailure;
+    assert.equal(
+      expectedTokenFailures.length,
+      2,
+      "One bounded automatic token-index refusal per page lifetime",
+    );
+    assert.equal(
+      tokenConsoleErrors.length,
+      expectedTokenFailures.length,
+      "Only the corresponding actual HTTP failures are expected console diagnostics",
+    );
+    const indexCalls = input
+      .rpcCalls()
+      .filter((entry) => entry.method === "alchemy_getTokenBalances");
+    assert.equal(indexCalls.length, 2);
+    assert.ok(
+      indexCalls.every(
+        (entry) =>
+          JSON.stringify(entry.params) === JSON.stringify([input.safe, "erc20", { maxCount: 8 }]),
+      ),
+    );
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     return {
+      expectedTokenFailures,
+      tokenConsoleErrors,
+      verifiedNativeBalance: balance.balance,
+      verifiedNativeRefreshes: 1,
       transactionHash,
       api,
       walletMethods: methods,
@@ -372,7 +550,15 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       await writeFile(
         join(input.reportDirectory, "failure.json"),
         JSON.stringify(
-          { api, methods, errors, external, body: await page.locator("body").innerText() },
+          {
+            api,
+            methods,
+            errors,
+            external,
+            expectedTokenFailures,
+            tokenConsoleErrors,
+            body: await page.locator("body").innerText(),
+          },
           null,
           2,
         ),
@@ -381,6 +567,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     }
     throw error;
   } finally {
+    const page = context.pages()[0];
+    if (page) await page.unroute(tokenPattern, captureTokenRefusal);
     await context.close();
   }
 }

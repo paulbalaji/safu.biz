@@ -212,6 +212,40 @@ async function start(
           balance: "1000000000000000000",
         },
       });
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({
+        json: {
+          chainId: state.chainId,
+          safe: url.searchParams.get("safe"),
+          source: "alchemy-token-api",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          candidates: [],
+          nextPageKey: null,
+          examined: 0,
+          skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+          labelsIncomplete: false,
+        },
+      });
+    if (url.pathname === "/api/safe-import")
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.safe-import.v1",
+          chainId: state.chainId,
+          safe: url.searchParams.get("safe"),
+          kind: url.searchParams.get("kind"),
+          offset: Number(url.searchParams.get("offset")),
+          source: "safe-transaction-service",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          status: "unsupported",
+          coverage: "source-page",
+          rows: [],
+          examined: 0,
+          rejected: 0,
+          duplicates: 0,
+          hasMore: false,
+          nextOffset: null,
+        },
+      });
     if (url.pathname === "/api/proposal/inspect") {
       const input = parseProposal(route.request().postDataJSON());
       return route.fulfill({
@@ -230,6 +264,14 @@ async function start(
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
+  await page
+    .getByTestId("token-discovery-status")
+    .filter({ hasText: "0 assets from 0 indexed records." })
+    .waitFor();
+  await page
+    .getByTestId("safe-activity-history")
+    .getByText("This network has no supported Safe index for transaction import.", { exact: true })
+    .waitFor();
   await frames(page);
   return { context, page, name };
 }

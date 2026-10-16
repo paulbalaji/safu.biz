@@ -6,7 +6,9 @@ import {
   type EncodedContractCall,
 } from "@safu/core/contract-call";
 import { zeroAddress } from "viem";
-import { api, AppError } from "../api.js";
+import { AppError } from "../api.js";
+import { readContractEvidence } from "../evidence-lookup.js";
+import { useAutomaticLookup } from "../use-automatic-lookup.js";
 import { safeAddress } from "../proposals.js";
 import {
   changeContractTarget,
@@ -64,14 +66,28 @@ export function ContractInteraction({
   }, [draft.evidence]);
   const selected = choices.find((entry) => entry.signature === draft.signature);
   const unavailable = choices.filter((entry) => !entry.supported);
+  let automaticKey: string | undefined;
+  try {
+    const target = safeAddress(draft.target);
+    if (target !== zeroAddress)
+      automaticKey = `${safe.chainId}:${safe.safe}:${safe.nonce}:${target}`;
+  } catch {
+    /* An incomplete address never triggers a lookup. */
+  }
+  const markLookupAttempted = useAutomaticLookup(
+    automaticKey,
+    () => void lookup(false),
+    disabled || pending || draft.evidence !== undefined,
+  );
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    setPending(false);
+    setError(undefined);
+    return () => {
       revision.current += 1;
       request.current?.abort();
-    },
-    [],
-  );
+    };
+  }, [safe.chainId, safe.safe, safe.nonce]);
   useEffect(() => {
     if (!pending && restoreFocus.current) {
       restoreFocus.current = false;
@@ -96,8 +112,9 @@ export function ContractInteraction({
       setError(cause instanceof AppError ? cause.message : "Check the contract address.");
     }
   }
-  async function lookup() {
+  async function lookup(refresh = true) {
     if (disabled || pending) return;
+    markLookupAttempted();
     setPreparationError(undefined);
     let target: string;
     try {
@@ -113,12 +130,13 @@ export function ContractInteraction({
     request.current = controller;
     setPending(true);
     setError(undefined);
-    onChange({ ...draft, evidence: undefined, signature: "", values: [] });
+    if (refresh) onChange({ ...draft, evidence: undefined, signature: "", values: [] });
     try {
-      const evidence = await api.contractAbi(
+      const evidence = await readContractEvidence(
         safe.chainId,
         target,
         AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
+        refresh,
       );
       if (controller.signal.aborted || token !== revision.current) return;
       if (evidence.chainId !== safe.chainId || evidence.address !== target)

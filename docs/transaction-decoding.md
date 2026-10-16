@@ -1,8 +1,7 @@
 # Transaction explanations
 
 Safu implements a pure, offline transaction reader in `@safu/core`, consumed by
-the browser review and `safu decode --proposal <file>`. Browser review also offers
-explicit, optional public selector and [code-associated ABI lookups](contract-abi.md).
+the browser review and `safu decode --proposal <file>`. Browser review uses bounded public selector and [code-associated ABI lookups](contract-abi.md) as display evidence. [Background import jobs](background-imports.md) run the same versioned decoder.
 Proxy implementation resolution remains future work. Guided token transfers
 have a separate [block-bound metadata read](token-transfers.md).
 
@@ -42,11 +41,14 @@ database or plugin framework is needed.
 
 ## Optional function lookup
 
-“Look up function candidates” queries 4byte.directory through Safu only after an
-explicit action for one call. It sends exactly its four-byte selector, never
-the Safe, target, proposal or full calldata. Expanding a batch, importing a file,
-reviewing, signing and exporting do not trigger lookups. Nested call lookups are
-available only while that call's disclosure is open.
+Online Review automatically looks up the direct ABI for an unresolved root CALL
+once its context settles. If no complete-calldata-compatible candidate is found,
+it may query 4byte.directory with exactly the four-byte selector. It never sends
+full calldata to that directory. Known standard candidates do not trigger this
+fallback. Nested calls, delegatecalls, implementation resolution and offline
+Details do not start automatic external enrichment. Refresh/Retry remain explicit;
+frozen composition evidence is reused. Cache scope, source and inspected block
+remain visible, and late results cannot attach to another call.
 
 The separate shared `decodeFunctionCandidates(data, evidence)` function validates
 the `safu.function-signatures.v1` packet, recomputes each possible signature's

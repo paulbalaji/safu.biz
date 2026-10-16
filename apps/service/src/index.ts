@@ -51,6 +51,14 @@ import { discoverSafes } from "./discovery.js";
 import { safeImportQuerySchema } from "@safu/core/safe-import";
 import { emptySafeImportPage, readSafeImportPage } from "./safe-import.js";
 import {
+  importJobScopeSchema,
+  importJobIdSchema,
+  importJobCapabilitySchema,
+  importJobHandleSchema,
+  importJobPageQuerySchema,
+  importJobExplanationQuerySchema,
+} from "@safu/core/import-job";
+import {
   createFunctionSignatureLookup,
   FunctionSignatureLookupError,
 } from "./function-signatures.js";
@@ -64,6 +72,7 @@ export interface ServiceBindings {
   SAFE_API_KEY?: string;
   SAFU_RPC_URLS_JSON?: string;
   ASSETS?: Assets;
+  SAFE_IMPORT_JOBS?: DurableObjectNamespace;
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -513,6 +522,7 @@ export function createApp(options: AppOptions = {}) {
   const discoveryRates = new Map<string, { start: number; count: number }>();
   const tokenDiscoveryRates = new Map<string, { start: number; count: number }>();
   const simulationRates = new Map<string, { start: number; count: number }>();
+  const jobReadRates = new Map<string, { start: number; count: number }>();
   const discoveryStarts: number[] = [];
   const tokenDiscoveryStarts: number[] = [];
   const prefixes = options.discoveryChainPrefixes ?? discoveryChainPrefixes;
@@ -520,23 +530,27 @@ export function createApp(options: AppOptions = {}) {
   async function withRead(
     context: ServiceContext,
     action: (signal: AbortSignal) => Promise<Response>,
-    category: "rpc" | "discovery" | "token-discovery" | "simulation" = "rpc",
+    category: "rpc" | "discovery" | "token-discovery" | "simulation" | "job" = "rpc",
     onTimeout?: () => Response,
   ) {
     const rates =
-      category === "rpc"
-        ? rpcRates
-        : category === "discovery"
-          ? discoveryRates
-          : category === "token-discovery"
-            ? tokenDiscoveryRates
-            : simulationRates;
+      category === "job"
+        ? jobReadRates
+        : category === "rpc"
+          ? rpcRates
+          : category === "discovery"
+            ? discoveryRates
+            : category === "token-discovery"
+              ? tokenDiscoveryRates
+              : simulationRates;
     const limit =
-      category === "simulation"
-        ? MAX_SIMULATIONS_PER_MINUTE
-        : category === "token-discovery"
-          ? MAX_TOKEN_DISCOVERY_PER_MINUTE
-          : MAX_READS_PER_MINUTE;
+      category === "job"
+        ? 120
+        : category === "simulation"
+          ? MAX_SIMULATIONS_PER_MINUTE
+          : category === "token-discovery"
+            ? MAX_TOKEN_DISCOVERY_PER_MINUTE
+            : MAX_READS_PER_MINUTE;
     const indexed = category === "discovery" || category === "token-discovery";
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
@@ -681,6 +695,7 @@ export function createApp(options: AppOptions = {}) {
   });
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
+    if (context.env.SAFE_IMPORT_JOBS) context.header("X-Safu-Background-Imports", "1");
     return context.json(configuredChainsSchema.parse({ chains }));
   });
   app.get("/api/token-discovery", (context) => {
@@ -787,7 +802,133 @@ export function createApp(options: AppOptions = {}) {
       return empty("unavailable");
     }
   });
+  app.post("/api/import-jobs", (context) =>
+    withRead(
+      context,
+      async (signal) => {
+        const namespace = context.env.SAFE_IMPORT_JOBS;
+        if (!namespace)
+          throw new ApiError(
+            503,
+            "background_import_unavailable",
+            "Background imports are unavailable.",
+          );
+        const origin = context.req.header("Origin");
+        if (origin !== undefined && origin !== new URL(context.req.url).origin)
+          throw new ApiError(400, "invalid_request", "Request origin is invalid.");
+        if (Object.keys(context.req.queries()).length)
+          throw new ApiError(400, "invalid_request", "Request data is invalid.");
+        const scope = importJobScopeSchema.parse(await readJson(context.req.raw));
+        selectedChain(context, scope.chainId);
+        const prefix = prefixes[scope.chainId];
+        if (prefix === undefined)
+          throw new ApiError(
+            422,
+            "source_unsupported",
+            "This network has no supported import source.",
+          );
+        signal.throwIfAborted();
+        const id = namespace.newUniqueId();
+        const capability = crypto.randomUUID();
+        const response = await namespace.get(id).fetch(
+          new Request("https://import-job.internal/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scope, prefix, capability }),
+            signal,
+          }),
+        );
+        if (!response.ok)
+          throw new ApiError(
+            response.status === 429 ? 429 : 503,
+            "background_import_unavailable",
+            "Background imports are busy. Try again shortly.",
+          );
+        const handle = importJobHandleSchema.parse(await response.json());
+        if (
+          handle.jobId !== id.toString() ||
+          handle.capability !== capability ||
+          handle.scope.chainId !== scope.chainId ||
+          handle.scope.safe !== scope.safe
+        )
+          throw new ApiError(
+            502,
+            "background_import_unavailable",
+            "Background import context disagrees.",
+          );
+        return context.json(handle, 201);
+      },
+      "discovery",
+    ),
+  );
+  function jobRequest(context: ServiceContext, path: "pages" | "explanations" | "cancel") {
+    return withRead(
+      context,
+      async (signal) => {
+        const namespace = context.env.SAFE_IMPORT_JOBS;
+        if (!namespace)
+          throw new ApiError(
+            503,
+            "background_import_unavailable",
+            "Background imports are unavailable.",
+          );
+        const jobId = importJobIdSchema.parse(context.req.param("id"));
+        const authorization = context.req.header("Authorization");
+        if (!authorization?.startsWith("Bearer "))
+          throw new ApiError(400, "invalid_request", "An import capability is required.");
+        const capability = importJobCapabilitySchema.parse(authorization.slice(7));
+        const values = context.req.queries();
+        if (Object.values(values).some((items) => items.length !== 1))
+          throw new ApiError(400, "invalid_request", "Request data is invalid.");
+        let query: URLSearchParams;
+        if (path === "pages") {
+          const raw = z
+            .strictObject({
+              kind: z.enum(["pending", "history"]),
+              offset: z
+                .string()
+                .regex(/^(0|[1-9][0-9]?)$/)
+                .default("0"),
+            })
+            .parse(context.req.query());
+          const parsed = importJobPageQuerySchema.parse({ ...raw, offset: Number(raw.offset) });
+          query = new URLSearchParams({ kind: parsed.kind, offset: String(parsed.offset) });
+        } else if (path === "explanations") {
+          const parsed = importJobExplanationQuerySchema.parse(context.req.query());
+          query = new URLSearchParams(parsed);
+        } else {
+          z.strictObject({}).parse(context.req.query());
+          const origin = context.req.header("Origin");
+          if (origin !== undefined && origin !== new URL(context.req.url).origin)
+            throw new ApiError(400, "invalid_request", "Request origin is invalid.");
+          query = new URLSearchParams();
+        }
+        const response = await namespace.get(namespace.idFromString(jobId)).fetch(
+          new Request(`https://import-job.internal/${path === "cancel" ? "" : path}?${query}`, {
+            method: path === "cancel" ? "DELETE" : "GET",
+            headers: { Authorization: `Bearer ${capability}` },
+            signal,
+          }),
+        );
+        return new Response(response.body, {
+          status: response.status,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+      "job",
+    );
+  }
+  app.get("/api/import-jobs/:id/pages", (context) => jobRequest(context, "pages"));
+  app.get("/api/import-jobs/:id/explanations", (context) => jobRequest(context, "explanations"));
+  app.delete("/api/import-jobs/:id", (context) => jobRequest(context, "cancel"));
+
   app.get("/api/safe-import", async (context) => {
+    if (context.env.SAFE_IMPORT_JOBS)
+      throw new ApiError(
+        404,
+        "background_import_required",
+        "Reload Safu to use background imports.",
+      );
     const values = context.req.queries();
     if (Object.values(values).some((items) => items.length !== 1))
       throw new ApiError(400, "invalid_request", "Request data is invalid");
@@ -796,7 +937,10 @@ export function createApp(options: AppOptions = {}) {
         chainId: chainKey,
         safe: z.string().length(42),
         kind: z.enum(["pending", "history"]),
-        offset: z.enum(["0", "2", "4"]).default("0"),
+        offset: z
+          .string()
+          .regex(/^(0|[1-9][0-9]?)$/)
+          .default("0"),
       })
       .parse(Object.fromEntries(Object.entries(values).map(([key, items]) => [key, items[0]])));
     const query = safeImportQuerySchema.parse({

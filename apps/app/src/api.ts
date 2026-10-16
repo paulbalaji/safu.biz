@@ -1,5 +1,7 @@
 import {
   apiErrorSchema,
+  parseProposal,
+  type SafeProposal as CanonicalProposal,
   configuredChainsSchema,
   functionSignaturesSchema,
   contractAbiEvidenceSchema,
@@ -31,6 +33,14 @@ import {
   type SafeImportQuery,
 } from "@safu/core/safe-import";
 
+import {
+  readImportJobPage,
+  readImportJobExplanation,
+  cancelImportJob,
+  getImportJobPersistenceWarning,
+} from "./import-job-client.js";
+
+let backgroundImports = false;
 export const MAX_JSON_BYTES = 1024 * 1024;
 export class AppError extends Error {
   constructor(
@@ -69,6 +79,7 @@ async function request<T>(
   schema: z.ZodType<T>,
   signal: AbortSignal,
   body?: SafeProposal | z.input<typeof importVerifyRequestSchema> | BrowserSimulationRequest,
+  onResponse?: (response: Response) => void,
 ): Promise<T> {
   let response: Response;
   try {
@@ -101,17 +112,20 @@ async function request<T>(
   }
   const parsed = schema.safeParse(data);
   if (!parsed.success) throw new AppError("Safu returned unexpected account data. Try again.");
+  onResponse?.(response);
   return parsed.data;
 }
 
 export const api = {
   safeImport: async (input: SafeImportQuery, signal: AbortSignal) => {
     const query = safeImportQuerySchema.parse(input);
-    const page = await request(
-      `/api/safe-import?${new URLSearchParams({ chainId: String(query.chainId), safe: query.safe, kind: query.kind, offset: String(query.offset) })}`,
-      safeImportPageSchema,
-      signal,
-    );
+    const page = backgroundImports
+      ? await readImportJobPage(query, signal)
+      : await request(
+          `/api/safe-import?${new URLSearchParams({ chainId: String(query.chainId), safe: query.safe, kind: query.kind, offset: String(query.offset) })}`,
+          safeImportPageSchema,
+          signal,
+        );
     if (
       page.chainId !== query.chainId ||
       page.safe !== query.safe ||
@@ -173,7 +187,35 @@ export const api = {
     ),
   verifyImports: (body: z.input<typeof importVerifyRequestSchema>, signal: AbortSignal) =>
     request("/api/import/verify", importVerifyResponseSchema, signal, body),
-  chains: (signal: AbortSignal) => request("/api/chains", configuredChainsSchema, signal),
+  chains: async (signal: AbortSignal) => {
+    return request("/api/chains", configuredChainsSchema, signal, undefined, (response) => {
+      backgroundImports = response.headers.get("X-Safu-Background-Imports") === "1";
+    });
+  },
+  cancelActivityImport: (scope: Pick<SafeImportQuery, "chainId" | "safe">, signal?: AbortSignal) =>
+    backgroundImports
+      ? cancelImportJob({ chainId: scope.chainId, safe: scope.safe }, signal)
+      : Promise.resolve(),
+  backgroundImportsAvailable: () => backgroundImports,
+  activityImportWarning: () => (backgroundImports ? getImportJobPersistenceWarning() : undefined),
+  importedExplanation: async (input: CanonicalProposal, signal: AbortSignal) => {
+    const proposal = parseProposal(input);
+    if (!backgroundImports) return undefined;
+    const explanation = await readImportJobExplanation(
+      { chainId: proposal.chainId, safe: proposal.safe },
+      proposal.safeTxHash,
+      signal,
+    );
+    if (
+      explanation &&
+      (explanation.safeTxHash !== proposal.safeTxHash ||
+        explanation.chainId !== proposal.chainId ||
+        explanation.safe !== proposal.safe ||
+        JSON.stringify(explanation.transaction) !== JSON.stringify(proposal.transaction))
+    )
+      throw new AppError("The background explanation does not match this transaction.");
+    return explanation;
+  },
   safe: (chainId: number, address: string, signal: AbortSignal) =>
     request(
       `/api/safe?${new URLSearchParams({ chainId: String(chainId), address })}`,

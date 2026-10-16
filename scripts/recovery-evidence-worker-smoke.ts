@@ -536,6 +536,8 @@ async function main() {
         "--config",
         join(directory, "wrangler.json"),
         "--local",
+        "--inspector-port",
+        "0",
         "--ip",
         "127.0.0.1",
         "--port",

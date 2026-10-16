@@ -21,7 +21,7 @@ transaction imports have separate limits. Arrays, tuples, conflicting input
 labels and known function-selector collisions remain visible as unsupported
 choices. Full signatures distinguish overloads; names alone do not select a call.
 
-ABI lookup is explicit and shares the selected chain and target address with
+A settled valid contract target automatically loads its direct ABI once, sharing the selected chain and target address with
 Sourcify through the existing bounded service. Editing inputs makes no RPC or
 wallet request. Review sends the encoded proposal to Safu's read-only RPC service
 for inspection. Draft inputs and the associated ABI evidence remain in tab memory;

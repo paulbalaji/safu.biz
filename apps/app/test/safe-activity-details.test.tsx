@@ -85,7 +85,8 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain(original.safeTxHash);
     expect(markup).not.toContain('data-testid="transaction-explanation"');
     expect(markup).not.toContain("Transfer call");
-    expect(vi.mocked(decodeProposal)).toHaveBeenLastCalledWith(replaced);
+    expect(vi.mocked(decodeProposal)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(decodeProposal)).toHaveBeenLastCalledWith(original);
   });
   it.each([
     ["0x095ea7b3", "Approval call", "Amount or token ID", "ERC-20 / ERC-721"],

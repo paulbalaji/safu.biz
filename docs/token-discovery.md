@@ -1,19 +1,23 @@
 # Token suggestions
 
-Choose **Find tokens** in a saved Safe's Tokens section. Safu requests one page
-from Alchemy's token index, then at most eight optional symbol labels. Every
-suggestion shows its full contract address and an unverified-label qualification.
-Choose **Track** to save that address through the existing local preference path.
-Tracking independently reads current token fields; the index does not supply its
-balance, decimals or Send metadata. See [token transfers](token-transfers.md).
+Opening a saved Safe automatically requests the first bounded Alchemy token-index
+page. Visible candidates receive fresh block-bound balance and unit observations,
+sharing two workers with tracked addresses. Indexed labels never supply trusted
+units or Send data. **Send** works without tracking; **Track** explicitly saves an
+address preference. **Hide** affects the current visit only.
 
-No query runs when the account opens. **More suggestions** requests another page;
-there is no automatic crawl, polling or retry. Each open search permits at most
-three started requests, including explicit retries, and eight raw index records
-per page. Repeated cursors stop continuation. Closing or changing accounts
-cancels the search. Existing tracked rows remain mounted and keep their settled
-display observations. Storage limits and warnings still apply: eight tracked
-tokens per Safe and 256 address-only records overall.
+The union contains at most eight tracked and eight current candidate addresses,
+deduplicated before fresh reads. A bounded cache avoids repeating successful reads
+within sixty seconds. A verified matching receipt or stale foreground visit refreshes
+successful observations. Known source failures have a five-minute cooldown;
+explicit Refresh/Retry can retry sooner. Cancellation is not cached as a failure.
+Only the current Safe is read; there is no sweep of saved accounts or networks.
+
+**More suggestions** remains explicit, with at most three started pages per visit
+and eight raw records per page. Repeated cursors stop continuation. Hiding the page
+or changing accounts cancels avoidable work. Eight tracked tokens per Safe and 256
+address-only preferences remain the storage limits. A short-lived read cache is not
+a new durable portfolio or authority store.
 
 The index can contain stale, zero, spam, duplicate, failed or missing records.
 An empty page does not prove an empty account. Labels can be wrong; neither the
@@ -51,7 +55,7 @@ The current documented index and metadata costs are 20 and 10 compute units
 respectively: at most 100 for a full page, plus the chain check. Three pages plus
 eight separately tracked tokens can require 78 upstream requests across those
 user actions. Tracking each selection uses the existing six-RPC token read.
-No unselected token receives those fresh chain reads. Provider prices and support
+Visible untracked candidates now receive bounded fresh chain reads; indexed suggestions alone still supply no trusted balance or units. Provider prices and support
 can change; neither estimate is a live billing measurement.
 
 The local Worker/Anvil fixture mocks only the two provider-specific index and

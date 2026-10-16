@@ -1,3 +1,8 @@
+import {
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+  settleAutomaticAccountReads,
+} from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -159,7 +164,11 @@ async function start(name: string, width = 1280): Promise<Fixture> {
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
     assert.ok(requests.length < 128, "Bounded controlled API ledger");
-    requests.push({ scenario: name, path: url.pathname, address: url.searchParams.get("address") });
+    requests.push({
+      scenario: name,
+      path: url.pathname,
+      address: url.searchParams.get("address") ?? url.searchParams.get("safe"),
+    });
     if (url.pathname === "/api/chains")
       return route.fulfill({
         json: {
@@ -198,6 +207,10 @@ async function start(name: string, width = 1280): Promise<Fixture> {
         json: { ...state, safe: input.safe, contractHash: input.safeTxHash, nonceMatches: true },
       });
     }
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/safe-import")
+      return route.fulfill({ json: unsupportedSafeImportFixture(url) });
     errors.push(`Unexpected API ${url.pathname}`);
     return route.fulfill({
       status: 404,
@@ -210,6 +223,7 @@ async function start(name: string, width = 1280): Promise<Fixture> {
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
+  await settleAutomaticAccountReads(page);
   await frames(page);
   return { context, page, name };
 }
@@ -337,8 +351,19 @@ async function explicitSwitch() {
     await frames(page);
     assert.equal(await page.getByTestId("transaction-review").count(), 0);
     assert.equal(await page.getByTestId("safe-picker").count(), 0);
-    assert.equal(requests.length - before, 2);
-    assert.ok(requests.slice(before).every((request) => request.address === other));
+    await settleAutomaticAccountReads(page);
+    const switched = requests.slice(before);
+    assert.deepEqual(
+      switched.map((request) => request.path).sort(),
+      [
+        "/api/safe",
+        "/api/balance",
+        "/api/token-discovery",
+        "/api/safe-import",
+        "/api/safe-import",
+      ].sort(),
+    );
+    assert.ok(switched.every((request) => request.address === other));
     assert.equal(
       await page.evaluate((key) => sessionStorage.getItem(key), submissionKey),
       accepted,
@@ -348,21 +373,36 @@ async function explicitSwitch() {
     let count = requests.length;
     await sidebar(page, "Operations").click();
     await page.getByTestId("account-overview").waitFor();
+    await settleAutomaticAccountReads(page);
     await frames(page);
-    assert.equal(requests.length - count, 2);
+    assert.deepEqual(
+      requests
+        .slice(count)
+        .map((request) => request.path)
+        .sort(),
+      ["/api/safe", "/api/balance"].sort(),
+    );
     await page.getByTestId("manage-safes-nav").click();
     count = requests.length;
     await sidebar(page, "Operations").click();
     await page.getByTestId("account-overview").waitFor();
+    await settleAutomaticAccountReads(page);
     await frames(page);
-    assert.equal(requests.length - count, 2);
+    assert.deepEqual(
+      requests
+        .slice(count)
+        .map((request) => request.path)
+        .sort(),
+      ["/api/safe", "/api/balance"].sort(),
+    );
     assert.equal(
       await page.evaluate((key) => sessionStorage.getItem(key), submissionKey),
       accepted,
     );
     results.push({
       scenario: "confirm",
-      switchReads: 2,
+      switchAccountReads: 2,
+      switchAutomaticReads: { tokenDiscovery: 1, importPages: 2 },
       homeAndManageEachRead: 2,
       acceptedHashRetained: true,
     });
@@ -434,14 +474,28 @@ async function downloaded() {
     await page.getByTestId("account-overview").waitFor();
     await frames(page);
     assert.equal(await page.getByTestId("safe-picker-confirm").count(), 0);
-    assert.equal(requests.length - before, 2);
+    await settleAutomaticAccountReads(page);
+    assert.deepEqual(
+      requests
+        .slice(before)
+        .map((request) => request.path)
+        .sort(),
+      [
+        "/api/safe",
+        "/api/balance",
+        "/api/token-discovery",
+        "/api/safe-import",
+        "/api/safe-import",
+      ].sort(),
+    );
     assert.equal(
       await page.evaluate((key) => sessionStorage.getItem(key), submissionKey),
       accepted,
     );
     results.push({
       scenario: "downloaded",
-      directReads: 2,
+      accountReads: 2,
+      automaticReads: { tokenDiscovery: 1, importPages: 2 },
       downloadedApprovals: 2,
       confirmation: false,
     });

@@ -298,6 +298,36 @@ async function start(
         },
       });
     if (url.pathname === "/api/discovery/chains") return route.fulfill({ json: { chainIds: [] } });
+    if (url.pathname === "/api/token-discovery") {
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("safe"), safe);
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe,
+          source: "alchemy-token-api",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          candidates: [],
+          examined: 0,
+          skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+          nextPageKey: null,
+          labelsIncomplete: false,
+        },
+      });
+    }
+    if (url.pathname === "/api/execution") {
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("safe"), safe);
+      assert.equal(url.searchParams.get("transactionHash"), numberToHex(777, { size: 32 }));
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe,
+          transactionHash: numberToHex(777, { size: 32 }),
+          status: "pending",
+        },
+      });
+    }
     const state = {
       chainId: 31337,
       safe: url.searchParams.get("address") ?? safe,
@@ -366,6 +396,12 @@ async function start(
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
+  await page.getByTestId("refresh-token-suggestions").waitFor();
+  if (acceptedSeed)
+    await page
+      .getByTestId("submission-status")
+      .filter({ hasText: "Safe outcome unverified" })
+      .waitFor();
   await frames(page);
   return {
     context,
@@ -474,13 +510,48 @@ async function prepare(fixture: Fixture, kind: Origin) {
   return { draft, review };
 }
 async function importApprovals(fixture: Fixture, entries = fixture.approvals()) {
-  await fixture.page.getByTestId("approval-files").setInputFiles({
-    name: "approvals.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(await entries)),
-  });
-  await fixture.page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
-  await frames(fixture.page);
+  try {
+    // Activity admission can show Review before its inspection finally settles.
+    // setInputFiles bypasses disabled actionability; wait for an actual user-ready input.
+    await fixture.page.waitForFunction(
+      () =>
+        document.querySelector<HTMLInputElement>('[data-testid="approval-files"]')?.disabled ===
+        false,
+    );
+    await fixture.page.getByTestId("approval-files").setInputFiles({
+      name: "approvals.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(await entries)),
+    });
+    await fixture.page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await frames(fixture.page);
+  } catch (failure) {
+    // Diagnostics only: retain the original deadline and exact quorum assertion.
+    const diagnostic = {
+      scenario: fixture.name,
+      engine,
+      viewport: fixture.page.viewportSize(),
+      proposal: fixture.current(),
+      lastApi: requests.filter((entry) => entry.scenario === fixture.name).slice(-12),
+      inputStateAfterFailure: await fixture.page.evaluate(() => {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="approval-files"]');
+        return { disabled: input?.disabled, files: input?.files?.length };
+      }),
+      body: (await fixture.page.locator("body").innerText()).slice(0, 16000),
+      errors: errors.slice(-8),
+      external: external.slice(-8),
+    };
+    console.error(JSON.stringify({ reviewExitApprovalFailure: diagnostic }));
+    await writeFile(
+      resolve(reportDirectory, `failure-${fixture.name}.json`),
+      JSON.stringify(diagnostic, null, 2),
+    );
+    await fixture.page.screenshot({
+      path: resolve(reportDirectory, `failure-${fixture.name}.png`),
+      fullPage: true,
+    });
+    throw failure;
+  }
 }
 async function acceptedRetained(page: Page) {
   assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), submissionKey), accepted);

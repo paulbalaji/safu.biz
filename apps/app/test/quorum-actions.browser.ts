@@ -533,23 +533,33 @@ try {
         .evaluate((button) => button === document.activeElement),
       true,
     );
+    assert.equal(
+      ledger.filter((entry) => entry.path.includes("simulate")).length,
+      0,
+      "A matching quorum without a fee payer never starts execution preparation",
+    );
     await connect(page, true);
     assert.equal(walletCalls.filter((method) => method === "eth_requestAccounts").length, 1);
     assert.equal(
       walletCalls.some((method) => /sign|send|switch/i.test(method)),
       false,
     );
-    assert.equal(ledger.filter((entry) => entry.path.includes("simulate")).length, 0);
     assert.ok(
       (await page.getByTestId("execution-actions").innerText()).includes(payer.address),
       "Full nonowner payer identity is visible",
     );
     assert.ok(
-      (await page.getByTestId("simulate-execution").getAttribute("class"))?.includes("button-dark"),
-      "Explicit simulation is primary before a checked plan",
+      (await page.getByTestId("simulate-execution").getAttribute("class"))?.includes(
+        "button-light",
+      ),
+      "Automatic preparation keeps explicit rechecking secondary",
     );
-    await page.getByTestId("simulate-execution").click();
     await page.getByTestId("simulation-summary").waitFor();
+    assert.equal(
+      walletCalls.filter((method) => method === "eth_sendTransaction").length,
+      0,
+      "Automatic preparation never submits to the wallet",
+    );
     assert.ok(
       (await page.getByTestId("execute-transaction").getAttribute("class"))?.includes(
         "button-dark",
@@ -611,8 +621,12 @@ try {
     mode = "current";
     await refresh(page);
     await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
-    await page.getByTestId("simulate-execution").click();
     await page.getByTestId("simulation-summary").waitFor();
+    assert.equal(
+      walletCalls.filter((method) => method === "eth_sendTransaction").length,
+      0,
+      "Automatic preparation never submits to the wallet",
+    );
     await page.getByTestId("execute-transaction").click();
     await page.getByTestId("submission-hash").filter({ hasText: sentHash }).waitFor();
     assert.equal(walletCalls.filter((method) => method === "eth_sendTransaction").length, 1);

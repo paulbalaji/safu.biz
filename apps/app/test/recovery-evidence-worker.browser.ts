@@ -5,6 +5,7 @@ import type { Browser, Page, Request, Route } from "playwright";
 import { toEventSelector, toHex, type Address, type Hex } from "viem";
 import {
   browserSimulationResponseSchema,
+  safeBalanceSchema,
   encodeExecuteTransaction,
   parseProposal,
   validateAndPackSignatures,
@@ -327,46 +328,12 @@ export async function runRecoveryEvidenceWorkerBrowser(
     assert.equal(methods.length, 0);
     assert.equal(await execute.getByTestId("simulate-execution").isDisabled(), true);
     assert.equal(await execute.getByTestId("execute-transaction").isDisabled(), true);
+    assert.equal(
+      api.filter((request) => request.path === "/api/proposal/simulate").length,
+      0,
+      "Recovered quorum without a fee payer never prepares automatically",
+    );
     const beforeConnect = api.length;
-    await execute
-      .getByTestId("execution-actions")
-      .getByRole("button", { name: "Connect wallet for fees", exact: true })
-      .click();
-    await execute.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
-    await execute
-      .getByTestId("status-message")
-      .filter({ hasText: /network fee payer/i })
-      .waitFor();
-    assert.equal(
-      (
-        await execute
-          .getByTestId("execution-actions")
-          .locator(".execution-sender code")
-          .textContent()
-      )?.trim(),
-      input.payer,
-      "The unrelated fee payer is shown in full before simulation",
-    );
-    assert.equal(api.filter((request) => request.path === "/api/proposal/simulate").length, 0);
-    assert.equal(await execute.getByTestId("simulate-execution").isDisabled(), false);
-    assert.match(
-      (await execute.getByTestId("simulate-execution").getAttribute("class")) ?? "",
-      /button-dark/,
-    );
-    assert.doesNotMatch(
-      (await execute.getByTestId("execute-transaction").getAttribute("class")) ?? "",
-      /button-dark/,
-    );
-    assert.equal(await execute.getByTestId("execute-transaction").isDisabled(), true);
-    assert.equal(
-      api.slice(beforeConnect).filter((request) => request.path === "/api/safe").length,
-      1,
-      "Connecting uses the existing fresh Safe read",
-    );
-    assert.ok(
-      api.slice(beforeConnect).every((request) => request.path === "/api/safe"),
-      "Connecting does not add proposal inspection, simulation or discovery requests",
-    );
     let finish: ((value: Buffer) => void) | undefined, fail: ((error: unknown) => void) | undefined;
     const captured = new Promise<Buffer>((done, reject) => {
       finish = done;
@@ -392,10 +359,29 @@ export async function runRecoveryEvidenceWorkerBrowser(
       20_000,
     );
     try {
-      const [, body] = await Promise.all([
-        execute.getByTestId("simulate-execution").click(),
-        captured,
-      ]);
+      await execute
+        .getByTestId("execution-actions")
+        .getByRole("button", { name: "Connect wallet for fees", exact: true })
+        .click();
+      await execute
+        .getByTestId("wallet-option")
+        .filter({ hasText: "Legacy browser wallet" })
+        .click();
+      await execute
+        .getByTestId("status-message")
+        .filter({ hasText: /network fee payer/i })
+        .waitFor();
+      assert.equal(
+        (
+          await execute
+            .getByTestId("execution-actions")
+            .locator(".execution-sender code")
+            .textContent()
+        )?.trim(),
+        input.payer,
+        "The unrelated fee payer is shown in full before simulation",
+      );
+      const body = await captured;
       simulation = browserSimulationResponseSchema.parse(JSON.parse(body.toString("utf8")));
       assert.equal(simulation.state.contractHash, input.mainEvidence.proposal.safeTxHash);
       assert.equal(simulation.sender, input.payer);
@@ -412,6 +398,17 @@ export async function runRecoveryEvidenceWorkerBrowser(
         /button-dark/,
       );
       await fields(execute, input.mainEvidence.proposal);
+      assert.equal(
+        methods.filter((method) => method === "eth_sendTransaction").length,
+        0,
+        "Automatic readiness checks never submit before explicit Execute",
+      );
+      const connecting = api.slice(beforeConnect);
+      assert.deepEqual(
+        connecting.map((request) => request.path).toSorted(),
+        ["/api/safe", "/api/proposal/inspect", "/api/proposal/simulate"].toSorted(),
+        "Connection keeps one fresh Safe read plus exactly one automatic inspection/simulation and no discovery",
+      );
     } finally {
       clearTimeout(timer);
       await execute.unroute(pattern, capture);
@@ -420,23 +417,74 @@ export async function runRecoveryEvidenceWorkerBrowser(
       .getByTestId("recovery-history-status")
       .filter({ hasText: "History unverified" })
       .waitFor();
-    await execute.getByTestId("execute-transaction").click();
-    await execute.getByTestId("submission-hash").waitFor();
-    assert.ok(transactionHash);
-    assert.equal(await execute.getByTestId("submission-hash").inputValue(), transactionHash);
-    assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
-    assert.ok(
-      !methods.some((method) =>
-        ["personal_sign", "eth_sign", "eth_signTypedData_v4", "wallet_sendTransaction"].includes(
-          method,
+    let refreshedBalanceBody: Buffer | undefined;
+    let balanceCaptureFailure: unknown;
+    let finishBalance: (() => void) | undefined;
+    let balanceTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshedBalance = new Promise<void>((done) => {
+      finishBalance = done;
+    });
+    const balancePattern = `${origin}/api/balance?*`;
+    const captureBalance = async (route: Route) => {
+      try {
+        const url = new URL(route.request().url());
+        assert.equal(route.request().method(), "GET");
+        assert.deepEqual([...url.searchParams.entries()].sort(), [
+          ["address", input.mainEvidence.proposal.safe],
+          ["chainId", "31337"],
+        ]);
+        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+        const body = await response.body();
+        assert.equal(response.status(), 200);
+        assert.ok(body.byteLength <= 4096);
+        // Retain the real packet before fulfillment: CDP may evict its body after UI context changes.
+        refreshedBalanceBody = body;
+        await route.fulfill({ response, body });
+      } catch (failure) {
+        balanceCaptureFailure = failure;
+        await route.abort();
+      } finally {
+        clearTimeout(balanceTimer);
+        finishBalance?.();
+      }
+    };
+    await execute.route(balancePattern, captureBalance);
+    balanceTimer = setTimeout(() => {
+      balanceCaptureFailure = new Error("Verified native balance response timed out");
+      finishBalance?.();
+    }, 10000);
+    try {
+      await execute.getByTestId("execute-transaction").click();
+      await execute.getByTestId("submission-hash").waitFor();
+      assert.ok(transactionHash);
+      assert.equal(await execute.getByTestId("submission-hash").inputValue(), transactionHash);
+      assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
+      assert.ok(
+        !methods.some((method) =>
+          ["personal_sign", "eth_sign", "eth_signTypedData_v4", "wallet_sendTransaction"].includes(
+            method,
+          ),
         ),
-      ),
-    );
-    await execute.getByTestId("check-submission").click();
-    await execute
-      .getByTestId("submission-status")
-      .filter({ hasText: "Safe execution verified" })
-      .waitFor();
+      );
+      await execute
+        .getByTestId("submission-status")
+        .filter({ hasText: "Safe execution verified" })
+        .waitFor();
+      await refreshedBalance;
+      if (balanceCaptureFailure) throw balanceCaptureFailure;
+      assert.ok(refreshedBalanceBody);
+      const balance = safeBalanceSchema.parse(JSON.parse(refreshedBalanceBody.toString("utf8")));
+      assert.equal(balance.chainId, input.mainEvidence.proposal.chainId);
+      assert.equal(balance.safe, input.mainEvidence.proposal.safe);
+      assert.equal(
+        balance.balance,
+        "9999999999999000",
+        "The fixture's funded 10^16 wei Safe reflects exactly its signed 1000 wei payment after verified inclusion",
+      );
+    } finally {
+      clearTimeout(balanceTimer);
+      await execute.unroute(balancePattern, captureBalance);
+    }
     await execute.close();
     const future = await freshPage("198.51.100.153");
     await reviewed(future, input.futureEvidence);
@@ -588,7 +636,7 @@ export async function runRecoveryEvidenceWorkerBrowser(
     assert.equal(
       api.filter((request) => request.path === "/api/proposal/simulate").length,
       2,
-      "One explicit simulation and the unchanged mandatory execution recheck only",
+      "One automatic readiness simulation and the unchanged mandatory execution recheck only",
     );
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
@@ -607,8 +655,8 @@ export async function runRecoveryEvidenceWorkerBrowser(
     );
     assert.equal(
       api.filter((request) => request.path === "/api/balance").length,
-      4,
-      "Only the four admitted review contexts trigger the existing balance effect; invalid/cancelled evidence does not",
+      5,
+      "Four admitted review contexts and one exact verified receipt refresh the balance; invalid/cancelled evidence does not",
     );
     const inspections = api.filter((request) => request.path === "/api/proposal/inspect");
     assert.ok(inspections.length >= 6);
@@ -628,7 +676,9 @@ export async function runRecoveryEvidenceWorkerBrowser(
         contextualFeeConnect: true,
         optionalOwnerDisclosureInitiallyCollapsed: true,
         mountedSigningControls: 1,
-        explicitSimulations: 1,
+        automaticReadinessSimulations: 1,
+        mandatorySubmissionRechecks: 1,
+        verifiedNativeRefreshes: 1,
         walletSubmissions: 1,
         unrelatedPayer: input.payer,
         extraSigningRequests: 0,

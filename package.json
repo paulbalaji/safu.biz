@@ -48,7 +48,13 @@
     "app:dialog-focus": "tsx apps/app/test/dialog-invoker-focus.browser.ts",
     "app:review-exit": "tsx apps/app/test/review-exit.browser.ts",
     "app:picker-search": "tsx apps/app/test/safe-picker-search.browser.ts",
-    "app:safe-import-worker": "tsx scripts/safe-import-worker-smoke.ts"
+    "app:safe-import-worker": "tsx scripts/safe-import-worker-smoke.ts",
+    "app:activity-automation": "tsx apps/app/test/activity-automation.browser.ts",
+    "app:assets-automation": "tsx apps/app/test/assets-automation.browser.ts",
+    "app:automatic-lookup": "tsx apps/app/test/automatic-lookup.browser.ts",
+    "app:automatic-execution": "tsx apps/app/test/automatic-execution.browser.ts",
+    "app:activity-preflight": "tsx apps/app/test/activity-preflight.browser.ts",
+    "app:import-job-worker": "tsx scripts/import-job-worker-smoke.ts"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",

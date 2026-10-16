@@ -145,3 +145,14 @@ a pull request, resolved review conversations, and linear history. Protection
 applies to administrators; force pushes and deletion are disabled. A second
 human approval, code-owner approval, and last-push approval are not required for
 this solo prototype. Squash merge is enabled and merged branches are deleted.
+
+## Automatic work regression checks
+
+The browser job also runs `app:activity-automation`, `app:assets-automation`,
+`app:automatic-lookup`, `app:automatic-execution` and `app:activity-preflight`.
+They exercise real browser storage/locks, bounded source reads, context cancellation,
+explicit wallet actions and receipt monitoring. Controlled source/provider replies
+are qualified as such. `app:import-job-worker` separately runs actual workerd,
+SQLite-backed Durable Objects and persisted alarms, covering restart, cancellation,
+namespace admission, full page windows and near-limit parsing. Its local timing
+samples do not establish Cloudflare edge invocation CPU or production capacity.

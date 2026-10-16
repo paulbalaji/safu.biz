@@ -1,3 +1,8 @@
+import {
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+  settleAutomaticAccountReads,
+} from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -119,7 +124,17 @@ const bookmarks = JSON.stringify({
     { chainId: 31337, safe: otherSafe, name: "Operations" },
   ],
 });
-const activity = JSON.stringify({ schemaVersion: activityKey, pages: initialPages });
+const activity = JSON.stringify({
+  schemaVersion: "safu.safe-activity.v3",
+  generation: "legacy",
+  pages: initialPages,
+  scopes: [safe, otherSafe].map((accountAddress) => ({
+    chainId: 31337,
+    safe: accountAddress,
+    epoch: "legacy",
+    automatic: false,
+  })),
+});
 const submission = JSON.stringify({
   schemaVersion: submissionKey,
   status: "submitted",
@@ -235,6 +250,10 @@ async function runViewport(width: number) {
           balance: "1000000000000000000",
         },
       });
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/safe-import")
+      return route.fulfill({ json: unsupportedSafeImportFixture(url) });
     errors.push(`Unexpected API ${url.pathname}`);
     return route.fulfill({
       status: 404,
@@ -257,6 +276,7 @@ async function runViewport(width: number) {
   await tab.reload();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await tab.getByTestId("safe-activity").waitFor();
+  await settleAutomaticAccountReads(tab);
   await frames(tab);
   assert.equal(await tab.getByTestId("safe-activity-row").count(), 6);
   const before = await storage(tab),
@@ -351,7 +371,7 @@ async function runViewport(width: number) {
         JSON.stringify({ schemaVersion: seed.activityKey, pages }),
       );
     },
-    { activityKey, initialPages },
+    { activityKey, initialPages, safe, otherSafe },
   );
   await tab.getByTestId("activity-details-refusal").waitFor();
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
@@ -373,7 +393,7 @@ async function runViewport(width: number) {
         JSON.stringify({ schemaVersion: seed.activityKey, pages }),
       );
     },
-    { activityKey, initialPages },
+    { activityKey, initialPages, safe, otherSafe },
   );
   await tab.waitForFunction(
     () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 4,
@@ -383,10 +403,20 @@ async function runViewport(width: number) {
     (seed) => {
       localStorage.setItem(
         seed.activityKey,
-        JSON.stringify({ schemaVersion: seed.activityKey, pages: seed.initialPages }),
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v3",
+          generation: "legacy",
+          pages: seed.initialPages,
+          scopes: [seed.safe, seed.otherSafe].map((accountAddress) => ({
+            chainId: 31337,
+            safe: accountAddress,
+            epoch: "legacy",
+            automatic: false,
+          })),
+        }),
       );
     },
-    { activityKey, initialPages },
+    { activityKey, initialPages, safe, otherSafe },
   );
   await tab.waitForFunction(
     () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 6,
@@ -408,11 +438,13 @@ async function runViewport(width: number) {
   await goHome();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
   await tab.getByTestId("safe-activity").waitFor();
+  await settleAutomaticAccountReads(tab);
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
   assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
   await goHome();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await tab.getByTestId("safe-activity").waitFor();
+  await settleAutomaticAccountReads(tab);
   assert.equal(
     await tab.getByTestId("activity-calldata-details").count(),
     0,
@@ -420,8 +452,11 @@ async function runViewport(width: number) {
   );
   assert.equal(await tab.getByTestId("toggle-activity-details").count(), 6);
   const navigation = ledger.slice(beforeNavigation).map((request) => request.path);
-  assert.equal(navigation.length, 4);
-  assert.ok(navigation.every((path) => path === "/api/safe" || path === "/api/balance"));
+  assert.deepEqual(
+    navigation.toSorted(),
+    ["/api/safe", "/api/safe", "/api/balance", "/api/balance", "/api/token-discovery"].toSorted(),
+    "Account navigation includes one bounded automatic token discovery for the previously unopened Safe",
+  );
   assert.deepEqual(await storage(tab), before);
   results.push({
     width,

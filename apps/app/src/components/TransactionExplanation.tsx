@@ -195,6 +195,11 @@ function CallDetails({
   const commonArguments =
     first?.kind === "standard_candidate" &&
     call.candidates.every((candidate) => candidate.signature === first.signature);
+  const automatic =
+    call.path.length === 0 &&
+    call.operation === 0 &&
+    call.candidates.length === 0 &&
+    !frozenContractEvidence;
   return (
     <>
       <dl className="explanation-call-fields">
@@ -259,7 +264,7 @@ function CallDetails({
           ))}
         </ul>
       )}
-      {allowLookups && call.selector !== null && (
+      {allowLookups && call.selector !== null && !automatic && (
         <FunctionSignatureCandidates key={call.data} data={call.data} />
       )}
       {allowLookups && call.selector !== null && (
@@ -269,6 +274,7 @@ function CallDetails({
           call={call}
           allowImplementationLookup={call.path.length === 0 && call.operation === 0}
           frozenEvidence={call.path.length === 0 ? frozenContractEvidence : undefined}
+          automatic={automatic}
         />
       )}
       {call.children !== undefined && (

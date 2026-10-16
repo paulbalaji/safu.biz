@@ -187,7 +187,38 @@ async function inspect(
       else if (path === "/api/safe") json = state;
       else if (path === "/api/balance")
         json = { chainId: 1, safe, blockNumber: "100", balance: "1000000000000000000" };
-      else if (path === "/api/proposal/inspect") {
+      else if (path === "/api/token-discovery")
+        json = {
+          chainId: 1,
+          safe,
+          source: "alchemy-token-api",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          candidates: [],
+          nextPageKey: null,
+          examined: 0,
+          skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+          labelsIncomplete: false,
+        };
+      else if (path === "/api/safe-import") {
+        const url = new URL(route.request().url());
+        json = {
+          schemaVersion: "safu.safe-import.v1",
+          chainId: 1,
+          safe,
+          kind: url.searchParams.get("kind"),
+          offset: Number(url.searchParams.get("offset")),
+          source: "safe-transaction-service",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          status: "unsupported",
+          coverage: "source-page",
+          rows: [],
+          examined: 0,
+          rejected: 0,
+          duplicates: 0,
+          hasMore: false,
+          nextOffset: null,
+        };
+      } else if (path === "/api/proposal/inspect") {
         const proposal = parseProposal(JSON.parse(route.request().postData() ?? "null"));
         json = { ...state, contractHash: proposal.safeTxHash, nonceMatches: true };
       } else throw new Error(`Unexpected API action: ${path}`);
@@ -197,6 +228,21 @@ async function inspect(
     await page.goto(preview.url);
     await page.getByTestId("saved-safe-card").click();
     await page.getByTestId("account-overview").waitFor();
+    if (mode === "candidate") {
+      await page
+        .getByTestId("token-discovery-status")
+        .filter({ hasText: "0 assets from 0 indexed records." })
+        .waitFor();
+      await page
+        .getByTestId("safe-activity-history")
+        .getByText("This network has no supported Safe index for transaction import.", {
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(calls.filter((path) => path === "/api/token-discovery").length, 1);
+      assert.equal(calls.filter((path) => path === "/api/safe-import").length, 2);
+    }
+    const initialAutomaticCalls = calls.length;
     if (mode === "baseline") await page.getByText("Advanced actions", { exact: true }).click();
     await page.getByTestId("import-proposal-action").click();
     const measurements: unknown[] = [];
@@ -384,9 +430,11 @@ async function inspect(
       "Layout/file import never signs, submits or switches chains",
     );
     assert.equal(
-      calls.some((path) => /simulate|function-signatures|discovery|execution/.test(path)),
+      calls
+        .slice(initialAutomaticCalls)
+        .some((path) => /simulate|function-signatures|discovery|execution|safe-import/.test(path)),
       false,
-      "No new background reads or effects",
+      "Review adds no background reads or effects after the named initial asset/import checks",
     );
     assert.deepEqual(errors, []);
     return measurements;

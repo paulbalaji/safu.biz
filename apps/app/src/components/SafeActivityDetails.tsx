@@ -1,5 +1,11 @@
-import { useMemo } from "react";
-import { decodeProposal, type SafeProposal } from "@safu/core";
+import { useEffect, useMemo, useState } from "react";
+import {
+  decodeProposal,
+  parseProposal,
+  type SafeProposal,
+  type ProposalExplanation,
+} from "@safu/core";
+import { api } from "../api.js";
 import type { NativeCurrency } from "../proposals.js";
 import { TransactionExplanation } from "./TransactionExplanation.js";
 import { TransactionFields } from "./TransactionFields.js";
@@ -14,20 +20,54 @@ export function SafeActivityDetails({
   proposal: SafeProposal;
   currency?: NativeCurrency | undefined;
 }) {
-  // Hydrated source rows have shape validation only. Bind interpretation to the
-  // complete canonical proposal, never to a claimed hash or source description.
-  const explanation = useMemo(() => {
+  // Shape-only snapshots are rebound to canonical bytes before any interpretation.
+  const canonical = useMemo(() => {
     try {
-      return decodeProposal(proposal);
+      return parseProposal(proposal);
     } catch {
       return undefined;
     }
   }, [proposal]);
+  const key = canonical
+    ? `${canonical.chainId}:${canonical.safe}:${canonical.safeTxHash}`
+    : undefined;
+  const background = api.backgroundImportsAvailable();
+  const localExplanation = useMemo(() => {
+    if (!canonical || background) return undefined;
+    try {
+      return decodeProposal(canonical);
+    } catch {
+      return undefined;
+    }
+  }, [key, background]);
+  const [result, setResult] = useState<{ key: string; explanation: ProposalExplanation }>();
+  const [settled, setSettled] = useState<string>();
+  useEffect(() => {
+    if (!canonical || !key || !background) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+    const local = () => decodeProposal(canonical);
+    void api
+      .importedExplanation(canonical, signal)
+      .catch(() => (signal.aborted ? undefined : local()))
+      .then((explanation) => {
+        if (controller.signal.aborted) return;
+        setResult({ key, explanation: explanation ?? local() });
+        setSettled(key);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSettled(key);
+      });
+    return () => controller.abort();
+  }, [key, background]);
+  const explanation =
+    localExplanation ?? (result && result.key === key ? result.explanation : undefined);
+  const loading = background && key !== undefined && settled !== key;
   return (
     <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
       <p className="safe-activity-details-note">
-        Local calldata interpretation only. Source execution reports, asset effects and current
-        approvals are unverified.
+        Calldata interpretation only. Source execution reports, asset effects and current approvals
+        are unverified.
       </p>
       <dl className="safe-activity-details-context">
         <div>
@@ -43,13 +83,14 @@ export function SafeActivityDetails({
           <dd data-testid="activity-details-hash">{proposal.safeTxHash}</dd>
         </div>
       </dl>
+      {loading && <p role="status">Preparing transaction details…</p>}
       {explanation ? (
         <TransactionExplanation
           explanation={explanation}
           nativeCurrency={currency}
           allowLookups={false}
         />
-      ) : (
+      ) : !loading ? (
         <p
           className="safe-activity-details-refusal"
           role="alert"
@@ -58,7 +99,7 @@ export function SafeActivityDetails({
           Calldata interpretation unavailable. These stored fields do not form a valid canonical
           proposal. Raw fields remain below; this does not verify the source record.
         </p>
-      )}
+      ) : null}
       <TransactionFields proposal={proposal} />
     </div>
   );

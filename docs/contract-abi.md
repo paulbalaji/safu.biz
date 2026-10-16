@@ -1,6 +1,6 @@
 # Optional contract ABI lookup
 
-The default direct lookup offers “Look up contract ABI” for an explicitly selected call.
+Online Review automatically looks up a direct ABI for an unresolved root CALL. Other calls keep explicit lookup controls. A valid composition target also loads its ABI after a short debounce.
 Safu requests a Sourcify v2 contract record using only the chain and encoded
 target address. Calldata, Safe address, proposal, wallet and signatures are not
 sent to Sourcify. Importing, opening a review, signing and exporting do not start

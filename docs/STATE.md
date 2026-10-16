@@ -5,6 +5,12 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- Read-only work starts automatically for visible token holdings, settled valid
+  contract targets, unresolved root CALL explanations and ready execution contexts.
+  Receipt monitoring follows an accepted hash only with its original reviewed plan.
+  Signing and submission remain explicit. Bounded caches, cancellation, exact-context
+  guards and failure cooldowns prevent retries or hidden account/network sweeps.
+
 - [Browser evidence recovery](browser-recovery-evidence.md) opens retained combined
   publication evidence through Open transaction. Offline proposal/signature
   recovery precedes a matching fresh Safe check; removed-owner approvals remain
@@ -16,7 +22,7 @@ verification gates. It does not attest a deployed public-chain account.
 - Contract-call and native-batch input drafts survive Back and reopen within the
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
-  wallet readiness or execution material and cause no background lookup.
+  wallet readiness or execution material and cause no wallet action. Valid targets may load display ABI evidence automatically.
 - Online root CALL Review offers a separate explicit implementation ABI lookup.
   A strict wrapper retains the signed target/runtime, fixed ERC-1967 slot/full word,
   derived code address and same-block ABI evidence with dispatch unverified.
@@ -43,20 +49,16 @@ verification gates. It does not attest a deployed public-chain account.
   One row expands at a time, using the shared canonical decoder and complete raw
   fields. Invalid stored hashes receive a raw-only refusal; lookup controls remain
   confined to ordinary Review. Decoding is display evidence, not authority or effects.
-- [Import-time transaction snapshots](safe-activity.md) retain recent pending
-  proposals and multisig history alongside saved accounts. Initial import requests
-  one two-row page per category for up to four Safes; later groups/pages require
-  explicit continuation. Home, account switching and reload do not rescan the index.
-  Source approval candidates are rechecked cryptographically on Review before fresh
-  account inspection; history remains an unverified source claim. A separate bounded
-  browser store retains public approval capabilities until explicit cleanup. Failed
-  writes preserve one identified tab-only page. Accepted records pause further
-  imports until their download is requested, their own snapshot is cleared or
-  that Safe is removed; empty/source-failure pages do not require a backup. Clearing another Safe or a
-  healthy storage notification cannot silently release that protection. Source
-  failures preserve saved bookmarks and manual/file workflows. Sustained production
-  source access remains separately qualified; no Safe API plan/key is provisioned
-  by this implementation.
+- [Automatic import snapshots](safe-activity.md) fill missing pending/history
+  categories when importing or opening a saved Safe, drain finite account groups,
+  and continue visible successful pages within ten pages per category. A separate
+  [private Worker job](background-imports.md) fetches and parses records with
+  persisted leases, shared admission, two-attempt page bounds and ten-minute TTL.
+  Session handles resume jobs after reload; provider credentials remain server-side.
+  Imported signatures are candidates until cryptographic recovery and fresh account
+  inspection. Source history, simulations and checked Safe outcomes remain distinct.
+  Retained initial pages are not continuously refreshed. Clear/reset suppress
+  automatic importing and fence late writes. File and receipt recovery stay separate.
 - Unreadable imported snapshots have an explicit bounded raw backup and confirmed
   reset on Home. Updated tabs fence source work and final indexed Review admission
   with the same short lock and retained generation marker. Earlier readable stores
@@ -132,7 +134,7 @@ verification gates. It does not attest a deployed public-chain account.
   outside this slice, and chain deployment is not inferred from the registry.
   Preparation and helper-check failures appear beside Review, preserving payment
   inputs. Editing, retrying or changing context clears stale batch feedback.
-- [Token suggestions](token-discovery.md) explicitly query one selected Safe's
+- [Token suggestions](token-discovery.md) automatically query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;
   indexed metadata never seeds Send units, balances or signing authority.
@@ -229,8 +231,8 @@ evidence while dispatch remains unverified; beacons, custom slots, nested
 resolution and delegated execution remain unresolved. An optional
 per-call selector lookup now displays bounded, unverified public function
 candidates separately from the proposal. It sends only a selector and preserves
-ambiguity, source time, incomplete coverage and raw fields; no lookup is eager
-or part of signing authority. Local tests and rollout evidence remain separate.
+ambiguity, source time, incomplete coverage and raw fields; settled valid root CALLs may load target evidence and then selector candidates
+automatically. Neither lookup is part of signing authority. Local tests and rollout evidence remain separate.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,
    physical mobile/YubiKey tests, mixed owners, and domain-independent recovery.

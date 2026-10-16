@@ -101,6 +101,12 @@ jobs:
           SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
           SAFU_ACTIVITY_DETAILS_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-details" pnpm app:safe-activity-details
           pnpm app:safe-import-worker
+          pnpm app:activity-automation
+          SAFU_AUTO_ASSETS_SCREENSHOTS="$RUNNER_TEMP/safu-auto-assets" pnpm app:assets-automation
+          pnpm app:automatic-lookup
+          SAFU_EXECUTION_AUTO_SCREENSHOTS="$RUNNER_TEMP/safu-auto-execution" pnpm app:automatic-execution
+          pnpm app:activity-preflight
+          SAFU_IMPORT_JOB_REPORT="$RUNNER_TEMP/safu-import-job.json" pnpm app:import-job-worker
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   secrets:

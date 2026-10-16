@@ -5,20 +5,22 @@ proposals and multisig history from Safe Transaction Service. The source is an
 optional import convenience. It does not become the account's authorization or
 execution service.
 
-Initial import reads one page per category for up to four accounts. Each page has
-at most two records. Continue transaction import handles remaining accounts;
-category Import or More requests an explicit page. Three pages per category retain
-at most six observations each, twelve per account. Overlapping source pages can
-contain duplicates; pagination is not a consistent historical snapshot. Incoming
-transfers and module transactions are outside these multisig pages.
+Initial importing and opening an older saved Safe automatically fill missing
+pending/history categories. A finite scheduler handles up to four accounts per
+browser group, then continues remaining imported accounts. Each page has two
+records. Visible continuation controls load the next successful page automatically;
+More and Retry remain available. Ten pages per category retain at most forty source
+observations per account. Overlapping pages can duplicate records; pagination is not
+a consistent historical snapshot. Incoming transfers and module transactions are
+outside these multisig pages.
 
-Home, account opening, switching and reload use the retained snapshot without
-source polling. Navigating or changing wallet context stops unfinished source work.
-Cancel leaves bookmarks and completed pages intact. Missing coverage, source
-authentication, quota and availability failures are shown separately. A known
-unsupported category offers no repeated source request. Existing successful pages
-survive failed attempts. An explicit clear and later category import starts a new
-snapshot; there is no continuous refresh or reconciliation with source edits.
+[Background Worker jobs](background-imports.md) continue bounded fetching and
+parsing across navigation. Returning resumes available pages from the same job.
+Retained initial pages are not silently replaced or continuously refreshed. Cancel
+and source failures stop automatic continuation. Clear suppresses automatic
+importing for that Safe across reload; explicit Import resumes it. Unsupported,
+authentication, quota and availability states remain separate. File and manual
+proposal workflows do not require this source.
 
 ## Review and authority
 
@@ -48,9 +50,11 @@ History is read-only and labelled as source-reported execution. A reported hash,
 block or success is not a checked receipt, asset effect or finality proof. Pending
 when imported does not promise a transaction is pending now.
 
-**Calldata details** expands one imported row at a time without any network or
-wallet request. Local canonical validation precedes interpretation; a forged stored
-hash leaves a visible refusal and the complete raw fields. The shared decoder
+**Calldata details** expands one imported row at a time without a wallet request.
+Canonical validation precedes interpretation; a forged stored hash leaves a visible
+refusal and the complete raw fields. When a known background job exists, Details
+may read its cached versioned explanation through Safu. Otherwise it decodes locally,
+including offline. This adds no external enrichment or job creation. The shared decoder
 preserves token-shape ambiguity, base units, unknown calls and incomplete batch
 expansion. The panel offers no optional remote lookups. It does not check receipts,
 asset delivery, current ownership or quorum, and does not admit a proposal to Review.
@@ -59,16 +63,18 @@ asset delivery, current ownership or quorum, and does not admit a proposal to Re
 
 Bookmarks retain network, address and alias under the existing bookmark key.
 Snapshots use the separate `safu.safe-activity.v1` key, capped at 2 MiB, 32 accounts,
-192 pages and twelve source rows per account. Hydration accepts the earlier v1
-format and the generation-bearing v2 format without writing. It checks bounded
-structure and context, without signature recovery or account RPC. An explicit
-mutation preserves readable earlier pages while writing the v2 envelope.
+640 pages and forty source rows per account. Hydration accepts earlier v1/v2
+formats without writes. It checks bounded structure and context, without signature
+recovery or account RPC. Mutations preserve readable earlier pages in a v3 envelope
+with global generation and per-Safe import epochs/automatic-import preferences.
 
 Updated tabs order snapshot writes, cleanup, reset and final indexed-transaction
 admission with one short Web Lock. Source work captures a store generation before
 starting and checks it again before queued reads and final persistence or admission.
-A confirmed reset leaves an empty store with a new generation, so older work is
-discarded rather than recreating the snapshot. Actions from stale visible rows or
+A confirmed reset leaves an empty store with a new generation and disables
+automatic importing for the current bookmarks, so older work cannot recreate it.
+Clear changes the Safe's epoch; remove/re-add changes the global fence to prevent
+an identical bookmark from reviving stale work. Actions from stale visible rows or
 continuation cursors refuse before adopting the new generation. Network calls, signature recovery,
 downloads and confirmation dialogs happen outside that lock. Lock acquisition is
 abortable and bounded to 1.5 seconds; there is no unlocked write fallback.
@@ -119,14 +125,20 @@ export or onchain receipt evidence. Review offers the ordinary checked exports.
 ## Source access and resource limits
 
 The service uses a fixed source origin and the existing reviewed 25-network map.
-Each request has a three-second deadline, one GET, no retries, no redirects and a
+Each upstream request has a three-second deadline, one GET, no redirects and a
 1 MiB streamed-byte limit. Rows cap calldata at 128 KiB and confirmations at 256.
-The browser runs one source request at a time, waits 600 ms before each start and
-stops a group after thirty seconds. A group covers at most four Safes/eight pages.
-Auth/quota failures stop queued work; continuation is explicit. Existing discovery
-admission controls share two source starts per second, two indexed active slots
-within eight total reads, and thirty attempts per minute per client IP with a
-512-entry map. These are isolate-local bounds, not global quota or billing caps.
+The [durable job](background-imports.md) fetches up to twenty pages across both
+categories, with persisted leases and at most two attempts per interrupted page.
+Its namespace coordinator admits at most 32 active jobs and two source starts
+per rolling second. Source failures stop automatically.
+
+The browser admits one page consumer at a time, waits 600 ms before each start and
+stops a group after thirty seconds. A group covers at most four Safes/eight pages;
+subsequent finite groups drain automatically. Navigation pauses browser work while
+the durable job continues. Source or storage failures require explicit retry.
+Legacy direct reads remain available only without the job binding in controlled
+local fixtures. Existing owner discovery retains isolate-local source admission;
+these limits do not establish a global provider quota or account spending cap.
 
 The optional server-only `SAFE_API_KEY` binding is supported but not provisioned
 by this feature. Safe documents anonymous access for exploration at two requests
@@ -142,13 +154,13 @@ depend on this source. No upstream service implementation is copied or vendored.
 replies, genuine local EOA signatures and browser storage faults. Set
 `SAFU_ACTIVITY_SCREENSHOTS` to an absolute scratch directory outside the repository.
 It covers page limits, continuation, cancellation, local retention, corrupted
-records, fresh membership/nonce refusal and absence of account-open polling.
+records, fresh membership/nonce refusal and finite account-open imports without continuous polling.
 
 `pnpm app:safe-activity-details` checks the offline panel at four widths with
 keyboard controls, all signed fields, canonical refusal, nested unknown calls and
 incomplete batch counts. Set `SAFU_ACTIVITY_DETAILS_SCREENSHOTS` to an absolute
-scratch directory outside the repository. Details interactions must add no API,
-wallet or external request and must leave stored snapshots and submissions intact.
+scratch directory outside the repository. This offline fixture has no background
+job capability: Details interactions must add no API, wallet or external request and must leave stored snapshots and submissions intact.
 
 `pnpm app:safe-import-worker` owns a real Worker and Anvil chain, deploys pristine
 official Safe 1.5.0 fixtures, imports synthetic source pages, removes that source,

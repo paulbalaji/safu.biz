@@ -16,10 +16,10 @@ approval collection. Further owner approval stays available as an optional discl
 Below quorum, the owner approval and collection remain first. Reordering preserves
 the collection, selected inputs and keyboard focus.
 
-Connect a wallet for network fees, then explicitly simulate. Only a checked plan
+Connect a wallet for network fees. Once the current quorum is ready, Safu automatically checks execution once for the exact proposal, approvals and payer context. Check again remains explicit after failure or interruption. Only a checked plan
 promotes Execute; it still repeats fresh validation before one wallet submission.
 The payer may be a nonowner. A connected owner's already-collected signature is
-shown instead of requesting a redundant approval. No action happens automatically.
+shown instead of requesting a redundant approval. No wallet request happens automatically.
 
 ## Before a wallet request
 
@@ -121,3 +121,18 @@ The runtime probe exceeded the published Free budget even after duplicate hashes
 were removed. Successful probe HTTP responses alone did not establish capacity.
 Do not remove the explicit budget to bypass that deployment check. Local tests and
 Node benchmarks are not production CPU qualification.
+
+## Automatic checks
+
+Preparation waits 350 ms for a stable visible context and has a 25-second deadline.
+It never requests wallet permission, a signature or submission. Context changes and
+hidden pages cancel avoidable reads; failed or interrupted checks require Retry.
+The real wallet-operation slot remains held until the underlying callback settles.
+
+An accepted hash with its original reviewed plan starts bounded receipt monitoring:
+immediate read, then 2/5/10/10/10 second gaps, at most six checks within sixty seconds.
+Hidden pages pause reads without resetting the original budget. Failure, unverified
+evidence or a terminal result stops the monitor; Check now starts an explicit new
+window. A restored hash without its original plan is not checked automatically.
+Only a verified matching Safe success refreshes the selected account's balances.
+Nothing in monitoring resends a transaction or establishes finality.

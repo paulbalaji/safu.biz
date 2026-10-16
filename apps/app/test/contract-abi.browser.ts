@@ -170,6 +170,36 @@ const server = createServer((request, response) => {
     if (url.pathname === "/api/safe") return json(state(chainId, address));
     if (url.pathname === "/api/balance")
       return json({ chainId, safe: address, blockNumber: "123", balance: "1000000000000000000" });
+    if (url.pathname === "/api/token-discovery")
+      return json({
+        chainId,
+        safe: url.searchParams.get("safe"),
+        source: "alchemy-token-api",
+        retrievedAt: "2026-10-16T00:00:00Z",
+        candidates: [],
+        nextPageKey: null,
+        examined: 0,
+        skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+        labelsIncomplete: false,
+      });
+    if (url.pathname === "/api/safe-import")
+      return json({
+        schemaVersion: "safu.safe-import.v1",
+        chainId,
+        safe: url.searchParams.get("safe"),
+        kind: url.searchParams.get("kind"),
+        offset: Number(url.searchParams.get("offset")),
+        source: "safe-transaction-service",
+        retrievedAt: "2026-10-16T00:00:00Z",
+        status: "unsupported",
+        coverage: "source-page",
+        rows: [],
+        examined: 0,
+        rejected: 0,
+        duplicates: 0,
+        hasMore: false,
+        nextOffset: null,
+      });
     if (url.pathname === "/api/proposal/inspect") {
       let text = "";
       for await (const chunk of request) {
@@ -366,15 +396,30 @@ try {
       )
       .click();
     await page.getByTestId("account-overview").waitFor();
+    await page
+      .getByTestId("token-discovery-status")
+      .filter({ hasText: "0 assets from 0 indexed records." })
+      .waitFor();
+    await page
+      .getByTestId("safe-activity-pending")
+      .getByText("This network has no supported Safe index for transaction import.", {
+        exact: true,
+      })
+      .waitFor();
+    await page
+      .getByTestId("safe-activity-history")
+      .getByText("This network has no supported Safe index for transaction import.", {
+        exact: true,
+      })
+      .waitFor();
     await page.getByTestId("import-proposal-action").click();
   }
   await openAccount();
   await importProposal(page, initial);
-  assert.equal(requests.length, 0, "Import/render must not look up an ABI");
+
   const lookup = () => page.getByTestId("lookup-contract-abi").first();
   const result = () => page.getByTestId("contract-abi-result").first();
   const lookupError = () => page.getByTestId("contract-abi-error").first();
-  await lookup().click();
   await result().waitFor();
   assert.equal(requests.length, 1);
   assert.deepEqual(requests[0], { chainId: 1, address: target, mode: "exact" });
@@ -382,12 +427,10 @@ try {
   await result().getByTestId("contract-abi-candidate").locator("summary").click();
   assert.ok((await result().innerText()).includes(hostileLabel));
   assert.equal(await result().locator("img").count(), 0);
-  await page.getByTestId("lookup-function").first().click();
-  await page.getByTestId("function-lookup-result").first().waitFor();
   assert.equal(
-    await result().isVisible(),
-    true,
-    "Directory lookup preserves separate ABI evidence",
+    await page.getByTestId("lookup-function").count(),
+    0,
+    "Compatible automatic ABI suppresses the directory fallback",
   );
   await unchanged(page, initial);
   await page.setViewportSize({ width: 390, height: 900 });
@@ -419,8 +462,17 @@ try {
       await lookup().click();
       await result().waitFor();
       if (selected === "match") assert.match(await result().innerText(), /metadata differs/);
-      if (selected === "empty")
+      if (selected === "empty") {
         assert.equal(await result().getByTestId("contract-abi-empty").isVisible(), true);
+        await page.getByTestId("function-lookup-result").first().waitFor();
+        await page.getByTestId("lookup-function").first().click();
+        await page.getByTestId("function-lookup-result").first().waitFor();
+        assert.equal(
+          await result().isVisible(),
+          true,
+          "Directory fallback preserves separate ABI evidence",
+        );
+      }
       if (selected === "incomplete")
         assert.equal(await result().getByTestId("contract-abi-incomplete").isVisible(), true);
     },
