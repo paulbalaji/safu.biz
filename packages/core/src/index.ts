@@ -154,8 +154,13 @@ export const MAX_OWNER_SIGNATURES = 256;
 
 const addressSchema = z
   .string()
-  .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
-  .transform((value) => getAddress(value));
+  .length(42)
+  .pipe(
+    z
+      .string()
+      .refine((value) => isAddress(value, { strict: true }), "Invalid address or checksum")
+      .transform((value) => getAddress(value)),
+  );
 
 const uint256Schema = z
   .string()

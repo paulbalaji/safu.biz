@@ -13,6 +13,11 @@ verification gates. It does not attest a deployed public-chain account.
 
 - One personal `paulbalaji/safu.biz` monorepo, MIT first-party source and explicit
   third-party notices. No private organization dependency is required.
+- Browser address, calldata and transaction JSON fields retain malformed pastes for
+  explicit refusal instead of clipping them into accepted prefixes. Existing
+  canonical address, 128 KiB calldata and 1 MiB UTF-8 import limits apply before
+  inspection or wallet requests. Shared address validation checks length before
+  invoking the checksum library and its cache.
 - Shared strict `safu.proposal.v1` envelope with canonical decimal uint256 fields,
   checksummed addresses, bounded calldata, and recomputed Safe EIP-712 hash.
 - EOA signature recovery, duplicate/current-owner checks, low-s validation,
