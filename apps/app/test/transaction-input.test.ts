@@ -131,7 +131,59 @@ function approvalLog(value: ReturnType<typeof evidence>) {
   if (!log) throw new Error("Missing test log");
   return log;
 }
-afterEach(() => vi.restoreAllMocks());
+const channelCleanup: (() => void)[] = [];
+function observeChannels(onPost?: () => void) {
+  const Original = globalThis.MessageChannel;
+  const channels: MessageChannel[] = [];
+  const stats: {
+    posts: number;
+    outstanding: number;
+    maximum: number;
+    firstCloses: number;
+    secondCloses: number;
+  }[] = [];
+  const make = vi.spyOn(globalThis, "MessageChannel").mockImplementation(
+    class extends Original {
+      constructor() {
+        super();
+        channels.push(this);
+        const count = { posts: 0, outstanding: 0, maximum: 0, firstCloses: 0, secondCloses: 0 };
+        stats.push(count);
+        const closeFirst = this.port1.close.bind(this.port1);
+        const closeSecond = this.port2.close.bind(this.port2);
+        channelCleanup.push(() => {
+          closeFirst();
+          closeSecond();
+        });
+        vi.spyOn(this.port1, "close").mockImplementation(() => {
+          count.firstCloses++;
+          closeFirst();
+        });
+        vi.spyOn(this.port2, "close").mockImplementation(() => {
+          count.secondCloses++;
+          closeSecond();
+        });
+        this.port1.addEventListener("message", () => {
+          count.outstanding--;
+        });
+        const post = this.port2.postMessage.bind(this.port2);
+        vi.spyOn(this.port2, "postMessage").mockImplementation((message: unknown) => {
+          count.posts++;
+          count.outstanding++;
+          count.maximum = Math.max(count.maximum, count.outstanding);
+          post(message);
+          onPost?.();
+        });
+      }
+    },
+  );
+  return { make, channels, stats };
+}
+afterEach(() => {
+  for (const close of channelCleanup.splice(0)) close();
+  vi.restoreAllMocks();
+  vi.doUnmock("@safu/core/approval-publication");
+});
 
 describe("local transaction input boundary", () => {
   it("preserves every canonical proposal field and ordinary import behavior without recovery", async () => {
@@ -310,6 +362,81 @@ describe("local transaction input boundary", () => {
     } finally {
       clearTimeout(timer);
     }
+  });
+  it("lets a separately posted event cancel recovery rather than draining only microtasks", async () => {
+    await import("@safu/core/approval-publication");
+    const checkpoint = new MessageChannel();
+    const controller = new AbortController();
+    const reason = new Error("POSTED EVENT CANCELLED");
+    checkpoint.port1.onmessage = () => controller.abort(reason);
+    checkpoint.port2.postMessage(null);
+    try {
+      await expect(recoverTransactionInput(input(), { signal: controller.signal })).rejects.toBe(
+        reason,
+      );
+    } finally {
+      checkpoint.port1.close();
+      checkpoint.port2.close();
+    }
+  });
+  it("uses one operation-local channel with at most one queued turn and closes both ports", async () => {
+    const observed = observeChannels();
+    const result = await recoverTransactionInput(input(), options());
+    expect(result.recovery?.signatures).toHaveLength(2);
+    expect(observed.make).toHaveBeenCalledOnce();
+    expect(observed.stats).toEqual([
+      { posts: 2, outstanding: 0, maximum: 1, firstCloses: 1, secondCloses: 1 },
+    ]);
+    expect(observed.channels[0]?.port1.onmessage).toBeNull();
+  });
+  it("creates no channel for ordinary, unsupported or injected-yield work", async () => {
+    const observed = observeChannels();
+    await recoverTransactionInput(JSON.stringify(proposal), options());
+    await expect(recoverTransactionInput("{}", options())).rejects.toBeInstanceOf(AppError);
+    const yieldNext = vi.fn(async () => {});
+    await recoverTransactionInput(input(), { ...options(), yield: yieldNext });
+    expect(yieldNext).toHaveBeenCalledTimes(2);
+    expect(observed.make).not.toHaveBeenCalled();
+  });
+  it("closes a created channel when a later record is malformed", async () => {
+    const observed = observeChannels();
+    const packet = evidence();
+    const later = packet.receipts[1]?.receipt.logs[1];
+    if (!later) throw new Error("Missing second approval");
+    later.data = "0x";
+    await expect(recoverTransactionInput(JSON.stringify(packet), options())).rejects.toThrow(
+      "combined approval evidence",
+    );
+    expect(observed.make).toHaveBeenCalledOnce();
+    expect(observed.stats).toEqual([
+      { posts: 1, outstanding: 0, maximum: 1, firstCloses: 1, secondCloses: 1 },
+    ]);
+  });
+  it("closes both ports and releases a pending turn when cancelled just after posting", async () => {
+    const controller = new AbortController();
+    const reason = new Error("PENDING TURN CANCELLED");
+    const observed = observeChannels(() => controller.abort(reason));
+    await expect(recoverTransactionInput(input(), { signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(observed.make).toHaveBeenCalledOnce();
+    expect(observed.stats[0]).toMatchObject({
+      posts: 1,
+      maximum: 1,
+      firstCloses: 1,
+      secondCloses: 1,
+    });
+    expect(observed.channels[0]?.port1.onmessage).toBeNull();
+  });
+  it("does not allocate ports when an evidence chunk fails to load and keeps the error private", async () => {
+    const observed = observeChannels();
+    vi.doMock("@safu/core/approval-publication", () => {
+      throw new Error("PRIVATE_CHUNK_URL");
+    });
+    const pending = recoverTransactionInput(input(), options());
+    await expect(pending).rejects.toThrow("combined approval evidence");
+    await expect(pending).rejects.not.toThrow("PRIVATE_CHUNK_URL");
+    expect(observed.make).not.toHaveBeenCalled();
   });
   it("handles the full256-owner32-receipt selected-log domain without network", async () => {
     const records = await Promise.all(

@@ -52,7 +52,31 @@ export async function recoverTransactionInput(
   if (version !== "safu.approval-evidence.v1")
     throw new AppError("Open a canonical Safu proposal or combined approval evidence file.");
 
-  const yieldNext = options.yield ?? (() => new Promise<void>((done) => setTimeout(done, 0)));
+  let channel: MessageChannel | undefined;
+  let clearPendingTurn: (() => void) | undefined;
+  const yieldNext =
+    options.yield ??
+    (() =>
+      new Promise<void>((finish, fail) => {
+        const current = (channel ??= new MessageChannel());
+        const clear = () => {
+          current.port1.onmessage = null;
+          signal.removeEventListener("abort", stop);
+          clearPendingTurn = undefined;
+        };
+        const stop = () => {
+          clear();
+          fail(signal.reason);
+        };
+        clearPendingTurn = clear;
+        current.port1.onmessage = () => {
+          clear();
+          finish();
+        };
+        signal.addEventListener("abort", stop, { once: true });
+        if (signal.aborted) stop();
+        else current.port2.postMessage(null);
+      }));
   signal.throwIfAborted();
   try {
     const { recoverPublishedEoaSignatures: recover } =
@@ -82,5 +106,9 @@ export async function recoverTransactionInput(
     throw new AppError(
       "This combined approval evidence could not be recovered. Check the complete evidence file.",
     );
+  } finally {
+    clearPendingTurn?.();
+    channel?.port1.close();
+    channel?.port2.close();
   }
 }
