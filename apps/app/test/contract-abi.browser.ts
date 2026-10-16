@@ -551,6 +551,60 @@ try {
     await page.locator("[data-call-path='2']").getByTestId("contract-abi-result").count(),
     0,
   );
+
+  // A local form draft survives returning to the same account, including the
+  // exact selected definition and values, without asking its source again.
+  holding = false;
+  mode = "exact";
+  await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", false));
+  await openAccount();
+  await page.locator("main .back-link").click();
+  await page.getByTestId("interact-with-contract").click();
+  await page.getByTestId("contract-target").fill(target);
+  await page.getByTestId("lookup-contract-functions").click();
+  await page.getByTestId("contract-function").selectOption("setRecipient(address,uint256)");
+  await page.getByTestId("contract-argument-0").fill(owner);
+  await page.getByTestId("contract-argument-1").fill("7");
+  const lookupsBeforeReopen = requests.length;
+  await page.getByTestId("contract-back").click();
+  await page.getByTestId("interact-with-contract").click();
+  assert.equal(
+    await page.getByTestId("contract-target").inputValue(),
+    target,
+    "Back and reopen retains this Safe's contract draft",
+  );
+  assert.equal(
+    await page.getByTestId("contract-function").inputValue(),
+    "setRecipient(address,uint256)",
+  );
+  assert.equal(await page.getByTestId("contract-argument-0").inputValue(), owner);
+  assert.equal(await page.getByTestId("contract-argument-1").inputValue(), "7");
+  assert.equal(await page.getByTestId("contract-source-block").textContent(), "123");
+  assert.equal(requests.length, lookupsBeforeReopen, "Reopening a local draft performs no lookup");
+
+  await openAccount(8453);
+  await page.locator("main .back-link").click();
+  await page.getByTestId("interact-with-contract").click();
+  assert.equal(await page.getByTestId("contract-target").inputValue(), "");
+  assert.equal(await page.getByTestId("contract-function").count(), 0);
+  assert.equal(requests.length, lookupsBeforeReopen, "A network change clears without a lookup");
+
+  // Even a transport that ignores abort cannot populate the next form instance.
+  holding = true;
+  await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", true));
+  await page.getByTestId("contract-target").fill(target);
+  await page.getByTestId("lookup-contract-functions").click();
+  await page.getByTestId("cancel-contract-lookup").waitFor();
+  const oldForm = held.shift();
+  assert.ok(oldForm);
+  await page.getByTestId("contract-back").click();
+  await page.getByTestId("interact-with-contract").click();
+  await releaseResponse(page, oldForm);
+  assert.equal(await page.getByTestId("contract-target").inputValue(), target);
+  assert.equal(await page.getByTestId("contract-function").count(), 0);
+  assert.equal(await page.getByTestId("contract-argument-0").count(), 0);
+  assert.equal(requests.length, lookupsBeforeReopen + 1);
+  holding = false;
   assert.deepEqual(await page.evaluate(() => Reflect.get(window, "fixtureWalletRequests")), []);
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);

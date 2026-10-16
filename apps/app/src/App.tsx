@@ -1017,8 +1017,6 @@ export function App() {
     openSaved(target);
   }
   function navigate(next: View) {
-    if (next !== "batch") setNativePayments(initialNativePayments());
-    if (next !== "contract") setContractDraft(emptyContractDraft());
     if (next !== "send") {
       if (sendToken) setDraft(initialDraft);
       setSendToken(undefined);
@@ -1062,7 +1060,6 @@ export function App() {
     }
   }
   function startContractInteraction() {
-    setContractDraft(emptyContractDraft());
     navigate("contract");
   }
   function reviewContract(call: EncodedContractCall) {
@@ -1093,7 +1090,6 @@ export function App() {
     navigate("send");
   }
   function startNativeBatch() {
-    setNativePayments(initialNativePayments());
     navigate("batch");
   }
   function changeNativePayments(next: NativePaymentDraft[]) {
