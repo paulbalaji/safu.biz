@@ -1480,7 +1480,10 @@ async function main() {
     const inspectionsBeforeInvalidSend = inspectionRequests.length;
     const walletBeforeInvalidSend = walletMethods.length;
     await page.getByTestId("compose-proposal").click();
-    await errorVisible(page, /recipient|checksum/i);
+    await page
+      .getByTestId("send-review-error")
+      .filter({ hasText: /recipient|checksum/i })
+      .waitFor({ state: "visible" });
     assert.equal(inspectionRequests.length, inspectionsBeforeInvalidSend);
     assert.equal(walletMethods.length, walletBeforeInvalidSend);
     await page.getByTestId("transaction-to").fill(recipient);
@@ -1494,7 +1497,10 @@ async function main() {
           "Odd or oversized calldata must be refused whole, never truncated into valid bytes",
         );
         await page.getByTestId("compose-proposal").click();
-        await errorVisible(page, /calldata|transaction fields/i);
+        await page
+          .getByTestId("send-review-error")
+          .filter({ hasText: /calldata|transaction fields/i })
+          .waitFor({ state: "visible" });
         assert.equal(inspectionRequests.length, inspectionsBeforeInvalidSend);
         assert.equal(walletMethods.length, walletBeforeInvalidSend);
       },
@@ -3099,7 +3105,10 @@ async function main() {
       await page.getByTestId("transaction-to").fill(recipient);
       await page.getByTestId("transaction-value").fill("1.0000001");
       await page.getByTestId("compose-proposal").click();
-      await errorVisible(page, /precision|fractional|decimals/i);
+      await page
+        .getByTestId("send-review-error")
+        .filter({ hasText: /precision|fractional|decimals/i })
+        .waitFor({ state: "visible" });
       assert.equal(await page.getByTestId("transaction-review").count(), 0);
       await page.getByTestId("transaction-value").fill("1.25");
       await page.getByTestId("compose-proposal").click();

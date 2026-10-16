@@ -107,7 +107,8 @@ account. Choosing another saved Safe asks before clearing approvals not marked
 downloaded.
 Selecting the current account preserves its open review without additional reads.
 Its account overview reads the native balance, owners, and threshold. A guided
-Send → Review → Approval flow prepares a single call; advanced import preserves
+Send → Review → Approval flow prepares a single call. Preparation and inspection
+errors stay beside Review, retain inputs, and clear on editing or retry. Advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
 and signature JSON used by the CLI. Import other owners’ approval files to verify,
@@ -184,6 +185,7 @@ SAFU_ACTIVITY_DETAILS_SCREENSHOTS=/tmp/safu-activity-details-screens pnpm app:sa
 SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-screens pnpm app:desktop-safe-switch
 SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-webkit pnpm app:desktop-safe-switch
 SAFU_BATCH_FEEDBACK_SCREENSHOTS=/tmp/safu-batch-feedback pnpm app:native-batch-feedback
+SAFU_SEND_FEEDBACK_SCREENSHOTS=/tmp/safu-send-feedback pnpm app:send-feedback
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 

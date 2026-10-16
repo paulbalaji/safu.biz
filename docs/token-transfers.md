@@ -33,7 +33,9 @@ malformed values stay unavailable, rather than becoming zero or assuming 18
 decimals. Optional string symbols are bounded text and are shown alongside the
 contract address. They are not authenticated labels. The guided amount must be
 a positive plain decimal that fits the observed precision and uint256, without
-rounding. The observed balance is not a future spending limit.
+rounding. The observed balance is not a future spending limit. Preparation and
+inspection failures appear beside Review; editing or retrying clears stale feedback
+while retaining the entered recipient and amount.
 
 Preparing a transfer uses the shared core constructor and produces an ordinary
 Safe proposal: CALL to the token address, zero native value, canonical
