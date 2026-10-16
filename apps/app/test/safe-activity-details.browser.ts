@@ -128,9 +128,9 @@ const activity = JSON.stringify({
   schemaVersion: "safu.safe-activity.v3",
   generation: "legacy",
   pages: initialPages,
-  scopes: [safe, otherSafe].map((safe) => ({
+  scopes: [safe, otherSafe].map((accountAddress) => ({
     chainId: 31337,
-    safe,
+    safe: accountAddress,
     epoch: "legacy",
     automatic: false,
   })),
@@ -407,9 +407,9 @@ async function runViewport(width: number) {
           schemaVersion: "safu.safe-activity.v3",
           generation: "legacy",
           pages: seed.initialPages,
-          scopes: [seed.safe, seed.otherSafe].map((safe) => ({
+          scopes: [seed.safe, seed.otherSafe].map((accountAddress) => ({
             chainId: 31337,
-            safe,
+            safe: accountAddress,
             epoch: "legacy",
             automatic: false,
           })),

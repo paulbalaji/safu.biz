@@ -1,3 +1,4 @@
+import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -7,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { createProposal, parseProposal, safeTypedData } from "@safu/core";
 import {
+  SAFE_IMPORT_LIMITS,
   safeImportPageSchema,
   safeImportQuerySchema,
   type SafeImportPage,
@@ -292,6 +294,8 @@ async function start(
           balance: "3000000000000000000",
         },
       });
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
     if (scenario.discovery && url.pathname === "/api/discovery/chains")
       return route.fulfill({ json: { chainIds: [31337] } });
     if (scenario.discovery && url.pathname === "/api/discovery")
@@ -440,6 +444,25 @@ async function fields(page: Page) {
 }
 async function pause(milliseconds = 750) {
   await new Promise<void>((done) => setTimeout(done, milliseconds));
+}
+async function installPageQuota(page: Page) {
+  await page.evaluate((key) => {
+    Reflect.set(window, "activityQuota", true);
+    const originalSet = Storage.prototype.setItem;
+    const originalGet = Storage.prototype.getItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key && Reflect.get(window, "activityQuota")) {
+        const before: unknown = JSON.parse(originalGet.call(this, key) ?? '{"pages":[]}');
+        const next: unknown = JSON.parse(value);
+        const beforePages =
+          before && typeof before === "object" && "pages" in before ? before.pages : [];
+        const nextPages = next && typeof next === "object" && "pages" in next ? next.pages : [];
+        if (JSON.stringify(beforePages) !== JSON.stringify(nextPages))
+          throw new DOMException("Controlled accepted-page quota", "QuotaExceededError");
+      }
+      originalSet.call(this, name, value);
+    };
+  }, activityKey);
 }
 async function seedActivity(page: Page, pages: SafeImportPage[]) {
   await page.evaluate(
@@ -673,7 +696,11 @@ try {
         ),
       { key: bookmarkKey, bookmark: otherBookmark },
     );
-    scenario.release?.();
+    // Cleanup A rotates the global generation. Release the old B response, but
+    // hold its replacement so the obsolete page's refusal can be observed.
+    const oldRelease = scenario.release;
+    assert.ok(oldRelease);
+    oldRelease();
     await controller.waitForFunction(
       async () =>
         ((await navigator.locks.query()).pending ?? []).filter(
@@ -684,6 +711,26 @@ try {
       const release: unknown = Reflect.get(window, "releaseOrphanLock");
       if (typeof release === "function") release();
     });
+    await assertEventually(
+      () => sourceReads(scenario).length === 2 && scenario.release !== oldRelease,
+    );
+    const fenced: unknown = await controller.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(
+      fenced && typeof fenced === "object" && "pages" in fenced && Array.isArray(fenced.pages),
+    );
+    assert.deepEqual(
+      fenced.pages
+        .map((value: unknown) => safeImportPageSchema.parse(value))
+        .filter((page) => page.safe === otherSafe)
+        .map((page) => page.kind),
+      ["pending"],
+      "The released old-generation history response cannot persist before its fresh replacement",
+    );
+    delete scenario.hold;
+    scenario.release?.();
     await waitForQuiet(second);
     await controller.waitForFunction(async () => {
       const state = await navigator.locks.query();
@@ -724,11 +771,21 @@ try {
       pages.flatMap((page) => page.rows.map((row) => row.proposal.safeTxHash)).sort(),
       "The re-added Safe also retains every pending/history row in the tab",
     );
-    assert.equal(sourceReads(scenario).length, 1);
+    assert.equal(
+      sourceReads(scenario).length,
+      2,
+      "One obsolete generation read and one fresh missing-history read",
+    );
+    assert.ok(
+      sourceReads(scenario).every(
+        (entry) => new URLSearchParams(entry.query).get("kind") === "history",
+      ),
+    );
     measurements.push({
       orphanCleanup: "fresh-membership-inside-lock",
       preservedNewPage: true,
-      sourceReads: 1,
+      sourceReads: 2,
+      obsoleteGenerationReads: 1,
     });
   } finally {
     await orphanContext.close();
@@ -970,15 +1027,7 @@ try {
       const page = await start(context, scenario);
       await openSaved(page);
       if (hold === "inspect") {
-        await page.evaluate((key) => {
-          Reflect.set(window, "activityQuota", true);
-          const original = Storage.prototype.setItem;
-          Storage.prototype.setItem = function (name, value) {
-            if (name === key && Reflect.get(window, "activityQuota"))
-              throw new DOMException("Controlled quota", "QuotaExceededError");
-            original.call(this, name, value);
-          };
-        }, activityKey);
+        await installPageQuota(page);
         await page.getByTestId("continue-safe-activity-pending").click();
         await page.getByTestId("activity-recovery").waitFor();
         await page.evaluate(() => Reflect.set(window, "activityQuota", false));
@@ -1346,24 +1395,78 @@ try {
     const pendingMore = page.getByTestId("continue-safe-activity-pending");
     await pendingMore.focus();
     await page.keyboard.press("Enter");
-    await waitForQuiet(page);
-    assert.equal(sourceReads(scenario).length, 3);
-    assert.equal(new URLSearchParams(sourceReads(scenario).at(-1)?.query).get("offset"), "2");
-    await pendingMore.click();
-    await waitForQuiet(page);
-    assert.equal(sourceReads(scenario).length, 4);
-    assert.equal(new URLSearchParams(sourceReads(scenario).at(-1)?.query).get("offset"), "4");
-    assert.equal(
-      await pendingMore.count(),
-      0,
-      "Three pages never auto-crawl beyond the fixed cursor",
+    const remainingOffsets = Array.from(
+      { length: SAFE_IMPORT_LIMITS.pages - 1 },
+      (_, index) => (index + 1) * SAFE_IMPORT_LIMITS.pageSize,
     );
+    await remainingOffsets.reduce<Promise<void>>(async (previousPage, offset) => {
+      await previousPage;
+      const hasPage = await page.evaluate(
+        ({ key, offset: wantedOffset }) => {
+          const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+          return (
+            stored !== null &&
+            typeof stored === "object" &&
+            "pages" in stored &&
+            Array.isArray(stored.pages) &&
+            stored.pages.some(
+              (value: unknown) =>
+                value !== null &&
+                typeof value === "object" &&
+                "kind" in value &&
+                value.kind === "pending" &&
+                "offset" in value &&
+                value.offset === wantedOffset,
+            )
+          );
+        },
+        { key: activityKey, offset },
+      );
+      if (!hasPage) await pendingMore.scrollIntoViewIfNeeded();
+      await page.waitForFunction(
+        ({ key, offset: wantedOffset }) => {
+          const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+          return (
+            stored !== null &&
+            typeof stored === "object" &&
+            "pages" in stored &&
+            Array.isArray(stored.pages) &&
+            stored.pages.some(
+              (value: unknown) =>
+                value !== null &&
+                typeof value === "object" &&
+                "kind" in value &&
+                value.kind === "pending" &&
+                "offset" in value &&
+                value.offset === wantedOffset,
+            )
+          );
+        },
+        { key: activityKey, offset },
+      );
+    }, Promise.resolve());
+    await waitForQuiet(page);
+    const retainedReadCount = SAFE_IMPORT_LIMITS.pages + 1;
+    assert.equal(sourceReads(scenario).length, retainedReadCount);
+    assert.deepEqual(
+      sourceReads(scenario).map((entry) => {
+        const query = new URLSearchParams(entry.query);
+        return [query.get("kind"), Number(query.get("offset"))];
+      }),
+      [["pending", 0], ["history", 0], ...remainingOffsets.map((offset) => ["pending", offset])],
+      "Exactly ten two-row pending pages and one initial history page; no duplicate or skipped cursor",
+    );
+    assert.equal(
+      await page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row").count(),
+      SAFE_IMPORT_LIMITS.pages * SAFE_IMPORT_LIMITS.pageSize,
+    );
+    assert.equal(await pendingMore.count(), 0, "Ten pages stop at the shared cursor bound");
     scenario.status = "unavailable";
     await page.reload();
     await openSaved(page);
     assert.equal(
       sourceReads(scenario).length,
-      4,
+      retainedReadCount,
       "Reload/saved account uses retained data without index access",
     );
     await review(page);
@@ -1438,12 +1541,12 @@ try {
       "Requesting Back leaves the original source snapshot intact",
     );
     assert.equal(inspectReads(scenario).length, beforeBackInspections);
-    assert.equal(sourceReads(scenario).length, 4);
+    assert.equal(sourceReads(scenario).length, retainedReadCount);
     await page.getByTestId("leave-review").click();
     await page.getByTestId("safe-activity").waitFor();
     assert.equal(await page.getByTestId("transaction-review").count(), 0);
     assert.equal(inspectReads(scenario).length, beforeBackInspections);
-    assert.equal(sourceReads(scenario).length, 4);
+    assert.equal(sourceReads(scenario).length, retainedReadCount);
     assert.equal(
       await page.evaluate((key) => localStorage.getItem(key), activityKey),
       retainedSourceBytes,
@@ -1456,13 +1559,13 @@ try {
     assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
     assert.equal(
       sourceReads(scenario).length,
-      4,
+      retainedReadCount,
       "Clear removes local capabilities without source work",
     );
     await page.reload();
     await openSaved(page);
     assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
-    assert.equal(sourceReads(scenario).length, 4);
+    assert.equal(sourceReads(scenario).length, retainedReadCount);
   } finally {
     await initialContext.close();
   }
@@ -1572,8 +1675,12 @@ try {
         if (scenario.hold) {
           await assertEventually(() => scenario.entered === true);
           if (stop === "cancel") await page.getByTestId("cancel-activity-import").click();
-          else if (stop === "home") await page.getByTestId("account-home").click();
-          else {
+          else if (stop === "home") {
+            await page.getByTestId("account-home").click();
+            // Navigation pauses the old view, then the finite initial queue drains
+            // from Home. Only explicit Cancel opts out of that automatic run.
+            delete scenario.hold;
+          } else {
             const second = await context.newPage();
             await second.goto(origin);
             await second.evaluate(
@@ -1585,13 +1692,45 @@ try {
           }
           scenario.release?.();
         }
+        if (stop === "home")
+          await page
+            .getByTestId("activity-import-progress")
+            .filter({ hasText: "checks finished" })
+            .waitFor();
         await waitForQuiet(page);
         await pause();
-        assert.equal(
-          sourceReads(scenario).length,
-          1,
-          "Stopped page never queues a retry/history crawl",
-        );
+        if (stop === "home") {
+          assert.deepEqual(
+            sourceReads(scenario).map((entry) => {
+              const query = new URLSearchParams(entry.query);
+              return [query.get("kind"), query.get("offset")];
+            }),
+            [
+              ["pending", "0"],
+              ["pending", "0"],
+              ["history", "0"],
+            ],
+            "Home invalidates the held attempt, then drains exactly the finite missing initial pair",
+          );
+          const retained = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+          assert.ok(retained);
+          const parsed: unknown = JSON.parse(retained);
+          assert.ok(
+            parsed &&
+              typeof parsed === "object" &&
+              "pages" in parsed &&
+              Array.isArray(parsed.pages),
+          );
+          assert.deepEqual(
+            parsed.pages.map((value: unknown) => safeImportPageSchema.parse(value)),
+            initialPages,
+          );
+        } else
+          assert.equal(
+            sourceReads(scenario).length,
+            1,
+            "Explicit cancellation, removal or failed source never retries/history-crawls",
+          );
         if (stop === "quota") {
           await page.getByTestId("safe-activity-warning").waitFor();
           assert.equal(
@@ -1624,17 +1763,14 @@ try {
     };
     const page = await start(emptyFailureContext, scenario);
     await seedActivity(page, []);
-    await page.evaluate((key) => {
-      Reflect.set(window, "activityQuota", true);
-      const original = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (name, value) {
-        if (name === key && Reflect.get(window, "activityQuota"))
-          throw new DOMException("Controlled quota", "QuotaExceededError");
-        original.call(this, name, value);
-      };
-    }, activityKey);
+    await installPageQuota(page);
     await openSaved(page);
+    const failureResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/safe-import",
+    );
     await page.getByTestId("continue-safe-activity-pending").click();
+    assert.equal((await failureResponse).status(), 200);
+    await page.getByTestId("safe-activity-warning").waitFor();
     await waitForQuiet(page);
     assert.equal(sourceReads(scenario).length, 1);
     assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
@@ -1671,15 +1807,7 @@ try {
       };
       const page = await start(context, scenario);
       await seedActivity(page, [scopedPage(otherSafe, "pending")]);
-      await page.evaluate((key) => {
-        Reflect.set(window, "activityQuota", true);
-        const original = Storage.prototype.setItem;
-        Storage.prototype.setItem = function (name, value) {
-          if (name === key && Reflect.get(window, "activityQuota"))
-            throw new DOMException("Controlled quota", "QuotaExceededError");
-          original.call(this, name, value);
-        };
-      }, activityKey);
+      await installPageQuota(page);
       await openSaved(page);
       await page.getByTestId("continue-safe-activity-pending").click();
       await page.getByTestId("safe-activity-warning").waitFor();
@@ -1781,7 +1909,16 @@ try {
         "Storage faults and notifications never query the source",
       );
       if (location === "other-safe") {
+        const historyResponse = page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname === "/api/safe-import" &&
+            url.searchParams.get("safe") === otherSafe &&
+            url.searchParams.get("kind") === "history"
+          );
+        });
         await page.getByTestId("continue-safe-activity-history").click();
+        assert.equal((await historyResponse).status(), 200);
         await waitForQuiet(page);
         assert.equal(sourceReads(scenario).length, 2);
         assert.equal(
@@ -2116,8 +2253,12 @@ try {
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
     assert.equal(sourceReads(scenario).length, 0);
     await page.getByTestId("continue-safe-activity-pending").click();
-    await page.getByTestId("activity-import-progress").filter({ hasText: "Repair it" }).waitFor();
-    assert.equal(await page.getByTestId("continue-activity-import").count(), 1);
+    await page.getByTestId("safe-activity-warning").filter({ hasText: "Repair it" }).waitFor();
+    assert.equal(
+      await page.getByTestId("continue-activity-import").count(),
+      0,
+      "Unreadable storage refuses admission before creating an import queue",
+    );
     const advanced = page.locator("details").filter({ has: page.getByTestId("remove-saved-safe") });
     await advanced.locator("summary").click();
     await page.getByTestId("remove-saved-safe").click();
