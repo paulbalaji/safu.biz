@@ -315,14 +315,19 @@ function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors:
   refusedImportScopes.set(page, scopes);
   let documentRevision = 0;
   const requestDocuments = new WeakMap<object, number>();
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) {
+  page.on("request", (request) => {
+    // History API routes emit framenavigated without replacing the document.
+    // Reset only for a main-frame document request, before tagging its reads;
+    // responses from requests started before that navigation remain stale.
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      request.resourceType() === "document"
+    ) {
       documentRevision += 1;
       scopes.clear();
       failures.clear();
     }
-  });
-  page.on("request", (request) => {
     requestDocuments.set(request, documentRevision);
   });
   page.on("response", (response) => {
@@ -1699,10 +1704,13 @@ async function main() {
     );
 
     // Each named account-setup cohort uses its own unchanged optional-read quota.
-    // Bookmarks survive a document reload and reopen without entering an address.
+    // Reload restores the account URL. Bookmarks also remain available from
+    // Home and reopen without entering an address.
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.13" });
     await page.reload();
-    await page.getByTestId("home-view").waitFor({ state: "visible" });
+    await page.getByTestId("account-overview").waitFor({ state: "visible" });
+    assert.ok((await page.getByTestId("account-overview").textContent())?.includes(safe));
+    await home();
     await page
       .getByTestId("saved-safe-card")
       .filter({ hasText: "Treasury" })
@@ -3385,6 +3393,7 @@ async function main() {
     }
     const regularToken = await deployToken(false);
     const falseToken = await deployToken(true);
+    await finishOptionalReadWindow(page);
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.30" });
     await addBookmark(page, "Token treasury", tokenSafe.address);
     const tokenRequests: string[] = [];

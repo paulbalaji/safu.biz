@@ -254,8 +254,14 @@ async function start(
   const page = await context.newPage();
   const fixturePageId = ++fixturePage;
   let documentRevision = 0;
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) documentRevision += 1;
+  page.on("request", (request) => {
+    // Client-side routes retain this document's automatic-read budget.
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      request.resourceType() === "document"
+    )
+      documentRevision += 1;
   });
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
