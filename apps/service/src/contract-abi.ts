@@ -190,7 +190,9 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
           throw new ContractAbiLookupError(
             404,
             "contract_abi_not_found",
-            "Sourcify has no verified contract record for this address. The call remains unknown.",
+            reference.mode === "eip1967-implementation"
+              ? "Sourcify has no verified contract record for the observed implementation address. The call remains unknown."
+              : "Sourcify has no verified contract record for this address. The call remains unknown.",
           );
         }
         if (response.status === 429 || response.status >= 500) {

@@ -852,6 +852,35 @@ describe("explicit EIP-1967 implementation ABI observation", () => {
     },
   );
 
+  it("identifies a missing source as the observed implementation address", async () => {
+    const ledger = mockRpc((rpc) =>
+      Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) }),
+    );
+    const source = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const response = await createApp({ contractAbiFetch: source }).request(
+      implementationPath,
+      {},
+      env,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "contract_abi_not_found",
+        message:
+          "Sourcify has no verified contract record for the observed implementation address. The call remains unknown.",
+      },
+    });
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(String(source.mock.calls[0]?.[0])).toContain(`/${other}?`);
+    expect(ledger.map((rpc) => rpc.method)).toEqual([
+      "eth_chainId",
+      "eth_getBlockByNumber",
+      "eth_getCode",
+      "eth_getStorageAt",
+      "eth_getCode",
+    ]);
+  });
+
   it.each([
     "",
     "direct",
