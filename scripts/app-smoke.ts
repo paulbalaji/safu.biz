@@ -308,7 +308,8 @@ async function finishOptionalReadWindow(page: Page) {
   if (remaining > 0) await delay(remaining);
 }
 function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors: string[]) {
-  const failures = new Set<string>();
+  const failures = new Map<string, number>();
+  const observed = (key: string) => failures.set(key, (failures.get(key) ?? 0) + 1);
   const scopes = new Set<string>();
   refusedImportScopes.set(page, scopes);
   let documentRevision = 0;
@@ -341,27 +342,32 @@ function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors:
       const address = url.searchParams.get("safe");
       assert.ok(address);
       assert.equal(getAddress(address), address);
-      failures.add(`${response.url()}:502`);
+      observed(`${response.url()}:502`);
     } else if (url.pathname === "/api/import-jobs" && response.status() === 422) {
       assert.equal(response.request().method(), "POST");
       assert.equal(url.search, "");
       const scope = importJobScopeSchema.parse(response.request().postDataJSON());
       assert.equal(scope.chainId, 31337);
       scopes.add(scope.safe);
-      failures.add(`${response.url()}:422`);
+      observed(`${response.url()}:422`);
     } else if (
       url.pathname === "/api/proposal/simulate" &&
       response.status() === 422 &&
       verifiedRuntimeRefusals.has(response.request())
     ) {
-      failures.add(`${response.url()}:422`);
+      observed(`${response.url()}:422`);
     }
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     const location = message.location().url;
     const status = /Failed to load resource:.*(502|422)/.exec(message.text())?.[1];
-    if (status && failures.has(`${location}:${status}`)) expectedErrors.push(message.text());
+    const key = `${location}:${status}`;
+    const remaining = failures.get(key) ?? 0;
+    if (status && remaining > 0) {
+      failures.set(key, remaining - 1);
+      expectedErrors.push(message.text());
+    }
   });
 }
 
