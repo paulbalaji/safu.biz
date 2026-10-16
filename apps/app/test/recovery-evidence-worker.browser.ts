@@ -417,41 +417,74 @@ export async function runRecoveryEvidenceWorkerBrowser(
       .getByTestId("recovery-history-status")
       .filter({ hasText: "History unverified" })
       .waitFor();
-    const refreshedBalance = execute.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        url.origin === origin &&
-        url.pathname === "/api/balance" &&
-        url.searchParams.get("chainId") === "31337" &&
-        url.searchParams.get("address") === input.mainEvidence.proposal.safe
-      );
+    let refreshedBalanceBody: Buffer | undefined;
+    let balanceCaptureFailure: unknown;
+    let finishBalance: (() => void) | undefined;
+    let balanceTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshedBalance = new Promise<void>((done) => {
+      finishBalance = done;
     });
-    await execute.getByTestId("execute-transaction").click();
-    await execute.getByTestId("submission-hash").waitFor();
-    assert.ok(transactionHash);
-    assert.equal(await execute.getByTestId("submission-hash").inputValue(), transactionHash);
-    assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
-    assert.ok(
-      !methods.some((method) =>
-        ["personal_sign", "eth_sign", "eth_signTypedData_v4", "wallet_sendTransaction"].includes(
-          method,
+    const balancePattern = `${origin}/api/balance?*`;
+    const captureBalance = async (route: Route) => {
+      try {
+        const url = new URL(route.request().url());
+        assert.equal(route.request().method(), "GET");
+        assert.deepEqual([...url.searchParams.entries()].sort(), [
+          ["address", input.mainEvidence.proposal.safe],
+          ["chainId", "31337"],
+        ]);
+        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+        const body = await response.body();
+        assert.equal(response.status(), 200);
+        assert.ok(body.byteLength <= 4096);
+        // Retain the real packet before fulfillment: CDP may evict its body after UI context changes.
+        refreshedBalanceBody = body;
+        await route.fulfill({ response, body });
+      } catch (failure) {
+        balanceCaptureFailure = failure;
+        await route.abort();
+      } finally {
+        clearTimeout(balanceTimer);
+        finishBalance?.();
+      }
+    };
+    await execute.route(balancePattern, captureBalance);
+    balanceTimer = setTimeout(() => {
+      balanceCaptureFailure = new Error("Verified native balance response timed out");
+      finishBalance?.();
+    }, 10000);
+    try {
+      await execute.getByTestId("execute-transaction").click();
+      await execute.getByTestId("submission-hash").waitFor();
+      assert.ok(transactionHash);
+      assert.equal(await execute.getByTestId("submission-hash").inputValue(), transactionHash);
+      assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
+      assert.ok(
+        !methods.some((method) =>
+          ["personal_sign", "eth_sign", "eth_signTypedData_v4", "wallet_sendTransaction"].includes(
+            method,
+          ),
         ),
-      ),
-    );
-    await execute
-      .getByTestId("submission-status")
-      .filter({ hasText: "Safe execution verified" })
-      .waitFor();
-    const balanceResponse = await refreshedBalance;
-    assert.equal(balanceResponse.status(), 200);
-    const balance = safeBalanceSchema.parse(await balanceResponse.json());
-    assert.equal(balance.chainId, input.mainEvidence.proposal.chainId);
-    assert.equal(balance.safe, input.mainEvidence.proposal.safe);
-    assert.equal(
-      balance.balance,
-      "9999999999999000",
-      "The fixture's funded 10^16 wei Safe reflects exactly its signed 1000 wei payment after verified inclusion",
-    );
+      );
+      await execute
+        .getByTestId("submission-status")
+        .filter({ hasText: "Safe execution verified" })
+        .waitFor();
+      await refreshedBalance;
+      if (balanceCaptureFailure) throw balanceCaptureFailure;
+      assert.ok(refreshedBalanceBody);
+      const balance = safeBalanceSchema.parse(JSON.parse(refreshedBalanceBody.toString("utf8")));
+      assert.equal(balance.chainId, input.mainEvidence.proposal.chainId);
+      assert.equal(balance.safe, input.mainEvidence.proposal.safe);
+      assert.equal(
+        balance.balance,
+        "9999999999999000",
+        "The fixture's funded 10^16 wei Safe reflects exactly its signed 1000 wei payment after verified inclusion",
+      );
+    } finally {
+      clearTimeout(balanceTimer);
+      await execute.unroute(balancePattern, captureBalance);
+    }
     await execute.close();
     const future = await freshPage("198.51.100.153");
     await reviewed(future, input.futureEvidence);
