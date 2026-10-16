@@ -2,6 +2,36 @@ import { z } from "zod";
 import { safeTransactionSchema } from "./index.js";
 import { safeStateSchema } from "./rpc.js";
 
+// Observed Safe Config coverage, 2026-10-15. These are candidate indexes only.
+// https://safe-config.safe.global/api/v1/chains/?limit=100
+export const discoveryChainPrefixes: Readonly<Record<number, string>> = {
+  1: "eth",
+  8453: "base",
+  42161: "arb1",
+  10: "oeth",
+  137: "pol",
+  56: "bnb",
+  43114: "avax",
+  100: "gno",
+  999: "hyper",
+  4663: "robinhood",
+  143: "monad",
+  130: "unichain",
+  59144: "linea",
+  534352: "scr",
+  324: "zksync",
+  5000: "mantle",
+  146: "sonic",
+  80094: "berachain",
+  57073: "ink",
+  480: "wc",
+  9745: "plasma",
+  747474: "katana",
+  11155111: "sep",
+  84532: "basesep",
+  46630: "robinhood-testnet",
+};
+
 const address = z.lazy(() => safeTransactionSchema.shape.to);
 const chainId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const DISCOVERY_PAGE_SIZE = 20;

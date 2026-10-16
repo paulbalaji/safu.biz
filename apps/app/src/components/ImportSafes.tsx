@@ -8,6 +8,7 @@ import {
   type SavedSafeInput,
 } from "../saved-safes.js";
 import type { WalletIdentity } from "../wallet.js";
+import { safeWalletUrl } from "../safe-wallet.js";
 import "./ImportSafes.css";
 
 interface Props {
@@ -358,6 +359,7 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
         {rows.map((entry) => {
           const id = identify(entry);
           const existing = savedById.get(id);
+          const walletUrl = safeWalletUrl(entry.chainId, entry.safe);
           const network =
             chains.find((chain) => chain.chainId === entry.chainId)?.name ??
             `Chain ${entry.chainId}`;
@@ -387,6 +389,17 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
                 <span>
                   {existing ? "Saved in this browser" : "Ownership checked when you import"}
                 </span>
+                {walletUrl && (
+                  <a
+                    className="discovery-safe-link"
+                    href={walletUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${network} Safe ${entry.safe} in Safe (opens in a new tab)`}
+                  >
+                    Open in Safe
+                  </a>
+                )}
               </div>
               <div className="discovery-alias">
                 <label htmlFor={`alias-${id}`}>Safe name</label>
