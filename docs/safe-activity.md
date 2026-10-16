@@ -41,6 +41,13 @@ History is read-only and labelled as source-reported execution. A reported hash,
 block or success is not a checked receipt, asset effect or finality proof. Pending
 when imported does not promise a transaction is pending now.
 
+**Calldata details** expands one imported row at a time without any network or
+wallet request. Local canonical validation precedes interpretation; a forged stored
+hash leaves a visible refusal and the complete raw fields. The shared decoder
+preserves token-shape ambiguity, base units, unknown calls and incomplete batch
+expansion. The panel offers no optional remote lookups. It does not check receipts,
+asset delivery, current ownership or quorum, and does not admit a proposal to Review.
+
 ## Browser retention and recovery
 
 Bookmarks retain network, address and alias under the existing bookmark key.
@@ -93,6 +100,12 @@ replies, genuine local EOA signatures and browser storage faults. Set
 `SAFU_ACTIVITY_SCREENSHOTS` to an absolute scratch directory outside the repository.
 It covers page limits, continuation, cancellation, local retention, corrupted
 records, fresh membership/nonce refusal and absence of account-open polling.
+
+`pnpm app:safe-activity-details` checks the offline panel at four widths with
+keyboard controls, all signed fields, canonical refusal, nested unknown calls and
+incomplete batch counts. Set `SAFU_ACTIVITY_DETAILS_SCREENSHOTS` to an absolute
+scratch directory outside the repository. Details interactions must add no API,
+wallet or external request and must leave stored snapshots and submissions intact.
 
 `pnpm app:safe-import-worker` owns a real Worker and Anvil chain, deploys pristine
 official Safe 1.5.0 fixtures, imports synthetic source pages, removes that source,

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
 import type { ConfiguredChains } from "@safu/core";
 import type { SafeImportPage, SafeImportQuery, SafeImportRow } from "@safu/core/safe-import";
 import { activityScope, safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
 import { downloadJson } from "../proposals.js";
+import { SafeActivityDetails } from "./SafeActivityDetails.js";
 import "./SafeActivity.css";
 
 export interface ActivityReviewFeedback {
@@ -60,6 +61,7 @@ function ScopedSafeActivity({
   onExportTransient,
 }: Props) {
   const [downloadError, setDownloadError] = useState<string>();
+  const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
@@ -72,6 +74,10 @@ function ScopedSafeActivity({
     else pages[index] = localPage;
   }
   const displayed = safeActivityRows({ ...scope, pages });
+  useEffect(() => {
+    if (expandedHash && !displayed.some(({ row }) => row.proposal.safeTxHash === expandedHash))
+      setExpandedHash(undefined);
+  }, [displayed, expandedHash]);
   function backup(page: SafeImportPage) {
     try {
       downloadJson(
@@ -196,6 +202,8 @@ function ScopedSafeActivity({
                   reviewFeedback.hash === row.proposal.safeTxHash
                     ? reviewFeedback
                     : undefined;
+                const expanded = expandedHash === row.proposal.safeTxHash;
+                const detailsId = `activity-calldata-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 const feedbackId = `activity-review-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 return (
                   <li
@@ -206,7 +214,9 @@ function ScopedSafeActivity({
                     <div className="safe-activity-transaction">
                       <strong>Nonce {row.proposal.transaction.nonce}</strong>
                       <span className="safe-activity-value">
-                        Native value{" "}
+                        {row.proposal.transaction.operation === 1
+                          ? "Raw value field"
+                          : "Native value"}{" "}
                         {currency?.chainId === scope.chainId
                           ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
                           : `${row.proposal.transaction.value} base units`}
@@ -256,6 +266,19 @@ function ScopedSafeActivity({
                           </>
                         )}
                       </details>
+                      <button
+                        type="button"
+                        className="text-button safe-activity-details-toggle"
+                        data-testid="toggle-activity-details"
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? detailsId : undefined}
+                        aria-label={`${expanded ? "Hide calldata details" : "Calldata details"} for nonce ${row.proposal.transaction.nonce}`}
+                        onClick={() =>
+                          setExpandedHash(expanded ? undefined : row.proposal.safeTxHash)
+                        }
+                      >
+                        {expanded ? "Hide calldata details" : "Calldata details"}
+                      </button>
                     </div>
                     {kind === "pending" && (
                       <div className="safe-activity-review-action">
@@ -296,6 +319,13 @@ function ScopedSafeActivity({
                           </button>
                         )}
                       </div>
+                    )}
+                    {expanded && (
+                      <SafeActivityDetails
+                        id={detailsId}
+                        proposal={row.proposal}
+                        currency={currency?.chainId === scope.chainId ? currency : undefined}
+                      />
                     )}
                   </li>
                 );

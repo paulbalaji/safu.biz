@@ -27,6 +27,7 @@
     "apps/app/test/recovery-evidence-worker.browser.ts",
     "apps/app/test/quorum-actions.browser.ts",
     "apps/app/test/safe-activity.browser.ts",
+    "apps/app/test/safe-activity-details.browser.ts",
     "scripts/safe-import-worker-smoke.ts",
     "apps/app/test/safe-import-worker.browser.ts"
   ]

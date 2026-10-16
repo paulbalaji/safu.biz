@@ -15,6 +15,7 @@ interface Props {
   explanation: ProposalExplanation;
   nativeCurrency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
+  allowLookups?: boolean;
 }
 
 function nativeValue(value: string, currency: NativeCurrency | undefined) {
@@ -113,11 +114,13 @@ function BatchCall({
   index,
   currency,
   explanation,
+  allowLookups,
 }: {
   child: Call;
   index: number;
   currency: NativeCurrency | undefined;
   explanation: ProposalExplanation;
+  allowLookups: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
@@ -149,7 +152,12 @@ function BatchCall({
         </summary>
         {expanded && (
           <div className="explanation-child-body">
-            <CallDetails call={child} currency={currency} explanation={explanation} />
+            <CallDetails
+              call={child}
+              currency={currency}
+              explanation={explanation}
+              allowLookups={allowLookups}
+            />
             <details className="explanation-raw">
               <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
               <textarea
@@ -173,11 +181,13 @@ function CallDetails({
   currency,
   explanation,
   frozenContractEvidence,
+  allowLookups,
 }: {
   call: Call;
   currency: NativeCurrency | undefined;
   explanation: ProposalExplanation;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
+  allowLookups: boolean;
 }) {
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
@@ -249,8 +259,10 @@ function CallDetails({
           ))}
         </ul>
       )}
-      {call.selector !== null && <FunctionSignatureCandidates key={call.data} data={call.data} />}
-      {call.selector !== null && (
+      {allowLookups && call.selector !== null && (
+        <FunctionSignatureCandidates key={call.data} data={call.data} />
+      )}
+      {allowLookups && call.selector !== null && (
         <ContractAbiCandidates
           chainId={explanation.chainId}
           proposalHash={explanation.safeTxHash}
@@ -267,6 +279,7 @@ function CallDetails({
               index={index}
               currency={currency}
               explanation={explanation}
+              allowLookups={allowLookups}
             />
           ))}
         </ol>
@@ -279,6 +292,7 @@ export function TransactionExplanation({
   explanation,
   nativeCurrency,
   frozenContractEvidence,
+  allowLookups = true,
 }: Props) {
   const call = explanation.root;
   return (
@@ -314,6 +328,7 @@ export function TransactionExplanation({
         currency={nativeCurrency}
         explanation={explanation}
         frozenContractEvidence={frozenContractEvidence}
+        allowLookups={allowLookups}
       />
       <p className="explanation-footnote">
         This explains the calldata, not an execution result. The exact signed fields follow below.

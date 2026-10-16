@@ -1,0 +1,472 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page } from "playwright";
+import { createProposal, type SafeProposal } from "@safu/core";
+import {
+  safeImportPageSchema,
+  type SafeImportPage,
+  type SafeImportRow,
+} from "@safu/core/safe-import";
+import { numberToHex, zeroAddress, type Hex } from "viem";
+
+// Built application and native browser events, synthetic stored observations.
+// No source/provider requests, wallet acceptance, EVM effect or finality proof.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(process.env.SAFU_ACTIVITY_DETAILS_DIST ?? resolve(project, "apps/app/dist"));
+const output = process.env.SAFU_ACTIVITY_DETAILS_SCREENSHOTS;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error(
+    "Set SAFU_ACTIVITY_DETAILS_SCREENSHOTS to an absolute scratch directory outside the repo",
+  );
+const reportDirectory = output;
+const expectAbsent = process.env.SAFU_ACTIVITY_DETAILS_EXPECT_ABSENT === "1";
+await mkdir(output, { recursive: true });
+const safe = "0x1111111111111111111111111111111111111111";
+const otherSafe = "0x2222222222222222222222222222222222222222";
+const target = "0x3333333333333333333333333333333333333333";
+const recipient = "0x4444444444444444444444444444444444444444";
+const owner = "0x5555555555555555555555555555555555555555";
+const bookmarkKey = "safu.saved-safes.v1";
+const activityKey = "safu.safe-activity.v1";
+const submissionKey = "safu.submission.v1";
+const word = (input: number) => BigInt(input).toString(16).padStart(64, "0");
+const addressWord = `000000000000000000000000${recipient.slice(2)}`;
+const transferData: Hex = `0xa9059cbb${addressWord}${word(7)}`;
+function make(data: Hex, nonce: number, operation: 0 | 1 = 0, value = "19") {
+  return createProposal({
+    chainId: 31337,
+    safe,
+    transaction: {
+      to: target,
+      value,
+      data,
+      operation,
+      nonce: String(nonce),
+      safeTxGas: "23",
+      baseGas: "29",
+      gasPrice: "31",
+      gasToken: zeroAddress,
+      refundReceiver: recipient,
+    },
+  });
+}
+function entry(data: Hex = "0x", operation = 0) {
+  return `${operation.toString(16).padStart(2, "0")}${recipient.slice(2)}${word(0)}${word((data.length - 2) / 2)}${data.slice(2)}`;
+}
+function batch(packed: string): Hex {
+  return `0x8d80ff0a${word(32)}${word(packed.length / 2)}${packed.padEnd(Math.ceil(packed.length / 64) * 64, "0")}`;
+}
+const transfer = make(transferData, 7);
+const approval = make(`0x095ea7b3${addressWord}${word(7)}`, 8);
+const native = make("0x", 3);
+const nested = make(batch(entry(transferData) + entry(batch(entry("0xdeadbeef")), 1)), 4, 1);
+const incomplete = make(batch(entry().repeat(128)), 5, 1);
+const forged = { ...make("0xdeadbeef", 6), safeTxHash: numberToHex(42, { size: 32 }) };
+function row(proposal: SafeProposal, history: boolean): SafeImportRow {
+  return {
+    proposal,
+    approvalCandidates: [],
+    examinedApprovals: 0,
+    invalidApprovals: 0,
+    unsupportedApprovals: 0,
+    source: {
+      isExecuted: history,
+      isSuccessful: history ? true : null,
+      transactionHash: history ? numberToHex(99, { size: 32 }) : null,
+      blockNumber: history ? "123" : null,
+      submissionDate: null,
+      executionDate: null,
+    },
+  };
+}
+function page(
+  kind: "pending" | "history",
+  rows: SafeProposal[],
+  offset: 0 | 2,
+  hasMore = false,
+): SafeImportPage {
+  return safeImportPageSchema.parse({
+    schemaVersion: "safu.safe-import.v1",
+    chainId: 31337,
+    safe,
+    kind,
+    offset,
+    source: "safe-transaction-service",
+    retrievedAt: "2026-10-16T00:00:00Z",
+    status: "ok",
+    coverage: "source-page",
+    rows: rows.map((proposal) => row(proposal, kind === "history")),
+    examined: rows.length,
+    rejected: 0,
+    duplicates: 0,
+    nextOffset: hasMore ? 2 : null,
+    hasMore,
+  });
+}
+const initialPages = [
+  page("pending", [transfer, approval], 0),
+  page("history", [native, nested], 0, true),
+  page("history", [incomplete, forged], 2),
+];
+const bookmarks = JSON.stringify({
+  schemaVersion: bookmarkKey,
+  safes: [
+    { chainId: 31337, safe, name: "Treasury" },
+    { chainId: 31337, safe: otherSafe, name: "Operations" },
+  ],
+});
+const activity = JSON.stringify({ schemaVersion: activityKey, pages: initialPages });
+const submission = JSON.stringify({
+  schemaVersion: submissionKey,
+  status: "submitted",
+  chainId: 31337,
+  safe,
+  transactionHash: numberToHex(101, { size: 32 }),
+});
+const errors: string[] = [],
+  external: string[] = [],
+  wallet: unknown[] = [];
+const ledger: { width: number; path: string }[] = [];
+const results: unknown[] = [];
+const server = createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const file = resolve(dist, url.pathname === "/" ? "index.html" : `.${url.pathname}`);
+    assert.equal(relative(dist, file).startsWith(".."), false);
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+      ".woff2": "font/woff2",
+    };
+    const body = await readFile(file);
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+const browser = await chromium.launch();
+async function frames(tab: Page) {
+  await tab.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+async function storage(tab: Page) {
+  return tab.evaluate(
+    (keys) => ({
+      bookmarks: localStorage.getItem(keys.bookmarkKey),
+      activity: localStorage.getItem(keys.activityKey),
+      submission: sessionStorage.getItem(keys.submissionKey),
+      sentinel: localStorage.getItem("safu.details-sentinel"),
+    }),
+    { bookmarkKey, activityKey, submissionKey },
+  );
+}
+async function runViewport(width: number) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  await context.exposeFunction("unexpectedDetailsWallet", (input: unknown) => {
+    wallet.push(input);
+    throw new Error("Offline details must not access a wallet");
+  });
+  await context.addInitScript(() => {
+    Reflect.set(window, "ethereum", {
+      on() {},
+      removeListener() {},
+      request(input: unknown) {
+        const bridge: unknown = Reflect.get(window, "unexpectedDetailsWallet");
+        if (typeof bridge !== "function") throw new Error("Missing wallet ledger");
+        return bridge(input);
+      },
+    });
+  });
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      external.push(url.origin);
+      await route.abort();
+      return;
+    }
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    assert.ok(ledger.length < 64, "Bounded controlled API work");
+    ledger.push({ width, path: url.pathname });
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        json: {
+          chains: [
+            {
+              chainId: 31337,
+              name: "Local fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/safe")
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe: url.searchParams.get("address"),
+          blockNumber: "123",
+          version: "1.5.0",
+          nonce: "7",
+          owners: [owner],
+          threshold: 1,
+        },
+      });
+    if (url.pathname === "/api/balance")
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe: url.searchParams.get("address"),
+          blockNumber: "123",
+          balance: "1000000000000000000",
+        },
+      });
+    errors.push(`Unexpected API ${url.pathname}`);
+    return route.fulfill({
+      status: 404,
+      json: { error: { code: "not_found", message: "Unexpected fixture request" } },
+    });
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10_000);
+  tab.on("pageerror", (error) => errors.push(error.message));
+  await tab.goto(origin);
+  await tab.evaluate(
+    (seed) => {
+      localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
+      localStorage.setItem(seed.activityKey, seed.activity);
+      sessionStorage.setItem(seed.submissionKey, seed.submission);
+      localStorage.setItem("safu.details-sentinel", "preserve me");
+    },
+    { bookmarkKey, activityKey, submissionKey, bookmarks, activity, submission },
+  );
+  await tab.reload();
+  await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await tab.getByTestId("safe-activity").waitFor();
+  await frames(tab);
+  assert.equal(await tab.getByTestId("safe-activity-row").count(), 6);
+  const before = await storage(tab),
+    requestsBefore = ledger.length;
+  if (expectAbsent) {
+    assert.equal(await tab.getByTestId("toggle-activity-details").count(), 0);
+    assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
+    await tab.screenshot({ path: resolve(reportDirectory, `before-${width}.png`), fullPage: true });
+    results.push({
+      width,
+      before: "Six rows have no local calldata details",
+      requests: ledger.length - requestsBefore,
+    });
+    await context.close();
+    return;
+  }
+  assert.equal(await tab.getByTestId("toggle-activity-details").count(), 6);
+  const rowFor = (proposal: SafeProposal) =>
+    tab.locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`);
+  const transferRow = rowFor(transfer),
+    transferButton = transferRow.getByTestId("toggle-activity-details");
+  await transferButton.focus();
+  await tab.keyboard.press("Enter");
+  await tab.getByTestId("activity-calldata-details").waitFor();
+  assert.equal(await transferButton.getAttribute("aria-expanded"), "true");
+  const control = await transferButton.getAttribute("aria-controls");
+  assert.equal(await tab.getByTestId("activity-calldata-details").getAttribute("id"), control);
+  assert.equal(await tab.getByTestId("explanation-action").textContent(), "Transfer call");
+  await Promise.all(
+    Object.entries(transfer.transaction).map(async ([field, value]) => {
+      const locator = tab.getByTestId(`review-${field}`);
+      assert.equal(
+        field === "data" ? await locator.inputValue() : (await locator.textContent())?.trim(),
+        field === "operation" ? "0 · CALL" : value,
+      );
+    }),
+  );
+  assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
+  await tab.screenshot({ path: resolve(reportDirectory, `transfer-${width}.png`), fullPage: true });
+  await rowFor(approval).getByTestId("toggle-activity-details").click();
+  assert.equal(await tab.getByTestId("activity-calldata-details").count(), 1);
+  assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
+  assert.match(
+    await tab.getByTestId("activity-calldata-details").innerText(),
+    /Amount or token ID/,
+  );
+  await rowFor(nested).getByTestId("toggle-activity-details").click();
+  assert.equal(await tab.getByTestId("explanation-action").textContent(), "Possible batch");
+  assert.match(await rowFor(nested).innerText(), /Raw value field/);
+  const outerChild = tab.locator('[data-testid=explanation-call][data-call-path="1"]');
+  await outerChild.locator(":scope > summary").click();
+  const innerChild = tab.locator('[data-testid=explanation-call][data-call-path="1.0"]');
+  await innerChild.locator(":scope > summary").click();
+  await innerChild.getByTestId("explanation-issue").waitFor();
+  assert.match(await innerChild.innerText(), /No built-in candidate matches/);
+  assert.equal(await tab.getByTestId("lookup-function").count(), 0);
+  assert.equal(await tab.getByTestId("lookup-contract-abi").count(), 0);
+  await rowFor(incomplete).getByTestId("toggle-activity-details").click();
+  assert.match(
+    await tab.getByTestId("activity-calldata-details").innerText(),
+    /127 expanded calls · interpretation incomplete/,
+  );
+  await rowFor(forged).getByTestId("toggle-activity-details").click();
+  await tab.getByTestId("activity-details-refusal").waitFor();
+  assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
+  assert.equal(await tab.getByTestId("transaction-explanation").count(), 0);
+  await transferButton.click();
+  await transferButton.focus();
+  await tab.keyboard.press("Space");
+  assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
+  assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
+  await transferButton.click();
+  await frames(tab);
+  assert.equal(ledger.length, requestsBefore, "All details interactions are offline");
+  assert.deepEqual(
+    await storage(tab),
+    before,
+    "Reading leaves bookmarks, snapshots and accepted hash unchanged",
+  );
+  const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(overflow <= 1, `No horizontal overflow at ${width}: ${overflow}`);
+  const writer = await context.newPage();
+  await writer.goto(`${origin}/favicon.svg`);
+  await writer.evaluate(
+    (seed) => {
+      const pages = structuredClone(seed.initialPages);
+      const proposal = pages[0]?.rows[0]?.proposal;
+      if (!proposal) throw new Error("Missing replacement fixture");
+      proposal.transaction.data = "0xdeadbeef";
+      localStorage.setItem(
+        seed.activityKey,
+        JSON.stringify({ schemaVersion: seed.activityKey, pages }),
+      );
+    },
+    { activityKey, initialPages },
+  );
+  await tab.getByTestId("activity-details-refusal").waitFor();
+  assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
+  assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
+  assert.equal(
+    await tab.getByTestId("transaction-explanation").count(),
+    0,
+    "Same claimed hash with replaced bytes cannot reuse the old interpretation",
+  );
+  await tab.screenshot({ path: resolve(reportDirectory, `refusal-${width}.png`), fullPage: true });
+  await writer.evaluate(
+    (seed) => {
+      const pages = structuredClone(seed.initialPages);
+      if (!pages[0]) throw new Error("Missing page");
+      pages[0].rows = [];
+      pages[0].examined = 0;
+      localStorage.setItem(
+        seed.activityKey,
+        JSON.stringify({ schemaVersion: seed.activityKey, pages }),
+      );
+    },
+    { activityKey, initialPages },
+  );
+  await tab.waitForFunction(
+    () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 4,
+  );
+  assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
+  await writer.evaluate(
+    (seed) => {
+      localStorage.setItem(
+        seed.activityKey,
+        JSON.stringify({ schemaVersion: seed.activityKey, pages: seed.initialPages }),
+      );
+    },
+    { activityKey, initialPages },
+  );
+  await tab.waitForFunction(
+    () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 6,
+  );
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    0,
+    "Removed then restored row starts closed",
+  );
+  assert.equal(ledger.length, requestsBefore, "Native cross-tab replacement adds no API requests");
+  assert.deepEqual(await storage(tab), before);
+  await transferButton.click();
+  const goHome = async () => {
+    const sidebar = tab.getByTestId("account-home");
+    if (await sidebar.isVisible()) await sidebar.click();
+    else await tab.locator(".mobile-home").click();
+  };
+  const beforeNavigation = ledger.length;
+  await goHome();
+  await tab.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
+  await tab.getByTestId("safe-activity").waitFor();
+  assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
+  assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
+  await goHome();
+  await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await tab.getByTestId("safe-activity").waitFor();
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    0,
+    "Account navigation never restores another row's expansion",
+  );
+  assert.equal(await tab.getByTestId("toggle-activity-details").count(), 6);
+  const navigation = ledger.slice(beforeNavigation).map((request) => request.path);
+  assert.equal(navigation.length, 4);
+  assert.ok(navigation.every((path) => path === "/api/safe" || path === "/api/balance"));
+  assert.deepEqual(await storage(tab), before);
+  results.push({
+    width,
+    offlineInteractions: true,
+    accountSwitchCloses: true,
+    navigationApiRequests: navigation.length,
+    rowReplacementRefusal: true,
+    removalCloses: true,
+    keyboard: ["Enter", "Space"],
+    oneExpandedRow: true,
+    nestedLookupControls: 0,
+    overflow,
+    detailApiRequests: beforeNavigation - requestsBefore,
+  });
+  await context.close();
+}
+try {
+  await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    await runViewport(width);
+  }, Promise.resolve());
+  assert.deepEqual(errors, []);
+  assert.deepEqual(external, []);
+  assert.deepEqual(wallet, []);
+  await writeFile(
+    resolve(reportDirectory, "results.json"),
+    JSON.stringify(
+      { expectAbsent, dist, results, ledger, errors, external, walletCalls: wallet.length },
+      null,
+      2,
+    ) + "\n",
+  );
+  console.log(
+    JSON.stringify({
+      widths: results.length,
+      expectAbsent,
+      apiCalls: ledger.length,
+      detailApiCalls: 0,
+      walletCalls: wallet.length,
+      externalRequests: external.length,
+      errors: errors.length,
+    }),
+  );
+} finally {
+  await browser.close();
+  server.close();
+  await once(server, "close");
+}
