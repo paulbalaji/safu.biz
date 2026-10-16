@@ -24,6 +24,7 @@ import { foundry } from "viem/chains";
 import {
   assertSafeExecutionReceipt,
   contractAbiEvidenceSchema,
+  createProposal,
   safeAbi,
   safeStateSchema,
   safeTransactionArgs,
@@ -691,6 +692,276 @@ async function main() {
       await observeImplementation(caller),
       await observeImplementation(fake),
     ];
+    await page.close();
+    await guidedPage.close();
+    // Measure the new UI action in its own isolate without changing rate policies.
+    await stop(worker.child);
+    worker = undefined;
+    worker = launchWorker();
+    const browserImplementationWorker = worker;
+    await eventually(async () => {
+      browserImplementationWorker.healthy();
+      assert.equal((await fetch(`${origin}/api/health`)).status, 200);
+    }, Date.now() + 30_000);
+    const implementationContext = await browser.newContext({
+      acceptDownloads: true,
+      viewport: { width: 390, height: 844 },
+    });
+    const implementationWalletCalls: unknown[] = [];
+    const implementationErrors: string[] = [];
+    const implementationExternal: string[] = [];
+    const implementationBrowserRequests: { url: string; method: string; body: string | null }[] =
+      [];
+    await implementationContext.exposeFunction(
+      "unexpectedImplementationWallet",
+      (request: unknown) => {
+        implementationWalletCalls.push(request);
+        throw new Error("The implementation lookup must not request a wallet");
+      },
+    );
+    await implementationContext.addInitScript(() => {
+      Reflect.set(window, "ethereum", {
+        on() {},
+        removeListener() {},
+        request(input: unknown) {
+          const bridge: unknown = Reflect.get(window, "unexpectedImplementationWallet");
+          if (typeof bridge !== "function") throw new Error("Missing wallet ledger");
+          return bridge(input);
+        },
+      });
+    });
+    await implementationContext.route("**/*", async (route) => {
+      if (new URL(route.request().url()).origin !== origin) {
+        implementationExternal.push(route.request().url());
+        return route.abort();
+      }
+      return route.continue();
+    });
+    const implementationPage = await implementationContext.newPage();
+    implementationPage.on("pageerror", (error) => implementationErrors.push(error.message));
+    implementationPage.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/contract-abi")
+        implementationBrowserRequests.push({
+          url: request.url(),
+          method: request.method(),
+          body: request.postData(),
+        });
+    });
+    const currentNonce = await client.readContract({
+      address: safe,
+      abi: safeAbi,
+      functionName: "nonce",
+    });
+    const implementationProposal = createProposal({
+      chainId: 31337,
+      safe,
+      transaction: {
+        to: delegate,
+        data: answerData,
+        value: "19",
+        operation: 0,
+        safeTxGas: "17",
+        baseGas: "23",
+        gasPrice: "29",
+        gasToken: zeroAddress,
+        refundReceiver: account.address,
+        nonce: currentNonce.toString(),
+      },
+    });
+    assert.equal(
+      await client.readContract({
+        address: safe,
+        abi: safeAbi,
+        functionName: "getTransactionHash",
+        args: [...safeTransactionArgs(implementationProposal.transaction), currentNonce],
+      }),
+      implementationProposal.safeTxHash,
+    );
+    const sourcesBeforeBrowser = sourceRequests.length;
+    await implementationPage.goto(origin);
+    await implementationPage.getByTestId("open-transaction-home").click();
+    await implementationPage.getByTestId("proposal-file").setInputFiles({
+      name: "proxy-call.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(implementationProposal)),
+    });
+    await implementationPage.getByTestId("import-proposal").click();
+    await implementationPage.getByTestId("transaction-review").waitFor();
+    await implementationPage.waitForLoadState("networkidle");
+    assert.equal(implementationBrowserRequests.length, 0, "No eager ABI lookup on import");
+    assert.equal(sourceRequests.length, sourcesBeforeBrowser);
+    async function exactImplementationFields() {
+      assert.equal(Object.keys(implementationProposal.transaction).length, 10);
+      await Promise.all(
+        Object.entries(implementationProposal.transaction).map(async ([field, value]) => {
+          const node = implementationPage.getByTestId(`review-${field}`);
+          assert.equal(
+            field === "data" ? await node.inputValue() : (await node.textContent())?.trim(),
+            field === "operation" ? "0 · CALL" : value,
+          );
+        }),
+      );
+      assert.equal(
+        (await implementationPage.getByTestId("proposal-hash").textContent())?.trim(),
+        implementationProposal.safeTxHash,
+      );
+    }
+    await exactImplementationFields();
+    const rpcStart = ledger.length;
+    const sourceStart = sourceRequests.length;
+    const upstreamStart = upstreamMethods.length;
+    const implementationResponse = implementationPage.waitForResponse((candidateResponse) => {
+      const url = new URL(candidateResponse.url());
+      return (
+        url.pathname === "/api/contract-abi" &&
+        url.searchParams.get("mode") === "eip1967-implementation"
+      );
+    });
+    await implementationPage.getByTestId("lookup-implementation-abi").click();
+    const observedResponse = await implementationResponse;
+    assert.equal(observedResponse.status(), 200);
+    const observedBrowserEvidence = implementationAbiEvidenceSchema.parse(
+      await observedResponse.json(),
+    );
+    const displayedImplementation = implementationPage.getByTestId("implementation-abi-result");
+    await displayedImplementation.waitFor();
+    assert.match(
+      await implementationPage.getByTestId("implementation-dispatch").innerText(),
+      /Dispatch unverified/,
+    );
+    await Promise.all(
+      [
+        { label: "Signed target", value: delegate },
+        { label: "Recorded implementation", value: implementation },
+      ].map(async ({ label, value }) => {
+        const row = displayedImplementation
+          .locator("dl")
+          .first()
+          .getByText(label, { exact: true })
+          .locator("..");
+        assert.equal((await row.locator("dd code").textContent())?.trim(), value);
+      }),
+    );
+    assert.notEqual(delegate, implementation);
+    await displayedImplementation
+      .getByTestId("implementation-abi-candidate")
+      .locator("summary")
+      .click();
+    assert.match(
+      await displayedImplementation.getByTestId("implementation-abi-candidate").innerText(),
+      /answer\(uint256\)/,
+    );
+    assert.equal((await displayedImplementation.locator("pre").innerText()).trim(), "7");
+    const provenance = displayedImplementation.getByTestId("implementation-abi-source");
+    await provenance.locator("summary").click();
+    await Promise.all(
+      [
+        { label: "Chain", value: String(observedBrowserEvidence.chainId) },
+        { label: "Block number", value: observedBrowserEvidence.blockNumber },
+        { label: "Block hash", value: observedBrowserEvidence.blockHash },
+        { label: "Target runtime hash", value: observedBrowserEvidence.targetRuntimeCodeHash },
+        {
+          label: "Implementation runtime hash",
+          value: observedBrowserEvidence.implementationAbi.runtimeCodeHash,
+        },
+        { label: "Implementation slot", value: observedBrowserEvidence.slot },
+        { label: "Stored slot word", value: observedBrowserEvidence.slotWord },
+        { label: "ABI digest", value: observedBrowserEvidence.implementationAbi.abiDigest },
+      ].map(async ({ label, value }) => {
+        const row = provenance.getByText(label, { exact: true }).locator("..");
+        assert.equal((await row.locator("dd code").textContent())?.trim(), value);
+      }),
+    );
+    assert.equal(
+      await implementationPage.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+      false,
+    );
+    await exactImplementationFields();
+    const downloadEvent = implementationPage.waitForEvent("download");
+    await implementationPage.getByTestId("export-proposal").click();
+    const downloadPath = await (await downloadEvent).path();
+    assert.ok(downloadPath);
+    assert.deepEqual(JSON.parse(await readFile(downloadPath, "utf8")), implementationProposal);
+    await implementationPage.waitForLoadState("networkidle");
+    const implementationBrowserRpc = ledger.slice(rpcStart);
+    assert.deepEqual(
+      implementationBrowserRpc.map((packet) => packet.method),
+      [
+        "eth_chainId",
+        "eth_getBlockByNumber",
+        "eth_getCode",
+        "eth_getStorageAt",
+        "eth_getCode",
+        "eth_getBlockByNumber",
+      ],
+    );
+    assert.deepEqual(sourceRequests.slice(sourceStart), [implementation.toLowerCase()]);
+    assert.deepEqual(upstreamMethods.slice(upstreamStart), [
+      "eth_chainId",
+      "eth_getBlockByNumber",
+      "eth_getCode",
+      "eth_getStorageAt",
+      "eth_getCode",
+      "sourceGET",
+      "eth_getBlockByNumber",
+    ]);
+    assert.equal(implementationBrowserRequests.length, 1);
+    const browserRequest = implementationBrowserRequests[0];
+    assert.ok(browserRequest);
+    assert.equal(browserRequest.method, "GET");
+    assert.equal(browserRequest.body, null);
+    assert.equal(browserRequest.url, `${targetUrl(delegate)}&mode=eip1967-implementation`);
+    const inspectedBrowserBlock = await client.getBlock({
+      blockNumber: BigInt(observedBrowserEvidence.blockNumber),
+    });
+    assert.equal(observedBrowserEvidence.blockHash, inspectedBrowserBlock.hash);
+    assert.equal(observedBrowserEvidence.target, delegate);
+    assert.equal(observedBrowserEvidence.implementation, implementation);
+    const earlierObservation = implementationReports[0]?.evidence;
+    assert.ok(earlierObservation);
+    assert.equal(observedBrowserEvidence.blockHash, earlierObservation.blockHash);
+    assert.equal(
+      observedBrowserEvidence.targetRuntimeCodeHash,
+      earlierObservation.targetRuntimeCodeHash,
+    );
+    assert.equal(observedBrowserEvidence.slotWord, earlierObservation.slotWord);
+    assert.equal(
+      observedBrowserEvidence.implementationAbi.runtimeCodeHash,
+      earlierObservation.implementationAbi.runtimeCodeHash,
+    );
+    assert.equal(
+      observedBrowserEvidence.implementationAbi.abiDigest,
+      earlierObservation.implementationAbi.abiDigest,
+    );
+    const browserBlockContext = {
+      blockHash: observedBrowserEvidence.blockHash,
+      requireCanonical: true,
+    };
+    assert.deepEqual(implementationBrowserRpc[2]?.params, [delegate, browserBlockContext]);
+    assert.deepEqual(implementationBrowserRpc[3]?.params, [
+      delegate,
+      EIP1967_IMPLEMENTATION_SLOT,
+      browserBlockContext,
+    ]);
+    assert.deepEqual(implementationBrowserRpc[4]?.params, [implementation, browserBlockContext]);
+    assert.deepEqual(implementationWalletCalls, []);
+    assert.deepEqual(implementationErrors, []);
+    assert.deepEqual(implementationExternal, []);
+    await implementationPage.screenshot({
+      path: join(reportDirectory, "implementation-worker-browser.png"),
+    });
+    const implementationBrowser = {
+      proposal: implementationProposal,
+      evidence: observedBrowserEvidence,
+      rpc: implementationBrowserRpc,
+      sourceGets: sourceRequests.length - sourceStart,
+      requests: implementationBrowserRequests,
+      signedFieldsHashAndDownloadUnchanged: true,
+      walletCalls: implementationWalletCalls.length,
+      errors: implementationErrors,
+      external: implementationExternal,
+    };
+    await implementationContext.close();
     const report = {
       qualification:
         "Owned local Anvil, actual local Wrangler Worker/default RPC and browser. Sourcify response ONLY is mocked; no public verification/deployment/network compatibility claim.",
@@ -704,6 +975,7 @@ async function main() {
       browserReport,
       browserRpc,
       implementation: implementationReports,
+      implementationBrowser,
       guided: {
         ...guided,
         initialMetadata,
