@@ -144,3 +144,20 @@
     padding-inline: 12px;
   }
 }
+.execution-buttons[hidden] {
+  display: none;
+}
+.execution-connect {
+  margin-top: 20px;
+  gap: 12px;
+  max-width: 100%;
+}
+.execution-connect.button {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .execution-connect.button {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

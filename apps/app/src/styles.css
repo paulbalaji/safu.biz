@@ -1909,3 +1909,29 @@ summary {
   vertical-align: middle;
   flex-shrink: 0;
 }
+.review-approval-status {
+  margin: -10px 0 28px;
+  color: var(--muted);
+  font: 11px/1.8 var(--mono);
+  overflow-wrap: anywhere;
+}
+.owner-approval-disclosure {
+  min-width: 0;
+}
+.owner-approval-disclosure > summary {
+  cursor: pointer;
+  padding: 20px 25px;
+  border-block: 1px solid var(--line);
+  font-size: 12px;
+}
+.owner-approval-disclosure[data-optional="false"] > summary {
+  display: none;
+}
+.owner-approval-disclosure[open][data-optional="true"] > summary {
+  border-bottom: 0;
+}
+@media (max-width: 600px) {
+  .owner-approval-disclosure > summary {
+    padding-inline: 21px;
+  }
+}
