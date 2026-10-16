@@ -10,6 +10,7 @@ export interface SubmissionStatusProps {
   explorerUrl?: string | undefined;
   message?: string | undefined;
   checking: boolean;
+  monitoring?: boolean;
   onCheck: () => void;
 }
 
@@ -50,6 +51,7 @@ export function SubmissionStatus({
   explorerUrl,
   message,
   checking,
+  monitoring = false,
   onCheck,
 }: SubmissionStatusProps) {
   const outcome = outcomes[status];
@@ -106,6 +108,11 @@ export function SubmissionStatus({
         )}
       </dl>
       {message && <p className="submission-message">{message}</p>}
+      {monitoring && status === "pending" && (
+        <p className="submission-message" role="status" data-testid="automatic-submission-status">
+          Checking for inclusion automatically while this page is visible.
+        </p>
+      )}
       <div className="submission-actions">
         <button
           type="button"
@@ -115,7 +122,8 @@ export function SubmissionStatus({
           aria-busy={checking}
           onClick={onCheck}
         >
-          <Icon name="refresh" /> {checking ? "Checking status…" : "Check status"}
+          <Icon name="refresh" />{" "}
+          {checking ? "Checking status…" : monitoring ? "Check now" : "Check status"}
         </button>
         {safeExplorerUrl && (
           <a href={safeExplorerUrl} target="_blank" rel="noopener noreferrer">

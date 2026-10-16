@@ -19,6 +19,7 @@ export interface ExecutionActionsProps {
     | undefined;
   canExecute: boolean;
   busy: boolean;
+  automatic?: boolean;
   onSimulate: () => void;
   onExecute: () => void;
 }
@@ -33,6 +34,7 @@ export function ExecutionActions({
   simulation,
   canExecute,
   busy,
+  automatic = false,
   onSimulate,
   onExecute,
 }: ExecutionActionsProps) {
@@ -54,11 +56,14 @@ export function ExecutionActions({
           <p className="eyebrow">SUBMIT TRANSACTION</p>
           <h2 id="execution-heading">Execute with collected approvals</h2>
         </div>
-        <span className="execution-step">Check, then submit</span>
+        <span className="execution-step">
+          {automatic ? "Automatic checks" : "Check, then submit"}
+        </span>
       </div>
       <p className="execution-description">
-        Check the exact transaction before asking your wallet to submit it. Owner approvals and
-        transaction submission are separate actions.
+        {automatic
+          ? "Safu checks execution when the approvals and fee-paying wallet are ready. Review the result before asking your wallet to submit."
+          : "Check the exact transaction before asking your wallet to submit it. Owner approvals and transaction submission are separate actions."}
       </p>
       {sender && (
         <dl className="execution-sender">
@@ -110,6 +115,17 @@ export function ExecutionActions({
         </div>
       )}
       {disabledReason && <p className="execution-refusal">{disabledReason}</p>}
+      {automatic && (
+        <p className="execution-description" role="status" data-testid="automatic-execution-status">
+          {checking
+            ? "Checking execution…"
+            : error
+              ? "Checks stopped. You can retry when ready."
+              : executionChecked
+                ? "Execution checked. Review the result, then choose Execute with wallet."
+                : "Execution will be checked when the approvals and fee-paying wallet are ready."}
+        </p>
+      )}
       {error && (
         <p className="message error" role="alert" data-testid="execution-error">
           {error}
@@ -135,17 +151,23 @@ export function ExecutionActions({
       <div className="execution-buttons" hidden={needsWallet}>
         <button
           type="button"
-          className={`button ${executionChecked ? "button-light" : "button-dark"}`}
+          className={`button ${automatic || executionChecked ? "button-light" : "button-dark"}`}
           data-testid="simulate-execution"
           disabled={unavailable}
           onClick={onSimulate}
         >
           <Icon name="refresh" />
-          {checking ? "Checking execution…" : "Simulate execution"}
+          {checking
+            ? "Checking execution…"
+            : automatic
+              ? error
+                ? "Retry execution check"
+                : "Check again"
+              : "Simulate execution"}
         </button>
         <button
           type="button"
-          className={`button ${executionChecked ? "button-dark" : "button-light"}`}
+          className={`button ${automatic || executionChecked ? "button-dark" : "button-light"}`}
           data-testid="execute-transaction"
           disabled={unavailable || !canExecute || phase !== "checked"}
           onClick={onExecute}

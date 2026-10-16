@@ -36,6 +36,7 @@ export function createExecutionPreparationAutomation(options: {
   let destroyed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: AbortController | undefined;
+  let activeDeadline: ReturnType<typeof setTimeout> | undefined;
   let state: PreparationAutomationState = "idle";
   function publish(next: PreparationAutomationState) {
     if (!destroyed && next !== state) {
@@ -46,6 +47,11 @@ export function createExecutionPreparationAutomation(options: {
   function clearTimer() {
     clearTimeout(timer);
     timer = undefined;
+  }
+  function stopActive() {
+    active?.abort();
+    clearTimeout(activeDeadline);
+    activeDeadline = undefined;
   }
   function eligible(context: PreparationAutomationContext) {
     return context.ready && context.foreground && !context.blocked && !context.prepared;
@@ -61,13 +67,14 @@ export function createExecutionPreparationAutomation(options: {
       const control = new AbortController();
       active = control;
       const isCurrent = () => !destroyed && current === context && !control.signal.aborted;
-      publish("checking");
       const deadline = setTimeout(() => {
         if (!isCurrent()) return;
         control.abort();
         publish("failed");
         options.onFailure?.("timeout");
       }, EXECUTION_AUTOMATION_LIMITS.preparationTimeoutMs);
+      activeDeadline = deadline;
+      publish("checking");
       // Keep the occupied slot until the real callback settles, even after timeout/cancellation.
       void Promise.resolve()
         .then(() => {
@@ -84,6 +91,7 @@ export function createExecutionPreparationAutomation(options: {
         })
         .finally(() => {
           clearTimeout(deadline);
+          if (activeDeadline === deadline) activeDeadline = undefined;
           if (active === control) active = undefined;
           schedule();
         });
@@ -96,7 +104,7 @@ export function createExecutionPreparationAutomation(options: {
         input && current && input.key === current.key && input.provider === current.provider;
       if (!same) {
         clearTimer();
-        active?.abort();
+        stopActive();
         attempted = false;
         current = input ? { ...input } : undefined;
       } else if (current && input) {
@@ -106,12 +114,12 @@ export function createExecutionPreparationAutomation(options: {
       if (!current) publish("idle");
       else if (current.prepared) {
         clearTimer();
-        active?.abort();
+        stopActive();
         attempted = true;
         publish("prepared");
       } else if (!eligible(current)) {
         clearTimer();
-        active?.abort();
+        stopActive();
         publish("paused");
       }
       schedule();
@@ -126,7 +134,7 @@ export function createExecutionPreparationAutomation(options: {
     destroy() {
       destroyed = true;
       clearTimer();
-      active?.abort();
+      stopActive();
       current = undefined;
     },
   };
@@ -164,6 +172,7 @@ export function createSubmissionMonitor(options: {
   let due = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: AbortController | undefined;
+  let activeDeadline: ReturnType<typeof setTimeout> | undefined;
   let state: SubmissionMonitorState = "idle";
   function publish(next: SubmissionMonitorState) {
     if (!destroyed && next !== state) {
@@ -174,6 +183,11 @@ export function createSubmissionMonitor(options: {
   function clearTimer() {
     clearTimeout(timer);
     timer = undefined;
+  }
+  function stopActive() {
+    active?.abort();
+    clearTimeout(activeDeadline);
+    activeDeadline = undefined;
   }
   function markVerified(context: SubmissionMonitorContext) {
     if (!verified) {
@@ -209,7 +223,6 @@ export function createSubmissionMonitor(options: {
         const control = new AbortController();
         active = control;
         const isCurrent = () => !destroyed && current === context && !control.signal.aborted;
-        publish("checking");
         const deadline = setTimeout(
           () => {
             if (!isCurrent()) return;
@@ -220,6 +233,8 @@ export function createSubmissionMonitor(options: {
           },
           Math.min(EXECUTION_AUTOMATION_LIMITS.submissionTimeoutMs, remaining),
         );
+        activeDeadline = deadline;
+        publish("checking");
         void Promise.resolve()
           .then(() => {
             if (isCurrent()) return options.check(context.key, control.signal, isCurrent);
@@ -242,6 +257,7 @@ export function createSubmissionMonitor(options: {
           })
           .finally(() => {
             clearTimeout(deadline);
+            if (activeDeadline === deadline) activeDeadline = undefined;
             if (active === control) active = undefined;
             schedule();
           });
@@ -258,7 +274,7 @@ export function createSubmissionMonitor(options: {
         current?.status !== "unverified";
       if (input?.key !== current?.key) {
         clearTimer();
-        active?.abort();
+        stopActive();
         current = input ? { ...input } : undefined;
         stopped = false;
         verified = false;
@@ -271,18 +287,18 @@ export function createSubmissionMonitor(options: {
       if (!current) publish("idle");
       else if (["included", "inner-failure", "reverted"].includes(current.status)) {
         clearTimer();
-        active?.abort();
+        stopActive();
         stopped = true;
         if (current.status === "included") markVerified(current);
         publish("stopped");
       } else if (becameUnverified) {
         clearTimer();
-        active?.abort();
+        stopActive();
         stopped = true;
         publish("stopped");
       } else if (!current.foreground || current.blocked) {
         clearTimer();
-        active?.abort();
+        stopActive();
         publish("paused");
       }
       schedule();
@@ -301,7 +317,7 @@ export function createSubmissionMonitor(options: {
     destroy() {
       destroyed = true;
       clearTimer();
-      active?.abort();
+      stopActive();
       current = undefined;
     },
   };
