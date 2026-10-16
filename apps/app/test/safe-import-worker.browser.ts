@@ -48,7 +48,8 @@ async function fields(page: Page, proposal: SafeProposal) {
   );
 }
 const storeSchema = z.strictObject({
-  schemaVersion: z.literal("safu.safe-activity.v1"),
+  schemaVersion: z.literal("safu.safe-activity.v2"),
+  generation: z.union([z.literal("legacy"), z.uuid()]),
   pages: z.array(safeImportPageSchema).length(2),
 });
 const submissionSchema = z.strictObject({
@@ -175,6 +176,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     const storedText = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storedText);
     const stored = storeSchema.parse(JSON.parse(storedText));
+    assert.equal(stored.generation, "legacy", "Ordinary import does not reset the snapshot epoch");
     assert.equal(
       stored.pages.reduce((count, entry) => count + entry.rows.length, 0),
       3,
