@@ -132,7 +132,7 @@ function approvalLog(value: ReturnType<typeof evidence>) {
   return log;
 }
 const channelCleanup: (() => void)[] = [];
-function observeChannels(onPost?: () => void) {
+function observeChannels(onPost?: () => void, holdDelivery = false) {
   const Original = globalThis.MessageChannel;
   const channels: MessageChannel[] = [];
   const stats: {
@@ -171,7 +171,7 @@ function observeChannels(onPost?: () => void) {
           count.posts++;
           count.outstanding++;
           count.maximum = Math.max(count.maximum, count.outstanding);
-          post(message);
+          if (!holdDelivery) post(message);
           onPost?.();
         });
       }
@@ -350,15 +350,24 @@ describe("local transaction input boundary", () => {
     ).rejects.toBe(reason);
     expect(yields).toBe(1);
   });
-  it("provides a default macrotask turn so a caller deadline can stop serial crypto", async () => {
+  it("honors a caller deadline while a default channel turn is pending", async () => {
     await import("@safu/core/approval-publication");
     const controller = new AbortController();
     const reason = new Error("CALLER DEADLINE");
-    const timer = setTimeout(() => controller.abort(reason), 0);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Timer and message ordering differs across event loops. Hold delivery, then
+    // exercise a real deadline rather than assuming a zero-delay timer wins.
+    const observed = observeChannels(() => {
+      timer = setTimeout(() => controller.abort(reason), 10);
+    }, true);
     try {
       await expect(recoverTransactionInput(input(), { signal: controller.signal })).rejects.toBe(
         reason,
       );
+      expect(observed.stats).toEqual([
+        { posts: 1, outstanding: 1, maximum: 1, firstCloses: 1, secondCloses: 1 },
+      ]);
+      expect(observed.channels[0]?.port1.onmessage).toBeNull();
     } finally {
       clearTimeout(timer);
     }
