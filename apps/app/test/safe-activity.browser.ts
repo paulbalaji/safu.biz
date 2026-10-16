@@ -254,7 +254,7 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    assert.ok(ledger.length < 200, "Bounded controlled API ledger");
+    assert.ok(ledger.length < 210, "Bounded controlled API ledger, including orphan lock ordering");
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -468,6 +468,151 @@ async function activityReadFault(page: Page, enabled: boolean) {
 try {
   const activeBrowser = await chromium.launch();
   browser = activeBrowser;
+  const orphanContext = await activeBrowser.newContext();
+  try {
+    await orphanContext.addInitScript(() => {
+      window.addEventListener(
+        "storage",
+        (event) => {
+          if (
+            Reflect.get(window, "delayOrphanNotifications") &&
+            (event.key === "safu.safe-activity.v1" || event.key === "safu.saved-safes.v1")
+          )
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
+    });
+    const scenario: Scenario = {
+      name: "orphan-readded-during-lock",
+      mode: "current",
+      status: "ok",
+      hold: "source",
+    };
+    const first = await start(orphanContext, scenario);
+    await first.evaluate(
+      (input) => {
+        localStorage.setItem(
+          input.bookmarkKey,
+          JSON.stringify({
+            schemaVersion: input.bookmarkKey,
+            safes: [input.bookmark, input.otherBookmark],
+          }),
+        );
+        localStorage.setItem(
+          input.activityKey,
+          JSON.stringify({ schemaVersion: input.activityKey, pages: input.pages }),
+        );
+        window.dispatchEvent(new StorageEvent("storage", { key: input.bookmarkKey }));
+      },
+      {
+        bookmarkKey,
+        activityKey,
+        bookmark,
+        otherBookmark,
+        pages: [sourcePage("pending"), scopedPage(otherSafe, "pending")],
+      },
+    );
+    const second = await start(orphanContext, scenario, "none");
+    await openSaved(second, "Operations");
+    await second.evaluate(() => Reflect.set(window, "delayOrphanNotifications", true));
+    await second.getByTestId("continue-safe-activity-history").click();
+    await assertEventually(() => scenario.entered === true);
+    const controller = await orphanContext.newPage();
+    await controller.goto(`${origin}/blank`);
+    await controller.evaluate(() => {
+      void navigator.locks.request(
+        "safu.safe-activity",
+        () =>
+          new Promise<void>((finish) => {
+            Reflect.set(window, "releaseOrphanLock", finish);
+          }),
+      );
+    });
+    await controller.waitForFunction(
+      () => typeof Reflect.get(window, "releaseOrphanLock") === "function",
+    );
+    await controller.evaluate(
+      (key) => localStorage.setItem(key, JSON.stringify({ schemaVersion: key, safes: [] })),
+      bookmarkKey,
+    );
+    await controller.waitForFunction(
+      async () =>
+        ((await navigator.locks.query()).pending ?? []).filter(
+          (lock) => lock.name === "safu.safe-activity",
+        ).length >= 1,
+    );
+    // The first tab has already selected both scopes for cleanup. Hold subsequent
+    // notifications so only the callback's fresh membership read can preserve B.
+    await first.evaluate(() => Reflect.set(window, "delayOrphanNotifications", true));
+    await controller.evaluate(
+      (input) =>
+        localStorage.setItem(
+          input.key,
+          JSON.stringify({ schemaVersion: input.key, safes: [input.bookmark] }),
+        ),
+      { key: bookmarkKey, bookmark: otherBookmark },
+    );
+    scenario.release?.();
+    await controller.waitForFunction(
+      async () =>
+        ((await navigator.locks.query()).pending ?? []).filter(
+          (lock) => lock.name === "safu.safe-activity",
+        ).length >= 2,
+    );
+    await controller.evaluate(() => {
+      const release: unknown = Reflect.get(window, "releaseOrphanLock");
+      if (typeof release === "function") release();
+    });
+    await waitForQuiet(second);
+    await controller.waitForFunction(async () => {
+      const state = await navigator.locks.query();
+      return [...(state.pending ?? []), ...(state.held ?? [])].every(
+        (lock) => lock.name !== "safu.safe-activity",
+      );
+    });
+    const preserved: unknown = await controller.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(
+      preserved &&
+        typeof preserved === "object" &&
+        "pages" in preserved &&
+        Array.isArray(preserved.pages),
+    );
+    const pages = preserved.pages.map((item: unknown) => safeImportPageSchema.parse(item));
+    assert.equal(
+      pages.filter((page) => page.safe === safe).length,
+      0,
+      "The actual orphan A is removed",
+    );
+    assert.deepEqual(
+      pages
+        .filter((page) => page.safe === otherSafe)
+        .map((page) => page.kind)
+        .sort(),
+      ["history", "pending"],
+      "Re-added B preserves its original and newly saved pages despite the stale cleanup list",
+    );
+    assert.deepEqual(
+      (
+        await second
+          .getByTestId("safe-activity-row")
+          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-proposal-hash")))
+      ).sort(),
+      pages.flatMap((page) => page.rows.map((row) => row.proposal.safeTxHash)).sort(),
+      "The re-added Safe also retains every pending/history row in the tab",
+    );
+    assert.equal(sourceReads(scenario).length, 1);
+    measurements.push({
+      orphanCleanup: "fresh-membership-inside-lock",
+      preservedNewPage: true,
+      sourceReads: 1,
+    });
+  } finally {
+    await orphanContext.close();
+  }
   const repairContext = await activeBrowser.newContext({
     acceptDownloads: true,
     viewport: { width: 390, height: 844 },

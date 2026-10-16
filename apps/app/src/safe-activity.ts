@@ -289,11 +289,23 @@ export async function saveSafeActivityPage(
 export async function removeSafeActivity(
   session: readonly SafeActivityAccount[],
   scope: Scope,
-  options: ActivityMutation,
+  options: ActivityMutation & { intent?: "orphan-cleanup" },
 ): Promise<SafeActivityWriteResult> {
   try {
     return await lockedActivity(options, () => {
       const stored = checkedStore(options, options.generation);
+      if (options.intent === "orphan-cleanup") {
+        const bookmarks = loadSavedSafes(options.storage);
+        if (bookmarks.warning)
+          return {
+            ...stored,
+            persisted: false,
+            warning:
+              "Bookmarks could not be checked. Automatic snapshot cleanup was skipped; stored snapshots were left unchanged.",
+          };
+        if (bookmarks.safes.some((saved) => activityScope(saved) === activityScope(scope)))
+          return { ...stored, persisted: true };
+      }
       const remaining = stored.accounts.filter(
         (account) => activityScope(account) !== activityScope(scope),
       );
@@ -312,14 +324,20 @@ export async function removeSafeActivity(
         discarded: "generation",
         warning: failure.message,
       };
-    return {
-      accounts: serialized(session, options.generation).accounts.filter(
-        (account) => activityScope(account) !== activityScope(scope),
-      ),
-      persisted: false,
-      warning:
-        "This snapshot was cleared from this tab, but browser storage could not be updated. Its saved data may remain after reloading.",
-    };
+    const previous = serialized(session, options.generation).accounts;
+    return options.intent === "orphan-cleanup"
+      ? {
+          accounts: previous,
+          persisted: false,
+          warning:
+            "Automatic snapshot cleanup could not be confirmed. Previously displayed snapshots were kept in this tab.",
+        }
+      : {
+          accounts: previous.filter((account) => activityScope(account) !== activityScope(scope)),
+          persisted: false,
+          warning:
+            "This snapshot was cleared from this tab, but browser storage could not be updated. Its saved data may remain after reloading.",
+        };
   }
 }
 export function activityRawBackup(

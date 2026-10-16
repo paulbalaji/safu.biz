@@ -536,6 +536,7 @@ export function App() {
             const removed = await removeSafeActivity(activityAccountsRef.current, account, {
               generation,
               signal: cleanupSignal,
+              intent: "orphan-cleanup",
             });
             if (cleanup.signal.aborted || activityGenerationRef.current !== generation) return;
             activityAccountsRef.current = removed.accounts;

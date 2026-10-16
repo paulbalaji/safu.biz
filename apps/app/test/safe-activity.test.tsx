@@ -224,6 +224,94 @@ describe("retained import snapshots", () => {
       new Set(["7"]),
     );
   });
+  it("rechecks orphan membership after acquisition and preserves freshly saved pages", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage, [
+      { chainId: 1, safe },
+      { chainId: 1, safe: other },
+    ]);
+    const initial = await saveSafeActivityPage([], page({ safe: other }), mutation(storage));
+    bookmarks(storage, []);
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((finish) => {
+      release = finish;
+    });
+    const options: ActivityMutation & { intent: "orphan-cleanup" } = {
+      ...mutation(storage),
+      intent: "orphan-cleanup",
+      locks: {
+        async request(_name, supplied, action) {
+          await gate;
+          supplied.signal.throwIfAborted();
+          return action();
+        },
+      },
+    };
+    const pending = removeSafeActivity(initial.accounts, { chainId: 1, safe: other }, options);
+    bookmarks(storage, [{ chainId: 1, safe: other }]);
+    const fresh = await saveSafeActivityPage(
+      initial.accounts,
+      page({ safe: other, kind: "history" }),
+      mutation(storage),
+    );
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockClear();
+    expect(release).toBeDefined();
+    release?.();
+    const result = await pending;
+    expect(result.accounts).toEqual(fresh.accounts);
+    expect(result.accounts[0]?.pages).toHaveLength(2);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const explicit = await removeSafeActivity(
+      result.accounts,
+      { chainId: 1, safe: other },
+      mutation(storage),
+    );
+    expect(explicit.accounts).toEqual([]);
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses orphan cleanup on unreadable bookmarks without clearing stored or tab accounts", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    data.set("safu.saved-safes.v1", "{broken");
+    storage.setItem.mockClear();
+    const options: ActivityMutation & { intent: "orphan-cleanup" } = {
+      ...mutation(storage),
+      intent: "orphan-cleanup",
+    };
+    const result = await removeSafeActivity(initial.accounts, { chainId: 1, safe }, options);
+    expect(result.accounts).toEqual(initial.accounts);
+    expect(result.warning).toMatch(/bookmarks.*checked/i);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("retains tab accounts when an automatic cleanup lock cannot be acquired", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const initial = await saveSafeActivityPage([], page(), mutation(storage));
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockClear();
+    const options: ActivityMutation & { intent: "orphan-cleanup" } = {
+      ...mutation(storage),
+      intent: "orphan-cleanup",
+      locks: {
+        async request() {
+          throw new Error("unavailable");
+        },
+      },
+    };
+    const result = await removeSafeActivity(initial.accounts, { chainId: 1, safe }, options);
+    expect(result.accounts).toEqual(initial.accounts);
+    expect(result.warning).toMatch(/cleanup/i);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
   it("keeps old persisted data on write quota failure and returns only the incoming transient page", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
