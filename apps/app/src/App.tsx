@@ -168,6 +168,7 @@ export function App() {
   );
   const [draft, setDraft] = useState<CallDraft>(initialDraft);
   const [nativePayments, setNativePayments] = useState<NativePaymentDraft[]>(initialNativePayments);
+  const [nativeBatchError, setNativeBatchError] = useState<string>();
   const nextNativePaymentId = useRef(3);
   const [nativeBatchReview, setNativeBatchReview] = useState<{
     hash: string;
@@ -402,6 +403,7 @@ export function App() {
       setExecutionError(undefined);
       setPending(undefined);
       setError(undefined);
+      setNativeBatchError(undefined);
       setActivityReviewFeedback(undefined);
       setFeedback(undefined);
       return revision.current;
@@ -1285,6 +1287,7 @@ export function App() {
   }
   function reviewNativeBatch() {
     if (!safe || !selectedChain || busy || walletBusy) return;
+    setNativeBatchError(undefined);
     try {
       const payments = nativePayments.map((payment, index) => {
         try {
@@ -1312,12 +1315,12 @@ export function App() {
         total: result.total,
       });
       setProposalSource("batch");
-      void inspect(result.proposal);
+      void inspect(result.proposal, undefined, "batch");
     } catch (failure) {
       invalidate(true);
       clearProposal();
       setInspection(undefined);
-      setError(
+      setNativeBatchError(
         failure instanceof AppError
           ? failure.message
           : "Enter 2–8 nonzero recipients and positive amounts. The total must fit the native base-unit limit.",
@@ -1409,6 +1412,7 @@ export function App() {
       activity?: ImportedActivityReview;
       activityGeneration?: ActivityGeneration;
     },
+    feedbackTarget: "global" | "batch" = "global",
   ) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
@@ -1514,16 +1518,18 @@ export function App() {
         await admitSafeActivity(imported.activityGeneration, admit, { signal });
       else admit();
     } catch (failure) {
-      // Activity Open owns contextual feedback; preserve every other inspection caller.
+      // Activity Open owns its feedback; other inspections use their explicit target.
       if (imported?.activity) throw failure;
-      if (token === revision.current)
-        setError(
+      if (token === revision.current) {
+        const message =
           imported && signal.aborted
             ? "The transaction check was cancelled or took too long. Your input is unchanged."
             : failure instanceof AppError
               ? failure.message
-              : "Could not inspect this transaction. Try again.",
-        );
+              : "Could not inspect this transaction. Try again.";
+        if (feedbackTarget === "batch") setNativeBatchError(message);
+        else setError(message);
+      }
     } finally {
       if (token === revision.current) setPending(undefined);
     }
@@ -3374,6 +3380,7 @@ export function App() {
                 onChange={changeNativePayments}
                 onAdd={addNativePayment}
                 onReview={reviewNativeBatch}
+                reviewError={nativeBatchError}
               />
             </section>
           ) : view === "contract" && safe ? (

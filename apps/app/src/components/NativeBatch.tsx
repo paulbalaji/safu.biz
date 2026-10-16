@@ -27,6 +27,7 @@ export function NativeBatchComposer({
   onChange,
   onAdd,
   onReview,
+  reviewError,
 }: {
   payments: readonly NativePaymentDraft[];
   currency: NativeCurrency;
@@ -34,6 +35,7 @@ export function NativeBatchComposer({
   onChange(payments: NativePaymentDraft[]): void;
   onAdd(): number;
   onReview(): void;
+  reviewError?: string | undefined;
 }) {
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
@@ -97,7 +99,10 @@ export function NativeBatchComposer({
       data-testid="native-batch-composer"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) onReview();
+        if (!disabled) {
+          setError(undefined);
+          onReview();
+        }
       }}
     >
       <p className="field-note native-batch-intro">
@@ -219,9 +224,20 @@ export function NativeBatchComposer({
         This draft stays in this tab. Review checks the Safe and batch helper before approval. The
         wallet pays execution gas separately.
       </p>
+      {reviewError && (
+        <p
+          className="inline-error"
+          role="alert"
+          id="native-batch-review-error"
+          data-testid="native-batch-review-error"
+        >
+          {reviewError}
+        </p>
+      )}
       <button
         className="button button-dark"
         data-testid="review-native-batch"
+        aria-describedby={reviewError ? "native-batch-review-error" : undefined}
         disabled={
           disabled ||
           payments.length < NATIVE_BATCH_LIMITS.minPayments ||
