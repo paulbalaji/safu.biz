@@ -26,6 +26,7 @@ interface Props {
   account?: SafeActivityAccount | undefined;
   transient?: SafeImportPage | undefined;
   busy: boolean;
+  importing?: boolean;
   currency?:
     | Pick<
         ConfiguredChains["chains"][number],
@@ -60,6 +61,7 @@ function ScopedSafeActivity({
   account,
   transient,
   busy,
+  importing = false,
   currency,
   warning,
   paused,
@@ -80,7 +82,14 @@ function ScopedSafeActivity({
   );
   const automaticAttempts = useRef({ epoch: "", keys: new Set<string>() });
   useEffect(() => {
-    if (busy || paused || !onAutoContinue || typeof IntersectionObserver === "undefined") return;
+    if (
+      busy ||
+      importing ||
+      paused ||
+      !onAutoContinue ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
     const epoch = automationEpoch ?? "legacy";
     if (automaticAttempts.current.epoch !== epoch)
       automaticAttempts.current = { epoch, keys: new Set<string>() };
@@ -116,7 +125,7 @@ function ScopedSafeActivity({
     return () => {
       for (const observer of observers) observer.disconnect();
     };
-  }, [automaticOffsets, automationEpoch, busy, paused, onAutoContinue, scope]);
+  }, [automaticOffsets, automationEpoch, busy, importing, paused, onAutoContinue, scope]);
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
@@ -151,7 +160,7 @@ function ScopedSafeActivity({
       className="safe-activity"
       data-testid="safe-activity"
       aria-labelledby="safe-activity-heading"
-      aria-busy={busy}
+      aria-busy={busy || importing}
     >
       <div className="safe-activity-heading">
         <h2 id="safe-activity-heading">Imported transactions</h2>
@@ -159,7 +168,7 @@ function ScopedSafeActivity({
           <button
             className="text-button"
             data-testid="clear-safe-activity"
-            disabled={busy}
+            disabled={busy || importing}
             onClick={onClear}
           >
             Clear snapshot
@@ -395,7 +404,7 @@ function ScopedSafeActivity({
                   }}
                   className="text-button"
                   data-testid={`continue-safe-activity-${kind}`}
-                  disabled={busy || paused}
+                  disabled={busy || importing || paused}
                   onClick={() => onContinue(kind, next)}
                 >
                   {latest ? "More" : "Import"}{" "}

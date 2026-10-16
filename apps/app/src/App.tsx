@@ -61,11 +61,13 @@ import {
 import {
   SAFE_ACTIVITY_KEY,
   ActivityStorageError,
-  captureActivityGeneration,
-  checkActivityGeneration,
-  admitSafeActivity,
+  captureSafeActivityFence,
+  checkSafeActivityFence,
+  admitSafeActivityScope,
+  enableSafeActivityAutomation,
+  safeActivityScopeState,
+  type ActivityFence,
   resetUnreadableSafeActivity,
-  type ActivityGeneration,
   activityScope,
   loadSafeActivity,
   saveSafeActivityPage,
@@ -73,6 +75,11 @@ import {
   readSafeActivityPages,
   type SafeActivityAccount,
 } from "./safe-activity.js";
+import {
+  ActivityAutomation,
+  automaticContinuationQuery,
+  type ActivityAutomationTask,
+} from "./activity-automation.js";
 import { recoverTransactionInput, type TransactionInputRecovery } from "./transaction-input.js";
 import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
 import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
@@ -83,6 +90,12 @@ import {
   type BrowserExecutionPlan,
 } from "./execution.js";
 import { loadSubmission, saveSubmission, type SubmissionRecord } from "./submission.js";
+import {
+  createExecutionPreparationAutomation,
+  createSubmissionMonitor,
+  type SubmissionOutcome,
+  type SubmissionMonitorState,
+} from "./execution-automation.js";
 import {
   discoverWallets,
   listenToWallet,
@@ -299,6 +312,7 @@ export function App() {
   const activityQueueRef = useRef<SafeImportQuery[]>([]);
   const activityControl = useRef<AbortController | undefined>(undefined);
   const activityRevision = useRef(0);
+  const activityAutomation = useMemo(() => new ActivityAutomation(), []);
   const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
   const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
   const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
@@ -311,6 +325,59 @@ export function App() {
   const [balance, setBalance] = useState<SafeBalanceSnapshot>();
   const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [balanceRevision, setBalanceRevision] = useState(0);
+  const [foreground, setForeground] = useState(() => document.visibilityState !== "hidden");
+  const assetsObservedAt = useRef(performance.now());
+  const automaticPreparationActive = useRef(false);
+  const [monitorState, setMonitorState] = useState<SubmissionMonitorState>("idle");
+  const executionAutomationCallbacks = useRef<
+    | {
+        prepare(signal: AbortSignal, isCurrent: () => boolean): Promise<void>;
+        check(
+          key: string,
+          signal: AbortSignal,
+          isCurrent: () => boolean,
+        ): Promise<SubmissionOutcome>;
+        verified(key: string): void;
+      }
+    | undefined
+  >(undefined);
+  const preparationAutomation = useMemo(
+    () =>
+      createExecutionPreparationAutomation({
+        prepare: async (signal, isCurrent) => {
+          const callback = executionAutomationCallbacks.current;
+          if (!callback) throw new AppError("Execution context is unavailable.");
+          await callback.prepare(signal, isCurrent);
+        },
+        onFailure: () =>
+          setExecutionError(
+            "Execution could not be checked automatically. Use Check again to retry. Nothing was submitted.",
+          ),
+      }),
+    [],
+  );
+  const submissionMonitor = useMemo(
+    () =>
+      createSubmissionMonitor({
+        check: async (key, signal, isCurrent) => {
+          const callback = executionAutomationCallbacks.current;
+          if (!callback) throw new AppError("Submission context is unavailable.");
+          return callback.check(key, signal, isCurrent);
+        },
+        onVerified: (key) => executionAutomationCallbacks.current?.verified(key),
+        onState: setMonitorState,
+      }),
+    [],
+  );
+  useEffect(() => {
+    const change = () => setForeground(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      document.removeEventListener("visibilitychange", change);
+      preparationAutomation.destroy();
+      submissionMonitor.destroy();
+    };
+  }, [preparationAutomation, submissionMonitor]);
   const [importText, setImportText] = useState("");
   const [importOrigin, setImportOrigin] = useState<ImportOrigin>({ view: "home" });
   const [pending, setPending] = useState<Pending>();
@@ -391,12 +458,13 @@ export function App() {
   }, [view, activeId]);
 
   const stopActivity = useCallback(() => {
+    activityAutomation.cancel();
     activityRevision.current++;
     if (activityControl.current) {
       activityControl.current.abort();
       setActivityMessage("Transaction import stopped. Your saved Safes are unchanged.");
     }
-  }, []);
+  }, [activityAutomation]);
 
   const invalidate = useCallback(
     (scopeChanged = false) => {
@@ -549,18 +617,23 @@ export function App() {
       const cleanup = new AbortController();
       activityCleanup.current = cleanup;
       const cleanupSignal = AbortSignal.any([cleanup.signal, AbortSignal.timeout(1500)]);
-      const generation = current.generation;
+      let generation = current.generation;
       if (generation !== undefined)
         void orphaned
           .reduce<Promise<void>>(async (previous, account) => {
             await previous;
             cleanupSignal.throwIfAborted();
+            if (generation === undefined) throw new AppError("Snapshot context is unavailable.");
             const removed = await removeSafeActivity(activityAccountsRef.current, account, {
               generation,
               signal: cleanupSignal,
               intent: "orphan-cleanup",
             });
             if (cleanup.signal.aborted || activityGenerationRef.current !== generation) return;
+            if (removed.generation !== undefined) {
+              generation = removed.generation;
+              activityGenerationRef.current = generation;
+            }
             activityAccountsRef.current = removed.accounts;
             setActivityAccounts(removed.accounts);
             if (removed.warning) {
@@ -750,7 +823,10 @@ export function App() {
       "Imported snapshots changed. Old import work was discarded; request a new import explicitly.",
     );
   }
-  async function runActivityBatch(batch: SafeImportQuery[]) {
+  async function runActivityBatch(
+    batch: SafeImportQuery[],
+    automatic?: readonly ActivityAutomationTask[],
+  ) {
     if (
       activityControl.current ||
       activityRetentionRef.current?.needsDownload ||
@@ -762,19 +838,31 @@ export function App() {
     activityControl.current = control;
     setActivityBusy(true);
     let completed = 0;
-    let discardedPage: "generation" | "removed" | undefined;
+    let successful = false;
+    let sourceSucceeded = true;
+    let discardedPage: "generation" | "removed" | "scope" | undefined;
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(30_000)]);
     try {
-      const generation = await captureActivityGeneration({ signal });
-      if (signal.aborted || token !== activityRevision.current) return;
-      if (generation !== activityGenerationRef.current) {
-        discardObsoleteActivity();
-        return;
+      const fences = new Map<string, ActivityFence>();
+      for (const query of batch) {
+        const scope = activityScope(query);
+        if (fences.has(scope)) continue;
+        const fence =
+          automatic?.find((task) => activityScope(task.query) === scope)?.fence ??
+          (await captureSafeActivityFence(query, { signal }));
+        if (signal.aborted || token !== activityRevision.current) return;
+        if (fence.generation !== activityGenerationRef.current) {
+          discardObsoleteActivity();
+          return;
+        }
+        fences.set(scope, fence);
       }
       await readSafeActivityPages(batch, {
         signal,
         onStart: async (query) => {
-          await checkActivityGeneration(generation, { signal });
+          const fence = fences.get(activityScope(query));
+          if (!fence) throw new AppError("Snapshot context is unavailable.");
+          await checkSafeActivityFence(query, fence, { signal });
           if (signal.aborted || token !== activityRevision.current)
             throw signal.reason ?? new AppError("Transaction import stopped.");
           const bookmarks = loadSavedSafes();
@@ -797,9 +885,12 @@ export function App() {
         },
         onPage: async (page) => {
           if (signal.aborted || token !== activityRevision.current) return false;
+          const fence = fences.get(activityScope(page));
+          if (!fence) throw new AppError("Snapshot context is unavailable.");
           const result = await saveSafeActivityPage(activityAccountsRef.current, page, {
-            generation,
+            ...fence,
             signal,
+            initialOnly: automatic !== undefined,
           });
           // Intentional cancellation invalidates this result; an acquisition/deadline
           // failure after a page arrived must still preserve its recovery copy.
@@ -835,9 +926,16 @@ export function App() {
             activityQueueRef.current = remaining;
             setActivityQueue(remaining);
           }
-          return true;
+          sourceSucceeded &&= page.status === "ok" || page.status === "unsupported";
+          return sourceSucceeded;
         },
       });
+      successful =
+        sourceSucceeded &&
+        completed === batch.length &&
+        discardedPage === undefined &&
+        !signal.aborted &&
+        !activityRetentionRef.current?.needsDownload;
       if (token === activityRevision.current)
         setActivityMessage(
           `${discardedPage === "generation" ? "Imported snapshots changed. Old import work was discarded. " : discardedPage === "removed" ? "A removed Safe's late transaction page was discarded. " : ""}${
@@ -860,13 +958,14 @@ export function App() {
         );
       }
     } finally {
+      if (automatic) activityAutomation.settle(successful);
       if (activityControl.current === control) {
         activityControl.current = undefined;
         setActivityBusy(false);
       }
     }
   }
-  function queueActivityPages(queries: SafeImportQuery[]) {
+  async function queueActivityPages(queries: SafeImportQuery[], automatic = false) {
     if (activityRetentionRef.current?.needsDownload) return;
     const bookmarks = loadSavedSafes();
     if (
@@ -877,6 +976,24 @@ export function App() {
     ) {
       setActivityMessage("Save this Safe in browser storage before importing its transactions.");
       return;
+    }
+    if (!automatic) {
+      const control = new AbortController();
+      const signal = AbortSignal.any([control.signal, AbortSignal.timeout(1500)]);
+      try {
+        for (const query of queries) {
+          const fence = await captureSafeActivityFence(query, { signal });
+          await enableSafeActivityAutomation(query, { ...fence, signal });
+          activityAutomation.retry(query);
+        }
+      } catch (failure) {
+        setActivityWarning(
+          failure instanceof AppError
+            ? failure.message
+            : "Snapshot import could not be resumed. Try again.",
+        );
+        return;
+      }
     }
     const unique = new Map(
       [...queries, ...activityQueueRef.current].map((query) => [activityQueryKey(query), query]),
@@ -889,33 +1006,18 @@ export function App() {
     void runActivityBatch(queries);
   }
   function startActivityImport(scopes: readonly Pick<SafeImportQuery, "chainId" | "safe">[]) {
-    const queries = scopes.flatMap((scope) => {
-      const kinds: SafeImportQuery["kind"][] = ["pending", "history"];
-      return kinds.map<SafeImportQuery>((kind) => ({
-        chainId: scope.chainId,
-        safe: scope.safe,
-        kind,
-        offset: 0,
-      }));
-    });
-    const bookmarks = loadSavedSafes();
-    if (bookmarks.warning || sessionBookmarks.current) {
+    if (sessionBookmarks.current) return;
+    try {
+      activityAutomation.enqueueInitial(scopes, loadSafeActivity());
+      activityQueueRef.current = activityAutomation.pending().map((task) => task.query);
+      setActivityQueue(activityQueueRef.current);
+    } catch (failure) {
       setActivityMessage(
-        "Bookmark storage is unavailable. Transactions were not imported; your session Safes are unchanged.",
+        failure instanceof AppError
+          ? failure.message
+          : "Transaction import could not start. Saved Safes are unchanged.",
       );
-      return;
     }
-    const valid = queries.filter((query) =>
-      bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query)),
-    );
-    const next = [
-      ...new Map(
-        [...valid, ...activityQueueRef.current].map((query) => [activityQueryKey(query), query]),
-      ).values(),
-    ];
-    activityQueueRef.current = next;
-    setActivityQueue(next);
-    if (!activityRetentionRef.current?.needsDownload) void runActivityBatch(valid.slice(0, 8));
   }
   function continueActivityImport() {
     if (busy || walletBusy || activityRetentionRef.current?.needsDownload) return;
@@ -965,12 +1067,15 @@ export function App() {
       else setActivityWarning(message);
       return;
     }
-    const result = await removeSafeActivity(activityAccountsRef.current, scope, { generation });
+    const fence = await captureSafeActivityFence(scope);
+    const result = await removeSafeActivity(activityAccountsRef.current, scope, { ...fence });
     if (activityGenerationRef.current !== generation) return;
     if (result.discarded === "generation") {
       discardObsoleteActivity();
       return;
     }
+    if (result.generation !== undefined) activityGenerationRef.current = result.generation;
+    activityAutomation.forget(scope);
     rememberActivityAccounts(result.accounts);
     // Clearing another Safe must not release the only unsaved page for this tab.
     if (activityRetentionRef.current?.needsDownload) {
@@ -1001,7 +1106,7 @@ export function App() {
     return result;
   }
   async function openActivity(row: SafeImportRow, page: SafeImportPage) {
-    if (!safe || busy || walletBusy || activityControl.current) return;
+    if (!safe || busy || walletBusy) return;
     if (
       page.kind !== "pending" ||
       row.source.isExecuted ||
@@ -1037,21 +1142,40 @@ export function App() {
     });
     setPending("inspection");
     try {
-      const generation = activityGenerationRef.current;
-      if (generation === undefined)
-        throw new AppError("Repair imported snapshots before opening an indexed transaction.");
-      await checkActivityGeneration(generation, { signal });
+      const fence = await captureSafeActivityFence(safe, { signal });
+      const stored = loadSafeActivity();
+      const retained = activityTransient === page && !activityRetentionRef.current?.downloadOnly;
+      if (
+        !retained &&
+        !stored.accounts.some(
+          (account) =>
+            activityScope(account) === activityScope(safe) &&
+            account.pages.some(
+              (candidate) =>
+                candidate.kind === page.kind &&
+                candidate.offset === page.offset &&
+                candidate.retrievedAt === page.retrievedAt &&
+                candidate.rows.some(
+                  (entry) => entry.proposal.safeTxHash === row.proposal.safeTxHash,
+                ),
+            ),
+        )
+      )
+        throw new AppError(
+          "This snapshot changed. Open the currently retained transaction instead.",
+        );
+      await checkSafeActivityFence(safe, fence, { signal });
       if (token !== revision.current || signal.aborted) return;
       const recovered = await recoverActivityInput(row, signal);
       if (token !== revision.current || signal.aborted) return;
       if (!chains.some((chain) => chain.chainId === recovered.proposal.chainId))
         throw new AppError("This proposal's network is not configured in this app.");
-      await checkActivityGeneration(generation, { signal });
+      await checkSafeActivityFence(safe, fence, { signal });
       if (token !== revision.current || signal.aborted) return;
       await inspect(recovered.proposal, {
         token,
         signal,
-        activityGeneration: generation,
+        activityFence: fence,
         activity: {
           hash: recovered.proposal.safeTxHash,
           retrievedAt: page.retrievedAt,
@@ -1459,7 +1583,7 @@ export function App() {
       signal: AbortSignal;
       recovery?: TransactionInputRecovery;
       activity?: ImportedActivityReview;
-      activityGeneration?: ActivityGeneration;
+      activityFence?: ActivityFence;
     },
     feedbackTarget: "global" | "batch" | "send" | "contract" = "global",
   ) {
@@ -1563,8 +1687,8 @@ export function App() {
         );
         if (imported?.activity) activityOpening.current = undefined;
       };
-      if (imported?.activity && imported.activityGeneration !== undefined)
-        await admitSafeActivity(imported.activityGeneration, admit, { signal });
+      if (imported?.activity && imported.activityFence !== undefined)
+        await admitSafeActivityScope(next, imported.activityFence, admit, { signal });
       else admit();
     } catch (failure) {
       // Activity Open owns its feedback; other inspections use their explicit target.
@@ -1938,10 +2062,17 @@ export function App() {
     setPeerCollection({ hash: proposal.safeTxHash, entries });
   }
 
-  async function simulateExecution() {
-    if (!provider || !proposal || !wallet || executionBlocked || walletRequestOpen.current) return;
+  async function simulateExecution(automatic?: { signal: AbortSignal; isCurrent: () => boolean }) {
+    if (!provider || !proposal || !wallet || executionBlocked || walletRequestOpen.current) {
+      if (automatic) throw new AppError("Execution context changed.");
+      return;
+    }
     const token = invalidate();
-    const signal = requestSignal();
+    const request = requestSignal();
+    const signal = automatic ? AbortSignal.any([request, automatic.signal]) : request;
+    const current = () =>
+      token === revision.current && !signal.aborted && (automatic?.isCurrent() ?? true);
+    automaticPreparationActive.current = automatic !== undefined;
     walletRequestOpen.current = true;
     setWalletBusy(true);
     setExecutionPhase("checking");
@@ -1953,9 +2084,9 @@ export function App() {
         wallet,
         inspect: () => api.inspect(proposal, signal),
         simulate: (body) => api.simulate(body, signal),
-        isCurrent: () => token === revision.current,
+        isCurrent: current,
       });
-      if (token !== revision.current) return;
+      if (!current()) return;
       setInspection({
         ...plan.simulation.state,
         ...(plan.simulation.nativeBatchRuntime
@@ -1966,14 +2097,19 @@ export function App() {
       setExecutionPlan(plan);
       setExecutionPhase("checked");
     } catch (failure) {
-      if (token !== revision.current) return;
+      if (!current()) {
+        if (automatic) throw failure;
+        return;
+      }
       setExecutionPhase("idle");
       setExecutionError(
         failure instanceof AppError
           ? failure.message
           : "Execution could not be checked. No transaction was submitted.",
       );
+      if (automatic) throw failure;
     } finally {
+      automaticPreparationActive.current = false;
       walletRequestOpen.current = false;
       setWalletBusy(false);
     }
@@ -2091,9 +2227,17 @@ export function App() {
     );
   }
 
-  async function checkSubmission() {
+  async function checkSubmission(automatic?: {
+    key: string;
+    signal: AbortSignal;
+    isCurrent: () => boolean;
+  }): Promise<SubmissionOutcome> {
     const tracked = submissionRef.current;
-    if (!tracked || tracked.record.status !== "submitted" || checkingSubmission) return;
+    if (!tracked || tracked.record.status !== "submitted" || checkingSubmission)
+      throw new AppError("A submission check is already running or unavailable.");
+    const expectedKey = `${tracked.record.chainId}:${tracked.record.safe}:${tracked.record.transactionHash}`;
+    if (automatic && automatic.key !== expectedKey)
+      throw new AppError("Submission context changed.");
     const reference = tracked.record;
     const token = ++outcomeRevision.current;
     outcomeController.current?.abort();
@@ -2101,9 +2245,12 @@ export function App() {
     outcomeController.current = control;
     setCheckingSubmission(true);
     const current = () =>
-      token === outcomeRevision.current && submissionRef.current?.record === reference;
+      token === outcomeRevision.current &&
+      submissionRef.current?.record === reference &&
+      !control.signal.aborted &&
+      (automatic?.isCurrent() ?? true);
     const update = (next: TrackedSubmission) => {
-      if (!current()) return;
+      if (!current()) throw new AppError("Submission context changed.");
       submissionRef.current = next;
       setSubmission(next);
     };
@@ -2114,9 +2261,13 @@ export function App() {
           safe: reference.safe,
           transactionHash: reference.transactionHash,
         },
-        AbortSignal.any([control.signal, AbortSignal.timeout(25_000)]),
+        AbortSignal.any([
+          control.signal,
+          ...(automatic ? [automatic.signal] : []),
+          AbortSignal.timeout(25_000),
+        ]),
       );
-      if (!current()) return;
+      if (!current()) throw new AppError("Submission context changed.");
       if (
         result.chainId !== reference.chainId ||
         result.safe !== reference.safe ||
@@ -2131,7 +2282,7 @@ export function App() {
           message:
             "This saved hash has no original reviewed execution plan in this page. The lookup cannot verify its Safe intent; inspect the transaction in your wallet.",
         });
-        return;
+        return "unverified";
       }
       if (result.status === "pending") {
         update({
@@ -2141,7 +2292,7 @@ export function App() {
           message:
             "No included transaction was found. This does not establish failure; check again or inspect your wallet.",
         });
-        return;
+        return "pending";
       }
       if (result.status === "unverified") {
         update({
@@ -2151,7 +2302,7 @@ export function App() {
           message:
             "The read service could not establish consistent transaction and receipt evidence. Keep the hash and check again.",
         });
-        return;
+        return "unverified";
       }
       const { transaction, receipt } = result;
       const plan = tracked.plan;
@@ -2172,7 +2323,7 @@ export function App() {
           message:
             "The included transaction does not match the reviewed sender, Safe, input, value or receipt context. The Safe outcome is unverified.",
         });
-        return;
+        return "unverified";
       }
       const outcome = readSafeExecutionOutcome(plan.proposal, plan.simulation.state.version, {
         status: receipt.status,
@@ -2193,7 +2344,9 @@ export function App() {
               ? "The included gas limit or gas price differs from the simulation. The transaction intent and Safe outcome were checked independently."
               : "The included transaction matches the reviewed sender, Safe, input and value.",
       });
-    } catch {
+      return outcome.status;
+    } catch (failure) {
+      if (automatic?.signal.aborted || !current()) throw failure;
       update({
         ...tracked,
         status: "unverified",
@@ -2201,6 +2354,8 @@ export function App() {
         message:
           "Status could not be verified. Keep the hash and check your wallet or try another status check. Nothing was resubmitted.",
       });
+      if (automatic) throw failure;
+      return "unverified";
     } finally {
       if (token === outcomeRevision.current) setCheckingSubmission(false);
     }
@@ -2313,6 +2468,146 @@ export function App() {
                 : collectingApprovals || pending !== undefined
                   ? "Finish the current action first."
                   : undefined));
+
+  useEffect(() => {
+    if (
+      !["overview", "home", "manage"].includes(view) ||
+      !foreground ||
+      busy ||
+      walletBusy ||
+      activityBusy ||
+      activityProtected ||
+      activityUnreadable ||
+      sessionBookmarks.current
+    )
+      return;
+    const bookmarks = loadSavedSafes();
+    if (bookmarks.warning) return;
+    try {
+      if (
+        safe &&
+        view === "overview" &&
+        bookmarks.safes.some((entry) => activityScope(entry) === activityScope(safe))
+      )
+        activityAutomation.enqueueInitial([safe], loadSafeActivity());
+      const tasks = activityAutomation.take();
+      if (tasks.length)
+        void runActivityBatch(
+          tasks.map((task) => task.query),
+          tasks,
+        );
+    } catch (failure) {
+      setActivityMessage(
+        failure instanceof AppError
+          ? failure.message
+          : "Transaction import is unavailable. Saved Safes are unchanged.",
+      );
+    }
+  }, [
+    safe?.chainId,
+    safe?.safe,
+    view,
+    foreground,
+    busy,
+    walletBusy,
+    activityBusy,
+    activityProtected,
+    activityUnreadable,
+    activityQueue,
+  ]);
+  const currentActivityStore = useMemo(
+    () => loadSafeActivity(),
+    [activityAccounts, activityQueue, activityUnreadable, savedSafes],
+  );
+  const currentActivityAccount = safe
+    ? activityAccounts.find((account) => activityScope(account) === activityScope(safe))
+    : undefined;
+  const currentActivityState = safe
+    ? safeActivityScopeState(currentActivityStore, safe)
+    : undefined;
+  const automaticActivityOffsets: Partial<Record<SafeImportQuery["kind"], number>> = {};
+  if (safe && foreground && !activityBusy && !activityProtected)
+    for (const kind of ["pending", "history"] as const) {
+      const query = automaticContinuationQuery(
+        safe,
+        kind,
+        currentActivityAccount,
+        currentActivityStore,
+      );
+      if (query) automaticActivityOffsets[kind] = query.offset;
+    }
+
+  const submissionKey =
+    submission?.record.status === "submitted"
+      ? `${submission.record.chainId}:${submission.record.safe}:${submission.record.transactionHash}`
+      : undefined;
+  const preparationKey =
+    proposal && wallet && matchingInspection
+      ? JSON.stringify([
+          scopeRevision.current,
+          proposal.safeTxHash,
+          wallet.account,
+          wallet.chainId,
+          matchingInspection.nonce,
+          matchingInspection.threshold,
+          [...matchingInspection.owners].sort(),
+          executionSignatures.map((entry) => `${entry.owner}:${entry.signature}`).sort(),
+        ])
+      : undefined;
+  executionAutomationCallbacks.current = {
+    prepare: (signal, isCurrent) => simulateExecution({ signal, isCurrent }),
+    check: (key, signal, isCurrent) => checkSubmission({ key, signal, isCurrent }),
+    verified: (key) => {
+      const current = submissionRef.current;
+      if (
+        current?.record.status !== "submitted" ||
+        key !==
+          `${current.record.chainId}:${current.record.safe}:${current.record.transactionHash}` ||
+        current.status !== "included" ||
+        !safe ||
+        safe.chainId !== current.record.chainId ||
+        safe.safe !== current.record.safe
+      )
+        return;
+      assetsObservedAt.current = performance.now();
+      setBalanceRevision((value) => value + 1);
+    },
+  };
+  useEffect(() => {
+    preparationAutomation.update(
+      preparationKey && provider
+        ? {
+            key: preparationKey,
+            provider,
+            ready: view === "review" && executionBlocked === undefined,
+            blocked: busy || (walletBusy && !automaticPreparationActive.current),
+            foreground,
+            prepared: executionPlan !== undefined,
+          }
+        : undefined,
+    );
+    submissionMonitor.update(
+      submissionKey && submission
+        ? {
+            key: submissionKey,
+            status: submission.status,
+            foreground,
+            blocked: walletBusy || busy,
+          }
+        : undefined,
+    );
+  });
+  useEffect(() => {
+    if (
+      !foreground ||
+      view !== "overview" ||
+      !safe ||
+      performance.now() - assetsObservedAt.current < 60_000
+    )
+      return;
+    assetsObservedAt.current = performance.now();
+    setBalanceRevision((value) => value + 1);
+  }, [foreground, view, safe?.chainId, safe?.safe]);
 
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
@@ -2460,6 +2755,7 @@ export function App() {
     <ExecutionActions
       key="execution-actions"
       phase={executionPhase}
+      automatic
       disabledReason={executionBlocked}
       error={executionError}
       sender={wallet?.account}
@@ -2838,7 +3134,17 @@ export function App() {
                 blockNumber={submission.blockNumber}
                 message={submission.message}
                 checking={checkingSubmission}
-                onCheck={() => void checkSubmission()}
+                monitoring={
+                  foreground && (monitorState === "checking" || monitorState === "waiting")
+                }
+                onCheck={() => {
+                  if (!submissionMonitor.retry())
+                    void checkSubmission().catch(() =>
+                      setSubmissionWarning(
+                        "The status check could not start. Keep the accepted transaction hash and try again.",
+                      ),
+                    );
+                }}
               />
               <button
                 type="button"
@@ -3358,6 +3664,7 @@ export function App() {
                     onSend={startTokenSend}
                     preferences={trackedTokenPreferences}
                     readCache={tokenReadCache}
+                    assetsRevision={balanceRevision}
                   />
                   <SafeActivity
                     scope={safe}
@@ -3366,14 +3673,26 @@ export function App() {
                     )}
                     transient={activityTransient}
                     currency={selectedChain}
-                    busy={busy || walletBusy || activityBusy}
+                    busy={busy || walletBusy}
+                    importing={activityBusy}
                     warning={activityWarning}
                     paused={activityProtected}
                     reviewFeedback={activityReviewFeedback}
                     onCancelReview={() => invalidate(true)}
                     onContinue={(kind, offset) =>
-                      queueActivityPages([{ chainId: safe.chainId, safe: safe.safe, kind, offset }])
+                      void queueActivityPages([
+                        { chainId: safe.chainId, safe: safe.safe, kind, offset },
+                      ])
                     }
+                    automaticOffsets={automaticActivityOffsets}
+                    automationEpoch={`${currentActivityStore.generation}:${currentActivityState?.epoch}`}
+                    onAutoContinue={(kind, offset) => {
+                      if (!activityControl.current && foreground && !busy && !walletBusy)
+                        void queueActivityPages(
+                          [{ chainId: safe.chainId, safe: safe.safe, kind, offset }],
+                          true,
+                        );
+                    }}
                     onReview={(row, page) => void openActivity(row, page)}
                     onClear={() => void clearActivity(safe)}
                     onExportTransient={activityDownloadRequested}

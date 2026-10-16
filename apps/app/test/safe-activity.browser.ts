@@ -98,7 +98,7 @@ const historyRow: SafeImportRow = {
     executionDate: "2026-10-16T01:01:00Z",
   },
 };
-function sourcePage(kind: "pending" | "history", offset: 0 | 2 | 4 = 0): SafeImportPage {
+function sourcePage(kind: "pending" | "history", offset: number = 0): SafeImportPage {
   const rows =
     offset === 0
       ? kind === "pending"
@@ -130,7 +130,7 @@ function sourcePage(kind: "pending" | "history", offset: 0 | 2 | 4 = 0): SafeImp
     hasMore: kind === "pending",
   });
 }
-function scopedPage(address: string, kind: "pending" | "history", offset: 0 | 2 | 4 = 0) {
+function scopedPage(address: string, kind: "pending" | "history", offset: number = 0) {
   const page = sourcePage(kind, offset);
   if (address === safe) return page;
   return safeImportPageSchema.parse({
@@ -814,7 +814,7 @@ try {
       Reflect.set(window, "resetWritten", false);
     });
     const unconfirmed = await page.evaluate((key) => localStorage.getItem(key), activityKey);
-    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v2"'));
+    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v3"'));
     assert.equal(await page.getByTestId("activity-storage-repair").count(), 1);
     await fields(page);
     await page.getByTestId("cancel-activity-reset").click();
