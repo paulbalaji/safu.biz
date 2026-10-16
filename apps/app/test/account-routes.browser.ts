@@ -957,6 +957,133 @@ async function catalogScenarios(browser: Browser, engine: string) {
     },
   );
 }
+async function accountRetryScenarios(browser: Browser, engine: string) {
+  await serial(
+    [
+      { name: "transaction", path: detail, visible: "activity-calldata-details" },
+      { name: "approval", path: approval, visible: "activity-calldata-details" },
+      { name: "settings", path: `${base}/settings`, visible: "account-section" },
+      { name: "send", path: `${base}/send`, visible: "send-view" },
+      { name: "batch", path: `${base}/batch`, visible: "native-batch-composer" },
+      { name: "contract", path: `${base}/contract`, visible: "contract-interaction" },
+      { name: "import", path: `${base}/import`, visible: "proposal-file" },
+    ],
+    async (scenario) => {
+      const context = await browser.newContext();
+      const calls: string[] = [];
+      let safeReads = 0;
+      try {
+        await context.exposeFunction("routeFixtureWallet", () => {
+          walletCalls++;
+          throw new Error("Retrying an account read cannot request wallet permissions");
+        });
+        await context.addInitScript(
+          ({ activity: source, origin: expectedOrigin }) => {
+            if (location.origin !== expectedOrigin) return;
+            localStorage.setItem("safu.safe-activity.v1", source);
+            Reflect.set(window, "ethereum", {
+              on() {},
+              removeListener() {},
+              request() {
+                const bridge: unknown = Reflect.get(window, "routeFixtureWallet");
+                if (typeof bridge !== "function") throw new Error("Missing wallet ledger");
+                return bridge();
+              },
+            });
+          },
+          { activity, origin },
+        );
+        await context.route("**/*", async (route) => {
+          const request = route.request(),
+            url = new URL(request.url());
+          if (url.origin !== origin) {
+            external.push(url.href);
+            return route.abort();
+          }
+          if (!url.pathname.startsWith("/api/")) return route.continue();
+          calls.push(url.pathname);
+          assert.ok(calls.length <= 5, "One explicit retry has a separate five-read budget");
+          assert.equal(request.method(), "GET", "A read retry cannot inspect or submit");
+          if (url.pathname === "/api/chains")
+            return route.fulfill({
+              json: {
+                chains: [
+                  {
+                    chainId: 31337,
+                    name: "Local fixture",
+                    nativeCurrencySymbol: "ETH",
+                    nativeCurrencyDecimals: 18,
+                  },
+                ],
+              },
+            });
+          assert.equal(url.searchParams.get("chainId"), "31337");
+          if (url.pathname === "/api/token-discovery") {
+            assert.equal(url.searchParams.get("safe"), safe);
+            return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+          }
+          assert.equal(url.searchParams.get("address"), safe);
+          if (url.pathname === "/api/safe") {
+            safeReads++;
+            if (safeReads === 1)
+              return route.fulfill({
+                status: 503,
+                json: {
+                  error: {
+                    code: "fixture_safe_unavailable",
+                    message: "Safe read unavailable in this controlled retry fixture.",
+                  },
+                },
+              });
+            return route.fulfill({
+              json: {
+                chainId: 31337,
+                safe,
+                blockNumber: "123",
+                version: "1.5.0",
+                nonce: "7",
+                owners: owners.map((entry) => entry.address),
+                threshold: 2,
+              },
+            });
+          }
+          assert.equal(url.pathname, "/api/balance", "No unrelated retry work is permitted");
+          return route.fulfill({
+            json: { chainId: 31337, safe, blockNumber: "123", balance: "1000000000000000000" },
+          });
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(10_000);
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.goto(`${origin}${scenario.path}`);
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "Safe read unavailable in this controlled retry fixture." })
+          .waitFor();
+        await expectPath(page, scenario.path);
+        assert.equal(safeReads, 1, "A failed read is not silently retried");
+        assert.equal(await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")), null);
+        const balanceReady = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/api/balance" && response.ok(),
+        );
+        await page.getByRole("button", { name: "Try again", exact: true }).click();
+        await balanceReady;
+        assert.equal(urlPath(page), scenario.path, "Retry preserves the entire destination");
+        await page.getByTestId(scenario.visible).waitFor();
+        if (scenario.name === "approval")
+          await page.locator(`[id='approval-${firstOwnerAddress}']`).waitFor();
+        assert.equal(safeReads, 2);
+        assert.equal(calls.filter((path) => path === "/api/chains").length, 1);
+        assert.equal(calls.filter((path) => path === "/api/balance").length, 1);
+        assert.equal(await page.getByTestId("transaction-review").count(), 0);
+        assert.equal(await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")), null);
+        results.push({ engine, scenario: `retry-${scenario.name}`, path: scenario.path, calls });
+      } finally {
+        await context.close();
+      }
+    },
+  );
+}
 try {
   await serial(
     [chromium, webkit].filter((engine) => !selectedEngine || selectedEngine === engine.name()),
@@ -966,6 +1093,7 @@ try {
       try {
         await serial([1280, 320], (width) => run(browser, engine.name(), width));
         await catalogScenarios(browser, engine.name());
+        await accountRetryScenarios(browser, engine.name());
       } finally {
         await browser.close();
       }

@@ -1083,6 +1083,7 @@ try {
     .click();
   await importing.getByTestId("safe-name").fill("Manual treasury");
   await importing.getByTestId("safe-address").fill(state.safe);
+  assert.equal(new URL(importing.url()).pathname, "/import");
   await emitWalletEvent(importing, "A", "accountsChanged", [ownerB.address]);
   await importing.evaluate(
     () =>
@@ -1100,6 +1101,11 @@ try {
     .getByTestId("status-message")
     .filter({ hasText: /Reading the Safe/ })
     .waitFor();
+  assert.equal(
+    new URL(importing.url()).pathname,
+    "/import",
+    "A pending manual read keeps the populated import route",
+  );
   await emitWalletEvent(importing, "A", "accountsChanged", [ownerA.address]);
   await importing.evaluate(
     () =>
@@ -1117,10 +1123,37 @@ try {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
   assert.equal(await importing.getByTestId("account-overview").count(), 0);
+  assert.equal(
+    new URL(importing.url()).pathname,
+    "/import",
+    "A cancelled manual read cannot commit an account route",
+  );
   assert.equal(await importing.getByTestId("safe-name").inputValue(), "Manual treasury");
   assert.equal(await importing.getByTestId("safe-address").inputValue(), state.safe);
+  const readsBeforeRefusal = apiRequests.filter((path) => path === "/api/safe").length;
+  await importing.getByTestId("safe-address").fill(`${state.safe}9`);
+  await importing.getByTestId("load-safe").click();
+  await importing
+    .getByTestId("app-error")
+    .filter({ hasText: /valid Safe address/ })
+    .waitFor();
+  assert.equal(
+    new URL(importing.url()).pathname,
+    "/import",
+    "A refused manual read keeps the editable import route",
+  );
+  assert.equal(await importing.getByTestId("safe-name").inputValue(), "Manual treasury");
+  assert.equal(await importing.getByTestId("safe-address").inputValue(), `${state.safe}9`);
+  assert.equal(apiRequests.filter((path) => path === "/api/safe").length, readsBeforeRefusal);
+  assert.equal(await importing.evaluate(() => localStorage.getItem("safu.saved-safes.v1")), null);
+  await importing.getByTestId("safe-address").fill(state.safe);
   await importing.getByTestId("load-safe").click();
   await importing.getByTestId("account-overview").waitFor();
+  assert.equal(
+    new URL(importing.url()).pathname,
+    `/safes/${state.chainId}/${state.safe}`,
+    "Only a successful verified import commits the account route",
+  );
   assert.equal(methods.length, beforeManual);
   assert.ok(
     !(await importing.getByTestId("connect-wallet").innerText()).includes(

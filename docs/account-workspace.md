@@ -39,6 +39,11 @@ context; Back/Forward asks before discarding approvals not marked downloaded.
 Reloading or leaving the document uses the browser's unload warning for those
 approvals. A same-page keyboard skip link preserves the open review.
 
+Manual account import stays on its populated form after a refused or cancelled
+read. The app navigates only after a matching Safe response has been validated.
+Retrying an unavailable account preserves the requested transaction, approval,
+settings or composition URL.
+
 Viewing an unsaved Safe by URL reads it without saving a bookmark or connecting a
 wallet. A transaction link locates evidence already retained/imported for that
 chain and Safe. Missing evidence has an explicit unavailable state; the app does

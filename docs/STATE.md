@@ -16,6 +16,9 @@ verification gates. It does not attest a deployed public-chain account.
   retained/imported evidence, with an explicit unavailable state when missing;
   they are not a universal hosted resolver. Undownloaded approvals protect native
   history navigation and document unload; a skip link preserves Review.
+  Manual import retains its form and values after refused/cancelled reads, with
+  navigation only after validated success. Unavailable-account retry retains the
+  complete requested destination.
   Native, tracked and discovered assets share one compact table with full-width
   exact details and secondary management. Standard decoded row summaries, numeric
   nonce ordering and snapshot-qualified position labels replace generic raw rows.

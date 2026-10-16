@@ -1374,11 +1374,13 @@ export function App() {
       }
       if (!chains.some((chain) => chain.chainId === targetChain))
         throw new AppError("Choose a configured network first.");
-      navigation.commit(
+      const accountRoute =
         destination ??
-          safeRoute({ chainId: targetChain, safe: safeAddress(normalized) }, "overview"),
-      );
-      setView("overview");
+        safeRoute({ chainId: targetChain, safe: safeAddress(normalized) }, "overview");
+      if (!remember) {
+        navigation.commit(accountRoute);
+        setView("overview");
+      }
       const result = await api.safe(targetChain, normalized, requestSignal());
       if (token !== revision.current) return;
       if (result.chainId !== targetChain || result.safe !== normalized)
@@ -1407,6 +1409,7 @@ export function App() {
       setChainId(String(targetChain));
       setSafeName(remember ? (bookmark?.name ?? displayName) : displayName);
       setDraft(initialDraft);
+      if (remember) navigation.commit(accountRoute);
       setView(destination?.kind === "compose" ? destination.view : "overview");
       setRenaming(false);
       if (newlySaved) startActivityImport([{ chainId: result.chainId, safe: result.safe }]);
@@ -4291,7 +4294,11 @@ export function App() {
                   {!pending && (
                     <button
                       className="button button-light"
-                      onClick={() => void openAccount(Number(chainId), address, accountName, false)}
+                      onClick={() =>
+                        visitRoute(
+                          parseRoute(`${location.pathname}${location.search}${location.hash}`),
+                        )
+                      }
                     >
                       Try again
                     </button>
