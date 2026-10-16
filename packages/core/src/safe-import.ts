@@ -127,7 +127,7 @@ export const safeImportPageSchema = z
     examined: pageCount,
     rejected: pageCount,
     duplicates: pageCount,
-    nextOffset: z.union([z.literal(2), z.literal(4)]).nullable(),
+    nextOffset: offset.refine((value) => value > 0).nullable(),
     hasMore: z.boolean(),
   })
   .superRefine((page, context) => {

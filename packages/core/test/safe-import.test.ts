@@ -222,6 +222,10 @@ describe("source snapshot canonicalization", () => {
       nextOffset: 2,
       hasMore: true,
     });
+    for (let current = 0; current < 18; current += 2) {
+      const result = normalizeSafeImportPage(raw, { ...query, offset: current }, stamp);
+      expect(safeImportPageSchema.parse(result).nextOffset).toBe(current + 2);
+    }
     expect(normalizeSafeImportPage(raw, { ...query, offset: 18 }, stamp)).toMatchObject({
       nextOffset: null,
       hasMore: true,
