@@ -188,6 +188,7 @@ export function App() {
     baseUnits: string;
   }>();
   const [contractDraft, setContractDraft] = useState<ContractDraft>(emptyContractDraft);
+  const [contractError, setContractError] = useState<string>();
   const [contractReview, setContractReview] = useState<{
     hash: string;
     chainId: number;
@@ -406,6 +407,7 @@ export function App() {
       setError(undefined);
       setNativeBatchError(undefined);
       setSendError(undefined);
+      setContractError(undefined);
       setActivityReviewFeedback(undefined);
       setFeedback(undefined);
       return revision.current;
@@ -1246,6 +1248,7 @@ export function App() {
   }
   function reviewContract(call: EncodedContractCall) {
     if (!safe || !selectedChain || busy || walletBusy || call.chainId !== safe.chainId) return;
+    setContractError(undefined);
     try {
       const next = callProposal(
         safe,
@@ -1262,9 +1265,11 @@ export function App() {
         evidence: call.evidence,
       });
       setProposalSource("contract");
-      void inspect(next);
+      void inspect(next, undefined, "contract");
     } catch {
-      setError("Could not prepare this contract call. Check the account and function inputs.");
+      setContractError(
+        "Could not prepare this contract call. Check the account and function inputs.",
+      );
     }
   }
   function startNativeSend() {
@@ -1414,7 +1419,7 @@ export function App() {
       activity?: ImportedActivityReview;
       activityGeneration?: ActivityGeneration;
     },
-    feedbackTarget: "global" | "batch" | "send" = "global",
+    feedbackTarget: "global" | "batch" | "send" | "contract" = "global",
   ) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
@@ -1531,6 +1536,7 @@ export function App() {
               : "Could not inspect this transaction. Try again.";
         if (feedbackTarget === "batch") setNativeBatchError(message);
         else if (feedbackTarget === "send") setSendError(message);
+        else if (feedbackTarget === "contract") setContractError(message);
         else setError(message);
       }
     } finally {
@@ -3409,6 +3415,7 @@ export function App() {
                 onChange={changeContractDraft}
                 onLookupResult={setContractDraft}
                 onReview={reviewContract}
+                reviewError={contractError}
               />
             </section>
           ) : view === "send" ? (
