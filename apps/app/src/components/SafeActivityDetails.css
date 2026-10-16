@@ -1,0 +1,62 @@
+.safe-activity-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.safe-activity-details-note,
+.safe-activity-details-refusal {
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.safe-activity-details-refusal {
+  color: #8c5737;
+  border-block: 1px solid var(--line);
+}
+.safe-activity-details-context {
+  margin: 0;
+  padding: 0 20px 16px;
+  display: grid;
+  gap: 10px;
+}
+.safe-activity-details-context dt {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.safe-activity-details-context dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  font: 11px/1.7 var(--mono);
+}
+.safe-activity-details .transaction-explanation,
+.safe-activity-details .exact-fields {
+  padding: 20px;
+}
+.safe-activity-details .section-heading {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.safe-activity-details .signed-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.safe-activity-details textarea {
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .safe-activity-details-note,
+  .safe-activity-details-refusal,
+  .safe-activity-details .transaction-explanation,
+  .safe-activity-details .exact-fields {
+    padding: 15px;
+  }
+  .safe-activity-details-context {
+    padding: 0 15px 15px;
+  }
+  .safe-activity-details .signed-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

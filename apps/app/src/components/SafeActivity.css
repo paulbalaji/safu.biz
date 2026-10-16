@@ -133,3 +133,8 @@
 .safe-activity-review-pending {
   color: var(--muted);
 }
+
+.safe-activity-details-toggle {
+  justify-self: start;
+  margin-top: 4px;
+}

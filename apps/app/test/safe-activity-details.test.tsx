@@ -1,0 +1,222 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createProposal, decodeProposal, type SafeProposal } from "@safu/core";
+import type { SafeImportRow } from "@safu/core/safe-import";
+import { zeroAddress, type Hex } from "viem";
+import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
+import { SafeActivity } from "../src/components/SafeActivity.js";
+import { TransactionExplanation } from "../src/components/TransactionExplanation.js";
+
+vi.mock("@safu/core", async (original) => {
+  const actual = await original<typeof import("@safu/core")>();
+  return { ...actual, decodeProposal: vi.fn(actual.decodeProposal) };
+});
+const safe = "0x1111111111111111111111111111111111111111";
+const target = "0x2222222222222222222222222222222222222222";
+const recipient = "0x3333333333333333333333333333333333333333";
+const word = (value: number | bigint) => BigInt(value).toString(16).padStart(64, "0");
+const addressWord = `000000000000000000000000${recipient.slice(2)}`;
+const transfer: Hex = `0xa9059cbb${addressWord}${word(7)}`;
+function make(data: Hex = transfer, operation: 0 | 1 = 0): SafeProposal {
+  return createProposal({
+    chainId: 31337,
+    safe,
+    transaction: {
+      to: target,
+      value: "19",
+      data,
+      operation,
+      safeTxGas: "23",
+      baseGas: "29",
+      gasPrice: "31",
+      gasToken: zeroAddress,
+      refundReceiver: recipient,
+      nonce: "37",
+    },
+  });
+}
+function render(proposal = make()) {
+  return renderToStaticMarkup(<SafeActivityDetails id="details" proposal={proposal} />);
+}
+function batch(entries: number): Hex {
+  const packed = `00${recipient.slice(2)}${word(0)}${word(0)}`.repeat(entries);
+  return `0x8d80ff0a${word(32)}${word(packed.length / 2)}${packed.padEnd(Math.ceil(packed.length / 64) * 64, "0")}`;
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.mocked(decodeProposal).mockClear();
+});
+
+describe("offline imported calldata details", () => {
+  it("binds the interpretation and all ten raw fields to the complete canonical proposal", () => {
+    const proposal = make();
+    const original = JSON.stringify(proposal);
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    const markup = render(proposal);
+    expect(markup).toContain("Transfer call");
+    expect(markup).toContain("ERC-20 call. Token type and behavior are unverified.");
+    expect(markup).toContain("Quantity (base units)");
+    expect(markup).toContain(recipient);
+    expect(markup).toContain("Source execution reports, asset effects and current");
+    for (const [field, value] of Object.entries(proposal.transaction)) {
+      expect(markup).toContain(`data-testid="review-${field}"`);
+      expect(markup).toContain(String(value));
+    }
+    expect(markup).toContain(`data-testid="activity-details-chain">${proposal.chainId}`);
+    expect(markup).toContain(`data-testid="activity-details-safe">${proposal.safe}`);
+    expect(markup).toContain(`data-testid="activity-details-hash">${proposal.safeTxHash}`);
+    expect(markup).not.toContain('data-testid="function-lookup"');
+    expect(markup).not.toContain('data-testid="contract-abi-lookup"');
+    expect(markup).not.toContain("Look up");
+    expect(JSON.stringify(proposal)).toBe(original);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("refuses a replaced same-hash proposal while preserving its actual raw fields", () => {
+    const original = make();
+    expect(render(original)).toContain("Transfer call");
+    const replaced = {
+      ...original,
+      transaction: { ...original.transaction, data: "0xdeadbeef" as Hex },
+    };
+    const markup = render(replaced);
+    expect(markup).toContain('data-testid="activity-details-refusal"');
+    expect(markup).toContain("Raw fields remain below");
+    expect(markup).toContain("0xdeadbeef");
+    expect(markup).toContain(original.safeTxHash);
+    expect(markup).not.toContain('data-testid="transaction-explanation"');
+    expect(markup).not.toContain("Transfer call");
+    expect(vi.mocked(decodeProposal)).toHaveBeenLastCalledWith(replaced);
+  });
+  it.each([
+    ["0x095ea7b3", "Approval call", "Amount or token ID", "ERC-20 / ERC-721"],
+    ["0x23b872dd", "Transfer call", "Amount or token ID", "ERC-20 / ERC-721"],
+  ] as const)("preserves selector ambiguity for %s", (selector, title, quantity, standards) => {
+    const data: Hex =
+      selector === "0x23b872dd"
+        ? `${selector}${addressWord}${addressWord}${word(7)}`
+        : `${selector}${addressWord}${word(7)}`;
+    const markup = render(make(data));
+    expect(markup).toContain(title);
+    expect(markup).toContain(quantity);
+    expect(markup).toContain(standards);
+    expect(markup).toContain("2 compatible interpretations");
+    expect(markup).not.toContain("7 ETH");
+  });
+  it.each(["0xdeadbeef", "0x12"] as const)("keeps unknown or short %s bytes honest", (data) => {
+    const markup = render(make(data));
+    expect(markup).toContain("Contract call");
+    expect(markup).toContain("No built-in candidate matches these bytes");
+    expect(markup).toContain(data);
+    expect(markup).not.toContain("Transfer call");
+  });
+  it("keeps delegatecall context and raw nonzero value separate from forwarded value", () => {
+    const markup = render(make(transfer, 1));
+    expect(markup).toContain("Delegatecall");
+    expect(markup).toContain("Raw value field");
+    expect(markup).toContain("not a separate native transfer");
+    expect(markup).toContain("DELEGATECALL");
+    expect(markup).not.toContain("Send 19");
+  });
+  it("refuses malformed candidate calldata without hiding the raw bytes", () => {
+    const data: Hex = `${transfer}00`;
+    const markup = render(make(data));
+    expect(markup).toContain("not a canonical encoding");
+    expect(markup).toContain(data);
+    expect(markup).not.toContain("Transfer call");
+  });
+  it("labels bounded batch expansion as incomplete rather than a complete call count", () => {
+    const markup = render(make(batch(128), 1));
+    expect(markup).toContain("Possible batch");
+    expect(markup).toContain("127 expanded calls · interpretation incomplete");
+    expect(markup).toContain("shared 128 call limit");
+    expect(markup.match(/data-testid="explanation-call"/g)).toHaveLength(127);
+    expect(markup).toContain("implementation is unverified");
+    expect(markup).not.toContain('data-testid="function-lookup"');
+  });
+  it("does not decode or fetch for closed pending and history rows", () => {
+    const proposal = make();
+    const callbacks = {
+      onContinue: vi.fn(),
+      onReview: vi.fn(),
+      onClear: vi.fn(),
+      onExportTransient: vi.fn(),
+    };
+    const row: SafeImportRow = {
+      proposal,
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      invalidApprovals: 0,
+      unsupportedApprovals: 0,
+      source: {
+        isExecuted: false,
+        isSuccessful: null,
+        transactionHash: null,
+        blockNumber: null,
+        submissionDate: null,
+        executionDate: null,
+      },
+    };
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    const markup = renderToStaticMarkup(
+      <SafeActivity
+        scope={{ chainId: proposal.chainId, safe }}
+        busy={false}
+        paused={false}
+        account={{
+          chainId: proposal.chainId,
+          safe,
+          pages: ["pending", "history"].map((kind, index) => ({
+            schemaVersion: "safu.safe-import.v1",
+            chainId: proposal.chainId,
+            safe,
+            kind: kind === "pending" ? "pending" : "history",
+            offset: 0,
+            source: "safe-transaction-service",
+            retrievedAt: "2026-10-16T00:00:00Z",
+            status: "ok",
+            coverage: "source-page",
+            rows: [
+              {
+                ...row,
+                proposal: index === 0 ? proposal : make("0x"),
+                source: {
+                  ...row.source,
+                  isExecuted: kind === "history",
+                  isSuccessful: kind === "history" ? true : null,
+                },
+              },
+            ],
+            examined: 1,
+            rejected: 0,
+            duplicates: 0,
+            nextOffset: null,
+            hasMore: false,
+          })),
+        }}
+        {...callbacks}
+      />,
+    );
+    expect(markup.match(/data-testid="toggle-activity-details"/g)).toHaveLength(2);
+    expect(markup.match(/aria-expanded="false"/g)).toHaveLength(2);
+    expect(markup).not.toContain('data-testid="activity-calldata-details"');
+    expect(markup).toContain("Source reports success");
+    expect(markup).toContain("not a checked receipt, asset effect or finality proof");
+    expect(decodeProposal).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+    for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();
+  });
+});
+
+describe("transaction explanation lookup policy", () => {
+  it("preserves existing interactive lookups by default and removes both in the offline consumer", () => {
+    const explanation = decodeProposal(make());
+    const existing = renderToStaticMarkup(<TransactionExplanation explanation={explanation} />);
+    const offline = renderToStaticMarkup(
+      <TransactionExplanation explanation={explanation} allowLookups={false} />,
+    );
+    expect(existing).toContain('data-testid="function-lookup"');
+    expect(existing).toContain('data-testid="contract-abi-lookup"');
+    expect(offline).not.toContain('data-testid="function-lookup"');
+    expect(offline).not.toContain('data-testid="contract-abi-lookup"');
+  });
+});
