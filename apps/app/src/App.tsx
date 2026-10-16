@@ -1105,23 +1105,25 @@ export function App() {
       let newlySaved = false;
       const next = remember
         ? updateSafes((current) => {
-            newlySaved = !current.some(
+            const existing = current.find(
               (entry) => entry.chainId === result.chainId && entry.safe === result.safe,
             );
+            newlySaved = existing === undefined;
             return upsertSavedSafe(current, {
               chainId: targetChain,
               safe: result.safe,
-              name: displayName,
+              name: name.trim() || existing?.name || displayName,
             });
           })
         : savedSafes;
-      setActiveId(
-        next.find((saved) => saved.chainId === targetChain && saved.safe === result.safe)?.id,
+      const bookmark = next.find(
+        (saved) => saved.chainId === targetChain && saved.safe === result.safe,
       );
+      setActiveId(bookmark?.id);
       setSafe(result);
       setAddress(result.safe);
       setChainId(String(targetChain));
-      setSafeName(displayName);
+      setSafeName(remember ? (bookmark?.name ?? displayName) : displayName);
       setDraft(initialDraft);
       setView("overview");
       setRenaming(false);

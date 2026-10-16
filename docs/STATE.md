@@ -173,6 +173,9 @@ verification gates. It does not attest a deployed public-chain account.
   import draft while still discarding transaction readiness and unfinished signatures.
   Import rechecks the selected provider, account and membership before saving.
   Saved account names can be edited in discovery or Manage Safes without account RPC.
+  Manual reimport with a blank name preserves the latest saved alias; a supplied
+  name still replaces it. Reimporting the same chain/account does not start a
+  new source snapshot import, and existing fresh-account checks remain in force.
   Discovery rows link to the same network/account in Safe where a known prefix exists;
   opening that link does not select or import an account.
 - Static Astro product website with overview, architecture, security, and roadmap
