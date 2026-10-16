@@ -12,9 +12,11 @@ import { z } from "zod";
 import { chromium, type Request } from "playwright";
 import { getAddress, zeroAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { createProposal, decodeProposal } from "@safu/core";
+import { createProposal, decodeProposal, configuredChainsSchema } from "@safu/core";
 import {
   importJobHandleSchema,
+  importJobScopeSchema,
+  IMPORT_JOB_LIMITS,
   importJobPageResponseSchema,
   importJobExplanationResponseSchema,
   type ImportJobHandle,
@@ -426,7 +428,17 @@ async function browserConsumer() {
     path: string;
     reason: string;
     readKey?: string;
+    metadataId?: number;
   }[] = [];
+  const metadataRequests = new WeakMap<Request, number>();
+  const forwardedMetadata: {
+    method: string;
+    path: string;
+    status: number;
+    bytes: number;
+    delivered: boolean;
+  }[] = [];
+  let capturedHandle: ImportJobHandle | undefined;
   const readOrdinals = new Map<string, number>();
   const keys = new WeakMap<
     Request,
@@ -548,11 +560,62 @@ async function browserConsumer() {
         });
         return;
       }
-      if (
-        url.pathname === "/api/chains" ||
-        url.pathname === "/api/import-jobs" ||
-        /^\/api\/import-jobs\/[a-f0-9]{64}(?:\/(?:pages|explanations))?$/.test(url.pathname)
-      ) {
+      if (url.pathname === "/api/chains" || url.pathname === "/api/import-jobs") {
+        try {
+          const catalog = url.pathname === "/api/chains";
+          assert.equal(url.search, "");
+          assert.equal(request.method(), catalog ? "GET" : "POST");
+          if (!catalog)
+            assert.deepEqual(importJobScopeSchema.parse(request.postDataJSON()), {
+              chainId: 31337,
+              safe: selected,
+            });
+          const response = await route.fetch({
+            maxRetries: 0,
+            maxRedirects: 0,
+            timeout: catalog ? 15000 : 5000,
+          });
+          const body = await response.body();
+          assert.ok(body.byteLength <= 4096);
+          assert.equal(response.status(), catalog ? 200 : 201);
+          if (catalog) {
+            const packet = configuredChainsSchema.parse(JSON.parse(body.toString("utf8")));
+            assert.equal(response.headers()["x-safu-background-imports"], "1");
+            assert.ok(
+              packet.chains.some((chain) => chain.chainId === 31337 && chain.name === "Local"),
+            );
+          } else {
+            assert.equal(capturedHandle, undefined, "Exactly one actual job creation");
+            capturedHandle = importJobHandleSchema.parse(JSON.parse(body.toString("utf8")));
+            assert.deepEqual(capturedHandle.scope, { chainId: 31337, safe: selected });
+            const remaining = Date.parse(capturedHandle.expiresAt) - Date.now();
+            assert.ok(remaining > 0 && remaining <= IMPORT_JOB_LIMITS.ttlMs + 5000);
+          }
+          const captured = {
+            method: request.method(),
+            path: url.pathname,
+            status: response.status(),
+            bytes: body.byteLength,
+            delivered: false,
+          };
+          const id = forwardedMetadata.length;
+          assert.equal(metadataRequests.has(request), false);
+          metadataRequests.set(request, id);
+          forwardedMetadata.push(captured);
+          await route.fulfill({ response, body });
+          captured.delivered = true;
+        } catch {
+          // Never report the sensitive creation capability or raw packet/error.
+          failures.push("Actual metadata packet validation or forwarding failed");
+          try {
+            await route.abort();
+          } catch {
+            failures.push("Metadata request could not be aborted after failure");
+          }
+        }
+        return;
+      }
+      if (/^\/api\/import-jobs\/[a-f0-9]{64}(?:\/(?:pages|explanations))?$/.test(url.pathname)) {
         await route.continue();
         return;
       }
@@ -593,11 +656,13 @@ async function browserConsumer() {
         });
         pendingJobReads.delete(request);
       }
+      const metadataId = metadataRequests.get(request);
       transportNotifications.push({
         method: request.method(),
         path: new URL(request.url()).pathname,
         reason: request.failure()?.errorText ?? "unknown",
         ...(read ? { readKey: read.key } : {}),
+        ...(metadataId === undefined ? {} : { metadataId }),
       });
     });
     tab.on("response", (response) => {
@@ -697,6 +762,12 @@ async function browserConsumer() {
       await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
       await tab.getByTestId("safe-nonce").waitFor();
       assert.equal(await tab.getByTestId("safe-nonce").innerText(), "0");
+      await eventually(async () =>
+        assert.equal(
+          await tab.getByTestId("account-overview").locator(".chain-tag").innerText(),
+          "Local",
+        ),
+      );
     };
     await tab.goto(origin);
     await tab.getByTestId("home-view").waitFor();
@@ -763,6 +834,10 @@ async function browserConsumer() {
       .parse(JSON.parse(handlesText));
     const handle = handles.jobs.find((item) => item.scope.safe === selected);
     assert.ok(handle);
+    assert.ok(
+      capturedHandle && JSON.stringify(capturedHandle) === JSON.stringify(handle),
+      "The browser persisted exactly the real forwarded job handle",
+    );
     const readServerExplanation = async () => {
       const response = await fetch(
         `${origin}/api/import-jobs/${handle.jobId}/explanations?hash=${expected.safeTxHash}`,
@@ -883,8 +958,34 @@ async function browserConsumer() {
         qualifiedBodyNotifications.has(event.readKey),
     );
     assert.equal(completedBodyNotifications.length, qualifiedBodyNotifications.size);
+    const metadataNotifications = transportNotifications.filter((event) => {
+      if (event.reason !== "net::ERR_ABORTED" || event.metadataId === undefined) return false;
+      const captured = forwardedMetadata[event.metadataId];
+      return (
+        captured?.delivered === true &&
+        event.method === captured.method &&
+        event.path === captured.path &&
+        ((event.method === "GET" && event.path === "/api/chains" && captured.status === 200) ||
+          (event.method === "POST" && event.path === "/api/import-jobs" && captured.status === 201))
+      );
+    });
+    assert.equal(
+      new Set(metadataNotifications.map((event) => event.metadataId)).size,
+      metadataNotifications.length,
+    );
+    assert.ok(forwardedMetadata.every((packet) => packet.delivered));
+    assert.equal(forwardedMetadata.filter((packet) => packet.method === "POST").length, 1);
+    assert.equal(
+      forwardedMetadata.length,
+      ledger.filter((entry) => entry.path === "/api/chains" || entry.path === "/api/import-jobs")
+        .length,
+    );
     for (const event of transportNotifications)
-      if (!noContentNotifications.includes(event) && !completedBodyNotifications.includes(event))
+      if (
+        !noContentNotifications.includes(event) &&
+        !completedBodyNotifications.includes(event) &&
+        !metadataNotifications.includes(event)
+      )
         failures.push(`Failed ${event.method} ${event.path}: ${event.reason}`);
     assert.ok(noContentNotifications.length <= 1);
     assert.deepEqual(failures, []);
@@ -919,6 +1020,8 @@ async function browserConsumer() {
       readBarriers,
       noContentNotifications,
       completedBodyNotifications,
+      metadataNotifications,
+      forwardedMetadata,
       mockedAccountReads: mocked,
       walletCalls,
       failures,
@@ -941,6 +1044,7 @@ async function browserConsumer() {
             ?.pages()[0]
             ?.evaluate(() => Reflect.get(window, "__jobBodies")),
           transportNotifications,
+          forwardedMetadata,
           pendingJobReads: [...pendingJobReads].map(([request, startedPhase]) => ({
             path: new URL(request.url()).pathname,
             phase: startedPhase,
