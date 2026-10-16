@@ -468,6 +468,128 @@ async function activityReadFault(page: Page, enabled: boolean) {
 try {
   const activeBrowser = await chromium.launch();
   browser = activeBrowser;
+  await [320, 390, 1280].reduce<Promise<void>>(async (step, width) => {
+    await step;
+    const context = await activeBrowser.newContext({ viewport: { width, height: 844 } });
+    try {
+      const scenario: Scenario = { name: `row-feedback-${width}`, mode: "unknown", status: "ok" };
+      const page = await start(context, scenario);
+      await openSaved(page);
+      const row = page.locator(
+        `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`,
+      );
+      const button = row.getByTestId("open-imported-proposal");
+      await button.click();
+      const failure = row.getByTestId("activity-review-error");
+      await failure.waitFor();
+      const bounds = await failure.boundingBox();
+      assert.ok(
+        bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844,
+        "The clicked row displays its failure within the mobile viewport without scrolling",
+      );
+      assert.match(await failure.innerText(), /could not complete|unavailable|try again/i);
+      assert.equal(await page.getByTestId("transaction-review").count(), 0);
+      assert.equal(inspectReads(scenario).length, 1);
+      assert.equal(sourceReads(scenario).length, 0);
+      assert.equal(await page.getByTestId("activity-review-error").count(), 1);
+      await page.screenshot({ path: resolve(output, `activity-review-error-${width}.png`) });
+      scenario.mode = "current";
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await page.getByTestId("transaction-review").waitFor();
+      await fields(page);
+      assert.equal(
+        inspectReads(scenario).length,
+        2,
+        "Keyboard retry starts exactly one fresh check",
+      );
+      assert.equal(await page.getByTestId("activity-review-error").count(), 0);
+      assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "2 / 2");
+      measurements.push({ scenario: scenario.name, width, inlineFailureBounds: bounds });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
+  await (["cancel", "switch", "timeout"] as const).reduce<Promise<void>>(async (step, action) => {
+    await step;
+    const context = await activeBrowser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const scenario: Scenario = {
+        name: `row-pending-${action}`,
+        mode: "current",
+        status: "ok",
+        hold: "inspect",
+      };
+      const page = await start(context, scenario);
+      await seedActivity(page, initialPages);
+      await openSaved(page);
+      const row = page.locator(
+        `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`,
+      );
+      await row.getByTestId("open-imported-proposal").click();
+      await row.getByTestId("activity-review-pending").waitFor();
+      await assertEventually(() => scenario.entered === true);
+      assert.equal(inspectReads(scenario).length, 1);
+      assert.equal(await page.getByTestId("transaction-review").count(), 0);
+      const release = scenario.release;
+      assert.ok(release);
+      if (action === "timeout") {
+        await row.getByTestId("activity-review-error").waitFor({ timeout: 30_000 });
+        const failure = row.getByTestId("activity-review-error");
+        assert.match(await failure.innerText(), /took too long/);
+        const bounds = await failure.boundingBox();
+        assert.ok(
+          bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844,
+          "Timeout remains visible beside the mobile row",
+        );
+        assert.equal(inspectReads(scenario).length, 1, "Timeout must not retry");
+        release();
+        await pause(100);
+        assert.equal(await page.getByTestId("transaction-review").count(), 0);
+        assert.equal(await page.getByTestId("activity-review-error").count(), 1);
+      } else if (action === "cancel") {
+        await row.getByTestId("cancel-imported-proposal").click();
+        assert.equal(await row.getByTestId("activity-review-pending").count(), 0);
+        assert.equal(await row.getByTestId("activity-review-error").count(), 0);
+        delete scenario.hold;
+        scenario.mode = "unknown";
+        const otherRow = page.locator(
+          `[data-testid=safe-activity-row][data-proposal-hash="${competingRow.proposal.safeTxHash}"]`,
+        );
+        await otherRow.getByTestId("open-imported-proposal").click();
+        await otherRow.getByTestId("activity-review-error").waitFor();
+        release();
+        await pause(100);
+        assert.equal(
+          await row.getByTestId("activity-review-error").count(),
+          0,
+          "Canceled old row cannot replace the new operation's feedback",
+        );
+        assert.equal(await otherRow.getByTestId("activity-review-error").count(), 1);
+        assert.equal(await page.getByTestId("transaction-review").count(), 0);
+        assert.equal(inspectReads(scenario).length, 2);
+      } else {
+        await page.getByTestId("safe-picker-trigger").click();
+        await page
+          .locator(`[data-testid=safe-picker-option][data-safe-address="${otherSafe}"]`)
+          .click();
+        await page.getByTestId("account-overview").waitFor();
+        release();
+        await pause(100);
+        assert.equal(await page.getByTestId("activity-review-pending").count(), 0);
+        assert.equal(await page.getByTestId("activity-review-error").count(), 0);
+        assert.equal(await page.getByTestId("transaction-review").count(), 0);
+        assert.equal(await page.getByTestId("approval-count").count(), 0);
+        assert.equal(inspectReads(scenario).length, 1);
+      }
+      assert.equal(sourceReads(scenario).length, 0);
+      measurements.push({ scenario: scenario.name, inspectReads: inspectReads(scenario).length });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
   const initialContext = await activeBrowser.newContext({
     viewport: { width: 390, height: 900 },
     acceptDownloads: true,
@@ -607,13 +729,23 @@ try {
 
   await (["unknown", "mismatch"] as const).reduce<Promise<void>>(async (step, mode) => {
     await step;
-    const context = await activeBrowser.newContext();
+    const context = await activeBrowser.newContext({ viewport: { width: 390, height: 844 } });
     try {
       const scenario: Scenario = { name: `atomic-${mode}`, mode, status: "ok" };
       const page = await start(context, scenario);
       await openSaved(page);
       await page.getByTestId("open-imported-proposal").first().click();
-      await page.getByTestId("app-error").waitFor();
+      const rowError = page.getByTestId("activity-review-error");
+      await rowError.waitFor();
+      const bounds = await rowError.boundingBox();
+      assert.ok(
+        bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844,
+        "Fresh-state refusal remains visible at the clicked mobile row",
+      );
+      assert.equal(
+        await rowError.locator("xpath=ancestor::li").getAttribute("data-proposal-hash"),
+        proposal.safeTxHash,
+      );
       assert.equal(
         await page.getByTestId("transaction-review").count(),
         0,
@@ -1118,7 +1250,7 @@ try {
 
   await (["hash", "approval"] as const).reduce<Promise<void>>(async (step, invalid) => {
     await step;
-    const context = await activeBrowser.newContext();
+    const context = await activeBrowser.newContext({ viewport: { width: 320, height: 844 } });
     try {
       const scenario: Scenario = {
         name: `invalid-retained-${invalid}`,
@@ -1155,7 +1287,13 @@ try {
       await openSaved(page);
       await page.getByTestId("open-imported-proposal").click();
       if (invalid === "hash") {
-        await page.getByTestId("app-error").waitFor();
+        const rowError = page.getByTestId("activity-review-error");
+        await rowError.waitFor();
+        const bounds = await rowError.boundingBox();
+        assert.ok(
+          bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844,
+          "Local forged-hash refusal is visible at the clicked 320px row",
+        );
         assert.equal(
           inspectReads(scenario).length,
           0,

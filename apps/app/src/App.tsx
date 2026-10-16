@@ -49,7 +49,7 @@ import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
 import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
-import { SafeActivity } from "./components/SafeActivity.js";
+import { SafeActivity, type ActivityReviewFeedback } from "./components/SafeActivity.js";
 import { recoverActivityInput } from "./activity-input.js";
 import {
   type SafeImportPage,
@@ -268,6 +268,7 @@ export function App() {
   const activityControl = useRef<AbortController | undefined>(undefined);
   const activityRevision = useRef(0);
   const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
+  const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
   const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
   const [activeId, setActiveId] = useState<string>();
   const [safeName, setSafeName] = useState("");
@@ -384,6 +385,7 @@ export function App() {
       setExecutionError(undefined);
       setPending(undefined);
       setError(undefined);
+      setActivityReviewFeedback(undefined);
       setFeedback(undefined);
       return revision.current;
     },
@@ -835,6 +837,8 @@ export function App() {
     if (activityOpening.current?.scope === activityScope(scope)) invalidate(true);
     const result = removeSafeActivity(activityAccountsRef.current, scope);
     rememberActivityAccounts(result.accounts);
+    if (activityReviewFeedback && activityScope(activityReviewFeedback) === activityScope(scope))
+      setActivityReviewFeedback(undefined);
     // Clearing another Safe must not release the only unsaved page for this tab.
     const retained = activityRetentionRef.current;
     if (retained?.needsDownload && activityScope(retained.page) !== activityScope(scope)) {
@@ -857,18 +861,32 @@ export function App() {
       activityScope(row.proposal) !== activityScope(safe)
     )
       return;
+    const feedbackScope = {
+      chainId: safe.chainId,
+      safe: safe.safe,
+      hash: row.proposal.safeTxHash,
+    };
     const bookmarks = loadSavedSafes();
     if (
       bookmarks.warning ||
       !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(safe))
     ) {
-      setError("This Safe is no longer saved. Import it again before opening its snapshot.");
+      setActivityReviewFeedback({
+        ...feedbackScope,
+        status: "error",
+        message: "This Safe is no longer saved. Import it again before opening its snapshot.",
+      });
       return;
     }
     const token = invalidate(true);
     const signal = requestSignal();
     const opening = { scope: activityScope(safe), token };
     activityOpening.current = opening;
+    setActivityReviewFeedback({
+      ...feedbackScope,
+      status: "pending",
+      message: "Checking this proposal against the Safe…",
+    });
     setPending("inspection");
     try {
       const recovered = await recoverActivityInput(row, signal);
@@ -886,15 +904,18 @@ export function App() {
           unsupportedApprovals: recovered.unsupportedApprovals,
         },
       });
+      if (token === revision.current && !signal.aborted) setActivityReviewFeedback(undefined);
     } catch (failure) {
       if (token === revision.current)
-        setError(
-          signal.aborted
-            ? "The imported transaction check stopped. Your snapshot is unchanged."
+        setActivityReviewFeedback({
+          ...feedbackScope,
+          status: "error",
+          message: signal.aborted
+            ? "The imported transaction check took too long. Your snapshot is unchanged. Try Review again."
             : failure instanceof AppError
               ? failure.message
               : "This imported transaction could not be verified. Its snapshot is unchanged.",
-        );
+        });
     } finally {
       if (activityOpening.current === opening) activityOpening.current = undefined;
       if (token === revision.current) setPending(undefined);
@@ -1317,6 +1338,8 @@ export function App() {
           : `Nonce conflict: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Prepare a new proposal.`,
       );
     } catch (failure) {
+      // Activity Open owns contextual feedback; preserve every other inspection caller.
+      if (imported?.activity) throw failure;
       if (token === revision.current)
         setError(
           imported && signal.aborted
@@ -3033,6 +3056,8 @@ export function App() {
                     busy={busy || walletBusy || activityBusy}
                     warning={activityWarning}
                     paused={activityProtected}
+                    reviewFeedback={activityReviewFeedback}
+                    onCancelReview={() => invalidate(true)}
                     onContinue={(kind, offset) =>
                       queueActivityPages([{ chainId: safe.chainId, safe: safe.safe, kind, offset }])
                     }

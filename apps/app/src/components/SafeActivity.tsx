@@ -6,6 +6,14 @@ import { activityScope, safeActivityRows, type SafeActivityAccount } from "../sa
 import { downloadJson } from "../proposals.js";
 import "./SafeActivity.css";
 
+export interface ActivityReviewFeedback {
+  chainId: number;
+  safe: SafeImportPage["safe"];
+  hash: SafeImportRow["proposal"]["safeTxHash"];
+  status: "pending" | "error";
+  message: string;
+}
+
 interface Props {
   scope: Pick<SafeImportQuery, "chainId" | "safe">;
   account?: SafeActivityAccount | undefined;
@@ -19,6 +27,8 @@ interface Props {
     | undefined;
   warning?: string | undefined;
   paused: boolean;
+  reviewFeedback?: ActivityReviewFeedback | undefined;
+  onCancelReview?(): void;
   onContinue(kind: SafeImportQuery["kind"], offset: SafeImportQuery["offset"]): void;
   onReview(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
@@ -42,6 +52,8 @@ function ScopedSafeActivity({
   currency,
   warning,
   paused,
+  reviewFeedback,
+  onCancelReview,
   onContinue,
   onReview,
   onClear,
@@ -177,76 +189,117 @@ function ScopedSafeActivity({
               </p>
             )}
             <ol className="safe-activity-list">
-              {rows.map(({ row, page }) => (
-                <li
-                  key={row.proposal.safeTxHash}
-                  data-testid="safe-activity-row"
-                  data-proposal-hash={row.proposal.safeTxHash}
-                >
-                  <div className="safe-activity-transaction">
-                    <strong>Nonce {row.proposal.transaction.nonce}</strong>
-                    <span className="safe-activity-value">
-                      Native value{" "}
-                      {currency?.chainId === scope.chainId
-                        ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
-                        : `${row.proposal.transaction.value} base units`}
-                    </span>
-                    <span>
-                      {row.proposal.transaction.operation === 1
-                        ? "Delegate call"
-                        : row.proposal.transaction.data === "0x"
-                          ? "Native call"
-                          : "Contract call"}
-                    </span>
-                    <code>{row.proposal.transaction.to}</code>
-                    <details className="safe-activity-row-details">
-                      <summary>Source details</summary>
-                      <p>Safe transaction hash</p>
-                      <code>{row.proposal.safeTxHash}</code>
-                      <p>
-                        {row.approvalCandidates.length} compatible approval{" "}
-                        {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}; not
-                        verified until Review.
-                      </p>
-                      {(row.invalidApprovals > 0 || row.unsupportedApprovals > 0) && (
+              {rows.map(({ row, page }) => {
+                const feedback =
+                  reviewFeedback?.chainId === scope.chainId &&
+                  reviewFeedback.safe === scope.safe &&
+                  reviewFeedback.hash === row.proposal.safeTxHash
+                    ? reviewFeedback
+                    : undefined;
+                const feedbackId = `activity-review-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
+                return (
+                  <li
+                    key={row.proposal.safeTxHash}
+                    data-testid="safe-activity-row"
+                    data-proposal-hash={row.proposal.safeTxHash}
+                  >
+                    <div className="safe-activity-transaction">
+                      <strong>Nonce {row.proposal.transaction.nonce}</strong>
+                      <span className="safe-activity-value">
+                        Native value{" "}
+                        {currency?.chainId === scope.chainId
+                          ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+                          : `${row.proposal.transaction.value} base units`}
+                      </span>
+                      <span>
+                        {row.proposal.transaction.operation === 1
+                          ? "Delegate call"
+                          : row.proposal.transaction.data === "0x"
+                            ? "Native call"
+                            : "Contract call"}
+                      </span>
+                      <code>{row.proposal.transaction.to}</code>
+                      <details className="safe-activity-row-details">
+                        <summary>Source details</summary>
+                        <p>Safe transaction hash</p>
+                        <code>{row.proposal.safeTxHash}</code>
                         <p>
-                          {row.invalidApprovals} invalid and {row.unsupportedApprovals} unsupported
-                          approval records omitted. They do not count toward approval.
+                          {row.approvalCandidates.length} compatible approval{" "}
+                          {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}; not
+                          verified until Review.
                         </p>
-                      )}
-                      {kind === "history" && (
-                        <>
+                        {(row.invalidApprovals > 0 || row.unsupportedApprovals > 0) && (
                           <p>
-                            {row.source.isSuccessful === true
-                              ? "Source reports success."
-                              : row.source.isSuccessful === false
-                                ? "Source reports failure."
-                                : "Source reports execution without an outcome."}{" "}
-                            This is not a checked receipt, asset effect or finality proof.
+                            {row.invalidApprovals} invalid and {row.unsupportedApprovals}{" "}
+                            unsupported approval records omitted. They do not count toward approval.
                           </p>
-                          {row.source.transactionHash && (
-                            <>
-                              <p>Reported transaction hash</p>
-                              <code>{row.source.transactionHash}</code>
-                            </>
-                          )}
-                          {row.source.blockNumber && <p>Reported block {row.source.blockNumber}</p>}
-                        </>
-                      )}
-                    </details>
-                  </div>
-                  {kind === "pending" && (
-                    <button
-                      className="button button-light"
-                      data-testid="open-imported-proposal"
-                      disabled={busy}
-                      onClick={() => onReview(row, page)}
-                    >
-                      Review
-                    </button>
-                  )}
-                </li>
-              ))}
+                        )}
+                        {kind === "history" && (
+                          <>
+                            <p>
+                              {row.source.isSuccessful === true
+                                ? "Source reports success."
+                                : row.source.isSuccessful === false
+                                  ? "Source reports failure."
+                                  : "Source reports execution without an outcome."}{" "}
+                              This is not a checked receipt, asset effect or finality proof.
+                            </p>
+                            {row.source.transactionHash && (
+                              <>
+                                <p>Reported transaction hash</p>
+                                <code>{row.source.transactionHash}</code>
+                              </>
+                            )}
+                            {row.source.blockNumber && (
+                              <p>Reported block {row.source.blockNumber}</p>
+                            )}
+                          </>
+                        )}
+                      </details>
+                    </div>
+                    {kind === "pending" && (
+                      <div className="safe-activity-review-action">
+                        {feedback && (
+                          <p
+                            id={feedbackId}
+                            className={
+                              feedback.status === "error"
+                                ? "safe-activity-review-error"
+                                : "safe-activity-review-pending"
+                            }
+                            role={feedback.status === "error" ? "alert" : "status"}
+                            data-testid={
+                              feedback.status === "error"
+                                ? "activity-review-error"
+                                : "activity-review-pending"
+                            }
+                          >
+                            {feedback.message}
+                          </p>
+                        )}
+                        <button
+                          className="button button-light"
+                          data-testid="open-imported-proposal"
+                          aria-describedby={feedback ? feedbackId : undefined}
+                          disabled={busy}
+                          onClick={() => onReview(row, page)}
+                        >
+                          Review
+                        </button>
+                        {feedback?.status === "pending" && onCancelReview && (
+                          <button
+                            className="text-button"
+                            data-testid="cancel-imported-proposal"
+                            onClick={onCancelReview}
+                          >
+                            Cancel check
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
             <div className="safe-activity-page-actions">
               {next !== null && failure?.status !== "unsupported" && (
