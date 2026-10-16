@@ -28,6 +28,7 @@ import {
   proposalInspectionSchema,
   safeAbi,
   SUPPORTED_SAFE_VERSIONS,
+  simulatePackedSafeExecution,
   type SafeVersion,
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
@@ -123,7 +124,10 @@ async function main() {
     transactionHash: Hex;
     nonce: string;
     gasUsed: string;
+    approvals: "typed" | "mixed" | "native-only";
+    nativeV: number[];
   }[] = [];
+  const observedNativeV = new Set<number>();
   try {
     const deadline = Date.now() + 10_000;
     async function waitForAnvil(): Promise<void> {
@@ -191,124 +195,228 @@ async function main() {
         hash: await wallet.sendTransaction({ to: safe, value: parseEther("1") }),
       });
       assert.equal(funding.status, "success");
-      const stem = join(directory, `${variant.version}-${variant.layer}`);
-      const proposalFile = `${stem}-proposal.json`;
-      cli([
-        "propose",
-        "--chain-id",
-        "31337",
-        "--safe",
-        safe,
-        "--to",
-        recipient,
-        "--value",
-        parseEther("0.01").toString(),
-        "--nonce",
-        "0",
-        "--out",
-        proposalFile,
-      ]);
-      const proposal = parseProposal(JSON.parse(await readFile(proposalFile, "utf8")));
-      const inspection = proposalInspectionSchema.parse(
-        JSON.parse(cli(["inspect", "--proposal", proposalFile, "--rpc-url", rpcUrl])),
-      );
-      assert.equal(inspection.version, variant.version);
-      assert.equal(inspection.contractHash, proposal.safeTxHash);
-      assert.equal(inspection.nonceMatches, true);
-      const firstSignatureFile = `${stem}-owner-one.json`;
-      const secondSignatureFile = `${stem}-owner-two.json`;
-      cli(["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", firstSignatureFile], {
-        key: developmentKey(1),
-      });
-      cli(["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", secondSignatureFile], {
-        key: developmentKey(2),
-      });
-      const first = z
-        .array(ownerSignatureSchema)
-        .parse(JSON.parse(await readFile(firstSignatureFile, "utf8")));
-      const second = z
-        .array(ownerSignatureSchema)
-        .parse(JSON.parse(await readFile(secondSignatureFile, "utf8")));
-      const signaturesFile = `${stem}-approvals.json`;
-      await writeFile(signaturesFile, JSON.stringify([...second, ...first]), { mode: 0o600 });
-      cli(
-        ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", `${stem}-nonowner.json`],
-        { key: developmentKey(4), refusal: /not a current Safe owner/ },
-      );
-      cli(
-        [
-          "simulate",
-          "--proposal",
+      async function checkApprovals(mode: "typed" | "mixed" | "native-only", nonceValue: number) {
+        const stem = join(directory, `${variant.version}-${variant.layer}-${mode}`);
+        const proposalFile = `${stem}-proposal.json`;
+        cli([
+          "propose",
+          "--chain-id",
+          "31337",
+          "--safe",
+          safe,
+          "--to",
+          recipient,
+          "--value",
+          parseEther("0.01").toString(),
+          "--nonce",
+          String(nonceValue),
+          "--out",
           proposalFile,
-          "--signatures",
-          firstSignatureFile,
-          "--rpc-url",
-          rpcUrl,
-        ],
-        { key: developmentKey(0), refusal: /Insufficient signatures/ },
-      );
-      cli(
-        [
-          "simulate",
-          "--proposal",
-          proposalFile,
-          "--signatures",
-          signaturesFile,
-          "--rpc-url",
-          rpcUrl,
-        ],
-        { key: developmentKey(0) },
-      );
-      const before = await client.getBalance({ address: recipient });
-      const execution = z
-        .object({ transactionHash: z.string().regex(/^0x[0-9a-f]{64}$/), gasUsed: z.string() })
-        .parse(
-          JSON.parse(
-            cli(
-              [
-                "execute",
-                "--proposal",
-                proposalFile,
-                "--signatures",
-                signaturesFile,
-                "--rpc-url",
-                rpcUrl,
-              ],
-              { key: developmentKey(0) },
-            ),
-          ),
+        ]);
+        const proposal = parseProposal(JSON.parse(await readFile(proposalFile, "utf8")));
+        const inspection = proposalInspectionSchema.parse(
+          JSON.parse(cli(["inspect", "--proposal", proposalFile, "--rpc-url", rpcUrl])),
         );
-      assert.equal(await client.getBalance({ address: recipient }), before + parseEther("0.01"));
-      const nonce = await client.readContract({
-        address: safe,
-        abi: safeAbi,
-        functionName: "nonce",
-      });
-      assert.equal(nonce, 1n);
-      cli(
-        [
-          "execute",
-          "--proposal",
-          proposalFile,
-          "--signatures",
-          signaturesFile,
-          "--rpc-url",
-          rpcUrl,
-        ],
-        { key: developmentKey(0), refusal: /nonce does not match/ },
-      );
-      results.push({
-        version: variant.version,
-        layer: variant.layer,
-        safe,
-        safeTxHash: proposal.safeTxHash,
-        transactionHash: `0x${execution.transactionHash.slice(2)}`,
-        nonce: nonce.toString(),
-        gasUsed: execution.gasUsed,
-      });
-      process.stderr.write(
-        `Verified Safe ${variant.version} ${variant.layer}: canonical hash, owner approvals, native effect, and replay refusal\n`,
-      );
+        assert.equal(inspection.version, variant.version);
+        assert.equal(inspection.contractHash, proposal.safeTxHash);
+        assert.equal(inspection.nonceMatches, true);
+        const firstSignatureFile = `${stem}-owner-one.json`;
+        const secondSignatureFile = `${stem}-owner-two.json`;
+        cli(
+          ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", firstSignatureFile],
+          {
+            key: developmentKey(1),
+          },
+        );
+        cli(
+          ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", secondSignatureFile],
+          {
+            key: developmentKey(2),
+          },
+        );
+        let first = z
+          .array(ownerSignatureSchema)
+          .parse(JSON.parse(await readFile(firstSignatureFile, "utf8")));
+        let second = z
+          .array(ownerSignatureSchema)
+          .parse(JSON.parse(await readFile(secondSignatureFile, "utf8")));
+        assert.ok(
+          [...first, ...second].every((entry) => /1[bc]$/.test(entry.signature)),
+          "CLI sign stays EIP-712-only",
+        );
+        async function nativeApproval(ownerIndex: number) {
+          const owner = owners[ownerIndex];
+          if (!owner) throw new Error("Missing local fixture owner");
+          const raw = await owner.signMessage({ message: { raw: proposal.safeTxHash } });
+          const signature: Hex = `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`;
+          const entry = ownerSignatureSchema.parse({ owner: owner.address, signature });
+          observedNativeV.add(Number.parseInt(signature.slice(-2), 16));
+          return entry;
+        }
+        if (mode === "native-only") first = [await nativeApproval(0)];
+        if (mode !== "typed") second = [await nativeApproval(1)];
+        // The only conversion is fixture generation of Safe's native v. All readers,
+        // exporters, packing and sends below must preserve these original bytes.
+        await writeFile(firstSignatureFile, JSON.stringify(first), { mode: 0o600 });
+        await writeFile(secondSignatureFile, JSON.stringify(second), { mode: 0o600 });
+        const signaturesFile = `${stem}-approvals.json`;
+        await writeFile(signaturesFile, JSON.stringify([...second, ...first]), { mode: 0o600 });
+        cli(
+          [
+            "sign",
+            "--proposal",
+            proposalFile,
+            "--rpc-url",
+            rpcUrl,
+            "--out",
+            `${stem}-nonowner.json`,
+          ],
+          { key: developmentKey(4), refusal: /not a current Safe owner/ },
+        );
+        cli(
+          [
+            "simulate",
+            "--proposal",
+            proposalFile,
+            "--signatures",
+            firstSignatureFile,
+            "--rpc-url",
+            rpcUrl,
+          ],
+          { key: developmentKey(0), refusal: /Insufficient signatures/ },
+        );
+        cli(
+          [
+            "simulate",
+            "--proposal",
+            proposalFile,
+            "--signatures",
+            signaturesFile,
+            "--rpc-url",
+            rpcUrl,
+          ],
+          { key: developmentKey(0) },
+        );
+        const expectedRecords = [...first, ...second].sort((a, b) =>
+          BigInt(a.owner) < BigInt(b.owner) ? -1 : 1,
+        );
+        const expectedPacked: Hex = `0x${expectedRecords.map((entry) => entry.signature.slice(2)).join("")}`;
+        assert.deepEqual(
+          z.array(ownerSignatureSchema).parse(JSON.parse(await readFile(signaturesFile, "utf8"))),
+          [...second, ...first],
+        );
+        const wireCheck = await simulatePackedSafeExecution(
+          proposal,
+          expectedPacked,
+          client,
+          deployer.address,
+        );
+        assert.ok(
+          wireCheck.data.includes(expectedPacked.slice(2)),
+          "Packed simulation preserves original approval bytes",
+        );
+        if (index === 0 && mode === "mixed") {
+          const typedFirst = first[0];
+          if (!typedFirst) throw new Error("Missing typed fixture signature");
+          const retagged: Hex = `0x${typedFirst.signature.slice(2, -2)}${(Number.parseInt(typedFirst.signature.slice(-2), 16) + 4).toString(16)}`;
+          const invalidPacked: Hex = `0x${[...expectedRecords].map((entry) => (entry.owner === typedFirst.owner ? retagged : entry.signature).slice(2)).join("")}`;
+          await assert.rejects(
+            simulatePackedSafeExecution(proposal, invalidPacked, client, deployer.address),
+            /GS026/,
+          );
+          assert.equal(
+            await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+            BigInt(nonceValue),
+          );
+          const duplicateFile = `${stem}-duplicate-owner.json`;
+          await writeFile(duplicateFile, JSON.stringify([...first, await nativeApproval(0)]), {
+            mode: 0o600,
+          });
+          cli(
+            [
+              "simulate",
+              "--proposal",
+              proposalFile,
+              "--signatures",
+              duplicateFile,
+              "--rpc-url",
+              rpcUrl,
+            ],
+            { key: developmentKey(0), refusal: /Duplicate/ },
+          );
+        }
+        const before = await client.getBalance({ address: recipient });
+        const execution = z
+          .object({ transactionHash: z.string().regex(/^0x[0-9a-f]{64}$/), gasUsed: z.string() })
+          .parse(
+            JSON.parse(
+              cli(
+                [
+                  "execute",
+                  "--proposal",
+                  proposalFile,
+                  "--signatures",
+                  signaturesFile,
+                  "--rpc-url",
+                  rpcUrl,
+                ],
+                { key: developmentKey(0) },
+              ),
+            ),
+          );
+        assert.equal(await client.getBalance({ address: recipient }), before + parseEther("0.01"));
+        const nonce = await client.readContract({
+          address: safe,
+          abi: safeAbi,
+          functionName: "nonce",
+        });
+        assert.equal(nonce, BigInt(nonceValue + 1));
+        const receipt = await client.waitForTransactionReceipt({
+          hash: `0x${execution.transactionHash.slice(2)}`,
+        });
+        const eventAbi =
+          variant.version === "1.3.0"
+            ? parseAbi(["event ExecutionSuccess(bytes32 txHash,uint256 payment)"])
+            : parseAbi(["event ExecutionSuccess(bytes32 indexed txHash,uint256 payment)"]);
+        const success = parseEventLogs({
+          abi: eventAbi,
+          eventName: "ExecutionSuccess",
+          logs: receipt.logs.filter((log) => getAddress(log.address) === safe),
+        });
+        assert.equal(success.length, 1);
+        assert.equal(success[0]?.args.txHash, proposal.safeTxHash);
+        cli(
+          [
+            "execute",
+            "--proposal",
+            proposalFile,
+            "--signatures",
+            signaturesFile,
+            "--rpc-url",
+            rpcUrl,
+          ],
+          { key: developmentKey(0), refusal: /nonce does not match/ },
+        );
+        results.push({
+          version: variant.version,
+          layer: variant.layer,
+          safe,
+          safeTxHash: proposal.safeTxHash,
+          transactionHash: `0x${execution.transactionHash.slice(2)}`,
+          nonce: nonce.toString(),
+          gasUsed: execution.gasUsed,
+          approvals: mode,
+          nativeV: [...first, ...second]
+            .map((entry) => Number.parseInt(entry.signature.slice(-2), 16))
+            .filter((v) => v === 31 || v === 32),
+        });
+        process.stderr.write(
+          `Verified Safe ${variant.version} ${variant.layer} ${mode}: canonical hash, original approval bytes, native effect, and replay refusal\n`,
+        );
+      }
+      await checkApprovals("typed", 0);
+      await checkApprovals("mixed", 1);
+      await checkApprovals("native-only", 2);
     }
 
     async function runNext(index: number): Promise<void> {
@@ -318,9 +426,10 @@ async function main() {
       return runNext(index + 1);
     }
     await runNext(0);
-    assert.equal(results.length, 8);
+    assert.equal(results.length, 24);
+    assert.deepEqual([...observedNativeV].sort(), [31, 32]);
     process.stdout.write(
-      `${JSON.stringify({ network: "isolated Anvil", variants: results, verified: ["canonical contract hash", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal"] }, null, 2)}\n`,
+      `${JSON.stringify({ network: "isolated Anvil", variants: results, verified: ["canonical contract hash", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal"] }, null, 2)}\n`,
     );
   } finally {
     if (anvil.exitCode === null && anvil.signalCode === null && anvil.pid) {

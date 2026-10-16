@@ -282,6 +282,22 @@ describe("approval publication CLI boundaries", () => {
       expect(result.stderr).toMatch(/exactly one/);
     },
   );
+  it("rejects native prefixed-hash records before provider, key or broadcast access", async () => {
+    const raw = await account.signMessage({ message: { raw: proposal.safeTxHash } });
+    const native = {
+      owner: account.address,
+      signature: `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`,
+    };
+    await writeFile(
+      preload,
+      "const env=process.env; process.env=new Proxy(env,{get(target,key){if(key==='SAFU_PRIVATE_KEY'){process.stderr.write('AMBIENT_KEY_READ');throw Error('AMBIENT_KEY_READ');}return Reflect.get(target,key);}});globalThis.fetch=()=>{process.stderr.write('UNEXPECTED_NETWORK');throw Error('UNEXPECTED_NETWORK')};",
+    );
+    const result = run(await files([native]));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/EIP-712|signature/);
+    expect(result.stderr).not.toMatch(/AMBIENT_KEY_READ|UNEXPECTED_NETWORK/);
+    expect(result.stdout).toBe("");
+  });
   it("rejects a false claimed owner cryptographically before RPC", async () => {
     const result = run(await files([{ ...signature, owner: publisher }]));
     expect(result.status).toBe(1);

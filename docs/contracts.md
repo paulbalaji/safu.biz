@@ -78,8 +78,11 @@ Initialization is atomic. Decode `ProxyCreation` with that factory's ABI:
 not the singleton, is the account used for reads and execution.
 
 All eight variants use the same EOA transaction hash: all ten signed Safe fields,
-chain ID, and proxy address. Signatures are EIP-712 `r || s || v`, concatenated by
-ascending recovered owner address. No personal-sign fallback is implied.
+chain ID, and proxy address. EOA signatures use `r || s || v`, concatenated by
+ascending recovered owner address. Typed signatures use `v=27/28`; Safe personal-sign
+signatures use `v=31/32` and the Ethereum message prefix over the raw 32-byte Safe
+hash. Imported bytes are preserved. Safu's own signing action remains typed only,
+with no personal-sign fallback. The separate signature publisher remains typed only.
 
 For batching, pack each inner call as operation `uint8(0)`, destination `address`,
 value `uint256`, data length `uint256`, and raw data. Encode

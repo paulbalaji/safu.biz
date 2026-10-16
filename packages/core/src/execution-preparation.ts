@@ -1,5 +1,6 @@
 import { numberToHex, type Address, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
+import { assertSafeEoaSignature } from "./ecdsa.js";
 import {
   attestNativeBatchRuntime,
   requiresNativeBatchRuntime,
@@ -55,8 +56,6 @@ const uint256 = z
   .min(0n)
   .max((1n << 256n) - 1n);
 const hashSchema = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
-const curveOrder = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
-const halfOrder = curveOrder / 2n;
 const successResult = `0x${"0".repeat(63)}1`;
 
 function check(options: SafeExecutionOptions) {
@@ -90,13 +89,13 @@ function packedQuorum(input: Hex, threshold: number): Hex {
     );
   const packed = parsed.data;
   for (let offset = 2; offset < packed.length; offset += 130) {
-    const r = BigInt(`0x${packed.slice(offset, offset + 64)}`);
-    const s = BigInt(`0x${packed.slice(offset + 64, offset + 128)}`);
-    const v = packed.slice(offset + 128, offset + 130);
-    if (r === 0n || r >= curveOrder || s === 0n || s > halfOrder || (v !== "1b" && v !== "1c"))
+    try {
+      assertSafeEoaSignature(`0x${packed.slice(offset, offset + 130)}`);
+    } catch {
       throw new SafeExecutionPreparationError(
-        "Expected canonical low-s EIP-712 EOA signatures with v = 27 or 28",
+        "Expected canonical low-s Safe EOA signatures with v = 27, 28, 31 or 32",
       );
+    }
   }
   return packed;
 }
@@ -280,7 +279,7 @@ export async function prepareSafeExecution(
   );
 }
 
-/** The Safe verifies sorted membership/quorum; this boundary accepts EIP-712 EOA wire format only. */
+/** The Safe verifies sorted membership/quorum for typed or Safe personal-sign EOA wire formats. */
 export async function simulatePackedSafeExecution(
   proposal: SafeProposal,
   packed: Hex,

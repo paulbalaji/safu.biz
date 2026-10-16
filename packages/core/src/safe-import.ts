@@ -7,7 +7,7 @@ import {
   safeTransactionSchema,
   type OwnerSignature,
 } from "./index.js";
-import { assertCanonicalEoaSignature, recoverCanonicalEoaSigner } from "./ecdsa.js";
+import { assertSafeEoaSignature, recoverSafeEoaSigner } from "./ecdsa.js";
 
 export const SAFE_IMPORT_LIMITS = Object.freeze({
   pageSize: 2,
@@ -75,7 +75,7 @@ const candidate = z.unknown().transform((input, context) => {
     return z.NEVER;
   }
   try {
-    assertCanonicalEoaSignature(parsed.data.signature);
+    assertSafeEoaSignature(parsed.data.signature);
   } catch {
     context.addIssue({ code: "custom", message: "Invalid imported approval candidate" });
     return z.NEVER;
@@ -242,14 +242,23 @@ export function normalizeSafeImportPage(
             confirmation.signatureType.length > 40
           )
             invalidApprovals++;
-          else if (confirmation.signatureType !== "EOA") unsupportedApprovals++;
+          else if (
+            confirmation.signatureType !== "EOA" &&
+            confirmation.signatureType !== "ETH_SIGN"
+          )
+            unsupportedApprovals++;
           else {
             const parsed = candidate.safeParse({
               owner: confirmation.owner,
               signature: confirmation.signature,
             });
-            if (parsed.success) approvalCandidates.push(parsed.data);
-            else invalidApprovals++;
+            if (parsed.success) {
+              const v = parsed.data.signature.slice(-2);
+              const native = v === "1f" || v === "20";
+              if ((confirmation.signatureType === "ETH_SIGN") === native)
+                approvalCandidates.push(parsed.data);
+              else invalidApprovals++;
+            } else invalidApprovals++;
           }
         }
         if (seen.has(proposal.safeTxHash)) {
@@ -332,7 +341,7 @@ export async function recoverSafeImportApprovals(
     signal?.throwIfAborted();
     let owner: string | undefined;
     try {
-      owner = await recoverCanonicalEoaSigner(row.proposal.safeTxHash, entry.signature);
+      owner = await recoverSafeEoaSigner(row.proposal.safeTxHash, entry.signature);
     } catch {
       signal?.throwIfAborted();
       invalidApprovals++;

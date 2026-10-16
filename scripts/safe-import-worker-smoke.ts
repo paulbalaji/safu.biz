@@ -295,10 +295,18 @@ async function main() {
       },
     });
     const signatures = await Promise.all(
-      owners.slice(0, 2).map(async (owner) => ({
-        owner: owner.address,
-        signature: await owner.signTypedData(safeTypedData(proposal)),
-      })),
+      owners.slice(0, 2).map(async (owner, index) => {
+        if (index === 0)
+          return {
+            owner: owner.address,
+            signature: await owner.signTypedData(safeTypedData(proposal)),
+          };
+        const raw = await owner.signMessage({ message: { raw: proposal.safeTxHash } });
+        const v = raw.slice(-2);
+        assert.ok(v === "1b" || v === "1c");
+        const signature: Hex = `0x${raw.slice(2, -2)}${v === "1b" ? "1f" : "20"}`;
+        return { owner: owner.address, signature };
+      }),
     );
     assert.equal(
       await client.readContract({
@@ -339,9 +347,13 @@ async function main() {
     const pending = {
       ...row(proposal),
       confirmations: [
-        ...signatures.map((entry) => ({ ...entry, signatureType: "EOA" })),
-        { ...second, owner: first.owner, signatureType: "EOA" },
+        ...signatures.map((entry, index) => ({
+          ...entry,
+          signatureType: index === 0 ? "EOA" : "ETH_SIGN",
+        })),
+        { ...second, owner: first.owner, signatureType: "ETH_SIGN" },
         { owner: first.owner, signature: personal, signatureType: "ETH_SIGN" },
+        { ...second, signatureType: "EOA" },
         { owner: owners[2]?.address, signature: "0x1234", signatureType: "CONTRACT_SIGNATURE" },
       ],
     };
@@ -443,7 +455,7 @@ async function main() {
     assert.equal(sourceLedger.length, 2, "Exactly pending/history source pages, no rescan");
     const report = {
       qualification:
-        "Owned local Osaka Anvil, pristine official Safe1.5 singleton/proxy, genuine2of3 devEOA approvals and unrelated payer, actual workerd/default bounded RPC/browser. ONLY Safe source fetcher injected; source executed/success/transaction/block history values are synthetic unverified claims, not inclusion. Source removed before reload/open/simulation/one send. No public provider/transaction/deployment, physical wallet, source entitlement or edge CPU proof.",
+        "Owned local Osaka Anvil, pristine official Safe1.5 singleton/proxy, genuine mixed typed/native2of3 devEOA approvals and unrelated payer, actual workerd/default bounded RPC/browser. ONLY Safe source fetcher injected; source executed/success/transaction/block history values are synthetic unverified claims, not inclusion. Source removed before reload/open/simulation/one send; original native signature bytes retained. No public provider/transaction/deployment, physical wallet, source entitlement or edge CPU proof.",
       browser: browserResult,
       setup,
       proposal,

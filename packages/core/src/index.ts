@@ -9,7 +9,8 @@ import {
 } from "viem";
 import { z } from "zod";
 import { encodeCanonicalExecuteTransaction } from "./rpc.js";
-import { assertCanonicalEoaSignature, recoverCanonicalEoaSigner } from "./ecdsa.js";
+import { assertSafeEoaSignature, recoverSafeEoaSigner } from "./ecdsa.js";
+export { assertCanonicalEoaSignature } from "./ecdsa.js";
 
 export {
   decodeFunctionCandidates,
@@ -347,12 +348,12 @@ export async function validateOwnerSignatures(
     if (!ownerSet.has(entry.owner))
       throw new Error(`Signer is not a current Safe owner: ${entry.owner}`);
     if (seen.has(entry.owner)) throw new Error(`Duplicate signer: ${entry.owner}`);
-    assertCanonicalEoaSignature(entry.signature);
+    assertSafeEoaSignature(entry.signature);
     seen.add(entry.owner);
   }
   await Promise.all(
     entries.map(async (entry) => {
-      const recovered = await recoverCanonicalEoaSigner(canonical.safeTxHash, entry.signature);
+      const recovered = await recoverSafeEoaSigner(canonical.safeTxHash, entry.signature);
       if (getAddress(recovered) !== entry.owner) {
         throw new Error(`Signature does not match proposal and owner: ${entry.owner}`);
       }

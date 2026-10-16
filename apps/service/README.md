@@ -207,7 +207,8 @@ recovery, coverage and local acceptance scope.
 
 ## Execution reads
 
-Simulation accepts only a strict canonical proposal, packed EIP-712 EOA quorum
+Simulation accepts only a strict canonical proposal, packed EOA quorum
+with typed (`v=27/28`) or Safe personal-sign (`v=31/32`) signatures,
 and sender address. There is no caller-selected RPC, state override or transaction
 submission endpoint. Contract-selected CCIP Read gateways are disabled. The browser policy requires zero signed refund gas price,
 zero gas token and zero refund receiver; other imported proposals remain reviewable

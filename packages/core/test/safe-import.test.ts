@@ -286,7 +286,7 @@ describe("explicit imported EOA approval recovery", () => {
     });
     expect(result.proposal).toEqual(base);
   });
-  it.each(["ETH_SIGN", "CONTRACT_SIGNATURE", "APPROVED_HASH", "P256", "UNKNOWN"])(
+  it.each(["CONTRACT_SIGNATURE", "APPROVED_HASH", "P256", "UNKNOWN"])(
     "never converts or recovers unsupported %s",
     async (signatureType) => {
       const row = normalized([{ ...a, signatureType }]);
@@ -298,6 +298,39 @@ describe("explicit imported EOA approval recovery", () => {
       });
     },
   );
+  it("matches supported source labels to original wire bytes and hydrates native approvals", async () => {
+    const raw = await alice.signMessage({ message: { raw: base.safeTxHash } });
+    const native = {
+      owner: alice.address,
+      signature: `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`,
+      signatureType: "ETH_SIGN",
+    };
+    const row = normalized([native, b]);
+    const roundtrip = safeImportRowSchema.parse(JSON.parse(JSON.stringify(row)));
+    const recovered = await recoverSafeImportApprovals(roundtrip);
+    expect(recovered.signatures).toHaveLength(2);
+    expect(recovered.signatures.find((entry) => entry.owner === alice.address)?.signature).toBe(
+      native.signature,
+    );
+    expect(recovered.invalidApprovals).toBe(0);
+    for (const bad of [
+      { ...native, signatureType: "EOA" },
+      { ...a, signatureType: "ETH_SIGN" },
+    ]) {
+      const refused = normalized([bad]);
+      expect(refused.approvalCandidates).toEqual([]);
+      expect(refused.invalidApprovals).toBe(1);
+      expect(refused.unsupportedApprovals).toBe(0);
+    }
+    const all = await recoverSafeImportApprovals(
+      normalized([native, a, { ...b, signatureType: "ETH_SIGN", signature: native.signature }]),
+    );
+    expect(all.signatures).toHaveLength(1);
+    expect(all.signatures[0]?.signature).toBe(native.signature);
+    expect(all.duplicates).toBe(1);
+    expect(all.invalidApprovals).toBe(1);
+    expect(all.unsupportedApprovals).toBe(0);
+  });
   it("distinguishes malformed syntax, unsupported mode and cryptographic owner/domain mismatches", async () => {
     const otherDomain = await approval(
       alice,
