@@ -2,8 +2,9 @@
 
 This Worker serves the browser assets and a read-only Safe inspection API. It
 does not hold owner keys, sign, submit transactions, or persist proposals.
-Optional account discovery uses Safe's hosted index only to suggest import
-candidates; state, membership, proposal inspection and signing checks use RPC.
+Optional account discovery and transaction import use Safe's hosted index for
+import suggestions and partial source snapshots. State, membership, proposal
+inspection and signing checks use RPC.
 
 ## RPC configuration
 
@@ -40,20 +41,21 @@ override it for a development fixture. The combined configuration is capped at
 
 ## API
 
-| Route                                                   | Result                                                                                  |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET /api/discovery/chains`                             | Configured chain IDs with optional candidate-index coverage                             |
-| `GET /api/discovery?chainId=1&owner=…&offset=0`         | Up to 20 candidate Safe addresses and local pagination offset                           |
-| `POST /api/import/verify`                               | Fresh owner membership for at most four selected accounts                               |
-| `GET /api/health`                                       | `{ "status": "ok" }`                                                                    |
-| `GET /api/function-signatures?selector=0xa9059cbb`      | Optional unverified public function signatures for exactly one selector                 |
-| `GET /api/chains`                                       | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
-| `GET /api/safe?chainId=1&address=…`                     | Safe state at one fetched block                                                         |
-| `GET /api/balance?chainId=1&address=…`                  | Native balance and its fetched block, in exact base units                               |
-| `GET /api/token-discovery?chainId=1&safe=…&pageKey=…`   | Explicit bounded token suggestions with unverified symbol labels                        |
-| `POST /api/proposal/simulate`                           | Bounded exact-quorum simulation with recognized runtime identity                        |
-| `GET /api/execution?chainId=1&safe=…&transactionHash=…` | Read-only transaction and canonical receipt evidence                                    |
-| `POST /api/proposal/inspect`                            | Canonical proposal inspection at one fetched block                                      |
+| Route                                                         | Result                                                                                  |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /api/discovery/chains`                                   | Configured chain IDs with optional candidate-index coverage                             |
+| `GET /api/discovery?chainId=1&owner=…&offset=0`               | Up to 20 candidate Safe addresses and local pagination offset                           |
+| `GET /api/safe-import?chainId=1&safe=…&kind=pending&offset=0` | One bounded pending or history source page; no current authority                        |
+| `POST /api/import/verify`                                     | Fresh owner membership for at most four selected accounts                               |
+| `GET /api/health`                                             | `{ "status": "ok" }`                                                                    |
+| `GET /api/function-signatures?selector=0xa9059cbb`            | Optional unverified public function signatures for exactly one selector                 |
+| `GET /api/chains`                                             | Configured chains with IDs, names, `nativeCurrencySymbol`, and `nativeCurrencyDecimals` |
+| `GET /api/safe?chainId=1&address=…`                           | Safe state at one fetched block                                                         |
+| `GET /api/balance?chainId=1&address=…`                        | Native balance and its fetched block, in exact base units                               |
+| `GET /api/token-discovery?chainId=1&safe=…&pageKey=…`         | Explicit bounded token suggestions with unverified symbol labels                        |
+| `POST /api/proposal/simulate`                                 | Bounded exact-quorum simulation with recognized runtime identity                        |
+| `GET /api/execution?chainId=1&safe=…&transactionHash=…`       | Read-only transaction and canonical receipt evidence                                    |
+| `POST /api/proposal/inspect`                                  | Canonical proposal inspection at one fetched block                                      |
 
 Balance reads pin `eth_getBalance` to a fetched block after checking the provider chain ID.
 They are refreshed independently from account state and never establish signing readiness.
@@ -174,6 +176,34 @@ automatically forever. Selected import
 verification uses the RPC bucket and the same ten-second deadline; cancellation
 stops queued account reads. Responses and logs never include API keys or provider
 connection strings.
+
+## Optional transaction import
+
+`GET /api/safe-import` accepts one `chainId`, `safe`, and `kind` (`pending` or
+`history`), plus an optional `offset` (0, 2 or 4; defaults to 0). Unknown and repeated
+parameters are refused. It uses the same reviewed 25-network index
+map, existing optional server-only `SAFE_API_KEY`, source-start budget and discovery
+admission slots. Unsupported chains return an explicit status without contacting
+the source. The route makes one fixed-origin GET, never follows source URLs or
+retries, and has a three-second total deadline. Declared and actual streamed JSON
+bytes are capped at 1 MiB with strict UTF-8 and JSON content type. Each page has at
+most two records, each bounded to 128 KiB calldata and 256 confirmation records.
+
+The shared `@safu/core/safe-import` normalizer verifies all signed transaction fields
+and canonical hash. It projects supported EOA approval candidates, omitting malformed
+and unsupported entries with explicit counts. The Worker does not recover signers
+or establish current owners, nonce or quorum. Explicit browser Review checks every
+candidate before deduplication and then uses fresh ordinary proposal inspection.
+`ok`, `unsupported`, `unavailable`, `rate_limited` and `auth_required` retain distinct
+source outcomes without raw upstream errors. No server-side snapshot persistence
+or source cache is introduced.
+
+Anonymous access is exploration only under Safe's published limits. Optional
+binding support does not establish a plan, quota or applicable use/retention
+permission. Before sustained usage, establish those independently and verify
+bounded authenticated access. Source failures preserve manual/file workflows.
+See [transaction import](../../docs/safe-activity.md) for browser persistence,
+recovery, coverage and local acceptance scope.
 
 ## Execution reads
 

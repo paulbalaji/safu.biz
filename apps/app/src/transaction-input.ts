@@ -1,6 +1,7 @@
 import { parseProposal, type SafeProposal } from "@safu/core";
 import type { recoverPublishedEoaSignatures } from "@safu/core/approval-publication";
 import { AppError, MAX_JSON_BYTES } from "./api.js";
+import { createOperationYield } from "./operation-yield.js";
 
 type RecoveredEvidence = Awaited<ReturnType<typeof recoverPublishedEoaSignatures>>;
 export type TransactionInputRecovery = Pick<
@@ -52,31 +53,7 @@ export async function recoverTransactionInput(
   if (version !== "safu.approval-evidence.v1")
     throw new AppError("Open a canonical Safu proposal or combined approval evidence file.");
 
-  let channel: MessageChannel | undefined;
-  let clearPendingTurn: (() => void) | undefined;
-  const yieldNext =
-    options.yield ??
-    (() =>
-      new Promise<void>((finish, fail) => {
-        const current = (channel ??= new MessageChannel());
-        const clear = () => {
-          current.port1.onmessage = null;
-          signal.removeEventListener("abort", stop);
-          clearPendingTurn = undefined;
-        };
-        const stop = () => {
-          clear();
-          fail(signal.reason);
-        };
-        clearPendingTurn = clear;
-        current.port1.onmessage = () => {
-          clear();
-          finish();
-        };
-        signal.addEventListener("abort", stop, { once: true });
-        if (signal.aborted) stop();
-        else current.port2.postMessage(null);
-      }));
+  const turns = createOperationYield(signal, options.yield);
   signal.throwIfAborted();
   try {
     const { recoverPublishedEoaSignatures: recover } =
@@ -84,11 +61,7 @@ export async function recoverTransactionInput(
     signal.throwIfAborted();
     const recovered = await recover(input, {
       signal,
-      yield: async () => {
-        signal.throwIfAborted();
-        await yieldNext();
-        signal.throwIfAborted();
-      },
+      yield: turns.next,
     });
     signal.throwIfAborted();
     return {
@@ -107,8 +80,6 @@ export async function recoverTransactionInput(
       "This combined approval evidence could not be recovered. Check the complete evidence file.",
     );
   } finally {
-    clearPendingTurn?.();
-    channel?.port1.close();
-    channel?.port2.close();
+    turns.close();
   }
 }

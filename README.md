@@ -112,9 +112,15 @@ account snapshot, not a promise of execution; refresh before continuing. Collect
 is local to the open review and is lost on leaving or reloading, so download first.
 Files are limited to 16 and 1 MiB total per import, with at most 256 entries.
 Saved bookmarks contain only network, address,
-and name in browser storage; no signing material or authority state is persisted. A separate, explicit execution action submits a complete owner quorum through the connected wallet. Once the observed quorum is collected, review foregrounds fee-payer connection, simulation and execution; extra owner approval remains optional. Signed fields and the full hash stay visible before those actions.
-The browser still exchanges pending proposals as files; it does not display a
-hosted pending queue or publish proposals through the browser.
+and name in browser storage. Optional transaction snapshots use a separate store
+and can include public approval candidates; neither store establishes authority. A separate, explicit execution action submits a complete owner quorum through the connected wallet. Once the observed quorum is collected, review foregrounds fee-payer connection, simulation and execution; extra owner approval remains optional. Signed fields and the full hash stay visible before those actions.
+Importing a Safe also requests small recent pending-proposal and multisig-history
+pages from Safe's optional index. Retained snapshots remain usable when that source
+is unavailable, and opening an account does not refresh them. Review rechecks the
+full proposal and compatible approvals before fresh account inspection. Files still
+exchange new proposals and approvals; there is no hosted authoritative pending
+queue or browser publication. See [transaction import](docs/safe-activity.md) for
+partial coverage, explicit continuation, cleanup and source-access limits.
 
 **Interact with contract** looks up a source-associated ABI for an explicit target,
 then prepares a zero-native-value call from named, typed inputs. It enters the same
@@ -165,6 +171,8 @@ personal accounts; the explicitly approved Alchemy project is the RPC exception.
 pnpm exec playwright install chromium
 pnpm app:smoke
 pnpm app:native-batch-worker
+SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity
+SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 
 The browser smoke fixture owns a local Anvil chain and Worker, deploys the pinned

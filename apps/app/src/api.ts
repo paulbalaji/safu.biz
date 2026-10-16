@@ -24,6 +24,11 @@ import {
   tokenDiscoveryResponseSchema,
   type TokenDiscoveryQuery,
 } from "@safu/core/token-discovery";
+import {
+  safeImportQuerySchema,
+  safeImportPageSchema,
+  type SafeImportQuery,
+} from "@safu/core/safe-import";
 
 export const MAX_JSON_BYTES = 1024 * 1024;
 export class AppError extends Error {
@@ -99,6 +104,22 @@ async function request<T>(
 }
 
 export const api = {
+  safeImport: async (input: SafeImportQuery, signal: AbortSignal) => {
+    const query = safeImportQuerySchema.parse(input);
+    const page = await request(
+      `/api/safe-import?${new URLSearchParams({ chainId: String(query.chainId), safe: query.safe, kind: query.kind, offset: String(query.offset) })}`,
+      safeImportPageSchema,
+      signal,
+    );
+    if (
+      page.chainId !== query.chainId ||
+      page.safe !== query.safe ||
+      page.kind !== query.kind ||
+      page.offset !== query.offset
+    )
+      throw new AppError("The imported transactions do not match this Safe or requested page.");
+    return page;
+  },
   tokenDiscovery: (input: TokenDiscoveryQuery, signal: AbortSignal) => {
     const query = tokenDiscoveryQuerySchema.parse(input);
     const params = new URLSearchParams({ chainId: String(query.chainId), safe: query.safe });

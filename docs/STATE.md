@@ -13,6 +13,20 @@ verification gates. It does not attest a deployed public-chain account.
 
 - One personal `paulbalaji/safu.biz` monorepo, MIT first-party source and explicit
   third-party notices. No private organization dependency is required.
+- [Import-time transaction snapshots](safe-activity.md) retain recent pending
+  proposals and multisig history alongside saved accounts. Initial import requests
+  one two-row page per category for up to four Safes; later groups/pages require
+  explicit continuation. Home, account switching and reload do not rescan the index.
+  Source approval candidates are rechecked cryptographically on Review before fresh
+  account inspection; history remains an unverified source claim. A separate bounded
+  browser store retains public approval capabilities until explicit cleanup. Failed
+  writes preserve one identified tab-only page. Accepted records pause further
+  imports until their download is requested, their own snapshot is cleared or
+  that Safe is removed; empty/source-failure pages do not require a backup. Clearing another Safe or a
+  healthy storage notification cannot silently release that protection. Source
+  failures preserve saved bookmarks and manual/file workflows. Sustained production
+  source access remains separately qualified; no Safe API plan/key is provisioned
+  by this implementation.
 - Browser address, calldata and transaction JSON fields retain malformed pastes for
   explicit refusal instead of clipping them into accepted prefixes. Existing
   canonical address, 128 KiB calldata and 1 MiB UTF-8 import limits apply before
@@ -51,7 +65,8 @@ verification gates. It does not attest a deployed public-chain account.
   RPC coverage, unverified current authority and unattested publisher status.
   The existing exact-receipt importer separately observes fresh Safe state.
   `pnpm history:demo` exercises discovery, import and execution on an owned Anvil.
-  No public publisher, broad index or browser history integration is provided.
+  No public publisher or broad index is provided. Browser Safe-index snapshots
+  are a separate import path, not onchain publication discovery.
 - Browser app with named local Safe bookmarks, a real native balance overview,
   guided single-call Send → Review → Approval, and advanced canonical proposal import/review,
   injected EOA wallet approval, and CLI-compatible JSON export. Signing rechecks

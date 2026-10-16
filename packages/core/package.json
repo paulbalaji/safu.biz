@@ -30,6 +30,10 @@
     "./approval-publication": {
       "types": "./dist/approval-publication.d.ts",
       "import": "./dist/approval-publication.js"
+    },
+    "./safe-import": {
+      "types": "./dist/safe-import.d.ts",
+      "import": "./dist/safe-import.js"
     }
   },
   "scripts": {

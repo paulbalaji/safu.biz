@@ -1,0 +1,369 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Browser, Page, Request } from "playwright";
+import { type Address, type Hex } from "viem";
+import {
+  encodeExecuteTransaction,
+  parseProposal,
+  validateAndPackSignatures,
+  type OwnerSignature,
+  type SafeProposal,
+} from "@safu/core";
+import { safeImportPageSchema } from "@safu/core/safe-import";
+import { z } from "zod";
+
+interface Input {
+  origin: string;
+  safe: Address;
+  proposal: SafeProposal;
+  competing: SafeProposal;
+  history: SafeProposal;
+  signatures: OwnerSignature[];
+  payer: Address;
+  reportDirectory: string;
+  sourceCalls(): readonly { url: string; available: boolean }[];
+  rpcCalls(): readonly { method: string; params?: unknown[] | undefined }[];
+  removeSource(): void;
+  submit(transaction: { data: Hex; gas: bigint; gasPrice: bigint }): Promise<Hex>;
+}
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+async function fields(page: Page, proposal: SafeProposal) {
+  await Promise.all(
+    Object.entries(proposal.transaction).map(async ([field, value]) => {
+      const element = page.getByTestId(`review-${field}`);
+      assert.equal(await element.isVisible(), true);
+      assert.equal(
+        field === "data" ? await element.inputValue() : (await element.textContent())?.trim(),
+        field === "operation" ? "0 · CALL" : String(value),
+        `Exact signed ${field}`,
+      );
+    }),
+  );
+  assert.equal(
+    (await page.getByTestId("proposal-hash").textContent())?.trim(),
+    proposal.safeTxHash,
+  );
+}
+const storeSchema = z.strictObject({
+  schemaVersion: z.literal("safu.safe-activity.v1"),
+  pages: z.array(safeImportPageSchema).length(2),
+});
+const submissionSchema = z.strictObject({
+  from: z.string(),
+  to: z.string(),
+  data: z.string().regex(/^0x[0-9a-f]+$/),
+  value: z.literal("0x0"),
+  gas: z.string().regex(/^0x[0-9a-f]+$/),
+  gasPrice: z.string().regex(/^0x[0-9a-f]+$/),
+  chainId: z.literal("0x7a69"),
+  type: z.literal("0x0"),
+});
+/** Source-only synthetic index; every browser API/chain response is from the actual Worker/Anvil. */
+export async function runSafeImportWorkerBrowser(browser: Browser, input: Input) {
+  const origin = new URL(input.origin).origin;
+  assert.equal(new URL(origin).hostname, "127.0.0.1");
+  await mkdir(input.reportDirectory, { recursive: true });
+  const context = await browser.newContext({
+    acceptDownloads: true,
+    viewport: { width: 1280, height: 900 },
+    extraHTTPHeaders: { "CF-Connecting-IP": "198.51.100.183" },
+  });
+  const methods: string[] = [],
+    errors: string[] = [],
+    external: string[] = [];
+  const api: { path: string; method: string; body: string | null }[] = [];
+  let transactionHash: Hex | undefined;
+  let reviewedFees: { gas: bigint; gasPrice: bigint } | undefined;
+  try {
+    const packed = await validateAndPackSignatures(
+      input.proposal,
+      input.signatures,
+      input.signatures.map((entry) => entry.owner),
+      2,
+    );
+    const expectedData = encodeExecuteTransaction(input.proposal, packed);
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    page.on("request", (request: Request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/"))
+        api.push({
+          path: url.pathname + url.search,
+          method: request.method(),
+          body: request.postData(),
+        });
+    });
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.route("**/*", async (route) => {
+      if (new URL(route.request().url()).origin === origin) await route.continue();
+      else {
+        external.push(route.request().url());
+        await route.abort();
+      }
+    });
+    await page.exposeFunction("__safuImportWallet", async (serialized: string) => {
+      const request: unknown = JSON.parse(serialized);
+      assert.ok(object(request));
+      const method = String(request.method);
+      methods.push(method);
+      if (method === "eth_accounts" || method === "eth_requestAccounts")
+        return JSON.stringify([input.payer]);
+      if (method === "eth_chainId") return JSON.stringify("0x7a69");
+      assert.equal(
+        method,
+        "eth_sendTransaction",
+        "No signing, approval, fallback or retry capability is exposed",
+      );
+      const [transaction] = z.array(submissionSchema).length(1).parse(request.params);
+      assert.ok(transaction);
+      assert.equal(transaction.from, input.payer);
+      assert.equal(transaction.to, input.safe);
+      assert.equal(transaction.data, expectedData);
+      assert.ok(BigInt(transaction.gas) > 0n && BigInt(transaction.gas) <= 16_777_216n);
+      assert.ok(BigInt(transaction.gasPrice) > 0n);
+      assert.ok(reviewedFees, "Only explicitly reviewed simulation conditions may be sent");
+      assert.equal(BigInt(transaction.gas), reviewedFees.gas);
+      assert.equal(BigInt(transaction.gasPrice), reviewedFees.gasPrice);
+      transactionHash = await input.submit({
+        data: expectedData,
+        gas: BigInt(transaction.gas),
+        gasPrice: BigInt(transaction.gasPrice),
+      });
+      return JSON.stringify(transactionHash);
+    });
+    await page.addInitScript(() =>
+      Reflect.set(globalThis, "ethereum", {
+        async request(request: unknown) {
+          const bridge: unknown = Reflect.get(globalThis, "__safuImportWallet");
+          if (typeof bridge !== "function") throw new Error("Local import wallet missing");
+          const result: unknown = await bridge(JSON.stringify(request));
+          if (typeof result !== "string") throw new Error("Invalid wallet response");
+          return JSON.parse(result);
+        },
+        on() {},
+        removeListener() {},
+      }),
+    );
+    await page.goto(origin);
+    await page.getByTestId("home-view").waitFor();
+    assert.equal(input.sourceCalls().length, 0);
+    assert.equal(input.rpcCalls().length, 0);
+    assert.deepEqual(methods, []);
+    await page.getByTestId("add-safe").click();
+    await page.getByTestId("safe-name").fill("Imported local Safe");
+    await page.getByTestId("chain-select").selectOption("31337");
+    await page.getByTestId("safe-address").fill(input.safe);
+    assert.equal(input.sourceCalls().length, 0, "Typing a Safe never consults the index");
+    assert.equal(input.rpcCalls().length, 0);
+    assert.deepEqual(methods, []);
+    await page.getByTestId("load-safe").click();
+    await page.getByTestId("account-overview").waitFor();
+    await page.getByTestId("safe-activity").waitFor();
+    await page
+      .locator(
+        `[data-testid="safe-activity-row"][data-proposal-hash="${input.history.safeTxHash}"]`,
+      )
+      .waitFor();
+    assert.equal(input.sourceCalls().length, 2);
+    assert.ok(input.sourceCalls().every((call) => call.available));
+    const storedText = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
+    assert.ok(storedText);
+    const stored = storeSchema.parse(JSON.parse(storedText));
+    assert.equal(
+      stored.pages.reduce((count, entry) => count + entry.rows.length, 0),
+      3,
+    );
+    const pending = stored.pages.find((entry) => entry.kind === "pending");
+    const row = pending?.rows.find(
+      (entry) => entry.proposal.safeTxHash === input.proposal.safeTxHash,
+    );
+    assert.ok(row);
+    assert.deepEqual(row.proposal, input.proposal);
+    assert.equal(
+      row.approvalCandidates.length,
+      3,
+      "Cryptographically bad claimed owner is retained only as an unverified candidate",
+    );
+    assert.equal(row.unsupportedApprovals, 2);
+    assert.equal(row.invalidApprovals, 0);
+    const mainRow = page.locator(
+      `[data-testid="safe-activity-row"][data-proposal-hash="${input.proposal.safeTxHash}"]`,
+    );
+    const competitor = page.locator(
+      `[data-testid="safe-activity-row"][data-proposal-hash="${input.competing.safeTxHash}"]`,
+    );
+    assert.equal(
+      await competitor.count(),
+      1,
+      "Competing proposals at the same nonce are not collapsed",
+    );
+    const history = page.getByTestId("safe-activity-history");
+    assert.equal(
+      await history.getByTestId("open-imported-proposal").count(),
+      0,
+      "Indexed execution history is read-only",
+    );
+    await history.getByText("Source details", { exact: true }).click();
+    assert.match(
+      await history.innerText(),
+      /not a checked receipt, asset effect or finality proof/i,
+    );
+    assert.match(await history.innerText(), /Reported block 42/);
+    assert.equal(methods.length, 0, "Import never connects, signs or submits automatically");
+    const geometry: { stage: "overview" | "review"; width: number; scroll: number }[] = [];
+    async function capture(stage: "overview" | "review") {
+      await [320, 390, 768, 1280].reduce(async (previous, width) => {
+        await previous;
+        await page.setViewportSize({ width, height: 900 });
+        if (stage === "review") await fields(page, input.proposal);
+        const size = await page.evaluate(() => ({
+          width: innerWidth,
+          scroll: document.documentElement.scrollWidth,
+        }));
+        assert.ok(size.scroll <= size.width);
+        geometry.push({ stage, ...size });
+        await page.screenshot({
+          path: join(input.reportDirectory, `safe-import-${stage}-${width}.png`),
+          fullPage: true,
+        });
+      }, Promise.resolve());
+    }
+    await capture("overview");
+    input.removeSource();
+    const beforeReloadSource = input.sourceCalls().length;
+    await page.reload();
+    await page.getByTestId("home-view").waitFor();
+    assert.equal(
+      input.sourceCalls().length,
+      beforeReloadSource,
+      "Reload does not consult Safe infrastructure",
+    );
+    await page.getByTestId("saved-safe-card").filter({ hasText: "Imported local Safe" }).click();
+    await page.getByTestId("account-overview").waitFor();
+    await mainRow.waitFor();
+    assert.equal(
+      input.sourceCalls().length,
+      beforeReloadSource,
+      "Opening a saved Safe does not rescan",
+    );
+    assert.deepEqual(methods, []);
+    const beforeOpenRpc = input.rpcCalls().length;
+    await mainRow.getByTestId("open-imported-proposal").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await fields(page, input.proposal);
+    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    const provenance = page.getByTestId("imported-activity-review");
+    await provenance.waitFor();
+    assert.match(await provenance.innerText(), /1 invalid/);
+    assert.match(await provenance.innerText(), /2 unsupported/);
+    assert.match(await provenance.innerText(), /unverified/i);
+    await capture("review");
+    assert.ok(
+      input.rpcCalls().length > beforeOpenRpc,
+      "Explicit Review consults actual current Safe authority",
+    );
+    assert.deepEqual(methods, [], "Recovered approvals do not request a new wallet signature");
+    const recovered: unknown = JSON.parse(await page.getByTestId("signature-output").inputValue());
+    const sorted = (entries: OwnerSignature[]) =>
+      entries.slice().sort((left, right) => (BigInt(left.owner) < BigInt(right.owner) ? -1 : 1));
+    assert.deepEqual(
+      recovered,
+      sorted(input.signatures),
+      "Unsupported and invalid candidate claims never count toward quorum",
+    );
+    const exported = page.waitForEvent("download");
+    await page.getByTestId("export-proposal").click();
+    const exportedPath = await (await exported).path();
+    assert.ok(exportedPath);
+    assert.deepEqual(
+      parseProposal(JSON.parse(await readFile(exportedPath, "utf8"))),
+      input.proposal,
+    );
+    const connect = (await page.getByTestId("execution-connect-wallet").count())
+      ? page.getByTestId("execution-connect-wallet")
+      : page.getByTestId("connect-wallet");
+    await connect.click();
+    await page.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
+    await page
+      .getByTestId("status-message")
+      .filter({ hasText: /network fee payer/i })
+      .waitFor();
+    await page.getByTestId("simulate-execution").click();
+    const summary = page.getByTestId("simulation-summary");
+    await summary.waitFor();
+    const gas = await summary
+      .getByText("Gas limit", { exact: true })
+      .locator("..")
+      .locator("dd")
+      .innerText();
+    const gasPrice = await summary
+      .getByText("Gas price", { exact: true })
+      .locator("..")
+      .locator("dd")
+      .innerText();
+    assert.match(gas, /^[0-9]+ gas units$/);
+    assert.match(gasPrice, /^[0-9]+ wei per gas$/);
+    reviewedFees = {
+      gas: BigInt(gas.replace(" gas units", "")),
+      gasPrice: BigInt(gasPrice.replace(" wei per gas", "")),
+    };
+    await fields(page, input.proposal);
+    await page.getByTestId("execute-transaction").click();
+    await page.getByTestId("submission-hash").waitFor();
+    assert.ok(transactionHash);
+    assert.equal(await page.getByTestId("submission-hash").inputValue(), transactionHash);
+    assert.equal(methods.filter((method) => method === "eth_sendTransaction").length, 1);
+    assert.ok(
+      !methods.some((method) =>
+        ["eth_signTypedData_v4", "eth_sign", "personal_sign", "wallet_sendTransaction"].includes(
+          method,
+        ),
+      ),
+    );
+    await page.getByTestId("check-submission").click();
+    await page
+      .getByTestId("submission-status")
+      .filter({ hasText: "Safe execution verified" })
+      .waitFor();
+    assert.equal(
+      input.sourceCalls().length,
+      2,
+      "Source is unavailable throughout Review/simulation/execution",
+    );
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    return {
+      transactionHash,
+      api,
+      walletMethods: methods,
+      geometry,
+      originalSourceCalls: beforeReloadSource,
+      storedBytes: Buffer.byteLength(storedText),
+      recoveredCurrentApprovals: 2,
+      invalidClaimedOwnerExcluded: true,
+      unsupportedApprovalsExcluded: 2,
+    };
+  } catch (error) {
+    const page = context.pages()[0];
+    if (page) {
+      await writeFile(
+        join(input.reportDirectory, "failure.json"),
+        JSON.stringify(
+          { api, methods, errors, external, body: await page.locator("body").innerText() },
+          null,
+          2,
+        ),
+      );
+      await page.screenshot({ path: join(input.reportDirectory, "failure.png"), fullPage: true });
+    }
+    throw error;
+  } finally {
+    await context.close();
+  }
+}

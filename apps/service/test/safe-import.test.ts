@@ -1,0 +1,474 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  toFunctionSelector,
+  zeroAddress,
+} from "viem";
+import { createProposal } from "@safu/core";
+import { SAFE_IMPORT_LIMITS, safeImportPageSchema } from "@safu/core/safe-import";
+import { createApp } from "../src/index.js";
+import { readSafeImportPage } from "../src/safe-import.js";
+
+const safe = "0x1111111111111111111111111111111111111111";
+const recipient = "0x2222222222222222222222222222222222222222";
+const stamp = "2026-10-16T12:00:00.000Z";
+const query = { chainId: 31337, safe, kind: "pending", offset: 0 } as const;
+const path = `/api/safe-import?chainId=31337&safe=${safe}&kind=pending`;
+const env = {
+  SAFU_RPC_URLS_JSON: JSON.stringify({
+    "31337": { name: "Local", rpcUrl: "http://127.0.0.1:8545" },
+  }),
+};
+const proposal = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    to: recipient,
+    value: "9",
+    data: "0x",
+    operation: 0,
+    safeTxGas: "0",
+    baseGas: "0",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+    nonce: "0",
+  },
+});
+function row() {
+  return {
+    safe,
+    ...proposal.transaction,
+    safeTxHash: proposal.safeTxHash,
+    confirmations: [],
+    isExecuted: false,
+    isSuccessful: null,
+    transactionHash: null,
+    blockNumber: null,
+    submissionDate: stamp,
+    executionDate: null,
+  };
+}
+const source = (
+  results: unknown[] = [row()],
+  count = results.length,
+  next: string | null = null,
+) => ({ count, next, results });
+const response = () => Response.json(source());
+function fixture(
+  fetcher = vi.fn<typeof fetch>().mockImplementation(async () => response()),
+  now = () => Date.parse(stamp),
+) {
+  const clientFactory = vi.fn(() => {
+    throw new Error("Must not create an RPC client for indexed snapshots");
+  });
+  return {
+    app: createApp({
+      safeImportFetch: fetcher,
+      discoveryChainPrefixes: { 31337: "fixture" },
+      clientFactory,
+      now,
+    }),
+    fetcher,
+    clientFactory,
+  };
+}
+async function direct(fetcher: typeof fetch, signal = new AbortController().signal) {
+  return readSafeImportPage({ query, retrievedAt: stamp, prefix: "fixture", signal, fetcher });
+}
+const continuation = (offset = 2) => {
+  const url = new URL(
+    `https://api.safe.global/tx-service/fixture/api/v2/safes/${safe}/multisig-transactions/`,
+  );
+  url.search = new URLSearchParams({
+    executed: "false",
+    ordering: "nonce,created",
+    trusted: "true",
+    limit: "2",
+    offset: String(offset),
+  }).toString();
+  return url;
+};
+afterEach(() => vi.useRealTimers());
+
+describe("bounded optional Safe source activity", () => {
+  it("requests one fixed source page with native global fetch receiver, not a chain client", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(function (this: unknown) {
+      expect(this).toBe(globalThis);
+      return Promise.resolve(response());
+    });
+    const { app, clientFactory } = fixture(fetcher);
+    const result = await app.request(path, {}, { ...env, SAFE_API_KEY: "synthetic.key" });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("Cache-Control")).toBe("no-store");
+    const packet = safeImportPageSchema.parse(await result.json());
+    expect(packet).toMatchObject({
+      ...query,
+      status: "ok",
+      coverage: "source-page",
+      retrievedAt: stamp,
+    });
+    expect(packet.rows[0]?.proposal).toEqual(proposal);
+    expect(clientFactory).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0] ?? [];
+    expect(String(url)).toBe(continuation(0).toString());
+    expect(init?.redirect).toBe("manual");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic.key");
+    expect(JSON.stringify(packet)).not.toContain("synthetic.key");
+  });
+  it("uses history ordering and locally derived continuation; never follows returned URLs", async () => {
+    const next = continuation();
+    next.searchParams.set("executed", "true");
+    next.searchParams.set("ordering", "-nonce,-created");
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json(
+        source(
+          [
+            { ...row(), isExecuted: true },
+            { ...row(), isExecuted: true },
+          ],
+          10,
+          next.toString(),
+        ),
+      ),
+    );
+    const { app } = fixture(fetcher);
+    const packet = safeImportPageSchema.parse(
+      await (await app.request(path.replace("pending", "history"), {}, env)).json(),
+    );
+    expect(packet).toMatchObject({ status: "ok", nextOffset: 2, hasMore: true, duplicates: 1 });
+    const url = new URL(String(fetcher.mock.calls[0]?.[0]));
+    expect(url.searchParams.get("ordering")).toBe("-nonce,-created");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    "&extra=x",
+    "&chainId=31337",
+    "&safe=x",
+    "&kind=history",
+    "&offset=6",
+    "&offset=02",
+    "&offset=-2",
+    "&offset=2&offset=2",
+  ])("rejects unknown, repeated and malformed query %s before source work", async (suffix) => {
+    const { app, fetcher } = fixture();
+    expect((await app.request(path + suffix, {}, env)).status).toBe(400);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each(["?chainId=0", "?chainId=031337", "?chainId=9007199254740992"])(
+    "rejects malformed chain grammar %s",
+    async (start) => {
+      const { app, fetcher } = fixture();
+      const result = await app.request(
+        `/api/safe-import${start}&safe=${safe}&kind=pending`,
+        {},
+        env,
+      );
+      expect(result.status).toBe(400);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+  it("reports configured/source unsupported contexts without any fetch or RPC", async () => {
+    const { app, fetcher } = fixture();
+    expect(safeImportPageSchema.parse(await (await app.request(path, {}, {})).json()).status).toBe(
+      "unsupported",
+    );
+    expect(
+      safeImportPageSchema.parse(
+        await (await app.request(path.replace("31337", "31338"), {}, env)).json(),
+      ).status,
+    ).toBe("unsupported");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each([
+    [401, "auth_required"],
+    [403, "auth_required"],
+    [429, "rate_limited"],
+    [500, "unavailable"],
+    [302, "unavailable"],
+  ])(
+    "makes source HTTP %s explicit without reflecting body or retrying",
+    async (status, expected) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response("provider SECRET https://bad.invalid/KEY", {
+          status: Number(status),
+          headers: { Location: "https://bad.invalid" },
+        }),
+      );
+      const packet = await direct(fetcher);
+      expect(packet.status).toBe(expected);
+      expect(packet.rows).toEqual([]);
+      expect(JSON.stringify(packet)).not.toContain("SECRET");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each([
+    "https://evil.invalid/",
+    continuation(4).toString(),
+    continuation().toString() + "&limit=2",
+    continuation().toString().replace("fixture", "other"),
+    continuation().toString() + "#ignored",
+    continuation().toString().replace(safe, recipient),
+    continuation().toString().replace("executed=false", "executed=true"),
+  ])("rejects mismatched source continuation %s and does not request it", async (next) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json(source([row(), row()], 10, next)));
+    expect((await direct(fetcher)).status).toBe("unavailable");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("caps the third page even with a valid offset-six source continuation", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json(source([row(), row()], 100, continuation(6).toString())));
+    expect(
+      await readSafeImportPage({
+        query: { ...query, offset: 4 },
+        prefix: "fixture",
+        signal: new AbortController().signal,
+        fetcher,
+        retrievedAt: stamp,
+      }),
+    ).toMatchObject({ status: "ok", hasMore: true, nextOffset: null });
+  });
+  it.each([
+    { "content-type": "text/html" },
+    { "content-type": "application/json", "content-length": "1048577" },
+    { "content-type": "application/json", "content-length": "oops" },
+  ])("cancels rejected headers before consuming bodies %j", async (headers) => {
+    const cancel = vi.fn();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(new ReadableStream({ cancel }), { headers }));
+    expect((await direct(fetcher)).status).toBe("unavailable");
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+  it.each([undefined, "1"])(
+    "bounds actual stream bytes despite absent/lying content length %s",
+    async (declared) => {
+      const cancel = vi.fn();
+      const headers = new Headers({ "Content-Type": "application/json" });
+      if (declared) headers.set("Content-Length", declared);
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(SAFE_IMPORT_LIMITS.responseBytes + 1));
+            },
+            cancel,
+          }),
+          { headers },
+        ),
+      );
+      expect((await direct(fetcher)).status).toBe("unavailable");
+      expect(cancel).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("rejects invalid UTF8, malformed JSON and overlong source records", async () => {
+    const bodies = [
+      new Uint8Array([0xc3, 0x28]),
+      "{",
+      JSON.stringify(source([row(), row(), row()])),
+    ];
+    await bodies.reduce<Promise<void>>(async (previous, body) => {
+      await previous;
+      expect(
+        (
+          await direct(
+            vi
+              .fn<typeof fetch>()
+              .mockResolvedValue(
+                new Response(body, { headers: { "Content-Type": "application/json" } }),
+              ),
+          )
+        ).status,
+      ).toBe("unavailable");
+    }, Promise.resolve());
+  });
+  it("preserves valid neighbors and reports forged records rather than silent empty success", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json(source([row(), { ...row(), value: "10" }])));
+    expect(await direct(fetcher)).toMatchObject({
+      status: "ok",
+      examined: 2,
+      rejected: 1,
+      rows: [{ proposal }],
+    });
+  });
+  it("reflects no source/transport error details and never retries", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error("https://provider.invalid/API_KEY SECRET"));
+    const result = await direct(fetcher);
+    expect(result.status).toBe("unavailable");
+    expect(JSON.stringify(result)).not.toMatch(/SECRET|API_KEY|provider.invalid/);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("stops stalled body work promptly on caller cancellation and cancels the stream", async () => {
+    const cancel = vi.fn();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(new ReadableStream({ cancel }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const controller = new AbortController();
+    const pending = direct(fetcher, controller.signal);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    expect((await pending).status).toBe("unavailable");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+  it("physically aborts after three seconds, never queues a second source read", async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(new ReadableStream({ cancel }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const pending = direct(fetcher);
+    await vi.advanceTimersByTimeAsync(3001);
+    expect((await pending).status).toBe("unavailable");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("never starts already-aborted work and cancels a late fetch body without parsing", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response());
+    expect((await direct(fetcher, controller.signal)).status).toBe("unavailable");
+    expect(fetcher).not.toHaveBeenCalled();
+    let deliver: ((value: Response) => void) | undefined;
+    const late = vi.fn<typeof fetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          deliver = resolve;
+        }),
+    );
+    const live = new AbortController();
+    const pending = direct(late, live.signal);
+    live.abort();
+    expect((await pending).status).toBe("unavailable");
+    const cancel = vi.fn();
+    deliver?.(
+      new Response(new ReadableStream({ cancel }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+  it("shares the Safe source two-starts/second limit with existing owner discovery", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => response());
+    const discoveryFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ count: 0, next: null, results: [] }));
+    let time = Date.parse(stamp);
+    const app = createApp({
+      safeImportFetch: fetcher,
+      discoveryFetch,
+      discoveryChainPrefixes: { 31337: "fixture" },
+      now: () => time,
+    });
+    expect(safeImportPageSchema.parse(await (await app.request(path, {}, env)).json()).status).toBe(
+      "ok",
+    );
+    expect(
+      (await app.request(`/api/discovery?chainId=31337&owner=${recipient}`, {}, env)).status,
+    ).toBe(200);
+    expect(safeImportPageSchema.parse(await (await app.request(path, {}, env)).json()).status).toBe(
+      "rate_limited",
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    time += 1000;
+    expect(safeImportPageSchema.parse(await (await app.request(path, {}, env)).json()).status).toBe(
+      "ok",
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("shares indexed concurrency while leaving ordinary current Safe reads available", async () => {
+    let time = Date.parse(stamp);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(
+        async () =>
+          new Response(new ReadableStream(), { headers: { "Content-Type": "application/json" } }),
+      );
+    const client = createPublicClient({
+      transport: custom({
+        request: async ({ method, params }) => {
+          if (method === "eth_chainId") return "0x7a69";
+          if (method === "eth_blockNumber") return "0x10";
+          if (method !== "eth_call") throw new Error("Unexpected RPC");
+          const data = Array.isArray(params) ? params[0]?.data : undefined;
+          if (data === toFunctionSelector("VERSION()"))
+            return encodeAbiParameters([{ type: "string" }], ["1.5.0"]);
+          if (data === toFunctionSelector("nonce()"))
+            return encodeAbiParameters([{ type: "uint256" }], [0n]);
+          if (data === toFunctionSelector("getThreshold()"))
+            return encodeAbiParameters([{ type: "uint256" }], [1n]);
+          return encodeAbiParameters([{ type: "address[]" }], [[recipient]]);
+        },
+        retryCount: 0,
+      }),
+    });
+    const clientFactory = vi.fn(() => client);
+    const app = createApp({
+      safeImportFetch: fetcher,
+      discoveryChainPrefixes: { 31337: "fixture" },
+      clientFactory,
+      now: () => time,
+    });
+    const controllers = [new AbortController(), new AbortController()];
+    const pending = controllers.map((controller) =>
+      Promise.resolve(
+        app.request(
+          new Request(`https://local.test${path}`, { signal: controller.signal }),
+          undefined,
+          env,
+        ),
+      ),
+    );
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      time += 1000;
+      expect(
+        safeImportPageSchema.parse(await (await app.request(path, {}, env)).json()).status,
+      ).toBe("rate_limited");
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect((await app.request(`/api/safe?chainId=31337&address=${safe}`, {}, env)).status).toBe(
+        200,
+      );
+      expect(clientFactory).toHaveBeenCalledTimes(1);
+    } finally {
+      controllers.forEach((controller) => controller.abort());
+      await Promise.all(pending);
+    }
+    time += 1000;
+    fetcher.mockImplementation(async () => response());
+    expect(safeImportPageSchema.parse(await (await app.request(path, {}, env)).json()).status).toBe(
+      "ok",
+    );
+  });
+  it("shares the existing thirty/minute IP accounting, without global quota claims", async () => {
+    let time = Date.parse(stamp);
+    const { app, fetcher } = fixture(undefined, () => time);
+    const statuses = await Array.from({ length: 31 }).reduce<Promise<string[]>>(
+      async (previous, _, index) => {
+        const results = await previous;
+        time = Date.parse(stamp) + index * 1000;
+        const packet = safeImportPageSchema.parse(await (await app.request(path, {}, env)).json());
+        return [...results, packet.status];
+      },
+      Promise.resolve([]),
+    );
+    expect(statuses.slice(0, 30)).toEqual(Array.from({ length: 30 }, () => "ok"));
+    expect(statuses[30]).toBe("rate_limited");
+    expect(fetcher).toHaveBeenCalledTimes(30);
+  });
+});
