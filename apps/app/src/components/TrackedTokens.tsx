@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   safeTokenReferenceSchema,
   type SafeStateSnapshot,
@@ -6,26 +6,29 @@ import {
   type SafeTokenSnapshot,
 } from "@safu/core";
 import { formatUnits } from "viem";
-import { api, AppError } from "../api.js";
+import { AppError } from "../api.js";
 import { Icon } from "../Icon.js";
 import {
   TRACKED_TOKENS_KEY,
   MAX_TRACKED_TOKENS,
   addTrackedToken,
   loadTrackedTokens,
-  readTrackedTokens,
   removeTrackedToken,
-  tokenIdentity,
   tokenScope,
   updateTrackedTokens,
 } from "../tracked-tokens.js";
+import { tokenSuggestions, useAssetTokenReads, useAssetsVisible } from "../assets-automation.js";
 import "./TrackedTokens.css";
 import { TokenDiscovery } from "./TokenDiscovery.js";
 
-type TokenResult = { snapshot: SafeTokenSnapshot } | { unavailable: string };
+export type TokenResult = { snapshot: SafeTokenSnapshot } | { unavailable: string };
 /** Only settled display observations for the current Safe; never authority or persisted metadata. */
 export interface TokenReadCache {
   results: Record<string, TokenResult>;
+  readAt?: Record<string, number>;
+  scope?: string;
+  revision?: string;
+  hidden?: readonly string[];
 }
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
@@ -62,12 +65,14 @@ export function TrackedTokens({
   onSend,
   preferences,
   readCache,
+  assetsRevision = 0,
 }: {
   safe: SafeStateSnapshot;
   disabled: boolean;
   onSend(snapshot: SafeTokenSnapshot): void;
   preferences: ReturnType<typeof useTrackedTokenPreferences>;
   readCache: TokenReadCache;
+  assetsRevision?: number;
 }) {
   const { records, warning, mutate } = preferences;
   const [adding, setAdding] = useState(false);
@@ -86,7 +91,10 @@ export function TrackedTokens({
     wasAdding.current = adding;
   }, [adding]);
   const [refresh, setRefresh] = useState(0);
-  const [results, setResults] = useState(readCache.results);
+  const visible = useAssetsVisible();
+  const [discovered, setDiscovered] = useState({ revision: "", addresses: "" });
+  const [hidden, setHidden] = useState<readonly string[]>(() => readCache.hidden ?? []);
+  const revision = `${assetsRevision}:${refresh}`;
   const scope = tokenScope(safe);
   // Unrelated account storage changes must not cancel this account's held reads.
   const tokenAddresses = records
@@ -105,44 +113,39 @@ export function TrackedTokens({
         : [],
     [tokenAddresses, safe.chainId, safe.safe],
   );
-  useEffect(() => {
-    const control = new AbortController();
-    const retained: Record<string, TokenResult> = {};
-    for (const entry of tokens) {
-      const previous = readCache.results[entry.token];
-      if (previous) retained[entry.token] = previous;
+  const candidatesChanged = useCallback(
+    (addresses: readonly string[]) => {
+      setDiscovered({ revision, addresses: addresses.join(",") });
+    },
+    [revision],
+  );
+  const candidateAddresses = discovered.revision === revision ? discovered.addresses : "";
+  const observedTokens = useMemo(() => {
+    const unique = new Map(tokens.map((entry) => [entry.token, entry]));
+    for (const token of candidateAddresses ? candidateAddresses.split(",") : []) {
+      const entry = safeTokenReferenceSchema.parse({
+        chainId: safe.chainId,
+        safe: safe.safe,
+        token,
+      });
+      unique.set(entry.token, entry);
     }
-    readCache.results = retained;
-    setResults(retained);
-    void readTrackedTokens(
-      tokens.filter((entry) => !retained[entry.token]),
-      control.signal,
-      (entry, signal) =>
-        api.token(
-          entry.chainId,
-          entry.safe,
-          entry.token,
-          AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
-        ),
-      (entry, result) => {
-        const snapshot = "value" in result ? result.value : undefined;
-        const matches = snapshot && tokenIdentity(snapshot) === tokenIdentity(entry);
-        readCache.results = {
-          ...readCache.results,
-          [entry.token]: matches
-            ? { snapshot }
-            : {
-                unavailable:
-                  "error" in result && result.error instanceof AppError
-                    ? result.error.message.slice(0, 160)
-                    : "Could not read this token. Try again later.",
-              },
-        };
-        setResults(readCache.results);
-      },
-    );
-    return () => control.abort();
-  }, [tokens, refresh, readCache]);
+    return [...unique.values()];
+  }, [tokens, candidateAddresses, safe.chainId, safe.safe]);
+  const results = useAssetTokenReads(
+    observedTokens,
+    scope,
+    revision,
+    readCache,
+    !disabled && visible,
+    refresh,
+  );
+
+  function refreshAssets() {
+    tokenSuggestions.invalidate(safe);
+    readCache.results = {};
+    setRefresh((value) => value + 1);
+  }
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,11 +191,7 @@ export function TrackedTokens({
               type="button"
               data-testid="refresh-tokens"
               aria-label="Refresh token balances"
-              onClick={() => {
-                readCache.results = {};
-                setResults({});
-                setRefresh((value) => value + 1);
-              }}
+              onClick={refreshAssets}
               disabled={disabled}
             >
               <Icon name="refresh" />
@@ -216,6 +215,18 @@ export function TrackedTokens({
         safe={safe}
         tracked={tokens}
         disabled={disabled}
+        revision={revision}
+        visible={visible}
+        observations={results}
+        hidden={hidden}
+        onHide={(token) => {
+          const next = [...hidden.filter((entry) => entry !== token), token].slice(-24);
+          readCache.hidden = next;
+          setHidden(next);
+        }}
+        onRefresh={refreshAssets}
+        onCandidates={candidatesChanged}
+        onSend={onSend}
         onCloseFocus={() => heading.current?.focus()}
         onTrack={(token) => {
           mutate((current) =>
@@ -277,7 +288,7 @@ export function TrackedTokens({
       )}
       {tokens.length === 0 ? (
         <p className="tracked-token-empty">
-          Track a token by its contract address to see its balance and prepare a transfer.
+          Track an asset to keep it in your saved token list, or enter a contract address.
         </p>
       ) : (
         <ul className="tracked-token-list">
@@ -315,7 +326,7 @@ export function TrackedTokens({
                     type="button"
                     data-testid="send-token"
                     aria-label={`Send ${snapshot?.symbol ?? "token"} ${entry.token}`}
-                    disabled={disabled || !usable}
+                    disabled={disabled || !visible || !usable}
                     onClick={() => {
                       if (snapshot && usable) onSend(snapshot);
                     }}

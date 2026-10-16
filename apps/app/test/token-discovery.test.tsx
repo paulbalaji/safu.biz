@@ -19,8 +19,8 @@ const page = {
 };
 afterEach(() => vi.unstubAllGlobals());
 
-describe("explicit token suggestion boundary", () => {
-  it("does not fetch or invoke tracking on render and keeps the action keyboard accessible", () => {
+describe("token suggestion boundary", () => {
+  it("keeps server rendering side-effect-free while exposing the automatic assets region", () => {
     const unexpected = () => {
       throw new Error("Unexpected discovery work");
     };
@@ -39,12 +39,21 @@ describe("explicit token suggestion boundary", () => {
         tracked={[]}
         disabled={false}
         onTrack={unexpected}
+        onSend={unexpected}
+        onCandidates={unexpected}
+        observations={{}}
+        hidden={[]}
+        onHide={unexpected}
+        onRefresh={unexpected}
+        revision="0:0"
+        visible
+
         onCloseFocus={unexpected}
       />,
     );
     expect(markup).toContain('data-testid="find-tokens"');
-    expect(markup).toContain('aria-expanded="false"');
-    expect(markup).not.toContain('data-testid="token-discovery"');
+    expect(markup).toContain('aria-expanded="true"');
+    expect(markup).toContain('data-testid="token-discovery"');
     expect(markup).not.toContain("<input");
   });
   it("sends only the scoped public query, URL-encodes opaque cursors and propagates cancellation", async () => {

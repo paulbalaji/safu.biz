@@ -1,0 +1,647 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit, type Browser, type Page } from "playwright";
+import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
+import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
+import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
+
+// Actual app bundle; controlled read-only observations, no provider or wallet authority.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(process.env.SAFU_AUTO_ASSETS_DIST ?? resolve(project, "apps/app/dist"));
+const output = process.env.SAFU_AUTO_ASSETS_SCREENSHOTS;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error("Set SAFU_AUTO_ASSETS_SCREENSHOTS to an absolute directory outside the repo");
+await mkdir(output, { recursive: true });
+const safe = numberToHex(100, { size: 20 }),
+  other = getAddress(numberToHex(200, { size: 20 })),
+  recipient = getAddress(numberToHex(300, { size: 20 }));
+const tokens = Array.from({ length: 16 }, (_, index) =>
+  getAddress(numberToHex(index + 1, { size: 20 })),
+);
+const first = tokens[0],
+  second = tokens[1],
+  zero = tokens[2],
+  unavailable = tokens[3];
+assert.ok(first && second && zero && unavailable);
+const ledger: { name: string; path: string; safe: string; token: string }[] = [];
+const errors: string[] = [],
+  external: string[] = [],
+  wallet: unknown[] = [],
+  results: unknown[] = [];
+const server = createServer(async (request, response) => {
+  try {
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const file = resolve(dist, path === "/" ? "index.html" : `.${path}`);
+    assert.equal(relative(dist, file).startsWith(".."), false);
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+    };
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(await readFile(file));
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const binding = server.address();
+assert.ok(binding && typeof binding !== "string");
+const origin = `http://127.0.0.1:${binding.port}`;
+function gate() {
+  let done: (() => void) | undefined;
+  const promise = new Promise<void>((resolveGate) => {
+    done = resolveGate;
+  });
+  return {
+    promise,
+    release() {
+      assert.ok(done);
+      done();
+    },
+  };
+}
+async function frames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+async function start(
+  browser: Browser,
+  name: string,
+  width = 1280,
+  mode:
+    | "normal"
+    | "queue"
+    | "held"
+    | "mismatch"
+    | "unsupported"
+    | "hidden"
+    | "visibility" = "normal",
+) {
+  const context = await browser.newContext({ viewport: { width, height: 1000 } });
+  const expectedConsoleErrors: string[] = [];
+  const held = gate(),
+    twoStarted = gate();
+  let active = 0,
+    maximum = 0,
+    count = 0,
+    observations = 0;
+  await context.exposeFunction("unexpectedAssetsWallet", (input: unknown) => {
+    wallet.push(input);
+    throw new Error("No wallet action authorized");
+  });
+  await context.addInitScript(
+    ({ safe: selectedSafe, other: selectedOther, selected, hidden }) => {
+      localStorage.setItem(
+        "safu.saved-safes.v1",
+        JSON.stringify({
+          schemaVersion: "safu.saved-safes.v1",
+          safes: [
+            { chainId: 1, safe: selectedSafe, name: "Treasury" },
+            { chainId: 8453, safe: selectedOther, name: "Operations" },
+          ],
+        }),
+      );
+      localStorage.setItem(
+        "safu.tracked-tokens.v1",
+        JSON.stringify({
+          schemaVersion: "safu.tracked-tokens.v1",
+          tokens: selected.map((token) => ({ chainId: 1, safe: selectedSafe, token })),
+        }),
+      );
+      Reflect.set(window, "__assetsHidden", hidden);
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get() {
+          return Reflect.get(window, "__assetsHidden") ? "hidden" : "visible";
+        },
+      });
+      Reflect.set(window, "__assetsClock", Date.now());
+      const clock = {
+        now() {
+          return Number(Reflect.get(window, "__assetsClock"));
+        },
+      };
+      Date.now = clock.now;
+      Reflect.set(window, "ethereum", {
+        on() {},
+        removeListener() {},
+        request(input: unknown) {
+          const call: unknown = Reflect.get(window, "unexpectedAssetsWallet");
+          if (typeof call !== "function") throw new Error("Missing wallet ledger");
+          return call(input);
+        },
+      });
+    },
+    {
+      safe,
+      other,
+      selected:
+        mode === "queue" || mode === "held" || mode === "visibility" ? tokens.slice(0, 8) : [first],
+      hidden: mode === "hidden",
+    },
+  );
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      external.push(url.origin);
+      return route.abort();
+    }
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    const address = url.searchParams.get("safe") ?? url.searchParams.get("address") ?? safe;
+    ledger.push({
+      name,
+      path: url.pathname,
+      safe: address,
+      token: url.searchParams.get("token") ?? "",
+    });
+    assert.ok(ledger.length <= 512);
+    const chainId = Number(url.searchParams.get("chainId") ?? 1);
+    const state = {
+      chainId,
+      safe: address,
+      version: "1.5.0",
+      nonce: "7",
+      blockNumber: "123",
+      owners: [recipient],
+      threshold: 1,
+    };
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        json: {
+          chains: [1, 8453].map((publicChainId) => ({
+            chainId: publicChainId,
+            name: publicChainId === 1 ? "Ethereum" : "Base",
+            nativeCurrencySymbol: "ETH",
+            nativeCurrencyDecimals: 18,
+          })),
+        },
+      });
+    if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+    if (url.pathname === "/api/balance")
+      return route.fulfill({
+        json: { chainId, safe: address, balance: "1000000000000000000", blockNumber: "123" },
+      });
+    if (url.pathname === "/api/safe-import")
+      return route.fulfill({ json: unsupportedSafeImportFixture(url) });
+    if (url.pathname === "/api/token-discovery") {
+      if (mode === "unsupported")
+        return route.fulfill({
+          status: 404,
+          json: {
+            error: {
+              code: "token_discovery_unsupported",
+              message: "Not supported on this network.",
+            },
+          },
+        });
+      const candidates =
+        address === other
+          ? []
+          : mode === "queue" || mode === "held" || mode === "visibility"
+            ? tokens.slice(8)
+            : [first, second, zero, unavailable];
+      const pageKey = url.searchParams.get("pageKey");
+      return route.fulfill({
+        json: {
+          chainId,
+          safe: address,
+          source: "alchemy-token-api",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          candidates: candidates.map((token) => ({ token, symbol: "POISONED_INDEX" })),
+          examined: candidates.length,
+          skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+          nextPageKey: pageKey === null ? "second" : pageKey === "second" ? "third" : "fourth",
+          labelsIncomplete: false,
+        },
+      });
+    }
+    if (url.pathname === "/api/token") {
+      count++;
+      active++;
+      maximum = Math.max(maximum, active);
+      if (count === 2) twoStarted.release();
+      if ((mode === "queue" || mode === "held" || mode === "visibility") && address === safe)
+        await held.promise;
+      active--;
+      observations++;
+      const token = url.searchParams.get("token");
+      return route.fulfill({
+        json: {
+          chainId: mode === "mismatch" ? 8453 : chainId,
+          safe: address,
+          token,
+          blockNumber: String(123 + observations),
+          blockHash: `0x${"ab".repeat(32)}`,
+          balance: token === zero ? "0" : token === second ? "1234567890123456789" : "2000000",
+          decimals: token === unavailable ? null : token === second ? 18 : 6,
+          symbol: "FRESH",
+        },
+      });
+    }
+    if (url.pathname === "/api/proposal/inspect") {
+      const proposal = parseProposal(route.request().postDataJSON());
+      return route.fulfill({
+        json: {
+          ...state,
+          chainId: proposal.chainId,
+          safe: proposal.safe,
+          contractHash: proposal.safeTxHash,
+          nonceMatches: true,
+        },
+      });
+    }
+    throw new Error(`Unexpected API request ${url.pathname}`);
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    if (mode === "unsupported" && /Failed to load resource.*404/.test(message.text()))
+      expectedConsoleErrors.push(message.text());
+    else errors.push(message.text());
+  });
+  await page.goto(origin);
+  await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await page.getByTestId("account-overview").waitFor();
+  return {
+    context,
+    page,
+    release: held.release,
+    twoStarted: twoStarted.promise,
+    maximum: () => maximum,
+    count: () => count,
+    reads: () => ledger.filter((entry) => entry.name === name),
+    name,
+    expectedConsoleErrors,
+  };
+}
+const suggestion = (page: Page, token: string) =>
+  page.locator(`[data-testid="token-suggestion"][data-token="${token}"]`);
+async function verifyReview(page: Page, expected: SafeProposal) {
+  await page.getByTestId("transaction-review").waitFor();
+  assert.equal(
+    (await page.getByTestId("proposal-hash").textContent())?.trim(),
+    expected.safeTxHash,
+  );
+  await Object.entries(expected.transaction).reduce<Promise<void>>(
+    async (previous, [field, value]) => {
+      await previous;
+      const element = page.getByTestId(`review-${field}`);
+      assert.equal(
+        field === "data" ? await element.inputValue() : (await element.textContent())?.trim(),
+        field === "operation" ? "0 · CALL" : String(value),
+      );
+    },
+    Promise.resolve(),
+  );
+}
+try {
+  await Object.entries({ chromium, webkit }).reduce<Promise<void>>(
+    async (previousEngine, [engine, type]) => {
+      await previousEngine;
+      const browser = await type.launch();
+      try {
+        await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
+          await previous;
+          const fixture = await start(browser, `${engine}-${width}`, width);
+          try {
+            const { page } = fixture;
+            assert.equal(
+              await page.getByTestId("token-discovery").count(),
+              1,
+              "Selecting a Safe must automatically show its first page of assets",
+            );
+            const row = suggestion(page, second);
+            await row
+              .getByTestId("suggested-token-balance")
+              .filter({ hasText: "1.234567890123456789" })
+              .waitFor();
+            const balanceBox = await row.getByTestId("suggested-token-balance").boundingBox();
+            assert.ok(
+              balanceBox && balanceBox.width > 100 && balanceBox.height < 40,
+              "The complete observed balance must stay readable at every width",
+            );
+            assert.equal(
+              (await row.getByTestId("token-suggestion-symbol").textContent())?.trim(),
+              "FRESH",
+            );
+            await suggestion(page, zero)
+              .getByTestId("suggested-token-balance")
+              .filter({ hasText: "0" })
+              .waitFor();
+            await suggestion(page, unavailable)
+              .getByTestId("suggested-token-balance")
+              .filter({ hasText: "Unavailable" })
+              .waitFor();
+            assert.equal(
+              await suggestion(page, unavailable).getByTestId("send-suggested-token").isDisabled(),
+              true,
+            );
+            assert.equal(
+              fixture.reads().filter((entry) => entry.path === "/api/token-discovery").length,
+              1,
+            );
+            assert.equal(
+              fixture.reads().filter((entry) => entry.path === "/api/token").length,
+              4,
+              "Tracked/discovered overlap must share one token read",
+            );
+            assert.ok(fixture.maximum() <= 2);
+            const preferences = await page.evaluate(() =>
+              localStorage.getItem("safu.tracked-tokens.v1"),
+            );
+            assert.ok(
+              preferences && !preferences.includes(second),
+              "Discovery must not silently track dust",
+            );
+            await suggestion(page, zero).getByTestId("hide-suggested-token").click();
+            assert.equal(await suggestion(page, zero).count(), 0);
+            assert.equal(
+              await page.evaluate(() => localStorage.getItem("safu.tracked-tokens.v1")),
+              preferences,
+            );
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+              true,
+            );
+            await page.screenshot({
+              path: resolve(output, `${engine}-${width}.png`),
+              fullPage: true,
+            });
+            await row.getByTestId("send-suggested-token").click();
+            await page.getByTestId("transaction-to").fill(recipient);
+            await page.getByTestId("transaction-value").fill("1.2");
+            await page.getByTestId("compose-proposal").click();
+            const expected = createProposal({
+              chainId: 1,
+              safe,
+              transaction: {
+                to: second,
+                value: "0",
+                data: encodeFunctionData({
+                  abi: parseAbi([
+                    "function transfer(address recipient,uint256 amount) returns(bool)",
+                  ]),
+                  functionName: "transfer",
+                  args: [recipient, 1_200_000_000_000_000_000n],
+                }),
+                operation: 0,
+                nonce: "7",
+                safeTxGas: "0",
+                baseGas: "0",
+                gasPrice: "0",
+                gasToken: zeroAddress,
+                refundReceiver: zeroAddress,
+              },
+            });
+            await verifyReview(page, expected);
+            assert.equal(
+              await page.evaluate(() => localStorage.getItem("safu.tracked-tokens.v1")),
+              preferences,
+            );
+            await page.getByTestId("edit-transaction").click();
+            await page.getByTestId("cancel-transaction").click();
+            await suggestion(page, second).getByTestId("send-suggested-token").waitFor();
+            assert.equal(await suggestion(page, zero).count(), 0, "Hide lasts for this Safe visit");
+            const readsBeforeTracking = fixture.count();
+            await suggestion(page, second).getByTestId("track-suggested-token").click();
+            await page
+              .locator(`[data-testid="token-row"][data-token="${second}"]`)
+              .getByTestId("token-balance")
+              .filter({ hasText: "1.234567890123456789" })
+              .waitFor();
+            assert.equal(
+              fixture.count(),
+              readsBeforeTracking,
+              "Explicit tracking reuses the fresh observation",
+            );
+            assert.ok(
+              (await page.evaluate(() => localStorage.getItem("safu.tracked-tokens.v1")))?.includes(
+                second,
+              ),
+            );
+            results.push({
+              engine,
+              width,
+              hash: expected.safeTxHash,
+              requests: fixture.reads(),
+              maxTokenReads: fixture.maximum(),
+            });
+          } finally {
+            fixture.release();
+            await fixture.context.close();
+          }
+        }, Promise.resolve());
+        await (
+          ["queue", "held", "visibility", "mismatch", "unsupported", "hidden"] as const
+        ).reduce<Promise<void>>(async (previousMode, mode) => {
+          await previousMode;
+          const fixture = await start(browser, `${engine}-${mode}`, 1280, mode);
+          try {
+            const { page } = fixture;
+            if (mode === "queue") {
+              await fixture.twoStarted;
+              await page.getByTestId("token-suggestion").first().waitFor();
+              assert.equal(fixture.count(), 2);
+              fixture.release();
+              await page.waitForFunction(
+                () =>
+                  document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
+                    .length === 8,
+              );
+              assert.equal(fixture.count(), 16);
+              assert.equal(
+                new Set(
+                  fixture
+                    .reads()
+                    .filter((entry) => entry.path === "/api/token")
+                    .map((entry) => entry.token),
+                ).size,
+                16,
+              );
+              assert.equal(fixture.maximum(), 2);
+              await page.getByTestId("more-token-suggestions").click();
+              await page.getByTestId("more-token-suggestions").click();
+              await page
+                .getByText("Search limit reached. At most three pages are requested per search.")
+                .waitFor();
+              assert.equal(
+                fixture.reads().filter((entry) => entry.path === "/api/token-discovery").length,
+                3,
+              );
+              assert.equal(await page.getByTestId("more-token-suggestions").count(), 0);
+              assert.equal(
+                fixture.count(),
+                16,
+                "Repeated addresses across explicit pages reuse fresh reads",
+              );
+            } else if (mode === "visibility") {
+              await fixture.twoStarted;
+              await page.getByTestId("token-suggestion").first().waitFor();
+              await page.evaluate(() => {
+                Reflect.set(window, "__assetsHidden", true);
+                document.dispatchEvent(new Event("visibilitychange"));
+              });
+              await frames(page);
+              fixture.release();
+              await frames(page);
+              assert.equal(
+                fixture.count(),
+                2,
+                "Hiding the page stops the remaining fourteen queued reads",
+              );
+              await page.evaluate(() => {
+                Reflect.set(window, "__assetsHidden", false);
+                document.dispatchEvent(new Event("visibilitychange"));
+              });
+              await page.waitForFunction(
+                () =>
+                  document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
+                    .length === 8,
+              );
+              assert.equal(
+                fixture.count(),
+                18,
+                "Foreground resumes aborted reads without a cached source failure",
+              );
+              assert.equal(fixture.maximum(), 2);
+            } else if (mode === "held") {
+              await fixture.twoStarted;
+              await page.getByTestId("token-suggestion").first().waitFor();
+              await page.getByRole("button", { name: "Open Operations", exact: true }).click();
+              await page.getByTestId("account-overview").filter({ hasText: other }).waitFor();
+              fixture.release();
+              await frames(page);
+              assert.equal(
+                fixture
+                  .reads()
+                  .filter((entry) => entry.path === "/api/token" && entry.safe === safe).length,
+                2,
+              );
+              assert.equal(await page.getByTestId("token-row").count(), 0);
+              assert.equal(await page.getByTestId("token-suggestion").count(), 0);
+            } else if (mode === "mismatch") {
+              await suggestion(page, second)
+                .getByTestId("suggested-token-balance")
+                .filter({ hasText: "Unavailable" })
+                .waitFor();
+              assert.equal(
+                await suggestion(page, second).getByTestId("send-suggested-token").isDisabled(),
+                true,
+              );
+            } else if (mode === "unsupported") {
+              await page.getByTestId("token-discovery-error").waitFor();
+              const before = fixture
+                .reads()
+                .filter((entry) => entry.path === "/api/token-discovery").length;
+              await page.getByTestId("send-transaction").click();
+              await page.getByTestId("cancel-transaction").click();
+              await page.getByTestId("token-discovery-error").waitFor();
+              await frames(page);
+              assert.equal(
+                fixture.expectedConsoleErrors.length,
+                1,
+                "Only the deliberate unsupported response reports HTTP404",
+              );
+              assert.equal(
+                fixture.reads().filter((entry) => entry.path === "/api/token-discovery").length,
+                before,
+              );
+            } else {
+              await frames(page);
+              assert.equal(await page.evaluate(() => document.visibilityState), "hidden");
+              assert.equal(
+                fixture
+                  .reads()
+                  .filter(
+                    (entry) => entry.path === "/api/token" || entry.path === "/api/token-discovery",
+                  ).length,
+                0,
+              );
+              await page.evaluate(() => {
+                Reflect.set(window, "__assetsHidden", false);
+                document.dispatchEvent(new Event("visibilitychange"));
+              });
+              await suggestion(page, second)
+                .getByTestId("suggested-token-balance")
+                .filter({ hasText: "1.234567890123456789" })
+                .waitFor();
+              const before = fixture.count();
+              await page.getByTestId("send-transaction").click();
+              await page.getByTestId("cancel-transaction").click();
+              await suggestion(page, second).getByTestId("suggested-token-balance").waitFor();
+              await frames(page);
+              assert.equal(
+                fixture.count(),
+                before,
+                "Fresh scoped observations survive overview remount",
+              );
+              await page.evaluate(() => Reflect.set(window, "__assetsClock", Date.now() + 60_001));
+              await page.getByTestId("send-transaction").click();
+              await page.getByTestId("cancel-transaction").click();
+              await page.waitForFunction(
+                () =>
+                  document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
+                    .length === 2,
+              );
+              assert.equal(
+                fixture.count(),
+                before + 4,
+                "Expired observations are reread once on visible remount",
+              );
+              await page.getByTestId("refresh-tokens").click();
+              await page.waitForFunction(
+                () =>
+                  document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
+                    .length === 2,
+              );
+              assert.equal(
+                fixture.count(),
+                before + 8,
+                "Manual refresh invalidates usable and unavailable observations",
+              );
+            }
+            results.push({
+              engine,
+              mode,
+              requests: fixture.reads(),
+              maxTokenReads: fixture.maximum(),
+            });
+          } finally {
+            fixture.release();
+            await fixture.context.close();
+          }
+        }, Promise.resolve());
+      } finally {
+        await browser.close();
+      }
+    },
+    Promise.resolve(),
+  );
+  assert.deepEqual(wallet, []);
+  assert.deepEqual(external, []);
+  assert.deepEqual(errors, []);
+  await writeFile(
+    resolve(output, "results.json"),
+    JSON.stringify(
+      { base: "e5f503dd894ebce0ad1d977c6daa4ed3f703812d", dist, results, wallet, external, errors },
+      null,
+      2,
+    ),
+  );
+  console.log(
+    `Automatic assets passed: ${results.length} native cases, ${ledger.length} controlled API reads, no wallet/external requests.`,
+  );
+} finally {
+  await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
+}
