@@ -41,7 +41,7 @@ import {
   runGuidedContractWorkerBrowser,
 } from "../apps/app/test/contract-abi-worker.browser.js";
 
-// Owned Anvil only. The source response alone is mocked; Worker/RPC/browser are real.
+// Owned Anvil only. ABI and empty directory sources are synthetic; Worker/RPC/browser are real.
 const account = mnemonicToAccount("test test test test test test test test test test test junk");
 const owners = [1, 2, 3].map((addressIndex) =>
   mnemonicToAccount("test test test test test test test test test test test junk", {
@@ -401,7 +401,7 @@ async function main() {
     for (const [key, value] of Object.entries(sources)) sourcePackets.set(key, value);
     await writeFile(
       join(directory, "entry.ts"),
-      `import { createApp } from ${JSON.stringify(resolve("apps/service/src/index.ts"))};\nexport default createApp({ contractAbiFetch: async (input, init) => { const url = new URL(String(input)); if (url.origin !== "https://sourcify.dev" || url.searchParams.get("fields") !== "abi,runtimeBytecode.onchainBytecode" || init?.method !== "GET" || init?.redirect !== "manual") throw new Error("Unexpected source request"); const local = new URL(${JSON.stringify(`http://127.0.0.1:${proxyAddress.port}`)}); local.pathname = "/source" + url.pathname; local.search = url.search; return fetch(local, init); } });\n`,
+      `import { createApp } from ${JSON.stringify(resolve("apps/service/src/index.ts"))};\nexport default createApp({ functionSignaturesFetch: async (input, init) => { const url = new URL(String(input)); if (url.origin !== "https://www.4byte.directory" || url.pathname !== "/api/v1/signatures/" || url.searchParams.size !== 1 || !/^0x[0-9a-f]{8}$/.test(url.searchParams.get("hex_signature") ?? "") || init?.redirect !== "manual") throw new Error("Unexpected directory request"); return Response.json({ count: 0, next: null, results: [] }); }, contractAbiFetch: async (input, init) => { const url = new URL(String(input)); if (url.origin !== "https://sourcify.dev" || url.searchParams.get("fields") !== "abi,runtimeBytecode.onchainBytecode" || init?.method !== "GET" || init?.redirect !== "manual") throw new Error("Unexpected source request"); const local = new URL(${JSON.stringify(`http://127.0.0.1:${proxyAddress.port}`)}); local.pathname = "/source" + url.pathname; local.search = url.search; return fetch(local, init); } });\n`,
     );
     await writeFile(
       join(directory, "wrangler.json"),
@@ -819,8 +819,20 @@ async function main() {
     await implementationPage.getByTestId("import-proposal").click();
     await implementationPage.getByTestId("transaction-review").waitFor();
     await implementationPage.waitForLoadState("networkidle");
-    assert.equal(implementationBrowserRequests.length, 0, "No eager ABI lookup on import");
-    assert.equal(sourceRequests.length, sourcesBeforeBrowser);
+    await implementationPage.getByTestId("contract-abi-result").waitFor();
+    await implementationPage.getByTestId("function-lookup-result").waitFor();
+    assert.deepEqual(
+      implementationBrowserRequests,
+      [
+        {
+          url: targetUrl(delegate),
+          method: "GET",
+          body: null,
+        },
+      ],
+      "Root CALL automatically looks up its signed target once; implementation traversal stays explicit",
+    );
+    assert.deepEqual(sourceRequests.slice(sourcesBeforeBrowser), [delegate.toLowerCase()]);
     async function exactImplementationFields() {
       assert.equal(Object.keys(implementationProposal.transaction).length, 10);
       await Promise.all(
@@ -941,8 +953,8 @@ async function main() {
       "sourceGET",
       "eth_getBlockByNumber",
     ]);
-    assert.equal(implementationBrowserRequests.length, 1);
-    const browserRequest = implementationBrowserRequests[0];
+    assert.equal(implementationBrowserRequests.length, 2);
+    const browserRequest = implementationBrowserRequests[1];
     assert.ok(browserRequest);
     assert.equal(browserRequest.method, "GET");
     assert.equal(browserRequest.body, null);
@@ -1005,7 +1017,7 @@ async function main() {
     await implementationContext.close();
     const report = {
       qualification:
-        "Owned local Anvil, actual local Wrangler Worker/default RPC and browser. Sourcify response ONLY is mocked; no public verification/deployment/network compatibility claim.",
+        "Owned local Anvil, actual local Wrangler Worker/default RPC and browser. Sourcify and the empty fallback signature-directory response are synthetic; default Worker RPC, browser and local chain remain real. No public source entitlement, verification, deployment or network compatibility claim.",
       evidence,
       positiveRpc,
       malformedRuntimeStatus: malformedResponse.status,

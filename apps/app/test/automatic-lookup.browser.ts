@@ -1,3 +1,4 @@
+import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -90,6 +91,24 @@ const server = createServer((request, response) => {
           { chainId: 1, name: "Ethereum", nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 },
         ],
       });
+    if (url.pathname === "/api/token-discovery") {
+      assert.deepEqual([...url.searchParams.entries()].sort(), [
+        ["chainId", "1"],
+        ["safe", safe],
+      ]);
+      return json({
+        chainId: 1,
+        safe,
+        source: "alchemy-token-api",
+        retrievedAt: "2026-10-16T00:00:00Z",
+        candidates: [],
+        nextPageKey: null,
+        examined: 0,
+        skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+        labelsIncomplete: false,
+      });
+    }
+    if (url.pathname === "/api/safe-import") return json(unsupportedSafeImportFixture(url));
     if (url.pathname === "/api/safe") return json(state);
     if (url.pathname === "/api/balance")
       return json({ chainId: 1, safe, blockNumber: "123", balance: "1000000000000000000" });
