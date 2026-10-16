@@ -15,6 +15,8 @@ import {
   safeActivityRows,
   SAFE_ACTIVITY_KEY,
   MAX_SAFE_ACTIVITY_BYTES,
+  readSafeActivityPages,
+  type SafeActivityAccount,
 } from "../src/safe-activity.js";
 import { saveSavedSafes, upsertSavedSafe, type SavedSafe } from "../src/saved-safes.js";
 import { api } from "../src/api.js";
@@ -99,7 +101,11 @@ function page(input: Partial<SafeImportPage> = {}): SafeImportPage {
     ...input,
   });
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe("retained import snapshots", () => {
   it("roundtrips a source snapshot separately from authority-free bookmarks", () => {
@@ -230,7 +236,7 @@ describe("retained import snapshots", () => {
     const pages = Array.from({ length: 33 }, (_, index) =>
       page({ safe: numberToHex(index + 1, { size: 20 }) }),
     );
-    for (const invalid of [pages, [page(), page()]]) {
+    for (const invalid of [pages, [page(), page()], Array.from({ length: 100_000 }, () => null)]) {
       data.set(
         SAFE_ACTIVITY_KEY,
         JSON.stringify({ schemaVersion: SAFE_ACTIVITY_KEY, pages: invalid }),
@@ -282,6 +288,47 @@ describe("retained import snapshots", () => {
 });
 
 describe("source page boundary and presentation", () => {
+  it("retains failed category status across reload without fabricating an empty successful import", () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    const failed = page({ status: "auth_required", rows: [], examined: 0 });
+    const result = saveSafeActivityPage([], failed, storage);
+    expect(result.persisted).toBe(true);
+    const account = loadSafeActivity(storage).accounts[0];
+    const markup = renderToStaticMarkup(
+      <SafeActivity
+        scope={{ chainId: 1, safe }}
+        account={account}
+        busy={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(markup).toContain("source requires API access");
+    expect(markup).toContain("category was not imported");
+    expect(markup).not.toContain("No proposals in the retained");
+  });
+  it("formats signed native values only using the matching configured chain", () => {
+    const account: SafeActivityAccount = { chainId: 1, safe, pages: [page()] };
+    const render = (chainId: number) =>
+      renderToStaticMarkup(
+        <SafeActivity
+          scope={{ chainId: 1, safe }}
+          account={account}
+          currency={{ chainId, nativeCurrencyDecimals: 18, nativeCurrencySymbol: "ETH" }}
+          busy={false}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+        />,
+      );
+    expect(render(1)).toContain("0.000000000000000007 ETH");
+    expect(render(8453)).toContain("7 base units");
+    expect(render(8453)).not.toContain(" ETH");
+  });
   it("binds the exact requested account/category/offset without accepting a neighboring page", async () => {
     const fetcher = vi.fn(async () => Response.json(page()));
     vi.stubGlobal("fetch", fetcher);
@@ -334,6 +381,7 @@ describe("source page boundary and presentation", () => {
         onReview={unexpected}
         onContinue={unexpected}
         onClear={unexpected}
+        onExportTransient={unexpected}
       />,
     );
     expect(unexpected).not.toHaveBeenCalled();
@@ -358,6 +406,7 @@ describe("source page boundary and presentation", () => {
           onReview={() => {}}
           onContinue={() => {}}
           onClear={() => {}}
+          onExportTransient={() => {}}
         />,
       );
     const markup = render(safe);
@@ -366,5 +415,100 @@ describe("source page boundary and presentation", () => {
     expect(markup).toContain("invalid source record was");
     expect(markup).not.toMatch(/ready to execute|quorum collected/i);
     expect(render(other)).not.toContain('data-testid="open-imported-proposal"');
+  });
+});
+
+describe("explicit source import work", () => {
+  const pending = { chainId: 1, safe, kind: "pending", offset: 0 } satisfies Parameters<
+    typeof readSafeActivityPages
+  >[0][number];
+  const queries = [pending, { chainId: 1, safe, kind: "history", offset: 0 }] satisfies Parameters<
+    typeof readSafeActivityPages
+  >[0];
+  it("paces one source request at a time, including the first start, and never crawls next pages", async () => {
+    vi.useFakeTimers();
+    const starts: number[] = [];
+    const source = vi.spyOn(api, "safeImport").mockImplementation(async (query) => {
+      starts.push(Date.now());
+      return page({ ...query });
+    });
+    const accepted = vi.fn(() => true);
+    const result = readSafeActivityPages(queries, {
+      signal: new AbortController().signal,
+      onPage: accepted,
+    });
+    await vi.advanceTimersByTimeAsync(599);
+    expect(source).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(source).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await result).toEqual({ completed: 2, stopped: false });
+    const [first, second] = starts;
+    if (first === undefined || second === undefined) throw new Error("Missing request start");
+    expect(second - first).toBeGreaterThanOrEqual(600);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(accepted).toHaveBeenCalledTimes(2);
+  });
+  it("stops queued work on source limits or a consumer storage refusal", async () => {
+    vi.useFakeTimers();
+    const source = vi
+      .spyOn(api, "safeImport")
+      .mockResolvedValue(page({ status: "rate_limited", rows: [], examined: 0 }));
+    const result = readSafeActivityPages(queries, {
+      signal: new AbortController().signal,
+      onPage: () => true,
+    });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await result).toEqual({ completed: 1, stopped: true });
+    source.mockResolvedValue(page());
+    const refused = readSafeActivityPages(queries, {
+      signal: new AbortController().signal,
+      onPage: () => false,
+    });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await refused).toEqual({ completed: 1, stopped: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(source).toHaveBeenCalledTimes(2);
+  });
+  it("discards a late source result after cancellation before persistence or another start", async () => {
+    vi.useFakeTimers();
+    let finish: ((page: SafeImportPage) => void) | undefined;
+    const source = vi.spyOn(api, "safeImport").mockImplementation(
+      () =>
+        new Promise((done) => {
+          finish = done;
+        }),
+    );
+    const controller = new AbortController();
+    const accepted = vi.fn(() => true);
+    const result = readSafeActivityPages(queries, { signal: controller.signal, onPage: accepted });
+    const failure = expect(result).rejects.toThrow("Cancelled source import");
+    await vi.advanceTimersByTimeAsync(600);
+    controller.abort(new Error("Cancelled source import"));
+    if (!finish) throw new Error("Missing held response");
+    finish(page());
+    await failure;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(source).toHaveBeenCalledOnce();
+    expect(accepted).not.toHaveBeenCalled();
+  });
+  it("refuses excessive groups and distinct-page/scope violations before requesting a source", async () => {
+    const source = vi.spyOn(api, "safeImport");
+    const options = { signal: new AbortController().signal, onPage: () => true };
+    await expect(
+      readSafeActivityPages(
+        Array.from({ length: 9 }, () => pending),
+        options,
+      ),
+    ).rejects.toThrow();
+    await expect(readSafeActivityPages([pending, pending], options)).rejects.toThrow();
+    await expect(
+      readSafeActivityPages(
+        Array.from({ length: 5 }, (_, index) => ({ ...pending, chainId: index + 1 })),
+        options,
+      ),
+    ).rejects.toThrow();
+    expect(source).not.toHaveBeenCalled();
   });
 });

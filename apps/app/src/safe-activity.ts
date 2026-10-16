@@ -2,11 +2,13 @@ import { z } from "zod";
 import {
   SAFE_IMPORT_LIMITS,
   safeImportPageSchema,
+  safeImportQuerySchema,
   type SafeImportPage,
+  type SafeImportQuery,
   type SafeImportRow,
 } from "@safu/core/safe-import";
 import { loadSavedSafes } from "./saved-safes.js";
-import { AppError } from "./api.js";
+import { api, AppError } from "./api.js";
 
 export const SAFE_ACTIVITY_KEY = "safu.safe-activity.v1";
 export const MAX_SAFE_ACTIVITY_BYTES = 2 * 1024 * 1024;
@@ -28,10 +30,15 @@ export interface SafeActivityWriteResult extends SafeActivityResult {
 }
 const storedSchema = z.strictObject({
   schemaVersion: z.literal("safu.safe-activity.v1"),
-  pages: z.array(safeImportPageSchema).max(MAX_SAFE_ACTIVITY_ACCOUNTS * 6),
+  pages: z
+    .unknown()
+    .refine((value) => Array.isArray(value) && value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS * 6, {
+      abort: true,
+    })
+    .pipe(z.array(safeImportPageSchema)),
 });
 export const activityScope = (scope: Scope) => `${scope.chainId}:${scope.safe}`;
-const pageKey = (page: SafeImportPage) => `${page.kind}:${page.offset}`;
+const pageKey = (page: Pick<SafeImportQuery, "kind" | "offset">) => `${page.kind}:${page.offset}`;
 
 function storageOrBrowser(storage?: ActivityStorage): ActivityStorage {
   if (storage) return storage;
@@ -125,7 +132,17 @@ export function saveSafeActivityPage(
         "This page is kept only in this tab. Browser storage could not be checked; download it before leaving.",
     };
   // A failed attempt must never replace a previously retained successful page with empty data.
-  if (page.status !== "ok") return { accounts: current, transient: page, persisted: false };
+  if (
+    page.status !== "ok" &&
+    current.some(
+      (account) =>
+        activityScope(account) === activityScope(page) &&
+        account.pages.some(
+          (previous) => pageKey(previous) === pageKey(page) && previous.status === "ok",
+        ),
+    )
+  )
+    return { accounts: current, transient: page, persisted: false };
   const next = current.map((account) => ({ ...account, pages: [...account.pages] }));
   const index = next.findIndex((account) => activityScope(account) === activityScope(page));
   if (index < 0) next.push({ chainId: page.chainId, safe: page.safe, pages: [page] });
@@ -191,4 +208,60 @@ export function safeActivityRows(account: SafeActivityAccount | undefined) {
         unique.set(hash, { row, page });
     }
   return [...unique.values()];
+}
+
+function paceSource(milliseconds: number, signal: AbortSignal) {
+  return new Promise<void>((finish, fail) => {
+    signal.throwIfAborted();
+    const stop = () => {
+      clearTimeout(timer);
+      fail(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      finish();
+    }, milliseconds);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/** One explicit group only: no retries, background continuation or account-open fetches. */
+export async function readSafeActivityPages(
+  inputs: readonly SafeImportQuery[],
+  options: {
+    signal: AbortSignal;
+    onStart?: (query: SafeImportQuery) => void;
+    onPage(page: SafeImportPage): boolean;
+  },
+) {
+  if (inputs.length < 1 || inputs.length > 8)
+    throw new AppError("Import between 1 and 8 transaction pages at a time.");
+  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]);
+  signal.throwIfAborted();
+  const queries = inputs.map((query) => safeImportQuerySchema.parse(query));
+  if (new Set(queries.map(activityScope)).size > 4)
+    throw new AppError("Import transactions for up to 4 Safes at a time.");
+  if (
+    new Set(queries.map((query) => `${activityScope(query)}:${pageKey(query)}`)).size !==
+    queries.length
+  )
+    throw new AppError("Choose distinct pages for this transaction import.");
+  let completed = 0;
+  async function visit(index: number): Promise<{ completed: number; stopped: boolean }> {
+    signal.throwIfAborted();
+    const query = queries[index];
+    if (!query) return { completed, stopped: false };
+    // Even the first start waits: consecutive explicit groups remain paced without a global cache.
+    await paceSource(600, signal);
+    signal.throwIfAborted();
+    options.onStart?.(query);
+    signal.throwIfAborted();
+    const page = await api.safeImport(query, signal);
+    signal.throwIfAborted();
+    completed += 1;
+    if (!options.onPage(page) || page.status === "rate_limited" || page.status === "auth_required")
+      return { completed, stopped: true };
+    return visit(index + 1);
+  }
+  return visit(0);
 }

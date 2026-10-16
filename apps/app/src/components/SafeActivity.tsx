@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { formatUnits } from "viem";
+import type { ConfiguredChains } from "@safu/core";
 import type { SafeImportPage, SafeImportQuery, SafeImportRow } from "@safu/core/safe-import";
 import { activityScope, safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
 import { downloadJson } from "../proposals.js";
@@ -9,10 +11,17 @@ interface Props {
   account?: SafeActivityAccount | undefined;
   transient?: SafeImportPage | undefined;
   busy: boolean;
+  currency?:
+    | Pick<
+        ConfiguredChains["chains"][number],
+        "chainId" | "nativeCurrencySymbol" | "nativeCurrencyDecimals"
+      >
+    | undefined;
   warning?: string | undefined;
   onContinue(kind: SafeImportQuery["kind"], offset: SafeImportQuery["offset"]): void;
-  onReview(row: SafeImportRow): void;
+  onReview(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
+  onExportTransient(): void;
 }
 const unavailable = {
   unsupported: "This network has no supported Safe index for transaction import.",
@@ -29,10 +38,12 @@ function ScopedSafeActivity({
   account,
   transient,
   busy,
+  currency,
   warning,
   onContinue,
   onReview,
   onClear,
+  onExportTransient,
 }: Props) {
   const [downloadError, setDownloadError] = useState<string>();
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
@@ -55,6 +66,7 @@ function ScopedSafeActivity({
         0,
       );
       setDownloadError(undefined);
+      onExportTransient();
     } catch {
       setDownloadError("Could not start the source snapshot download. Please try again.");
     }
@@ -87,6 +99,12 @@ function ScopedSafeActivity({
           {warning}
         </p>
       )}
+      {localPage?.status === "ok" && (
+        <p className="safe-activity-note">
+          This source page is kept only in this tab. A requested download does not confirm the file
+          was saved.
+        </p>
+      )}
       {downloadError && (
         <p className="message error-message" role="alert">
           {downloadError}
@@ -96,14 +114,19 @@ function ScopedSafeActivity({
         const sourcePages = pages
           .filter((page) => page.kind === kind)
           .sort((a, b) => a.offset - b.offset);
-        const latest = sourcePages.at(-1);
+        const latest = sourcePages.filter((page) => page.status === "ok").at(-1);
+        const lastAttempt = sourcePages.at(-1);
         const failure =
-          localPage?.kind === kind && localPage.status !== "ok" ? localPage : undefined;
+          localPage?.kind === kind && localPage.status !== "ok"
+            ? localPage
+            : lastAttempt?.status !== "ok"
+              ? lastAttempt
+              : undefined;
         const rows = displayed.filter((item) => item.page.kind === kind);
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
         const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
-        const next = latest?.nextOffset ?? (sourcePages.length ? null : 0);
-        const stopped = localPage?.status === "ok" && warning !== undefined;
+        const next = failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0);
+        const stopped = transient !== undefined && warning !== undefined;
         return (
           <section
             className="safe-activity-category"
@@ -153,7 +176,7 @@ function ScopedSafeActivity({
               </p>
             )}
             <ol className="safe-activity-list">
-              {rows.map(({ row }) => (
+              {rows.map(({ row, page }) => (
                 <li
                   key={row.proposal.safeTxHash}
                   data-testid="safe-activity-row"
@@ -161,6 +184,12 @@ function ScopedSafeActivity({
                 >
                   <div className="safe-activity-transaction">
                     <strong>Nonce {row.proposal.transaction.nonce}</strong>
+                    <span className="safe-activity-value">
+                      Native value{" "}
+                      {currency?.chainId === scope.chainId
+                        ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+                        : `${row.proposal.transaction.value} base units`}
+                    </span>
                     <span>
                       {row.proposal.transaction.operation === 1
                         ? "Delegate call"
@@ -210,7 +239,7 @@ function ScopedSafeActivity({
                       className="button button-light"
                       data-testid="open-imported-proposal"
                       disabled={busy}
-                      onClick={() => onReview(row)}
+                      onClick={() => onReview(row, page)}
                     >
                       Review
                     </button>
@@ -235,7 +264,7 @@ function ScopedSafeActivity({
                   More records exist. The three-page import limit has been reached.
                 </p>
               )}
-              {localPage?.kind === kind && localPage.status === "ok" && warning && (
+              {localPage?.kind === kind && localPage.status === "ok" && (
                 <button className="text-button" onClick={() => backup(localPage)}>
                   Download source snapshot
                 </button>

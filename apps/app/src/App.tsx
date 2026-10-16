@@ -49,6 +49,22 @@ import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
 import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
+import { SafeActivity } from "./components/SafeActivity.js";
+import { recoverActivityInput } from "./activity-input.js";
+import {
+  type SafeImportPage,
+  type SafeImportQuery,
+  type SafeImportRow,
+} from "@safu/core/safe-import";
+import {
+  SAFE_ACTIVITY_KEY,
+  activityScope,
+  loadSafeActivity,
+  saveSafeActivityPage,
+  removeSafeActivity,
+  readSafeActivityPages,
+  type SafeActivityAccount,
+} from "./safe-activity.js";
 import { recoverTransactionInput, type TransactionInputRecovery } from "./transaction-input.js";
 import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
 import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
@@ -98,6 +114,13 @@ type View =
 type ImportOrigin =
   | { view: "home" }
   | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
+interface ImportedActivityReview {
+  hash: string;
+  retrievedAt: string;
+  invalidApprovals: number;
+  unsupportedApprovals: number;
+  signatures: OwnerSignature[];
+}
 type Pending = "safe" | "file" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -214,11 +237,24 @@ export function App() {
   const outcomeController = useRef<AbortController | undefined>(undefined);
   const outcomeRevision = useRef(0);
   const [view, setView] = useState<View>("home");
-  const [proposalSource, setProposalSource] = useState<"compose" | "contract" | "batch" | "import">(
-    "compose",
-  );
+  const [proposalSource, setProposalSource] = useState<
+    "compose" | "contract" | "batch" | "import" | "activity"
+  >("compose");
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
   const [storageWarning, setStorageWarning] = useState<string>();
+  const [restoredActivity] = useState(() => loadSafeActivity());
+  const [activityAccounts, setActivityAccounts] = useState(restoredActivity.accounts);
+  const activityAccountsRef = useRef(restoredActivity.accounts);
+  const [activityWarning, setActivityWarning] = useState(restoredActivity.warning);
+  const [activityTransient, setActivityTransient] = useState<SafeImportPage>();
+  const [activityBusy, setActivityBusy] = useState(false);
+  const [activityMessage, setActivityMessage] = useState<string>();
+  const [activityQueue, setActivityQueue] = useState<SafeImportQuery[]>([]);
+  const activityQueueRef = useRef<SafeImportQuery[]>([]);
+  const activityControl = useRef<AbortController | undefined>(undefined);
+  const activityRevision = useRef(0);
+  const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
+  const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
   const [activeId, setActiveId] = useState<string>();
   const [safeName, setSafeName] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -307,28 +343,41 @@ export function App() {
       mainElement.current?.querySelector("h1")?.focus();
   }, [view, activeId]);
 
-  const invalidate = useCallback((scopeChanged = false) => {
-    revision.current++;
-    if (scopeChanged) {
-      scopeRevision.current++;
-      setWalletChoice(undefined);
-      setSafePickerOpen(false);
-      setSafePickerPendingId(undefined);
-      connectionFocus.current?.release();
-      connectionFocus.current = undefined;
+  const stopActivity = useCallback(() => {
+    activityRevision.current++;
+    if (activityControl.current) {
+      activityControl.current.abort();
+      setActivityMessage("Transaction import stopped. Your saved Safes are unchanged.");
     }
-    controller.current?.abort();
-    if (scopeChanged) setSignature(undefined);
-    setExecutionPlan(undefined);
-    setExecutionPhase("idle");
-    setExecutionError(undefined);
-    setPending(undefined);
-    setError(undefined);
-    setFeedback(undefined);
-    return revision.current;
   }, []);
 
+  const invalidate = useCallback(
+    (scopeChanged = false) => {
+      stopActivity();
+      revision.current++;
+      if (scopeChanged) {
+        scopeRevision.current++;
+        setWalletChoice(undefined);
+        setSafePickerOpen(false);
+        setSafePickerPendingId(undefined);
+        connectionFocus.current?.release();
+        connectionFocus.current = undefined;
+      }
+      controller.current?.abort();
+      if (scopeChanged) setSignature(undefined);
+      setExecutionPlan(undefined);
+      setExecutionPhase("idle");
+      setExecutionError(undefined);
+      setPending(undefined);
+      setError(undefined);
+      setFeedback(undefined);
+      return revision.current;
+    },
+    [stopActivity],
+  );
+
   function clearProposal() {
+    setActivityReview(undefined);
     setRecoveredEvidence(undefined);
     setNativeBatchReview(undefined);
     setContractReview(undefined);
@@ -370,6 +419,8 @@ export function App() {
       connectionFocus.current = undefined;
       controller.current?.abort();
       outcomeController.current?.abort();
+      activityControl.current?.abort();
+      activityRevision.current++;
       outcomeRevision.current++;
       revision.current++;
       scopeRevision.current++;
@@ -392,6 +443,48 @@ export function App() {
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
+
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== SAFE_ACTIVITY_KEY && event.key !== SAVED_SAFES_KEY && event.key !== null)
+        return;
+      const current = loadSafeActivity();
+      if (current.warning) setActivityWarning(current.warning);
+      else {
+        activityAccountsRef.current = current.accounts;
+        setActivityAccounts(current.accounts);
+      }
+      const bookmarks = loadSavedSafes();
+      if (bookmarks.warning) return;
+      const allowed = new Set(bookmarks.safes.map(activityScope));
+      const opening = activityOpening.current;
+      if (opening && !allowed.has(opening.scope)) {
+        invalidate(true);
+        setFeedback("This Safe was removed. Its imported transaction check was stopped.");
+      }
+      if (activityQueueRef.current.some((query) => !allowed.has(activityScope(query))))
+        stopActivity();
+      const remaining = activityQueueRef.current.filter((query) =>
+        allowed.has(activityScope(query)),
+      );
+      activityQueueRef.current = remaining;
+      setActivityQueue(remaining);
+      setActivityTransient((previous) =>
+        previous && allowed.has(activityScope(previous)) ? previous : undefined,
+      );
+      const orphaned = activityAccountsRef.current.filter(
+        (account) => !allowed.has(activityScope(account)),
+      );
+      for (const account of orphaned) {
+        const removed = removeSafeActivity(activityAccountsRef.current, account);
+        activityAccountsRef.current = removed.accounts;
+        setActivityAccounts(removed.accounts);
+        if (removed.warning) setActivityWarning(removed.warning);
+      }
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [invalidate, stopActivity]);
 
   useEffect(() => {
     if (!safe) {
@@ -543,6 +636,218 @@ export function App() {
     setStorageWarning(result.warning);
     return next;
   }
+  function rememberActivityAccounts(accounts: SafeActivityAccount[]) {
+    activityAccountsRef.current = accounts;
+    setActivityAccounts(accounts);
+  }
+  const activityQueryKey = (query: SafeImportQuery) =>
+    `${activityScope(query)}:${query.kind}:${query.offset}`;
+
+  async function runActivityBatch(batch: SafeImportQuery[]) {
+    if (activityControl.current || batch.length === 0) return;
+    const control = new AbortController();
+    const token = ++activityRevision.current;
+    activityControl.current = control;
+    setActivityBusy(true);
+    let completed = 0;
+    try {
+      await readSafeActivityPages(batch, {
+        signal: control.signal,
+        onStart: (query) => {
+          const bookmarks = loadSavedSafes();
+          if (
+            bookmarks.warning ||
+            !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query))
+          ) {
+            control.abort();
+            return;
+          }
+          setActivityMessage(
+            `Safes saved. Importing transaction pages: ${completed + 1} of ${batch.length}…`,
+          );
+        },
+        onPage: (page) => {
+          if (control.signal.aborted || token !== activityRevision.current) return false;
+          const result = saveSafeActivityPage(activityAccountsRef.current, page);
+          rememberActivityAccounts(result.accounts);
+          setActivityTransient(result.transient);
+          setActivityWarning(result.warning);
+          completed += 1;
+          if (result.warning || result.discarded) return false;
+          if (page.status === "ok" || page.status === "unsupported") {
+            const remaining = activityQueueRef.current.filter(
+              (query) => activityQueryKey(query) !== activityQueryKey(page),
+            );
+            activityQueueRef.current = remaining;
+            setActivityQueue(remaining);
+          }
+          return true;
+        },
+      });
+      if (token === activityRevision.current)
+        setActivityMessage(
+          activityQueueRef.current.length
+            ? `Safes remain saved. ${activityQueueRef.current.length} transaction categories are not imported. Continue explicitly when the source and browser storage are available.`
+            : "Safe transaction pages imported. These are partial source snapshots, not a live queue.",
+        );
+    } catch (failure) {
+      if (token === activityRevision.current)
+        setActivityMessage(
+          control.signal.aborted
+            ? "Transaction import stopped. Your saved Safes are unchanged."
+            : `Safes remain saved. ${failure instanceof AppError ? failure.message.slice(0, 160) : "Transaction pages could not be imported. Try again later."}`,
+        );
+    } finally {
+      if (activityControl.current === control) {
+        activityControl.current = undefined;
+        setActivityBusy(false);
+      }
+    }
+  }
+  function queueActivityPages(queries: SafeImportQuery[]) {
+    if (activityTransient && activityWarning) return;
+    const bookmarks = loadSavedSafes();
+    if (
+      bookmarks.warning ||
+      queries.some(
+        (query) => !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query)),
+      )
+    ) {
+      setActivityMessage("Save this Safe in browser storage before importing its transactions.");
+      return;
+    }
+    const unique = new Map(
+      [...queries, ...activityQueueRef.current].map((query) => [activityQueryKey(query), query]),
+    );
+    const next = [...unique.values()].filter((query) =>
+      bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query)),
+    );
+    activityQueueRef.current = next;
+    setActivityQueue(next);
+    void runActivityBatch(queries);
+  }
+  function startActivityImport(scopes: readonly Pick<SafeImportQuery, "chainId" | "safe">[]) {
+    const queries = scopes.flatMap((scope) => {
+      const kinds: SafeImportQuery["kind"][] = ["pending", "history"];
+      return kinds.map<SafeImportQuery>((kind) => ({
+        chainId: scope.chainId,
+        safe: scope.safe,
+        kind,
+        offset: 0,
+      }));
+    });
+    const bookmarks = loadSavedSafes();
+    if (bookmarks.warning || sessionBookmarks.current) {
+      setActivityMessage(
+        "Bookmark storage is unavailable. Transactions were not imported; your session Safes are unchanged.",
+      );
+      return;
+    }
+    const valid = queries.filter((query) =>
+      bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query)),
+    );
+    const next = [
+      ...new Map(
+        [...valid, ...activityQueueRef.current].map((query) => [activityQueryKey(query), query]),
+      ).values(),
+    ];
+    activityQueueRef.current = next;
+    setActivityQueue(next);
+    if (!activityTransient || !activityWarning) void runActivityBatch(valid.slice(0, 8));
+  }
+  function continueActivityImport() {
+    if (busy || walletBusy || activityWarning) return;
+    const scopes = new Set<string>();
+    const batch = activityQueueRef.current
+      .filter((query) => {
+        const scope = activityScope(query);
+        if (!scopes.has(scope) && scopes.size >= 4) return false;
+        scopes.add(scope);
+        return true;
+      })
+      .slice(0, 8);
+    void runActivityBatch(batch);
+  }
+  function activityDownloadRequested() {
+    if (!activityTransient) return;
+    const remaining = activityQueueRef.current.filter(
+      (query) => activityQueryKey(query) !== activityQueryKey(activityTransient),
+    );
+    activityQueueRef.current = remaining;
+    setActivityQueue(remaining);
+    setActivityWarning(undefined);
+    setActivityMessage(
+      "Source snapshot download requested. Check the file was saved before continuing; browser snapshot storage may still be unavailable.",
+    );
+  }
+  function clearActivity(scope: Pick<SafeImportQuery, "chainId" | "safe">) {
+    stopActivity();
+    if (activityOpening.current?.scope === activityScope(scope)) invalidate(true);
+    const result = removeSafeActivity(activityAccountsRef.current, scope);
+    rememberActivityAccounts(result.accounts);
+    setActivityWarning(result.warning);
+    setActivityTransient((previous) =>
+      previous && activityScope(previous) !== activityScope(scope) ? previous : undefined,
+    );
+    const remaining = activityQueueRef.current.filter(
+      (query) => activityScope(query) !== activityScope(scope),
+    );
+    activityQueueRef.current = remaining;
+    setActivityQueue(remaining);
+  }
+  async function openActivity(row: SafeImportRow, page: SafeImportPage) {
+    if (!safe || busy || walletBusy || activityControl.current) return;
+    if (
+      page.kind !== "pending" ||
+      row.source.isExecuted ||
+      activityScope(page) !== activityScope(safe) ||
+      activityScope(row.proposal) !== activityScope(safe)
+    )
+      return;
+    const bookmarks = loadSavedSafes();
+    if (
+      bookmarks.warning ||
+      !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(safe))
+    ) {
+      setError("This Safe is no longer saved. Import it again before opening its snapshot.");
+      return;
+    }
+    const token = invalidate(true);
+    const signal = requestSignal();
+    const opening = { scope: activityScope(safe), token };
+    activityOpening.current = opening;
+    setPending("inspection");
+    try {
+      const recovered = await recoverActivityInput(row, signal);
+      if (token !== revision.current || signal.aborted) return;
+      if (!chains.some((chain) => chain.chainId === recovered.proposal.chainId))
+        throw new AppError("This proposal's network is not configured in this app.");
+      await inspect(recovered.proposal, {
+        token,
+        signal,
+        activity: {
+          hash: recovered.proposal.safeTxHash,
+          retrievedAt: page.retrievedAt,
+          signatures: recovered.signatures,
+          invalidApprovals: recovered.invalidApprovals,
+          unsupportedApprovals: recovered.unsupportedApprovals,
+        },
+      });
+    } catch (failure) {
+      if (token === revision.current)
+        setError(
+          signal.aborted
+            ? "The imported transaction check stopped. Your snapshot is unchanged."
+            : failure instanceof AppError
+              ? failure.message
+              : "This imported transaction could not be verified. Its snapshot is unchanged.",
+        );
+    } finally {
+      if (activityOpening.current === opening) activityOpening.current = undefined;
+      if (token === revision.current) setPending(undefined);
+    }
+  }
+
   async function openAccount(
     targetChain: number,
     targetAddress: string,
@@ -573,14 +878,18 @@ export function App() {
       if (result.chainId !== targetChain || result.safe !== normalized)
         throw new AppError("The returned account does not match the Safe you requested.");
       const displayName = name.trim() || `Safe ${short(result.safe)}`;
+      let newlySaved = false;
       const next = remember
-        ? updateSafes((current) =>
-            upsertSavedSafe(current, {
+        ? updateSafes((current) => {
+            newlySaved = !current.some(
+              (entry) => entry.chainId === result.chainId && entry.safe === result.safe,
+            );
+            return upsertSavedSafe(current, {
               chainId: targetChain,
               safe: result.safe,
               name: displayName,
-            }),
-          )
+            });
+          })
         : savedSafes;
       setActiveId(
         next.find((saved) => saved.chainId === targetChain && saved.safe === result.safe)?.id,
@@ -592,6 +901,7 @@ export function App() {
       setDraft(initialDraft);
       setView("overview");
       setRenaming(false);
+      if (newlySaved) startActivityImport([{ chainId: result.chainId, safe: result.safe }]);
     } catch (failure) {
       if (token === revision.current)
         setError(
@@ -825,6 +1135,7 @@ export function App() {
   function removeManagedSafe(saved: SavedSafe) {
     try {
       updateSafes((current) => removeSavedSafe(current, saved.id));
+      clearActivity(saved);
       if (editingSavedId === saved.id) cancelSavedName();
       setFeedback(`${saved.name} was removed from this browser.`);
       mainElement.current?.querySelector("h1")?.focus();
@@ -849,6 +1160,8 @@ export function App() {
   function forget() {
     if (!activeId) return;
     updateSafes((current) => removeSavedSafe(current, activeId));
+    const removed = savedSafes.find((saved) => saved.id === activeId);
+    if (removed) clearActivity(removed);
     goHome();
   }
   async function copyAddress(value: string) {
@@ -862,7 +1175,12 @@ export function App() {
 
   async function inspect(
     next: SafeProposal,
-    imported?: { token: number; signal: AbortSignal; recovery?: TransactionInputRecovery },
+    imported?: {
+      token: number;
+      signal: AbortSignal;
+      recovery?: TransactionInputRecovery;
+      activity?: ImportedActivityReview;
+    },
   ) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
@@ -877,6 +1195,7 @@ export function App() {
       if (proposal?.safeTxHash !== next.safeTxHash) {
         setPeerCollection(undefined);
         setRecoveredEvidence(undefined);
+        setActivityReview(undefined);
       }
       setInspection(undefined);
     }
@@ -897,17 +1216,17 @@ export function App() {
       // after the ordinary fresh account/hash/helper checks have succeeded.
       if (imported) {
         setProposal(next);
-        setProposalSource("import");
+        setProposalSource(imported.activity ? "activity" : "import");
         setSendToken(undefined);
         setTokenReview(undefined);
         setContractReview(undefined);
         setNativeBatchReview(undefined);
         setDownloadedApprovals(undefined);
+        const importedSignatures = imported.activity?.signatures ?? imported.recovery?.signatures;
         setPeerCollection(
-          imported.recovery
-            ? { hash: next.safeTxHash, entries: imported.recovery.signatures }
-            : undefined,
+          importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
         );
+        setActivityReview(imported.activity);
         setRecoveredEvidence(
           imported.recovery ? { hash: next.safeTxHash, recovery: imported.recovery } : undefined,
         );
@@ -1243,7 +1562,13 @@ export function App() {
     const identity = await walletIdentity(provider);
     if (token !== revision.current || identity.account !== owner)
       throw new AppError("Your wallet changed. The import was discarded.");
-    updateSafes((current) => mergeImportedSafes(current, entries));
+    let added: SavedSafe[] = [];
+    updateSafes((current) => {
+      const next = mergeImportedSafes(current, entries);
+      added = next.filter((entry) => !current.some((saved) => saved.id === entry.id));
+      return next;
+    });
+    if (added.length) startActivityImport(added);
   }
 
   async function sign() {
@@ -1995,6 +2320,33 @@ export function App() {
           >
             {pending ? actionLabels[pending] : (feedback ?? "")}
           </div>
+          {activityMessage && (
+            <div className="message" role="status" data-testid="activity-import-progress">
+              <p>{activityMessage}</p>
+              {activityBusy ? (
+                <button
+                  className="text-button"
+                  type="button"
+                  data-testid="cancel-activity-import"
+                  onClick={stopActivity}
+                >
+                  Cancel transaction import
+                </button>
+              ) : (
+                activityQueue.length > 0 && (
+                  <button
+                    className="text-button"
+                    type="button"
+                    data-testid="continue-activity-import"
+                    disabled={busy || walletBusy || activityWarning !== undefined}
+                    onClick={continueActivityImport}
+                  >
+                    Continue transaction import
+                  </button>
+                )
+              )}
+            </div>
+          )}
           {storageWarning && (
             <p className="storage-warning" role="status">
               {storageWarning}
@@ -2590,6 +2942,22 @@ export function App() {
                     preferences={trackedTokenPreferences}
                     readCache={tokenReadCache}
                   />
+                  <SafeActivity
+                    scope={safe}
+                    account={activityAccounts.find(
+                      (account) => activityScope(account) === activityScope(safe),
+                    )}
+                    transient={activityTransient}
+                    currency={selectedChain}
+                    busy={busy || walletBusy || activityBusy}
+                    warning={activityWarning}
+                    onContinue={(kind, offset) =>
+                      queueActivityPages([{ chainId: safe.chainId, safe: safe.safe, kind, offset }])
+                    }
+                    onReview={(row, page) => void openActivity(row, page)}
+                    onClear={() => clearActivity(safe)}
+                    onExportTransient={activityDownloadRequested}
+                  />
                   <section className="account-details">
                     <div className="section-heading">
                       <h2>Account details</h2>
@@ -2910,18 +3278,24 @@ export function App() {
                 type="button"
                 onClick={() =>
                   navigate(
-                    proposalSource === "import"
-                      ? "import"
-                      : proposalSource === "batch"
-                        ? "batch"
-                        : proposalSource === "contract"
-                          ? "contract"
-                          : "send",
+                    proposalSource === "activity"
+                      ? "overview"
+                      : proposalSource === "import"
+                        ? "import"
+                        : proposalSource === "batch"
+                          ? "batch"
+                          : proposalSource === "contract"
+                            ? "contract"
+                            : "send",
                   )
                 }
               >
                 <Icon name="arrowLeft" />{" "}
-                {proposalSource === "import" ? "Back to import" : "Edit transaction"}
+                {proposalSource === "activity"
+                  ? "Back to account"
+                  : proposalSource === "import"
+                    ? "Back to import"
+                    : "Edit transaction"}
               </button>
               <div className="review-heading">
                 <div>
@@ -2934,6 +3308,15 @@ export function App() {
                   </span>
                 )}
               </div>
+              {activityReview?.hash === proposal.safeTxHash && (
+                <p className="message" data-testid="imported-activity-review">
+                  Imported from Safe Transaction Service at {activityReview.retrievedAt}. Source
+                  history is unverified. Compatible approvals were checked locally:{" "}
+                  {activityReview.invalidApprovals} invalid and{" "}
+                  {activityReview.unsupportedApprovals} unsupported records omitted. Current owner
+                  eligibility and nonce are checked separately below.
+                </p>
+              )}
               <p className="review-approval-status" data-testid="review-approval-status">
                 {matchingInspection
                   ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
