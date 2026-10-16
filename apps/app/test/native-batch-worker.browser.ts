@@ -381,9 +381,39 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
         .getByTestId("remove-native-payment")
         .click();
     }, Promise.resolve());
+    await page
+      .getByTestId("native-payment-row")
+      .nth(1)
+      .getByTestId("move-native-payment-up")
+      .click();
+    const currentDraft = () =>
+      page.getByTestId("native-payment-row").evaluateAll((rows) =>
+        rows.map((row) => ({
+          id: row.getAttribute("data-payment-id"),
+          recipient: row.querySelector<HTMLInputElement>('[data-testid="native-payment-recipient"]')
+            ?.value,
+          amount: row.querySelector<HTMLInputElement>('[data-testid="native-payment-amount"]')
+            ?.value,
+        })),
+      );
+    const retainedDraft = await currentDraft();
     await page.getByTestId("batch-back").click();
     await page.getByTestId("account-overview").waitFor();
     assert.equal(api.length, quiet, "Capacity and Cancel remain local");
+    await page.getByTestId("create-native-batch").click();
+    assert.deepEqual(
+      await currentDraft(),
+      retainedDraft,
+      "Back and reopen retains exact payment order, ids, recipients and amounts",
+    );
+    assert.equal(api.length, quiet, "Resuming a local batch performs no API work");
+    assert.deepEqual(methods, []);
+    await page
+      .getByTestId("native-payment-row")
+      .nth(1)
+      .getByTestId("move-native-payment-up")
+      .click();
+    await page.getByTestId("batch-back").click();
     await enter(input.recipients, ["0.01", "0.02"]);
     // Hold only delivery of an actual successful Worker inspection, then change Safe.
     let releaseInspection: (() => void) | undefined;
@@ -460,6 +490,14 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       await page.unroute(inspectPattern, holdInspection);
     }
     assert.deepEqual(methods, [], "Inspection/navigation never requests wallet authority");
+    await page.getByTestId("create-native-batch").click();
+    assert.deepEqual(await currentDraft(), [
+      { id: "1", recipient: "", amount: "" },
+      { id: "2", recipient: "", amount: "" },
+    ]);
+    await page.getByTestId("add-native-payment").click();
+    assert.equal((await currentDraft())[2]?.id, "3", "New Safe resets the row id counter");
+    await page.getByTestId("batch-back").click();
     await page.getByTestId("account-home").click();
     await page
       .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.safe}"]`)
