@@ -79,6 +79,7 @@ async function request<T>(
   schema: z.ZodType<T>,
   signal: AbortSignal,
   body?: SafeProposal | z.input<typeof importVerifyRequestSchema> | BrowserSimulationRequest,
+  onResponse?: (response: Response) => void,
 ): Promise<T> {
   let response: Response;
   try {
@@ -111,6 +112,7 @@ async function request<T>(
   }
   const parsed = schema.safeParse(data);
   if (!parsed.success) throw new AppError("Safu returned unexpected account data. Try again.");
+  onResponse?.(response);
   return parsed.data;
 }
 
@@ -186,9 +188,9 @@ export const api = {
   verifyImports: (body: z.input<typeof importVerifyRequestSchema>, signal: AbortSignal) =>
     request("/api/import/verify", importVerifyResponseSchema, signal, body),
   chains: async (signal: AbortSignal) => {
-    const result = await request("/api/chains", configuredChainsSchema, signal);
-    backgroundImports = result.backgroundImports === true;
-    return result;
+    return request("/api/chains", configuredChainsSchema, signal, undefined, (response) => {
+      backgroundImports = response.headers.get("X-Safu-Background-Imports") === "1";
+    });
   },
   cancelActivityImport: (scope: Pick<SafeImportQuery, "chainId" | "safe">, signal?: AbortSignal) =>
     backgroundImports ? cancelImportJob(scope, signal) : Promise.resolve(),

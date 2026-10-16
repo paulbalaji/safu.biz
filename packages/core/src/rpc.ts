@@ -44,7 +44,6 @@ export const proposalInspectionSchema = safeStateSchema
   );
 
 export const configuredChainsSchema = z.strictObject({
-  backgroundImports: z.boolean().optional(),
   chains: z
     .array(
       z.strictObject({

@@ -695,12 +695,8 @@ export function createApp(options: AppOptions = {}) {
   });
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
-    return context.json(
-      configuredChainsSchema.parse({
-        chains,
-        ...(context.env.SAFE_IMPORT_JOBS ? { backgroundImports: true } : {}),
-      }),
-    );
+    if (context.env.SAFE_IMPORT_JOBS) context.header("X-Safu-Background-Imports", "1");
+    return context.json(configuredChainsSchema.parse({ chains }));
   });
   app.get("/api/token-discovery", (context) => {
     const query = z
@@ -927,6 +923,12 @@ export function createApp(options: AppOptions = {}) {
   app.delete("/api/import-jobs/:id", (context) => jobRequest(context, "cancel"));
 
   app.get("/api/safe-import", async (context) => {
+    if (context.env.SAFE_IMPORT_JOBS)
+      throw new ApiError(
+        404,
+        "background_import_required",
+        "Reload Safu to use background imports.",
+      );
     const values = context.req.queries();
     if (Object.values(values).some((items) => items.length !== 1))
       throw new ApiError(400, "invalid_request", "Request data is invalid");

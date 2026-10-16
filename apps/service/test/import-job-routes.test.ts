@@ -51,13 +51,18 @@ const start = (body: unknown = scope) => ({
 describe("durable import HTTP boundary", () => {
   it("advertises background importing only when its binding exists", async () => {
     const { app, env: configured } = fixture();
-    expect(await (await app.request("/api/chains", {}, env)).json()).not.toHaveProperty(
-      "backgroundImports",
+    const without = await app.request("/api/chains", {}, env);
+    const withJobs = await app.request("/api/chains", {}, configured);
+    expect(without.headers.get("X-Safu-Background-Imports")).toBeNull();
+    expect(withJobs.headers.get("X-Safu-Background-Imports")).toBe("1");
+    expect(await withJobs.json()).toEqual(await without.json());
+    const legacy = await app.request(
+      `/api/safe-import?chainId=31337&safe=${safe}&kind=pending`,
+      {},
+      configured,
     );
-    expect(await (await app.request("/api/chains", {}, configured)).json()).toHaveProperty(
-      "backgroundImports",
-      true,
-    );
+    expect(legacy.status).toBe(404);
+    expect(await legacy.json()).toMatchObject({ error: { code: "background_import_required" } });
   });
   it("starts only a fixed supported source and returns a scoped opaque capability", async () => {
     const { app, env, fetcher } = fixture();
