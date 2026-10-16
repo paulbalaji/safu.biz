@@ -1,5 +1,6 @@
 import {
   assertSafeExecutionReceipt,
+  assertCanonicalEoaSignature,
   inspectProposal,
   safeTypedData,
   prepareSafeExecution,
@@ -56,10 +57,9 @@ export async function signProposal(
   const account = localAccount(privateKey);
   if (!state.owners.includes(account.address))
     throw new Error("Signing account is not a current Safe owner");
-  return {
-    owner: account.address,
-    signature: await account.signTypedData(safeTypedData(proposal)),
-  };
+  const signature = await account.signTypedData(safeTypedData(proposal));
+  assertCanonicalEoaSignature(signature);
+  return { owner: account.address, signature };
 }
 
 export async function executeProposal(

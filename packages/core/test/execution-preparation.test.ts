@@ -460,6 +460,48 @@ describe("shared exact-context Safe execution preparation", () => {
     ).rejects.toMatchObject({ name: "SafeExecutionPreparationError", code: "invalid_execution" });
   });
 
+  it("preserves mixed/native quorum bytes through shared and browser packed simulation", async () => {
+    await Promise.all(
+      [false, true].map(async (nativeOnly) => {
+        const records = await Promise.all(
+          [alice, bob].map(async (account, index) => {
+            const raw =
+              nativeOnly || index === 1
+                ? await account.signMessage({ message: { raw: proposal.safeTxHash } })
+                : await account.signTypedData(safeTypedData(proposal));
+            const signature: Hex =
+              nativeOnly || index === 1
+                ? `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`
+                : raw;
+            return { owner: account.address, signature };
+          }),
+        );
+        const expected = concatHex(
+          records
+            .sort((a, b) => (BigInt(a.owner) < BigInt(b.owner) ? -1 : 1))
+            .map((entry) => entry.signature),
+        );
+        const shared = fixture();
+        expect((await prepareSafeExecution(proposal, records, shared.client, sender)).data).toBe(
+          encodeExecuteTransaction(proposal, expected),
+        );
+        const browser = fixture({ runtime: "official" });
+        const response = await simulateBrowserSafeExecution(
+          { proposal, sender, packedSignatures: expected },
+          () => browser.client,
+        );
+        expect(browserSimulationResponseSchema.parse(response).data).toBe(
+          encodeExecuteTransaction(proposal, expected),
+        );
+        expect(executionCalls(browser.calls)).toHaveLength(1);
+        expect(
+          executionCalls(browser.calls).every((call) =>
+            JSON.stringify(call.params).includes(expected.slice(2)),
+          ),
+        ).toBe(true);
+      }),
+    );
+  });
   it("accepts only an exact strict EOA quorum wire format before contract verification", async () => {
     const good = fixture();
     expect(
@@ -474,7 +516,7 @@ describe("shared exact-context Safe execution preparation", () => {
       `0x${"00".repeat(32)}${packed.slice(66)}`,
       `0x${order.toString(16)}${packed.slice(66)}`,
       `0x${packed.slice(2, 66)}${"ff".repeat(32)}${packed.slice(130)}`,
-      `0x${packed.slice(2, 130)}1f${packed.slice(132)}`,
+      `0x${packed.slice(2, 130)}1d${packed.slice(132)}`,
     ];
     await Promise.all(
       invalid.map(async (wire) => {

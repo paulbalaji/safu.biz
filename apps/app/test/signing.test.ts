@@ -97,6 +97,35 @@ describe("wallet approval context", () => {
       "eth_chainId",
     ]);
   });
+  it("refuses a native prefixed-hash approval returned from typed signing without another method", async () => {
+    const mocked = provider();
+    const raw = await owner.signMessage({ message: { raw: proposal.safeTxHash } });
+    const native = `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`;
+    mocked.request
+      .mockResolvedValueOnce([owner.address])
+      .mockResolvedValueOnce("0x7a69")
+      .mockResolvedValueOnce(native)
+      .mockResolvedValueOnce([owner.address])
+      .mockResolvedValueOnce("0x7a69");
+    const inspect = vi.fn(async () => inspection);
+    await expect(
+      signOwnerProposal({
+        provider: mocked.injected,
+        proposal,
+        wallet,
+        inspect,
+        isCurrent: () => true,
+      }),
+    ).rejects.toThrow(/EIP-712/);
+    expect(inspect).toHaveBeenCalledTimes(2);
+    expect(mocked.request.mock.calls.map(([request]) => request.method)).toEqual([
+      "eth_accounts",
+      "eth_chainId",
+      "eth_signTypedData_v4",
+      "eth_accounts",
+      "eth_chainId",
+    ]);
+  });
   it("discards a completed wallet result after proposal invalidation", async () => {
     const mocked = await approvalProvider();
     const inspect = vi.fn(async () => inspection);

@@ -1,5 +1,6 @@
 import {
   ownerSignatureSchema,
+  assertCanonicalEoaSignature,
   safeTypedData,
   validateOwnerSignatures,
   type SafeProposal,
@@ -85,6 +86,9 @@ export async function signOwnerProposal(context: SignContext) {
   assertInspection(context.proposal, after);
   assertWallet(context.wallet, await walletIdentity(context.provider), context.proposal, after);
   const signature = ownerSignatureSchema.parse({ owner: context.wallet.account, signature: raw });
+  // A typed-data request must return its own scheme, even though imported approvals
+  // may independently use Safe's native prefixed-hash mode.
+  assertCanonicalEoaSignature(signature.signature);
   await validateOwnerSignatures(context.proposal, [signature], after.owners);
   ensureCurrent();
   return { signature, inspection: after };
