@@ -179,8 +179,9 @@ connection strings.
 
 ## Optional transaction import
 
-`GET /api/safe-import` accepts exactly one `chainId`, `safe`, `kind` (`pending`
-or `history`) and `offset` (0, 2 or 4). It uses the same reviewed 25-network index
+`GET /api/safe-import` accepts one `chainId`, `safe`, and `kind` (`pending` or
+`history`), plus an optional `offset` (0, 2 or 4; defaults to 0). Unknown and repeated
+parameters are refused. It uses the same reviewed 25-network index
 map, existing optional server-only `SAFE_API_KEY`, source-start budget and discovery
 admission slots. Unsupported chains return an explicit status without contacting
 the source. The route makes one fixed-origin GET, never follows source URLs or
