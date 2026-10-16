@@ -149,7 +149,7 @@ describe("bounded optional Safe source activity", () => {
     "&chainId=31337",
     "&safe=x",
     "&kind=history",
-    "&offset=6",
+    "&offset=20",
     "&offset=02",
     "&offset=-2",
     "&offset=2&offset=2",
@@ -220,13 +220,13 @@ describe("bounded optional Safe source activity", () => {
     expect((await direct(fetcher)).status).toBe("unavailable");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
-  it("caps the third page even with a valid offset-six source continuation", async () => {
+  it("caps the tenth page even with a valid offset-twenty source continuation", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(Response.json(source([row(), row()], 100, continuation(6).toString())));
+      .mockResolvedValue(Response.json(source([row(), row()], 100, continuation(20).toString())));
     expect(
       await readSafeImportPage({
-        query: { ...query, offset: 4 },
+        query: { ...query, offset: 18 },
         prefix: "fixture",
         signal: new AbortController().signal,
         fetcher,

@@ -11,8 +11,8 @@ import { assertSafeEoaSignature, recoverSafeEoaSigner } from "./ecdsa.js";
 
 export const SAFE_IMPORT_LIMITS = Object.freeze({
   pageSize: 2,
-  pages: 3,
-  maxOffset: 4,
+  pages: 10,
+  maxOffset: 18,
   responseBytes: 1_048_576,
   confirmations: 256,
 });
@@ -33,7 +33,12 @@ const date = z
   .pipe(z.iso.datetime({ offset: true }));
 const count = z.number().int().min(0).max(SAFE_IMPORT_LIMITS.confirmations);
 const pageCount = z.number().int().min(0).max(SAFE_IMPORT_LIMITS.pageSize);
-const offset = z.union([z.literal(0), z.literal(2), z.literal(4)]);
+const offset = z
+  .number()
+  .int()
+  .min(0)
+  .max(SAFE_IMPORT_LIMITS.maxOffset)
+  .refine((value) => value % SAFE_IMPORT_LIMITS.pageSize === 0);
 const uint = z.lazy(() => safeTransactionSchema.shape.nonce);
 const array = <T extends z.ZodType>(element: T, maximum: number) =>
   z

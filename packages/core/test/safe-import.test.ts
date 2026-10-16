@@ -222,7 +222,7 @@ describe("source snapshot canonicalization", () => {
       nextOffset: 2,
       hasMore: true,
     });
-    expect(normalizeSafeImportPage(raw, { ...query, offset: 4 }, stamp)).toMatchObject({
+    expect(normalizeSafeImportPage(raw, { ...query, offset: 18 }, stamp)).toMatchObject({
       nextOffset: null,
       hasMore: true,
     });
@@ -267,7 +267,10 @@ describe("source snapshot canonicalization", () => {
     expect(safeImportPageSchema.safeParse({ ...snapshot, safe: other }).success).toBe(false);
     expect(safeImportPageSchema.safeParse({ ...snapshot, examined: 0 }).success).toBe(false);
     expect(safeImportPageSchema.safeParse({ ...snapshot, unexpected: true }).success).toBe(false);
-    expect(safeImportQuerySchema.safeParse({ ...query, offset: 6 }).success).toBe(false);
+    for (const offset of [0, 2, 4, 6, 8, 10, 12, 14, 16, 18])
+      expect(safeImportQuerySchema.safeParse({ ...query, offset }).success).toBe(true);
+    for (const offset of [-2, 1, 3, 17, 20, 0.5])
+      expect(safeImportQuerySchema.safeParse({ ...query, offset }).success).toBe(false);
   });
 });
 

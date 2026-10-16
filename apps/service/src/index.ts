@@ -796,7 +796,10 @@ export function createApp(options: AppOptions = {}) {
         chainId: chainKey,
         safe: z.string().length(42),
         kind: z.enum(["pending", "history"]),
-        offset: z.enum(["0", "2", "4"]).default("0"),
+        offset: z
+          .string()
+          .regex(/^(0|[1-9][0-9]?)$/)
+          .default("0"),
       })
       .parse(Object.fromEntries(Object.entries(values).map(([key, items]) => [key, items[0]])));
     const query = safeImportQuerySchema.parse({
