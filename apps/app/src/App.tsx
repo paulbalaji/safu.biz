@@ -1040,11 +1040,15 @@ export function App() {
     }
     setPending("file");
     const signal = requestSignal();
-    const stopped = Promise.withResolvers<never>();
-    const stopRead = () => stopped.reject(signal.reason);
-    signal.addEventListener("abort", stopRead, { once: true });
+    let releaseRead: (() => void) | undefined;
     try {
-      const text = await Promise.race([file.text(), stopped.promise]);
+      signal.throwIfAborted();
+      const text = await new Promise<string>((finish, fail) => {
+        const stopRead = () => fail(signal.reason);
+        signal.addEventListener("abort", stopRead, { once: true });
+        releaseRead = () => signal.removeEventListener("abort", stopRead);
+        void file.text().then(finish, fail);
+      });
       signal.throwIfAborted();
       if (token === revision.current) setImportText(text);
     } catch {
@@ -1053,7 +1057,7 @@ export function App() {
         setError("Could not read this file. Your previous input is unchanged.");
       }
     } finally {
-      signal.removeEventListener("abort", stopRead);
+      releaseRead?.();
       if (token === revision.current) setPending(undefined);
     }
   }
