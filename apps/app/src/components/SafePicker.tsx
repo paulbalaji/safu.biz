@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConfiguredChains } from "@safu/core";
 import type { SavedSafe } from "../saved-safes.js";
 import "./SafePicker.css";
@@ -18,8 +18,20 @@ const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)
 
 export function SafePicker(props: SafePickerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
+  const [query, setQuery] = useState("");
   const pending = props.safes.find((entry) => entry.id === props.pendingId);
+  const term = query.trim().toLowerCase();
+  const networkName = (chainId: number) =>
+    props.chains.find((chain) => chain.chainId === chainId)?.name ?? `Chain ${chainId}`;
+  const matching = props.safes.filter(
+    (saved) =>
+      saved.name.toLowerCase().includes(term) ||
+      networkName(saved.chainId).toLowerCase().includes(term) ||
+      String(saved.chainId).includes(term) ||
+      saved.safe.toLowerCase().includes(term),
+  );
   useEffect(() => {
     const element = dialog.current;
     const previous = document.activeElement;
@@ -111,39 +123,72 @@ export function SafePicker(props: SafePickerProps) {
           No saved Safes. Import or manage accounts from Your Safes.
         </p>
       ) : (
-        <ul className="safe-picker-list" aria-label="Saved Safe accounts" tabIndex={0}>
-          {props.safes.map((saved) => {
-            const current =
-              saved.chainId === props.currentChainId &&
-              saved.safe.toLowerCase() === props.currentSafe.toLowerCase();
-            return (
-              <li key={saved.id}>
+        <>
+          <div className="safe-picker-search">
+            <label htmlFor="safe-picker-search">Search saved Safes</label>
+            <div className="safe-picker-search-control">
+              <input
+                ref={search}
+                id="safe-picker-search"
+                data-testid="safe-picker-search"
+                type="search"
+                placeholder="Name, network or address"
+                value={query}
+                maxLength={128}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query !== "" && (
                 <button
                   type="button"
-                  data-testid="safe-picker-option"
-                  data-safe-id={saved.id}
-                  data-chain-id={saved.chainId}
-                  data-safe-address={saved.safe}
-                  aria-current={current ? "true" : undefined}
+                  className="text-button"
+                  data-testid="clear-safe-picker-search"
                   onClick={() => {
-                    restoreFocus.current = current;
-                    props.onSelect(saved.id);
+                    setQuery("");
+                    search.current?.focus();
                   }}
                 >
-                  <span className="safe-picker-description">
-                    <strong>{saved.name}</strong>
-                    <small>
-                      {props.chains.find((chain) => chain.chainId === saved.chainId)?.name ??
-                        `Chain ${saved.chainId}`}
-                    </small>
-                    <code title={saved.safe}>{short(saved.safe)}</code>
-                  </span>
-                  {current && <span className="safe-picker-current">Current</span>}
+                  Clear search
                 </button>
-              </li>
-            );
-          })}
-        </ul>
+              )}
+            </div>
+          </div>
+          {matching.length === 0 ? (
+            <p className="safe-picker-empty" role="status" data-testid="safe-picker-no-results">
+              No saved Safes match this search.
+            </p>
+          ) : (
+            <ul className="safe-picker-list" aria-label="Saved Safe accounts" tabIndex={0}>
+              {matching.map((saved) => {
+                const current =
+                  saved.chainId === props.currentChainId &&
+                  saved.safe.toLowerCase() === props.currentSafe.toLowerCase();
+                return (
+                  <li key={saved.id}>
+                    <button
+                      type="button"
+                      data-testid="safe-picker-option"
+                      data-safe-id={saved.id}
+                      data-chain-id={saved.chainId}
+                      data-safe-address={saved.safe}
+                      aria-current={current ? "true" : undefined}
+                      onClick={() => {
+                        restoreFocus.current = current;
+                        props.onSelect(saved.id);
+                      }}
+                    >
+                      <span className="safe-picker-description">
+                        <strong>{saved.name}</strong>
+                        <small>{networkName(saved.chainId)}</small>
+                        <code title={saved.safe}>{short(saved.safe)}</code>
+                      </span>
+                      {current && <span className="safe-picker-current">Current</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </dialog>
   );
