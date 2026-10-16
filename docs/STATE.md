@@ -100,6 +100,9 @@ verification gates. It does not attest a deployed public-chain account.
   only during import. Explicit selections receive fresh RPC ownership verification
   before browser-local bookmarks are created. Manual address import remains available;
   index failures and partial coverage are visible, with bounded retries and manual resume.
+  Same-owner account notifications and well-formed chain notifications preserve the
+  import draft while still discarding transaction readiness and unfinished signatures.
+  Import rechecks the selected provider, account and membership before saving.
   Saved account names can be edited in discovery or Manage Safes without account RPC.
   Discovery rows link to the same network/account in Safe where a known prefix exists;
   opening that link does not select or import an account.

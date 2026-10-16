@@ -62,9 +62,11 @@ import { loadSubmission, saveSubmission, type SubmissionRecord } from "./submiss
 import {
   discoverWallets,
   listenToWallet,
+  preservesImportOwner,
   type InstalledWallet,
   type WalletDiscovery,
   type WalletDiscoverySnapshot,
+  type WalletChangeEvent,
 } from "./wallet-providers.js";
 import { WalletChooser } from "./components/WalletChooser.js";
 import { SafePicker } from "./components/SafePicker.js";
@@ -236,6 +238,12 @@ export function App() {
   const scopeRevision = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
+  const walletContext = useRef({ view, importOwner, wallet, pending });
+  walletContext.current = { view, importOwner, wallet, pending };
+  const rememberImportOwner = useCallback((identity: WalletIdentity | undefined) => {
+    walletContext.current.importOwner = identity;
+    setImportOwner(identity);
+  }, []);
   const sessionBookmarks = useRef(false);
   const provider = selectedWallet?.provider;
   const displayWallet =
@@ -426,29 +434,39 @@ export function App() {
 
   useEffect(() => {
     if (!provider) return;
-    const changed = () => {
-      // The old provider may emit before React detaches its listeners after selection.
-      if (selectedWalletRef.current?.provider !== provider) return;
+    const reset = (keepImport: boolean) => {
+      const context = walletContext.current;
+      // Every notification still discards pending transaction work and readiness.
       invalidate();
       setWallet(undefined);
-      setImportOwner(undefined);
-      setFeedback("Wallet changed. Reconnect your selected wallet before continuing.");
+      if (!keepImport) rememberImportOwner(undefined);
+      if (context.view === "discover" && !keepImport)
+        setFeedback("Wallet changed. Reconnect your selected wallet to find its Safes.");
+      else if (context.wallet)
+        setFeedback("Wallet changed. Reconnect before approving or executing a transaction.");
+      else if (context.pending || walletRequestOpen.current)
+        setFeedback(
+          "Wallet changed. Try the current action again after any open wallet request finishes.",
+        );
+    };
+    const changed = (event: WalletChangeEvent, payload: unknown) => {
+      // The old provider may emit before React detaches its listeners after selection.
+      if (selectedWalletRef.current?.provider !== provider) return;
+      const current = walletContext.current.importOwner;
+      reset(current !== undefined && preservesImportOwner(event, payload, current.account));
     };
     const disconnected = () => {
       if (selectedWalletRef.current?.provider !== provider) return;
       scopeRevision.current++;
-      changed();
+      reset(false);
     };
     return listenToWallet(provider, changed, disconnected, () => {
-      if (selectedWalletRef.current?.provider === provider) {
-        scopeRevision.current++;
-        changed();
-      }
+      disconnected();
       setError(
         "Wallet notifications failed. Reconnect to recheck your account. Safu will not choose a different wallet.",
       );
     });
-  }, [provider, invalidate]);
+  }, [provider, invalidate, rememberImportOwner]);
 
   useEffect(() => {
     const target = connectionFocus.current;
@@ -1093,7 +1111,7 @@ export function App() {
     selectedWalletRef.current = choice;
     setSelectedWallet(choice);
     setWallet(undefined);
-    setImportOwner(undefined);
+    rememberImportOwner(undefined);
     if (walletRequestOpen.current) {
       setFeedback(
         "Wallet selected. Finish the open wallet request, then connect your selected wallet. Nothing is queued.",
@@ -1185,7 +1203,7 @@ export function App() {
     retainConnectionFocus(choice);
     const scope = scopeRevision.current;
     invalidate();
-    setImportOwner(undefined);
+    rememberImportOwner(undefined);
     setPending("wallet");
     walletRequestOpen.current = true;
     setWalletBusy(true);
@@ -1196,7 +1214,7 @@ export function App() {
       token = revision.current;
       const identity = await walletIdentity(selectedProvider);
       if (scope !== scopeRevision.current || token !== revision.current) return;
-      setImportOwner(identity);
+      rememberImportOwner(identity);
       setSafe(undefined);
       clearProposal();
       setInspection(undefined);
@@ -1215,7 +1233,11 @@ export function App() {
   }
 
   async function saveDiscoveredSafes(owner: string, entries: SavedSafeInput[]) {
-    if (!provider || importOwner?.account !== owner)
+    if (
+      !provider ||
+      selectedWalletRef.current?.provider !== provider ||
+      walletContext.current.importOwner?.account !== owner
+    )
       throw new AppError("Reconnect your wallet before importing.");
     const token = revision.current;
     const identity = await walletIdentity(provider);
@@ -1831,6 +1853,11 @@ export function App() {
           className="wallet-button"
           type="button"
           data-testid={safe ? "connect-wallet" : "discover-wallet"}
+          aria-label={
+            !safe && importOwner
+              ? `${displayWallet?.name ?? "Wallet"} ${short(importOwner.account)}, connected for finding Safes: ${importOwner.account}`
+              : undefined
+          }
           onClick={() => (safe ? connectWallet() : connectForImport())}
           disabled={walletBusy || busy || (!safe && chainsLoading)}
         >
@@ -1845,7 +1872,11 @@ export function App() {
                 {displayWallet.name}
               </span>
               <span className="wallet-choice-account">
-                {wallet ? short(wallet.account) : "Connect wallet"}
+                {wallet
+                  ? short(wallet.account)
+                  : !safe && importOwner
+                    ? short(importOwner.account)
+                    : "Connect wallet"}
               </span>
             </span>
           ) : (

@@ -12,6 +12,7 @@ import {
   encodeExecuteTransaction,
   parseProposal,
   safeTypedData,
+  importVerifyRequestSchema,
   type SafeStateSnapshot,
 } from "@safu/core";
 import { getAddress, serializeTypedData, zeroAddress, type TypedData } from "viem";
@@ -69,9 +70,13 @@ function gate() {
 let safeReadGate: ReturnType<typeof gate> | undefined;
 let inspectReadGate: ReturnType<typeof gate> | undefined;
 let approvalReadGate: ReturnType<typeof gate> | undefined;
+let importReadGate: ReturnType<typeof gate> | undefined;
+let discoveryEnabled = false;
+const apiRequests: string[] = [];
 const server = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
     const json = (value: unknown) => {
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify(value));
@@ -98,7 +103,31 @@ const server = createServer((request, response) => {
         blockNumber: state.blockNumber,
         balance: "1000000000000000000",
       });
-    if (url.pathname === "/api/discovery/chains") return json({ chainIds: [] });
+    if (url.pathname === "/api/discovery/chains")
+      return json({ chainIds: discoveryEnabled ? [31337] : [] });
+    if (url.pathname === "/api/discovery") {
+      assert.equal(discoveryEnabled, true);
+      return json({
+        owner: url.searchParams.get("owner"),
+        chainId: 31337,
+        status: "ok",
+        safes: [state.safe],
+        nextOffset: null,
+      });
+    }
+    if (url.pathname === "/api/import/verify") {
+      let text = "";
+      for await (const chunk of request) {
+        text += String(chunk);
+        assert.ok(text.length < 1_048_576);
+      }
+      const input = importVerifyRequestSchema.parse(JSON.parse(text));
+      if (importReadGate) await importReadGate.promise;
+      return json({
+        owner: input.owner,
+        results: input.safes.map((entry) => ({ ...entry, status: "verified", state })),
+      });
+    }
     if (url.pathname === "/api/execution")
       return json({
         chainId: state.chainId,
@@ -176,6 +205,7 @@ let held: { provider: string; method: string; gate: ReturnType<typeof gate> } | 
 let reject: string | undefined;
 let disconnected = false;
 let chain = "0x7a69";
+const accountOverrides = new Map<string, string>();
 const walletDeclarations = [
   {
     id: "A",
@@ -221,7 +251,12 @@ async function newPage(
     switch (input.method) {
       case "eth_requestAccounts":
       case "eth_accounts":
-        value = disconnected ? [] : [input.id === "A" ? ownerA.address : ownerB.address];
+        value = disconnected
+          ? []
+          : [
+              accountOverrides.get(input.id) ??
+                (input.id === "A" ? ownerA.address : ownerB.address),
+            ];
         break;
       case "eth_chainId":
         value = chain;
@@ -259,9 +294,9 @@ async function newPage(
         string,
         {
           request(request: { method: string; params?: unknown }): Promise<unknown>;
-          on(event: string, listener: () => void): void;
-          removeListener(event: string, listener: () => void): void;
-          emit(event: string): void;
+          on(event: string, listener: (payload: unknown) => void): void;
+          removeListener(event: string, listener: (payload: unknown) => void): void;
+          emit(event: string, payload: unknown): void;
           count(): number;
         }
       >();
@@ -269,7 +304,7 @@ async function newPage(
         provider(id: string) {
           const existing = providers.get(id);
           if (existing) return existing;
-          const listeners = new Map<string, Set<() => void>>();
+          const listeners = new Map<string, Set<(payload: unknown) => void>>();
           const value = {
             async request(request: { method: string; params?: unknown }) {
               const bridge: unknown = Reflect.get(window, "__safuWalletChoice");
@@ -282,16 +317,16 @@ async function newPage(
               if (result.ok && "value" in result) return result.value;
               throw Object.assign(new Error("Fixture user rejected"), { code: 4001 });
             },
-            on(event: string, listener: () => void) {
+            on(event: string, listener: (payload: unknown) => void) {
               const current = listeners.get(event) ?? new Set();
               current.add(listener);
               listeners.set(event, current);
             },
-            removeListener(event: string, listener: () => void) {
+            removeListener(event: string, listener: (payload: unknown) => void) {
               listeners.get(event)?.delete(listener);
             },
-            emit(event: string) {
-              for (const listener of listeners.get(event) ?? []) listener();
+            emit(event: string, payload: unknown) {
+              for (const listener of listeners.get(event) ?? []) listener(payload);
             },
             count() {
               return [...listeners.values()].reduce((total, entries) => total + entries.size, 0);
@@ -307,7 +342,7 @@ async function newPage(
             if (hooks === "registration") {
               const original = value.on;
               Object.defineProperty(value, "on", {
-                value(event: string, listener: () => void) {
+                value(event: string, listener: (payload: unknown) => void) {
                   original.call(value, event, listener);
                   throw new Error("fixture registration failure");
                 },
@@ -360,7 +395,9 @@ async function newPage(
         )
           return;
         if ("event" in detail && typeof detail.event === "string")
-          fixture.provider(detail.id).emit(detail.event);
+          fixture
+            .provider(detail.id)
+            .emit(detail.event, "payload" in detail ? detail.payload : undefined);
         if (
           "info" in detail &&
           typeof detail.info === "object" &&
@@ -388,13 +425,15 @@ async function newPage(
   await page.getByTestId("home-view").waitFor();
   return page;
 }
-async function emitWalletEvent(page: Page, id: string, name: string) {
+async function emitWalletEvent(page: Page, id: string, name: string, payload?: unknown) {
   await page.evaluate(
     (input) =>
       window.dispatchEvent(
-        new CustomEvent("safu:fixture", { detail: { id: input.id, event: input.name } }),
+        new CustomEvent("safu:fixture", {
+          detail: { id: input.id, event: input.name, payload: input.payload },
+        }),
       ),
-    { id, name },
+    { id, name, payload },
   );
 }
 async function announceWallet(page: Page, id: string, uuid: string, name: string) {
@@ -567,6 +606,36 @@ try {
     0,
   );
 
+  // Even a valid same-account notification invalidates an in-flight signature.
+  const eventSignatureGate = gate();
+  held = { provider: "B", method: "eth_signTypedData_v4", gate: eventSignatureGate };
+  const beforeEventSignature = methods.filter(
+    (entry) => entry.method === "eth_signTypedData_v4",
+  ).length;
+  await page.getByTestId("sign-proposal").click();
+  await requested("B", "eth_signTypedData_v4", beforeEventSignature + 1);
+  const beforeHeldEvent = methods.length;
+  await emitWalletEvent(page, "B", "accountsChanged", [ownerB.address]);
+  assert.equal(
+    methods.length,
+    beforeHeldEvent,
+    "A notification never polls or queues another wallet action",
+  );
+  assert.equal(await page.getByTestId("connect-wallet").isDisabled(), true);
+  eventSignatureGate.release();
+  held = undefined;
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLButtonElement>('[data-testid="connect-wallet"]')?.disabled,
+  );
+  assert.equal(
+    await page.getByTestId("signature-output").count(),
+    0,
+    "A same-account event discards the pending signature result",
+  );
+  await page.getByTestId("connect-wallet").click();
+  await select(page, "Wallet B");
+  await connected(page);
+
   // A held signature cannot become a new provider's approval; changing selection keeps the mutex.
   const signatureGate = gate();
   held = { provider: "B", method: "eth_signTypedData_v4", gate: signatureGate };
@@ -617,6 +686,12 @@ try {
   held = { provider: "B", method: "eth_sendTransaction", gate: sendGate };
   await page.getByTestId("execute-transaction").click();
   await requested("B", "eth_sendTransaction", 1);
+  await emitWalletEvent(page, "B", "chainChanged", "0x7a69");
+  assert.equal(
+    await page.getByTestId("connect-wallet").isDisabled(),
+    true,
+    "A same-chain event never releases the open submission mutex",
+  );
   await page.getByTestId("change-wallet").click();
   await select(page, "Wallet A");
   await page.getByTestId("account-home").click();
@@ -707,6 +782,12 @@ try {
   await permissionPage.getByTestId("connect-wallet").click();
   await select(permissionPage, "Wallet B");
   await requested("B", "eth_requestAccounts", permissionCount + 1);
+  await emitWalletEvent(permissionPage, "B", "accountsChanged", [ownerB.address]);
+  await permissionPage
+    .getByTestId("status-message")
+    .filter({ hasText: /Try the current action again/ })
+    .waitFor();
+  assert.equal(await permissionPage.getByTestId("connect-wallet").isDisabled(), true);
   await permissionPage.getByTestId("change-wallet").click();
   await select(permissionPage, "Wallet A");
   await permissionPage.getByTestId("account-home").click();
@@ -822,6 +903,172 @@ try {
     beforeLegacyAnnouncement,
     "Late display metadata must not reconnect or query its provider",
   );
+  // Discovery identity is not active-Safe signing authority. Wallet notifications
+  // still invalidate transaction work, without discarding same-owner local naming.
+  discoveryEnabled = true;
+  const importing = await newPage();
+  await importing.setViewportSize({ width: 390, height: 900 });
+  await importing.getByTestId("discover-wallet").click();
+  await select(importing, "Wallet A");
+  await importing.getByTestId("discovery-progress").filter({ hasText: "Checked 1 of 1" }).waitFor();
+  const importRow = importing.getByTestId("discovery-row");
+  await importRow.locator(".discovery-alias input").fill("Treasury draft");
+  await importRow.getByRole("checkbox").check();
+  const beforeNotifications = { methods: methods.length, api: apiRequests.length };
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerA.address]);
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.equal(
+    await importRow.isVisible(),
+    true,
+    "An unchanged account notification preserves discovery",
+  );
+  assert.equal(await importRow.locator(".discovery-alias input").inputValue(), "Treasury draft");
+  assert.equal(await importRow.getByRole("checkbox").isChecked(), true);
+  chain = "0x1";
+  await emitWalletEvent(importing, "A", "chainChanged", chain);
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.equal(await importRow.locator(".discovery-alias input").inputValue(), "Treasury draft");
+  assert.equal(await importRow.getByRole("checkbox").isChecked(), true);
+  assert.deepEqual(
+    { methods: methods.length, api: apiRequests.length },
+    beforeNotifications,
+    "Same-owner notifications never poll, ask permission or rescan",
+  );
+  assert.ok(
+    (await importing.getByTestId("discover-wallet").innerText()).includes(
+      ownerA.address.slice(0, 6),
+    ),
+    "Header reflects the connected import identity",
+  );
+  const importHeader = importing.getByTestId("discover-wallet");
+  const headerLabel = await importHeader.getAttribute("aria-label");
+  assert.ok(
+    headerLabel?.includes("Wallet A"),
+    "Accessible header includes the visible wallet name",
+  );
+  assert.ok(
+    headerLabel?.includes(`${ownerA.address.slice(0, 6)}…${ownerA.address.slice(-4)}`),
+    "Accessible header includes the visible short account",
+  );
+  await importing.screenshot({
+    path: join(artifacts, "import-same-owner-390.png"),
+    fullPage: true,
+  });
+  // A misleading same-owner event cannot replace the existing fresh identity check.
+  accountOverrides.set("A", ownerB.address);
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerA.address]);
+  await importing.getByTestId("import-selected").click();
+  await importing.getByTestId("discovery-error").filter({ hasText: "wallet changed" }).waitFor();
+  assert.equal(await importing.evaluate(() => localStorage.getItem("safu.saved-safes.v1")), null);
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerB.address]);
+  await importing
+    .getByText("Reconnect your wallet to discover its Safes, or import by address.", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await importing.getByTestId("discovery-row").count(),
+    0,
+    "A genuine new owner cannot retain the old discovery workspace",
+  );
+  await importing.getByTestId("discover-wallet").click();
+  await select(importing, "Wallet A");
+  await importing.getByTestId("discovery-progress").filter({ hasText: "Checked 1 of 1" }).waitFor();
+  await importRow.locator(".discovery-alias input").fill("Old owner pending");
+  await importRow.getByRole("checkbox").check();
+  importReadGate = gate();
+  const beforeImportReads = apiRequests.filter((path) => path === "/api/import/verify").length;
+  await importing.getByTestId("import-selected").click();
+  await importing.waitForFunction(() =>
+    document
+      .querySelector("[data-testid=import-selected]")
+      ?.textContent?.includes("Checking ownership"),
+  );
+  assert.equal(
+    apiRequests.filter((path) => path === "/api/import/verify").length,
+    beforeImportReads + 1,
+  );
+  accountOverrides.set("A", ownerA.address);
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerA.address]);
+  await importing
+    .getByText("Reconnect your wallet to discover its Safes, or import by address.", {
+      exact: true,
+    })
+    .waitFor();
+  importReadGate.release();
+  importReadGate = undefined;
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.equal(
+    await importing.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+    null,
+    "Late old-owner membership results do not save bookmarks",
+  );
+  await importing
+    .locator("main")
+    .getByRole("button", { name: "Import by address", exact: true })
+    .click();
+  await importing.getByTestId("safe-name").fill("Manual treasury");
+  await importing.getByTestId("safe-address").fill(state.safe);
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerB.address]);
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.doesNotMatch(
+    await importing.getByTestId("status-message").innerText(),
+    /Reconnect|signing|owner account/i,
+    "Manual address import never needs wallet reconnection",
+  );
+  const beforeManual = methods.length;
+  safeReadGate = gate();
+  await importing.getByTestId("load-safe").click();
+  await importing
+    .getByTestId("status-message")
+    .filter({ hasText: /Reading the Safe/ })
+    .waitFor();
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerA.address]);
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.match(
+    await importing.getByTestId("status-message").innerText(),
+    /Wallet changed.*Try the current action again/,
+    "A discarded manual read gives neutral retry feedback",
+  );
+  safeReadGate.release();
+  safeReadGate = undefined;
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.equal(await importing.getByTestId("account-overview").count(), 0);
+  assert.equal(await importing.getByTestId("safe-name").inputValue(), "Manual treasury");
+  assert.equal(await importing.getByTestId("safe-address").inputValue(), state.safe);
+  await importing.getByTestId("load-safe").click();
+  await importing.getByTestId("account-overview").waitFor();
+  assert.equal(methods.length, beforeManual);
+  assert.ok(
+    !(await importing.getByTestId("connect-wallet").innerText()).includes(
+      ownerA.address.slice(0, 6),
+    ),
+    "An import identity does not authorize an active Safe wallet",
+  );
+  await importing.screenshot({ path: join(artifacts, "manual-import-390.png"), fullPage: true });
+  await importing.context().close();
+  discoveryEnabled = false;
+  accountOverrides.clear();
+  chain = "0x7a69";
+
   async function brokenHooks(hooks: "getter" | "registration" | "cleanup") {
     const target = await newPage("multi", hooks);
     await addSafe(target);
@@ -889,6 +1136,14 @@ try {
       {
         scope: "Offline synthetic browser/provider integration; no chain execution proof",
         methods,
+        apiRequests,
+        importIdentity: {
+          sameOwnerDraftRetained: true,
+          noPassivePermissionOrScan: true,
+          differentOwnerDiscarded: true,
+          freshIdentityRefusal: true,
+          manualImportIndependent: true,
+        },
         screenshots: [320, 390, 768, 1280],
         browserErrors: errors,
       },
@@ -911,6 +1166,7 @@ try {
   safeReadGate?.release();
   inspectReadGate?.release();
   approvalReadGate?.release();
+  importReadGate?.release();
   await browser.close();
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
 }
