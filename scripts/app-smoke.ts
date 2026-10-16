@@ -220,6 +220,56 @@ async function connectWallet(page: Page) {
     .waitFor({ state: "visible" });
 }
 
+async function leaveCollectedReview(
+  page: Page,
+  proposal: SafeProposal,
+  count: string,
+  action: "account-home" | "add-another-safe" = "account-home",
+) {
+  async function snapshot() {
+    const fields = await page.locator('[data-testid^="review-"]').evaluateAll((elements) =>
+      elements
+        .filter((element) =>
+          /^review-(?:to|value|data|operation|nonce|safeTxGas|baseGas|gasPrice|gasToken|refundReceiver)$/.test(
+            element.getAttribute("data-testid") ?? "",
+          ),
+        )
+        .map((element) => ({
+          key: element.getAttribute("data-testid"),
+          value:
+            element instanceof HTMLTextAreaElement ? element.value : element.textContent?.trim(),
+        })),
+    );
+    assert.equal(fields.length, 10);
+    return {
+      hash: (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      count: (await page.getByTestId("approval-count").textContent())?.trim(),
+      signatures: await page.getByTestId("signature-output").inputValue(),
+      accepted: await page.evaluate(() => sessionStorage.getItem("safu.submission.v1")),
+      fields,
+    };
+  }
+  const retained = await snapshot();
+  assert.equal(retained.hash, proposal.safeTxHash);
+  assert.equal(retained.count, count);
+  assert.ok(JSON.parse(retained.signatures).length > 0);
+  await page.getByTestId(action).click();
+  await page.getByTestId("review-exit-dialog").waitFor();
+  assert.deepEqual(
+    await snapshot(),
+    retained,
+    "The exit warning retains this exact collected review",
+  );
+  await page.getByTestId("leave-review").click();
+  await page.getByTestId(action === "account-home" ? "home-view" : "safe-address").waitFor();
+  assert.equal(await page.getByTestId("transaction-review").count(), 0);
+  assert.equal(
+    await page.evaluate(() => sessionStorage.getItem("safu.submission.v1")),
+    retained.accepted,
+    "Discarding the review never discards an accepted submission reference",
+  );
+}
+
 async function importProposal(page: Page, proposal: unknown) {
   if (!(await page.getByTestId("proposal-import").isVisible())) {
     assert.ok(record(proposal) && typeof proposal.safe === "string");
@@ -839,8 +889,7 @@ async function proposalHandoff(
     // that request's AbortSignal so even an uncancellable late body reaches App.
     await proposer.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.82" });
     // Leave Review explicitly; selecting the current saved Safe now preserves it.
-    await proposer.getByTestId("account-home").click();
-    await proposer.getByTestId("home-view").waitFor();
+    await leaveCollectedReview(proposer, proposal, "2 / 2");
     await proposer.getByRole("button", { name: "Open Handoff treasury", exact: true }).click();
     await proposer.getByTestId("safe-nonce").waitFor();
     await proposer.getByTestId("import-proposal-action").click();
@@ -2270,7 +2319,8 @@ async function main() {
     await unavailablePage.close();
     // Simulate delayed cross-tab storage-event delivery: the second document
     // deliberately keeps its old list, so its add must read fresh persisted data.
-    await home();
+    // Exporting current-owner approvals did not export the retained former owner.
+    await leaveCollectedReview(page, proposal, "1 / 2");
     const bookmarkTab = await context.newPage();
     await bookmarkTab.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.3" });
     await bookmarkTab.addInitScript(() => {
@@ -2280,8 +2330,15 @@ async function main() {
     });
     await bookmarkTab.goto(appUrl);
     await bookmarkTab.getByTestId("saved-safe-card").waitFor({ state: "visible" });
-    async function addBookmark(target: Page, name: string, address: Address) {
-      await target.getByTestId("add-another-safe").click();
+    async function addBookmark(
+      target: Page,
+      name: string,
+      address: Address,
+      departingReview?: SafeProposal,
+    ) {
+      if (departingReview)
+        await leaveCollectedReview(target, departingReview, "2 / 2", "add-another-safe");
+      else await target.getByTestId("add-another-safe").click();
       await target.getByTestId("safe-name").fill(name);
       await target.getByTestId("safe-address").fill(address);
       await target.getByTestId("load-safe").click();
@@ -2763,9 +2820,14 @@ async function main() {
     }
     const officialBase = await officialSafe("Safe");
     const officialL2 = await officialSafe("SafeL2");
-    async function executionReview(fixture: typeof officialBase, name: string, ip: string) {
+    async function executionReview(
+      fixture: typeof officialBase,
+      name: string,
+      ip: string,
+      departingReview?: SafeProposal,
+    ) {
       await page.setExtraHTTPHeaders({ "CF-Connecting-IP": ip });
-      await addBookmark(page, name, fixture.address);
+      await addBookmark(page, name, fixture.address, departingReview);
       await send();
       await page.getByTestId("transaction-to").fill(recipient);
       await page.getByTestId("transaction-value").fill("0.002");
@@ -2986,7 +3048,12 @@ async function main() {
     await page.getByTestId("acknowledge-submission").click();
     await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
 
-    const l2Execution = await executionReview(officialL2, "Official L2", "192.0.2.21");
+    const l2Execution = await executionReview(
+      officialL2,
+      "Official L2",
+      "192.0.2.21",
+      baseExecution.current,
+    );
     await simulateExecution(officialL2, l2Execution.current, l2Execution.packed);
     const l2Before = await client.getBalance({ address: recipient });
     const heldExecution = gate();
@@ -3092,7 +3159,6 @@ async function main() {
     await [regularToken, falseToken].reduce(async (previous, tokenAddress, tokenIndex) => {
       await previous;
       if (tokenIndex > 0) {
-        await home();
         await openSavedSafe(tokenSafe.address);
         await page.getByTestId("account-overview").waitFor();
       }
@@ -3251,6 +3317,7 @@ async function main() {
       assert.ok((await review.textContent())?.includes("does not confirm how many tokens arrive"));
       await page.getByTestId("acknowledge-submission").click();
       await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
+      if (tokenIndex === 0) await leaveCollectedReview(page, current, "2 / 2");
     }, Promise.resolve());
     assert.equal(
       signingRequests.length,

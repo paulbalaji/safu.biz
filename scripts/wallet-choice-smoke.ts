@@ -696,7 +696,49 @@ try {
   );
   await page.getByTestId("change-wallet").click();
   await select(page, "Wallet A");
+  async function collectedReview() {
+    const fields = await page.locator('[data-testid^="review-"]').evaluateAll((elements) =>
+      elements
+        .filter((element) =>
+          /^review-(?:to|value|data|operation|nonce|safeTxGas|baseGas|gasPrice|gasToken|refundReceiver)$/.test(
+            element.getAttribute("data-testid") ?? "",
+          ),
+        )
+        .map((element) => ({
+          key: element.getAttribute("data-testid"),
+          value:
+            element instanceof HTMLTextAreaElement ? element.value : element.textContent?.trim(),
+        })),
+    );
+    assert.equal(fields.length, 10);
+    return {
+      fields,
+      hash: (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      count: (await page.getByTestId("approval-count").textContent())?.trim(),
+      signatures: await page.getByTestId("signature-output").inputValue(),
+      accepted: await page.evaluate(() => sessionStorage.getItem("safu.submission.v1")),
+    };
+  }
+  const retained = await collectedReview();
+  assert.equal(retained.hash, proposal.safeTxHash);
+  assert.equal(retained.count, "2 / 2");
+  assert.equal(JSON.parse(retained.signatures).length, 2);
+  const beforeLeave = { wallet: methods.length, api: apiRequests.length };
   await page.getByTestId("account-home").click();
+  await page.getByTestId("review-exit-dialog").waitFor();
+  assert.deepEqual(
+    await collectedReview(),
+    retained,
+    "The warning preserves the pending-send review",
+  );
+  await page.getByTestId("leave-review").click();
+  await page.getByTestId("home-view").waitFor();
+  assert.equal(await page.getByTestId("transaction-review").count(), 0);
+  assert.deepEqual({ wallet: methods.length, api: apiRequests.length }, beforeLeave);
+  assert.equal(
+    await page.evaluate(() => sessionStorage.getItem("safu.submission.v1")),
+    retained.accepted,
+  );
   assert.equal(methods.filter((entry) => entry.provider === "A").length, 0);
   sendGate.release();
   held = undefined;
