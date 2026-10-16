@@ -30,6 +30,7 @@ import { foundry } from "viem/chains";
 import {
   assertSafeExecutionReceipt,
   browserSimulationResponseSchema,
+  browserSimulationRequestSchema,
   createProposal,
   encodeExecuteTransaction,
   ownerSignatureSchema,
@@ -42,6 +43,8 @@ import {
   type BrowserSimulationResponse,
   type SafeProposal,
 } from "@safu/core";
+
+import { importJobScopeSchema } from "@safu/core/import-job";
 
 // Public Anvil development accounts only. Never fund these accounts on a public chain.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -292,6 +295,161 @@ async function fillCalldata(page: Page, value: string) {
   await data.fill(value);
 }
 
+// These are actual Worker/owned-Anvil optional reads. Anvil intentionally has no
+// Alchemy index method and chain31337 has no Safe import source. Qualify only
+// those actual endpoint refusals; every other console error remains unexpected.
+const verifiedRuntimeRefusals = new WeakSet<object>();
+const refusedImportScopes = new WeakMap<Page, Set<string>>();
+const lastTokenDiscoveryResponse = new WeakMap<Page, number>();
+async function finishOptionalReadWindow(page: Page) {
+  // The actual service admits at most2 token-index starts per1000ms globally.
+  // Rapid, independent setup cohorts must not compete for that production quota.
+  const remaining = (lastTokenDiscoveryResponse.get(page) ?? 0) + 1000 - Date.now();
+  if (remaining > 0) await delay(remaining);
+}
+function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors: string[]) {
+  const failures = new Set<string>();
+  const scopes = new Set<string>();
+  refusedImportScopes.set(page, scopes);
+  let documentRevision = 0;
+  const requestDocuments = new WeakMap<object, number>();
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) {
+      documentRevision += 1;
+      scopes.clear();
+      failures.clear();
+    }
+  });
+  page.on("request", (request) => {
+    requestDocuments.set(request, documentRevision);
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.origin !== appUrl || requestDocuments.get(response.request()) !== documentRevision)
+      return;
+    if (url.pathname === "/api/token-discovery") lastTokenDiscoveryResponse.set(page, Date.now());
+    if (url.pathname === "/api/token-discovery" && response.status() === 429) {
+      console.error("Unexpected token-discovery quota", {
+        url: response.url(),
+        cohort: response.request().headers()["cf-connecting-ip"],
+      });
+    }
+    if (url.pathname === "/api/token-discovery" && response.status() === 502) {
+      assert.equal(response.request().method(), "GET");
+      assert.deepEqual([...url.searchParams.keys()].sort(), ["chainId", "safe"]);
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      const address = url.searchParams.get("safe");
+      assert.ok(address);
+      assert.equal(getAddress(address), address);
+      failures.add(`${response.url()}:502`);
+    } else if (url.pathname === "/api/import-jobs" && response.status() === 422) {
+      assert.equal(response.request().method(), "POST");
+      assert.equal(url.search, "");
+      const scope = importJobScopeSchema.parse(response.request().postDataJSON());
+      assert.equal(scope.chainId, 31337);
+      scopes.add(scope.safe);
+      failures.add(`${response.url()}:422`);
+    } else if (
+      url.pathname === "/api/proposal/simulate" &&
+      response.status() === 422 &&
+      verifiedRuntimeRefusals.has(response.request())
+    ) {
+      failures.add(`${response.url()}:422`);
+    }
+  });
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const location = message.location().url;
+    const status = /Failed to load resource:.*(502|422)/.exec(message.text())?.[1];
+    if (status && failures.has(`${location}:${status}`)) expectedErrors.push(message.text());
+  });
+}
+
+async function settleAutomaticAccountReads(page: Page, address: Address) {
+  await page.getByTestId("token-discovery-error").waitFor();
+  await eventually(async () => {
+    assert.ok(
+      refusedImportScopes.get(page)?.has(address) ||
+        (await page.evaluate((expected) => {
+          const raw = localStorage.getItem("safu.safe-activity.v1");
+          if (!raw) return false;
+          const value: unknown = JSON.parse(raw);
+          return (
+            value !== null &&
+            typeof value === "object" &&
+            "pages" in value &&
+            Array.isArray(value.pages) &&
+            value.pages.some(
+              (entry: unknown) =>
+                entry !== null &&
+                typeof entry === "object" &&
+                "safe" in entry &&
+                entry.safe === expected,
+            )
+          );
+        }, address)),
+    );
+  }, Date.now() + 5000);
+  const sourceRefused = refusedImportScopes.get(page)?.has(address) ?? false;
+  await page.waitForFunction(
+    ({ expected, sourceRefused: observedRefusal }) => {
+      const panel = document.querySelector<HTMLElement>("[data-testid=safe-activity]");
+      if (panel?.dataset.safe !== expected || panel.getAttribute("aria-busy") !== "false")
+        return false;
+      if (observedRefusal) return true;
+      const raw = localStorage.getItem("safu.safe-activity.v1");
+      if (!raw)
+        return (
+          document
+            .querySelector("[data-testid=activity-import-progress]")
+            ?.textContent?.includes("Background import could not finish. Try again.") ?? false
+        );
+      const stored: unknown = JSON.parse(raw);
+      if (
+        !stored ||
+        typeof stored !== "object" ||
+        !("pages" in stored) ||
+        !Array.isArray(stored.pages)
+      )
+        return false;
+      let pending = false,
+        history = false,
+        refused = false;
+      for (const value of stored.pages) {
+        if (
+          !value ||
+          typeof value !== "object" ||
+          !("chainId" in value) ||
+          value.chainId !== 31337 ||
+          !("safe" in value) ||
+          value.safe !== expected ||
+          !("offset" in value) ||
+          value.offset !== 0
+        )
+          continue;
+        if ("kind" in value) {
+          pending ||= value.kind === "pending";
+          history ||= value.kind === "history";
+        }
+        if ("status" in value) refused ||= value.status !== "ok" && value.status !== "unsupported";
+      }
+      return (
+        (pending && history) ||
+        refused ||
+        (document
+          .querySelector("[data-testid=activity-import-progress]")
+          ?.textContent?.includes("Background import could not finish. Try again.") ??
+          false)
+      );
+    },
+    { expected: address, sourceRefused },
+  );
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+
 async function savedSafePicker(
   browser: Browser,
   appUrl: string,
@@ -301,7 +459,7 @@ async function savedSafePicker(
   const context = await browser.newContext({ viewport: { width: 320, height: 800 } });
   const errors: string[] = [];
   const expectedErrors: string[] = [];
-  const requests: string[] = [];
+  const requests: { url: string; jobSafe?: Address }[] = [];
   const blockedExternal: string[] = [];
   const bookmarks = [
     { chainId: 31337, safe, name: "Treasury" },
@@ -317,13 +475,20 @@ async function savedSafePicker(
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "198.51.100.73" });
+    observeOptionalReadFailures(page, appUrl, expectedErrors);
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (url.origin === appUrl && url.pathname.startsWith("/api/")) requests.push(request.url());
+      if (url.origin === appUrl && url.pathname.startsWith("/api/")) {
+        const scope =
+          url.pathname === "/api/import-jobs" && request.method() === "POST"
+            ? importJobScopeSchema.parse(request.postDataJSON())
+            : undefined;
+        requests.push({ url: request.url(), ...(scope ? { jobSafe: scope.safe } : {}) });
+      }
     });
     await context.route("**/*", async (route) => {
       if (new URL(route.request().url()).origin === appUrl) await route.continue();
@@ -367,6 +532,7 @@ async function savedSafePicker(
       .click();
     await page.getByTestId("account-overview").waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    await settleAutomaticAccountReads(page, safe);
 
     const trigger = page.getByTestId("safe-picker-trigger");
     const dialog = page.getByTestId("safe-picker");
@@ -457,9 +623,23 @@ async function savedSafePicker(
     await option(31337, otherSafe).click();
     await page.getByTestId("account-overview").filter({ hasText: otherSafe }).waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
-    const freshReads = requests.slice(beforeSwitch).map((url) => new URL(url));
-    assert.equal(freshReads.filter((url) => url.pathname === "/api/safe").length, 1);
-    assert.ok(freshReads.every((url) => url.searchParams.get("address") === otherSafe));
+    await settleAutomaticAccountReads(page, otherSafe);
+    const freshReads = requests.slice(beforeSwitch);
+    assert.equal(
+      freshReads.filter((entry) => new URL(entry.url).pathname === "/api/safe").length,
+      1,
+    );
+    assert.ok(
+      freshReads.every((entry) => {
+        const url = new URL(entry.url);
+        return ["/api/safe", "/api/balance"].includes(url.pathname)
+          ? url.searchParams.get("address") === otherSafe
+          : ["/api/token-discovery", "/api/safe-import"].includes(url.pathname)
+            ? url.searchParams.get("safe") === otherSafe
+            : url.pathname === "/api/import-jobs" && entry.jobSafe === otherSafe;
+      }),
+      "Only the selected account's named automatic reads may accompany its fresh load",
+    );
 
     // A real configured-RPC read of an EOA cannot be treated as a loaded Safe.
     const unavailable = bookmarks[3];
@@ -477,6 +657,7 @@ async function savedSafePicker(
     await option(31337, safe).click();
     await page.getByTestId("account-overview").filter({ hasText: safe }).waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    await settleAutomaticAccountReads(page, safe);
 
     // Storage is changed by another real same-origin document. Delayed event
     // delivery leaves a stale row; selecting it must consult current storage.
@@ -625,6 +806,7 @@ async function savedSafePicker(
     await page.getByTestId("account-overview").filter({ hasText: otherSafe }).waitFor();
     assert.equal(await trigger.locator("span").first().textContent(), "Renamed target");
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    await settleAutomaticAccountReads(page, otherSafe);
     assert.equal(await page.getByTestId("transaction-review").count(), 0);
     assert.equal(
       await page.evaluate(() => Reflect.get(globalThis, "__safuPickerWalletCalls")),
@@ -649,7 +831,8 @@ async function proposalHandoff(
 ) {
   const proposerContext = await browser.newContext({ acceptDownloads: true });
   const approverContext = await browser.newContext({ acceptDownloads: true });
-  const errors: string[] = [];
+  const errors: string[] = [],
+    expectedErrors: string[] = [];
   const bound: { proposal?: SafeProposal } = {};
   try {
     const proposer = await proposerContext.newPage();
@@ -657,6 +840,7 @@ async function proposalHandoff(
     async function provider(page: Page, owner: (typeof owners)[number], ip: string) {
       page.setDefaultTimeout(10_000);
       await page.setExtraHTTPHeaders({ "CF-Connecting-IP": ip });
+      observeOptionalReadFailures(page, appUrl, expectedErrors);
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
@@ -988,7 +1172,7 @@ async function proposalHandoff(
       "Late inspection of B must not replace restored Safe A",
     );
     assert.equal(await proposer.getByTestId("transaction-review").count(), 0);
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors, expectedErrors);
     console.log("Independent browser proposal/approval handoff and current-owner checklist passed");
   } finally {
     await Promise.all([proposerContext.close(), approverContext.close()]);
@@ -1253,8 +1437,10 @@ async function main() {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.10" });
     const browserErrors: string[] = [];
     const expectedBrowserErrors: string[] = [];
+    observeOptionalReadFailures(page, appUrl, expectedBrowserErrors);
     const safeReads: string[] = [];
     const inspectionRequests: string[] = [];
     const functionLookups: string[] = [];
@@ -1268,6 +1454,25 @@ async function main() {
         inspectionRequests.push(request.url());
       if (new URL(request.url()).pathname === "/api/function-signatures")
         functionLookups.push(request.url());
+    });
+    const untrustedRuntimeChecks: { hash: Hex; code: string }[] = [];
+    await page.route(`${appUrl}/api/proposal/simulate`, async (route) => {
+      const body = browserSimulationRequestSchema.parse(route.request().postDataJSON());
+      if (body.proposal.safe !== safe) return route.continue();
+      assert.ok(
+        untrustedRuntimeChecks.length < 8,
+        "Bounded checks of the known source-compiled fixture",
+      );
+      const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 15_000 });
+      const bytes = await response.body();
+      assert.ok(bytes.byteLength <= 4096);
+      assert.equal(response.status(), 422);
+      const result: unknown = JSON.parse(bytes.toString("utf8"));
+      assert.ok(record(result) && record(result.error));
+      assert.equal(result.error.code, "unsupported_safe_runtime");
+      untrustedRuntimeChecks.push({ hash: body.proposal.safeTxHash, code: result.error.code });
+      verifiedRuntimeRefusals.add(route.request());
+      await route.fulfill({ response, body: bytes });
     });
     const signingRequests: string[] = [];
     const walletMethods: string[] = [];
@@ -1474,7 +1679,9 @@ async function main() {
       "The balance refresh control retains a usable pointer target",
     );
 
+    // Each named account-setup cohort uses its own unchanged optional-read quota.
     // Bookmarks survive a document reload and reopen without entering an address.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.13" });
     await page.reload();
     await page.getByTestId("home-view").waitFor({ state: "visible" });
     await page
@@ -1486,6 +1693,8 @@ async function main() {
 
     // Hold the old wallet identity and the new account load independently. A
     // stale Connect must not cancel the load, query the old Safe, or connect it.
+    await finishOptionalReadWindow(page);
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.14" });
     const oldAccounts = gate();
     const newLoad = gate();
     accountsGate = oldAccounts.promise;
@@ -1518,6 +1727,8 @@ async function main() {
     assert.ok((await page.getByTestId("connect-wallet").textContent())?.includes("Connect wallet"));
     await page.unroute("**/api/safe?**");
     accountsGate = undefined;
+    await finishOptionalReadWindow(page);
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.15" });
     await home();
     await openSavedSafe(safe);
     await send();
@@ -1723,7 +1934,7 @@ async function main() {
     assert.equal(
       functionLookups.length,
       0,
-      "Import, batch expansion and review never eagerly query a selector directory",
+      "Built-in calls, delegatecalls and batch expansion do not automatically query a selector directory",
     );
     // This additional review phase is a separate synthetic client; preserve the
     // production30/min RPC budget instead of spending a later phase's allowance.
@@ -1860,7 +2071,8 @@ async function main() {
       "Lookup success, late completion and source failure never request a wallet",
     );
     await page.unroute("**/api/function-signatures?*");
-    await page.setExtraHTTPHeaders({});
+    // Separate local setup cohort from the directory refusal/rate scenarios.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.11" });
 
     await importProposal(page, {
       ...proposal,
@@ -1947,7 +2159,8 @@ async function main() {
       .filter({ hasText: "Signed in this tab" })
       .waitFor();
     assert.equal(signingRequests.length, requestsBeforeRestoringSignature + 1);
-    await page.setExtraHTTPHeaders({});
+    // This resumes account/signature setup after the exported-approval regression.
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.12" });
     // A retained approval belongs to its signer even when a different payer connects.
     const signerLabel = `${first.owner.slice(0, 6)}…${first.owner.slice(-4)}`;
     const signaturesBeforePayerChange = signingRequests.length;
@@ -2082,7 +2295,22 @@ async function main() {
       approvalWalletCalls,
       "Import/refresh/remove/export never request the wallet",
     );
+    const methodsBeforeAutomaticCheck = walletMethods.length;
     await responsiveView(page, "approval");
+    await eventually(
+      async () =>
+        assert.ok(untrustedRuntimeChecks.some((entry) => entry.hash === proposal.safeTxHash)),
+      Date.now() + 5000,
+    );
+    await page.getByTestId("execution-error").waitFor();
+    assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
+    assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
+    assert.ok(
+      walletMethods
+        .slice(methodsBeforeAutomaticCheck)
+        .every((method) => ["eth_accounts", "eth_chainId"].includes(method)),
+      "Automatic execution preparation only reads wallet identity; it never requests permission, signs or sends",
+    );
 
     // Leaving while a file is pending must discard its result, even if another
     // proposal view is mounted before that old file read completes.
