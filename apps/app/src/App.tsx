@@ -472,7 +472,11 @@ export function App() {
       if (activityControl.current && !activityControl.current.signal.aborted) {
         if (activityStopReason.current !== "cancel") activityStopReason.current = reason;
         activityControl.current.abort();
-        setActivityMessage("Transaction import stopped. Your saved Safes are unchanged.");
+        setActivityMessage(
+          reason === "cancel"
+            ? "Transaction import stopped. Your saved Safes are unchanged."
+            : undefined,
+        );
       }
     },
     [activityAutomation],

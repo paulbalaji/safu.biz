@@ -159,6 +159,8 @@ function ScopedSafeActivity({
     <section
       className="safe-activity"
       data-testid="safe-activity"
+      data-chain-id={scope.chainId}
+      data-safe={scope.safe}
       aria-labelledby="safe-activity-heading"
       aria-busy={busy || importing}
     >
@@ -168,7 +170,7 @@ function ScopedSafeActivity({
           <button
             className="text-button"
             data-testid="clear-safe-activity"
-            disabled={busy || importing}
+            disabled={busy}
             onClick={onClear}
           >
             Clear snapshot
