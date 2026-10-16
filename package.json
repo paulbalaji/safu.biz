@@ -47,6 +47,7 @@
     "app:desktop-safe-switch": "tsx apps/app/test/desktop-safe-switch.browser.ts",
     "app:dialog-focus": "tsx apps/app/test/dialog-invoker-focus.browser.ts",
     "app:review-exit": "tsx apps/app/test/review-exit.browser.ts",
+    "app:picker-search": "tsx apps/app/test/safe-picker-search.browser.ts",
     "app:safe-import-worker": "tsx scripts/safe-import-worker-smoke.ts"
   },
   "devDependencies": {

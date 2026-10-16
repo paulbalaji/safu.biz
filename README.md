@@ -102,7 +102,7 @@ Connect an owner wallet to discover and select accounts, or import by address.
 The optional owner index is used only during import; selected membership is
 verified through fresh RPC reads. Discovery rows link to the matching account in Safe
 so you can check its context before choosing a name. Names and saved accounts remain browser-local. On mobile, the account name opens
-a saved-Safe picker with network/address context; switching reads only the selected
+a saved-Safe picker with local name/network/address search; switching reads only the selected
 account. Choosing another saved Safe asks before clearing approvals not marked
 downloaded. Back/Edit and the Your Safes, Import and Manage sidebar actions ask
 before clearing those approvals too. Ordinary links and browser unload remain
@@ -191,6 +191,7 @@ SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-screens pnpm app:deskto
 SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-webkit pnpm app:desktop-safe-switch
 SAFU_DIALOG_FOCUS_SCREENSHOTS=/tmp/safu-dialog-focus pnpm app:dialog-focus
 SAFU_REVIEW_EXIT_SCREENSHOTS=/tmp/safu-review-exit pnpm app:review-exit
+SAFU_PICKER_SEARCH_SCREENSHOTS=/tmp/safu-picker-search pnpm app:picker-search
 SAFU_BATCH_FEEDBACK_SCREENSHOTS=/tmp/safu-batch-feedback pnpm app:native-batch-feedback
 SAFU_SEND_FEEDBACK_SCREENSHOTS=/tmp/safu-send-feedback pnpm app:send-feedback
 SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max

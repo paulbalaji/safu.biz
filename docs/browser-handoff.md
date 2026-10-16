@@ -57,6 +57,11 @@ references remain separate. A wallet/context change dismisses an obsolete exit
 choice. Ordinary links, reloading and closing the browser remain outside this
 confirmation, so download any approvals you need before using them.
 
+The mobile picker searches saved names, networks, chain IDs and full addresses
+locally. Search and Clear do not read accounts or change the selection. Results
+follow renamed or removed bookmarks; selecting a result uses the same account
+and approval-loss checks.
+
 Approval, quorum simulation, wallet submission and outcome verification remain
 separate actions. Neither the checklist nor an imported file grants authority
 or establishes execution, effects or finality. See [browser execution](browser-execution.md)

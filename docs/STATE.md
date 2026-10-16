@@ -168,6 +168,9 @@ verification gates. It does not attest a deployed public-chain account.
   the review and restore the actual invoker; confirmed departure uses the existing
   destination and draft behavior. Wallet/context invalidation dismisses an obsolete
   exit intent. Ordinary links and browser unload are outside this confirmation.
+- The mobile saved-Safe picker filters local names, network labels, chain IDs and
+  full addresses without requests or automatic selection. Filtering follows
+  current bookmark props; existing fresh selection and approval-loss checks remain.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Optional wallet discovery suggests direct-owner accounts through Safe's index
