@@ -79,7 +79,10 @@ reverts and transaction errors. Raw provider reasons, URLs and request details
 are not printed; providers can reflect credentials in those strings.
 
 The CLI supports **Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0**, including their L2
-variants, with **EIP-712 EOA signatures**. Receipt verification uses the selected
+variants, with **EIP-712 and Safe personal-sign EOA approvals**. Imported signatures
+retain their original bytes: typed approvals use `v=27/28`, personal-sign approvals
+use Safe's `v=31/32` encoding over the raw Safe hash. Safu's signing action remains
+EIP-712 only. Receipt verification uses the selected
 release's event layout: 1.3.0 stores the transaction hash in event data; later
 releases index it. A successful outer receipt alone is insufficient.
 Contract-owner signatures, passkeys and owner enrollment remain planned.

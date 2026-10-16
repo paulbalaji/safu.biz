@@ -279,7 +279,7 @@ export async function prepareSafeExecution(
   );
 }
 
-/** The Safe verifies sorted membership/quorum; this boundary accepts EIP-712 EOA wire format only. */
+/** The Safe verifies sorted membership/quorum for typed or Safe personal-sign EOA wire formats. */
 export async function simulatePackedSafeExecution(
   proposal: SafeProposal,
   packed: Hex,

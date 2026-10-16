@@ -17,6 +17,12 @@ owner imports that approval into the same transaction review. Existing CLI
 proposal and approval files use the same formats. Downloads remain distinct;
 there is no invitation service, shared pending inbox or automatic exchange.
 
+Imported EOA approvals may use typed signatures (`v=27/28`) or Safe's personal-sign
+encoding (`v=31/32`) over the raw Safe hash. Safu verifies the correct digest and
+preserves the original bytes, including in mixed collections. Safu's own approval
+action still requests EIP-712 only; importing another format does not enable a
+wallet fallback or broaden the separate onchain signature publisher.
+
 ## Reading the checklist
 
 Current owner rows use the account snapshot displayed in review. **Approval

@@ -2,7 +2,8 @@
 
 Safu separates proposal review, owner approval, read-only simulation, explicit
 wallet submission and receipt verification. The service never signs or submits.
-A complete current-owner EIP-712 EOA quorum can be executed by a connected payer;
+A complete current-owner EOA quorum can be executed by a connected payer, including
+typed (`v=27/28`), Safe personal-sign (`v=31/32`) or mixed approvals;
 the payer does not need to be an owner. Owner signing retains its membership check.
 
 ## Review actions

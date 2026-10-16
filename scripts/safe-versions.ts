@@ -322,6 +322,7 @@ async function main() {
           const invalidPacked: Hex = `0x${[...expectedRecords].map((entry) => (entry.owner === typedFirst.owner ? retagged : entry.signature).slice(2)).join("")}`;
           await assert.rejects(
             simulatePackedSafeExecution(proposal, invalidPacked, client, deployer.address),
+            /GS026/,
           );
           assert.equal(
             await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),

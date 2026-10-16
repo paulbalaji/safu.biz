@@ -192,8 +192,21 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       3,
       "Cryptographically bad claimed owner is retained only as an unverified candidate",
     );
-    assert.equal(row.unsupportedApprovals, 2);
-    assert.equal(row.invalidApprovals, 0);
+    assert.equal(row.examinedApprovals, 6);
+    assert.equal(row.unsupportedApprovals, 1);
+    assert.equal(row.invalidApprovals, 2, "Both contradictory source label/wire modes refuse");
+    assert.equal(
+      input.signatures.filter((entry) => /(?:1f|20)$/.test(entry.signature)).length,
+      1,
+      "The real execution fixture contains one native approval",
+    );
+    for (const signature of input.signatures)
+      assert.ok(
+        row.approvalCandidates.some(
+          (entry) => entry.owner === signature.owner && entry.signature === signature.signature,
+        ),
+        "Original typed/native bytes survive source normalization and persistence",
+      );
     const mainRow = page.locator(
       `[data-testid="safe-activity-row"][data-proposal-hash="${input.proposal.safeTxHash}"]`,
     );
@@ -262,8 +275,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
     const provenance = page.getByTestId("imported-activity-review");
     await provenance.waitFor();
-    assert.match(await provenance.innerText(), /1 invalid/);
-    assert.match(await provenance.innerText(), /2 unsupported/);
+    assert.match(await provenance.innerText(), /3 invalid/);
+    assert.match(await provenance.innerText(), /1 unsupported/);
     assert.match(await provenance.innerText(), /unverified/i);
     await capture("review");
     assert.ok(
@@ -349,7 +362,9 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       storedBytes: Buffer.byteLength(storedText),
       recoveredCurrentApprovals: 2,
       invalidClaimedOwnerExcluded: true,
-      unsupportedApprovalsExcluded: 2,
+      mismatchedSourceLabelsRejected: 2,
+      originalNativeApprovalsPreserved: 1,
+      unsupportedApprovalsExcluded: 1,
     };
   } catch (error) {
     const page = context.pages()[0];

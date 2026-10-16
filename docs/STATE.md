@@ -57,6 +57,11 @@ verification gates. It does not attest a deployed public-chain account.
   checksummed addresses, bounded calldata, and recomputed Safe EIP-712 hash.
 - EOA signature recovery, duplicate/current-owner checks, low-s validation,
   deterministic owner sorting, and current-threshold packing.
+  Imported typed (`v=27/28`), Safe personal-sign (`v=31/32`) and mixed quorums
+  preserve their original signature bytes. Safe-index `EOA` and `ETH_SIGN` labels
+  must match the wire format; explicit Review recovers every candidate before
+  deduplication. Safu's browser/CLI signing and separate signature publisher remain
+  EIP-712 only. No alternate wallet signing method is requested automatically.
 - CLI proposal export, block-pinned chain/hash/quorum inspection, local signing,
   simulation, and direct Safe execution. Success requires a matching, version-correct Safe event,
   not merely a successful outer receipt. Accepted hashes are reported before
@@ -297,7 +302,7 @@ Remote CI, merge, deployment, and live readback are recorded separately.
 
 ## Local approval collection
 
-The browser accepts CLI-compatible arrays of EIP-712 EOA approvals without sending
+The browser accepts CLI-compatible arrays of typed or Safe personal-sign EOA approvals without sending
 files to a server or requesting a wallet. Every file is bounded and parsed before
 cryptographic verification; a wrong-proposal duplicate cannot hide behind a valid
 previous entry. Invalid imports leave the previous collection intact. Removing an

@@ -28,14 +28,21 @@ refund/token address only where the protocol permits it and the exact hash agree
 missing fields are not defaulted. Decoded intent, origin text, opaque packed
 signatures, remote assets and source URLs do not enter the proposal.
 
-Retained EIP-712 EOA records are candidates. Explicit Review recomputes the hash and
+Retained EOA records are candidates. Typed approvals require the source's `EOA`
+label and `v=27/28`; personal-sign approvals require `ETH_SIGN` and Safe's `v=31/32`
+encoding over the raw Safe hash. Contradictory labels and wire formats are invalid;
+the signature bytes are preserved. Explicit Review recomputes the hash and
 recovers every candidate's claimed signer before deduplicating, then inspects the
 matching chain and Safe through fresh RPC. Removed owners remain excluded history;
-stale or future nonces are not rewritten. Contract-owner, `ETH_SIGN`, prevalidated
+stale or future nonces are not rewritten. Contract-owner, prevalidated
 and unknown approval formats do not count as supported EOA approvals. Imported
 source metadata cannot enable signing or execution. Ordinary wallet identity,
 current owner/quorum, recognized runtime, simulation and submission checks still
 apply independently.
+
+Snapshots imported before personal-sign support retain their original unsupported
+counts; discarded source signatures cannot be recovered from those counts. Clear
+that snapshot and explicitly import it again to collect newly supported approvals.
 
 History is read-only and labelled as source-reported execution. A reported hash,
 block or success is not a checked receipt, asset effect or finality proof. Pending
