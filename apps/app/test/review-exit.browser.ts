@@ -511,6 +511,13 @@ async function prepare(fixture: Fixture, kind: Origin) {
 }
 async function importApprovals(fixture: Fixture, entries = fixture.approvals()) {
   try {
+    // Activity admission can show Review before its inspection finally settles.
+    // setInputFiles bypasses disabled actionability; wait for an actual user-ready input.
+    await fixture.page.waitForFunction(
+      () =>
+        document.querySelector<HTMLInputElement>('[data-testid="approval-files"]')?.disabled ===
+        false,
+    );
     await fixture.page.getByTestId("approval-files").setInputFiles({
       name: "approvals.json",
       mimeType: "application/json",
