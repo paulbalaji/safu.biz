@@ -17,6 +17,9 @@ verification gates. It does not attest a deployed public-chain account.
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no background lookup.
+- Wallet choice and unreadable-snapshot confirmation return focus to their actual
+  invoking buttons after pointer or keyboard cancellation, including WebKit.
+  Existing connection, approval, submission and reset gates are unchanged.
 - Contract preparation and inspection failures appear beside Review, retaining
   entered arguments and ABI evidence. Lookup failures stay by the lookup action;
   encoding, supported inputs and existing fresh-account checks are unchanged.
