@@ -333,6 +333,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     await page.getByTestId("load-safe").click();
     await page.getByTestId("account-overview").waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
+    await page.locator('[data-testid="safe-activity"][aria-busy="false"]').waitFor();
     const quiet = api.length;
     await enter(input.recipients, ["0.01", "0.02"]);
     const ids = await page
