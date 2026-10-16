@@ -888,6 +888,18 @@ summary {
 .send-form label {
   font-size: 14px;
 }
+.send-amount-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 23px 0 10px;
+}
+.send-amount-label > label {
+  margin: 0;
+}
+.send-amount-label > button {
+  padding: 6px 0 6px 16px;
+}
 .amount-input {
   display: flex;
   background: #fffef9;
