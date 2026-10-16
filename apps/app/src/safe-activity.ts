@@ -211,7 +211,7 @@ export async function saveSafeActivityPage(
   const page = safeImportPageSchema.parse(input);
   if (bytes(JSON.stringify(page)) > SAFE_IMPORT_LIMITS.responseBytes)
     throw new AppError("This transaction page is too large to retain.");
-  const fallback = serialized(session, options.generation).accounts;
+  const fallback = () => serialized(session, options.generation).accounts;
   try {
     return await lockedActivity(options, () => {
       const observed = loadSafeActivity(options.storage);
@@ -229,7 +229,7 @@ export async function saveSafeActivityPage(
       if (!bookmarks.safes.some((safe) => activityScope(safe) === activityScope(page)))
         return {
           ...observed,
-          accounts: observed.generation === undefined ? fallback : observed.accounts,
+          accounts: observed.generation === undefined ? fallback() : observed.accounts,
           persisted: false,
           discarded: "removed" as const,
           warning: "This Safe is no longer saved. Its late transaction page was discarded.",
@@ -276,7 +276,7 @@ export async function saveSafeActivityPage(
           "Imported snapshots changed. Old import work was discarded; request a new import explicitly.",
       };
     return {
-      accounts: fallback,
+      accounts: fallback(),
       transient: page,
       persisted: false,
       warning:
