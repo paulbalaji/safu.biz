@@ -85,6 +85,7 @@ jobs:
           SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
           SAFU_SEND_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-send-feedback" pnpm app:send-feedback
           SAFU_SEND_MAX_SCREENSHOTS="$RUNNER_TEMP/safu-send-max" pnpm app:send-max
+          SAFU_IMPORT_ALIAS_SCREENSHOTS="$RUNNER_TEMP/safu-import-alias" pnpm app:import-alias
           SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
           pnpm app:contract-abi-worker
           SAFU_IMPLEMENTATION_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-implementation-abi" pnpm app:implementation-abi
