@@ -865,8 +865,9 @@ export function App() {
     let sourceSucceeded = true;
     let discardedPage: "generation" | "removed" | "scope" | undefined;
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(30_000)]);
+    const fences = new Map<string, ActivityFence>();
+    let activeQuery: SafeImportQuery | undefined;
     try {
-      const fences = new Map<string, ActivityFence>();
       await batch.reduce<Promise<void>>(async (previous, query) => {
         await previous;
         const scope = activityScope(query);
@@ -905,6 +906,8 @@ export function App() {
             control.abort();
             return;
           }
+          activityAutomation.recordAttempt(query, fence);
+          activeQuery = query;
           setActivityMessage(
             `Safes saved. Importing transaction pages: ${completed + 1} of ${batch.length}…`,
           );
@@ -944,7 +947,10 @@ export function App() {
               result.transient.rows.length > 0,
           );
           setActivityWarning(result.warning ?? api.activityImportWarning());
-          if (result.warning) return false;
+          if (result.warning) {
+            activityAutomation.pauseScope(page, fence);
+            return false;
+          }
           if (page.status === "ok" || page.status === "unsupported") {
             const remaining = activityQueueRef.current.filter(
               (query) => activityQueryKey(query) !== activityQueryKey(page),
@@ -953,6 +959,7 @@ export function App() {
             setActivityQueue(remaining);
           }
           sourceSucceeded &&= page.status === "ok" || page.status === "unsupported";
+          if (!sourceSucceeded) activityAutomation.pauseScope(page, fence);
           return sourceSucceeded;
         },
       });
@@ -972,6 +979,9 @@ export function App() {
         );
     } catch (failure) {
       if (token === activityRevision.current) {
+        const fence = activeQuery ? fences.get(activityScope(activeQuery)) : undefined;
+        if (activeQuery && fence && !control.signal.aborted)
+          activityAutomation.pauseScope(activeQuery, fence);
         const current = loadSafeActivity();
         setActivityUnreadable(current.unreadable);
         if (current.warning) setActivityWarning(current.warning);
@@ -2546,7 +2556,7 @@ export function App() {
 
   useEffect(() => {
     if (
-      !["overview", "home", "manage"].includes(view) ||
+      !["overview", "home", "manage", "discover"].includes(view) ||
       !foreground ||
       busy ||
       walletBusy ||
@@ -2609,7 +2619,14 @@ export function App() {
         currentActivityAccount,
         currentActivityStore,
       );
-      if (query) automaticActivityOffsets[kind] = query.offset;
+      if (
+        query &&
+        !activityAutomation.wasAttempted(query, {
+          generation: currentActivityStore.generation ?? "legacy",
+          scopeEpoch: currentActivityState?.epoch ?? "legacy",
+        })
+      )
+        automaticActivityOffsets[kind] = query.offset;
     }
 
   const submissionKey =

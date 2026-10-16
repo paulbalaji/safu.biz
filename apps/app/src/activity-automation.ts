@@ -121,6 +121,37 @@ export class ActivityAutomation {
       if (activityScope(task.query) === activityScope(scope)) this.attempted.delete(key);
   }
 
+  recordAttempt(query: SafeImportQuery, fence: ActivityFence) {
+    const task = { query: safeImportQuerySchema.parse(query), fence };
+    const key = taskKey(task);
+    this.attempted.set(key, cloneTask(task));
+    this.queued.delete(key);
+  }
+
+  wasAttempted(query: SafeImportQuery, fence: ActivityFence) {
+    const previous = this.attempted.get(taskKey({ query, fence }));
+    return (
+      previous?.fence.generation === fence.generation &&
+      previous.fence.scopeEpoch === fence.scopeEpoch &&
+      previous.query.offset === query.offset
+    );
+  }
+
+  /** A failed manual read must not become a new automatic bootstrap or scroll retry. */
+  pauseScope(scope: Scope, fence: ActivityFence) {
+    for (const kind of kinds) {
+      const query = { ...scope, kind, offset: 0 };
+      const key = taskKey({ query, fence });
+      const previous = this.attempted.get(key);
+      if (
+        previous?.fence.generation !== fence.generation ||
+        previous.fence.scopeEpoch !== fence.scopeEpoch
+      )
+        this.attempted.set(key, cloneTask({ query, fence }));
+      this.queued.delete(key);
+    }
+  }
+
   /** Forget a removed bookmark after its storage fence has changed. */
   forget(scope: Scope) {
     for (const entries of [this.queued, this.attempted])

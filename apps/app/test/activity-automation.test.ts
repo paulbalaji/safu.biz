@@ -74,6 +74,20 @@ describe("finite initial activity scheduling", () => {
     queue.enqueueInitial([scope], updated);
     expect(queue.take()).toEqual([]);
   });
+  it("retains failed manual cursor attempts without bootstrapping another category", () => {
+    const queue = new ActivityAutomation();
+    const fence = { generation: "legacy", scopeEpoch: "legacy" };
+    const query = { ...scope, kind: "pending" as const, offset: 2 };
+    queue.recordAttempt(query, fence);
+    queue.pauseScope(scope, fence);
+    expect(queue.wasAttempted(query, fence)).toBe(true);
+    expect(queue.wasAttempted({ ...query, offset: 4 }, fence)).toBe(false);
+    queue.enqueueInitial([scope], stored());
+    expect(queue.take()).toEqual([]);
+    queue.retry(scope);
+    queue.enqueueInitial([scope], stored());
+    expect(queue.take()).toHaveLength(2);
+  });
   it("never starts while foreground work is active and copies returned tasks", () => {
     const queue = new ActivityAutomation();
     queue.enqueueInitial([scope], stored());
