@@ -305,6 +305,114 @@ async function complete(handle: ImportJobHandle, kind: "pending" | "history", of
     return value;
   });
 }
+function observeJobBodyConsumption() {
+  const reads: {
+    path: string;
+    ordinal: number;
+    status: number | null;
+    consumed: boolean;
+    aborted: boolean;
+    rejected: boolean;
+  }[] = [];
+  const state = { document: crypto.randomUUID(), overflow: false, reads };
+  Reflect.set(window, "__jobBodies", state);
+  const ordinals = new Map<string, number>();
+  const streams = new WeakMap<
+    ReadableStream<unknown>,
+    { read: (typeof reads)[number]; cleanup(): void }
+  >();
+  const nativeFetch = window.fetch;
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      location.href,
+    );
+    const promise = nativeFetch.call(window, input, init);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (
+      method !== "GET" ||
+      url.origin !== location.origin ||
+      !/^\/api\/import-jobs\/[a-f0-9]{64}\/(?:pages|explanations)$/.test(url.pathname)
+    )
+      return promise;
+    if (state.reads.length >= 100) {
+      state.overflow = true;
+      return promise;
+    }
+    const path = url.pathname + url.search;
+    const ordinal = (ordinals.get(path) ?? 0) + 1;
+    ordinals.set(path, ordinal);
+    const read: (typeof reads)[number] = {
+      path,
+      ordinal,
+      status: null,
+      consumed: false,
+      aborted: false,
+      rejected: false,
+    };
+    state.reads.push(read);
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    read.aborted = signal?.aborted ?? false;
+    const abort = () => {
+      read.aborted = true;
+    };
+    const cleanup = () => signal?.removeEventListener("abort", abort);
+    signal?.addEventListener("abort", abort, { once: true });
+    void promise.then(
+      (response) => {
+        read.status = response.status;
+        if (response.body) streams.set(response.body, { read, cleanup });
+        else cleanup();
+      },
+      () => {
+        read.rejected = true;
+        cleanup();
+      },
+    );
+    return promise;
+  };
+  const nativePipe = ReadableStream.prototype.pipeTo;
+  Reflect.set(
+    ReadableStream.prototype,
+    "pipeTo",
+    function (
+      this: ReadableStream<unknown>,
+      destination: WritableStream<unknown>,
+      options?: StreamPipeOptions,
+    ) {
+      const promise = nativePipe.call(this, destination, options);
+      const observed = streams.get(this);
+      if (observed)
+        void promise.then(
+          () => {
+            observed.read.consumed = true;
+            observed.cleanup();
+          },
+          () => {
+            observed.read.rejected = true;
+            observed.cleanup();
+          },
+        );
+      return promise;
+    },
+  );
+}
+const jobBodiesSchema = z.strictObject({
+  document: z.uuid(),
+  overflow: z.boolean(),
+  reads: z
+    .array(
+      z.strictObject({
+        path: z.string().max(256),
+        ordinal: z.number().int().positive(),
+        status: z.number().int().nullable(),
+        consumed: z.boolean(),
+        aborted: z.boolean(),
+        rejected: z.boolean(),
+      }),
+    )
+    .max(100),
+});
 async function browserConsumer() {
   const selected = safeFor(10);
   const expected = proposal(selected, 0);
@@ -313,45 +421,31 @@ async function browserConsumer() {
   const mocked: string[] = [];
   const walletCalls: string[] = [];
   const statuses: { path: string; status: number }[] = [];
-  const transportNotifications: { method: string; path: string; reason: string }[] = [];
-  const pendingJobReads = new Map<Request, string>();
-  const completedJobReads: { path: string; phase: string; status: number; error: string | null }[] =
-    [];
-  const readBarriers: { phase: string; completedReads: number; browserReadEvents?: unknown }[] = [];
-  const requestIds = new WeakMap<Request, number>();
-  const responseSeen = new WeakSet<Request>();
-  const responseStatuses = new WeakMap<Request, number>();
-  const readEvents: {
-    event: string;
-    id: number;
-    phase: string;
+  const transportNotifications: {
+    method: string;
     path: string;
-    at: number;
-    status?: number;
-    reason?: string;
-    responseSeen?: boolean;
+    reason: string;
+    readKey?: string;
   }[] = [];
-  const traceRequest = (
-    request: Request,
-    event: string,
-    extra: {
-      status?: number;
-      reason?: string;
-      responseSeen?: boolean;
-    } = {},
-  ) => {
-    const id = requestIds.get(request);
-    if (id === undefined) return;
-    const url = new URL(request.url());
-    readEvents.push({
-      event,
-      id,
-      phase,
-      path: url.pathname + url.search,
-      at: Date.now(),
-      ...extra,
-    });
-  };
+  const readOrdinals = new Map<string, number>();
+  const keys = new WeakMap<
+    Request,
+    { document: string; path: string; ordinal: number; key: string }
+  >();
+  const qualifiedBodyNotifications = new Set<string>();
+  let documentId = "";
+  const pendingJobReads = new Map<Request, string>();
+  const responseStatuses = new WeakMap<Request, number>();
+  const completedJobReads: {
+    path: string;
+    phase: string;
+    status: number;
+    error: string | null;
+    document: string;
+    ordinal: number;
+    key: string;
+  }[] = [];
+  const readBarriers: { phase: string; completedReads: number }[] = [];
   let phase = "initial account and details";
   const browser = await chromium.launch();
   try {
@@ -383,86 +477,8 @@ async function browserConsumer() {
         },
       });
     }, selected);
-    // tsx preserves function names with this helper when serializing the diagnostic callback.
-    await context.addInitScript("globalThis.__name ??= (target) => target;");
-    await context.addInitScript(() => {
-      const events: { event: string; id: number; path: string; at: number; reason?: string }[] = [];
-      Reflect.set(window, "__jobFetchTrace", events);
-      const streams = new WeakMap<
-        ReadableStream<unknown>,
-        { id: number; path: string; cleanup(): void }
-      >();
-      const record = (event: string, id: number, path: string, reason?: string) => {
-        if (events.length < 200)
-          events.push({ event, id, path, at: performance.now(), ...(reason ? { reason } : {}) });
-      };
-      const nativeFetch = window.fetch;
-      let nextId = 0;
-      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-        const inputUrl =
-          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const url = new URL(inputUrl, location.href);
-        const promise = nativeFetch.call(window, input, init);
-        if (
-          url.origin !== location.origin ||
-          !/^\/api\/import-jobs\/[a-f0-9]{64}\/(?:pages|explanations)$/.test(url.pathname)
-        )
-          return promise;
-        const id = ++nextId;
-        const path = url.pathname + url.search;
-        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-        const aborted = () =>
-          record(
-            "signal-aborted",
-            id,
-            path,
-            signal?.reason instanceof Error
-              ? `${signal.reason.name}: ${signal.reason.message}`.slice(0, 120)
-              : "non-Error reason",
-          );
-        const cleanup = () => signal?.removeEventListener("abort", aborted);
-        record("fetch-start", id, path);
-        signal?.addEventListener("abort", aborted, { once: true });
-        void promise.then(
-          (response) => {
-            record(`fetch-headers-${response.status}`, id, path);
-            if (response.body) streams.set(response.body, { id, path, cleanup });
-            else cleanup();
-          },
-          () => {
-            record("fetch-rejected", id, path);
-            cleanup();
-          },
-        );
-        return promise;
-      };
-      const nativePipe = ReadableStream.prototype.pipeTo;
-      Reflect.set(
-        ReadableStream.prototype,
-        "pipeTo",
-        function (
-          this: ReadableStream<unknown>,
-          destination: WritableStream<unknown>,
-          options?: StreamPipeOptions,
-        ) {
-          const promise = nativePipe.call(this, destination, options);
-          const observed = streams.get(this);
-          if (observed) {
-            record("pipe-start", observed.id, observed.path);
-            void promise.then(
-              () => {
-                record("pipe-fulfilled", observed.id, observed.path);
-                observed.cleanup();
-              },
-              () => {
-                record("pipe-rejected", observed.id, observed.path);
-                observed.cleanup();
-              },
-            );
-          }
-          return promise;
-        },
-      );
+    await context.addInitScript({
+      content: `globalThis.__name ??= (target) => target; (${observeJobBodyConsumption.toString()})();`,
     });
     await context.route("**/*", async (route) => {
       const request = route.request();
@@ -545,7 +561,6 @@ async function browserConsumer() {
     });
     const tab = await context.newPage();
     tab.setDefaultTimeout(15000);
-    let requestIdsCounter = 1;
     tab.on("request", (request) => {
       const url = new URL(request.url());
       if (
@@ -553,30 +568,28 @@ async function browserConsumer() {
         request.method() === "GET" &&
         /^\/api\/import-jobs\/[a-f0-9]{64}\/(?:pages|explanations)$/.test(url.pathname)
       ) {
-        requestIds.set(request, requestIdsCounter++);
+        assert.ok(documentId, "An explicit account open binds this document before job reads");
+        const path = url.pathname + url.search;
+        const base = `${documentId}:${path}`;
+        const ordinal = (readOrdinals.get(base) ?? 0) + 1;
+        readOrdinals.set(base, ordinal);
+        keys.set(request, { document: documentId, path, ordinal, key: `${base}:${ordinal}` });
         pendingJobReads.set(request, phase);
-        traceRequest(request, "request");
       }
     });
-    tab.on("requestfinished", (request) => traceRequest(request, "requestfinished"));
     tab.on("pageerror", (error) => failures.push(error.message.slice(0, 160)));
     tab.on("console", (message) => {
       if (message.type() === "error") failures.push(message.text().slice(0, 160));
     });
     tab.on("requestfailed", (request) => {
-      traceRequest(request, "requestfailed", {
-        reason: request.failure()?.errorText ?? "unknown",
-        responseSeen: responseSeen.has(request),
-      });
+      const read = keys.get(request);
       const startedPhase = pendingJobReads.get(request);
-      if (startedPhase !== undefined) {
-        // Playwright requestfailed does not settle Response.finished(), even after headers.
-        // Account for the terminal failure without accepting it or waiting for page close.
+      if (read && startedPhase !== undefined) {
         completedJobReads.push({
-          path: new URL(request.url()).pathname + new URL(request.url()).search,
+          ...read,
           phase: startedPhase,
           status: responseStatuses.get(request) ?? 0,
-          error: request.failure()?.errorText ?? "Request failed without a reason",
+          error: request.failure()?.errorText ?? "Unknown request failure",
         });
         pendingJobReads.delete(request);
       }
@@ -584,6 +597,7 @@ async function browserConsumer() {
         method: request.method(),
         path: new URL(request.url()).pathname,
         reason: request.failure()?.errorText ?? "unknown",
+        ...(read ? { readKey: read.key } : {}),
       });
     });
     tab.on("response", (response) => {
@@ -592,19 +606,18 @@ async function browserConsumer() {
         statuses.push({ path: url.pathname + url.search, status: response.status() });
       const request = response.request();
       const startedPhase = pendingJobReads.get(request);
-      if (startedPhase === undefined) return;
-      responseSeen.add(request);
+      const read = keys.get(request);
+      if (startedPhase === undefined || !read) return;
       responseStatuses.set(request, response.status());
-      traceRequest(request, "response", { status: response.status() });
       const recordCompletion = (error: string | null) => {
         if (!pendingJobReads.has(request)) return;
         completedJobReads.push({
+          ...read,
           path: url.pathname + url.search,
           phase: startedPhase,
           status: response.status(),
           error,
         });
-        traceRequest(request, "response.finished", { ...(error ? { reason: error } : {}) });
         pendingJobReads.delete(request);
       };
       void response.finished().then(
@@ -615,39 +628,72 @@ async function browserConsumer() {
     const finishJobReads = async (before: string) => {
       // Existing rows/local Details can render before these actual response bodies finish.
       // Navigation here means a completed read, not an intentional cancellation test.
+      let bodies: z.infer<typeof jobBodiesSchema> | undefined;
       await eventually(async () => {
         assert.equal(await tab.getByTestId("safe-activity").getAttribute("aria-busy"), "false");
-        assert.equal(
-          pendingJobReads.size,
-          0,
-          JSON.stringify({
-            before,
-            pending: [...pendingJobReads.keys()].map((request) => ({
-              id: requestIds.get(request),
-              url: request.url(),
-              responseSeen: responseSeen.has(request),
-              failure: request.failure()?.errorText ?? null,
-            })),
-          }),
+        assert.equal(pendingJobReads.size, 0, before);
+        const observed = jobBodiesSchema.parse(
+          await tab.evaluate(() => Reflect.get(window, "__jobBodies")),
         );
+        assert.equal(observed.document, documentId);
+        assert.equal(observed.overflow, false);
+        const currentReads = completedJobReads.filter((read) => read.document === documentId);
+        assert.equal(observed.reads.length, currentReads.length);
+        for (const read of currentReads) {
+          const matches = observed.reads.filter(
+            (body) => body.path === read.path && body.ordinal === read.ordinal,
+          );
+          assert.equal(matches.length, 1);
+          const body = matches[0];
+          assert.ok(
+            body && body.status === 200 && body.consumed && !body.aborted && !body.rejected,
+          );
+        }
+        bodies = observed;
       }, 15000);
+      assert.ok(handle && bodies);
+      for (const read of completedJobReads) {
+        if (read.error === null || qualifiedBodyNotifications.has(read.key)) continue;
+        assert.equal(read.document, bodies.document);
+        assert.equal(read.status, 200);
+        assert.equal(read.error, "net::ERR_ABORTED");
+        const url = new URL(read.path, origin);
+        assert.ok(
+          url.pathname === `/api/import-jobs/${handle.jobId}/pages` ||
+            url.pathname === `/api/import-jobs/${handle.jobId}/explanations`,
+        );
+        assert.deepEqual(
+          [...url.searchParams.entries()].sort(),
+          url.pathname.endsWith("/pages")
+            ? [
+                ["kind", url.searchParams.get("kind")],
+                ["offset", "0"],
+              ]
+            : [["hash", expected.safeTxHash]],
+        );
+        if (url.pathname.endsWith("/pages"))
+          assert.ok(["pending", "history"].includes(url.searchParams.get("kind") ?? ""));
+        const matches: z.infer<typeof jobBodiesSchema>["reads"] = bodies.reads.filter(
+          (body) => body.path === read.path && body.ordinal === read.ordinal,
+        );
+        assert.equal(matches.length, 1);
+        const body = matches[0];
+        assert.ok(body && body.status === 200 && body.consumed && !body.aborted && !body.rejected);
+        qualifiedBodyNotifications.add(read.key);
+      }
       assert.ok(
-        completedJobReads.every((entry) => entry.status === 200 && entry.error === null),
-        JSON.stringify({
-          before,
-          failedReads: completedJobReads.filter(
-            (entry) => entry.status !== 200 || entry.error !== null,
-          ),
-          readEvents,
-        }),
+        completedJobReads.every(
+          (read) =>
+            read.status === 200 &&
+            (read.error === null || qualifiedBodyNotifications.has(read.key)),
+        ),
       );
-      readBarriers.push({
-        phase: before,
-        completedReads: completedJobReads.length,
-        browserReadEvents: await tab.evaluate(() => Reflect.get(window, "__jobFetchTrace")),
-      });
+      readBarriers.push({ phase: before, completedReads: completedJobReads.length });
     };
     const open = async () => {
+      documentId = jobBodiesSchema.parse(
+        await tab.evaluate(() => Reflect.get(window, "__jobBodies")),
+      ).document;
       await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
       await tab.getByTestId("safe-nonce").waitFor();
       assert.equal(await tab.getByTestId("safe-nonce").innerText(), "0");
@@ -821,7 +867,7 @@ async function browserConsumer() {
     assert.deepEqual(walletCalls, []);
     // Chromium153 also emits ERR_ABORTED for a successful native fetch of an empty204
     // in an isolated NodeHTTP probe without interception or body cancellation. Keep
-    // this exact notification visible; every other request failure remains fatal.
+    // this exact notification visible. Only separately witnessed consumed GETs may also qualify.
     const noContentNotifications = transportNotifications.filter(
       (event) =>
         event.method === "DELETE" &&
@@ -829,8 +875,16 @@ async function browserConsumer() {
         event.reason === "net::ERR_ABORTED" &&
         statuses.some((entry) => entry.path === event.path && entry.status === 204),
     );
+    const completedBodyNotifications = transportNotifications.filter(
+      (event) =>
+        event.method === "GET" &&
+        event.reason === "net::ERR_ABORTED" &&
+        event.readKey !== undefined &&
+        qualifiedBodyNotifications.has(event.readKey),
+    );
+    assert.equal(completedBodyNotifications.length, qualifiedBodyNotifications.size);
     for (const event of transportNotifications)
-      if (!noContentNotifications.includes(event))
+      if (!noContentNotifications.includes(event) && !completedBodyNotifications.includes(event))
         failures.push(`Failed ${event.method} ${event.path}: ${event.reason}`);
     assert.ok(noContentNotifications.length <= 1);
     assert.deepEqual(failures, []);
@@ -862,10 +916,9 @@ async function browserConsumer() {
       ledger,
       statuses,
       completedJobReads,
-      readEvents,
-      browserReadEvents: await tab.evaluate(() => Reflect.get(window, "__jobFetchTrace")),
       readBarriers,
       noContentNotifications,
+      completedBodyNotifications,
       mockedAccountReads: mocked,
       walletCalls,
       failures,
@@ -883,18 +936,14 @@ async function browserConsumer() {
           ledger,
           statuses,
           completedJobReads,
-          readEvents,
           browserReadEvents: await browser
             .contexts()[0]
             ?.pages()[0]
-            ?.evaluate(() => Reflect.get(window, "__jobFetchTrace")),
+            ?.evaluate(() => Reflect.get(window, "__jobBodies")),
+          transportNotifications,
           pendingJobReads: [...pendingJobReads].map(([request, startedPhase]) => ({
-            id: requestIds.get(request),
-            path: new URL(request.url()).pathname + new URL(request.url()).search,
+            path: new URL(request.url()).pathname,
             phase: startedPhase,
-            responseSeen: responseSeen.has(request),
-            status: responseStatuses.get(request) ?? null,
-            failure: request.failure()?.errorText ?? null,
           })),
           readBarriers,
           failures,
