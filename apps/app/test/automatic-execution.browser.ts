@@ -714,8 +714,16 @@ try {
                       async (previousDelay, ms) => {
                         await previousDelay;
                         const next = f.count("/api/execution") + 1;
+                        const responseReady = f.page.waitForResponse(
+                          (response) => new URL(response.url()).pathname === "/api/execution",
+                        );
                         await f.page.clock.runFor(ms);
-                        await f.page.getByTestId("check-submission").waitFor({ state: "visible" });
+                        assert.equal(await (await responseReady).finished(), null);
+                        // The button remains visible during a read. Wait for this response to
+                        // settle before advancing the completion-relative monitoring delay.
+                        await f.page
+                          .locator('[data-testid="check-submission"][aria-busy="false"]')
+                          .waitFor();
                         assert.equal(f.count("/api/execution"), next);
                       },
                       Promise.resolve(),
