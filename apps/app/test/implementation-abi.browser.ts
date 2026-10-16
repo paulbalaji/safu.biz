@@ -85,6 +85,36 @@ const server = createServer((request, response) => {
     if (url.pathname === "/api/safe") return json(state(chainId, address));
     if (url.pathname === "/api/balance")
       return json({ chainId, safe: address, blockNumber: "123", balance: "1000000000000000000" });
+    if (url.pathname === "/api/token-discovery")
+      return json({
+        chainId,
+        safe: url.searchParams.get("safe"),
+        source: "alchemy-token-api",
+        retrievedAt: "2026-10-16T00:00:00Z",
+        candidates: [],
+        nextPageKey: null,
+        examined: 0,
+        skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+        labelsIncomplete: false,
+      });
+    if (url.pathname === "/api/safe-import")
+      return json({
+        schemaVersion: "safu.safe-import.v1",
+        chainId,
+        safe: url.searchParams.get("safe"),
+        kind: url.searchParams.get("kind"),
+        offset: Number(url.searchParams.get("offset")),
+        source: "safe-transaction-service",
+        retrievedAt: "2026-10-16T00:00:00Z",
+        status: "unsupported",
+        coverage: "source-page",
+        rows: [],
+        examined: 0,
+        rejected: 0,
+        duplicates: 0,
+        hasMore: false,
+        nextOffset: null,
+      });
     if (url.pathname === "/api/proposal/inspect") {
       let text = "";
       for await (const chunk of request) {
@@ -119,7 +149,7 @@ const server = createServer((request, response) => {
         if (response.destroyed) return;
         completed = true;
         if (kind === "direct" && selected !== "unavailable")
-          return json(directPacket(chainId, address));
+          return json(directPacket(chainId, address, selected === "empty" ? "empty" : "ordinary"));
         if (selected === "unavailable" || selected === "notfound" || selected === "runtime") {
           response.statusCode = selected === "notfound" ? 404 : selected === "runtime" ? 409 : 502;
           return json({
@@ -289,6 +319,22 @@ try {
       )
       .click();
     await page.getByTestId("account-overview").waitFor();
+    await page
+      .getByTestId("token-discovery-status")
+      .filter({ hasText: "0 assets from 0 indexed records." })
+      .waitFor();
+    await page
+      .getByTestId("safe-activity-pending")
+      .getByText("This network has no supported Safe index for transaction import.", {
+        exact: true,
+      })
+      .waitFor();
+    await page
+      .getByTestId("safe-activity-history")
+      .getByText("This network has no supported Safe index for transaction import.", {
+        exact: true,
+      })
+      .waitFor();
     await page.getByTestId("import-proposal-action").click();
   }
   const direct = () => page.getByTestId("lookup-contract-abi").first();
@@ -316,10 +362,13 @@ try {
   const initial = make();
   await openAccount();
   await importProposal(page, initial);
-  assert.equal(requests.length, 0, "Rendering Review does not look up either ABI");
-  await direct().focus();
-  await page.keyboard.press("Enter");
   await directResult().waitFor();
+  assert.equal(
+    requests.length,
+    1,
+    "One automatic direct lookup; implementation lookup remains explicit",
+  );
+  assert.equal(requests[0]?.kind, "direct");
   const originalDirect = await directResult().innerHTML();
   await implementationLookup().focus();
   await page.keyboard.press("Enter");
@@ -339,11 +388,23 @@ try {
     .click();
   assert.ok((await implementationResult().innerText()).includes(hostileLabel));
   assert.equal(await implementationResult().locator("img").count(), 0);
+  assert.equal(
+    await page.getByTestId("lookup-function").count(),
+    0,
+    "Compatible direct ABI suppresses the directory fallback",
+  );
+  mode = "empty";
+  await direct().click();
+  await page.getByTestId("function-lookup-result").first().waitFor();
   await page.getByTestId("lookup-function").first().click();
   await page.getByTestId("function-lookup-result").first().waitFor();
   assert.equal(await directResult().count(), 1);
   assert.equal(await implementationResult().count(), 1);
   await unchanged(page, initial);
+  mode = "ordinary";
+  await direct().click();
+  await directResult().getByTestId("contract-abi-candidate").waitFor();
+  assert.equal(await directResult().innerHTML(), originalDirect);
 
   await (
     [
