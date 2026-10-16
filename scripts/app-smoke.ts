@@ -1202,6 +1202,7 @@ async function main() {
     const browserErrors: string[] = [];
     const expectedBrowserErrors: string[] = [];
     const safeReads: string[] = [];
+    const inspectionRequests: string[] = [];
     const functionLookups: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     page.on("console", (message) => {
@@ -1209,6 +1210,8 @@ async function main() {
     });
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/safe") safeReads.push(request.url());
+      if (new URL(request.url()).pathname === "/api/proposal/inspect")
+        inspectionRequests.push(request.url());
       if (new URL(request.url()).pathname === "/api/function-signatures")
         functionLookups.push(request.url());
     });
@@ -1360,6 +1363,17 @@ async function main() {
     await headingFocused(page, "Import an existing Safe");
     await page.getByTestId("safe-name").fill("Treasury");
     await page.getByTestId("chain-select").selectOption("31337");
+    const overlongSafe = `${safe}9`;
+    await page.getByTestId("safe-address").fill(overlongSafe);
+    assert.equal(
+      await page.getByTestId("safe-address").inputValue(),
+      overlongSafe,
+      "An overlong Safe address must reach validation without browser truncation",
+    );
+    const readsBeforeOverlongSafe = safeReads.length;
+    await page.getByTestId("load-safe").click();
+    await errorVisible(page, /checksum|valid Safe address/i);
+    assert.equal(safeReads.length, readsBeforeOverlongSafe, "Overlong Safe fails before RPC");
     const malformed = [...safe]
       .map((character, index) =>
         /[a-fA-F]/.test(character)
@@ -1455,6 +1469,34 @@ async function main() {
     await send();
     await responsiveView(page, "send");
 
+    const overlongRecipient = `${recipient}9`;
+    await page.getByTestId("transaction-to").fill(overlongRecipient);
+    await page.getByTestId("transaction-value").fill("0.01");
+    await fillCalldata(page, "0x");
+    assert.equal(await page.getByTestId("transaction-to").inputValue(), overlongRecipient);
+    const inspectionsBeforeInvalidSend = inspectionRequests.length;
+    const walletBeforeInvalidSend = walletMethods.length;
+    await page.getByTestId("compose-proposal").click();
+    await errorVisible(page, /recipient|checksum/i);
+    assert.equal(inspectionRequests.length, inspectionsBeforeInvalidSend);
+    assert.equal(walletMethods.length, walletBeforeInvalidSend);
+    await page.getByTestId("transaction-to").fill(recipient);
+    await ["0x123", `0x${"00".repeat(128 * 1024)}f`].reduce<Promise<void>>(
+      async (previous, invalidData) => {
+        await previous;
+        await fillCalldata(page, invalidData);
+        assert.equal(
+          await page.getByTestId("transaction-data").inputValue(),
+          invalidData,
+          "Odd or oversized calldata must be refused whole, never truncated into valid bytes",
+        );
+        await page.getByTestId("compose-proposal").click();
+        await errorVisible(page, /calldata|transaction fields/i);
+        assert.equal(inspectionRequests.length, inspectionsBeforeInvalidSend);
+        assert.equal(walletMethods.length, walletBeforeInvalidSend);
+      },
+      Promise.resolve(),
+    );
     await page.getByTestId("transaction-to").fill(recipient);
     await page.getByTestId("transaction-value").fill("0.01");
     await fillCalldata(page, "0x");
@@ -1496,6 +1538,27 @@ async function main() {
     const proposalPath = join(directory, "proposal.json");
     await (await proposalDownload).saveAs(proposalPath);
     assert.deepEqual(parseProposal(JSON.parse(await readFile(proposalPath, "utf8"))), proposal);
+
+    // Preserve the complete paste so local size/JSON checks, rather than an HTML
+    // editing limit, decide whether it can enter the fresh-inspection boundary.
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("cancel-transaction").click();
+    await page.getByTestId("import-proposal-action").click();
+    await page.getByText("Or paste transaction JSON", { exact: true }).click();
+    const proposalJson = JSON.stringify(proposal);
+    const jsonCap = 1024 * 1024;
+    const inspectionsBeforeInvalidJson = inspectionRequests.length;
+    const walletBeforeInvalidJson = walletMethods.length;
+    await [jsonCap, jsonCap + 1].reduce<Promise<void>>(async (previous, size) => {
+      await previous;
+      const invalidJson = `${proposalJson}${" ".repeat(size - proposalJson.length - 1)}X`;
+      await page.getByTestId("proposal-import").fill(invalidJson);
+      assert.equal(await page.getByTestId("proposal-import").inputValue(), invalidJson);
+      await page.getByTestId("import-proposal").click();
+      await errorVisible(page, size === jsonCap ? /not valid JSON/i : /1 MiB or smaller/i);
+      assert.equal(inspectionRequests.length, inspectionsBeforeInvalidJson);
+      assert.equal(walletMethods.length, walletBeforeInvalidJson);
+    }, Promise.resolve());
 
     // Explain exact imported bytes using real Safe hash inspection. Interpretation
     // never requests a signature or changes the portable proposal export.

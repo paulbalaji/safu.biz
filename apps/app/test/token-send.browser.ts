@@ -215,8 +215,30 @@ try {
   }
   await addSafe(page);
   assert.equal(requests.length, 0, "No portfolio scan before explicit tracking");
-  await track(token);
+  await page.getByTestId("add-token-address").click();
+  const overlongToken = `${token}9`;
+  await page.getByTestId("token-address").fill(overlongToken);
+  assert.equal(
+    await page.getByTestId("token-address").inputValue(),
+    overlongToken,
+    "Token input must not silently clip a malformed paste to another valid address",
+  );
+  await page.getByTestId("track-token").click();
+  await page.getByTestId("token-error").waitFor();
+  assert.equal(requests.length, 0, "Overlong token address starts no metadata read");
+  assert.equal(await page.getByTestId("token-row").count(), 0);
+  await page.getByTestId("token-address").fill(token);
+  await page.getByTestId("track-token").click();
   await openToken();
+  const overlongRecipient = `${recipient}9`;
+  await page.getByTestId("transaction-to").fill(overlongRecipient);
+  await page.getByTestId("transaction-value").fill("1.234567");
+  assert.equal(await page.getByTestId("transaction-to").inputValue(), overlongRecipient);
+  const tokenReadsBeforeInvalidRecipient = requests.length;
+  await page.getByTestId("compose-proposal").click();
+  await page.getByTestId("app-error").waitFor();
+  assert.equal(proposals.length, 0, "Overlong token recipient refuses before inspection");
+  assert.equal(requests.length, tokenReadsBeforeInvalidRecipient);
   await page.getByTestId("transaction-to").fill(recipient);
   await page.getByTestId("transaction-value").fill("1.2345678");
   await page.getByTestId("compose-proposal").click();
