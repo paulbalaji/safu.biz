@@ -96,7 +96,7 @@ type View =
 type ImportOrigin =
   | { view: "home" }
   | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
-type Pending = "safe" | "inspection" | "wallet" | "signature";
+type Pending = "safe" | "file" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const actionLabels: Record<Pending, string> = {
@@ -241,6 +241,7 @@ export function App() {
   const walletChoiceBlocked =
     collectingApprovals ||
     pending === "safe" ||
+    pending === "file" ||
     pending === "inspection" ||
     (!safe && chainsLoading);
   const mainElement = useRef<HTMLElement | null>(null);
@@ -1015,6 +1016,12 @@ export function App() {
   }
 
   function cancelTransactionInput() {
+    if (pending === "file") {
+      const input = mainElement.current?.querySelector<HTMLInputElement>(
+        '[data-testid="proposal-file"]',
+      );
+      if (input) input.value = "";
+    }
     invalidate(true);
     setFeedback("Transaction check cancelled. Your input is unchanged.");
     mainElement.current?.querySelector<HTMLInputElement>('[data-testid="proposal-file"]')?.focus();
@@ -1030,14 +1037,23 @@ export function App() {
       setError("Transaction files must be 1 MiB or smaller. Your previous input is unchanged.");
       return;
     }
+    setPending("file");
+    const signal = requestSignal();
+    const stopped = Promise.withResolvers<never>();
+    const stopRead = () => stopped.reject(signal.reason);
+    signal.addEventListener("abort", stopRead, { once: true });
     try {
-      const text = await file.text();
+      const text = await Promise.race([file.text(), stopped.promise]);
+      signal.throwIfAborted();
       if (token === revision.current) setImportText(text);
     } catch {
       if (token === revision.current) {
         input.value = "";
         setError("Could not read this file. Your previous input is unchanged.");
       }
+    } finally {
+      signal.removeEventListener("abort", stopRead);
+      if (token === revision.current) setPending(undefined);
     }
   }
 
@@ -2641,6 +2657,10 @@ export function App() {
                     data-testid="proposal-import"
                     value={importText}
                     onChange={(event) => {
+                      const file = mainElement.current?.querySelector<HTMLInputElement>(
+                        '[data-testid="proposal-file"]',
+                      );
+                      if (file) file.value = "";
                       invalidate(true);
                       setImportText(event.target.value);
                       clearProposal();
@@ -2665,7 +2685,7 @@ export function App() {
                     <Icon name="arrowRight" />
                   </span>
                 </button>
-                {pending === "inspection" && (
+                {(pending === "file" || pending === "inspection") && (
                   <button
                     className="text-button"
                     type="button"

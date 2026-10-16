@@ -317,6 +317,57 @@ try {
   await upload(page, evidenceText);
   await frames(page);
   assert.equal(apiCalls.length, initialCalls, "File selection must not start recovery RPC");
+  await page.evaluate(() => {
+    const original = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== "held-new.json") return original.call(this);
+      return new Promise<string>((finish, fail) => {
+        window.addEventListener(
+          "safu-test-release-file",
+          () => void original.call(this).then(finish, fail),
+          { once: true },
+        );
+      });
+    };
+  });
+  const heldFile = {
+    name: "held-new.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(make(31337, otherSafe))),
+  };
+  await page.getByTestId("proposal-file").setInputFiles(heldFile);
+  await frames(page);
+  assert.equal(
+    await page.getByTestId("import-proposal").isDisabled(),
+    true,
+    "A selected file whose bytes are still being read must block review of previous input",
+  );
+  await page.getByTestId("cancel-transaction-input").click();
+  assert.equal(await page.getByTestId("proposal-import").inputValue(), evidenceText);
+  assert.equal(
+    await page
+      .getByTestId("proposal-file")
+      .evaluate((input: HTMLInputElement) => input.files?.length),
+    0,
+    "Cancelling a pending file read must clear its filename and retain previous input",
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("safu-test-release-file")));
+  await frames(page);
+  assert.equal(await page.getByTestId("proposal-import").inputValue(), evidenceText);
+  await page.getByTestId("proposal-file").setInputFiles(heldFile);
+  await frames(page);
+  const replacementText = JSON.stringify(make());
+  await upload(page, replacementText);
+  await page.evaluate(() => window.dispatchEvent(new Event("safu-test-release-file")));
+  await frames(page);
+  assert.equal(await page.getByTestId("proposal-import").inputValue(), replacementText);
+  assert.equal(await page.getByTestId("import-proposal").isEnabled(), true);
+  assert.equal(
+    apiCalls.length,
+    initialCalls,
+    "Held, cancelled and replaced file reads make no RPC",
+  );
+  await upload(page, evidenceText);
   await page.getByTestId("proposal-file").setInputFiles({
     name: "oversized-new.json",
     mimeType: "application/json",
@@ -494,6 +545,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(pageErrors, []);
   results.cases = {
+    pendingFileCannotMislabelPreviousInput: true,
     rejectedFileDoesNotMislabelPreviousInput: true,
     failedInspectionAtomic: true,
     mismatchedInspectionAtomic: true,
