@@ -194,6 +194,7 @@ describe("Addressable transaction evidence", () => {
     );
     expect(html.match(new RegExp(`id="approval-${target}"`, "g"))).toHaveLength(1);
     expect(html.match(/data-testid="activity-approval"/g)).toHaveLength(1);
+    expect(html).not.toContain('role="tabpanel"');
     expect(html).toContain("2 candidates");
     expect(html).toContain(first);
     expect(html).toContain(second);

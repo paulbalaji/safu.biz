@@ -4177,6 +4177,7 @@ export function App() {
                   <div className="account-pane" hidden={accountSection !== "transactions"}>
                     <SafeActivity
                       layout="transactions"
+                      active={accountSection === "transactions"}
                       tokenSnapshots={knownTokenSnapshots}
                       currentNonce={safe.nonce}
                       selectedKind={transactionKind}

@@ -25,6 +25,7 @@ export interface ActivityReviewFeedback {
 
 interface Props {
   layout?: "embedded" | "transactions";
+  active?: boolean | undefined;
   currentNonce?: string | undefined;
   selectedKind?: TransactionKind | undefined;
   selectedHash?: SafeImportRow["proposal"]["safeTxHash"] | undefined;
@@ -82,6 +83,7 @@ export function SafeActivity(props: Props) {
 }
 function ScopedSafeActivity({
   layout = "embedded",
+  active = true,
   currentNonce,
   selectedKind: routedKind,
   selectedHash,
@@ -108,6 +110,7 @@ function ScopedSafeActivity({
   onExportTransient,
 }: Props) {
   const tabsId = useId();
+  const hasTabs = layout === "transactions" && selectedHash === undefined;
   const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
   const selectedKind = routedKind ?? localKind;
   const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
@@ -206,7 +209,7 @@ function ScopedSafeActivity({
   const summaries = useMemo(
     () =>
       new Map(
-        displayed.map(({ row }) => [
+        (active ? displayed : []).map(({ row }) => [
           row.proposal.safeTxHash,
           summarizeTransaction(row.proposal, {
             ...(currency?.chainId === scope.chainId ? { nativeCurrency: currency } : {}),
@@ -214,7 +217,7 @@ function ScopedSafeActivity({
           }),
         ]),
       ),
-    [displayed, currency, scope.chainId, tokenSnapshots],
+    [active, displayed, currency, scope.chainId, tokenSnapshots],
   );
   const detailKind = selectedHash
     ? (displayed.find((item) => item.row.proposal.safeTxHash === selectedHash)?.page.kind ??
@@ -401,10 +404,10 @@ function ScopedSafeActivity({
               layout === "transactions" &&
               (selectedHash ? rows.length === 0 : selectedKind !== kind)
             }
-            id={layout === "transactions" ? `${tabsId}-panel-${kind}` : undefined}
-            role={layout === "transactions" ? "tabpanel" : undefined}
-            aria-labelledby={layout === "transactions" ? `${tabsId}-${kind}` : undefined}
-            tabIndex={layout === "transactions" ? 0 : undefined}
+            id={hasTabs ? `${tabsId}-panel-${kind}` : undefined}
+            role={hasTabs ? "tabpanel" : undefined}
+            aria-labelledby={hasTabs ? `${tabsId}-${kind}` : undefined}
+            tabIndex={hasTabs ? 0 : undefined}
           >
             <div
               className={layout === "transactions" ? "sr-only" : "safe-activity-category-heading"}
