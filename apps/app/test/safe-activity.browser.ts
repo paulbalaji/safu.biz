@@ -138,6 +138,10 @@ function scopedPage(address: string, kind: "pending" | "history", offset: number
   return safeImportPageSchema.parse({
     ...page,
     safe: address,
+    // The unrelated account has one terminal page per category. The primary
+    // account separately exercises every advertised cursor through offset18.
+    hasMore: false,
+    nextOffset: null,
     rows: page.rows.map((row) => ({
       ...row,
       proposal: createProposal({
@@ -158,6 +162,22 @@ const errors: string[] = [];
 const external: string[] = [];
 const measurements: unknown[] = [];
 const ledger: { scenario: string; path: string; query: string; at: number }[] = [];
+const tokenSetupReads: { scenario: string; document: string; chainId: number; safe: string }[] = [];
+const tokenSetupKeys = new Set<string>();
+const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
+const expandedWindowReads = new Set<number>();
+function expandedWindow(entry: { scenario: string; path: string; query: string }) {
+  const query = new URLSearchParams(entry.query);
+  return (
+    entry.scenario === "initial-and-retained" &&
+    entry.path === "/api/safe-import" &&
+    query.get("chainId") === "31337" &&
+    query.get("safe") === safe &&
+    query.get("kind") === "pending" &&
+    expandedWindowOffsets.includes(Number(query.get("offset")))
+  );
+}
+let fixturePage = 0;
 const wallet: unknown[] = [];
 const discoveryWallet: string[] = [];
 type Mode = "current" | "future" | "consumed" | "removed" | "unknown" | "mismatch";
@@ -219,6 +239,11 @@ async function start(
   seed: "none" | "saved" | "corrupt" = "saved",
 ) {
   const page = await context.newPage();
+  const fixturePageId = ++fixturePage;
+  let documentRevision = 0;
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) documentRevision += 1;
+  });
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.exposeFunction("unexpectedActivityWallet", (input: unknown) => {
@@ -256,7 +281,38 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    assert.ok(ledger.length < 230, "Bounded controlled API ledger, including reset start ordering");
+    if (url.pathname === "/api/token-discovery") {
+      unsupportedTokenDiscoveryFixture(url); // Exact first-page keys; no cursor or malformed query.
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      const requested = url.searchParams.get("safe");
+      assert.ok(requested === safe || requested === otherSafe);
+      const document = `${fixturePageId}:${documentRevision}`;
+      const key = `${document}:31337:${requested}`;
+      assert.equal(
+        tokenSetupKeys.has(key),
+        false,
+        "No duplicate asset setup for the same document/account",
+      );
+      assert.ok(tokenSetupReads.length < 41, "Bounded separately measured automatic asset setup");
+      tokenSetupKeys.add(key);
+      tokenSetupReads.push({ scenario: scenario.name, document, chainId: 31337, safe: requested });
+    } else if (expandedWindow({ scenario: scenario.name, path: url.pathname, query: url.search })) {
+      const offset = Number(url.searchParams.get("offset"));
+      assert.equal(expandedWindowReads.has(offset), false, "No duplicate newly supported cursor");
+      assert.ok(
+        expandedWindowReads.size < 7,
+        "Only the seven pages added by the shared ten-page bound",
+      );
+      expandedWindowReads.add(offset);
+    } else {
+      const existingClassReads = ledger.filter(
+        (entry) => entry.path !== "/api/token-discovery" && !expandedWindow(entry),
+      ).length;
+      assert.ok(
+        existingClassReads < 230,
+        `Original non-asset work remains bounded: ${existingClassReads}; automatic asset setup: ${tokenSetupReads.length}; next ${scenario.name}/${url.pathname}`,
+      );
+    }
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -1787,10 +1843,23 @@ try {
     await page.getByTestId("continue-safe-activity-pending").click();
     await page.getByTestId("safe-activity-row").first().waitFor();
     await waitForQuiet(page);
-    assert.equal(
-      sourceReads(scenario).length,
-      2,
-      "Explicit retry remains possible without downloading failure metadata",
+    await page
+      .getByTestId("safe-activity-history")
+      .getByTestId("safe-activity-row")
+      .first()
+      .waitFor();
+    await waitForQuiet(page);
+    assert.deepEqual(
+      sourceReads(scenario).map((entry) => {
+        const query = new URLSearchParams(entry.query);
+        return [query.get("kind"), query.get("offset")];
+      }),
+      [
+        ["pending", "0"],
+        ["pending", "0"],
+        ["history", "0"],
+      ],
+      "Failure never retries automatically; explicit successful retry resumes only the missing initial history page",
     );
   } finally {
     await emptyFailureContext.close();
@@ -1919,11 +1988,23 @@ try {
         });
         await page.getByTestId("continue-safe-activity-history").click();
         assert.equal((await historyResponse).status(), 200);
+        await page
+          .getByTestId("safe-activity-pending")
+          .getByTestId("safe-activity-row")
+          .first()
+          .waitFor();
         await waitForQuiet(page);
-        assert.equal(sourceReads(scenario).length, 2);
-        assert.equal(
-          new URLSearchParams(sourceReads(scenario).at(-1)?.query).get("safe"),
-          otherSafe,
+        assert.deepEqual(
+          sourceReads(scenario).map((entry) => {
+            const query = new URLSearchParams(entry.query);
+            return [query.get("safe"), query.get("kind"), query.get("offset")];
+          }),
+          [
+            [safe, "pending", "0"],
+            [otherSafe, "history", "0"],
+            [otherSafe, "pending", "0"],
+          ],
+          "Only explicit successful B resume enables its one missing initial category; A's recovery copy is not fetched again",
         );
       }
       measurements.push({
@@ -2378,7 +2459,19 @@ try {
   }
   await writeFile(
     resolve(output, "results.json"),
-    JSON.stringify({ measurements, ledger, wallet, external, errors }, null, 2) + "\n",
+    JSON.stringify(
+      {
+        measurements,
+        ledger,
+        tokenSetupReads,
+        expandedWindowReads: [...expandedWindowReads],
+        wallet,
+        external,
+        errors,
+      },
+      null,
+      2,
+    ) + "\n",
   );
 }
 
