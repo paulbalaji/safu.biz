@@ -463,10 +463,14 @@ async function connect(page: Page) {
   await page.getByTestId("execution-actions").filter({ hasText: payer.address }).waitFor();
 }
 async function visibility(page: Page, hidden: boolean) {
+  const monitoring =
+    hidden && (await page.getByTestId("automatic-submission-status").count()) === 1;
   await page.evaluate((next) => {
     Reflect.set(window, "__executionHidden", next);
     document.dispatchEvent(new Event("visibilitychange"));
   }, hidden);
+  if (monitoring)
+    await page.getByTestId("automatic-submission-status").waitFor({ state: "hidden" });
 }
 async function ready(f: Awaited<ReturnType<typeof start>>) {
   await imports(f.page);
@@ -723,7 +727,7 @@ try {
                     assert.equal(
                       f.count("/api/execution"),
                       1,
-                      "Hidden pages perform no inclusion reads",
+                      `${engine}/${name}: hidden pages perform no inclusion reads`,
                     );
                     await visibility(f.page, false);
                     await f.page.clock.runFor(1);
