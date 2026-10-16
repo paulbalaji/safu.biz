@@ -163,6 +163,11 @@ verification gates. It does not attest a deployed public-chain account.
   durability or authority; accepted submission references remain independent.
   Desktop sidebar choices use the same fresh-bookmark and approval-loss decision;
   selecting the current account preserves review and makes no account read.
+- Explicit Review Back/Edit and sidebar Your Safes, Import and Manage actions
+  confirm before clearing approvals not marked downloaded. Stay/Escape preserve
+  the review and restore the actual invoker; confirmed departure uses the existing
+  destination and draft behavior. Wallet/context invalidation dismisses an obsolete
+  exit intent. Ordinary links and browser unload are outside this confirmation.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Optional wallet discovery suggests direct-owner accounts through Safe's index
