@@ -38,9 +38,13 @@ export const browserSimulationRequestSchema = z
     packedSignatures: packed,
     sender: address,
     outerGasLimit: decimal
-      .refine(
-        (value) => BigInt(value) > 0n && BigInt(value) <= 16_777_216n,
-        "Unsupported execution gas limit",
+      .pipe(
+        z
+          .string()
+          .refine(
+            (value) => BigInt(value) > 0n && BigInt(value) <= 16_777_216n,
+            "Unsupported execution gas limit",
+          ),
       )
       .optional(),
     outerGasPrice: decimal.optional(),
@@ -71,9 +75,13 @@ export const browserSimulationResponseSchema = z
     state: proposalInspectionSchema,
     sender: address,
     data: executionDataSchema,
-    gas: decimal.refine(
-      (value) => BigInt(value) > 0n && BigInt(value) <= 16_777_216n,
-      "Unsupported execution gas limit",
+    gas: decimal.pipe(
+      z
+        .string()
+        .refine(
+          (value) => BigInt(value) > 0n && BigInt(value) <= 16_777_216n,
+          "Unsupported execution gas limit",
+        ),
     ),
     gasPrice: decimal,
     blockHash: hash,
