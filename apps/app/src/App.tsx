@@ -311,6 +311,7 @@ export function App() {
   const [activityQueue, setActivityQueue] = useState<SafeImportQuery[]>([]);
   const activityQueueRef = useRef<SafeImportQuery[]>([]);
   const activityControl = useRef<AbortController | undefined>(undefined);
+  const activityPreflight = useRef<AbortController | undefined>(undefined);
   const activityRevision = useRef(0);
   const activityStopReason = useRef<"pause" | "cancel" | undefined>(undefined);
   const activityAutomation = useMemo(() => new ActivityAutomation(), []);
@@ -467,6 +468,7 @@ export function App() {
         if (activityControl.current) activityStopReason.current = "cancel";
       }
       activityRevision.current++;
+      activityPreflight.current?.abort();
       if (activityControl.current && !activityControl.current.signal.aborted) {
         if (activityStopReason.current !== "cancel") activityStopReason.current = reason;
         activityControl.current.abort();
@@ -554,6 +556,7 @@ export function App() {
       controller.current?.abort();
       outcomeController.current?.abort();
       activityControl.current?.abort();
+      activityPreflight.current?.abort();
       activityCleanup.current?.abort();
       activityRevision.current++;
       outcomeRevision.current++;
@@ -936,7 +939,7 @@ export function App() {
               result.transient?.status === "ok" &&
               result.transient.rows.length > 0,
           );
-          setActivityWarning(result.warning);
+          setActivityWarning(result.warning ?? api.activityImportWarning());
           if (result.warning) return false;
           if (page.status === "ok" || page.status === "unsupported") {
             const remaining = activityQueueRef.current.filter(
@@ -999,27 +1002,43 @@ export function App() {
       setActivityMessage("Save this Safe in browser storage before importing its transactions.");
       return;
     }
+    const token = activityRevision.current;
     if (!automatic) {
+      activityPreflight.current?.abort();
       const control = new AbortController();
+      activityPreflight.current = control;
       const signal = AbortSignal.any([control.signal, AbortSignal.timeout(1500)]);
       try {
         await queries.reduce<Promise<void>>(async (previous, query) => {
           await previous;
+          signal.throwIfAborted();
+          if (token !== activityRevision.current)
+            throw new AppError("Transaction import context changed.");
           if (query.offset === 0) {
             const fence = await captureSafeActivityFence(query, { signal });
+            if (token !== activityRevision.current) return;
+            await api.cancelActivityImport(query, signal);
+            signal.throwIfAborted();
+            if (token !== activityRevision.current) return;
             await enableSafeActivityAutomation(query, { ...fence, signal });
+            if (token !== activityRevision.current) return;
             activityAutomation.retry(query);
           }
         }, Promise.resolve());
+        signal.throwIfAborted();
       } catch (failure) {
+        if (control.signal.aborted || token !== activityRevision.current) return;
         setActivityWarning(
           failure instanceof AppError
             ? failure.message
             : "Snapshot import could not be resumed. Try again.",
         );
         return;
+      } finally {
+        if (activityPreflight.current === control) activityPreflight.current = undefined;
       }
     }
+    if (token !== activityRevision.current) return;
     const unique = new Map(
       [...queries, ...activityQueueRef.current].map((query) => [activityQueryKey(query), query]),
     );
@@ -1084,6 +1103,13 @@ export function App() {
     );
     activityQueueRef.current = remaining;
     setActivityQueue(remaining);
+    void api
+      .cancelActivityImport(scope, AbortSignal.timeout(5000))
+      .catch(() =>
+        setActivityMessage(
+          "Local cleanup continues. Background cancellation could not be confirmed; its job expires within ten minutes.",
+        ),
+      );
     const generation = activityGenerationRef.current;
     if (generation === undefined) {
       const message =
@@ -1113,6 +1139,16 @@ export function App() {
     if (activityOpening.current) invalidate(true);
     const result = await resetUnreadableSafeActivity(raw);
     if (result.status === "reset") {
+      void savedSafes
+        .reduce<Promise<void>>(async (previous, scope) => {
+          await previous;
+          await api.cancelActivityImport(scope, AbortSignal.timeout(5000));
+        }, Promise.resolve())
+        .catch(() =>
+          setActivityMessage(
+            "Snapshots were reset. Background cancellation could not be confirmed; jobs expire within ten minutes.",
+          ),
+        );
       activityGenerationRef.current = result.generation;
       rememberActivityAccounts([]);
       rememberActivityRetention(undefined);
@@ -1168,6 +1204,10 @@ export function App() {
     setPending("inspection");
     try {
       const fence = await captureSafeActivityFence(safe, { signal });
+      if (fence.generation !== activityGenerationRef.current) {
+        discardObsoleteActivity();
+        return;
+      }
       const stored = loadSafeActivity();
       const retained = activityTransient === page && !activityRetentionRef.current?.downloadOnly;
       if (
@@ -2618,7 +2658,7 @@ export function App() {
         : undefined,
     );
     submissionMonitor.update(
-      submissionKey && submission
+      submissionKey && submission?.plan
         ? {
             key: submissionKey,
             status: submission.status,
