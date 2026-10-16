@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { decodeFunctionCandidates, type FunctionCandidates } from "@safu/core";
 import type { Hex } from "viem";
-import { api, AppError } from "../api.js";
+import { AppError } from "../api.js";
+import { readSelectorEvidence } from "../evidence-lookup.js";
+import { useAutomaticLookup } from "../use-automatic-lookup.js";
 import { functionArgumentText } from "../function-argument.js";
 import "./FunctionSignatureCandidates.css";
 
 // A keyed instance belongs to exactly one proposal/call/calldata scope. This
 // optional lookup never receives a wallet, approval collection or signing callback.
-export function FunctionSignatureCandidates({ data }: { data: Hex }) {
+export function FunctionSignatureCandidates({
+  data,
+  automatic = false,
+}: {
+  data: Hex;
+  automatic?: boolean;
+}) {
   const [result, setResult] = useState<FunctionCandidates>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
   const revision = useRef(0);
+  const markLookupAttempted = useAutomaticLookup(
+    automatic ? data : undefined,
+    () => void lookup(false),
+    pending,
+  );
   useEffect(
     () => () => {
       revision.current += 1;
@@ -21,7 +34,8 @@ export function FunctionSignatureCandidates({ data }: { data: Hex }) {
     [],
   );
 
-  async function lookup() {
+  async function lookup(refresh = true) {
+    markLookupAttempted();
     const token = ++revision.current;
     request.current?.abort();
     const controller = new AbortController();
@@ -29,7 +43,7 @@ export function FunctionSignatureCandidates({ data }: { data: Hex }) {
     setPending(true);
     setError(undefined);
     try {
-      const evidence = await api.functionSignatures(data.slice(0, 10), controller.signal);
+      const evidence = await readSelectorEvidence(data.slice(0, 10), controller.signal, refresh);
       if (controller.signal.aborted || token !== revision.current) return;
       const decoded = decodeFunctionCandidates(data, evidence);
       if (controller.signal.aborted || token !== revision.current) return;
