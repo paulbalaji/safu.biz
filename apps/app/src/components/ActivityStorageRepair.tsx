@@ -36,7 +36,10 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
     } catch {
       setMessage("Could not request the backup download. The unreadable data was not changed.");
     } finally {
-      if (url) URL.revokeObjectURL(url);
+      if (url) {
+        const downloadUrl = url;
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+      }
     }
   }
   async function reset() {
@@ -64,12 +67,12 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
     >
       <h2>Imported snapshot storage needs attention</h2>
       <p>
-        Reset removes all imported transaction snapshots and tab-only source pages. Saved Safes,
-        tracked tokens, checked transactions and submission references are separate.
+        Reset removes all stored imported transaction snapshots and this tab's unsaved source pages.
+        Saved Safes, tracked tokens, checked transactions and submission references are separate.
       </p>
       <p>
-        Reload or close other Safu tabs first. Older open versions may still write data; this repair
-        coordinates updated tabs only.
+        Download unsaved source pages before reloading or closing other Safu tabs. Older open
+        versions may still write data; this repair coordinates updated tabs only.
       </p>
       {raw === undefined ? (
         <p>
@@ -118,8 +121,9 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
       >
         <h2 id="activity-reset-heading">Reset imported snapshots?</h2>
         <p>
-          This discards unreadable snapshots for every Safe and tab-only source pages. Keep any
-          downloads you need. It does not change onchain accounts or send a transaction.
+          This discards unreadable stored snapshots for every Safe and this tab's unsaved source
+          pages. Keep any downloads you need. It does not change onchain accounts or send a
+          transaction.
         </p>
         <p>A requested backup download does not confirm the file was saved.</p>
         {message && <p role="status">{message}</p>}

@@ -914,9 +914,15 @@ try {
       );
       assert.equal(
         await page.getByTestId("activity-recovery").count(),
-        0,
-        "Known obsolete epochs are discarded, not offered for recovery",
+        hold === "inspect" ? 1 : 0,
+        "Only a page received before the remote reset remains available for download",
       );
+      assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+      assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+      if (hold === "inspect") {
+        assert.match(await page.getByTestId("activity-recovery").innerText(), /download only/);
+        assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), true);
+      }
       assert.equal(sourceReads(scenario).length, 1);
       assert.equal(inspectReads(scenario).length, hold === "inspect" ? 1 : 0);
       await page.evaluate(() => {
@@ -925,8 +931,80 @@ try {
       });
       await page.getByTestId("safe-activity-row").first().waitFor({ state: "detached" });
       assert.equal(await page.getByTestId("activity-review-error").count(), 0);
+      if (hold === "inspect") {
+        assert.equal(
+          await page.getByTestId("activity-recovery").count(),
+          1,
+          "Delayed notification also preserves only the download copy",
+        );
+        const download = page.waitForEvent("download");
+        await page.getByTestId("download-activity-recovery").click();
+        const saved = await (await download).path();
+        assert.ok(saved);
+        assert.deepEqual(
+          safeImportPageSchema.parse(JSON.parse(await readFile(saved, "utf8"))),
+          sourcePage("pending", 2),
+        );
+        await page.getByTestId("activity-recovery").waitFor({ state: "detached" });
+        assert.equal(
+          await page.getByTestId("safe-activity-row").count(),
+          0,
+          "Acknowledging the fenced page never redisplays it",
+        );
+        assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), marker);
+        assert.equal(
+          sourceReads(scenario).length,
+          1,
+          "Acknowledgement does not rescan or save the copy",
+        );
+
+        // A normally delivered remote reset also keeps an already received page,
+        // while a confirmed reset in the owning tab deliberately discards its copy.
+        await page.evaluate(() => Reflect.set(window, "activityQuota", true));
+        await page.getByTestId("continue-safe-activity-pending").click();
+        await page.getByTestId("activity-recovery").waitFor();
+        await page.evaluate(() => Reflect.set(window, "activityQuota", false));
+        await second.evaluate((key) => {
+          localStorage.setItem(key, "{remote again");
+          window.dispatchEvent(new StorageEvent("storage", { key }));
+        }, activityKey);
+        await second.getByTestId("reset-unreadable-activity").click();
+        await second.getByTestId("confirm-activity-reset").click();
+        await second.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+        await page.getByTestId("activity-recovery").filter({ hasText: "download only" }).waitFor();
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+        const remoteMarker = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+        await page.getByTestId("discard-activity-recovery").click();
+        await page.getByTestId("activity-recovery").waitFor({ state: "detached" });
+        assert.equal(
+          await page.evaluate((key) => localStorage.getItem(key), activityKey),
+          remoteMarker,
+          "Discarding the tab copy never writes over remote state",
+        );
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+
+        await page.evaluate(() => Reflect.set(window, "activityQuota", true));
+        await page.getByTestId("continue-safe-activity-pending").click();
+        await page.getByTestId("activity-recovery").waitFor();
+        await page.evaluate((key) => {
+          Reflect.set(window, "activityQuota", false);
+          localStorage.setItem(key, "{local reset");
+          window.dispatchEvent(new StorageEvent("storage", { key }));
+        }, activityKey);
+        await page.getByTestId("reset-unreadable-activity").click();
+        await page.getByTestId("confirm-activity-reset").click();
+        await page.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+        assert.equal(
+          await page.getByTestId("activity-recovery").count(),
+          0,
+          "Local confirmation explicitly discards this tab's unsaved copy",
+        );
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+        assert.equal(sourceReads(scenario).length, 3);
+      }
       measurements.push({
         repairRace: hold,
+        preexistingPageDownloadOnly: hold === "inspect",
         delayedNotifications: true,
         oldResponseDiscarded: true,
       });
@@ -1884,6 +1962,21 @@ try {
     await page.getByTestId("safe-activity-warning").waitFor();
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
     assert.equal(sourceReads(scenario).length, 0);
+    await page.getByTestId("continue-safe-activity-pending").click();
+    await page.getByTestId("activity-import-progress").filter({ hasText: "Repair it" }).waitFor();
+    assert.equal(await page.getByTestId("continue-activity-import").count(), 1);
+    const advanced = page.locator("details").filter({ has: page.getByTestId("remove-saved-safe") });
+    await advanced.locator("summary").click();
+    await page.getByTestId("remove-saved-safe").click();
+    await page.getByTestId("home-view").waitFor();
+    assert.equal(
+      await page.getByTestId("continue-activity-import").count(),
+      0,
+      "Own removal clears queued scope even when generation is unknown",
+    );
+    assert.equal(await page.getByTestId("activity-review-error").count(), 0);
+    assert.equal(sourceReads(scenario).length, 0);
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
   } finally {
     await corruptContext.close();
   }

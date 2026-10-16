@@ -281,7 +281,9 @@ export async function saveSafeActivityPage(
       persisted: false,
       warning:
         page.rows.length > 0
-          ? "This page is kept only in this tab. Storage could not be updated; download it before continuing."
+          ? failure instanceof AppError && !(failure instanceof ActivityStorageError)
+            ? `${failure.message} This page is kept only in this tab; download it before continuing.`
+            : "This page is kept only in this tab. Storage could not be updated; download it before continuing."
           : "This source page was not saved. Previously saved records are unchanged.",
     };
   }

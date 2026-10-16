@@ -336,6 +336,30 @@ describe("retained import snapshots", () => {
     expect(cleared.warning).toMatch(/may remain/);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
   });
+  it("retains the actionable local capacity hint without reflecting arbitrary storage errors", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const pages = Array.from({ length: 32 }, (_, index) =>
+      page({ safe: numberToHex(index + 100, { size: 20 }) }),
+    );
+    data.set(SAFE_ACTIVITY_KEY, JSON.stringify({ schemaVersion: SAFE_ACTIVITY_KEY, pages }));
+    const session = loadSafeActivity(storage).accounts;
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    const full = await saveSafeActivityPage(session, page(), mutation(storage));
+    expect(full.warning).toContain(
+      "There is room for snapshots from 32 Safes. Clear a snapshot first.",
+    );
+    expect(full.transient).toEqual(page());
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    data.delete(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockImplementation(() => {
+      throw new Error("private arbitrary diagnostic");
+    });
+    const failed = await saveSafeActivityPage([], page(), mutation(storage));
+    expect(failed.warning).toMatch(/kept only in this tab/);
+    expect(failed.warning).not.toContain("private arbitrary diagnostic");
+  });
+
   it("does not overwrite unreadable or oversized storage and preserves the bounded session copy", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
