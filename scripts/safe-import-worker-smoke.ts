@@ -167,6 +167,7 @@ async function main() {
           "eth_getBlockByHash",
           "eth_getTransactionByHash",
           "eth_getTransactionReceipt",
+          "alchemy_getTokenBalances",
         ].includes(packet.method),
       );
       rpcLedger.push(packet);
@@ -178,6 +179,15 @@ async function main() {
       });
       const text = await upstream.text();
       assert.ok(Buffer.byteLength(text) <= 1024 * 1024);
+      if (packet.method === "alchemy_getTokenBalances") {
+        const refusal: unknown = JSON.parse(text);
+        assert.ok(object(refusal) && object(refusal.error));
+        assert.equal(
+          refusal.error.code,
+          -32601,
+          "Actual Anvil refuses the unsupported Alchemy token-index method",
+        );
+      }
       response.writeHead(upstream.status, { "Content-Type": "application/json" });
       response.end(text);
     } catch {
@@ -435,6 +445,7 @@ async function main() {
       history,
       signatures,
       payer: payer.address,
+      balanceBefore: await client.getBalance({ address: safe }),
       reportDirectory: reportPath ? dirname(reportPath) : directory,
       sourceCalls: () => sourceLedger,
       rpcCalls: () => rpcLedger,

@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { Browser, Page, Request } from "playwright";
 import { type Address, type Hex } from "viem";
 import {
+  apiErrorSchema,
+  safeBalanceSchema,
   encodeExecuteTransaction,
   parseProposal,
   validateAndPackSignatures,
@@ -21,6 +23,7 @@ interface Input {
   history: SafeProposal;
   signatures: OwnerSignature[];
   payer: Address;
+  balanceBefore: bigint;
   reportDirectory: string;
   sourceCalls(): readonly { url: string; available: boolean }[];
   rpcCalls(): readonly { method: string; params?: unknown[] | undefined }[];
@@ -48,9 +51,19 @@ async function fields(page: Page, proposal: SafeProposal) {
   );
 }
 const storeSchema = z.strictObject({
-  schemaVersion: z.literal("safu.safe-activity.v2"),
+  schemaVersion: z.literal("safu.safe-activity.v3"),
   generation: z.union([z.literal("legacy"), z.uuid()]),
   pages: z.array(safeImportPageSchema).length(2),
+  scopes: z
+    .array(
+      z.strictObject({
+        chainId: z.literal(31337),
+        safe: z.string(),
+        epoch: z.union([z.literal("legacy"), z.uuid()]),
+        automatic: z.literal(true),
+      }),
+    )
+    .max(1),
 });
 const submissionSchema = z.strictObject({
   from: z.string(),
@@ -76,6 +89,9 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     errors: string[] = [],
     external: string[] = [];
   const api: { path: string; method: string; body: string | null }[] = [];
+  const expectedTokenFailures: { url: string; status: number; code: string }[] = [];
+  const tokenFailureReads: Promise<void>[] = [];
+  const tokenConsoleErrors: string[] = [];
   let transactionHash: Hex | undefined;
   let reviewedFees: { gas: bigint; gasPrice: bigint } | undefined;
   try {
@@ -99,7 +115,41 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (message.type() !== "error") return;
+      const location = new URL(message.location().url || origin);
+      if (
+        location.origin === origin &&
+        location.pathname === "/api/token-discovery" &&
+        location.searchParams.get("chainId") === "31337" &&
+        location.searchParams.get("safe") === input.safe &&
+        message.text() ===
+          "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      )
+        tokenConsoleErrors.push(message.text());
+      else errors.push(message.text());
+    });
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname !== "/api/token-discovery") return;
+      tokenFailureReads.push(
+        (async () => {
+          assert.equal(
+            response.status(),
+            502,
+            "Actual local Anvil cannot supply Alchemy's token index",
+          );
+          const body = apiErrorSchema.parse(await response.json());
+          assert.equal(body.error.code, "token_discovery_unavailable");
+          assert.equal(
+            body.error.message,
+            "Token suggestions are unavailable. You can still track a token by address.",
+          );
+          expectedTokenFailures.push({
+            url: response.url(),
+            status: response.status(),
+            code: body.error.code,
+          });
+        })(),
+      );
     });
     await page.route("**/*", async (route) => {
       if (new URL(route.request().url()).origin === origin) await route.continue();
@@ -171,12 +221,20 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         `[data-testid="safe-activity-row"][data-proposal-hash="${input.history.safeTxHash}"]`,
       )
       .waitFor();
+    await page
+      .getByTestId("token-discovery-error")
+      .filter({ hasText: "Token suggestions are unavailable" })
+      .waitFor();
     assert.equal(input.sourceCalls().length, 2);
     assert.ok(input.sourceCalls().every((call) => call.available));
     const storedText = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storedText);
     const stored = storeSchema.parse(JSON.parse(storedText));
     assert.equal(stored.generation, "legacy", "Ordinary import does not reset the snapshot epoch");
+    assert.ok(
+      stored.scopes.every((scope) => scope.safe === input.safe && scope.epoch === "legacy"),
+      "Only the imported Safe may have an unchanged automation scope",
+    );
     assert.equal(
       stored.pages.reduce((count, entry) => count + entry.rows.length, 0),
       3,
@@ -262,6 +320,10 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     await page.getByTestId("saved-safe-card").filter({ hasText: "Imported local Safe" }).click();
     await page.getByTestId("account-overview").waitFor();
     await mainRow.waitFor();
+    await page
+      .getByTestId("token-discovery-error")
+      .filter({ hasText: "Token suggestions are unavailable" })
+      .waitFor();
     assert.equal(
       input.sourceCalls().length,
       beforeReloadSource,
@@ -309,9 +371,13 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       .getByTestId("status-message")
       .filter({ hasText: /network fee payer/i })
       .waitFor();
-    await page.getByTestId("simulate-execution").click();
     const summary = page.getByTestId("simulation-summary");
     await summary.waitFor();
+    assert.equal(
+      methods.filter((method) => method === "eth_sendTransaction").length,
+      0,
+      "Automatic preparation never submits before explicit Execute",
+    );
     const gas = await summary
       .getByText("Gas limit", { exact: true })
       .locator("..")
@@ -329,6 +395,18 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       gasPrice: BigInt(gasPrice.replace(" wei per gas", "")),
     };
     await fields(page, input.proposal);
+    const balanceReadsBeforeSend = api.filter(
+      (entry) => new URL(entry.path, origin).pathname === "/api/balance",
+    ).length;
+    const refreshedBalance = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.origin === origin &&
+        url.pathname === "/api/balance" &&
+        url.searchParams.get("chainId") === "31337" &&
+        url.searchParams.get("address") === input.safe
+      );
+    });
     await page.getByTestId("execute-transaction").click();
     await page.getByTestId("submission-hash").waitFor();
     assert.ok(transactionHash);
@@ -341,19 +419,68 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         ),
       ),
     );
-    await page.getByTestId("check-submission").click();
     await page
       .getByTestId("submission-status")
       .filter({ hasText: "Safe execution verified" })
       .waitFor();
+    const balanceResponse = await refreshedBalance;
+    assert.equal(balanceResponse.status(), 200);
+    const balance = safeBalanceSchema.parse(await balanceResponse.json());
+    assert.equal(balance.safe, input.safe);
+    assert.equal(balance.chainId, input.proposal.chainId);
+    assert.equal(
+      BigInt(balance.balance),
+      input.balanceBefore - BigInt(input.proposal.transaction.value),
+    );
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/balance").length,
+      balanceReadsBeforeSend + 1,
+      "Verified execution refreshes only the selected Safe's native balance once",
+    );
     assert.equal(
       input.sourceCalls().length,
       2,
       "Source is unavailable throughout Review/simulation/execution",
     );
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/proposal/simulate")
+        .length,
+      2,
+      "One automatic readiness simulation and one mandatory submission recheck",
+    );
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/execution").length,
+      1,
+      "The first actual receipt verifies inclusion without another manual check",
+    );
+    await Promise.all(tokenFailureReads);
+    assert.equal(
+      expectedTokenFailures.length,
+      2,
+      "One bounded automatic token-index refusal per page lifetime",
+    );
+    assert.equal(
+      tokenConsoleErrors.length,
+      expectedTokenFailures.length,
+      "Only the corresponding actual HTTP failures are expected console diagnostics",
+    );
+    const indexCalls = input
+      .rpcCalls()
+      .filter((entry) => entry.method === "alchemy_getTokenBalances");
+    assert.equal(indexCalls.length, 2);
+    assert.ok(
+      indexCalls.every(
+        (entry) =>
+          JSON.stringify(entry.params) === JSON.stringify([input.safe, "erc20", { maxCount: 8 }]),
+      ),
+    );
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     return {
+      expectedTokenFailures,
+      tokenConsoleErrors,
+      verifiedNativeBalance: balance.balance,
+      verifiedNativeRefreshes: 1,
       transactionHash,
       api,
       walletMethods: methods,
@@ -372,7 +499,15 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       await writeFile(
         join(input.reportDirectory, "failure.json"),
         JSON.stringify(
-          { api, methods, errors, external, body: await page.locator("body").innerText() },
+          {
+            api,
+            methods,
+            errors,
+            external,
+            expectedTokenFailures,
+            tokenConsoleErrors,
+            body: await page.locator("body").innerText(),
+          },
           null,
           2,
         ),
