@@ -267,6 +267,7 @@ function CallDetails({
           chainId={explanation.chainId}
           proposalHash={explanation.safeTxHash}
           call={call}
+          allowImplementationLookup={call.path.length === 0 && call.operation === 0}
           frozenEvidence={call.path.length === 0 ? frozenContractEvidence : undefined}
         />
       )}
