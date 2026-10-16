@@ -249,6 +249,13 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       buffer: Buffer.from(JSON.stringify(approvals)),
     });
     await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    const originalApprovalBytes = await page.getByTestId("signature-output").inputValue();
+    assert.deepEqual(
+      JSON.parse(originalApprovalBytes),
+      approvals.toSorted((left, right) =>
+        left.owner.toLowerCase().localeCompare(right.owner.toLowerCase()),
+      ),
+    );
     assert.equal(apiRequests.filter((path) => path === "/api/contract-abi").length, 2);
     assert.equal(
       await page.getByTestId("lookup-contract-abi").count(),
@@ -346,7 +353,36 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       .filter({ hasText: "Safe execution verified" })
       .waitFor();
     const walletAfterExecution = walletMethods.length;
+    await assertSignedFields(page, proposal);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.equal(await page.getByTestId("signature-output").inputValue(), originalApprovalBytes);
+    const submittedReference = await page.getByTestId("submitted-transaction").innerText();
+    assert.ok(submittedReference.includes(input.safe));
+    assert.equal(await page.getByTestId("submission-hash").inputValue(), accepted);
+    const beforeExitApi = apiRequests.length;
     await page.getByTestId("account-home").click();
+    await page.getByTestId("review-exit-dialog").waitFor();
+    await assertSignedFields(page, proposal);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.equal(await page.getByTestId("signature-output").inputValue(), originalApprovalBytes);
+    assert.equal(await page.getByTestId("submitted-transaction").innerText(), submittedReference);
+    assert.equal(await page.getByTestId("submission-hash").inputValue(), accepted);
+    assert.equal(apiRequests.length, beforeExitApi, "Opening the exit guard makes no API request");
+    assert.equal(
+      walletMethods.length,
+      walletAfterExecution,
+      "The exit guard never calls the wallet",
+    );
+    await page.getByTestId("leave-review").click();
+    await page.getByTestId("home-view").waitFor();
+    assert.equal(await page.getByTestId("submitted-transaction").innerText(), submittedReference);
+    assert.equal(await page.getByTestId("submission-hash").inputValue(), accepted);
+    assert.equal(apiRequests.length, beforeExitApi, "Confirmed review exit is local");
+    assert.equal(
+      walletMethods.length,
+      walletAfterExecution,
+      "Leaving never resubmits to the wallet",
+    );
     await page
       .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.safe}"]`)
       .click();

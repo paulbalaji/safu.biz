@@ -104,7 +104,9 @@ verified through fresh RPC reads. Discovery rows link to the matching account in
 so you can check its context before choosing a name. Names and saved accounts remain browser-local. On mobile, the account name opens
 a saved-Safe picker with network/address context; switching reads only the selected
 account. Choosing another saved Safe asks before clearing approvals not marked
-downloaded.
+downloaded. Back/Edit and the Your Safes, Import and Manage sidebar actions ask
+before clearing those approvals too. Ordinary links and browser unload remain
+outside this confirmation; download before leaving or reloading.
 Selecting the current account preserves its open review without additional reads.
 Its account overview reads the native balance, owners, and threshold. A guided
 Send → Review → Approval flow prepares a single call. Preparation and inspection
@@ -188,6 +190,7 @@ SAFU_ACTIVITY_DETAILS_SCREENSHOTS=/tmp/safu-activity-details-screens pnpm app:sa
 SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-screens pnpm app:desktop-safe-switch
 SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-webkit pnpm app:desktop-safe-switch
 SAFU_DIALOG_FOCUS_SCREENSHOTS=/tmp/safu-dialog-focus pnpm app:dialog-focus
+SAFU_REVIEW_EXIT_SCREENSHOTS=/tmp/safu-review-exit pnpm app:review-exit
 SAFU_BATCH_FEEDBACK_SCREENSHOTS=/tmp/safu-batch-feedback pnpm app:native-batch-feedback
 SAFU_SEND_FEEDBACK_SCREENSHOTS=/tmp/safu-send-feedback pnpm app:send-feedback
 SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max

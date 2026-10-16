@@ -49,6 +49,14 @@ preserve the collection. Choosing the current Safe preserves the review without
 account reads. Confirmation rechecks that the target is still saved. Download
 markers record browser requests; check the file was saved before leaving.
 
+Review Back/Edit and the sidebar's Your Safes, Import and Manage actions also ask
+before clearing approvals not marked downloaded. Stay or Escape keeps the exact
+review and returns focus to the action you used. Leaving explicitly clears the
+collection and follows that action's existing destination; accepted submission
+references remain separate. A wallet/context change dismisses an obsolete exit
+choice. Ordinary links, reloading and closing the browser remain outside this
+confirmation, so download any approvals you need before using them.
+
 Approval, quorum simulation, wallet submission and outcome verification remain
 separate actions. Neither the checklist nor an imported file grants authority
 or establishes execution, effects or finality. See [browser execution](browser-execution.md)

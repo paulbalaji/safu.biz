@@ -33,6 +33,7 @@
     "apps/app/test/safe-activity-details.browser.ts",
     "apps/app/test/desktop-safe-switch.browser.ts",
     "apps/app/test/dialog-invoker-focus.browser.ts",
+    "apps/app/test/review-exit.browser.ts",
     "apps/app/test/native-batch-feedback.browser.ts",
     "apps/app/test/send-review-feedback.browser.ts",
     "apps/app/test/contract-review-feedback.browser.ts",
