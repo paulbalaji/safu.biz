@@ -1,0 +1,913 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type BrowserContext, type Page } from "playwright";
+import { createProposal, parseProposal, safeTypedData } from "@safu/core";
+import {
+  safeImportPageSchema,
+  safeImportQuerySchema,
+  type SafeImportPage,
+  type SafeImportRow,
+} from "@safu/core/safe-import";
+import { numberToHex, zeroAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+// Actual built app with controlled same-origin API responses and genuine local
+// EOA signatures. Source claims and wallet absence are deliberate; no EVM proof.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(project, "apps/app/dist");
+const output = process.env.SAFU_ACTIVITY_SCREENSHOTS;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error(
+    "Set SAFU_ACTIVITY_SCREENSHOTS to an absolute scratch directory outside the repo",
+  );
+await mkdir(output, { recursive: true });
+const safe = "0x4444444444444444444444444444444444444444";
+const otherSafe = "0x6666666666666666666666666666666666666666";
+const recipient = "0x5555555555555555555555555555555555555555";
+const alice = privateKeyToAccount(numberToHex(1, { size: 32 }));
+const bob = privateKeyToAccount(numberToHex(2, { size: 32 }));
+const outsider = privateKeyToAccount(numberToHex(3, { size: 32 }));
+const bookmarkKey = "safu.saved-safes.v1";
+const activityKey = "safu.safe-activity.v1";
+const proposal = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    to: recipient,
+    value: "1234567890000000000",
+    data: "0x",
+    operation: 0,
+    safeTxGas: "19",
+    baseGas: "23",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+    nonce: "7",
+  },
+});
+const signatures = await Promise.all(
+  [alice, bob].map(async (account) => ({
+    owner: account.address,
+    signature: await account.signTypedData(safeTypedData(proposal)),
+  })),
+);
+assert.ok(signatures[1]);
+const mainRow: SafeImportRow = {
+  proposal,
+  approvalCandidates: [...signatures, { owner: alice.address, signature: signatures[1].signature }],
+  examinedApprovals: 5,
+  invalidApprovals: 0,
+  unsupportedApprovals: 2,
+  source: {
+    isExecuted: false,
+    isSuccessful: null,
+    transactionHash: null,
+    blockNumber: null,
+    submissionDate: "2026-10-16T01:00:00Z",
+    executionDate: null,
+  },
+};
+const competingRow: SafeImportRow = {
+  ...mainRow,
+  proposal: createProposal({
+    chainId: proposal.chainId,
+    safe: proposal.safe,
+    transaction: { ...proposal.transaction, value: "2000000000000000000" },
+  }),
+  approvalCandidates: [],
+  examinedApprovals: 0,
+  unsupportedApprovals: 0,
+};
+const historyRow: SafeImportRow = {
+  ...competingRow,
+  proposal: createProposal({
+    chainId: proposal.chainId,
+    safe: proposal.safe,
+    transaction: { ...proposal.transaction, nonce: "5", value: "9" },
+  }),
+  source: {
+    ...mainRow.source,
+    isExecuted: true,
+    isSuccessful: true,
+    transactionHash: numberToHex(42, { size: 32 }),
+    blockNumber: "42",
+    executionDate: "2026-10-16T01:01:00Z",
+  },
+};
+function sourcePage(kind: "pending" | "history", offset: 0 | 2 | 4 = 0): SafeImportPage {
+  const rows =
+    offset === 0
+      ? kind === "pending"
+        ? [mainRow, competingRow]
+        : [historyRow]
+      : Array.from({ length: 2 }, (_, index) => ({
+          ...competingRow,
+          proposal: createProposal({
+            chainId: proposal.chainId,
+            safe: proposal.safe,
+            transaction: { ...proposal.transaction, nonce: String(7 + offset + index) },
+          }),
+        }));
+  return safeImportPageSchema.parse({
+    schemaVersion: "safu.safe-import.v1",
+    chainId: 31337,
+    safe,
+    kind,
+    offset,
+    source: "safe-transaction-service",
+    retrievedAt: "2026-10-16T02:00:00Z",
+    status: "ok",
+    coverage: "source-page",
+    rows,
+    examined: rows.length,
+    rejected: 0,
+    duplicates: 0,
+    nextOffset: kind === "pending" && offset < 4 ? offset + 2 : null,
+    hasMore: kind === "pending",
+  });
+}
+const initialPages = [sourcePage("pending"), sourcePage("history")];
+const bookmark = { chainId: 31337, safe, name: "Treasury" };
+const otherBookmark = { ...bookmark, safe: otherSafe, name: "Operations" };
+const errors: string[] = [];
+const external: string[] = [];
+const measurements: unknown[] = [];
+const ledger: { scenario: string; path: string; query: string; at: number }[] = [];
+const wallet: unknown[] = [];
+type Mode = "current" | "future" | "consumed" | "removed" | "unknown" | "mismatch";
+interface Scenario {
+  name: string;
+  mode: Mode;
+  status: SafeImportPage["status"];
+  hold?: "source" | "inspect";
+  release?: () => void;
+  entered?: boolean;
+}
+const sourceReads = (scenario: Scenario) =>
+  ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
+const inspectReads = (scenario: Scenario) =>
+  ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/proposal/inspect");
+const server = createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const file = resolve(dist, url.pathname === "/" ? "index.html" : `.${url.pathname}`);
+    assert.equal(relative(dist, file).startsWith(".."), false);
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+      ".woff2": "font/woff2",
+    };
+    const body = await readFile(file);
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+
+async function frames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+async function waitForQuiet(page: Page) {
+  await page.waitForFunction(() => {
+    const panel = document.querySelector("[data-testid=safe-activity]");
+    return !panel || panel.getAttribute("aria-busy") === "false";
+  });
+  await frames(page);
+}
+async function start(
+  context: BrowserContext,
+  scenario: Scenario,
+  seed: "none" | "saved" | "corrupt" = "saved",
+) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.exposeFunction("unexpectedActivityWallet", (input: unknown) => {
+    wallet.push(input);
+    throw new Error("Activity import must not query a wallet");
+  });
+  await page.addInitScript(() => {
+    Reflect.set(window, "ethereum", {
+      on() {},
+      removeListener() {},
+      request(input: unknown) {
+        const bridge: unknown = Reflect.get(window, "unexpectedActivityWallet");
+        if (typeof bridge !== "function") throw new Error("Missing test bridge");
+        return bridge(input);
+      },
+    });
+  });
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      external.push(url.origin);
+      await route.abort();
+      return;
+    }
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    assert.ok(ledger.length < 200, "Bounded controlled API ledger");
+    ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        json: {
+          chains: [
+            {
+              chainId: 31337,
+              name: "Local fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    const state = {
+      chainId: 31337,
+      safe,
+      version: "1.5.0",
+      blockNumber: "123",
+      nonce: scenario.mode === "future" ? "6" : scenario.mode === "consumed" ? "8" : "7",
+      owners:
+        scenario.mode === "removed"
+          ? [alice.address, outsider.address]
+          : [alice.address, bob.address],
+      threshold: 2,
+    };
+    if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+    if (url.pathname === "/api/balance")
+      return route.fulfill({
+        json: { chainId: 31337, safe, blockNumber: "123", balance: "3000000000000000000" },
+      });
+    if (url.pathname === "/api/safe-import") {
+      const query = safeImportQuerySchema.parse(
+        Object.fromEntries(
+          [...url.searchParams].map(([key, value]) => [
+            key,
+            key === "chainId" || key === "offset" ? Number(value) : value,
+          ]),
+        ),
+      );
+      assert.equal(query.safe, safe);
+      if (scenario.hold === "source") {
+        scenario.entered = true;
+        await new Promise<void>((done) => {
+          scenario.release = done;
+        });
+      }
+      const result = sourcePage(query.kind, query.offset);
+      return route.fulfill({
+        json:
+          scenario.status === "ok"
+            ? result
+            : {
+                ...result,
+                status: scenario.status,
+                rows: [],
+                examined: 0,
+                nextOffset: null,
+                hasMore: false,
+              },
+      });
+    }
+    if (url.pathname === "/api/proposal/inspect") {
+      const next = parseProposal(route.request().postDataJSON());
+      if (scenario.hold === "inspect") {
+        scenario.entered = true;
+        await new Promise<void>((done) => {
+          scenario.release = done;
+        });
+      }
+      if (scenario.mode === "unknown")
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: "busy", message: "Account check unavailable." } },
+        });
+      return route.fulfill({
+        json: {
+          ...state,
+          contractHash:
+            scenario.mode === "mismatch" ? numberToHex(1, { size: 32 }) : next.safeTxHash,
+          nonceMatches: next.transaction.nonce === state.nonce,
+        },
+      });
+    }
+    errors.push(`Unexpected API ${url.pathname}`);
+    return route.fulfill({
+      status: 404,
+      json: { error: { code: "not_found", message: "Unexpected fixture request" } },
+    });
+  });
+  await page.goto(origin);
+  if (seed !== "none") {
+    await page.evaluate(
+      (input) => {
+        localStorage.setItem(
+          input.bookmarkKey,
+          JSON.stringify({ schemaVersion: input.bookmarkKey, safes: [input.bookmark] }),
+        );
+        localStorage.setItem(
+          input.activityKey,
+          input.seed === "corrupt"
+            ? "{broken"
+            : JSON.stringify({ schemaVersion: input.activityKey, pages: input.initialPages }),
+        );
+      },
+      { bookmarkKey, activityKey, bookmark, initialPages, seed },
+    );
+    await page.reload();
+  }
+  return page;
+}
+async function openSaved(page: Page) {
+  await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await page.getByTestId("safe-activity").waitFor();
+  await frames(page);
+}
+async function review(page: Page) {
+  await page
+    .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+    .getByTestId("open-imported-proposal")
+    .click();
+  await page.getByTestId("transaction-review").waitFor();
+  await page.waitForFunction(
+    () => document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "2 / 2",
+  );
+}
+async function fields(page: Page) {
+  await Object.entries(proposal.transaction).reduce<Promise<void>>(async (step, [name, value]) => {
+    await step;
+    const field = page.getByTestId(`review-${name}`);
+    assert.equal(await field.isVisible(), true, `Signed ${name} remains visible`);
+    assert.equal(
+      name === "data" ? await field.inputValue() : (await field.textContent())?.trim(),
+      name === "operation" ? "0 · CALL" : String(value),
+    );
+  }, Promise.resolve());
+  assert.equal(
+    (await page.getByTestId("proposal-hash").textContent())?.trim(),
+    proposal.safeTxHash,
+  );
+}
+async function pause(milliseconds = 750) {
+  await new Promise<void>((done) => setTimeout(done, milliseconds));
+}
+
+try {
+  const activeBrowser = await chromium.launch();
+  browser = activeBrowser;
+  const initialContext = await activeBrowser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  try {
+    const scenario: Scenario = { name: "initial-and-retained", mode: "current", status: "ok" };
+    const page = await start(initialContext, scenario, "none");
+    assert.equal(sourceReads(scenario).length, 0, "Home does not query the index");
+    await page.getByTestId("add-safe").click();
+    await page.getByTestId("safe-name").fill("Treasury");
+    await page.getByTestId("chain-select").selectOption("31337");
+    await page.getByTestId("safe-address").fill(safe);
+    await page.getByTestId("load-safe").click();
+    await page
+      .getByTestId("safe-activity-pending")
+      .getByTestId("safe-activity-row")
+      .first()
+      .waitFor();
+    await waitForQuiet(page);
+    assert.equal(sourceReads(scenario).length, 2, "Only initial pending/history pages are read");
+    assert.ok(
+      (sourceReads(scenario)[1]?.at ?? 0) - (sourceReads(scenario)[0]?.at ?? 0) >= 590,
+      "Source starts are paced",
+    );
+    assert.equal(
+      await page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row").count(),
+      2,
+    );
+    assert.equal(
+      await page
+        .getByTestId("safe-activity-history")
+        .getByRole("button", { name: "Review", exact: true })
+        .count(),
+      0,
+    );
+    assert.ok((await page.getByTestId("safe-activity").innerText()).includes("1.23456789 ETH"));
+    await [320, 390, 768, 1280].reduce<Promise<void>>(async (step, width) => {
+      await step;
+      await page.setViewportSize({ width, height: 900 });
+      await frames(page);
+      const layout = await page.evaluate(() => ({
+        width: innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }));
+      assert.ok(layout.scrollWidth <= width, "Activity list has no horizontal overflow");
+      measurements.push(layout);
+      await page.screenshot({ path: resolve(output, `activity-${width}.png`), fullPage: true });
+    }, Promise.resolve());
+    const pendingMore = page.getByTestId("continue-safe-activity-pending");
+    await pendingMore.focus();
+    await page.keyboard.press("Enter");
+    await waitForQuiet(page);
+    assert.equal(sourceReads(scenario).length, 3);
+    assert.equal(new URLSearchParams(sourceReads(scenario).at(-1)?.query).get("offset"), "2");
+    await pendingMore.click();
+    await waitForQuiet(page);
+    assert.equal(sourceReads(scenario).length, 4);
+    assert.equal(new URLSearchParams(sourceReads(scenario).at(-1)?.query).get("offset"), "4");
+    assert.equal(
+      await pendingMore.count(),
+      0,
+      "Three pages never auto-crawl beyond the fixed cursor",
+    );
+    scenario.status = "unavailable";
+    await page.reload();
+    await openSaved(page);
+    assert.equal(
+      sourceReads(scenario).length,
+      4,
+      "Reload/saved account uses retained data without index access",
+    );
+    await review(page);
+    await fields(page);
+    const provenance = await page.getByTestId("imported-activity-review").innerText();
+    assert.match(provenance, /1 invalid/);
+    assert.match(provenance, /2 unsupported/);
+    assert.match(provenance, /unverified/i);
+    assert.equal(
+      inspectReads(scenario).length,
+      1,
+      "Explicit Review performs a fresh ordinary account check",
+    );
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "2 / 2",
+      "Wrong claimed owner is not a third approval",
+    );
+    await (["future", "consumed", "removed", "current"] as const).reduce<Promise<void>>(
+      async (step, mode) => {
+        await step;
+        scenario.mode = mode;
+        const refreshed = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/api/proposal/inspect",
+        );
+        await page.getByRole("button", { name: "Refresh account check", exact: true }).click();
+        await refreshed;
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLButtonElement>("button")].some(
+            (button) => button.textContent?.trim() === "Refresh account check" && !button.disabled,
+          ),
+        );
+        if (mode === "future" || mode === "consumed")
+          await page.getByTestId("approval-stale").waitFor();
+        if (mode === "removed") {
+          await page.getByTestId("retained-approvals").waitFor();
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=approval-count]")?.textContent?.trim() ===
+              "1 / 2",
+          );
+        }
+        assert.equal(
+          await page.getByTestId("simulate-execution").isDisabled(),
+          true,
+          "No payer is connected; stale/current source data cannot submit",
+        );
+        await fields(page);
+      },
+      Promise.resolve(),
+    );
+    await page.getByRole("button", { name: "Back to account", exact: true }).click();
+    assert.equal(sourceReads(scenario).length, 4);
+    await page.getByTestId("clear-safe-activity").click();
+    assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+    assert.equal(
+      sourceReads(scenario).length,
+      4,
+      "Clear removes local capabilities without source work",
+    );
+    await page.reload();
+    await openSaved(page);
+    assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+    assert.equal(sourceReads(scenario).length, 4);
+  } finally {
+    await initialContext.close();
+  }
+
+  await (["unknown", "mismatch"] as const).reduce<Promise<void>>(async (step, mode) => {
+    await step;
+    const context = await activeBrowser.newContext();
+    try {
+      const scenario: Scenario = { name: `atomic-${mode}`, mode, status: "ok" };
+      const page = await start(context, scenario);
+      await openSaved(page);
+      await page.getByTestId("open-imported-proposal").first().click();
+      await page.getByTestId("app-error").waitFor();
+      assert.equal(
+        await page.getByTestId("transaction-review").count(),
+        0,
+        "Failed fresh check admits neither proposal nor approvals",
+      );
+      assert.equal(
+        await page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row").count(),
+        2,
+      );
+      assert.equal(inspectReads(scenario).length, 1);
+      assert.equal(sourceReads(scenario).length, 0);
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
+  await (["home", "delete-bookmark"] as const).reduce<Promise<void>>(async (step, cancel) => {
+    await step;
+    const context = await activeBrowser.newContext();
+    try {
+      const scenario: Scenario = {
+        name: `late-inspect-${cancel}`,
+        mode: "current",
+        status: "ok",
+        hold: "inspect",
+      };
+      const page = await start(context, scenario);
+      await openSaved(page);
+      await page.getByTestId("open-imported-proposal").first().click();
+      await assertEventually(() => scenario.entered === true);
+      if (cancel === "home") await page.getByTestId("account-home").click();
+      else {
+        const second = await context.newPage();
+        await second.goto(origin);
+        await second.evaluate(
+          (key) => localStorage.setItem(key, JSON.stringify({ schemaVersion: key, safes: [] })),
+          bookmarkKey,
+        );
+        await second.close();
+        await page.getByTestId("status-message").filter({ hasText: "removed" }).waitFor();
+      }
+      scenario.release?.();
+      await pause(100);
+      assert.equal(
+        await page.getByTestId("transaction-review").count(),
+        0,
+        "Late fresh-state result cannot admit a canceled/removed snapshot",
+      );
+      assert.equal(await page.getByTestId("approval-count").count(), 0);
+      assert.equal(sourceReads(scenario).length, 0);
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
+  await (["cancel", "home", "storage-delete", "rate", "quota"] as const).reduce<Promise<void>>(
+    async (step, stop) => {
+      await step;
+      const context = await activeBrowser.newContext();
+      try {
+        const scenario: Scenario = {
+          name: `source-stop-${stop}`,
+          mode: "current",
+          status: stop === "rate" ? "rate_limited" : "ok",
+          ...(stop === "rate" || stop === "quota" ? {} : { hold: "source" as const }),
+        };
+        const page = await start(context, scenario, "none");
+        if (stop === "quota") {
+          await page.evaluate((key) => {
+            const original = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (name: string, value: string) {
+              if (name === key) throw new DOMException("Controlled quota", "QuotaExceededError");
+              original.call(this, name, value);
+            };
+          }, activityKey);
+        }
+        const before = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+        await page.getByTestId("add-safe").click();
+        await page.getByTestId("safe-name").fill("Treasury");
+        await page.getByTestId("chain-select").selectOption("31337");
+        await page.getByTestId("safe-address").fill(safe);
+        await page.getByTestId("load-safe").click();
+        await page.getByTestId("safe-activity").waitFor();
+        if (scenario.hold) {
+          await assertEventually(() => scenario.entered === true);
+          if (stop === "cancel") await page.getByTestId("cancel-activity-import").click();
+          else if (stop === "home") await page.getByTestId("account-home").click();
+          else {
+            const second = await context.newPage();
+            await second.goto(origin);
+            await second.evaluate(
+              (key) => localStorage.setItem(key, JSON.stringify({ schemaVersion: key, safes: [] })),
+              bookmarkKey,
+            );
+            await second.close();
+            await page.getByTestId("safe-activity-row").first().waitFor({ state: "detached" });
+          }
+          scenario.release?.();
+        }
+        await waitForQuiet(page);
+        await pause();
+        assert.equal(
+          sourceReads(scenario).length,
+          1,
+          "Stopped page never queues a retry/history crawl",
+        );
+        if (stop === "quota") {
+          await page.getByTestId("safe-activity-warning").waitFor();
+          assert.equal(
+            await page.evaluate((key) => localStorage.getItem(key), activityKey),
+            before,
+            "Quota failure leaves retained bytes unchanged",
+          );
+          assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), true);
+        } else if (stop === "storage-delete") {
+          const retained = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+          assert.equal(
+            retained?.includes(proposal.safeTxHash) ?? false,
+            false,
+            "Removed account is not resurrected by the late page",
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    },
+    Promise.resolve(),
+  );
+
+  const unsupportedContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = {
+      name: "unsupported-categories",
+      mode: "current",
+      status: "unsupported",
+    };
+    const page = await start(unsupportedContext, scenario, "none");
+    await page.getByTestId("add-safe").click();
+    await page.getByTestId("safe-name").fill("Treasury");
+    await page.getByTestId("chain-select").selectOption("31337");
+    await page.getByTestId("safe-address").fill(safe);
+    await page.getByTestId("load-safe").click();
+    await page.getByTestId("safe-activity").waitFor();
+    await waitForQuiet(page);
+    assert.equal(sourceReads(scenario).length, 2);
+    assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+    assert.match(await page.getByTestId("safe-activity-pending").innerText(), /not imported/);
+    assert.match(await page.getByTestId("safe-activity-history").innerText(), /not imported/);
+    await page.screenshot({ path: resolve(output, "unsupported-categories.png"), fullPage: true });
+    assert.doesNotMatch(
+      await page.getByTestId("activity-import-progress").innerText(),
+      /pages imported/i,
+      "Unsupported categories are not reported as imported pages",
+    );
+    const stored = await page.evaluate((key) => localStorage.getItem(key), bookmarkKey);
+    assert.ok(
+      stored?.includes(safe),
+      "Bookmark success remains distinct from unavailable categories",
+    );
+  } finally {
+    await unsupportedContext.close();
+  }
+
+  await (["hash", "approval"] as const).reduce<Promise<void>>(async (step, invalid) => {
+    await step;
+    const context = await activeBrowser.newContext();
+    try {
+      const scenario: Scenario = {
+        name: `invalid-retained-${invalid}`,
+        mode: "current",
+        status: "ok",
+      };
+      const page = await start(context, scenario);
+      const row: SafeImportRow =
+        invalid === "hash"
+          ? { ...mainRow, proposal: { ...proposal, safeTxHash: numberToHex(1, { size: 32 }) } }
+          : {
+              ...mainRow,
+              approvalCandidates: [mainRow.approvalCandidates[2]].filter(
+                (entry) => entry !== undefined,
+              ),
+              examinedApprovals: 3,
+            };
+      const packet = {
+        ...sourcePage("pending"),
+        rows: [row],
+        examined: 1,
+        nextOffset: null,
+        hasMore: false,
+      };
+      await page.evaluate(
+        (input) =>
+          localStorage.setItem(
+            input.key,
+            JSON.stringify({ schemaVersion: input.key, pages: [input.packet] }),
+          ),
+        { key: activityKey, packet },
+      );
+      await page.reload();
+      await openSaved(page);
+      await page.getByTestId("open-imported-proposal").click();
+      if (invalid === "hash") {
+        await page.getByTestId("app-error").waitFor();
+        assert.equal(
+          inspectReads(scenario).length,
+          0,
+          "Forged retained hashes fail locally before any account/RPC request",
+        );
+        assert.equal(await page.getByTestId("transaction-review").count(), 0);
+      } else {
+        await page.getByTestId("transaction-review").waitFor();
+        await page.waitForFunction(
+          () =>
+            document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "0 / 2",
+        );
+        assert.match(
+          await page.getByTestId("imported-activity-review").innerText(),
+          /1 invalid and 2 unsupported/,
+        );
+        assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+      }
+      assert.equal(sourceReads(scenario).length, 0);
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
+  const deadlineContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = {
+      name: "source-deadline",
+      mode: "current",
+      status: "ok",
+      hold: "source",
+    };
+    const page = await start(deadlineContext, scenario, "none");
+    await page.getByTestId("add-safe").click();
+    await page.getByTestId("safe-name").fill("Treasury");
+    await page.getByTestId("chain-select").selectOption("31337");
+    await page.getByTestId("safe-address").fill(safe);
+    const started = Date.now();
+    await page.getByTestId("load-safe").click();
+    await page.getByTestId("safe-activity").waitFor();
+    await assertEventually(() => scenario.entered === true);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("[data-testid=safe-activity]")?.getAttribute("aria-busy") ===
+        "false",
+      undefined,
+      { timeout: 35_000 },
+    );
+    const elapsed = Date.now() - started;
+    measurements.push({ deadlineMilliseconds: elapsed });
+    assert.ok(
+      elapsed >= 29_000 && elapsed < 35_000,
+      "Real group deadline releases activity work within its budget",
+    );
+    scenario.release?.();
+    await pause();
+    assert.equal(
+      sourceReads(scenario).length,
+      1,
+      "A timed out first page never starts queued history",
+    );
+    assert.equal(
+      await page.getByTestId("safe-activity-row").count(),
+      0,
+      "Timed out source response cannot be admitted later",
+    );
+    assert.ok(
+      (await page.evaluate((key) => localStorage.getItem(key), bookmarkKey))?.includes(safe),
+    );
+  } finally {
+    await deadlineContext.close();
+  }
+
+  const corruptContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = { name: "corrupt-store", mode: "current", status: "ok" };
+    const page = await start(corruptContext, scenario, "corrupt");
+    await openSaved(page);
+    await page.getByTestId("safe-activity-warning").waitFor();
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
+    assert.equal(sourceReads(scenario).length, 0);
+  } finally {
+    await corruptContext.close();
+  }
+  const tabsContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = { name: "cross-tab", mode: "current", status: "ok" };
+    const page = await start(tabsContext, scenario);
+    await openSaved(page);
+    const second = await tabsContext.newPage();
+    await second.goto(origin);
+    await second.evaluate(
+      (input) => {
+        localStorage.setItem(
+          input.bookmarkKey,
+          JSON.stringify({
+            schemaVersion: input.bookmarkKey,
+            safes: [input.bookmark, input.otherBookmark],
+          }),
+        );
+        const pages = input.initialPages.map((snapshot) => ({
+          ...snapshot,
+          safe: input.otherSafe,
+          rows: [],
+          examined: 0,
+          nextOffset: null,
+          hasMore: false,
+        }));
+        const updated = input.initialPages.map((snapshot) =>
+          snapshot.kind === "pending"
+            ? {
+                ...snapshot,
+                rows: snapshot.rows.slice(1),
+                examined: 1,
+                nextOffset: null,
+                hasMore: false,
+              }
+            : snapshot,
+        );
+        localStorage.setItem(
+          input.activityKey,
+          JSON.stringify({ schemaVersion: input.activityKey, pages: [...updated, ...pages] }),
+        );
+      },
+      { bookmarkKey, activityKey, bookmark, otherBookmark, initialPages, otherSafe },
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(
+          "[data-testid=safe-activity-pending] [data-testid=safe-activity-row]",
+        ).length === 1,
+    );
+    await page.getByTestId("clear-safe-activity").click();
+    const stored: unknown = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(
+      stored && typeof stored === "object" && "pages" in stored && Array.isArray(stored.pages),
+    );
+    assert.equal(
+      stored.pages.length,
+      2,
+      "Fresh clear preserves the other tab's unrelated snapshot",
+    );
+    assert.ok(
+      stored.pages.every(
+        (snapshot: unknown) =>
+          snapshot &&
+          typeof snapshot === "object" &&
+          "safe" in snapshot &&
+          snapshot.safe === otherSafe,
+      ),
+    );
+    await second.evaluate((key) => localStorage.removeItem(key), activityKey);
+    await pause(100);
+    assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+    assert.equal(sourceReads(scenario).length, 0);
+    await second.close();
+  } finally {
+    await tabsContext.close();
+  }
+  assert.deepEqual(wallet, [], "All source import/recovery/storage actions are wallet independent");
+  assert.deepEqual(external, []);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Safe activity browser checks passed (controlled API, genuine local EOA recovery; no EVM or source-entitlement claim).",
+  );
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    await new Promise<void>((done, fail) =>
+      server.close((error) => (error ? fail(error) : done())),
+    );
+  }
+  await writeFile(
+    resolve(output, "results.json"),
+    JSON.stringify({ measurements, ledger, wallet, external, errors }, null, 2) + "\n",
+  );
+}
+
+async function assertEventually(predicate: () => boolean) {
+  const end = Date.now() + 10_000;
+  async function check(): Promise<void> {
+    if (predicate()) return;
+    assert.ok(Date.now() < end, "Controlled held request was reached");
+    await pause(10);
+    return check();
+  }
+  await check();
+}
