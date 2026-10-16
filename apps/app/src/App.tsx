@@ -2413,7 +2413,6 @@ export function App() {
                   placeholder="0x…"
                   spellCheck={false}
                   autoComplete="off"
-                  maxLength={42}
                 />
                 <p className="field-note">
                   This saves a bookmark. It doesn’t deploy a Safe, move funds, or change who can
@@ -2760,7 +2759,6 @@ export function App() {
                   placeholder="0x…"
                   autoComplete="off"
                   spellCheck={false}
-                  maxLength={42}
                 />
                 <label htmlFor="transaction-value">Amount</label>
                 <div className={`amount-input${sendToken ? " token-amount-input" : ""}`}>
@@ -2804,7 +2802,6 @@ export function App() {
                       onChange={(event) => changeDraft({ ...draft, data: event.target.value })}
                       rows={4}
                       spellCheck={false}
-                      maxLength={262146}
                     />
                     <p className="field-note">
                       Sending calldata may call a contract. Review the complete hex before signing.
@@ -2877,7 +2874,6 @@ export function App() {
                     }}
                     rows={8}
                     spellCheck={false}
-                    maxLength={MAX_JSON_BYTES}
                   />
                 </details>
                 <p className="field-note">

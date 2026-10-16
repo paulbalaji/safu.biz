@@ -243,7 +243,6 @@ export function TrackedTokens({
             onChange={(event) => setAddress(event.target.value)}
             autoComplete="off"
             spellCheck={false}
-            maxLength={42}
             placeholder="0x…"
           />
           <div className="track-token-form-actions">
