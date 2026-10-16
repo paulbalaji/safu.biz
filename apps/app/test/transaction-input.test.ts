@@ -15,7 +15,6 @@ import {
   type OwnerSignature,
 } from "@safu/core";
 import { AppError, MAX_JSON_BYTES } from "../src/api.js";
-import { importProposal } from "../src/proposals.js";
 import { recoverTransactionInput } from "../src/transaction-input.js";
 
 const safe = "0x4444444444444444444444444444444444444444";
@@ -138,7 +137,7 @@ describe("local transaction input boundary", () => {
   it("preserves every canonical proposal field and ordinary import behavior without recovery", async () => {
     const text = JSON.stringify(proposal);
     const result = await recoverTransactionInput(text, options());
-    expect(result).toEqual({ proposal: importProposal(text) });
+    expect(result).toEqual({ proposal });
     expect(result.proposal).toEqual(proposal);
     expect(result.recovery).toBeUndefined();
   });

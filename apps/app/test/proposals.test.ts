@@ -6,7 +6,8 @@ import {
 } from "@safu/core";
 import { getAddress, zeroAddress } from "viem";
 import { MAX_JSON_BYTES } from "../src/api.js";
-import { assertInspection, callProposal, importProposal, safeAddress } from "../src/proposals.js";
+import { assertInspection, callProposal, safeAddress } from "../src/proposals.js";
+import { recoverTransactionInput } from "../src/transaction-input.js";
 import { assertWallet, walletMessage } from "../src/wallet.js";
 
 const owner = getAddress("0x1234567890123456789012345678901234567890");
@@ -74,7 +75,7 @@ describe("browser proposal boundaries", () => {
     expect(safeAddress(checksummed.toLowerCase())).toBe(checksummed);
     expect(() => safeAddress(checksummed.replace("E", "e"))).toThrow(/checksum/);
   });
-  it("imports advanced signed fields intact and rejects any forged hash", () => {
+  it("imports advanced signed fields intact and rejects any forged hash", async () => {
     const advanced = createProposal({
       chainId: safe.chainId,
       safe: safe.safe,
@@ -88,16 +89,31 @@ describe("browser proposal boundaries", () => {
         refundReceiver: other,
       },
     });
-    expect(importProposal(JSON.stringify(advanced))).toEqual(advanced);
-    expect(() =>
-      importProposal(
+    expect(
+      (
+        await recoverTransactionInput(JSON.stringify(advanced), {
+          signal: new AbortController().signal,
+        })
+      ).proposal,
+    ).toEqual(advanced);
+    await expect(
+      recoverTransactionInput(
         JSON.stringify({ ...advanced, transaction: { ...advanced.transaction, baseGas: "301" } }),
+        { signal: new AbortController().signal },
       ),
-    ).toThrow(/hash/);
+    ).rejects.toThrow(/hash/);
   });
-  it("bounds pasted input by UTF-8 bytes", () => {
-    expect(() => importProposal(" ".repeat(MAX_JSON_BYTES + 1))).toThrow(/1 MiB/);
-    expect(() => importProposal("é".repeat(MAX_JSON_BYTES / 2 + 1))).toThrow(/1 MiB/);
+  it("bounds pasted input by UTF-8 bytes", async () => {
+    await expect(
+      recoverTransactionInput(" ".repeat(MAX_JSON_BYTES + 1), {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(/1 MiB/);
+    await expect(
+      recoverTransactionInput("é".repeat(MAX_JSON_BYTES / 2 + 1), {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(/1 MiB/);
   });
   it("refuses wrong Safe/hash/chain and inconsistent or stale nonce inspection", () => {
     for (const changed of [

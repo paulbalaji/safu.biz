@@ -1,13 +1,12 @@
 import {
   safeStateSchema,
   createProposal,
-  parseProposal,
   type SafeProposal,
   type SafeStateSnapshot,
   type ProposalInspectionSnapshot,
 } from "@safu/core";
 import { getAddress, parseUnits, zeroAddress } from "viem";
-import { AppError, MAX_JSON_BYTES } from "./api.js";
+import { AppError } from "./api.js";
 
 export interface CallDraft {
   to: string;
@@ -62,18 +61,6 @@ export function callProposal(
   } catch {
     throw new AppError(
       "Check the recipient address and hex calldata. Addresses must have a valid checksum when mixed case.",
-    );
-  }
-}
-
-export function importProposal(text: string): SafeProposal {
-  if (new TextEncoder().encode(text).byteLength > MAX_JSON_BYTES)
-    throw new AppError("Proposal files must be 1 MiB or smaller.");
-  try {
-    return parseProposal(JSON.parse(text));
-  } catch {
-    throw new AppError(
-      "This is not a valid Safu proposal. Check every field and the transaction hash.",
     );
   }
 }
