@@ -126,7 +126,7 @@ function sourcePage(kind: "pending" | "history", offset: number = 0): SafeImport
     examined: rows.length,
     rejected: 0,
     duplicates: 0,
-    nextOffset: kind === "pending" && offset < 4 ? offset + 2 : null,
+    nextOffset: kind === "pending" && offset < 18 ? offset + 2 : null,
     hasMore: kind === "pending",
   });
 }
@@ -387,7 +387,19 @@ async function start(
           input.activityKey,
           input.seed === "corrupt"
             ? "{broken"
-            : JSON.stringify({ schemaVersion: input.activityKey, pages: input.initialPages }),
+            : JSON.stringify({
+                schemaVersion: "safu.safe-activity.v3",
+                generation: "legacy",
+                pages: input.initialPages,
+                scopes: [
+                  {
+                    chainId: input.bookmark.chainId,
+                    safe: input.bookmark.safe,
+                    epoch: "legacy",
+                    automatic: false,
+                  },
+                ],
+              }),
         );
       },
       { bookmarkKey, activityKey, bookmark, initialPages, seed },
@@ -438,7 +450,17 @@ async function seedActivity(page: Page, pages: SafeImportPage[]) {
       );
       localStorage.setItem(
         input.activityKey,
-        JSON.stringify({ schemaVersion: input.activityKey, pages: input.pages }),
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v3",
+          generation: "legacy",
+          pages: input.pages,
+          scopes: input.bookmarks.map((scope) => ({
+            chainId: scope.chainId,
+            safe: scope.safe,
+            epoch: "legacy",
+            automatic: false,
+          })),
+        }),
       );
     },
     { bookmarkKey, activityKey, bookmarks: [bookmark, otherBookmark], pages },
@@ -504,7 +526,11 @@ try {
           await page.getByTestId("safe-address").fill(otherSafe);
           await page.getByTestId("load-safe").click();
           await page.getByTestId("account-overview").waitFor();
-          await page.getByTestId("continue-activity-import").waitFor();
+          assert.equal(
+            await page.getByTestId("continue-activity-import").count(),
+            0,
+            "Unreadable storage cannot enqueue automatic source work",
+          );
           await waitForQuiet(page);
         } else {
           await openSaved(page);
@@ -611,7 +637,6 @@ try {
     const second = await start(orphanContext, scenario, "none");
     await openSaved(second, "Operations");
     await second.evaluate(() => Reflect.set(window, "delayOrphanNotifications", true));
-    await second.getByTestId("continue-safe-activity-history").click();
     await assertEventually(() => scenario.entered === true);
     const controller = await orphanContext.newPage();
     await controller.goto(`${origin}/blank`);

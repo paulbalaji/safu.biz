@@ -8,7 +8,11 @@ import { chromium, type Page } from "playwright";
 import { createProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { zeroAddress } from "viem";
-import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
+import {
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+  settleAutomaticAccountReads,
+} from "./safe-import-fixture.js";
 
 // Actual bundle and native browser events with controlled, synthetic observations.
 // No wallet/provider/source truth, transaction execution or finality proof.
@@ -213,6 +217,8 @@ async function start(name: string, width = 390, mode: Mode = "good") {
       return route.fulfill({ json: { chainId, safe: address, blockNumber: "123", balance: "1" } });
     if (url.pathname === "/api/safe-import")
       return route.fulfill({ json: unsupportedSafeImportFixture(url) });
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
     errors.push(`Unexpected API ${url.pathname}`);
     return route.fulfill({ status: 404, json: {} });
   });
@@ -244,6 +250,7 @@ function sourceReads(name: string) {
 }
 async function verifyName(page: Page, expected: string) {
   await page.getByTestId("account-overview").waitFor();
+  await settleAutomaticAccountReads(page);
   assert.equal(
     (await page.locator(".account-heading h1 .safe-picker-desktop-name").textContent())?.trim(),
     expected,

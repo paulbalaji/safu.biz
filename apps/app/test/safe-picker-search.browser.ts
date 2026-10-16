@@ -1,3 +1,8 @@
+import {
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+  settleAutomaticAccountReads,
+} from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -213,6 +218,10 @@ async function start(name: string, width = 1280): Promise<Fixture> {
         json: { ...state, safe: input.safe, contractHash: input.safeTxHash, nonceMatches: true },
       });
     }
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/safe-import")
+      return route.fulfill({ json: unsupportedSafeImportFixture(url) });
     errors.push(`Unexpected API ${url.pathname}`);
     return route.fulfill({
       status: 404,
@@ -225,6 +234,7 @@ async function start(name: string, width = 1280): Promise<Fixture> {
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).first().click();
   await page.getByTestId("account-overview").waitFor();
+  await settleAutomaticAccountReads(page);
   await frames(page);
   return { context, page, name };
 }
