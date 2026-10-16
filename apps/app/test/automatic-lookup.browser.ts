@@ -219,6 +219,11 @@ try {
       page.setDefaultTimeout(5000);
       const errors: string[] = [],
         external: string[] = [];
+      let walletRequests = 0;
+      await page.exposeFunction("__safuUnexpectedWallet", () => {
+        walletRequests += 1;
+        throw new Error("No wallet action is authorized in this fixture");
+      });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
@@ -231,11 +236,11 @@ try {
         }
       });
       await page.addInitScript(() => {
-        Reflect.set(window, "walletCalls", 0);
         Reflect.set(window, "ethereum", {
           request() {
-            Reflect.set(window, "walletCalls", Reflect.get(window, "walletCalls") + 1);
-            throw new Error("No wallet action is authorized in this fixture");
+            const bridge: unknown = Reflect.get(window, "__safuUnexpectedWallet");
+            if (typeof bridge !== "function") throw new Error("Missing fixture wallet ledger");
+            return bridge();
           },
         });
       });
@@ -437,7 +442,7 @@ try {
         await page.setViewportSize({ width, height: 900 });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }, Promise.resolve());
-      assert.equal(await page.evaluate(() => Reflect.get(window, "walletCalls")), 0);
+      assert.equal(walletRequests, 0, "The persistent ledger covers every phase, including reload");
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
       console.log(
@@ -446,7 +451,7 @@ try {
           abiRequests,
           directoryRequests,
           apiRequests: apiRequests.length,
-          walletRequests: 0,
+          walletRequests,
           fourWidths: true,
           errors,
           external,
