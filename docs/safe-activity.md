@@ -61,7 +61,8 @@ Updated tabs order snapshot writes, cleanup, reset and final indexed-transaction
 admission with one short Web Lock. Source work captures a store generation before
 starting and checks it again before queued reads and final persistence or admission.
 A confirmed reset leaves an empty store with a new generation, so older work is
-discarded rather than recreating the snapshot. Network calls, signature recovery,
+discarded rather than recreating the snapshot. Actions from stale visible rows or
+continuation cursors refuse before adopting the new generation. Network calls, signature recovery,
 downloads and confirmation dialogs happen outside that lock. Lock acquisition is
 abortable and bounded to 1.5 seconds; there is no unlocked write fallback.
 

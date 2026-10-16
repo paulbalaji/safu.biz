@@ -254,7 +254,7 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    assert.ok(ledger.length < 210, "Bounded controlled API ledger, including orphan lock ordering");
+    assert.ok(ledger.length < 230, "Bounded controlled API ledger, including reset start ordering");
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -468,6 +468,101 @@ async function activityReadFault(page: Page, enabled: boolean) {
 try {
   const activeBrowser = await chromium.launch();
   browser = activeBrowser;
+  await (["open", "more", "unknown-queue"] as const).reduce<Promise<void>>(
+    async (previous, action) => {
+      await previous;
+      const context = await activeBrowser.newContext();
+      try {
+        await context.addInitScript(() => {
+          Reflect.set(window, "newStartEvents", []);
+          window.addEventListener(
+            "storage",
+            (event) => {
+              if (event.key !== "safu.safe-activity.v1") return;
+              const observed: unknown = Reflect.get(window, "newStartEvents");
+              if (Array.isArray(observed)) observed.push(event.newValue);
+              if (Reflect.get(window, "holdNewStartNotifications"))
+                event.stopImmediatePropagation();
+            },
+            true,
+          );
+        });
+        const scenario: Scenario = {
+          name: `new-start-after-reset-${action}`,
+          mode: "current",
+          status: "ok",
+        };
+        const page = await start(
+          context,
+          scenario,
+          action === "unknown-queue" ? "corrupt" : "saved",
+        );
+        if (action === "unknown-queue") {
+          await page.getByTestId("add-safe").click();
+          await page.getByTestId("safe-name").fill("Queued Safe");
+          await page.getByTestId("chain-select").selectOption("31337");
+          await page.getByTestId("safe-address").fill(otherSafe);
+          await page.getByTestId("load-safe").click();
+          await page.getByTestId("account-overview").waitFor();
+          await page.getByTestId("continue-activity-import").waitFor();
+          await waitForQuiet(page);
+        } else {
+          await openSaved(page);
+          await page.evaluate(() => Reflect.set(window, "holdNewStartNotifications", true));
+        }
+        assert.equal(sourceReads(scenario).length, 0);
+        const second = await start(context, scenario, "none");
+        if (action !== "unknown-queue")
+          await page.evaluate((key) => localStorage.setItem(key, "{broken"), activityKey);
+        await second.getByTestId("activity-storage-repair").waitFor();
+        await second.getByTestId("reset-unreadable-activity").click();
+        await second.getByTestId("confirm-activity-reset").click();
+        await second.getByTestId("activity-storage-repair").waitFor({ state: "detached" });
+        const marker = await second.evaluate((key) => localStorage.getItem(key), activityKey);
+        assert.ok(marker && marker !== "{broken");
+        await page.waitForFunction((value) => {
+          const observed: unknown = Reflect.get(window, "newStartEvents");
+          return Array.isArray(observed) && observed.includes(value);
+        }, marker);
+        if (action === "open") {
+          await page
+            .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+            .getByTestId("open-imported-proposal")
+            .click();
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=transaction-review]") !== null ||
+              document
+                .querySelector("[data-testid=activity-import-progress]")
+                ?.textContent?.includes("Imported snapshots changed"),
+          );
+          assert.equal(await page.getByTestId("transaction-review").count(), 0);
+          assert.equal(inspectReads(scenario).length, 0, "An old row refuses before fresh RPC");
+        } else if (action === "more") {
+          await page.getByTestId("continue-safe-activity-pending").click();
+          await page
+            .getByTestId("activity-import-progress")
+            .filter({ hasText: "Imported snapshots changed" })
+            .waitFor();
+          await waitForQuiet(page);
+          assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+        } else {
+          await frames(page);
+          assert.equal(
+            await page.getByTestId("continue-activity-import").count(),
+            0,
+            "The delivered reset event clears a queue even when its old generation was unknown",
+          );
+        }
+        assert.equal(sourceReads(scenario).length, 0, "Old queued scopes/cursors do not restart");
+        assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), marker);
+        measurements.push({ resetBeforeNewStart: action, sourceReads: 0, inspectionReads: 0 });
+      } finally {
+        await context.close();
+      }
+    },
+    Promise.resolve(),
+  );
   const orphanContext = await activeBrowser.newContext();
   try {
     await orphanContext.addInitScript(() => {

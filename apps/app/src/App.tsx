@@ -486,11 +486,7 @@ export function App() {
       const previousGeneration = activityGenerationRef.current;
       setActivityUnreadable(current.unreadable);
       if (current.generation !== undefined) activityGenerationRef.current = current.generation;
-      if (
-        current.generation !== undefined &&
-        previousGeneration !== undefined &&
-        current.generation !== previousGeneration
-      ) {
+      if (current.generation !== undefined && current.generation !== previousGeneration) {
         stopActivity();
         activityQueueRef.current = [];
         setActivityQueue([]);
@@ -752,7 +748,10 @@ export function App() {
     try {
       const generation = await captureActivityGeneration({ signal });
       if (signal.aborted || token !== activityRevision.current) return;
-      activityGenerationRef.current = generation;
+      if (generation !== activityGenerationRef.current) {
+        discardObsoleteActivity();
+        return;
+      }
       await readSafeActivityPages(batch, {
         signal,
         onStart: async (query) => {
@@ -1019,7 +1018,10 @@ export function App() {
     });
     setPending("inspection");
     try {
-      const generation = await captureActivityGeneration({ signal });
+      const generation = activityGenerationRef.current;
+      if (generation === undefined)
+        throw new AppError("Repair imported snapshots before opening an indexed transaction.");
+      await checkActivityGeneration(generation, { signal });
       if (token !== revision.current || signal.aborted) return;
       const recovered = await recoverActivityInput(row, signal);
       if (token !== revision.current || signal.aborted) return;
@@ -2591,7 +2593,7 @@ export function App() {
                   `network ${activityRecoveryPage.chainId}`}
                 .
                 {activityRetention?.downloadOnly
-                  ? " Snapshots changed in another tab. This copy is available for download only; it cannot be opened or saved. New imports remain paused until you request its download or discard this tab's copy."
+                  ? " Snapshots changed in another tab. This copy is available for download only; it cannot be opened or saved. New imports remain paused until you request its download, discard this tab's copy or remove that Safe."
                   : " New transaction imports are paused until you request its download or clear that Safe's snapshot or remove that Safe."}
               </p>
               <button
