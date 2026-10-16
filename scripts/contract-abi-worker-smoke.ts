@@ -29,6 +29,11 @@ import {
   safeTransactionArgs,
   safeTypedData,
 } from "@safu/core";
+import {
+  EIP1967_IMPLEMENTATION_SLOT,
+  decodeImplementationAbiCandidates,
+  implementationAbiEvidenceSchema,
+} from "@safu/core/implementation-abi";
 import { z } from "zod";
 import {
   runContractAbiWorkerBrowser,
@@ -132,8 +137,26 @@ async function main() {
   const rpcUrl = `http://127.0.0.1:${await freePort()}`;
   const origin = `http://127.0.0.1:${await freePort()}`;
   const ledger: z.infer<typeof rpcPacket>[] = [];
+  const sourcePackets = new Map<string, unknown>();
+  const sourceRequests: string[] = [];
+  const upstreamMethods: string[] = [];
   const proxy = createServer(async (request, response) => {
     try {
+      if (request.method === "GET") {
+        const url = new URL(request.url ?? "/", "http://127.0.0.1");
+        assert.match(url.pathname, /^\/source\/server\/v2\/contract\/31337\/0x[0-9a-fA-F]{40}$/);
+        assert.equal(url.searchParams.get("fields"), "abi,runtimeBytecode.onchainBytecode");
+        assert.equal(request.headers.accept, "application/json");
+        assert.ok(sourceRequests.length < 32, "Bounded source witness work");
+        const address = url.pathname.split("/").at(-1);
+        assert.ok(address);
+        sourceRequests.push(address.toLowerCase());
+        upstreamMethods.push("sourceGET");
+        const source = sourcePackets.get(address.toLowerCase());
+        response.writeHead(source ? 200 : 404, { "Content-Type": "application/json" });
+        response.end(source ? JSON.stringify(source) : "{}");
+        return;
+      }
       assert.equal(request.method, "POST");
       let body = "";
       for await (const chunk of request) {
@@ -159,6 +182,7 @@ async function main() {
         ].includes(packet.method),
       );
       ledger.push(packet);
+      upstreamMethods.push(packet.method);
       const upstream = await fetch(rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -279,6 +303,59 @@ async function main() {
     );
     const runtime = await client.getCode({ address: token });
     assert.ok(runtime);
+    async function implementationFixture(name: string) {
+      return artifactSchema.parse(
+        JSON.parse(
+          await readFile(
+            resolve(`contracts/out/ImplementationAbiFixtures.sol/${name}.json`),
+            "utf8",
+          ),
+        ),
+      );
+    }
+    const logicArtifact = await implementationFixture("ImplementationAbiLogic");
+    const implementation = await deployed(
+      await wallet.deployContract({
+        abi: [],
+        bytecode: `0x${logicArtifact.bytecode.object.slice(2)}`,
+      }),
+    );
+    const delegateArtifact = await implementationFixture("ImplementationAbiProxy");
+    const delegate = await deployed(
+      await wallet.deployContract({
+        abi: parseAbi(["constructor(address implementation)"]),
+        bytecode: `0x${delegateArtifact.bytecode.object.slice(2)}`,
+        args: [implementation],
+      }),
+    );
+    const callerArtifact = await implementationFixture("ImplementationAbiCallerProxy");
+    const caller = await deployed(
+      await wallet.deployContract({
+        abi: parseAbi(["constructor(address implementation,address admin)"]),
+        bytecode: `0x${callerArtifact.bytecode.object.slice(2)}`,
+        args: [implementation, account.address],
+      }),
+    );
+    const fakeArtifact = await implementationFixture("ImplementationAbiSlotOnly");
+    const fake = await deployed(
+      await wallet.deployContract({
+        abi: parseAbi(["constructor(address implementation)"]),
+        bytecode: `0x${fakeArtifact.bytecode.object.slice(2)}`,
+        args: [implementation],
+      }),
+    );
+    const implementationFixtures = await Promise.all(
+      [
+        { address: implementation, abi: logicArtifact.abi },
+        { address: delegate, abi: delegateArtifact.abi },
+        { address: caller, abi: callerArtifact.abi },
+        { address: fake, abi: fakeArtifact.abi },
+      ].map(async (fixture) => {
+        const code = await client.getCode({ address: fixture.address });
+        assert.ok(code);
+        return { ...fixture, code };
+      }),
+    );
     proxy.listen(0, "127.0.0.1");
     await once(proxy, "listening");
     const proxyAddress = proxy.address();
@@ -311,9 +388,19 @@ async function main() {
         ];
       }),
     );
+    for (const fixture of implementationFixtures)
+      sources[fixture.address.toLowerCase()] = {
+        chainId: "31337",
+        address: fixture.address,
+        matchId: "2",
+        runtimeMatch: "exact_match",
+        runtimeBytecode: { onchainBytecode: fixture.code },
+        abi: fixture.abi,
+      };
+    for (const [key, value] of Object.entries(sources)) sourcePackets.set(key, value);
     await writeFile(
       join(directory, "entry.ts"),
-      `import { createApp } from ${JSON.stringify(resolve("apps/service/src/index.ts"))};\nconst sources = ${JSON.stringify(sources)};\nexport default createApp({ contractAbiFetch: async (input, init) => { const url = new URL(String(input)); if (url.origin !== "https://sourcify.dev" || url.searchParams.get("fields") !== "abi,runtimeBytecode.onchainBytecode" || init?.method !== "GET" || init?.redirect !== "manual") throw new Error("Unexpected source request"); const key = url.pathname.split("/").at(-1)?.toLowerCase(); const source = key && sources[key]; return source ? Response.json(source) : new Response(null, { status: 404 }); } });\n`,
+      `import { createApp } from ${JSON.stringify(resolve("apps/service/src/index.ts"))};\nexport default createApp({ contractAbiFetch: async (input, init) => { const url = new URL(String(input)); if (url.origin !== "https://sourcify.dev" || url.searchParams.get("fields") !== "abi,runtimeBytecode.onchainBytecode" || init?.method !== "GET" || init?.redirect !== "manual") throw new Error("Unexpected source request"); const local = new URL(${JSON.stringify(`http://127.0.0.1:${proxyAddress.port}`)}); local.pathname = "/source" + url.pathname; local.search = url.search; return fetch(local, init); } });\n`,
     );
     await writeFile(
       join(directory, "wrangler.json"),
@@ -333,26 +420,28 @@ async function main() {
     const environment: NodeJS.ProcessEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };
     delete environment.ALCHEMY_API_KEY;
     delete environment.SAFE_API_KEY;
-    worker = start(
-      "pnpm",
-      [
-        "--filter",
-        "@safu/service",
-        "exec",
-        "wrangler",
-        "dev",
-        "--config",
-        join(directory, "wrangler.json"),
-        "--local",
-        "--ip",
-        "127.0.0.1",
-        "--port",
-        new URL(origin).port,
-        "--persist-to",
-        join(directory, "worker-state"),
-      ],
-      environment,
-    );
+    const launchWorker = () =>
+      start(
+        "pnpm",
+        [
+          "--filter",
+          "@safu/service",
+          "exec",
+          "wrangler",
+          "dev",
+          "--config",
+          join(directory, "wrangler.json"),
+          "--local",
+          "--ip",
+          "127.0.0.1",
+          "--port",
+          new URL(origin).port,
+          "--persist-to",
+          join(directory, "worker-state"),
+        ],
+        environment,
+      );
+    worker = launchWorker();
     const runningWorker = worker;
     await eventually(async () => {
       runningWorker.healthy();
@@ -478,6 +567,130 @@ async function main() {
     });
     assert.equal(decimals, 8);
     assert.equal(symbol, "NEXT");
+    const guidedRpc = ledger.splice(0);
+    // A new real Worker isolate preserves every admission limit for the added phase.
+    await stop(worker.child);
+    worker = undefined;
+    worker = launchWorker();
+    const implementationWorker = worker;
+    await eventually(async () => {
+      implementationWorker.healthy();
+      assert.equal((await fetch(`${origin}/api/health`)).status, 200);
+    }, Date.now() + 30_000);
+    sourceRequests.splice(0);
+    const answerAbi = parseAbi(["function answer(uint256 value) view returns(uint256)"]);
+    const answerData = encodeFunctionData({ abi: answerAbi, functionName: "answer", args: [7n] });
+    const nonadmin = owners[0];
+    assert.ok(nonadmin);
+    const nonadminAddress = nonadmin.address;
+    async function observeImplementation(target: Address) {
+      await delay(1100);
+      const sourceStart = sourceRequests.length;
+      const upstreamStart = upstreamMethods.length;
+      const result = await fetch(`${targetUrl(target)}&mode=eip1967-implementation`);
+      assert.equal(result.status, 200);
+      const observed = implementationAbiEvidenceSchema.parse(await result.json());
+      assert.equal(observed.target, target);
+      assert.equal(observed.implementation, implementation);
+      assert.equal(observed.dispatch, "unverified");
+      const block = await client.getBlock({ blockNumber: BigInt(observed.blockNumber) });
+      assert.equal(observed.blockHash, block.hash);
+      const blockContext = { blockHash: observed.blockHash, requireCanonical: true };
+      const targetCode = await client.request({
+        method: "eth_getCode",
+        params: [target, blockContext],
+      });
+      const implementationCode = await client.request({
+        method: "eth_getCode",
+        params: [implementation, blockContext],
+      });
+      const slotWord = await client.request({
+        method: "eth_getStorageAt",
+        params: [target, EIP1967_IMPLEMENTATION_SLOT, blockContext],
+      });
+      assert.equal(observed.targetRuntimeCodeHash, keccak256(targetCode));
+      assert.equal(observed.implementationAbi.runtimeCodeHash, keccak256(implementationCode));
+      assert.equal(observed.slotWord, slotWord);
+      assert.equal(
+        observed.slotWord,
+        `0x${implementation.slice(2).toLowerCase().padStart(64, "0")}`,
+      );
+      assert.equal(observed.implementationAbi.address, implementation);
+      assert.equal(observed.implementationAbi.blockHash, observed.blockHash);
+      assert.equal(observed.implementationAbi.blockNumber, observed.blockNumber);
+      const rpc = ledger.splice(0);
+      assert.deepEqual(
+        rpc.map((packet) => packet.method),
+        [
+          "eth_chainId",
+          "eth_getBlockByNumber",
+          "eth_getCode",
+          "eth_getStorageAt",
+          "eth_getCode",
+          "eth_getBlockByNumber",
+        ],
+      );
+      assert.deepEqual(rpc[2]?.params, [target, blockContext]);
+      assert.deepEqual(rpc[3]?.params, [target, EIP1967_IMPLEMENTATION_SLOT, blockContext]);
+      assert.deepEqual(rpc[4]?.params, [implementation, blockContext]);
+      assert.deepEqual(rpc[5]?.params, [`0x${BigInt(observed.blockNumber).toString(16)}`, false]);
+      assert.deepEqual(sourceRequests.slice(sourceStart), [implementation.toLowerCase()]);
+      const upstream = upstreamMethods.slice(upstreamStart);
+      assert.deepEqual(upstream, [
+        "eth_chainId",
+        "eth_getBlockByNumber",
+        "eth_getCode",
+        "eth_getStorageAt",
+        "eth_getCode",
+        "sourceGET",
+        "eth_getBlockByNumber",
+      ]);
+      const decoded = decodeImplementationAbiCandidates(
+        { chainId: 31337, address: target, data: answerData },
+        observed,
+      );
+      assert.equal(decoded.evidence.target, target);
+      assert.equal(decoded.decoded.address, implementation);
+      assert.deepEqual(decoded.decoded.candidates, [
+        {
+          signature: "answer(uint256)",
+          arguments: [{ name: "value", type: "uint256", value: "7" }],
+        },
+      ]);
+      const call = async (from: Address) =>
+        BigInt(
+          await client.request({
+            method: "eth_call",
+            params: [{ from, to: target, data: answerData }, blockContext],
+          }),
+        );
+      const implementationResult = BigInt(
+        await client.request({
+          method: "eth_call",
+          params: [{ from: nonadminAddress, to: implementation, data: answerData }, blockContext],
+        }),
+      );
+      assert.equal(implementationResult, 107n);
+      const adminResult = await call(account.address);
+      const nonadminResult = await call(nonadminAddress);
+      assert.equal(adminResult, target === caller ? 9007n : target === fake ? 2007n : 107n);
+      assert.equal(nonadminResult, target === fake ? 2007n : 107n);
+      return {
+        evidence: observed,
+        decoded: decoded.decoded,
+        rpc,
+        sourceGets: sourceRequests.length - sourceStart,
+        upstream,
+        implementationResult: implementationResult.toString(),
+        adminResult: adminResult.toString(),
+        nonadminResult: nonadminResult.toString(),
+      };
+    }
+    const implementationReports = [
+      await observeImplementation(delegate),
+      await observeImplementation(caller),
+      await observeImplementation(fake),
+    ];
     const report = {
       qualification:
         "Owned local Anvil, actual local Wrangler Worker/default RPC and browser. Sourcify response ONLY is mocked; no public verification/deployment/network compatibility claim.",
@@ -490,10 +703,11 @@ async function main() {
       normalRpc,
       browserReport,
       browserRpc,
+      implementation: implementationReports,
       guided: {
         ...guided,
         initialMetadata,
-        rpc: ledger,
+        rpc: guidedRpc,
         receiptGasUsed: execution.gasUsed.toString(),
         nonce: "1",
         decimals,
