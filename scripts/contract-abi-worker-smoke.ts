@@ -712,6 +712,14 @@ async function main() {
     const implementationExternal: string[] = [];
     const implementationBrowserRequests: { url: string; method: string; body: string | null }[] =
       [];
+    const implementationUrl = `${targetUrl(delegate)}&mode=eip1967-implementation`;
+    let capturedCount = 0;
+    let captureComplete: ((value: { status: number; body: Buffer }) => void) | undefined;
+    let captureFailed: ((failure: unknown) => void) | undefined;
+    const capturedResponse = new Promise<{ status: number; body: Buffer }>((complete, fail) => {
+      captureComplete = complete;
+      captureFailed = fail;
+    });
     await implementationContext.exposeFunction(
       "unexpectedImplementationWallet",
       (request: unknown) => {
@@ -734,6 +742,27 @@ async function main() {
       if (new URL(route.request().url()).origin !== origin) {
         implementationExternal.push(route.request().url());
         return route.abort();
+      }
+      if (route.request().url() === implementationUrl) {
+        try {
+          // Read the real Worker response once, before delivering it unchanged.
+          // Chromium's lazy CDP body lookup is not reliable on Linux.
+          assert.equal(++capturedCount, 1);
+          const upstreamResponse = await route.fetch({
+            maxRedirects: 0,
+            maxRetries: 0,
+            timeout: 15_000,
+          });
+          const body = await upstreamResponse.body();
+          assert.ok(body.byteLength <= 1_048_576);
+          await route.fulfill({ response: upstreamResponse, body });
+          assert.ok(captureComplete);
+          captureComplete({ status: upstreamResponse.status(), body });
+        } catch (failure) {
+          captureFailed?.(failure);
+          await route.abort();
+        }
+        return;
       }
       return route.continue();
     });
@@ -817,11 +846,16 @@ async function main() {
         url.searchParams.get("mode") === "eip1967-implementation"
       );
     });
-    await implementationPage.getByTestId("lookup-implementation-abi").click();
-    const observedResponse = await implementationResponse;
+    const [observedResponse, captured] = await Promise.all([
+      implementationResponse,
+      capturedResponse,
+      implementationPage.getByTestId("lookup-implementation-abi").click(),
+    ]);
     assert.equal(observedResponse.status(), 200);
+    assert.equal(captured.status, 200);
+    assert.equal(capturedCount, 1);
     const observedBrowserEvidence = implementationAbiEvidenceSchema.parse(
-      await observedResponse.json(),
+      JSON.parse(captured.body.toString("utf8")),
     );
     const displayedImplementation = implementationPage.getByTestId("implementation-abi-result");
     await displayedImplementation.waitFor();
@@ -955,6 +989,11 @@ async function main() {
       evidence: observedBrowserEvidence,
       rpc: implementationBrowserRpc,
       sourceGets: sourceRequests.length - sourceStart,
+      responseCapture: {
+        count: capturedCount,
+        status: captured.status,
+        bytes: captured.body.length,
+      },
       requests: implementationBrowserRequests,
       signedFieldsHashAndDownloadUnchanged: true,
       walletCalls: implementationWalletCalls.length,
