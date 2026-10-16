@@ -34,6 +34,10 @@
     "./safe-import": {
       "types": "./dist/safe-import.d.ts",
       "import": "./dist/safe-import.js"
+    },
+    "./implementation-abi": {
+      "types": "./dist/implementation-abi.d.ts",
+      "import": "./dist/implementation-abi.js"
     }
   },
   "scripts": {
