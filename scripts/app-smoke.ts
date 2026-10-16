@@ -1211,6 +1211,8 @@ async function main() {
         "dev",
         "--experimental-new-config",
         "--local",
+        "--inspector-port",
+        "0",
         "--ip",
         "127.0.0.1",
         "--port",
