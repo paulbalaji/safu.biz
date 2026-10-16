@@ -121,6 +121,10 @@ full proposal and compatible approvals before fresh account inspection. Files st
 exchange new proposals and approvals; there is no hosted authoritative pending
 queue or browser publication. See [transaction import](docs/safe-activity.md) for
 partial coverage, explicit continuation, cleanup and source-access limits.
+Each imported proposal or history row also offers offline calldata details. One
+row expands at a time, with local canonical validation, conditional interpretations
+and every raw signed field. This makes no source, RPC or signature-directory lookup
+and does not verify historical effects or current approval authority.
 
 **Interact with contract** looks up a source-associated ABI for an explicit target,
 then prepares a zero-native-value call from named, typed inputs. It enters the same
@@ -172,6 +176,7 @@ pnpm exec playwright install chromium
 pnpm app:smoke
 pnpm app:native-batch-worker
 SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity
+SAFU_ACTIVITY_DETAILS_SCREENSHOTS=/tmp/safu-activity-details-screens pnpm app:safe-activity-details
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 

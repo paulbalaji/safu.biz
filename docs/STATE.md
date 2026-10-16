@@ -20,6 +20,10 @@ verification gates. It does not attest a deployed public-chain account.
 - Imported transaction Review shows checking, sanitized errors and explicit retry
   beside the selected row, including on mobile. Cancel or a context change stops
   the operation; late results cannot update another row or admit a proposal.
+- Imported proposals and read-only history offer explicit offline calldata details.
+  One row expands at a time, using the shared canonical decoder and complete raw
+  fields. Invalid stored hashes receive a raw-only refusal; lookup controls remain
+  confined to ordinary Review. Decoding is display evidence, not authority or effects.
 - [Import-time transaction snapshots](safe-activity.md) retain recent pending
   proposals and multisig history alongside saved accounts. Initial import requests
   one two-row page per category for up to four Safes; later groups/pages require

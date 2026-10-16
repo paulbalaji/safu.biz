@@ -37,6 +37,7 @@
     "app:recovery-evidence-worker": "tsx scripts/recovery-evidence-worker-smoke.ts",
     "app:quorum-actions": "tsx apps/app/test/quorum-actions.browser.ts",
     "app:safe-activity": "tsx apps/app/test/safe-activity.browser.ts",
+    "app:safe-activity-details": "tsx apps/app/test/safe-activity-details.browser.ts",
     "app:safe-import-worker": "tsx scripts/safe-import-worker-smoke.ts"
   },
   "devDependencies": {

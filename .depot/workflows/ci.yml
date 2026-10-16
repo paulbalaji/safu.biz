@@ -88,6 +88,7 @@ jobs:
           pnpm app:recovery-evidence-worker
           SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
           SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
+          SAFU_ACTIVITY_DETAILS_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-details" pnpm app:safe-activity-details
           pnpm app:safe-import-worker
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
