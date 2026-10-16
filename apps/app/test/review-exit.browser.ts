@@ -510,13 +510,41 @@ async function prepare(fixture: Fixture, kind: Origin) {
   return { draft, review };
 }
 async function importApprovals(fixture: Fixture, entries = fixture.approvals()) {
-  await fixture.page.getByTestId("approval-files").setInputFiles({
-    name: "approvals.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(await entries)),
-  });
-  await fixture.page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
-  await frames(fixture.page);
+  try {
+    await fixture.page.getByTestId("approval-files").setInputFiles({
+      name: "approvals.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(await entries)),
+    });
+    await fixture.page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await frames(fixture.page);
+  } catch (failure) {
+    // Diagnostics only: retain the original deadline and exact quorum assertion.
+    const diagnostic = {
+      scenario: fixture.name,
+      engine,
+      viewport: fixture.page.viewportSize(),
+      proposal: fixture.current(),
+      lastApi: requests.filter((entry) => entry.scenario === fixture.name).slice(-12),
+      inputStateAfterFailure: await fixture.page.evaluate(() => {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="approval-files"]');
+        return { disabled: input?.disabled, files: input?.files?.length };
+      }),
+      body: (await fixture.page.locator("body").innerText()).slice(0, 16000),
+      errors: errors.slice(-8),
+      external: external.slice(-8),
+    };
+    console.error(JSON.stringify({ reviewExitApprovalFailure: diagnostic }));
+    await writeFile(
+      resolve(reportDirectory, `failure-${fixture.name}.json`),
+      JSON.stringify(diagnostic, null, 2),
+    );
+    await fixture.page.screenshot({
+      path: resolve(reportDirectory, `failure-${fixture.name}.png`),
+      fullPage: true,
+    });
+    throw failure;
+  }
 }
 async function acceptedRetained(page: Page) {
   assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), submissionKey), accepted);
