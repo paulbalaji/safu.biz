@@ -43,6 +43,12 @@ file work. A valid accepted submission reference has a separate recovery path;
 opening a file or leaving review does not turn a failed/unknown submission into
 permission to retry it.
 
+Choosing a different saved Safe, through the desktop sidebar or mobile picker,
+asks before discarding approvals not marked downloaded. Stay, Close and Escape
+preserve the collection. Choosing the current Safe preserves the review without
+account reads. Confirmation rechecks that the target is still saved. Download
+markers record browser requests; check the file was saved before leaving.
+
 Approval, quorum simulation, wallet submission and outcome verification remain
 separate actions. Neither the checklist nor an imported file grants authority
 or establishes execution, effects or finality. See [browser execution](browser-execution.md)

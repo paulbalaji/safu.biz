@@ -140,6 +140,8 @@ verification gates. It does not attest a deployed public-chain account.
   another account follows the existing fresh-read path. Cross-tab removals cannot
   revive a deleted bookmark. Download markers record browser requests, not disk
   durability or authority; accepted submission references remain independent.
+  Desktop sidebar choices use the same fresh-bookmark and approval-loss decision;
+  selecting the current account preserves review and makes no account read.
 - Same-origin Hono Worker serves the app and bounded read-only RPC. The dedicated
   Safu Alchemy key is a server-side secret; no hosted proposal database is introduced.
 - Optional wallet discovery suggests direct-owner accounts through Safe's index

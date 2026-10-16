@@ -103,8 +103,9 @@ The optional owner index is used only during import; selected membership is
 verified through fresh RPC reads. Discovery rows link to the matching account in Safe
 so you can check its context before choosing a name. Names and saved accounts remain browser-local. On mobile, the account name opens
 a saved-Safe picker with network/address context; switching reads only the selected
-account. Switching through the picker asks before clearing approvals not marked
+account. Choosing another saved Safe asks before clearing approvals not marked
 downloaded.
+Selecting the current account preserves its open review without additional reads.
 Its account overview reads the native balance, owners, and threshold. A guided
 Send → Review → Approval flow prepares a single call; advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
@@ -180,6 +181,8 @@ pnpm app:smoke
 pnpm app:native-batch-worker
 SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity
 SAFU_ACTIVITY_DETAILS_SCREENSHOTS=/tmp/safu-activity-details-screens pnpm app:safe-activity-details
+SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-screens pnpm app:desktop-safe-switch
+SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-desktop-switch-webkit pnpm app:desktop-safe-switch
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 

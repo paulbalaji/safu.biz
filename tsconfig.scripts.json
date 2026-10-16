@@ -28,6 +28,7 @@
     "apps/app/test/quorum-actions.browser.ts",
     "apps/app/test/safe-activity.browser.ts",
     "apps/app/test/safe-activity-details.browser.ts",
+    "apps/app/test/desktop-safe-switch.browser.ts",
     "scripts/safe-import-worker-smoke.ts",
     "apps/app/test/safe-import-worker.browser.ts"
   ]

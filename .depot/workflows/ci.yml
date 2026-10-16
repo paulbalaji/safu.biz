@@ -73,10 +73,12 @@ jobs:
         run: pnpm approval:demo
       - name: Discover publication references in bounded history and execute the recovered quorum
         run: pnpm history:demo
-      - name: Install the pinned browser and test the app against an isolated local chain
+      - name: Install the pinned browsers and test the app against an isolated local chain
         run: |
-          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright install --with-deps chromium webkit
           pnpm app:smoke
+          SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
+          SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
           SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout
           pnpm app:wallets
           SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens

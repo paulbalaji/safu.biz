@@ -838,6 +838,9 @@ async function proposalHandoff(
     // Hold one real Worker response after inspecting B. The test transport ignores
     // that request's AbortSignal so even an uncancellable late body reaches App.
     await proposer.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.82" });
+    // Leave Review explicitly; selecting the current saved Safe now preserves it.
+    await proposer.getByTestId("account-home").click();
+    await proposer.getByTestId("home-view").waitFor();
     await proposer.getByRole("button", { name: "Open Handoff treasury", exact: true }).click();
     await proposer.getByTestId("safe-nonce").waitFor();
     await proposer.getByTestId("import-proposal-action").click();
