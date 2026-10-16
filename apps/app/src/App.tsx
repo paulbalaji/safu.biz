@@ -1476,6 +1476,7 @@ export function App() {
   }
   function showAccountSection(section: AccountSection) {
     if (view === "overview") {
+      if (section !== accountSection && activityOpening.current) invalidate(true);
       setAccountSection(section);
       setRenaming(false);
     } else requestReviewExit({ kind: "account", section });
@@ -2773,7 +2774,7 @@ export function App() {
       >
         <span>{accountName}</span>
         <span className="safe-picker-chevron" aria-hidden="true">
-          ⌄
+          <Icon name="chevronDown" />
         </span>
       </button>
     </>
@@ -3210,7 +3211,8 @@ export function App() {
                 type="button"
                 data-testid="new-transaction"
                 disabled={busy || walletBusy}
-                onClick={() => {
+                onClick={(event) => {
+                  event.currentTarget.focus();
                   if (view === "overview") setNewTransactionOpen(true);
                   else requestReviewExit({ kind: "new-transaction" });
                 }}

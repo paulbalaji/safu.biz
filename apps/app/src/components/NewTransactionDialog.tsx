@@ -14,10 +14,12 @@ export function NewTransactionDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const restoreFocus = useRef(false);
+  const firstChoice = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current;
     element?.showModal();
+    firstChoice.current?.focus();
     return () => {
       element?.close();
       if (restoreFocus.current && previous instanceof HTMLElement && previous.isConnected)
@@ -90,7 +92,7 @@ export function NewTransactionDialog({
             type="button"
             className="transaction-choice"
             data-testid={choice.id}
-            autoFocus={choice.action === "send"}
+            ref={choice.action === "send" ? firstChoice : undefined}
             onClick={() => onChoose(choice.action)}
           >
             <span className="transaction-choice-icon">
