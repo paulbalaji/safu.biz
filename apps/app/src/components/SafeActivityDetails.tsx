@@ -31,10 +31,19 @@ export function SafeActivityDetails({
   const key = canonical
     ? `${canonical.chainId}:${canonical.safe}:${canonical.safeTxHash}`
     : undefined;
+  const background = api.backgroundImportsAvailable();
+  const localExplanation = useMemo(() => {
+    if (!canonical || background) return undefined;
+    try {
+      return decodeProposal(canonical);
+    } catch {
+      return undefined;
+    }
+  }, [key, background]);
   const [result, setResult] = useState<{ key: string; explanation: ProposalExplanation }>();
   const [settled, setSettled] = useState<string>();
   useEffect(() => {
-    if (!canonical || !key) return;
+    if (!canonical || !key || !background) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
     const local = () => decodeProposal(canonical);
@@ -50,9 +59,10 @@ export function SafeActivityDetails({
         if (!controller.signal.aborted) setSettled(key);
       });
     return () => controller.abort();
-  }, [key]);
-  const explanation = result && result.key === key ? result.explanation : undefined;
-  const loading = key !== undefined && settled !== key;
+  }, [key, background]);
+  const explanation =
+    localExplanation ?? (result && result.key === key ? result.explanation : undefined);
+  const loading = background && key !== undefined && settled !== key;
   return (
     <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
       <p className="safe-activity-details-note">

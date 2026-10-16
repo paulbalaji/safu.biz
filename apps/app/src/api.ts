@@ -193,12 +193,19 @@ export const api = {
     });
   },
   cancelActivityImport: (scope: Pick<SafeImportQuery, "chainId" | "safe">, signal?: AbortSignal) =>
-    backgroundImports ? cancelImportJob(scope, signal) : Promise.resolve(),
+    backgroundImports
+      ? cancelImportJob({ chainId: scope.chainId, safe: scope.safe }, signal)
+      : Promise.resolve(),
+  backgroundImportsAvailable: () => backgroundImports,
   activityImportWarning: () => (backgroundImports ? getImportJobPersistenceWarning() : undefined),
   importedExplanation: async (input: CanonicalProposal, signal: AbortSignal) => {
     const proposal = parseProposal(input);
     if (!backgroundImports) return undefined;
-    const explanation = await readImportJobExplanation(proposal, proposal.safeTxHash, signal);
+    const explanation = await readImportJobExplanation(
+      { chainId: proposal.chainId, safe: proposal.safe },
+      proposal.safeTxHash,
+      signal,
+    );
     if (
       explanation &&
       (explanation.safeTxHash !== proposal.safeTxHash ||
