@@ -453,6 +453,7 @@ export function App() {
       else {
         activityAccountsRef.current = current.accounts;
         setActivityAccounts(current.accounts);
+        if (!activityTransient || !activityWarning) setActivityWarning(undefined);
       }
       const bookmarks = loadSavedSafes();
       if (bookmarks.warning) return;
@@ -469,9 +470,10 @@ export function App() {
       );
       activityQueueRef.current = remaining;
       setActivityQueue(remaining);
-      setActivityTransient((previous) =>
-        previous && allowed.has(activityScope(previous)) ? previous : undefined,
-      );
+      if (activityTransient && !allowed.has(activityScope(activityTransient))) {
+        setActivityTransient(undefined);
+        if (!current.warning) setActivityWarning(undefined);
+      }
       const orphaned = activityAccountsRef.current.filter(
         (account) => !allowed.has(activityScope(account)),
       );
@@ -484,7 +486,7 @@ export function App() {
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [invalidate, stopActivity]);
+  }, [invalidate, stopActivity, activityTransient, activityWarning]);
 
   useEffect(() => {
     if (!safe) {
@@ -655,10 +657,16 @@ export function App() {
         signal: control.signal,
         onStart: (query) => {
           const bookmarks = loadSavedSafes();
-          if (
-            bookmarks.warning ||
-            !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query))
-          ) {
+          if (bookmarks.warning) {
+            control.abort();
+            return;
+          }
+          if (!bookmarks.safes.some((entry) => activityScope(entry) === activityScope(query))) {
+            const remaining = activityQueueRef.current.filter(
+              (entry) => activityScope(entry) !== activityScope(query),
+            );
+            activityQueueRef.current = remaining;
+            setActivityQueue(remaining);
             control.abort();
             return;
           }
@@ -671,9 +679,17 @@ export function App() {
           const result = saveSafeActivityPage(activityAccountsRef.current, page);
           rememberActivityAccounts(result.accounts);
           setActivityTransient(result.transient);
-          setActivityWarning(result.warning);
+          setActivityWarning(result.discarded ? undefined : result.warning);
           completed += 1;
-          if (result.warning || result.discarded) return false;
+          if (result.discarded) {
+            const remaining = activityQueueRef.current.filter(
+              (query) => activityScope(query) !== activityScope(page),
+            );
+            activityQueueRef.current = remaining;
+            setActivityQueue(remaining);
+            return false;
+          }
+          if (result.warning) return false;
           if (page.status === "ok" || page.status === "unsupported") {
             const remaining = activityQueueRef.current.filter(
               (query) => activityQueryKey(query) !== activityQueryKey(page),
@@ -785,7 +801,14 @@ export function App() {
     if (activityOpening.current?.scope === activityScope(scope)) invalidate(true);
     const result = removeSafeActivity(activityAccountsRef.current, scope);
     rememberActivityAccounts(result.accounts);
-    setActivityWarning(result.warning);
+    // Clearing another Safe must not release the only unsaved page for this tab.
+    if (
+      activityTransient &&
+      activityWarning &&
+      activityScope(activityTransient) !== activityScope(scope)
+    ) {
+      if (result.warning) setActivityMessage(result.warning);
+    } else setActivityWarning(result.warning);
     setActivityTransient((previous) =>
       previous && activityScope(previous) !== activityScope(scope) ? previous : undefined,
     );
@@ -2346,6 +2369,38 @@ export function App() {
                 )
               )}
             </div>
+          )}
+          {activityTransient && activityWarning && (
+            <section className="message" role="status" data-testid="activity-recovery">
+              <p>
+                {activityWarning} The retained page belongs to Safe{" "}
+                <code>{activityTransient.safe}</code> on{" "}
+                {chains.find((chain) => chain.chainId === activityTransient.chainId)?.name ??
+                  `network ${activityTransient.chainId}`}
+                . New transaction imports are paused until you request its download or clear that
+                Safe's snapshot.
+              </p>
+              <button
+                className="text-button"
+                data-testid="download-activity-recovery"
+                onClick={() => {
+                  try {
+                    downloadJson(
+                      `safu-source-${activityTransient.chainId}-${activityTransient.safe}-${activityTransient.kind}-${activityTransient.offset}.json`,
+                      activityTransient,
+                      0,
+                    );
+                    activityDownloadRequested();
+                  } catch {
+                    setActivityMessage(
+                      "Could not start the source snapshot download. The page is still kept in this tab; please try again.",
+                    );
+                  }
+                }}
+              >
+                Download retained source snapshot
+              </button>
+            </section>
           )}
           {storageWarning && (
             <p className="storage-warning" role="status">

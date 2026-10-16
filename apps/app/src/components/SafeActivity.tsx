@@ -80,7 +80,7 @@ function ScopedSafeActivity({
     >
       <div className="safe-activity-heading">
         <h2 id="safe-activity-heading">Imported transactions</h2>
-        {current && (
+        {(current || localPage) && (
           <button
             className="text-button"
             data-testid="clear-safe-activity"
@@ -248,7 +248,7 @@ function ScopedSafeActivity({
               ))}
             </ol>
             <div className="safe-activity-page-actions">
-              {next !== null && (
+              {next !== null && failure?.status !== "unsupported" && (
                 <button
                   className="text-button"
                   data-testid={`continue-safe-activity-${kind}`}
