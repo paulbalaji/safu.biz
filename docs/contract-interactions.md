@@ -25,7 +25,9 @@ ABI lookup is explicit and shares the selected chain and target address with
 Sourcify through the existing bounded service. Editing inputs makes no RPC or
 wallet request. Review sends the encoded proposal to Safu's read-only RPC service
 for inspection. Draft inputs and the associated ABI evidence remain in tab memory;
-they are not a hosted pending transaction or a durable inbox.
+they are not a hosted pending transaction or a durable inbox. Lookup failures stay
+beside the lookup action. Preparation and inspection failures appear beside Review,
+retain the arguments, and clear on accepted edits, retry or context change.
 
 The existing lookup associates an ABI with runtime code read at a particular
 block. That does not establish behavior, intent, finality, proxy implementation

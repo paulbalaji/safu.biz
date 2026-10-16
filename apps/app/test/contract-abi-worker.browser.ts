@@ -146,7 +146,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
     await page.getByTestId("contract-argument-1").fill("NEXT");
     if (!(await page.getByTestId("review-contract-transaction").isDisabled())) {
       await page.getByTestId("review-contract-transaction").click();
-      await page.getByTestId("contract-error").waitFor();
+      await page.getByTestId("contract-review-error").waitFor();
     }
     assert.equal(
       apiRequests.length,
