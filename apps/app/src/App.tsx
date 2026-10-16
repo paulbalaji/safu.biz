@@ -2339,7 +2339,10 @@ export function App() {
             <button
               className="button button-light full-width"
               type="button"
-              onClick={() => void connectWallet()}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                connectWallet();
+              }}
               disabled={walletBusy || busy}
             >
               Connect wallet
@@ -2450,7 +2453,11 @@ export function App() {
               ? `${displayWallet?.name ?? "Wallet"} ${short(importOwner.account)}, connected for finding Safes: ${importOwner.account}`
               : undefined
           }
-          onClick={() => (safe ? connectWallet() : connectForImport())}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            if (safe) connectWallet();
+            else connectForImport();
+          }}
           disabled={walletBusy || busy || (!safe && chainsLoading)}
         >
           {safe && <span className={`connection-dot${wallet ? " connected" : ""}`} />}
@@ -2481,7 +2488,10 @@ export function App() {
             type="button"
             data-testid="change-wallet"
             disabled={walletChoiceBlocked}
-            onClick={() => openWalletChooser(safe ? "safe" : "import")}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              openWalletChooser(safe ? "safe" : "import");
+            }}
           >
             Change wallet
           </button>
@@ -3016,7 +3026,10 @@ export function App() {
                 <p>Reconnect your wallet to discover its Safes, or import by address.</p>
                 <button
                   className="button button-dark"
-                  onClick={() => void connectForImport()}
+                  onClick={(event) => {
+                    event.currentTarget.focus();
+                    connectForImport();
+                  }}
                   disabled={walletBusy}
                 >
                   Connect wallet
@@ -3041,7 +3054,10 @@ export function App() {
                   className="button button-dark"
                   type="button"
                   data-testid="discover-from-import"
-                  onClick={() => void connectForImport()}
+                  onClick={(event) => {
+                    event.currentTarget.focus();
+                    connectForImport();
+                  }}
                   disabled={walletBusy || busy}
                 >
                   Connect wallet to find your Safes

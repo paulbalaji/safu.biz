@@ -122,7 +122,10 @@ export function ExecutionActions({
           }
           data-testid="execution-connect-wallet"
           type="button"
-          onClick={onConnectWallet}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            onConnectWallet();
+          }}
           disabled={busy || checking || waiting}
         >
           {needsWallet ? "Connect wallet for fees" : "Change wallet"}

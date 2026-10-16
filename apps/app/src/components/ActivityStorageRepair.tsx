@@ -95,7 +95,8 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
           <button
             className="button button-light"
             data-testid="reset-unreadable-activity"
-            onClick={() => {
+            onClick={(event) => {
+              event.currentTarget.focus();
               setMessage(undefined);
               setConfirmation({ raw });
             }}
