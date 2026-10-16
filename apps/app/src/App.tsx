@@ -238,8 +238,8 @@ export function App() {
   const scopeRevision = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
-  const walletContext = useRef({ view, importOwner, wallet });
-  walletContext.current = { view, importOwner, wallet };
+  const walletContext = useRef({ view, importOwner, wallet, pending });
+  walletContext.current = { view, importOwner, wallet, pending };
   const rememberImportOwner = useCallback((identity: WalletIdentity | undefined) => {
     walletContext.current.importOwner = identity;
     setImportOwner(identity);
@@ -444,6 +444,10 @@ export function App() {
         setFeedback("Wallet changed. Reconnect your selected wallet to find its Safes.");
       else if (context.wallet)
         setFeedback("Wallet changed. Reconnect before approving or executing a transaction.");
+      else if (context.pending || walletRequestOpen.current)
+        setFeedback(
+          "Wallet changed. Try the current action again after any open wallet request finishes.",
+        );
     };
     const changed = (event: WalletChangeEvent, payload: unknown) => {
       // The old provider may emit before React detaches its listeners after selection.
@@ -1851,7 +1855,7 @@ export function App() {
           data-testid={safe ? "connect-wallet" : "discover-wallet"}
           aria-label={
             !safe && importOwner
-              ? `Wallet connected for finding Safes: ${importOwner.account}`
+              ? `${displayWallet?.name ?? "Wallet"} ${short(importOwner.account)}, connected for finding Safes: ${importOwner.account}`
               : undefined
           }
           onClick={() => (safe ? connectWallet() : connectForImport())}

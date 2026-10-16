@@ -782,6 +782,12 @@ try {
   await permissionPage.getByTestId("connect-wallet").click();
   await select(permissionPage, "Wallet B");
   await requested("B", "eth_requestAccounts", permissionCount + 1);
+  await emitWalletEvent(permissionPage, "B", "accountsChanged", [ownerB.address]);
+  await permissionPage
+    .getByTestId("status-message")
+    .filter({ hasText: /Try the current action again/ })
+    .waitFor();
+  assert.equal(await permissionPage.getByTestId("connect-wallet").isDisabled(), true);
   await permissionPage.getByTestId("change-wallet").click();
   await select(permissionPage, "Wallet A");
   await permissionPage.getByTestId("account-home").click();
@@ -940,6 +946,16 @@ try {
     ),
     "Header reflects the connected import identity",
   );
+  const importHeader = importing.getByTestId("discover-wallet");
+  const headerLabel = await importHeader.getAttribute("aria-label");
+  assert.ok(
+    headerLabel?.includes("Wallet A"),
+    "Accessible header includes the visible wallet name",
+  );
+  assert.ok(
+    headerLabel?.includes(`${ownerA.address.slice(0, 6)}…${ownerA.address.slice(-4)}`),
+    "Accessible header includes the visible short account",
+  );
   await importing.screenshot({
     path: join(artifacts, "import-same-owner-390.png"),
     fullPage: true,
@@ -1013,6 +1029,31 @@ try {
     "Manual address import never needs wallet reconnection",
   );
   const beforeManual = methods.length;
+  safeReadGate = gate();
+  await importing.getByTestId("load-safe").click();
+  await importing
+    .getByTestId("status-message")
+    .filter({ hasText: /Reading the Safe/ })
+    .waitFor();
+  await emitWalletEvent(importing, "A", "accountsChanged", [ownerA.address]);
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.match(
+    await importing.getByTestId("status-message").innerText(),
+    /Wallet changed.*Try the current action again/,
+    "A discarded manual read gives neutral retry feedback",
+  );
+  safeReadGate.release();
+  safeReadGate = undefined;
+  await importing.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  assert.equal(await importing.getByTestId("account-overview").count(), 0);
+  assert.equal(await importing.getByTestId("safe-name").inputValue(), "Manual treasury");
+  assert.equal(await importing.getByTestId("safe-address").inputValue(), state.safe);
   await importing.getByTestId("load-safe").click();
   await importing.getByTestId("account-overview").waitFor();
   assert.equal(methods.length, beforeManual);
