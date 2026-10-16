@@ -18,10 +18,11 @@ interface Props {
       >
     | undefined;
   warning?: string | undefined;
+  paused: boolean;
   onContinue(kind: SafeImportQuery["kind"], offset: SafeImportQuery["offset"]): void;
   onReview(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
-  onExportTransient(): void;
+  onExportTransient(page: SafeImportPage): void;
 }
 const unavailable = {
   unsupported: "This network has no supported Safe index for transaction import.",
@@ -40,6 +41,7 @@ function ScopedSafeActivity({
   busy,
   currency,
   warning,
+  paused,
   onContinue,
   onReview,
   onClear,
@@ -66,7 +68,7 @@ function ScopedSafeActivity({
         0,
       );
       setDownloadError(undefined);
-      onExportTransient();
+      onExportTransient(page);
     } catch {
       setDownloadError("Could not start the source snapshot download. Please try again.");
     }
@@ -126,7 +128,6 @@ function ScopedSafeActivity({
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
         const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
         const next = failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0);
-        const stopped = transient !== undefined && warning !== undefined;
         return (
           <section
             className="safe-activity-category"
@@ -252,7 +253,7 @@ function ScopedSafeActivity({
                 <button
                   className="text-button"
                   data-testid={`continue-safe-activity-${kind}`}
-                  disabled={busy || stopped}
+                  disabled={busy || paused}
                   onClick={() => onContinue(kind, next)}
                 >
                   {latest ? "More" : "Import"}{" "}

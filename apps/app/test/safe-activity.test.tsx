@@ -300,6 +300,7 @@ describe("source page boundary and presentation", () => {
         scope={{ chainId: 1, safe }}
         account={account}
         busy={false}
+        paused={false}
         onReview={() => {}}
         onContinue={() => {}}
         onClear={() => {}}
@@ -319,6 +320,7 @@ describe("source page boundary and presentation", () => {
           account={account}
           currency={{ chainId, nativeCurrencyDecimals: 18, nativeCurrencySymbol: "ETH" }}
           busy={false}
+          paused={false}
           onReview={() => {}}
           onContinue={() => {}}
           onClear={() => {}}
@@ -378,6 +380,7 @@ describe("source page boundary and presentation", () => {
         scope={{ chainId: 1, safe }}
         account={{ chainId: 1, safe, pages: [history] }}
         busy={false}
+        paused={false}
         onReview={unexpected}
         onContinue={unexpected}
         onClear={unexpected}
@@ -403,6 +406,7 @@ describe("source page boundary and presentation", () => {
           scope={{ chainId: 1, safe: scopeSafe }}
           account={{ chainId: 1, safe, pages: [source] }}
           busy={false}
+          paused={false}
           onReview={() => {}}
           onContinue={() => {}}
           onClear={() => {}}

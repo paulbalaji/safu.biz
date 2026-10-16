@@ -20,8 +20,9 @@ verification gates. It does not attest a deployed public-chain account.
   Source approval candidates are rechecked cryptographically on Review before fresh
   account inspection; history remains an unverified source claim. A separate bounded
   browser store retains public approval capabilities until explicit cleanup. Failed
-  writes preserve one identified tab-only page and pause further imports until its
-  download is requested or its own snapshot is cleared. Clearing another Safe or a
+  writes preserve one identified tab-only page. Accepted records pause further
+  imports until their download is requested, their own snapshot is cleared or
+  that Safe is removed; empty/source-failure pages do not require a backup. Clearing another Safe or a
   healthy storage notification cannot silently release that protection. Source
   failures preserve saved bookmarks and manual/file workflows. Sustained production
   source access remains separately qualified; no Safe API plan/key is provisioned

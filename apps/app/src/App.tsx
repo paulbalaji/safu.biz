@@ -246,7 +246,21 @@ export function App() {
   const [activityAccounts, setActivityAccounts] = useState(restoredActivity.accounts);
   const activityAccountsRef = useRef(restoredActivity.accounts);
   const [activityWarning, setActivityWarning] = useState(restoredActivity.warning);
-  const [activityTransient, setActivityTransient] = useState<SafeImportPage>();
+  const [activityRetention, setActivityRetention] = useState<{
+    page: SafeImportPage;
+    needsDownload: boolean;
+  }>();
+  const activityRetentionRef = useRef(activityRetention);
+  const activityTransient = activityRetention?.page;
+  const activityProtected = activityRetention?.needsDownload === true;
+  const rememberActivityRetention = useCallback(
+    (page: SafeImportPage | undefined, needsDownload = false) => {
+      const retained = page ? { page, needsDownload } : undefined;
+      activityRetentionRef.current = retained;
+      setActivityRetention(retained);
+    },
+    [],
+  );
   const [activityBusy, setActivityBusy] = useState(false);
   const [activityMessage, setActivityMessage] = useState<string>();
   const [activityQueue, setActivityQueue] = useState<SafeImportQuery[]>([]);
@@ -453,7 +467,7 @@ export function App() {
       else {
         activityAccountsRef.current = current.accounts;
         setActivityAccounts(current.accounts);
-        if (!activityTransient || !activityWarning) setActivityWarning(undefined);
+        if (!activityRetentionRef.current?.needsDownload) setActivityWarning(undefined);
       }
       const bookmarks = loadSavedSafes();
       if (bookmarks.warning) return;
@@ -470,8 +484,9 @@ export function App() {
       );
       activityQueueRef.current = remaining;
       setActivityQueue(remaining);
-      if (activityTransient && !allowed.has(activityScope(activityTransient))) {
-        setActivityTransient(undefined);
+      const retained = activityRetentionRef.current;
+      if (retained && !allowed.has(activityScope(retained.page))) {
+        rememberActivityRetention(undefined);
         if (!current.warning) setActivityWarning(undefined);
       }
       const orphaned = activityAccountsRef.current.filter(
@@ -481,12 +496,15 @@ export function App() {
         const removed = removeSafeActivity(activityAccountsRef.current, account);
         activityAccountsRef.current = removed.accounts;
         setActivityAccounts(removed.accounts);
-        if (removed.warning) setActivityWarning(removed.warning);
+        if (removed.warning) {
+          if (activityRetentionRef.current?.needsDownload) setActivityMessage(removed.warning);
+          else setActivityWarning(removed.warning);
+        }
       }
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [invalidate, stopActivity, activityTransient, activityWarning]);
+  }, [invalidate, stopActivity, rememberActivityRetention]);
 
   useEffect(() => {
     if (!safe) {
@@ -646,12 +664,18 @@ export function App() {
     `${activityScope(query)}:${query.kind}:${query.offset}`;
 
   async function runActivityBatch(batch: SafeImportQuery[]) {
-    if (activityControl.current || batch.length === 0) return;
+    if (
+      activityControl.current ||
+      activityRetentionRef.current?.needsDownload ||
+      batch.length === 0
+    )
+      return;
     const control = new AbortController();
     const token = ++activityRevision.current;
     activityControl.current = control;
     setActivityBusy(true);
     let completed = 0;
+    let discardedPage = false;
     try {
       await readSafeActivityPages(batch, {
         signal: control.signal,
@@ -678,10 +702,9 @@ export function App() {
           if (control.signal.aborted || token !== activityRevision.current) return false;
           const result = saveSafeActivityPage(activityAccountsRef.current, page);
           rememberActivityAccounts(result.accounts);
-          setActivityTransient(result.transient);
-          setActivityWarning(result.discarded ? undefined : result.warning);
           completed += 1;
           if (result.discarded) {
+            discardedPage = true;
             const remaining = activityQueueRef.current.filter(
               (query) => activityScope(query) !== activityScope(page),
             );
@@ -689,6 +712,13 @@ export function App() {
             setActivityQueue(remaining);
             return false;
           }
+          rememberActivityRetention(
+            result.transient,
+            result.warning !== undefined &&
+              result.transient?.status === "ok" &&
+              result.transient.rows.length > 0,
+          );
+          setActivityWarning(result.warning);
           if (result.warning) return false;
           if (page.status === "ok" || page.status === "unsupported") {
             const remaining = activityQueueRef.current.filter(
@@ -702,9 +732,11 @@ export function App() {
       });
       if (token === activityRevision.current)
         setActivityMessage(
-          activityQueueRef.current.length
-            ? `Safes remain saved. ${activityQueueRef.current.length} transaction categories are not imported. Continue explicitly when the source and browser storage are available.`
-            : "Transaction import checks finished. Each category shows what was available.",
+          `${discardedPage ? "A removed Safe's late transaction page was discarded. " : ""}${
+            activityQueueRef.current.length
+              ? `Safes remain saved. ${activityQueueRef.current.length} transaction categories are not imported. Continue explicitly when the source and browser storage are available.`
+              : "Transaction import checks finished. Each category shows what was available."
+          }`,
         );
     } catch (failure) {
       if (token === activityRevision.current)
@@ -721,7 +753,7 @@ export function App() {
     }
   }
   function queueActivityPages(queries: SafeImportQuery[]) {
-    if (activityTransient && activityWarning) return;
+    if (activityRetentionRef.current?.needsDownload) return;
     const bookmarks = loadSavedSafes();
     if (
       bookmarks.warning ||
@@ -769,10 +801,10 @@ export function App() {
     ];
     activityQueueRef.current = next;
     setActivityQueue(next);
-    if (!activityTransient || !activityWarning) void runActivityBatch(valid.slice(0, 8));
+    if (!activityRetentionRef.current?.needsDownload) void runActivityBatch(valid.slice(0, 8));
   }
   function continueActivityImport() {
-    if (busy || walletBusy || activityWarning) return;
+    if (busy || walletBusy || activityRetentionRef.current?.needsDownload) return;
     const scopes = new Set<string>();
     const batch = activityQueueRef.current
       .filter((query) => {
@@ -784,11 +816,13 @@ export function App() {
       .slice(0, 8);
     void runActivityBatch(batch);
   }
-  function activityDownloadRequested() {
-    if (!activityTransient) return;
+  function activityDownloadRequested(page: SafeImportPage) {
+    const retained = activityRetentionRef.current;
+    if (!retained || retained.page !== page) return;
     const remaining = activityQueueRef.current.filter(
-      (query) => activityQueryKey(query) !== activityQueryKey(activityTransient),
+      (query) => activityQueryKey(query) !== activityQueryKey(retained.page),
     );
+    rememberActivityRetention(retained.page);
     activityQueueRef.current = remaining;
     setActivityQueue(remaining);
     setActivityWarning(undefined);
@@ -802,16 +836,12 @@ export function App() {
     const result = removeSafeActivity(activityAccountsRef.current, scope);
     rememberActivityAccounts(result.accounts);
     // Clearing another Safe must not release the only unsaved page for this tab.
-    if (
-      activityTransient &&
-      activityWarning &&
-      activityScope(activityTransient) !== activityScope(scope)
-    ) {
+    const retained = activityRetentionRef.current;
+    if (retained?.needsDownload && activityScope(retained.page) !== activityScope(scope)) {
       if (result.warning) setActivityMessage(result.warning);
     } else setActivityWarning(result.warning);
-    setActivityTransient((previous) =>
-      previous && activityScope(previous) !== activityScope(scope) ? previous : undefined,
-    );
+    if (retained && activityScope(retained.page) === activityScope(scope))
+      rememberActivityRetention(undefined);
     const remaining = activityQueueRef.current.filter(
       (query) => activityScope(query) !== activityScope(scope),
     );
@@ -2361,7 +2391,7 @@ export function App() {
                     className="text-button"
                     type="button"
                     data-testid="continue-activity-import"
-                    disabled={busy || walletBusy || activityWarning !== undefined}
+                    disabled={busy || walletBusy || activityProtected}
                     onClick={continueActivityImport}
                   >
                     Continue transaction import
@@ -2370,7 +2400,7 @@ export function App() {
               )}
             </div>
           )}
-          {activityTransient && activityWarning && (
+          {activityTransient && activityProtected && (
             <section className="message" role="status" data-testid="activity-recovery">
               <p>
                 {activityWarning} The retained page belongs to Safe{" "}
@@ -2378,7 +2408,7 @@ export function App() {
                 {chains.find((chain) => chain.chainId === activityTransient.chainId)?.name ??
                   `network ${activityTransient.chainId}`}
                 . New transaction imports are paused until you request its download or clear that
-                Safe's snapshot.
+                Safe's snapshot or remove that Safe.
               </p>
               <button
                 className="text-button"
@@ -2390,7 +2420,7 @@ export function App() {
                       activityTransient,
                       0,
                     );
-                    activityDownloadRequested();
+                    activityDownloadRequested(activityTransient);
                   } catch {
                     setActivityMessage(
                       "Could not start the source snapshot download. The page is still kept in this tab; please try again.",
@@ -3006,6 +3036,7 @@ export function App() {
                     currency={selectedChain}
                     busy={busy || walletBusy || activityBusy}
                     warning={activityWarning}
+                    paused={activityProtected}
                     onContinue={(kind, offset) =>
                       queueActivityPages([{ chainId: safe.chainId, safe: safe.safe, kind, offset }])
                     }

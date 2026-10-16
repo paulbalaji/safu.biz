@@ -129,7 +129,9 @@ export function saveSafeActivityPage(
       transient: page,
       persisted: false,
       warning:
-        "This page is kept only in this tab. Browser storage could not be checked; download it before leaving.",
+        page.rows.length > 0
+          ? "This page is kept only in this tab. Browser storage could not be checked; download it before leaving."
+          : "This source page is kept only in this tab. Browser storage could not be checked.",
     };
   // A failed attempt must never replace a previously retained successful page with empty data.
   if (
@@ -164,7 +166,9 @@ export function saveSafeActivityPage(
       transient: page,
       persisted: false,
       warning:
-        "This page was not saved. Storage may be full; download or clear a snapshot before importing more.",
+        page.rows.length > 0
+          ? "This page was not saved. Storage may be full; download or clear a snapshot before importing more."
+          : "This source page was not saved. Browser storage may be full; previously saved records are unchanged.",
     };
   }
 }

@@ -56,12 +56,14 @@ remain after reload. Unreadable data is preserved rather than silently overwritt
 repair or remove that browser storage explicitly before relying on persistence.
 
 A failed write leaves the old persisted snapshot and one bounded page in this
-tab. Further imports pause so another page cannot replace that only copy. A global
+tab. If that page contains accepted records, further imports pause so another page
+cannot replace their only copy. Empty pages and failed-source status alone do not
+require a backup or pause unrelated imports. A global
 recovery message identifies its Safe and network and permits downloading it from
 any page. Clearing a different Safe or receiving a healthy storage event preserves
 the pause. Requesting the retained page's download acknowledges it; confirm that
 the file was saved before continuing. Clearing its own snapshot explicitly discards
-it. A source snapshot file is reference data, not a checked proposal/signature
+it; removing that Safe also explicitly discards it. A source snapshot file is reference data, not a checked proposal/signature
 export or onchain receipt evidence. Review offers the ordinary checked exports.
 
 ## Source access and resource limits
