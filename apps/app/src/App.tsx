@@ -1606,8 +1606,6 @@ export function App() {
     matchingInspection.nonceMatches &&
     matchingInspection.nonce === proposal.transaction.nonce &&
     executionSignatures.length >= matchingInspection.threshold;
-  const missingOwnerApprovals =
-    matchingInspection !== undefined && executionSignatures.length < matchingInspection.threshold;
   const walletApprovalCollected =
     wallet !== undefined &&
     matchingInspection !== undefined &&
@@ -1680,7 +1678,7 @@ export function App() {
       data-testid="owner-approval-disclosure"
       data-optional={quorumCollected}
       open={
-        missingOwnerApprovals ||
+        !quorumCollected ||
         (ownerDisclosure?.hash === proposal.safeTxHash ? ownerDisclosure.open : !quorumCollected)
       }
       onToggle={(event) =>

@@ -436,7 +436,18 @@ try {
       "1 / 2",
       "Duplicate owner is one approval",
     );
+    const signatureDetails = page.getByText("View collected signature data", { exact: true });
+    await signatureDetails.click();
+    await page.getByTestId("signature-output").focus();
     await imports(page, 2);
+    assert.equal(
+      await page
+        .getByTestId("signature-output")
+        .evaluate((field) => field === document.activeElement),
+      true,
+      "Completing quorum retains focus inside the moved collection",
+    );
+    await signatureDetails.click();
     const beforeBound = { api: ledger.length, wallet: walletCalls.length };
     await page.getByTestId("approval-files").setInputFiles(
       Array.from({ length: 17 }, (_, index) => ({
@@ -496,6 +507,20 @@ try {
       ["export-proposal", "Refresh account check", "execution-connect-wallet"],
       "Keyboard order reaches explicit fee connection after the signed fields and exports",
     );
+    mode = "unknown";
+    await refresh(page);
+    await page.getByTestId("approval-snapshot").filter({ hasText: "unavailable" }).waitFor();
+    assert.equal(
+      await page.getByTestId("sign-proposal").isVisible(),
+      true,
+      "A collapsed optional owner action remains reachable after a failed refresh",
+    );
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    mode = "current";
+    await refresh(page);
+    await geometry(page, true);
+    await page.getByTestId("owner-approval-disclosure").locator("summary").click();
+    assert.equal(await page.getByTestId("sign-proposal").isVisible(), false);
     const beforeChooser = ledger.length;
     await page.getByRole("button", { name: "Connect wallet for fees", exact: true }).click();
     await page.getByTestId("wallet-chooser").waitFor();
