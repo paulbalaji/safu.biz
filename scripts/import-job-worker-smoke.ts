@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { chromium } from "playwright";
+import { chromium, type Request } from "playwright";
 import { getAddress, zeroAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createProposal, decodeProposal } from "@safu/core";
@@ -314,6 +314,11 @@ async function browserConsumer() {
   const walletCalls: string[] = [];
   const statuses: { path: string; status: number }[] = [];
   const transportNotifications: { method: string; path: string; reason: string }[] = [];
+  const pendingJobReads = new Map<Request, string>();
+  const completedJobReads: { path: string; phase: string; status: number; error: string | null }[] =
+    [];
+  const readBarriers: { phase: string; completedReads: number }[] = [];
+  let phase = "initial account and details";
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -425,6 +430,15 @@ async function browserConsumer() {
     });
     const tab = await context.newPage();
     tab.setDefaultTimeout(15000);
+    tab.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.origin === origin &&
+        request.method() === "GET" &&
+        /^\/api\/import-jobs\/[a-f0-9]{64}\/(?:pages|explanations)$/.test(url.pathname)
+      )
+        pendingJobReads.set(request, phase);
+    });
     tab.on("pageerror", (error) => failures.push(error.message.slice(0, 160)));
     tab.on("console", (message) => {
       if (message.type() === "error") failures.push(message.text().slice(0, 160));
@@ -440,7 +454,33 @@ async function browserConsumer() {
       const url = new URL(response.url());
       if (url.pathname.startsWith("/api/import-jobs"))
         statuses.push({ path: url.pathname + url.search, status: response.status() });
+      const request = response.request();
+      const startedPhase = pendingJobReads.get(request);
+      if (startedPhase === undefined) return;
+      const recordCompletion = (error: string | null) => {
+        completedJobReads.push({
+          path: url.pathname + url.search,
+          phase: startedPhase,
+          status: response.status(),
+          error,
+        });
+        pendingJobReads.delete(request);
+      };
+      void response.finished().then(
+        (error) => recordCompletion(error?.message ?? null),
+        () => recordCompletion("Response completion observation failed"),
+      );
     });
+    const finishJobReads = async (before: string) => {
+      // Existing rows/local Details can render before these actual response bodies finish.
+      // Navigation here means a completed read, not an intentional cancellation test.
+      await eventually(async () => {
+        assert.equal(await tab.getByTestId("safe-activity").getAttribute("aria-busy"), "false");
+        assert.equal(pendingJobReads.size, 0, before);
+      }, 15000);
+      assert.ok(completedJobReads.every((entry) => entry.status === 200 && entry.error === null));
+      readBarriers.push({ phase: before, completedReads: completedJobReads.length });
+    };
     const open = async () => {
       await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
       await tab.getByTestId("safe-nonce").waitFor();
@@ -522,6 +562,8 @@ async function browserConsumer() {
       assert.deepEqual(packet.explanation, decodeProposal(expected));
     };
     await readServerExplanation();
+    await finishJobReads("before Home");
+    phase = "Home and saved Safe reopen";
     const homes = tab.locator("button.mobile-home");
     await homes.click();
     await tab.getByTestId("home-view").waitFor();
@@ -529,6 +571,8 @@ async function browserConsumer() {
     assert.equal(await tab.getByTestId("safe-activity-row").count(), 4);
     assert.equal(posts(), 1);
     assert.equal(sourceCount(), 2);
+    await finishJobReads("before reload");
+    phase = "reload and second details";
     await tab.reload();
     await tab.getByTestId("home-view").waitFor();
     await open();
@@ -549,6 +593,8 @@ async function browserConsumer() {
       .getByTestId("transaction-explanation")
       .waitFor();
     await readServerExplanation();
+    await finishJobReads("before Clear");
+    phase = "explicit Clear";
     assert.equal(posts(), 1);
     assert.equal(sourceCount(), 2);
     await tab.getByTestId("clear-safe-activity").click();
@@ -649,6 +695,8 @@ async function browserConsumer() {
       safeTxHash: expected.safeTxHash,
       ledger,
       statuses,
+      completedJobReads,
+      readBarriers,
       noContentNotifications,
       mockedAccountReads: mocked,
       walletCalls,
@@ -666,6 +714,12 @@ async function browserConsumer() {
           error: String(error),
           ledger,
           statuses,
+          completedJobReads,
+          pendingJobReads: [...pendingJobReads].map(([request, startedPhase]) => ({
+            path: new URL(request.url()).pathname,
+            phase: startedPhase,
+          })),
+          readBarriers,
           failures,
           mockedAccountReads: mocked,
           walletCalls,
