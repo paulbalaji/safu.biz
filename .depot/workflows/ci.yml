@@ -86,6 +86,7 @@ jobs:
           SAFU_SEND_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-send-feedback" pnpm app:send-feedback
           SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
           pnpm app:contract-abi-worker
+          SAFU_IMPLEMENTATION_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-implementation-abi" pnpm app:implementation-abi
           SAFU_CONTRACT_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-contract-feedback" pnpm app:contract-feedback
           pnpm app:token-discovery-worker
           pnpm app:native-batch-worker

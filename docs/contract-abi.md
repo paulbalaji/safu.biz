@@ -1,6 +1,6 @@
 # Optional contract ABI lookup
 
-Browser review offers “Look up contract ABI” for an explicitly selected call.
+The default direct lookup offers “Look up contract ABI” for an explicitly selected call.
 Safu requests a Sourcify v2 contract record using only the chain and encoded
 target address. Calldata, Safe address, proposal, wallet and signatures are not
 sent to Sourcify. Importing, opening a review, signing and exporting do not start
@@ -31,7 +31,8 @@ transaction intent, source-provider honesty, chain finality or signing authority
 `exact_match`. Both still require byte-for-byte equality between the record's
 stored deployed runtime and the current inspected runtime.
 
-Proxy implementations, facets, beacons and delegated execution are unresolved.
+The direct lookup does not follow proxy implementations, facets or beacons.
+The separate optional implementation observation below does not verify dispatch.
 A proxy ABI may describe only administration. A batch's encoded target is not
 proof of the code it dispatches; a zero target is not rewritten or looked up.
 Delegatecall's storage and execution context remain explicit. Directory guesses
@@ -41,6 +42,39 @@ Evidence belongs to the displayed block and is not a promise about a later
 upgrade. The ABI digest covers the fixed normalized function/argument-label
 projection, not source files, the complete raw ABI or semantic correctness.
 No source text, NatSpec, external links or ABI-supplied HTML is rendered.
+
+## Optional implementation observation
+
+Online Review offers **Look up implementation ABI** only for a nonzero,
+selector-bearing root CALL. It is explicit and independent of direct lookup,
+including when direct evidence was captured during preparation. Offline Details,
+nested calls and DELEGATECALL do not offer it. Direct and implementation results
+remain separate, with one active ABI action and cancellation for the open call.
+Neither interpretation wins, rewrites signed fields or supplies guided composition.
+
+The service checks chain ID and header H, reads target code and its fixed
+ERC-1967 implementation slot, derives the low160 address, reads that address's
+code, requests its Sourcify record, then checks H again. Success uses six RPCs
+and one source GET. All three state reads require H's block hash and canonicality.
+Zero/self/empty-code observations, observed7702 delegation indicators, source
+mismatches and unsupported or changed block context refuse without fallback.
+No admin, beacon, proxiableUUID, recursive target or eth_call probe is performed.
+
+A distinct strict `safu.implementation-abi.v1` wrapper records the original target
+and runtime hash, exact slot/full word including high bits, derived implementation,
+block number/hash and unchanged direct-v1 evidence for that code address. The
+core validates every association and binds decoding independently to the signed
+target. The visible result says **Dispatch unverified**. A nonproxy can populate
+this slot; transparent admin routing, selector interception and later upgrades
+can produce different execution. This observes code and storage, not a verified
+proxy family, dispatch path, effect, current authority or audit.
+
+The implementation address and chain are shared with Sourcify; calldata, owner
+collection and wallet state are not added to that request. Existing direct lookup
+and its response schema are unchanged. The exact optional HTTP query mode is
+`mode=eip1967-implementation`; unknown or repeated modes refuse before work.
+Both modes share the same resource limits below. Errors leave the original review
+and the other mode's evidence available.
 
 ## Resource bounds
 
@@ -54,7 +88,8 @@ Each isolate permits one active ABI lookup without a queue, two source starts
 per second, six attempts per minute per client IP and a bounded 512-entry rate
 map. ABI reads also occupy the existing eight-slot shared admission limit and
 30-read-per-minute IP budget. Source errors establish a bounded cooldown.
-There is no contract evidence cache; repeated refresh performs fresh reads.
+There is no service contract-evidence cache; repeated refresh performs fresh reads.
+Component-local evidence belongs only to the matching open review/call.
 These limits bound an isolate, not the upstream service's global quota.
 
 Normalization accepts at most 128 ABI entries, 64 functions and 1,024 aggregate
@@ -79,6 +114,12 @@ React app and actual core decoder with controlled API packets at four widths.
 The separate Worker fixture uses owned Anvil contracts and a synthetic source
 record; it does not establish public Sourcify availability or deployed behavior.
 
-Run `pnpm app:contract-abi` and `pnpm app:contract-abi-worker` after the workspace
+The Worker fixture also uses original synthetic storage-directed, caller-intercepting
+and fake-slot targets. All return conditional evidence, while actual local calls
+prove the same observed slot need not imply the same execution. These fixtures
+do not attest OpenZeppelin or any deployed proxy family.
+
+Run `pnpm app:contract-abi`, `pnpm app:implementation-abi` and
+`pnpm app:contract-abi-worker` after the workspace
 build and pinned Chromium installation. Neither fixture deploys publicly or
 uses production credentials.
