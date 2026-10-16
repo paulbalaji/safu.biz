@@ -174,6 +174,10 @@ persistence.
   cache scopes, retries, page counts, payload sizes and retained evidence. Section
   navigation and settled dialog opening should make no extra account/wallet reads.
   Custom decoding cannot mount an unbounded per-row lookup fanout.
+  Execution preparation and receipt monitoring cancel at the hidden visibility
+  event. Advisory holdings/import reads still rely on React effect cleanup;
+  closing their brief queued-work window is a remaining efficiency improvement,
+  separate from proposal readiness and execution authority.
 - **Reliability:** preserve drafts after recoverable failures, cancel stale reads,
   retain accepted submission references and show partial/unavailable states. A
   failed private API must leave independent file/receipt recovery accessible. Test

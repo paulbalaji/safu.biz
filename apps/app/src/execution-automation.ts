@@ -124,6 +124,13 @@ export function createExecutionPreparationAutomation(options: {
       }
       schedule();
     },
+    pause() {
+      if (destroyed || !current) return;
+      current.foreground = false;
+      clearTimer();
+      stopActive();
+      if (!current.prepared) publish("paused");
+    },
     retry() {
       if (destroyed || active || !current || !eligible(current)) return false;
       attempted = false;
@@ -302,6 +309,13 @@ export function createSubmissionMonitor(options: {
         publish("paused");
       }
       schedule();
+    },
+    pause() {
+      if (destroyed || !current) return;
+      current.foreground = false;
+      clearTimer();
+      stopActive();
+      if (!stopped) publish("paused");
     },
     retry() {
       if (destroyed || !current || active || !current.foreground || current.blocked) return false;

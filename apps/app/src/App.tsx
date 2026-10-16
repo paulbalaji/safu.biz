@@ -414,7 +414,14 @@ export function App() {
     [],
   );
   useEffect(() => {
-    const change = () => setForeground(document.visibilityState !== "hidden");
+    const change = () => {
+      const visible = document.visibilityState !== "hidden";
+      if (!visible) {
+        preparationAutomation.pause();
+        submissionMonitor.pause();
+      }
+      setForeground(visible);
+    };
     document.addEventListener("visibilitychange", change);
     return () => {
       document.removeEventListener("visibilitychange", change);
@@ -2923,7 +2930,7 @@ export function App() {
             provider,
             ready: view === "review" && executionBlocked === undefined,
             blocked: busy || (walletBusy && !automaticPreparationActive.current),
-            foreground,
+            foreground: foreground && document.visibilityState !== "hidden",
             prepared: executionPlan !== undefined,
           }
         : undefined,
@@ -2933,7 +2940,7 @@ export function App() {
         ? {
             key: submissionKey,
             status: submission.status,
-            foreground,
+            foreground: foreground && document.visibilityState !== "hidden",
             blocked: walletBusy || busy,
           }
         : undefined,

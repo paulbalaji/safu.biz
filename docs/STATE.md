@@ -38,6 +38,9 @@ verification gates. It does not attest a deployed public-chain account.
   Receipt monitoring follows an accepted hash only with its original reviewed plan.
   Signing and submission remain explicit. Bounded caches, cancellation, exact-context
   guards and failure cooldowns prevent retries or hidden account/network sweeps.
+  Execution preparation and receipt monitoring pause synchronously on the hidden
+  visibility event, before React renders. Late results cannot create readiness or
+  verified outcomes; resuming preserves attempted work and the original polling budget.
 
 - [Browser evidence recovery](browser-recovery-evidence.md) opens retained combined
   publication evidence through Open transaction. Offline proposal/signature

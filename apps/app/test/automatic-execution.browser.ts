@@ -218,6 +218,12 @@ async function start(browser: Browser, name: string, width = 1280) {
           return Reflect.get(window, "__executionHidden") ? "hidden" : "visible";
         },
       });
+      const nativeFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        if (input === "/api/proposal/simulate")
+          Reflect.set(window, "__executionSimulationSignal", init?.signal);
+        return nativeFetch(input, init);
+      };
       Reflect.set(window, "ethereum", {
         on() {},
         removeListener() {},
@@ -467,13 +473,21 @@ async function connect(page: Page) {
   await page.getByTestId("wallet-chooser").waitFor({ state: "detached" });
   await page.getByTestId("execution-actions").filter({ hasText: payer.address }).waitFor();
 }
-async function visibility(page: Page, hidden: boolean) {
+async function visibility(page: Page, hidden: boolean, expectSimulationAbort = false) {
   const monitoring =
     hidden && (await page.getByTestId("automatic-submission-status").count()) === 1;
-  await page.evaluate((next) => {
+  const simulationAborted = await page.evaluate((next) => {
     Reflect.set(window, "__executionHidden", next);
     document.dispatchEvent(new Event("visibilitychange"));
+    const signal: unknown = Reflect.get(window, "__executionSimulationSignal");
+    return signal instanceof AbortSignal ? signal.aborted : undefined;
   }, hidden);
+  if (expectSimulationAbort)
+    assert.equal(
+      simulationAborted,
+      true,
+      "Hiding aborts the actual simulation before the visibility event returns",
+    );
   if (monitoring)
     await page.getByTestId("automatic-submission-status").waitFor({ state: "hidden" });
 }
@@ -620,7 +634,7 @@ try {
                     "Timeout never automatically retries",
                   );
                 } else {
-                  await visibility(f.page, true);
+                  await visibility(f.page, true, true);
                   f.releaseSimulation();
                   await f.page.clock.runFor(1000);
                   assert.equal(
