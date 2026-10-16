@@ -2117,6 +2117,12 @@ export function App() {
       );
       if (automatic) throw failure;
     } finally {
+      if (automatic && signal.aborted && token === revision.current) {
+        setExecutionPhase("idle");
+        setExecutionError(
+          "The execution check was interrupted. Use Check again to retry. Nothing was submitted.",
+        );
+      }
       automaticPreparationActive.current = false;
       walletRequestOpen.current = false;
       setWalletBusy(false);
