@@ -1,0 +1,110 @@
+.safe-activity {
+  margin-block: 24px;
+  padding: 25px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.safe-activity-heading,
+.safe-activity-category-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.safe-activity-heading h2 {
+  font-size: 23px;
+  margin: 0;
+}
+.safe-activity-note,
+.safe-activity-status,
+.safe-activity-source,
+.safe-activity-retention {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.safe-activity-category {
+  margin-top: 26px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.safe-activity-category h3 {
+  font-size: 17px;
+  font-weight: 500;
+  margin: 0;
+}
+.safe-activity-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.safe-activity-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 18px;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+}
+.safe-activity-transaction {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+.safe-activity-transaction > strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.safe-activity-transaction > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.safe-activity code {
+  display: block;
+  overflow-wrap: anywhere;
+  font: 10px/1.7 var(--mono);
+}
+.safe-activity-row-details {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.safe-activity-row-details summary,
+.safe-activity-retention summary {
+  cursor: pointer;
+}
+.safe-activity-list .button {
+  font-size: 12px;
+  padding: 10px 16px;
+  min-height: 38px;
+}
+.safe-activity-page-actions {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.safe-activity .text-button {
+  font-size: 12px;
+}
+.safe-activity-retention {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .safe-activity {
+    padding: 21px;
+  }
+  .safe-activity-list > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .safe-activity-list .button {
+    justify-self: start;
+  }
+}
