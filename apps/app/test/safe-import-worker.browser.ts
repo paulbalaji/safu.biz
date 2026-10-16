@@ -90,7 +90,47 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     external: string[] = [];
   const api: { path: string; method: string; body: string | null }[] = [];
   const expectedTokenFailures: { url: string; status: number; code: string }[] = [];
-  const tokenFailureReads: Promise<void>[] = [];
+  let tokenCaptureFailure: unknown;
+  const tokenPattern = `${origin}/api/token-discovery?*`;
+  const captureTokenRefusal = async (route: Route) => {
+    try {
+      const request = route.request();
+      const url = new URL(request.url());
+      assert.equal(request.method(), "GET");
+      assert.deepEqual([...url.searchParams.entries()].sort(), [
+        ["chainId", "31337"],
+        ["safe", input.safe],
+      ]);
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+      const bytes = await response.body();
+      assert.equal(
+        response.status(),
+        502,
+        "Actual local Anvil cannot supply Alchemy's token index",
+      );
+      assert.ok(bytes.byteLength <= 4096);
+      const body = apiErrorSchema.parse(JSON.parse(bytes.toString("utf8")));
+      assert.equal(body.error.code, "token_discovery_unavailable");
+      assert.equal(
+        body.error.message,
+        "Token suggestions are unavailable. You can still track a token by address.",
+      );
+      expectedTokenFailures.push({
+        url: request.url(),
+        status: response.status(),
+        code: body.error.code,
+      });
+      // Read the actual bytes before browser fulfillment; even immediate CDP reads can fail.
+      await route.fulfill({ response, body: bytes });
+    } catch (failure) {
+      tokenCaptureFailure ??= failure;
+      try {
+        await route.abort();
+      } catch (abortFailure) {
+        tokenCaptureFailure ??= abortFailure;
+      }
+    }
+  };
   const tokenConsoleErrors: string[] = [];
   let transactionHash: Hex | undefined;
   let reviewedFees: { gas: bigint; gasPrice: bigint } | undefined;
@@ -128,29 +168,6 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         tokenConsoleErrors.push(message.text());
       else errors.push(message.text());
     });
-    page.on("response", (response) => {
-      if (new URL(response.url()).pathname !== "/api/token-discovery") return;
-      tokenFailureReads.push(
-        (async () => {
-          assert.equal(
-            response.status(),
-            502,
-            "Actual local Anvil cannot supply Alchemy's token index",
-          );
-          const body = apiErrorSchema.parse(await response.json());
-          assert.equal(body.error.code, "token_discovery_unavailable");
-          assert.equal(
-            body.error.message,
-            "Token suggestions are unavailable. You can still track a token by address.",
-          );
-          expectedTokenFailures.push({
-            url: response.url(),
-            status: response.status(),
-            code: body.error.code,
-          });
-        })(),
-      );
-    });
     await page.route("**/*", async (route) => {
       if (new URL(route.request().url()).origin === origin) await route.continue();
       else {
@@ -158,6 +175,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         await route.abort();
       }
     });
+    await page.route(tokenPattern, captureTokenRefusal);
     await page.exposeFunction("__safuImportWallet", async (serialized: string) => {
       const request: unknown = JSON.parse(serialized);
       assert.ok(object(request));
@@ -486,7 +504,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       1,
       "The first actual receipt verifies inclusion without another manual check",
     );
-    await Promise.all(tokenFailureReads);
+    if (tokenCaptureFailure) throw tokenCaptureFailure;
     assert.equal(
       expectedTokenFailures.length,
       2,
@@ -549,6 +567,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     }
     throw error;
   } finally {
+    const page = context.pages()[0];
+    if (page) await page.unroute(tokenPattern, captureTokenRefusal);
     await context.close();
   }
 }
