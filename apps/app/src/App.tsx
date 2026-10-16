@@ -1635,6 +1635,7 @@ export function App() {
                 inspection.safe !== proposal.safe ||
                 inspection.chainId !== proposal.chainId ||
                 inspection.contractHash !== proposal.safeTxHash ||
+                inspection.nonce !== proposal.transaction.nonce ||
                 !inspection.nonceMatches
               ? "Refresh the account check and resolve any nonce conflict."
               : executionSignatures.length < inspection.threshold
