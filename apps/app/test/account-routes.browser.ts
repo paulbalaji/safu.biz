@@ -470,11 +470,13 @@ async function run(browser: Browser, engine: string, width: number) {
     assert.equal(await link.getAttribute("href"), detail);
     assert.ok(!(await link.getAttribute("href"))?.includes(approvals[0]?.signature ?? "missing"));
     const popupReady = context.waitForEvent("page");
-    await link.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    await link.click({ modifiers: ["ControlOrMeta"] });
     const popup = await popupReady;
+    await popup.bringToFront();
     await popup.getByTestId("activity-calldata-details").waitFor();
     await settleBalance(popup);
     await expectPath(popup, detail);
+    await expectPath(page, `${base}/transactions/queue`);
     await popup.screenshot({
       path: resolve(outputDirectory, `account-routes-${engine}-${width}-details.png`),
       fullPage: true,
@@ -959,7 +961,8 @@ try {
   await serial(
     [chromium, webkit].filter((engine) => !selectedEngine || selectedEngine === engine.name()),
     async (engine) => {
-      const browser = await engine.launch();
+      // Native new-tab navigation is exercised in the full Chromium browser.
+      const browser = await engine.launch(engine === chromium ? { channel: "chromium" } : {});
       try {
         await serial([1280, 320], (width) => run(browser, engine.name(), width));
         await catalogScenarios(browser, engine.name());
