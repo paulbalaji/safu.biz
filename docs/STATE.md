@@ -53,6 +53,12 @@ verification gates. It does not attest a deployed public-chain account.
   a zero-native-value CALL, retains its source evidence through Review/Edit and
   reuses the complete proposal, approval and execution checks. ABI association
   does not establish proxy dispatch, mutability, intent or effects.
+- [Native payment batches](native-batches.md) prepare two to eight ordered payments
+  through a fixed official Call-only library, retaining exact values and one
+  nonce/hash. Its runtime is checked before approval and during fresh execution
+  preparation; the same signed-target policy covers imports to that helper.
+  Missing code fails closed. Token and arbitrary contract batch composition remain
+  outside this slice, and chain deployment is not inferred from the registry.
 - [Token suggestions](token-discovery.md) explicitly query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;

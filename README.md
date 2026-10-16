@@ -122,6 +122,12 @@ tuples, conflicting definitions and known selector collisions remain unavailable
 in this form. See [contract interactions](docs/contract-interactions.md) for limits
 and what the ABI evidence establishes.
 
+**Batch send** prepares two to eight ordered native payments with exact amounts
+and one Safe nonce. It verifies the fixed official helper's runtime before
+approval and again during execution preparation. Missing code leaves single
+payments available. See [native batches](docs/native-batches.md) for import policy,
+recipient behavior, costs and remaining gates.
+
 **Find tokens** requests a small page of Alchemy suggestions for the selected
 Safe. Labels are unverified; tracking stores an address and independently reads
 its current balance and units. Suggestions never supply Send metadata or signing
@@ -152,6 +158,7 @@ personal accounts; the explicitly approved Alchemy project is the RPC exception.
 ```sh
 pnpm exec playwright install chromium
 pnpm app:smoke
+pnpm app:native-batch-worker
 ```
 
 The browser smoke fixture owns a local Anvil chain and Worker, deploys the pinned

@@ -16,6 +16,7 @@ import {
 } from "@safu/core";
 import { numberToHex, type EIP1193Provider, type Hex } from "viem";
 import { z } from "zod";
+import { assertNativeBatchRuntimeProof } from "@safu/core/native-batch";
 import { AppError } from "./api.js";
 import { assertInspection } from "./proposals.js";
 import { walletIdentity, type WalletIdentity } from "./wallet.js";
@@ -115,6 +116,15 @@ export async function prepareBrowserExecution(
   ensureCurrent(context);
   if (!checked.success) throw new AppError("Safu returned an invalid execution account snapshot.");
   assertInspection(proposal, checked.data);
+  try {
+    assertNativeBatchRuntimeProof(
+      proposal,
+      { chainId: checked.data.chainId, blockNumber: checked.data.blockNumber },
+      checked.data.nativeBatchRuntime,
+    );
+  } catch {
+    throw new AppError("The batch helper code could not be verified for this account check.");
+  }
   const packedSignatures = await pack(proposal, signatures, checked.data);
   ensureCurrent(context);
   const request = browserSimulationRequestSchema.parse({
@@ -137,6 +147,21 @@ export async function prepareBrowserExecution(
       "The simulation does not match the reviewed outer gas limit and price. Simulate again.",
     );
   assertInspection(proposal, simulation.state);
+  try {
+    assertNativeBatchRuntimeProof(
+      proposal,
+      {
+        chainId: simulation.state.chainId,
+        blockNumber: simulation.state.blockNumber,
+        blockHash: simulation.blockHash,
+      },
+      simulation.nativeBatchRuntime,
+    );
+  } catch {
+    throw new AppError(
+      "The batch helper code does not match this execution simulation. Simulate again.",
+    );
+  }
   if (
     simulation.sender !== wallet.account ||
     simulation.data !== encodeExecuteTransaction(proposal, packedSignatures)
@@ -173,6 +198,12 @@ function material(plan: BrowserExecutionPlan): string {
       singleton: attestation.singleton,
       singletonCodeHash: attestation.singletonCodeHash,
     },
+    nativeBatchRuntime: plan.simulation.nativeBatchRuntime
+      ? {
+          address: plan.simulation.nativeBatchRuntime.address,
+          codeHash: plan.simulation.nativeBatchRuntime.codeHash,
+        }
+      : undefined,
   });
 }
 function declined(error: unknown): boolean {

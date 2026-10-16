@@ -24,26 +24,31 @@ export interface NativeCurrency {
   nativeCurrencyDecimals: number;
 }
 
+/** Plain native units only; never round excess fractional precision. */
+export function nativeAmount(amount: string, currency: NativeCurrency): string {
+  if (
+    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(amount) ||
+    (amount.split(".")[1]?.length ?? 0) > currency.nativeCurrencyDecimals
+  )
+    throw new AppError(
+      `Enter a ${currency.nativeCurrencySymbol} amount with at most ${currency.nativeCurrencyDecimals} decimal places.`,
+    );
+  return parseUnits(amount, currency.nativeCurrencyDecimals).toString();
+}
+
 export function callProposal(
   safe: SafeStateSnapshot,
   draft: CallDraft,
   currency: NativeCurrency,
 ): SafeProposal {
-  if (
-    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(draft.amount) ||
-    (draft.amount.split(".")[1]?.length ?? 0) > currency.nativeCurrencyDecimals
-  ) {
-    throw new AppError(
-      `Enter a ${currency.nativeCurrencySymbol} amount with at most ${currency.nativeCurrencyDecimals} decimal places.`,
-    );
-  }
+  const value = nativeAmount(draft.amount, currency);
   try {
     return createProposal({
       chainId: safe.chainId,
       safe: safe.safe,
       transaction: {
         to: draft.to,
-        value: parseUnits(draft.amount, currency.nativeCurrencyDecimals).toString(),
+        value,
         data: draft.data,
         operation: 0,
         safeTxGas: "0",

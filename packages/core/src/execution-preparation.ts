@@ -1,6 +1,11 @@
 import { numberToHex, type Address, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
 import {
+  attestNativeBatchRuntime,
+  requiresNativeBatchRuntime,
+  type NativeBatchRuntimeProof,
+} from "./native-batch.js";
+import {
   attestSafeRuntime,
   type SafeRuntimeAttestation,
   type SafeRuntimeClient,
@@ -149,6 +154,7 @@ async function prepare(
   if (gasLimit !== undefined && gasLimit > cap)
     throw new SafeExecutionPreparationError("Outer gas limit exceeds the pinned block gas limit");
   let attestation: SafeRuntimeAttestation | undefined;
+  let nativeBatchRuntime: NativeBatchRuntimeProof | undefined;
   if (requireRuntimeAttestation) {
     check(options);
     attestation = await attestSafeRuntime({
@@ -159,6 +165,16 @@ async function prepare(
       ...(options.signal ? { signal: options.signal } : {}),
     });
     check(options);
+    if (requiresNativeBatchRuntime(proposal)) {
+      nativeBatchRuntime = await attestNativeBatchRuntime({
+        client,
+        chainId: state.chainId,
+        blockNumber: state.blockNumber,
+        blockHash,
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      check(options);
+    }
   }
   const packed = await signatures(proposal, state);
   check(options);
@@ -232,7 +248,15 @@ async function prepare(
     throw new SafeExecutionPreparationError(
       "Pinned block changed during Safe execution preparation",
     );
-  return { data, state, gas, gasPrice, blockHash, ...(attestation ? { attestation } : {}) };
+  return {
+    data,
+    state,
+    gas,
+    gasPrice,
+    blockHash,
+    ...(attestation ? { attestation } : {}),
+    ...(nativeBatchRuntime ? { nativeBatchRuntime } : {}),
+  };
 }
 
 /** Validate all supplied owner entries, then simulate the exact outer transaction plan. */
@@ -315,6 +339,7 @@ export async function simulateBrowserSafeExecution(
     gas: result.gas.toString(),
     gasPrice: result.gasPrice.toString(),
     blockHash: result.blockHash,
+    ...(result.nativeBatchRuntime ? { nativeBatchRuntime: result.nativeBatchRuntime } : {}),
     attestation: {
       ...result.attestation,
       blockNumber: result.attestation.blockNumber.toString(),

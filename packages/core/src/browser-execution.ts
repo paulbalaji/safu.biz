@@ -3,6 +3,7 @@ import { zeroAddress, type Hex } from "viem";
 import { proposalSchema, safeTransactionSchema, type SafeProposal } from "./index.js";
 import { proposalInspectionSchema } from "./rpc.js";
 import { safeVersionSchema } from "./versions.js";
+import { nativeBatchRuntimeProofSchema } from "./native-batch.js";
 
 const address = z.lazy(() => safeTransactionSchema.shape.to);
 const decimal = z.lazy(() => safeTransactionSchema.shape.nonce);
@@ -77,8 +78,29 @@ export const browserSimulationResponseSchema = z
     gasPrice: decimal,
     blockHash: hash,
     attestation: runtimeAttestation,
+    nativeBatchRuntime: z.lazy(() => nativeBatchRuntimeProofSchema).optional(),
   })
   .superRefine((result, context) => {
+    const helper = result.nativeBatchRuntime;
+    const inspectedHelper = result.state.nativeBatchRuntime;
+    if (
+      (helper &&
+        (helper.chainId !== result.state.chainId ||
+          helper.blockNumber !== result.state.blockNumber ||
+          helper.blockHash !== result.blockHash)) ||
+      (inspectedHelper &&
+        (!helper ||
+          inspectedHelper.chainId !== helper.chainId ||
+          inspectedHelper.address !== helper.address ||
+          inspectedHelper.codeHash !== helper.codeHash ||
+          inspectedHelper.blockNumber !== helper.blockNumber ||
+          inspectedHelper.blockHash !== helper.blockHash))
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["nativeBatchRuntime"],
+        message: "Native batch runtime evidence does not match the simulation snapshot",
+      });
     if (
       result.attestation.safe !== result.state.safe ||
       result.attestation.version !== result.state.version ||

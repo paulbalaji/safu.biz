@@ -8,6 +8,7 @@ import {
   type SafeProposal,
 } from "./index.js";
 import { safeVersionSchema, SUPPORTED_SAFE_VERSIONS } from "./versions.js";
+import { nativeBatchRuntimeProofSchema } from "./native-batch.js";
 
 export const MAX_SAFE_OWNERS = 256;
 const chainIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -28,10 +29,19 @@ export const safeStateSchema = z
   .refine((state) => state.threshold <= state.owners.length, "Threshold exceeds owner count")
   .refine((state) => new Set(state.owners).size === state.owners.length, "Duplicate Safe owners");
 
-export const proposalInspectionSchema = safeStateSchema.safeExtend({
-  contractHash: hashSchema,
-  nonceMatches: z.boolean(),
-});
+export const proposalInspectionSchema = safeStateSchema
+  .safeExtend({
+    contractHash: hashSchema,
+    nonceMatches: z.boolean(),
+    nativeBatchRuntime: z.lazy(() => nativeBatchRuntimeProofSchema).optional(),
+  })
+  .refine(
+    (state) =>
+      state.nativeBatchRuntime === undefined ||
+      (state.nativeBatchRuntime.chainId === state.chainId &&
+        state.nativeBatchRuntime.blockNumber === state.blockNumber),
+    "Native batch runtime evidence does not match the account snapshot",
+  );
 
 export const configuredChainsSchema = z.strictObject({
   chains: z

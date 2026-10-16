@@ -3,6 +3,7 @@
     "contracts/artifacts/safe-1.5.0/Safe.json",
     "contracts/artifacts/safe-1.5.0/SafeL2.json",
     "contracts/artifacts/safe-1.5.0/SafeProxy.json",
+    "contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json",
     "pnpm-lock.yaml",
     "contracts/**/*.sol",
     "contracts/dependencies/**",

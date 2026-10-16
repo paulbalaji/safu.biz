@@ -18,6 +18,7 @@ import {
   type SafeProposal,
 } from "@safu/core";
 import { z } from "zod";
+import { assertNativeBatchRuntimeProof } from "@safu/core/native-batch";
 import {
   tokenDiscoveryQuerySchema,
   tokenDiscoveryResponseSchema,
@@ -153,6 +154,23 @@ export const api = {
       safeBalanceSchema,
       signal,
     ),
-  inspect: (proposal: SafeProposal, signal: AbortSignal) =>
-    request("/api/proposal/inspect", proposalInspectionSchema, signal, proposal),
+  inspect: async (proposal: SafeProposal, signal: AbortSignal) => {
+    const expected = { ...proposal, transaction: { ...proposal.transaction } };
+    const state = await request(
+      "/api/proposal/inspect",
+      proposalInspectionSchema,
+      signal,
+      expected,
+    );
+    try {
+      assertNativeBatchRuntimeProof(
+        expected,
+        { chainId: state.chainId, blockNumber: state.blockNumber },
+        state.nativeBatchRuntime,
+      );
+    } catch {
+      throw new AppError("The batch helper code could not be verified for this account check.");
+    }
+    return state;
+  },
 };

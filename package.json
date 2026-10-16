@@ -31,7 +31,8 @@
     "safe:versions": "pnpm build && tsx scripts/safe-versions.ts",
     "publication:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication.ts",
     "approval:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/approval-publication.ts",
-    "history:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication-history.ts"
+    "history:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication-history.ts",
+    "app:native-batch-worker": "tsx scripts/native-batch-worker-smoke.ts"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",

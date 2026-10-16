@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "scope": "Exact official EVM helper runtime identity including compiler metadata; not chain presence, recipient identity, execution authority or transaction effects.",
+  "contract": "MultiSendCallOnly",
+  "release": "1.4.1",
+  "address": "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
+  "runtimeBytes": 410,
+  "runtimeCodeHash": "0xecd5bd14a08c5d2122379900b2f272bdf107a7e92423c10dd5fe3254386c9939",
+  "package": {
+    "name": "@safe-global/safe-contracts",
+    "version": "1.4.1",
+    "sourceCommit": "bf943f80fec5ac647159d26161446ac5d716a294",
+    "tarball": "https://registry.npmjs.org/@safe-global/safe-contracts/-/safe-contracts-1.4.1.tgz",
+    "integrity": "sha512-fP1jewywSwsIniM04NsqPyVRFKPMAuirC3ftA/TA4X3Zc5EnwQp/UCJUU2PL/37/z/jMo8UUaJ+pnFNWmMU7dQ==",
+    "license": "LGPL-3.0-only",
+    "licensePath": "contracts/licenses/Safe-LGPL-3.0.txt",
+    "licenseSha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+  },
+  "artifact": {
+    "path": "contracts/artifacts/safe-1.4.1/MultiSendCallOnly.json",
+    "upstreamPath": "package/build/artifacts/contracts/libraries/MultiSendCallOnly.sol/MultiSendCallOnly.json",
+    "bytes": 2224,
+    "sha256": "1cdf585a317b17e50e15c2cde9a41fa5a16b1579076a8a209005924b3cc2a8f2",
+    "runtimeField": "deployedBytecode"
+  },
+  "registry": {
+    "package": "@safe-global/safe-deployments",
+    "version": "1.37.63",
+    "sourceCommit": "7b1fb6d615ab2d2999550ec9166554b180e813e5",
+    "asset": "src/assets/v1.4.1/multi_send_call_only.json",
+    "assetSha256": "d1293c050256088a8d9fe7511f6812ea307cb35a5e7313b46d61c74b61cdbe0d",
+    "deploymentType": "canonical",
+    "license": "MIT"
+  },
+  "fixture": "Owned Anvil may install the pristine deployedBytecode at the canonical address using anvil_setCode. This is local fixture state setup, not canonical deployment creation or public chain availability."
+}

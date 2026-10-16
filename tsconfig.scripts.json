@@ -19,6 +19,8 @@
     "scripts/safe-versions.ts",
     "scripts/publication.ts",
     "scripts/approval-publication.ts",
-    "scripts/publication-history.ts"
+    "scripts/publication-history.ts",
+    "scripts/native-batch-worker-smoke.ts",
+    "apps/app/test/native-batch-worker.browser.ts"
   ]
 }
