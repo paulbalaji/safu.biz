@@ -887,6 +887,7 @@ try {
     assert.ok(approvalFile);
     assert.equal(JSON.parse(await readFile(approvalFile, "utf8")).length, 2);
     await page.getByRole("button", { name: "Back to account", exact: true }).click();
+    assert.equal(await page.getByTestId("review-exit-dialog").count(), 0);
     await page.getByTestId("continue-safe-activity-pending").click();
     await page.getByTestId("safe-activity-row").first().waitFor();
     const epoch = stored.generation;
@@ -1389,8 +1390,40 @@ try {
       },
       Promise.resolve(),
     );
+    const retainedApprovalBytes = await page.getByTestId("signature-output").inputValue();
+    assert.deepEqual(
+      JSON.parse(retainedApprovalBytes),
+      signatures.toSorted((left, right) =>
+        left.owner.toLowerCase().localeCompare(right.owner.toLowerCase()),
+      ),
+    );
+    const retainedSourceBytes = await page.evaluate(
+      (key) => localStorage.getItem(key),
+      activityKey,
+    );
+    const beforeBackInspections = inspectReads(scenario).length;
     await page.getByRole("button", { name: "Back to account", exact: true }).click();
+    await page.getByTestId("review-exit-dialog").waitFor();
+    await fields(page);
+    assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "2 / 2");
+    assert.equal(await page.getByTestId("signature-output").inputValue(), retainedApprovalBytes);
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), activityKey),
+      retainedSourceBytes,
+      "Requesting Back leaves the original source snapshot intact",
+    );
+    assert.equal(inspectReads(scenario).length, beforeBackInspections);
     assert.equal(sourceReads(scenario).length, 4);
+    await page.getByTestId("leave-review").click();
+    await page.getByTestId("safe-activity").waitFor();
+    assert.equal(await page.getByTestId("transaction-review").count(), 0);
+    assert.equal(inspectReads(scenario).length, beforeBackInspections);
+    assert.equal(sourceReads(scenario).length, 4);
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), activityKey),
+      retainedSourceBytes,
+      "Confirmed review exit does not clear the separate source snapshot",
+    );
     await page.getByTestId("clear-safe-activity").click();
     await page.waitForFunction(
       () => document.querySelectorAll("[data-testid=safe-activity-row]").length === 0,

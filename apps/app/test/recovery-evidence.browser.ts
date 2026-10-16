@@ -518,13 +518,51 @@ try {
   );
   assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
   assert.equal(await page.getByTestId("recovery-evidence").count(), 1);
+  const removedApprovalBytes = await page.getByTestId("signature-output").inputValue();
+  assert.deepEqual(JSON.parse(removedApprovalBytes), recovered.signatures);
+  const removedEvidenceText = await page.getByTestId("recovery-evidence").innerText();
+  const beforeRemovedEdit = apiCalls.length;
   await page.getByTestId("edit-transaction").click();
+  await page.getByTestId("review-exit-dialog").waitFor();
+  assert.equal(await page.getByTestId("recovery-evidence").count(), 1);
+  assert.equal(await page.getByTestId("approval-count").innerText(), "1 / 2");
+  assert.equal(await page.getByTestId("signature-output").inputValue(), removedApprovalBytes);
+  assert.equal(await page.getByTestId("recovery-evidence").innerText(), removedEvidenceText);
+  assert.equal(await page.getByTestId("proposal-hash").innerText(), proposal.safeTxHash);
+  assert.equal(apiCalls.length, beforeRemovedEdit, "Asking to discard cannot re-inspect evidence");
+  await page.getByTestId("leave-review").click();
+  await page.getByTestId("proposal-file").waitFor();
   assert.equal(await page.getByTestId("recovery-evidence").count(), 0);
   await upload(page, compact);
   mode = "good";
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("recovery-evidence").waitFor();
+  assert.equal(await page.getByTestId("approval-count").innerText(), "2 / 2");
+  const currentApprovalBytes = await page.getByTestId("signature-output").inputValue();
+  assert.deepEqual(JSON.parse(currentApprovalBytes), recovered.signatures);
+  const currentEvidenceText = await page.getByTestId("recovery-evidence").innerText();
+  const beforeCurrentEdit = apiCalls.length;
   await page.getByTestId("edit-transaction").click();
+  await page.getByTestId("review-exit-dialog").waitFor();
+  assert.equal(await page.getByTestId("recovery-evidence").count(), 1);
+  assert.equal(await page.getByTestId("approval-count").innerText(), "2 / 2");
+  assert.equal(await page.getByTestId("signature-output").inputValue(), currentApprovalBytes);
+  assert.equal(await page.getByTestId("recovery-evidence").innerText(), currentEvidenceText);
+  assert.equal(await page.getByTestId("proposal-hash").innerText(), proposal.safeTxHash);
+  await Promise.all(
+    Object.entries(proposal.transaction).map(async ([field, value]) => {
+      const control = page.getByTestId(`review-${field}`);
+      assert.equal(
+        field === "data" ? await control.inputValue() : (await control.textContent())?.trim(),
+        field === "operation" ? `${value} · CALL` : String(value),
+        `Signed ${field} remains unchanged until confirmed leave`,
+      );
+    }),
+  );
+  assert.equal(apiCalls.length, beforeCurrentEdit, "Exit confirmation makes no new API request");
+  await page.getByTestId("leave-review").click();
+  await page.getByTestId("proposal-file").waitFor();
+  assert.equal(await page.getByTestId("recovery-evidence").count(), 0);
   const beforeBad = inspected.length;
   await upload(page, '{"schemaVersion":"safu.approval-evidence.v1"}');
   await page.getByTestId("import-proposal").click();
@@ -540,6 +578,7 @@ try {
   assert.equal(await page.getByTestId("recovery-evidence").count(), 0);
   assert.equal(await page.getByTestId("approval-count").innerText(), "0 / 2");
   await page.getByTestId("edit-transaction").click();
+  assert.equal(await page.getByTestId("review-exit-dialog").count(), 0);
   await upload(page, evidenceText);
   mode = "held";
   holdReached = newHold();
@@ -557,6 +596,7 @@ try {
   assert.equal(await page.getByTestId("recovery-evidence").count(), 0);
   assert.equal(await page.getByTestId("approval-count").innerText(), "0 / 2");
   await page.getByTestId("edit-transaction").click();
+  assert.equal(await page.getByTestId("review-exit-dialog").count(), 0);
   await upload(page, evidenceText);
   mode = "held";
   holdReached = newHold();
@@ -583,7 +623,8 @@ try {
     sameHashRefreshRetained: true,
     removedOwnerExcluded: true,
     staleNonceRefused: true,
-    editClearsEvidence: true,
+    editPreservesEvidenceUntilExplicitDiscard: true,
+    emptyCollectionEditsRemainDirect: true,
     malformedAndUnsupportedNoRpc: true,
     ordinaryProposalUnchanged: true,
     changedFileAndHomeDiscardOldCompletion: true,
