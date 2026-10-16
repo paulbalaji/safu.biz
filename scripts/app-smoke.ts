@@ -1621,6 +1621,7 @@ async function main() {
     async function home() {
       await page.getByTestId("account-home").click();
       await page.getByTestId("home-view").waitFor({ state: "visible" });
+      assert.equal(new URL(page.url()).pathname, "/", "Home navigation updates the URL");
     }
     async function send() {
       await page.getByTestId("send-transaction").click();
@@ -2559,6 +2560,7 @@ async function main() {
       .waitFor({ state: "visible" });
     await unavailablePage.getByTestId("remove-saved-safe").click();
     await unavailablePage.getByTestId("home-view").waitFor({ state: "visible" });
+    assert.equal(new URL(unavailablePage.url()).pathname, "/");
     assert.equal(
       await unavailablePage
         .locator(`[data-testid="saved-safe-card"][data-safe-address="${otherSafe}"]`)
@@ -2749,6 +2751,9 @@ async function main() {
       sourceReturned = true;
     });
     async function clearImports() {
+      // Discovery and Manage have their own URLs; reload preserves those routes.
+      // Enter Home before this deliberately Home-only storage reset.
+      await home();
       await page.evaluate(() => localStorage.removeItem("safu.saved-safes.v1"));
       await page.reload();
       await page.getByTestId("home-view").waitFor({ state: "visible" });
@@ -3026,6 +3031,7 @@ async function main() {
     const signaturesBeforeExecution = signingRequests.length;
     walletAccount = deployer.address; // A nonowner payer submits the owner quorum.
     await emitWalletEvent(page, "accountsChanged", [walletAccount]);
+    await home();
     await page.reload();
     await page.getByTestId("home-view").waitFor();
     const officialProxy = await officialArtifact("SafeProxy");
@@ -3350,6 +3356,7 @@ async function main() {
       !walletMethods.includes("wallet_sendTransaction") && !walletMethods.includes("personal_sign"),
     );
     await page.reload();
+    await page.getByTestId("account-overview").filter({ hasText: officialBase.address }).waitFor();
     await page.getByTestId("submission-hash").waitFor();
     assert.equal(
       await page.getByTestId("submission-hash").inputValue(),

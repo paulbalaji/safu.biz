@@ -202,6 +202,12 @@ const inspectReads = (scenario: Scenario) =>
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname === "/blank") {
+      response
+        .writeHead(200, { "Content-Type": "text/html" })
+        .end("<!doctype html><title>Storage controller</title>");
+      return;
+    }
     const file = resolve(
       dist,
       url.pathname === "/" ||
@@ -485,6 +491,8 @@ async function start(
     );
     await page.reload();
   }
+  await page.getByTestId("home-view").waitFor();
+  await frames(page);
   return page;
 }
 async function openSaved(page: Page, name = "Treasury") {
@@ -744,6 +752,7 @@ try {
     await assertEventually(() => scenario.entered === true);
     const controller = await orphanContext.newPage();
     await controller.goto(`${origin}/blank`);
+    assert.equal(await controller.locator("script").count(), 0, "The controller runs no app");
     await controller.evaluate(() => {
       void navigator.locks.request(
         "safu.safe-activity",
