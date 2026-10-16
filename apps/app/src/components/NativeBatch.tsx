@@ -5,6 +5,7 @@ import {
   type NativeBatchPayment,
   type NativeBatchRuntimeProof,
 } from "@safu/core/native-batch";
+import { useReviewFeedbackScroll } from "../use-review-feedback-scroll.js";
 import { nativeAmount, type NativeCurrency } from "../proposals.js";
 import "./NativeBatch.css";
 
@@ -38,6 +39,7 @@ export function NativeBatchComposer({
   reviewError?: string | undefined;
 }) {
   const [error, setError] = useState<string>();
+  const reviewButton = useReviewFeedbackScroll(reviewError);
   const [announcement, setAnnouncement] = useState("");
   const rows = useRef(new Map<number, HTMLLIElement>());
   const addButton = useRef<HTMLButtonElement>(null);
@@ -236,6 +238,7 @@ export function NativeBatchComposer({
       )}
       <button
         className="button button-dark"
+        ref={reviewButton}
         data-testid="review-native-batch"
         aria-describedby={reviewError ? "native-batch-review-error" : undefined}
         disabled={

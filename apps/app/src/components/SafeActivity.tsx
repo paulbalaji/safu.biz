@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatUnits } from "viem";
-import type { ConfiguredChains } from "@safu/core";
+import type { ConfiguredChains, SafeTokenSnapshot } from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
   safeImportQuerySchema,
@@ -10,6 +10,8 @@ import {
 } from "@safu/core/safe-import";
 import { activityScope, safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
 import { downloadJson } from "../proposals.js";
+import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
+import { summarizeTransaction } from "../transaction-summary.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
 import "./SafeActivity.css";
 
@@ -23,6 +25,18 @@ export interface ActivityReviewFeedback {
 
 interface Props {
   layout?: "embedded" | "transactions";
+  active?: boolean | undefined;
+  currentNonce?: string | undefined;
+  selectedKind?: TransactionKind | undefined;
+  selectedHash?: SafeImportRow["proposal"]["safeTxHash"] | undefined;
+  selectedOwner?: SafeImportPage["safe"] | undefined;
+  tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
+  onSelectKind?(kind: TransactionKind): void;
+  onSelectTransaction?(
+    kind: TransactionKind,
+    hash?: SafeImportRow["proposal"]["safeTxHash"],
+    owner?: SafeImportPage["safe"],
+  ): void;
   scope: Pick<SafeImportQuery, "chainId" | "safe">;
   account?: SafeActivityAccount | undefined;
   transient?: SafeImportPage | undefined;
@@ -54,11 +68,29 @@ const unavailable = {
   auth_required: "The source requires API access. Previously imported records are unchanged.",
 };
 
+function approvalGroups(candidates: SafeImportRow["approvalCandidates"]) {
+  const groups = new Map<SafeImportPage["safe"], SafeImportRow["approvalCandidates"]>();
+  for (const candidate of candidates) {
+    const existing = groups.get(candidate.owner);
+    if (existing) existing.push(candidate);
+    else groups.set(candidate.owner, [candidate]);
+  }
+  return groups;
+}
+
 export function SafeActivity(props: Props) {
   return <ScopedSafeActivity key={activityScope(props.scope)} {...props} />;
 }
 function ScopedSafeActivity({
   layout = "embedded",
+  active = true,
+  currentNonce,
+  selectedKind: routedKind,
+  selectedHash,
+  selectedOwner,
+  tokenSnapshots,
+  onSelectKind,
+  onSelectTransaction,
   scope,
   account,
   transient,
@@ -78,7 +110,9 @@ function ScopedSafeActivity({
   onExportTransient,
 }: Props) {
   const tabsId = useId();
-  const [selectedKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
+  const hasTabs = layout === "transactions" && selectedHash === undefined;
+  const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
+  const selectedKind = routedKind ?? localKind;
   const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
   const [downloadError, setDownloadError] = useState<string>();
   const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();
@@ -99,6 +133,7 @@ function ScopedSafeActivity({
       busy ||
       importing ||
       paused ||
+      selectedHash !== undefined ||
       !onAutoContinue ||
       typeof IntersectionObserver === "undefined"
     )
@@ -151,22 +186,52 @@ function ScopedSafeActivity({
     scope,
     layout,
     selectedKind,
+    selectedHash,
   ]);
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
-  const pages = [...(current?.pages ?? [])];
-  if (localPage?.status === "ok") {
-    const index = pages.findIndex(
-      (page) => page.kind === localPage.kind && page.offset === localPage.offset,
-    );
-    if (index < 0) pages.push(localPage);
-    else pages[index] = localPage;
-  }
-  const displayed = safeActivityRows({ ...scope, pages });
+  const pages = useMemo(() => {
+    const retained = [...(current?.pages ?? [])];
+    if (localPage?.status === "ok") {
+      const index = retained.findIndex(
+        (page) => page.kind === localPage.kind && page.offset === localPage.offset,
+      );
+      if (index < 0) retained.push(localPage);
+      else retained[index] = localPage;
+    }
+    return retained;
+  }, [current, localPage]);
+  const displayed = useMemo(
+    () => safeActivityRows({ ...scope, pages }),
+    [scope.chainId, scope.safe, pages],
+  );
+  const summaries = useMemo(
+    () =>
+      new Map(
+        (active ? displayed : []).map(({ row }) => [
+          row.proposal.safeTxHash,
+          summarizeTransaction(row.proposal, {
+            ...(currency?.chainId === scope.chainId ? { nativeCurrency: currency } : {}),
+            ...(tokenSnapshots ? { tokens: tokenSnapshots } : {}),
+          }),
+        ]),
+      ),
+    [active, displayed, currency, scope.chainId, tokenSnapshots],
+  );
+  const detailKind = selectedHash
+    ? (displayed.find((item) => item.row.proposal.safeTxHash === selectedHash)?.page.kind ??
+      selectedKind)
+    : selectedKind;
+  useEffect(() => {
+    if (!selectedHash || !selectedOwner) return;
+    const element = document.getElementById(`approval-${selectedOwner}`);
+    element?.focus();
+  }, [selectedHash, selectedOwner, pages]);
   function selectKind(kind: SafeImportQuery["kind"]) {
     if (kind === selectedKind) return;
-    setSelectedKind(kind);
+    if (onSelectKind) onSelectKind(kind);
+    else setSelectedKind(kind);
     setExpandedHash(undefined);
   }
   useEffect(() => {
@@ -196,24 +261,14 @@ function ScopedSafeActivity({
       aria-busy={busy || importing}
     >
       <div className="safe-activity-heading">
-        <h2 id="safe-activity-heading">
+        <h2
+          id="safe-activity-heading"
+          className={layout === "transactions" ? "sr-only" : undefined}
+        >
           {layout === "transactions" ? "Transactions" : "Imported transactions"}
         </h2>
-        {(current || localPage) && (
-          <button
-            className="text-button"
-            data-testid="clear-safe-activity"
-            disabled={busy}
-            onClick={onClear}
-          >
-            Clear snapshot
-          </button>
-        )}
       </div>
-      <p className="safe-activity-note">
-        Recent Safe index pages, kept in this browser. Existing pages are not refreshed
-        automatically.
-      </p>
+
       {warning && (
         <p className="message" role="status" data-testid="safe-activity-warning">
           {warning}
@@ -230,7 +285,42 @@ function ScopedSafeActivity({
           {downloadError}
         </p>
       )}
-      {layout === "transactions" && (
+      {selectedHash && onSelectTransaction && (
+        <a
+          className="back-link transaction-back"
+          href={buildRoute(safeRoute(scope, "transactions", detailKind))}
+          onClick={(event) => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            event.preventDefault();
+            onSelectTransaction(detailKind);
+          }}
+        >
+          ← All transactions
+        </a>
+      )}
+      {selectedHash && !displayed.some((item) => item.row.proposal.safeTxHash === selectedHash) && (
+        <div
+          className="transaction-unavailable"
+          data-testid="transaction-unavailable"
+          role="status"
+        >
+          <h3>{importing ? "Looking for this transaction…" : "Transaction not available here"}</h3>
+          <p>
+            {importing
+              ? "Checking the imported pages for this Safe."
+              : "This browser has no retained proposal matching this Safe and transaction hash. Import its transaction file, or return to the queue to load more records."}
+          </p>
+          <code>{selectedHash}</code>
+        </div>
+      )}
+      {layout === "transactions" && !selectedHash && (
         <div className="safe-activity-tabs" role="tablist" aria-label="Transaction categories">
           {(["pending", "history"] as const).map((kind) => (
             <button
@@ -285,7 +375,23 @@ function ScopedSafeActivity({
             : lastAttempt?.status !== "ok"
               ? lastAttempt
               : undefined;
-        const rows = displayed.filter((item) => item.page.kind === kind);
+        const rows = displayed
+          .filter(
+            (item) =>
+              item.page.kind === kind &&
+              (!selectedHash || item.row.proposal.safeTxHash === selectedHash),
+          )
+          .sort((left, right) =>
+            kind === "pending"
+              ? BigInt(left.row.proposal.transaction.nonce) <
+                BigInt(right.row.proposal.transaction.nonce)
+                ? -1
+                : BigInt(left.row.proposal.transaction.nonce) >
+                    BigInt(right.row.proposal.transaction.nonce)
+                  ? 1
+                  : left.row.proposal.safeTxHash.localeCompare(right.row.proposal.safeTxHash)
+              : 0,
+          );
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
         const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
         const next = failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0);
@@ -294,13 +400,18 @@ function ScopedSafeActivity({
             className="safe-activity-category"
             key={kind}
             data-testid={`safe-activity-${kind}`}
-            hidden={layout === "transactions" && selectedKind !== kind}
-            id={layout === "transactions" ? `${tabsId}-panel-${kind}` : undefined}
-            role={layout === "transactions" ? "tabpanel" : undefined}
-            aria-labelledby={layout === "transactions" ? `${tabsId}-${kind}` : undefined}
-            tabIndex={layout === "transactions" ? 0 : undefined}
+            hidden={
+              layout === "transactions" &&
+              (selectedHash ? rows.length === 0 : selectedKind !== kind)
+            }
+            id={hasTabs ? `${tabsId}-panel-${kind}` : undefined}
+            role={hasTabs ? "tabpanel" : undefined}
+            aria-labelledby={hasTabs ? `${tabsId}-${kind}` : undefined}
+            tabIndex={hasTabs ? 0 : undefined}
           >
-            <div className="safe-activity-category-heading">
+            <div
+              className={layout === "transactions" ? "sr-only" : "safe-activity-category-heading"}
+            >
               <h3>{kind === "pending" ? "Imported proposals" : "Recent multisig history"}</h3>
               <span className="quiet-badge">
                 {kind === "pending" ? "Pending when imported" : "Source reports"}
@@ -314,15 +425,6 @@ function ScopedSafeActivity({
             {!latest && (
               <p className="safe-activity-status">
                 {failure ? "This category was not imported." : "Transactions not imported."}
-              </p>
-            )}
-            {latest && (
-              <p className="safe-activity-source" data-testid="safe-activity-source">
-                Safe Transaction Service · imported{" "}
-                <time dateTime={latest.retrievedAt}>
-                  {new Date(latest.retrievedAt).toLocaleString()}
-                </time>
-                . Partial source pages; not a complete account history.
               </p>
             )}
             {rejected > 0 && (
@@ -350,7 +452,10 @@ function ScopedSafeActivity({
                   reviewFeedback.hash === row.proposal.safeTxHash
                     ? reviewFeedback
                     : undefined;
-                const expanded = expandedHash === row.proposal.safeTxHash;
+                const expanded =
+                  selectedHash === row.proposal.safeTxHash ||
+                  expandedHash === row.proposal.safeTxHash;
+                const summary = summaries.get(row.proposal.safeTxHash);
                 const detailsId = `activity-calldata-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 const feedbackId = `activity-review-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 return (
@@ -360,25 +465,59 @@ function ScopedSafeActivity({
                     data-proposal-hash={row.proposal.safeTxHash}
                   >
                     <div className="safe-activity-transaction">
-                      <strong className="safe-activity-nonce">
-                        Nonce {row.proposal.transaction.nonce}
-                      </strong>
-                      <span className="safe-activity-value">
-                        {row.proposal.transaction.operation === 1
-                          ? "Raw value field"
-                          : "Native value"}{" "}
-                        {currency?.chainId === scope.chainId
-                          ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
-                          : `${row.proposal.transaction.value} base units`}
+                      <a
+                        className="safe-activity-nonce"
+                        href={buildRoute(
+                          safeRoute(scope, "transactions", kind, row.proposal.safeTxHash),
+                        )}
+                        onClick={(event) => {
+                          if (
+                            !onSelectTransaction ||
+                            event.button !== 0 ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey
+                          )
+                            return;
+                          event.preventDefault();
+                          onSelectTransaction(kind, row.proposal.safeTxHash);
+                        }}
+                      >
+                        <span>Nonce {row.proposal.transaction.nonce}</span>
+                        {kind === "pending" && currentNonce !== undefined && (
+                          <small
+                            title={`Compared with observed Safe nonce ${currentNonce}; Review checks fresh state.`}
+                            data-testid="activity-nonce-position"
+                          >
+                            {BigInt(row.proposal.transaction.nonce) < BigInt(currentNonce)
+                              ? "Older nonce"
+                              : BigInt(row.proposal.transaction.nonce) > BigInt(currentNonce)
+                                ? "Queued"
+                                : "Next"}
+                          </small>
+                        )}
+                      </a>
+                      <span
+                        className="safe-activity-value"
+                        title={
+                          currency?.chainId === scope.chainId
+                            ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol} · ${row.proposal.transaction.value} base units`
+                            : `${row.proposal.transaction.value} base units`
+                        }
+                      >
+                        {summary?.amount ??
+                          (row.proposal.transaction.value === "0"
+                            ? ""
+                            : currency?.chainId === scope.chainId
+                              ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+                              : `${row.proposal.transaction.value} base units`)}
                       </span>
-                      <span className="safe-activity-kind">
-                        {row.proposal.transaction.operation === 1
-                          ? "Delegate call"
-                          : row.proposal.transaction.data === "0x"
-                            ? "Native call"
-                            : "Contract call"}
+                      <span className="safe-activity-kind">{summary?.title ?? "Transaction"}</span>
+                      <span className="safe-activity-target" title={row.proposal.transaction.to}>
+                        {summary?.secondary ??
+                          `${row.proposal.transaction.to.slice(0, 6)}…${row.proposal.transaction.to.slice(-4)}`}
                       </span>
-                      <code className="safe-activity-target">{row.proposal.transaction.to}</code>
                       {layout === "transactions" && (
                         <>
                           <span className="safe-activity-candidates">
@@ -396,8 +535,14 @@ function ScopedSafeActivity({
                           </span>
                         </>
                       )}
-                      <details className="safe-activity-row-details">
+                      <details className="safe-activity-row-details" hidden={!expanded}>
                         <summary>Source details</summary>
+                        {summary?.qualifiers.map((qualifier, index) => (
+                          <p key={index}>{qualifier}</p>
+                        ))}
+                        <p>
+                          Signed target <code>{row.proposal.transaction.to}</code>
+                        </p>
                         <p>Safe transaction hash</p>
                         <code>{row.proposal.safeTxHash}</code>
                         <p>
@@ -433,19 +578,40 @@ function ScopedSafeActivity({
                           </>
                         )}
                       </details>
-                      <button
-                        type="button"
+                      <a
                         className="text-button safe-activity-details-toggle"
+                        href={buildRoute(
+                          safeRoute(
+                            scope,
+                            "transactions",
+                            kind,
+                            expanded ? undefined : row.proposal.safeTxHash,
+                          ),
+                        )}
                         data-testid="toggle-activity-details"
                         aria-expanded={expanded}
                         aria-controls={expanded ? detailsId : undefined}
                         aria-label={`${expanded ? "Hide calldata details" : "Calldata details"} for nonce ${row.proposal.transaction.nonce}`}
-                        onClick={() =>
-                          setExpandedHash(expanded ? undefined : row.proposal.safeTxHash)
-                        }
+                        onClick={(event) => {
+                          if (
+                            event.button !== 0 ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey
+                          )
+                            return;
+                          event.preventDefault();
+                          if (onSelectTransaction)
+                            onSelectTransaction(
+                              kind,
+                              expanded ? undefined : row.proposal.safeTxHash,
+                            );
+                          else setExpandedHash(expanded ? undefined : row.proposal.safeTxHash);
+                        }}
                       >
-                        {expanded ? "Hide calldata details" : "Calldata details"}
-                      </button>
+                        {expanded ? "Close details" : "Details"}
+                      </a>
                     </div>
                     {kind === "pending" && (
                       <div className="safe-activity-review-action">
@@ -487,6 +653,64 @@ function ScopedSafeActivity({
                         )}
                       </div>
                     )}
+                    {expanded && row.approvalCandidates.length > 0 && (
+                      <section className="transaction-approval-candidates">
+                        <h3>Imported approvals</h3>
+                        <p>
+                          Signature candidates from the source. Review verifies their bytes and
+                          current ownership.
+                        </p>
+                        {[...approvalGroups(row.approvalCandidates)].map(([owner, candidates]) => (
+                          <details
+                            id={`approval-${owner}`}
+                            tabIndex={-1}
+                            key={owner}
+                            open={selectedOwner === owner}
+                            data-testid="activity-approval"
+                          >
+                            <summary>
+                              <a
+                                href={buildRoute(
+                                  safeRoute(
+                                    scope,
+                                    "transactions",
+                                    kind,
+                                    row.proposal.safeTxHash,
+                                    owner,
+                                  ),
+                                )}
+                                onClick={(event) => {
+                                  if (
+                                    !onSelectTransaction ||
+                                    event.button !== 0 ||
+                                    event.metaKey ||
+                                    event.ctrlKey ||
+                                    event.shiftKey ||
+                                    event.altKey
+                                  )
+                                    return;
+                                  event.preventDefault();
+                                  onSelectTransaction(kind, row.proposal.safeTxHash, owner);
+                                }}
+                              >
+                                {owner}
+                              </a>
+                              {candidates.length > 1 && (
+                                <span> · {candidates.length} candidates</span>
+                              )}
+                            </summary>
+                            {candidates.map((candidate, index) => (
+                              <code key={index}>{candidate.signature}</code>
+                            ))}
+                          </details>
+                        ))}
+                      </section>
+                    )}
+                    {expanded &&
+                      selectedOwner &&
+                      !row.approvalCandidates.some((entry) => entry.owner === selectedOwner) && (
+                        <p role="status">No retained approval candidate for this owner.</p>
+                      )}
                     {expanded && (
                       <SafeActivityDetails
                         id={detailsId}
@@ -499,7 +723,7 @@ function ScopedSafeActivity({
               })}
             </ol>
             <div className="safe-activity-page-actions">
-              {next !== null && failure?.status !== "unsupported" && (
+              {!selectedHash && next !== null && failure?.status !== "unsupported" && (
                 <button
                   ref={(button) => {
                     moreButtons.current[kind] = button;
@@ -529,7 +753,34 @@ function ScopedSafeActivity({
         );
       })}
       <details className="safe-activity-retention">
-        <summary>Source, coverage and local storage</summary>
+        <summary>Source and storage</summary>
+        <p className="safe-activity-note">
+          Recent Safe index pages, kept in this browser. Existing pages are not refreshed
+          automatically.
+        </p>
+        {(current || localPage) && (
+          <button
+            className="text-button"
+            data-testid="clear-safe-activity"
+            disabled={busy}
+            onClick={onClear}
+          >
+            Clear snapshot
+          </button>
+        )}
+        {pages
+          .filter((page) => page.status === "ok")
+          .map((page) => (
+            <p
+              className="safe-activity-source"
+              data-testid="safe-activity-source"
+              key={`${page.kind}:${page.offset}`}
+            >
+              Safe Transaction Service · imported{" "}
+              <time dateTime={page.retrievedAt}>{new Date(page.retrievedAt).toLocaleString()}</time>
+              . Partial source pages; not a complete account history.
+            </p>
+          ))}
         <p>
           Public proposals and compatible approval records remain in this browser until you clear
           the snapshot or remove the Safe. Browser storage may be cleared independently. Download

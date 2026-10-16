@@ -1,4 +1,9 @@
-import { openActivityCategory, openTransactionAction } from "./account-ui-fixture.js";
+import {
+  revealDecodingOptions,
+  revealExactTransactionFields,
+  openActivityCategory,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -169,7 +174,15 @@ const server = createServer((request, response) => {
       });
     }
     assert.ok(!url.pathname.startsWith("/api/"), `Unexpected API ${url.pathname}`);
-    const file = resolve(assets, url.pathname === "/" ? "index.html" : `.${url.pathname}`);
+    const file = resolve(
+      assets,
+      url.pathname === "/" ||
+        (request.headers.accept?.includes("text/html") &&
+          !url.pathname.startsWith("/api/") &&
+          extname(url.pathname) === "")
+        ? "index.html"
+        : `.${url.pathname}`,
+    );
     assert.ok(file.startsWith(assets + sep));
     response.setHeader(
       "Content-Type",
@@ -188,6 +201,7 @@ const server = createServer((request, response) => {
   });
 });
 async function signedFields(page: Page, input: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(input.transaction).map(async ([name, value]) => {
       const field = page.getByTestId(`review-${name}`);
@@ -349,6 +363,7 @@ try {
       );
       await signedFields(page, proposal(other));
       empty = true;
+      await revealDecodingOptions(page.getByTestId("lookup-contract-abi"));
       await page.getByTestId("lookup-contract-abi").click();
       await page.getByTestId("contract-abi-empty").waitFor();
       await page.getByTestId("function-lookup-result").waitFor();

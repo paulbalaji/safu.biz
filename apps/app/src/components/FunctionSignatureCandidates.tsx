@@ -68,30 +68,35 @@ export function FunctionSignatureCandidates({
 
   return (
     <div className="function-lookup" data-testid="function-lookup">
-      <div className="function-lookup-actions">
-        <button
-          type="button"
-          className="text-button"
-          data-testid="lookup-function"
-          disabled={pending}
-          onClick={() => void lookup()}
-        >
-          {pending
-            ? "Looking up function…"
-            : result
-              ? "Refresh function candidates"
-              : "Look up function candidates"}
+      <details className="explanation-decode-options" data-testid="function-decode-options">
+        <summary>Function decode options</summary>
+        <div className="explanation-decode-options-body">
+          <div className="function-lookup-actions">
+            <button
+              type="button"
+              className="text-button"
+              data-testid="lookup-function"
+              disabled={pending}
+              onClick={() => void lookup()}
+            >
+              {pending
+                ? "Looking up function…"
+                : result
+                  ? "Refresh function candidates"
+                  : "Look up function candidates"}
+            </button>
+          </div>
+          <p className="function-lookup-note">
+            Sends only {data.slice(0, 10)} to 4byte.directory through Safu. Results do not verify
+            the target or what it will do.
+          </p>
+        </div>
+      </details>
+      {pending && (
+        <button type="button" className="text-button" onClick={cancel}>
+          Cancel lookup
         </button>
-        {pending && (
-          <button type="button" className="text-button" onClick={cancel}>
-            Cancel lookup
-          </button>
-        )}
-      </div>
-      <p className="function-lookup-note">
-        Sends only {data.slice(0, 10)} to 4byte.directory through Safu. Results do not verify the
-        target or what it will do.
-      </p>
+      )}
       <div aria-live="polite" aria-atomic="false" aria-busy={pending}>
         {error && (
           <p className="function-lookup-error" role="status" data-testid="function-lookup-error">

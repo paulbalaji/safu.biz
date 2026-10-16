@@ -1,8 +1,8 @@
 .tracked-tokens {
-  margin-block: 24px;
+  margin-block: 18px;
   border: 1px solid var(--line);
   background: var(--paper);
-  padding: 25px;
+  padding: 22px;
   min-width: 0;
 }
 .tracked-token-heading {
@@ -13,27 +13,18 @@
 }
 .tracked-token-heading h2 {
   font-size: 23px;
-  margin-bottom: 0;
-}
-.tracked-token-heading .eyebrow {
-  margin-bottom: 8px;
+  margin: 0;
 }
 .tracked-token-tools {
   display: flex;
   align-items: center;
   gap: 18px;
 }
-.tracked-token-empty {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 24px 0 0;
-  line-height: 1.8;
-}
 .tracked-token-table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  margin-top: 22px;
+  margin-top: 20px;
   text-align: left;
 }
 .tracked-token-table th {
@@ -46,13 +37,13 @@
   width: 43%;
 }
 .tracked-token-table th:nth-child(2) {
-  width: 30%;
+  width: 37%;
 }
 .tracked-token-table th:last-child {
   text-align: right;
 }
 .tracked-token-table td {
-  padding: 16px 8px;
+  padding: 14px 8px;
   border-top: 1px solid var(--line);
   vertical-align: middle;
   overflow-wrap: anywhere;
@@ -76,11 +67,26 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.tracked-token-contract summary {
+.tracked-token-details-trigger {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
   font: 10px/1.7 var(--mono);
   color: var(--muted);
   cursor: pointer;
   overflow-wrap: anywhere;
+  text-align: left;
+}
+.tracked-token-details-trigger[aria-expanded="true"] .ui-icon {
+  transform: rotate(180deg);
+}
+.tracked-token-table .tracked-token-details-cell {
+  padding: 14px 16px;
+  background: #eef1e5;
+}
+.tracked-token-contract {
+  min-width: 0;
 }
 .tracked-token-contract code {
   display: block;
@@ -90,6 +96,19 @@
 }
 .tracked-token-contract p {
   margin: 6px 0 0;
+  font-size: 10px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.tracked-token-management {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+.tracked-token-management .text-button {
+  font-size: 11px;
+  text-align: left;
 }
 .tracked-token-observed {
   overflow-wrap: anywhere;
@@ -98,7 +117,7 @@
   color: var(--muted);
 }
 .tracked-token-balance {
-  font: 13px/1.7 var(--mono);
+  font: 14px/1.5 var(--mono);
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -168,18 +187,18 @@
   overflow-wrap: anywhere;
 }
 .token-review {
-  padding: 25px;
+  padding: 20px;
   border-bottom: 1px solid var(--line);
   background: #eef1e5;
 }
 .token-review h2 {
-  margin-block: 10px 22px;
+  margin-block: 8px 14px;
   font-size: 23px;
 }
 .token-review dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px 22px;
+  gap: 12px 18px;
   margin: 0;
 }
 .token-review dl > div {
@@ -188,7 +207,7 @@
 .token-review dt {
   font-size: 11px;
   color: var(--muted);
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .token-review dd {
   margin: 0;
@@ -201,6 +220,17 @@
 .token-review .field-note {
   margin-bottom: 0;
 }
+.token-review-details {
+  margin-top: 12px;
+}
+.token-review-details > summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+}
+.token-review-details > dl {
+  margin-top: 12px;
+}
 @media (max-width: 620px) {
   .tracked-token-actions {
     flex-direction: column;
@@ -208,16 +238,16 @@
     gap: 2px;
   }
   .tracked-token-table th:first-child {
-    width: 40%;
+    width: 42%;
   }
   .tracked-token-table th:nth-child(2) {
-    width: 32%;
+    width: 34%;
   }
   .tracked-token-table td {
     padding-block: 14px;
   }
   .tracked-token-balance {
-    font-size: 12px;
+    font-size: 11px;
   }
 }
 @media (max-width: 480px) {
@@ -225,12 +255,9 @@
     padding: 16px;
   }
   .token-review {
-    padding: 21px;
+    padding: 18px;
   }
   .tracked-token-heading {
-    gap: 12px;
-  }
-  .tracked-token-tools {
     gap: 12px;
   }
   .tracked-token-table th,

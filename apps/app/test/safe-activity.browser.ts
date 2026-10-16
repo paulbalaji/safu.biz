@@ -1,4 +1,9 @@
-import { openAccountSection, openActivityCategory } from "./account-ui-fixture.js";
+import {
+  revealExactTransactionFields,
+  openAccountSection,
+  openActivityCategory,
+  openActivityStorage,
+} from "./account-ui-fixture.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -198,7 +203,21 @@ const inspectReads = (scenario: Scenario) =>
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    const file = resolve(dist, url.pathname === "/" ? "index.html" : `.${url.pathname}`);
+    if (url.pathname === "/blank") {
+      response
+        .writeHead(200, { "Content-Type": "text/html" })
+        .end("<!doctype html><title>Storage controller</title>");
+      return;
+    }
+    const file = resolve(
+      dist,
+      url.pathname === "/" ||
+        (request.headers.accept?.includes("text/html") &&
+          !url.pathname.startsWith("/api/") &&
+          extname(url.pathname) === "")
+        ? "index.html"
+        : `.${url.pathname}`,
+    );
     assert.equal(relative(dist, file).startsWith(".."), false);
     const mime: Record<string, string> = {
       ".html": "text/html",
@@ -242,8 +261,14 @@ async function start(
   const page = await context.newPage();
   const fixturePageId = ++fixturePage;
   let documentRevision = 0;
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) documentRevision += 1;
+  page.on("request", (request) => {
+    // Client-side routes retain this document's automatic-read budget.
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      request.resourceType() === "document"
+    )
+      documentRevision += 1;
   });
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -467,10 +492,16 @@ async function start(
     );
     await page.reload();
   }
+  await page.getByTestId("home-view").waitFor();
+  await frames(page);
   return page;
 }
 async function openSaved(page: Page, name = "Treasury") {
-  await page.getByTestId("saved-safe-card").filter({ hasText: name }).click();
+  const target = name === "Treasury" ? bookmark : otherBookmark;
+  const accountPath = `/safes/${target.chainId}/${target.safe}`;
+  const path = new URL(page.url()).pathname;
+  if (path !== accountPath && !path.startsWith(`${accountPath}/`))
+    await page.getByTestId("saved-safe-card").filter({ hasText: name }).click();
   await openActivityCategory(page);
   await page.getByTestId("safe-activity").waitFor();
   await frames(page);
@@ -486,6 +517,7 @@ async function review(page: Page) {
   );
 }
 async function fields(page: Page) {
+  await revealExactTransactionFields(page);
   await Object.entries(proposal.transaction).reduce<Promise<void>>(async (step, [name, value]) => {
     await step;
     const field = page.getByTestId(`review-${name}`);
@@ -722,6 +754,7 @@ try {
     await assertEventually(() => scenario.entered === true);
     const controller = await orphanContext.newPage();
     await controller.goto(`${origin}/blank`);
+    assert.equal(await controller.locator("script").count(), 0, "The controller runs no app");
     await controller.evaluate(() => {
       void navigator.locks.request(
         "safu.safe-activity",
@@ -1101,7 +1134,11 @@ try {
       if (hold === "source") {
         await openActivityCategory(page, "pending");
         await page.getByTestId("continue-safe-activity-pending").click();
-      } else await page.getByTestId("open-imported-proposal").first().click();
+      } else
+        await page
+          .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+          .getByTestId("open-imported-proposal")
+          .click();
       await assertEventually(() => scenario.entered === true);
       const second = await start(context, scenario, "none");
       await second.evaluate((key) => {
@@ -1256,7 +1293,10 @@ try {
     const scenario: Scenario = { name: "missing-storage-locks", mode: "current", status: "ok" };
     const page = await start(noLocksContext, scenario);
     await openSaved(page);
-    await page.getByTestId("open-imported-proposal").first().click();
+    await page
+      .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+      .getByTestId("open-imported-proposal")
+      .click();
     await page
       .getByTestId("activity-review-error")
       .filter({ hasText: "could not be locked" })
@@ -1446,7 +1486,14 @@ try {
         .count(),
       0,
     );
-    assert.ok((await page.getByTestId("safe-activity").innerText()).includes("1.23456789 ETH"));
+    const amount = page.locator(
+      `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"] .safe-activity-value`,
+    );
+    assert.ok((await amount.innerText()).includes("≈1.2345 ETH"));
+    assert.ok(
+      (await amount.getAttribute("title"))?.includes("1.23456789 ETH"),
+      "Compact rows retain the exact native amount in their accessible value context",
+    );
     await [320, 390, 768, 1280].reduce<Promise<void>>(async (step, width) => {
       await step;
       await page.setViewportSize({ width, height: 900 });
@@ -1563,7 +1610,8 @@ try {
         await refreshed;
         await page.waitForFunction(() =>
           [...document.querySelectorAll<HTMLButtonElement>("button")].some(
-            (button) => button.textContent?.trim() === "Refresh account check" && !button.disabled,
+            (button) =>
+              button.getAttribute("aria-label") === "Refresh account check" && !button.disabled,
           ),
         );
         if (mode === "future" || mode === "consumed")
@@ -1620,7 +1668,10 @@ try {
       retainedSourceBytes,
       "Confirmed review exit does not clear the separate source snapshot",
     );
-    await page.getByTestId("clear-safe-activity").click();
+    {
+      await openActivityStorage(page);
+      await page.getByTestId("clear-safe-activity").click();
+    }
     await page.waitForFunction(
       () => document.querySelectorAll("[data-testid=safe-activity-row]").length === 0,
     );
@@ -1645,7 +1696,10 @@ try {
       const scenario: Scenario = { name: `atomic-${mode}`, mode, status: "ok" };
       const page = await start(context, scenario);
       await openSaved(page);
-      await page.getByTestId("open-imported-proposal").first().click();
+      await page
+        .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+        .getByTestId("open-imported-proposal")
+        .click();
       const rowError = page.getByTestId("activity-review-error");
       await rowError.waitFor();
       const bounds = await rowError.boundingBox();
@@ -1685,7 +1739,10 @@ try {
       };
       const page = await start(context, scenario);
       await openSaved(page);
-      await page.getByTestId("open-imported-proposal").first().click();
+      await page
+        .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
+        .getByTestId("open-imported-proposal")
+        .click();
       await assertEventually(() => scenario.entered === true);
       if (cancel === "home") await page.getByTestId("account-home").click();
       else {
@@ -1856,8 +1913,9 @@ try {
     scenario.status = "ok";
     await openActivityCategory(page, "pending");
     await page.getByTestId("continue-safe-activity-pending").click();
-    await page.getByTestId("safe-activity-row").first().waitFor();
-    await waitForQuiet(page);
+    // Inspect the missing initial History category while recovery is running.
+    // Hidden Queue continuation must not fetch another pending page; the earlier
+    // campaign separately exercises every visible continuation through offset18.
     await openActivityCategory(page, "history");
     await page
       .getByTestId("safe-activity-history")
@@ -1865,6 +1923,11 @@ try {
       .first()
       .waitFor();
     await waitForQuiet(page);
+    assert.equal(
+      await page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row").count(),
+      2,
+      "Successful pending recovery retains both conflicting proposals while History is selected",
+    );
     assert.deepEqual(
       sourceReads(scenario).map((entry) => {
         const query = new URLSearchParams(entry.query);
@@ -1902,7 +1965,10 @@ try {
       await page.evaluate(() => Reflect.set(window, "activityQuota", false));
       await page.getByTestId("account-home").click();
       await openSaved(page, "Operations");
-      await page.getByTestId("clear-safe-activity").click();
+      {
+        await openActivityStorage(page);
+        await page.getByTestId("clear-safe-activity").click();
+      }
       assert.equal(
         await page.getByTestId("continue-activity-import").isDisabled(),
         true,
@@ -2285,6 +2351,8 @@ try {
           () =>
             document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "0 / 2",
         );
+        assert.equal(await page.locator(".review-source-note").isVisible(), true);
+        await revealExactTransactionFields(page);
         assert.match(
           await page.getByTestId("imported-activity-review").innerText(),
           /1 invalid and 2 unsupported/,
@@ -2427,7 +2495,10 @@ try {
           "[data-testid=safe-activity-pending] [data-testid=safe-activity-row]",
         ).length === 1,
     );
-    await page.getByTestId("clear-safe-activity").click();
+    {
+      await openActivityStorage(page);
+      await page.getByTestId("clear-safe-activity").click();
+    }
     await page.waitForFunction(
       () => document.querySelectorAll("[data-testid=safe-activity-row]").length === 0,
     );

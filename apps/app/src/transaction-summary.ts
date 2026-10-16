@@ -1,0 +1,183 @@
+import {
+  decodeProposal,
+  parseProposal,
+  safeTokenSnapshotSchema,
+  type CallCandidate,
+  type SafeProposal,
+  type SafeTokenSnapshot,
+} from "@safu/core";
+import type { Address } from "viem";
+import { assetBalanceLabel } from "./asset-format.js";
+import type { NativeCurrency } from "./proposals.js";
+
+export interface TransactionSummary {
+  title: string;
+  target?: Address;
+  amount?: string;
+  secondary?: string;
+  qualifiers: string[];
+  status: "raw" | "candidate" | "invalid";
+}
+export interface TransactionSummaryOptions {
+  nativeCurrency?: NativeCurrency | undefined;
+  tokens?: readonly SafeTokenSnapshot[] | undefined;
+}
+
+function nativeAmount(value: string, currency: NativeCurrency | undefined) {
+  return currency
+    ? `${assetBalanceLabel(value, currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+    : `${value} native base units`;
+}
+
+function tokenMetadata(proposal: SafeProposal, tokens: readonly SafeTokenSnapshot[] = []) {
+  if (tokens.length > 32) return undefined;
+  const matching: SafeTokenSnapshot[] = [];
+  for (const token of tokens) {
+    const parsed = safeTokenSnapshotSchema.safeParse(token);
+    if (
+      parsed.success &&
+      parsed.data.chainId === proposal.chainId &&
+      parsed.data.safe === proposal.safe &&
+      parsed.data.token === proposal.transaction.to
+    )
+      matching.push(parsed.data);
+  }
+  const first = matching[0];
+  if (
+    matching.some((entry) => entry.decimals !== first?.decimals || entry.symbol !== first?.symbol)
+  )
+    return undefined;
+  return first;
+}
+
+function stringArgument(candidate: CallCandidate, index: number) {
+  const value = candidate.arguments[index]?.value;
+  return typeof value === "string" ? value : undefined;
+}
+
+const callCount = (count: number) => `${count} decoded ${count === 1 ? "call" : "calls"}`;
+
+/** Presentation of canonical calldata candidates, never a simulation or interface attestation. */
+export function summarizeTransaction(
+  input: unknown,
+  options: TransactionSummaryOptions = {},
+): TransactionSummary {
+  let proposal: SafeProposal;
+  try {
+    proposal = parseProposal(input);
+  } catch {
+    return { title: "Transaction", qualifiers: ["Invalid proposal"], status: "invalid" };
+  }
+  const root = decodeProposal(proposal).root;
+  const candidate = root.candidates[0];
+  const qualifiers = candidate ? ["Calldata interpretation; contract behavior unverified"] : [];
+  const base: TransactionSummary = {
+    title: "Contract call",
+    target: root.to,
+    status: candidate ? "candidate" : "raw",
+    qualifiers,
+  };
+  if (root.operation === 1) {
+    qualifiers.push("Runs target code in the Safe's context");
+    if (root.value !== "0") qualifiers.push("Raw value is not forwarded");
+    return {
+      ...base,
+      title: "Delegatecall",
+      ...(root.value === "0"
+        ? {}
+        : { amount: `Raw value: ${nativeAmount(root.value, options.nativeCurrency)}` }),
+      ...(candidate?.kind === "batch_candidate"
+        ? {
+            secondary: `${root.status === "incomplete" ? "Incomplete" : "Possible"} batch · ${callCount(root.children?.length ?? 0)}`,
+          }
+        : { secondary: root.selector ?? "No calldata" }),
+    };
+  }
+  if (root.value !== "0") {
+    base.amount = nativeAmount(root.value, options.nativeCurrency);
+    if (root.data !== "0x") qualifiers.push("Attached native value");
+  }
+  if (root.data === "0x")
+    return { ...base, title: root.value === "0" ? "Call address" : "Native transfer" };
+  if (!candidate || root.status === "incomplete") {
+    if (root.status === "incomplete") qualifiers.push("Incomplete or malformed calldata");
+    return { ...base, ...(root.selector ? { secondary: root.selector } : {}) };
+  }
+  if (candidate.kind === "batch_candidate") {
+    qualifiers.push("Batch implementation and execution context unverified");
+    return {
+      ...base,
+      title: "Possible batch",
+      secondary: callCount(root.children?.length ?? 0),
+    };
+  }
+  const destination = stringArgument(candidate, 0);
+  const quantity = stringArgument(candidate, 1);
+  if (candidate.signature === "transfer(address,uint256)" && quantity !== undefined) {
+    const metadata = tokenMetadata(proposal, options.tokens);
+    const amount =
+      metadata?.decimals === undefined || metadata.decimals === null
+        ? `${quantity} token base units`
+        : `${assetBalanceLabel(quantity, metadata.decimals)} ${metadata.symbol ?? "tokens"}`;
+    return {
+      ...base,
+      title: "Token transfer",
+      amount,
+      ...(destination ? { secondary: `To ${destination}` } : {}),
+      qualifiers: [
+        ...qualifiers,
+        ...(base.amount ? [`Attached native value: ${base.amount}`] : []),
+        ...(metadata?.symbol ? ["Contract-reported token symbol and decimals"] : []),
+      ],
+    };
+  }
+  if (candidate.signature === "approve(address,uint256)")
+    return {
+      ...base,
+      title: "Approval",
+      secondary: `${quantity} units or token ID · ${destination}`,
+      qualifiers: [...qualifiers, "ERC-20 allowance or ERC-721 token approval"],
+    };
+  if (candidate.signature === "transferFrom(address,address,uint256)")
+    return {
+      ...base,
+      title: "Transfer",
+      secondary: `${stringArgument(candidate, 2)} units or token ID · To ${quantity}`,
+      qualifiers: [...qualifiers, "ERC-20 or ERC-721 interpretation"],
+    };
+  if (candidate.signature === "setApprovalForAll(address,bool)")
+    return {
+      ...base,
+      title: candidate.arguments[1]?.value === true ? "Enable operator" : "Revoke operator",
+      ...(destination ? { secondary: destination } : {}),
+      qualifiers: [...qualifiers, "ERC-721 or ERC-1155 interpretation"],
+    };
+  if (candidate.standard === "ERC-721")
+    return {
+      ...base,
+      title: "NFT transfer",
+      secondary: `Token #${stringArgument(candidate, 2)} · To ${quantity}`,
+    };
+  if (candidate.signature === "safeTransferFrom(address,address,uint256,uint256,bytes)")
+    return {
+      ...base,
+      title: "NFT transfer",
+      secondary: `${stringArgument(candidate, 3)} units of #${stringArgument(candidate, 2)} · To ${quantity}`,
+    };
+  if (candidate.signature === "safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)") {
+    const ids = candidate.arguments[2]?.value;
+    const amounts = candidate.arguments[3]?.value;
+    if (!Array.isArray(ids) || !Array.isArray(amounts) || ids.length !== amounts.length)
+      return {
+        ...base,
+        title: "Malformed token batch",
+        qualifiers: [...qualifiers, "Token ID and quantity counts differ"],
+      };
+    return {
+      ...base,
+      title: "NFT batch transfer",
+      secondary: `${ids.length} token IDs · To ${quantity}`,
+    };
+  }
+  return { ...base, ...(root.selector ? { secondary: root.selector } : {}) };
+}

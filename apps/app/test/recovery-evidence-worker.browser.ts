@@ -1,3 +1,4 @@
+import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -36,6 +37,7 @@ function sorted(entries: readonly OwnerSignature[]) {
   return entries.slice().sort((left, right) => (BigInt(left.owner) < BigInt(right.owner) ? -1 : 1));
 }
 async function fields(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
       const element = page.getByTestId(`review-${field}`);
@@ -310,6 +312,7 @@ export async function runRecoveryEvidenceWorkerBrowser(
     await reviewed(execute, input.mainEvidence, compactFile);
     await execute.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
     const proposalDownload = execute.waitForEvent("download");
+    await revealExactTransactionFields(execute);
     await execute.getByTestId("export-proposal").click();
     const proposalPath = await (await proposalDownload).path();
     assert.ok(proposalPath);

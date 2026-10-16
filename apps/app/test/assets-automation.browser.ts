@@ -1,3 +1,4 @@
+import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -287,7 +288,10 @@ async function start(
 }
 const suggestion = (page: Page, token: string) =>
   page.locator(`[data-testid="token-suggestion"][data-token="${token}"]`);
+const details = (page: Page, token: string) =>
+  page.locator(`[data-testid="asset-details-row"][data-token="${token}"]`);
 async function verifyReview(page: Page, expected: SafeProposal) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("transaction-review").waitFor();
   assert.equal(
     (await page.getByTestId("proposal-hash").textContent())?.trim(),
@@ -324,17 +328,74 @@ try {
             const row = suggestion(page, second);
             await row
               .getByTestId("suggested-token-balance")
-              .filter({ hasText: "1.234567890123456789" })
+              .filter({ hasText: /^≈1\.2345$/ })
               .waitFor();
             const balanceBox = await row.getByTestId("suggested-token-balance").boundingBox();
             assert.ok(
-              balanceBox && balanceBox.width > 100 && balanceBox.height < 40,
-              "The complete observed balance must stay readable at every width",
+              balanceBox && balanceBox.width > 0 && balanceBox.height < 40,
+              "The compact observed balance stays on one readable line at every width",
             );
             assert.equal(
               (await row.getByTestId("token-suggestion-symbol").textContent())?.trim(),
               "FRESH",
             );
+            assert.equal(
+              await page.getByRole("table", { name: "Observed asset balances" }).count(),
+              1,
+            );
+            assert.equal(
+              await row.evaluate(
+                (element) =>
+                  element.closest("table") ===
+                    document.querySelector('[data-testid="native-asset-row"]')?.closest("table") &&
+                  element.closest("table") ===
+                    document.querySelector('[data-testid="token-row"]')?.closest("table"),
+              ),
+              true,
+              "Native, tracked and discovered assets belong to one holdings table",
+            );
+            assert.equal(
+              await page.getByRole("heading", { name: "Tokens found", exact: true }).count(),
+              0,
+            );
+            assert.equal(
+              await details(page, second).getByTestId("token-exact-balance").isVisible(),
+              false,
+            );
+            await row.getByTestId("asset-details").click();
+            assert.equal(
+              await row.getByTestId("asset-details").getAttribute("aria-expanded"),
+              "true",
+            );
+            const detailsBox = await details(page, second).boundingBox();
+            const tableBox = await page
+              .getByRole("table", { name: "Observed asset balances" })
+              .boundingBox();
+            assert.ok(
+              detailsBox && tableBox && detailsBox.width >= tableBox.width * 0.95,
+              "Expanded asset details use the table width at every viewport",
+            );
+            assert.equal(
+              (await details(page, second).getByTestId("token-exact-balance").innerText()).trim(),
+              "1.234567890123456789",
+            );
+            assert.equal(
+              (await details(page, second).getByTestId("token-base-units").innerText()).trim(),
+              "1234567890123456789 base units.",
+            );
+            assert.match(
+              await details(page, second).getByTestId("token-suggestion-address").innerText(),
+              new RegExp(second),
+            );
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+              true,
+            );
+            await page.screenshot({
+              path: resolve(output, `${engine}-${width}-asset-details.png`),
+              fullPage: true,
+            });
+            await row.getByTestId("asset-details").click();
             await suggestion(page, zero)
               .getByTestId("suggested-token-balance")
               .filter({ hasText: "0" })
@@ -346,6 +407,20 @@ try {
             assert.equal(
               await suggestion(page, unavailable).getByTestId("send-suggested-token").isDisabled(),
               true,
+            );
+            assert.equal(
+              await suggestion(page, unavailable)
+                .getByTestId("suggested-token-balance")
+                .evaluate((element) => {
+                  const text = element.firstChild;
+                  if (!text || text.nodeType !== Node.TEXT_NODE)
+                    throw new Error("Missing unavailable label");
+                  const range = document.createRange();
+                  range.selectNodeContents(text);
+                  return range.getClientRects().length;
+                }),
+              1,
+              "Unavailable must remain a whole word on narrow screens",
             );
             assert.equal(
               fixture.reads().filter((entry) => entry.path === "/api/token-discovery").length,
@@ -364,7 +439,8 @@ try {
               preferences && !preferences.includes(second),
               "Discovery must not silently track dust",
             );
-            await suggestion(page, zero).getByTestId("hide-suggested-token").click();
+            await suggestion(page, zero).getByTestId("asset-details").click();
+            await details(page, zero).getByTestId("hide-suggested-token").click();
             assert.equal(await suggestion(page, zero).count(), 0);
             assert.equal(
               await page.evaluate(() => localStorage.getItem("safu.tracked-tokens.v1")),
@@ -378,6 +454,21 @@ try {
               path: resolve(output, `${engine}-${width}.png`),
               fullPage: true,
             });
+            const readsBeforeSections = fixture.reads().length;
+            await page.getByTestId("account-assets-nav").click();
+            await frames(page);
+            assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}/assets`);
+            await page.screenshot({
+              path: resolve(output, `${engine}-${width}-assets-page.png`),
+              fullPage: true,
+            });
+            await page.getByTestId("account-overview-nav").click();
+            await frames(page);
+            assert.equal(
+              fixture.reads().length,
+              readsBeforeSections,
+              "Moving between Overview and Assets reuses settled holdings",
+            );
             await row.getByTestId("send-suggested-token").click();
             await page.getByTestId("transaction-to").fill(recipient);
             await page.getByTestId("transaction-value").fill("1.2");
@@ -414,11 +505,12 @@ try {
             await suggestion(page, second).getByTestId("send-suggested-token").waitFor();
             assert.equal(await suggestion(page, zero).count(), 0, "Hide lasts for this Safe visit");
             const readsBeforeTracking = fixture.count();
-            await suggestion(page, second).getByTestId("track-suggested-token").click();
+            await suggestion(page, second).getByTestId("asset-details").click();
+            await details(page, second).getByTestId("track-suggested-token").click();
             await page
               .locator(`[data-testid="token-row"][data-token="${second}"]`)
               .getByTestId("token-balance")
-              .filter({ hasText: "1.234567890123456789" })
+              .filter({ hasText: /^≈1\.2345$/ })
               .waitFor();
             assert.equal(
               fixture.count(),
@@ -473,7 +565,7 @@ try {
               await page.getByTestId("more-token-suggestions").click();
               await page.getByTestId("more-token-suggestions").click();
               await page
-                .getByText("Search limit reached. At most three pages are requested per search.")
+                .getByText("Search limit reached. Refresh to start a new search.")
                 .waitFor();
               assert.equal(
                 fixture.reads().filter((entry) => entry.path === "/api/token-discovery").length,
@@ -574,7 +666,7 @@ try {
               });
               await suggestion(page, second)
                 .getByTestId("suggested-token-balance")
-                .filter({ hasText: "1.234567890123456789" })
+                .filter({ hasText: /^≈1\.2345$/ })
                 .waitFor();
               const before = fixture.count();
               await page.getByTestId("send-transaction").click();
@@ -599,6 +691,9 @@ try {
                 before + 4,
                 "Expired observations are reread once on visible remount",
               );
+              const nativeReadsBeforeRefresh = fixture
+                .reads()
+                .filter((entry) => entry.path === "/api/balance").length;
               await page.getByTestId("refresh-tokens").click();
               await page.waitForFunction(
                 () =>
@@ -609,6 +704,11 @@ try {
                 fixture.count(),
                 before + 8,
                 "Manual refresh invalidates usable and unavailable observations",
+              );
+              assert.equal(
+                fixture.reads().filter((entry) => entry.path === "/api/balance").length,
+                nativeReadsBeforeRefresh + 1,
+                "The same explicit refresh updates the native holding once",
               );
             }
             results.push({
@@ -628,13 +728,18 @@ try {
     },
     Promise.resolve(),
   );
+  assert.equal(
+    ledger.length,
+    242,
+    "The bounded 20-case campaign includes one explicit native refresh per engine",
+  );
   assert.deepEqual(wallet, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify(
-      { base: "e5f503dd894ebce0ad1d977c6daa4ed3f703812d", dist, results, wallet, external, errors },
+      { base: "39564de0f5c149c0db3686eb796931ae47d8438d", dist, results, wallet, external, errors },
       null,
       2,
     ),

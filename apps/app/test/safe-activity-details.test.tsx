@@ -134,7 +134,7 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain("implementation is unverified");
     expect(markup).not.toContain('data-testid="function-lookup"');
   });
-  it("does not decode or fetch for closed pending and history rows", () => {
+  it.each([true, false])("only decodes summaries for an active pane (%s)", (active) => {
     const proposal = make();
     const callbacks = {
       onContinue: vi.fn(),
@@ -160,6 +160,7 @@ describe("offline imported calldata details", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     const markup = renderToStaticMarkup(
       <SafeActivity
+        active={active}
         scope={{ chainId: proposal.chainId, safe }}
         busy={false}
         paused={false}
@@ -202,7 +203,14 @@ describe("offline imported calldata details", () => {
     expect(markup).not.toContain('data-testid="activity-calldata-details"');
     expect(markup).toContain("Source reports success");
     expect(markup).toContain("not a checked receipt, asset effect or finality proof");
-    expect(decodeProposal).not.toHaveBeenCalled();
+    expect(decodeProposal).toHaveBeenCalledTimes(active ? 2 : 0);
+    if (active) {
+      expect(markup).toContain("Token transfer");
+      expect(markup).toContain("Native transfer");
+    } else {
+      expect(markup).not.toContain("Token transfer");
+      expect(markup).not.toContain("Native transfer");
+    }
     expect(fetcher).not.toHaveBeenCalled();
     for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();
   });

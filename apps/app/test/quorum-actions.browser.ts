@@ -1,3 +1,4 @@
+import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -334,6 +335,7 @@ async function refresh(page: Page) {
   await frames(page);
 }
 async function details(page: Page) {
+  await revealExactTransactionFields(page);
   assert.equal(
     await page
       .getByRole("heading", { name: "Review transaction", level: 1, exact: true })
@@ -414,6 +416,9 @@ try {
   });
   try {
     const page = await start(context);
+    assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
+    assert.equal(await page.getByTestId("review-data").isVisible(), false);
+    assert.equal(await page.getByTestId("proposal-hash").isVisible(), true);
     await details(page);
     await geometry(page, false);
     assert.equal(
@@ -448,6 +453,28 @@ try {
       "Completing quorum retains focus inside the moved collection",
     );
     await signatureDetails.click();
+    const beforeToggle = {
+      hash: await page.getByTestId("proposal-hash").textContent(),
+      approvals: await page.getByTestId("signature-output").inputValue(),
+      quorum: await page.getByTestId("approval-count").textContent(),
+      api: ledger.length,
+      wallet: walletCalls.slice(),
+    };
+    const transactionData = page.getByTestId("transaction-data-disclosure");
+    await transactionData.locator(":scope > summary").click();
+    assert.equal(await page.getByTestId("review-data").isVisible(), false);
+    await revealExactTransactionFields(page);
+    assert.deepEqual(
+      {
+        hash: await page.getByTestId("proposal-hash").textContent(),
+        approvals: await page.getByTestId("signature-output").inputValue(),
+        quorum: await page.getByTestId("approval-count").textContent(),
+        api: ledger.length,
+        wallet: walletCalls.slice(),
+      },
+      beforeToggle,
+      "Raw-data disclosure preserves collected bytes and quorum without API or wallet work",
+    );
     const beforeBound = { api: ledger.length, wallet: walletCalls.length };
     await page.getByTestId("approval-files").setInputFiles(
       Array.from({ length: 17 }, (_, index) => ({
@@ -489,7 +516,7 @@ try {
     );
     await page.getByTestId("review-data").focus();
     const keyboard: (string | null)[] = [];
-    await [0, 1, 2].reduce<Promise<void>>(async (previous) => {
+    await [0, 1].reduce<Promise<void>>(async (previous) => {
       await previous;
       await page.keyboard.press("Tab");
       keyboard.push(
@@ -504,8 +531,8 @@ try {
     }, Promise.resolve());
     assert.deepEqual(
       keyboard,
-      ["export-proposal", "Refresh account check", "execution-connect-wallet"],
-      "Keyboard order reaches explicit fee connection after the signed fields and exports",
+      ["export-proposal", "execution-connect-wallet"],
+      "Keyboard order reaches explicit fee connection after the signed fields and proposal export",
     );
     mode = "unknown";
     await refresh(page);
@@ -695,6 +722,16 @@ try {
     );
     await frames(page);
     await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page
+        .getByTestId("transaction-data-disclosure")
+        .locator(":scope > summary")
+        .evaluate((node) => node === document.activeElement),
+      true,
+      "Keyboard can inspect transaction data before retrying approval",
+    );
+    assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
     await page.keyboard.press("Tab");
     assert.equal(
       await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),

@@ -85,6 +85,45 @@ describe("automatic initial execution preparation", () => {
     },
   );
 
+  it("synchronously pauses before a render update and never rearms an attempted preparation", async () => {
+    const held = deferred<void>();
+    let signal: AbortSignal | undefined;
+    let isCurrent: (() => boolean) | undefined;
+    const prepare = vi
+      .fn(async (_signal: AbortSignal, _current: () => boolean) => {})
+      .mockImplementationOnce(async (next, current) => {
+        signal = next;
+        isCurrent = current;
+        await held.promise;
+      });
+    const states: string[] = [];
+    const automatic = createExecutionPreparationAutomation({
+      prepare,
+      onState: (state) => states.push(state),
+    });
+    automatic.update(preparation);
+    automatic.pause();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(prepare).not.toHaveBeenCalled();
+    automatic.update(preparation);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    automatic.pause();
+    expect(signal?.aborted).toBe(true);
+    expect(isCurrent?.()).toBe(false);
+    automatic.update(preparation);
+    expect(automatic.retry()).toBe(false);
+    held.resolve();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(states).not.toContain("prepared");
+    expect(automatic.retry()).toBe(true);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(states.filter((state) => state === "prepared")).toHaveLength(1);
+    automatic.destroy();
+  });
+
   it("does not treat different provider objects as the same wallet", async () => {
     const prepare = vi.fn(async () => {});
     const automatic = createExecutionPreparationAutomation({ prepare });
@@ -285,6 +324,98 @@ describe("accepted submission outcome monitoring", () => {
     monitor.update(submission);
     await vi.advanceTimersByTimeAsync(100_000);
     expect(check).toHaveBeenCalledTimes(2);
+    monitor.destroy();
+  });
+
+  it("synchronously pauses pending checks without extending the original window or check budget", async () => {
+    const calls: number[] = [];
+    const check = vi.fn(async () => {
+      calls.push(performance.now());
+      return "pending" as const;
+    });
+    const states: string[] = [];
+    const monitor = createSubmissionMonitor({ check, onState: (state) => states.push(state) });
+    monitor.update(submission);
+    await vi.advanceTimersByTimeAsync(0);
+    monitor.pause();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(check).toHaveBeenCalledTimes(1);
+    monitor.update(submission);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(check).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(calls).toEqual([0, 30_000, 35_000, 45_000, 55_000]);
+    monitor.pause();
+    expect(states.at(-1)).toBe("stopped");
+    monitor.update(submission);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(check).toHaveBeenCalledTimes(5);
+    expect(monitor.retry()).toBe(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(check).toHaveBeenCalledTimes(11);
+    monitor.destroy();
+  });
+
+  it("synchronously cancels a held read before a render update and rejects its late verified result", async () => {
+    const held = deferred<SubmissionOutcome>();
+    let signal: AbortSignal | undefined;
+    let isCurrent: (() => boolean) | undefined;
+    const check = vi
+      .fn(
+        async (
+          _key: string,
+          _signal: AbortSignal,
+          _current: () => boolean,
+        ): Promise<SubmissionOutcome> => "pending",
+      )
+      .mockImplementationOnce(async (_key, next, current) => {
+        signal = next;
+        isCurrent = current;
+        return held.promise;
+      });
+    const verified = vi.fn();
+    const monitor = createSubmissionMonitor({ check, onVerified: verified });
+    monitor.update(submission);
+    await vi.advanceTimersByTimeAsync(0);
+    monitor.pause();
+    expect(signal?.aborted).toBe(true);
+    expect(isCurrent?.()).toBe(false);
+    monitor.update(submission);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(check).toHaveBeenCalledTimes(1);
+    held.resolve("included");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(verified).not.toHaveBeenCalled();
+    expect(check).toHaveBeenCalledTimes(2);
+    monitor.destroy();
+  });
+
+  it("keeps prepared and terminal states when the visibility boundary pauses them", async () => {
+    const prepare = vi.fn(async () => {});
+    const preparationStates: string[] = [];
+    const automatic = createExecutionPreparationAutomation({
+      prepare,
+      onState: (state) => preparationStates.push(state),
+    });
+    automatic.update({ ...preparation, prepared: true });
+    automatic.pause();
+    expect(preparationStates).toEqual(["prepared"]);
+    const check = vi.fn(async () => "pending" as const);
+    const submissionStates: string[] = [];
+    const verified = vi.fn();
+    const monitor = createSubmissionMonitor({
+      check,
+      onState: (state) => submissionStates.push(state),
+      onVerified: verified,
+    });
+    monitor.update({ ...submission, status: "included" });
+    monitor.pause();
+    expect(submissionStates).toEqual(["stopped"]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+    expect(verified.mock.calls).toEqual([[submission.key]]);
+    automatic.destroy();
     monitor.destroy();
   });
 

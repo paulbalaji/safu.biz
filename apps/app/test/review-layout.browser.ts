@@ -1,4 +1,5 @@
 import {
+  revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
   openTransactionAction,
@@ -236,7 +237,7 @@ async function inspect(
     if (mode === "candidate") {
       await page
         .getByTestId("token-discovery-status")
-        .filter({ hasText: "0 assets from 0 indexed records." })
+        .filter({ hasText: "No additional assets found." })
         .waitFor();
       await openActivityCategory(page, "history");
       await page
@@ -292,6 +293,119 @@ async function inspect(
           });
           throw error;
         });
+      if (mode === "candidate") {
+        const data = page.getByTestId("transaction-data-disclosure");
+        assert.equal(await data.getAttribute("open"), null, "Transaction data starts collapsed");
+        assert.equal(await page.getByTestId("review-data").isVisible(), false);
+        assert.equal(await page.getByTestId("proposal-hash").isVisible(), true);
+        assert.equal(
+          (await page.getByTestId("proposal-hash").textContent())?.trim(),
+          scenario.proposal.safeTxHash,
+        );
+        if (scenario.proposal.transaction.operation === 1)
+          assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
+        if (scenario.name === "refund") {
+          assert.equal(await page.getByTestId("review-refund-warning").isVisible(), true);
+          const before = {
+            api: calls.length,
+            wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+          };
+          await page.getByRole("button", { name: "Review transaction data", exact: true }).click();
+          assert.equal(await page.getByTestId("review-data").isVisible(), true);
+          assert.equal(
+            await data
+              .locator(":scope > summary")
+              .evaluate((node) => node === document.activeElement),
+            true,
+          );
+          assert.equal(calls.length, before.api, "Inspecting refund settings makes no API request");
+          assert.deepEqual(
+            await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+            before.wallet,
+          );
+          await data.locator(":scope > summary").click();
+        }
+        await [320, 390, 768, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+          await previousWidth;
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate(() => window.scrollTo(0, 0));
+          assert.equal(await data.getAttribute("open"), null);
+          assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
+          const compact = await page.evaluate(() => {
+            const button = document.querySelector("[data-testid=sign-proposal]");
+            if (!button) throw new Error("Missing owner action");
+            return {
+              overflow: document.documentElement.scrollWidth > innerWidth,
+              actionTop: button.getBoundingClientRect().top,
+              actionBottom: button.getBoundingClientRect().bottom,
+              documentHeight: document.documentElement.scrollHeight,
+            };
+          });
+          assert.equal(compact.overflow, false);
+          measurements.push({ mode, scenario: scenario.name, width, stage: "compact", ...compact });
+          await page.screenshot({
+            path: join(output, `${mode}-${scenario.name}-${width}-compact.png`),
+            fullPage: true,
+            animations: "disabled",
+          });
+          if (scenario.name === "refund" && (width === 320 || width === 390)) {
+            const before = {
+              api: calls.length,
+              wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+            };
+            await page
+              .getByRole("button", { name: "Review transaction data", exact: true })
+              .click();
+            const focus = await data.locator(":scope > summary").evaluate((summary) => {
+              const bounds = summary.getBoundingClientRect();
+              const navigation = document.querySelector(".account-navigation");
+              const boundary =
+                navigation && getComputedStyle(navigation).position === "fixed"
+                  ? navigation.getBoundingClientRect().top
+                  : innerHeight;
+              return {
+                focused: summary === document.activeElement,
+                top: bounds.top,
+                bottom: bounds.bottom,
+                boundary,
+              };
+            });
+            await writeFile(
+              join(output, `refund-focus-${width}.json`),
+              JSON.stringify(focus, null, 2) + "\n",
+            );
+            await page.screenshot({ path: join(output, `refund-focus-${width}.png`) });
+            assert.equal(focus.focused, true);
+            assert.ok(
+              focus.top >= 0 && focus.bottom <= focus.boundary,
+              `Refund data summary is visible above mobile navigation: ${JSON.stringify(focus)}`,
+            );
+            assert.equal(calls.length, before.api);
+            assert.deepEqual(
+              await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+              before.wallet,
+            );
+            measurements.push({
+              mode,
+              scenario: scenario.name,
+              width,
+              stage: "refund-focus",
+              ...focus,
+            });
+            await data.locator(":scope > summary").click();
+          }
+        }, Promise.resolve());
+        await revealExactTransactionFields(page);
+        await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
+        await page.keyboard.press("Tab");
+        assert.equal(
+          await data
+            .locator(":scope > summary")
+            .evaluate((node) => node === document.activeElement),
+          true,
+          "Keyboard reaches transaction data after the account refresh control",
+        );
+      }
       await Promise.all(
         Object.entries(scenario.proposal.transaction).map(async ([field, value]) => {
           const element = page.getByTestId(`review-${field}`);
@@ -330,7 +444,7 @@ async function inspect(
         await page.setViewportSize({ width, height: 900 });
         const keyboard: (string | null)[] = [];
         await page.getByTestId("review-data").focus();
-        await Array.from({ length: mode === "candidate" ? 6 : 4 }).reduce<Promise<void>>(
+        await Array.from({ length: mode === "candidate" ? 5 : 4 }).reduce<Promise<void>>(
           async (step) => {
             await step;
             await page.keyboard.press("Tab");
@@ -409,7 +523,6 @@ async function inspect(
             keyboard,
             [
               "export-proposal",
-              "Refresh account check",
               "sign-proposal",
               "Current owners (2)",
               "Current owners and approvals collected here",
@@ -468,7 +581,7 @@ try {
     JSON.stringify({ candidate, baseline }, null, 2) + "\n",
   );
   console.log(
-    `Review layout browser checks passed: ${candidate.length} native/refund/delegatecall/batch cases, all10fields and fullSafe/hash preserved, one signing action before collection/execution, keyboard order, nooverflow, no unintended wallet or background calls. Baseline cases: ${baseline.length}.`,
+    `Review layout browser checks passed: ${candidate.length} native/refund/delegatecall/batch measurements, all10fields and fullSafe/hash preserved, one signing action before collection/execution, keyboard order, nooverflow, no unintended wallet or background calls. Baseline cases: ${baseline.length}.`,
   );
 } finally {
   await browser.close();

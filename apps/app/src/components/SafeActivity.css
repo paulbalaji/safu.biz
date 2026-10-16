@@ -261,3 +261,156 @@
     grid-row: 7;
   }
 }
+
+/* A single transaction workspace, with supporting evidence inside Details. */
+.safe-activity-transactions {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.safe-activity-transactions .safe-activity-tabs {
+  margin-top: 0;
+}
+.safe-activity-transactions .safe-activity-list {
+  margin-top: 8px;
+}
+.safe-activity-transactions .safe-activity-list > li {
+  padding: 14px 12px;
+  gap: 12px;
+  align-items: center;
+  background: var(--paper);
+}
+.safe-activity-transactions .safe-activity-transaction {
+  grid-template-columns: 68px minmax(110px, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  align-items: center;
+}
+.safe-activity-nonce {
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}
+.safe-activity-nonce:hover {
+  text-decoration: underline;
+}
+.safe-activity-transactions .safe-activity-reported-status {
+  display: none;
+}
+.safe-activity-transactions .safe-activity-value {
+  font-variant-numeric: tabular-nums;
+}
+.safe-activity-transactions .safe-activity-details-toggle {
+  grid-column: 5;
+  grid-row: 1 / 3;
+  text-decoration: none;
+  padding: 8px 0;
+}
+.safe-activity-transactions .safe-activity-target {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.safe-activity-list > li > .safe-activity-details,
+.safe-activity-list > li > .transaction-approval-candidates,
+.safe-activity-list > li > [role="status"] {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.transaction-approval-candidates {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.transaction-approval-candidates > p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.transaction-approval-candidates details {
+  padding: 10px 0;
+}
+.transaction-approval-candidates summary {
+  font: 12px var(--mono);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.transaction-approval-candidates summary a {
+  display: inline;
+}
+.transaction-approval-candidates details code {
+  margin-top: 12px;
+}
+.transaction-back {
+  margin-bottom: 12px;
+}
+.transaction-unavailable {
+  padding-block: 20px;
+}
+.transaction-unavailable p {
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 60ch;
+  color: var(--muted);
+}
+.safe-activity-transactions .safe-activity-retention {
+  margin-top: 18px;
+  padding-top: 14px;
+}
+@container (max-width: 800px) {
+  .safe-activity-transactions .safe-activity-transaction {
+    grid-template-columns: 58px minmax(0, 1fr) auto;
+  }
+  .safe-activity-transactions .safe-activity-nonce {
+    grid-row: 1 / 4;
+  }
+  .safe-activity-transactions .safe-activity-kind {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .safe-activity-transactions .safe-activity-value {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .safe-activity-transactions .safe-activity-target {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .safe-activity-transactions .safe-activity-candidates {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .safe-activity-transactions .safe-activity-details-toggle {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .safe-activity-transactions .safe-activity-row-details {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+}
+@container (max-width: 440px) {
+  .safe-activity-transactions .safe-activity-list > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .safe-activity-transactions .safe-activity-transaction {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .safe-activity-transactions .safe-activity-details-toggle {
+    grid-column: 2;
+    grid-row: 5;
+    justify-self: start;
+  }
+  .safe-activity-transactions .safe-activity-candidates {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  .safe-activity-transactions .safe-activity-row-details {
+    grid-column: 1 / -1;
+    grid-row: 6;
+  }
+}
+.safe-activity-nonce > span {
+  display: block;
+}
+.safe-activity-nonce > small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 5px;
+}

@@ -1,3 +1,4 @@
+import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -247,6 +248,7 @@ async function openSend(page: Page, asset: "native" | "token") {
   await page.getByTestId("send-view").waitFor();
 }
 async function verifyReview(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("proposal-hash").waitFor();
   assert.equal(
     (await page.getByTestId("proposal-hash").textContent())?.trim(),

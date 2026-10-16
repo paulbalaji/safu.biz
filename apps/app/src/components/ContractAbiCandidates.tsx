@@ -103,6 +103,7 @@ function ContractAbiLookup({
   const lookupButton = useRef<HTMLButtonElement>(null);
   const implementationButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const optionsSummary = useRef<HTMLElement>(null);
   const restoreFocus = useRef<"direct" | "implementation" | undefined>(undefined);
   const unavailable = address === zeroAddress || data.length < 10;
   const markLookupAttempted = useAutomaticLookup(
@@ -123,8 +124,11 @@ function ContractAbiLookup({
     if (!pending && restoreFocus.current) {
       const mode = restoreFocus.current;
       restoreFocus.current = undefined;
-      if (document.activeElement === document.body)
-        (mode === "direct" ? lookupButton : implementationButton).current?.focus();
+      if (document.activeElement === document.body) {
+        const button = (mode === "direct" ? lookupButton : implementationButton).current;
+        if (optionsSummary.current?.parentElement?.hasAttribute("open")) button?.focus();
+        else optionsSummary.current?.focus();
+      }
     }
   }, [pending]);
 
@@ -189,68 +193,78 @@ function ContractAbiLookup({
       {automatic && (error || (result && result.decoded.candidates.length === 0)) && (
         <FunctionSignatureCandidates key={data} data={data} automatic />
       )}
-      {(!frozenEvidence || implementationEligible) && (
-        <div className="contract-abi-actions">
-          {!frozenEvidence && (
-            <button
-              ref={lookupButton}
-              type="button"
-              className="text-button"
-              data-testid="lookup-contract-abi"
-              disabled={unavailable || pending !== undefined}
-              onClick={() => void lookup("direct")}
-            >
-              {pending === "direct"
-                ? "Looking up contract ABI…"
-                : result
-                  ? "Refresh contract ABI"
-                  : "Look up contract ABI"}
-            </button>
+      <details className="explanation-decode-options" data-testid="abi-decode-options">
+        <summary ref={optionsSummary}>ABI decode options</summary>
+        <div className="explanation-decode-options-body">
+          {(!frozenEvidence || implementationEligible) && (
+            <div className="contract-abi-actions">
+              {!frozenEvidence && (
+                <button
+                  ref={lookupButton}
+                  type="button"
+                  className="text-button"
+                  data-testid="lookup-contract-abi"
+                  disabled={unavailable || pending !== undefined}
+                  onClick={() => void lookup("direct")}
+                >
+                  {pending === "direct"
+                    ? "Looking up contract ABI…"
+                    : result
+                      ? "Refresh contract ABI"
+                      : "Look up contract ABI"}
+                </button>
+              )}
+              {implementationEligible && (
+                <button
+                  ref={implementationButton}
+                  type="button"
+                  className="text-button"
+                  data-testid="lookup-implementation-abi"
+                  disabled={pending !== undefined}
+                  onClick={() => void lookup("implementation")}
+                >
+                  {pending === "implementation"
+                    ? "Looking up implementation ABI…"
+                    : implementationResult
+                      ? "Refresh implementation ABI"
+                      : "Look up implementation ABI"}
+                </button>
+              )}
+            </div>
           )}
           {implementationEligible && (
-            <button
-              ref={implementationButton}
-              type="button"
-              className="text-button"
-              data-testid="lookup-implementation-abi"
-              disabled={pending !== undefined}
-              onClick={() => void lookup("implementation")}
-            >
-              {pending === "implementation"
-                ? "Looking up implementation ABI…"
-                : implementationResult
-                  ? "Refresh implementation ABI"
-                  : "Look up implementation ABI"}
-            </button>
+            <p className="contract-abi-note">
+              Implementation lookup checks the target’s recorded implementation and shares that
+              address with Sourcify. It does not verify which code this call will run.
+            </p>
           )}
-          {pending && (
-            <button
-              ref={cancelButton}
-              type="button"
-              className="text-button"
-              data-testid="cancel-contract-abi"
-              onClick={cancel}
-            >
-              {pending === "implementation" ? "Cancel implementation lookup" : "Cancel ABI lookup"}
-            </button>
+          {!unavailable && (
+            <p className="contract-abi-note">
+              {frozenEvidence
+                ? "ABI evidence was captured when preparing this transaction. Edit the transaction to refresh it."
+                : "This lookup shares only the chain and target address with Sourcify through Safu, without sending calldata."}
+            </p>
           )}
         </div>
+      </details>
+      {pending && (
+        <button
+          ref={cancelButton}
+          type="button"
+          className="text-button"
+          data-testid="cancel-contract-abi"
+          onClick={cancel}
+        >
+          {pending === "implementation" ? "Cancel implementation lookup" : "Cancel ABI lookup"}
+        </button>
       )}
-      {implementationEligible && (
-        <p className="contract-abi-note">
-          Implementation lookup checks the target’s recorded implementation and shares that address
-          with Sourcify. It does not verify which code this call will run.
+      {unavailable && (
+        <p className="contract-abi-caution">
+          {address === zeroAddress
+            ? "The encoded zero target has no direct ABI lookup. Its execution context is unresolved."
+            : "A function selector is needed for ABI lookup."}
         </p>
       )}
-      <p className="contract-abi-note">
-        {frozenEvidence
-          ? "ABI evidence was captured when preparing this transaction. Edit the transaction to refresh it."
-          : unavailable
-            ? address === zeroAddress
-              ? "The encoded zero target has no direct ABI lookup. Its execution context is unresolved."
-              : "A function selector is needed for ABI lookup."
-            : "This lookup shares only the chain and target address with Sourcify through Safu, without sending calldata."}
-      </p>
       {frozenEvidence && !result && (
         <p className="contract-abi-caution">
           This saved ABI evidence does not match the reviewed call. Review the exact signed fields

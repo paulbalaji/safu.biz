@@ -1,4 +1,5 @@
 import {
+  revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
   openTransactionAction,
@@ -299,7 +300,7 @@ async function start(name: string, width: number): Promise<Fixture> {
   await page.getByTestId("account-overview").waitFor();
   await page
     .getByTestId("token-discovery-status")
-    .filter({ hasText: "0 assets from 0 indexed records." })
+    .filter({ hasText: "No additional assets found." })
     .waitFor();
   await openActivityCategory(page, "history");
   await page
@@ -360,20 +361,31 @@ async function localError(page: Page, name: string) {
     const review = document
       .querySelector("[data-testid=review-contract-transaction]")
       ?.getBoundingClientRect();
+    const navigation = document.querySelector(".account-navigation");
+    const navigationTop =
+      navigation && getComputedStyle(navigation).position === "fixed"
+        ? navigation.getBoundingClientRect().top
+        : innerHeight;
     return {
       error: error ? { top: error.top, bottom: error.bottom } : null,
       global: global ? { top: global.top, bottom: global.bottom } : null,
       lookup: lookup ? { top: lookup.top, bottom: lookup.bottom } : null,
       review: review ? { top: review.top, bottom: review.bottom } : null,
       height: innerHeight,
+      navigationTop,
     };
   });
+  await page.screenshot({ path: resolve(reportDirectory, `${name}.png`) });
   assert.ok(bounds.error, `Contract refusal must be local in ${name}: ${JSON.stringify(bounds)}`);
   assert.ok(bounds.review);
   assert.ok(bounds.error.top >= 0 && bounds.error.bottom <= bounds.height, JSON.stringify(bounds));
   assert.ok(
     bounds.review.top >= 0 && bounds.review.bottom <= bounds.height,
     JSON.stringify(bounds),
+  );
+  assert.ok(
+    bounds.error.bottom <= bounds.navigationTop && bounds.review.bottom <= bounds.navigationTop,
+    `Contract refusal and Review must remain above fixed account navigation: ${JSON.stringify(bounds)}`,
   );
   assert.equal(await page.getByTestId("contract-review-error").getAttribute("role"), "alert");
   assert.equal(
@@ -386,10 +398,10 @@ async function localError(page: Page, name: string) {
     0,
     "Review feedback does not become lookup feedback",
   );
-  await page.screenshot({ path: resolve(reportDirectory, `${name}.png`) });
   return bounds;
 }
 async function exactReview(page: Page) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("transaction-review").waitFor();
   await Promise.all(
     Object.entries(expected.transaction).map(async ([field, value]) => {

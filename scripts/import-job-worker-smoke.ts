@@ -1,4 +1,4 @@
-import { openActivityCategory } from "../apps/app/test/account-ui-fixture.js";
+import { openActivityCategory, openActivityStorage } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -580,6 +580,11 @@ async function browserConsumer() {
           assert.ok(body.byteLength <= 4096);
           assert.equal(response.status(), catalog ? 200 : 201);
           if (catalog) {
+            // A direct account reload can start job reads without a bookmark click.
+            // Bind this actual document before releasing its catalog to the App.
+            documentId = jobBodiesSchema.parse(
+              await request.frame().evaluate(() => Reflect.get(window, "__jobBodies")),
+            ).document;
             const packet = configuredChainsSchema.parse(JSON.parse(body.toString("utf8")));
             assert.equal(response.headers()["x-safu-background-imports"], "1");
             assert.ok(
@@ -756,20 +761,23 @@ async function browserConsumer() {
       );
       readBarriers.push({ phase: before, completedReads: completedJobReads.length });
     };
-    const open = async () => {
-      documentId = jobBodiesSchema.parse(
-        await tab.evaluate(() => Reflect.get(window, "__jobBodies")),
-      ).document;
-      await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
+    const accountPath = `/safes/31337/${selected}`;
+    const accountReady = async () => {
       await tab.getByTestId("safe-nonce").waitFor();
       assert.equal(await tab.getByTestId("safe-nonce").innerText(), "0");
       await openActivityCategory(tab);
+      assert.equal(tab.url(), `${origin}${accountPath}/transactions/queue`);
       await eventually(async () =>
         assert.equal(
           await tab.getByTestId("account-overview").locator(".chain-tag").innerText(),
           "Local",
         ),
       );
+    };
+    const open = async () => {
+      assert.equal(tab.url(), `${origin}/`);
+      await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
+      await accountReady();
     };
     await tab.goto(origin);
     await tab.getByTestId("home-view").waitFor();
@@ -862,9 +870,10 @@ async function browserConsumer() {
     assert.equal(sourceCount(), 2);
     await finishJobReads("before reload");
     phase = "reload and second details";
+    const queueReloadUrl = tab.url();
     await tab.reload();
-    await tab.getByTestId("home-view").waitFor();
-    await open();
+    assert.equal(tab.url(), queueReloadUrl, "Reload preserves the exact account queue URL");
+    await accountReady();
     assert.equal(await tab.getByTestId("safe-activity-row").count(), 4);
     await tab
       .locator(`[data-testid="safe-activity-row"][data-proposal-hash="${expected.safeTxHash}"]`)
@@ -886,6 +895,7 @@ async function browserConsumer() {
     phase = "explicit Clear";
     assert.equal(posts(), 1);
     assert.equal(sourceCount(), 2);
+    await openActivityStorage(tab);
     await tab.getByTestId("clear-safe-activity").click();
     await eventually(async () => {
       assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
@@ -926,9 +936,18 @@ async function browserConsumer() {
     await delay(1200);
     assert.equal(posts(), 1);
     assert.equal(sourceCount(), 2);
+    const clearedDetailReloadUrl = tab.url();
+    assert.equal(
+      clearedDetailReloadUrl,
+      `${origin}${accountPath}/transactions/${expected.safeTxHash}`,
+    );
     await tab.reload();
-    await tab.getByTestId("home-view").waitFor();
-    await open();
+    assert.equal(tab.url(), clearedDetailReloadUrl, "Reload after Clear preserves the detail URL");
+    await tab.getByTestId("transaction-unavailable").waitFor();
+    assert.ok(
+      (await tab.getByTestId("transaction-unavailable").innerText()).includes(expected.safeTxHash),
+    );
+    await accountReady();
     await delay(800);
     assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
     assert.equal(posts(), 1);
@@ -1014,6 +1033,11 @@ async function browserConsumer() {
       rowsBeforeClear: 4,
       rowsAfterClear: 0,
       automaticAfterClear: false,
+      routeRestoration: {
+        queueReloadUrl,
+        clearedDetailReloadUrl,
+        clearedDetailUnavailable: true,
+      },
       exactFields: exact,
       safeTxHash: expected.safeTxHash,
       ledger,

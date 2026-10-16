@@ -1,4 +1,4 @@
-import { openActivityCategory } from "./account-ui-fixture.js";
+import { revealExactTransactionFields, openActivityCategory } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -35,6 +35,7 @@ function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 async function fields(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
       const element = page.getByTestId(`review-${field}`);
@@ -303,6 +304,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       0,
       "Indexed execution history is read-only",
     );
+    await history.getByTestId("toggle-activity-details").click();
     await history.getByText("Source details", { exact: true }).click();
     assert.match(
       await history.innerText(),
@@ -331,6 +333,9 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     await capture("overview");
     input.removeSource();
     const beforeReloadSource = input.sourceCalls().length;
+    await page.getByTestId("account-home").click();
+    await page.getByTestId("home-view").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/");
     await page.reload();
     await page.getByTestId("home-view").waitFor();
     assert.equal(
@@ -378,6 +383,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       "Unsupported and invalid candidate claims never count toward quorum",
     );
     const exported = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const exportedPath = await (await exported).path();
     assert.ok(exportedPath);

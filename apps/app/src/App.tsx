@@ -1,5 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 import { Icon } from "./Icon.js";
+import { useReviewFeedbackScroll } from "./use-review-feedback-scroll.js";
+import { useAccountNavigation } from "./account-navigation.js";
+import {
+  buildRoute,
+  parseRoute,
+  safeRoute,
+  type AccountSection,
+  type AppRoute,
+  type ParsedRoute,
+  type TransactionKind,
+} from "./account-routes.js";
 import type { EncodedContractCall } from "@safu/core/contract-call";
 import {
   createNativeBatchProposal,
@@ -23,7 +42,7 @@ import {
   type SafeStateSnapshot,
   type SafeBalanceSnapshot,
 } from "@safu/core";
-import { decodeFunctionData, erc20Abi, formatUnits, type EIP1193Provider } from "viem";
+import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import {
   callProposal,
@@ -136,7 +155,6 @@ type View =
   | "review"
   | "import"
   | "discover";
-type AccountSection = "overview" | "assets" | "transactions" | "settings";
 const accountSections = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "assets", label: "Assets", icon: "wallet" },
@@ -150,6 +168,7 @@ type ReviewExitIntent =
   | { kind: "back"; destination: View }
   | { kind: "account"; section: AccountSection }
   | { kind: "new-transaction" }
+  | { kind: "route"; route: ParsedRoute }
   | { kind: "home" }
   | { kind: "add" }
   | { kind: "manage" };
@@ -191,6 +210,7 @@ export function App() {
   const trackedTokenPreferences = useTrackedTokenPreferences();
   const [chains, setChains] = useState<ConfiguredChains["chains"]>([]);
   const [chainsLoading, setChainsLoading] = useState(true);
+  const [chainsError, setChainsError] = useState<string>();
   const [chainId, setChainId] = useState("");
   const [address, setAddress] = useState("");
   const [safe, setSafe] = useState<SafeStateSnapshot>();
@@ -285,6 +305,11 @@ export function App() {
   const outcomeRevision = useRef(0);
   const [view, setView] = useState<View>("home");
   const [accountSection, setAccountSection] = useState<AccountSection>("overview");
+  const [transactionKind, setTransactionKind] = useState<TransactionKind>("pending");
+  const [transactionHash, setTransactionHash] = useState<SafeProposal["safeTxHash"]>();
+  const [approvalOwner, setApprovalOwner] = useState<SafeStateSnapshot["safe"]>();
+  const [routeInvalid, setRouteInvalid] = useState(false);
+  const routeStarted = useRef(false);
   const [newTransactionOpen, setNewTransactionOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [proposalSource, setProposalSource] = useState<
@@ -389,7 +414,14 @@ export function App() {
     [],
   );
   useEffect(() => {
-    const change = () => setForeground(document.visibilityState !== "hidden");
+    const change = () => {
+      const visible = document.visibilityState !== "hidden";
+      if (!visible) {
+        preparationAutomation.pause();
+        submissionMonitor.pause();
+      }
+      setForeground(visible);
+    };
     document.addEventListener("visibilitychange", change);
     return () => {
       document.removeEventListener("visibilitychange", change);
@@ -403,6 +435,12 @@ export function App() {
   const [walletBusy, setWalletBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
+  const [copyNotice, setCopyNotice] = useState<string>();
+  useEffect(() => {
+    if (!copyNotice) return;
+    const timer = setTimeout(() => setCopyNotice(undefined), 3000);
+    return () => clearTimeout(timer);
+  }, [copyNotice]);
   const revision = useRef(0);
   const scopeRevision = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
@@ -424,7 +462,9 @@ export function App() {
     pending === "inspection" ||
     (!safe && chainsLoading);
   const mainElement = useRef<HTMLElement | null>(null);
+  const transactionDataElement = useRef<HTMLDetailsElement | null>(null);
   const focusedView = useRef<string | undefined>(undefined);
+  const sendReviewButton = useReviewFeedbackScroll(sendError);
   const managedNameInput = useRef<HTMLInputElement | null>(null);
   const previousSavedEdit = useRef<string | undefined>(undefined);
 
@@ -563,7 +603,7 @@ export function App() {
       })
       .catch((failure: unknown) => {
         if (control.signal.aborted) return;
-        setError(
+        setChainsError(
           failure instanceof AppError
             ? failure.message
             : "Could not load networks. Refresh and try again.",
@@ -806,6 +846,8 @@ export function App() {
     setInspection(undefined);
   }
   function goHome() {
+    navigation.commit({ kind: "home" });
+    setRouteInvalid(false);
     setSendToken(undefined);
     setDraft(initialDraft);
     invalidate(true);
@@ -817,6 +859,8 @@ export function App() {
     setActiveId(undefined);
   }
   function addSafe() {
+    navigation.commit({ kind: "import" });
+    setRouteInvalid(false);
     setSendToken(undefined);
     setDraft(initialDraft);
     invalidate(true);
@@ -1309,8 +1353,13 @@ export function App() {
     targetAddress: string,
     name: string,
     remember: boolean,
+    destination?: AppRoute & ({ kind: "account" } | { kind: "compose" }),
   ) {
-    setAccountSection("overview");
+    setRouteInvalid(false);
+    setAccountSection(destination?.kind === "account" ? destination.section : "overview");
+    setTransactionKind(destination?.kind === "account" ? destination.transactionKind : "pending");
+    setTransactionHash(destination?.kind === "account" ? destination.hash : undefined);
+    setApprovalOwner(destination?.kind === "account" ? destination.owner : undefined);
     setNewTransactionOpen(false);
     setReceiveOpen(false);
     setSendToken(undefined);
@@ -1332,6 +1381,13 @@ export function App() {
       }
       if (!chains.some((chain) => chain.chainId === targetChain))
         throw new AppError("Choose a configured network first.");
+      const accountRoute =
+        destination ??
+        safeRoute({ chainId: targetChain, safe: safeAddress(normalized) }, "overview");
+      if (!remember) {
+        navigation.commit(accountRoute);
+        setView("overview");
+      }
       const result = await api.safe(targetChain, normalized, requestSignal());
       if (token !== revision.current) return;
       if (result.chainId !== targetChain || result.safe !== normalized)
@@ -1360,7 +1416,8 @@ export function App() {
       setChainId(String(targetChain));
       setSafeName(remember ? (bookmark?.name ?? displayName) : displayName);
       setDraft(initialDraft);
-      setView("overview");
+      if (remember) navigation.commit(accountRoute);
+      setView(destination?.kind === "compose" ? destination.view : "overview");
       setRenaming(false);
       if (newlySaved) startActivityImport([{ chainId: result.chainId, safe: result.safe }]);
     } catch (failure) {
@@ -1438,7 +1495,23 @@ export function App() {
     closeSafePicker();
     openSaved(target);
   }
-  function navigate(next: View) {
+  function navigate(next: View, route?: AppRoute) {
+    setRouteInvalid(false);
+    if (next === "overview") {
+      setTransactionHash(undefined);
+      setApprovalOwner(undefined);
+    }
+    if (route) navigation.commit(route);
+    else if (next === "home") navigation.commit({ kind: "home" });
+    else if (next === "manage") navigation.commit({ kind: "manage" });
+    else if (safe && next === "overview")
+      navigation.commit(safeRoute(safe, accountSection, transactionKind));
+    else if (
+      safe &&
+      (next === "send" || next === "batch" || next === "contract" || next === "import")
+    )
+      navigation.commit({ kind: "compose", chainId: safe.chainId, safe: safe.safe, view: next });
+    else if (next === "import") navigation.commit({ kind: "open" });
     if (next !== "send") {
       if (sendToken) setDraft(initialDraft);
       setSendToken(undefined);
@@ -1463,12 +1536,17 @@ export function App() {
     requestReviewExit({ kind: "back", destination });
   }
   function performReviewExit(intent: ReviewExitIntent) {
-    if (intent.kind === "home") goHome();
+    if (intent.kind === "route") {
+      setReviewExit(undefined);
+      if (!navigation.resume()) visitRoute(intent.route);
+    } else if (intent.kind === "home") goHome();
     else if (intent.kind === "add") addSafe();
     else if (intent.kind === "manage") manageSafes();
     else if (intent.kind === "account") {
-      navigate("overview");
+      navigate("overview", safe ? safeRoute(safe, intent.section, transactionKind) : undefined);
       setAccountSection(intent.section);
+      setTransactionHash(undefined);
+      setApprovalOwner(undefined);
     } else if (intent.kind === "new-transaction") {
       navigate("overview");
       setNewTransactionOpen(true);
@@ -1478,6 +1556,9 @@ export function App() {
     if (view === "overview") {
       if (section !== accountSection && activityOpening.current) invalidate(true);
       setAccountSection(section);
+      setTransactionHash(undefined);
+      setApprovalOwner(undefined);
+      if (safe) navigation.commit(safeRoute(safe, section, transactionKind));
       setRenaming(false);
     } else requestReviewExit({ kind: "account", section });
   }
@@ -1506,7 +1587,7 @@ export function App() {
       });
     } else setImportOrigin({ view: "home" });
     setImportText("");
-    navigate("import");
+    navigate("import", origin === "home" ? { kind: "open" } : undefined);
   }
   function leaveImporter() {
     if (importOrigin.view === "home") {
@@ -1686,13 +1767,17 @@ export function App() {
     if (removed) void clearActivity(removed);
     goHome();
   }
-  async function copyAddress(value: string) {
+  async function copyValue(value: string, kind: "address" | "link" = "address") {
     try {
       await navigator.clipboard.writeText(value);
-      setFeedback("Address copied.");
+      setCopyNotice(kind === "address" ? "Address copied." : "Link copied.");
       return true;
     } catch {
-      setError("Could not copy the address. Select and copy it below.");
+      setError(
+        kind === "address"
+          ? "Could not copy the address. Select and copy it below."
+          : "Could not copy the link. Copy it from your address bar.",
+      );
       return false;
     }
   }
@@ -1777,6 +1862,7 @@ export function App() {
         }
         setSafe(state);
         setView("review");
+        navigation.commit(safeRoute(next, "transactions", "pending", next.safeTxHash));
         setInspection(state);
         // An already verified EOA approval still binds the same canonical hash.
         // Retain it only when the fresh account snapshot still admits that owner/nonce.
@@ -2547,6 +2633,103 @@ export function App() {
     ...(signature ? [signature] : []),
     ...peerEntries.filter((entry) => entry.owner !== signature?.owner),
   ].filter((entry) => currentOwners.includes(entry.owner));
+  const navigation = useAccountNavigation(
+    visitRoute,
+    (route) => requestReviewExit({ kind: "route", route }),
+    hasUndownloadedApprovals,
+  );
+  useEffect(() => {
+    if (chainsLoading || routeStarted.current) return;
+    routeStarted.current = true;
+    const route = parseRoute(`${location.pathname}${location.search}${location.hash}`);
+    if (route.kind !== "home") visitRoute(route);
+  }, [chainsLoading]);
+
+  function visitRoute(route: ParsedRoute) {
+    setNewTransactionOpen(false);
+    setReceiveOpen(false);
+    setReviewExit(undefined);
+    if (route.kind === "invalid") {
+      invalidate(true);
+      clearProposal();
+      setSafe(undefined);
+      setInspection(undefined);
+      setView("home");
+      setRouteInvalid(true);
+      return;
+    }
+    setRouteInvalid(false);
+    if (route.kind === "compose" && route.view === "import")
+      setImportOrigin({
+        view: "overview",
+        chainId: route.chainId,
+        safe: route.safe,
+        name:
+          savedSafes.find((entry) => entry.chainId === route.chainId && entry.safe === route.safe)
+            ?.name ?? `Safe ${short(route.safe)}`,
+      });
+    if (route.kind === "home") {
+      goHome();
+      return;
+    }
+    if (route.kind === "import") {
+      addSafe();
+      return;
+    }
+    if (route.kind === "open") {
+      openTransaction("home");
+      return;
+    }
+    if (route.kind === "manage") {
+      manageSafes();
+      return;
+    }
+    if (safe?.chainId === route.chainId && safe.safe === route.safe) {
+      invalidate(true);
+      clearProposal();
+      setInspection(undefined);
+      if (sendToken) setDraft(initialDraft);
+      setSendToken(undefined);
+      if (route.kind === "account") {
+        setAccountSection(route.section);
+        setTransactionKind(route.transactionKind);
+        setTransactionHash(route.hash);
+        setApprovalOwner(route.owner);
+        setView("overview");
+      } else setView(route.view);
+      navigation.commit(route, true);
+      return;
+    }
+    const saved = loadSavedSafes().safes.find(
+      (entry) => entry.chainId === route.chainId && entry.safe === route.safe,
+    );
+    setAddress(route.safe);
+    setChainId(String(route.chainId));
+    setSafeName(saved?.name ?? `Safe ${short(route.safe)}`);
+    setView("overview");
+    if (!chainsLoading && chains.length > 0)
+      void openAccount(route.chainId, route.safe, saved?.name ?? "", false, route);
+  }
+  function accountLink(event: MouseEvent<HTMLAnchorElement>, action: () => void) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    event.currentTarget.focus();
+    action();
+  }
+  function showTransaction(
+    kind: TransactionKind,
+    hash?: SafeProposal["safeTxHash"],
+    owner?: SafeStateSnapshot["safe"],
+  ) {
+    if (!safe) return;
+    if (activityOpening.current) invalidate(true);
+    setAccountSection("transactions");
+    setTransactionKind(kind);
+    setTransactionHash(hash);
+    setApprovalOwner(owner);
+    navigation.commit(safeRoute(safe, "transactions", kind, hash, owner));
+  }
   const matchingInspection =
     proposal &&
     inspection?.safe === proposal.safe &&
@@ -2646,6 +2829,32 @@ export function App() {
     () => loadSafeActivity(),
     [activityAccounts, activityQueue, activityUnreadable, savedSafes],
   );
+  const knownTokenSnapshots = useMemo(
+    () =>
+      Object.values(tokenReadCache.results).flatMap((result) =>
+        "snapshot" in result &&
+        result.snapshot.chainId === safe?.chainId &&
+        result.snapshot.safe === safe.safe
+          ? [result.snapshot]
+          : [],
+      ),
+    [
+      tokenReadCache,
+      tokenReadCache.results,
+      safe?.chainId,
+      safe?.safe,
+      accountSection,
+      balanceRevision,
+      view,
+    ],
+  );
+  const sendAssets = [
+    ...new Map(
+      [...knownTokenSnapshots, ...(sendToken ? [sendToken] : [])]
+        .filter((token) => token.balance !== null && token.decimals !== null)
+        .map((token) => [token.token, token]),
+    ).values(),
+  ];
   const currentActivityAccount = safe
     ? activityAccounts.find((account) => activityScope(account) === activityScope(safe))
     : undefined;
@@ -2721,7 +2930,7 @@ export function App() {
             provider,
             ready: view === "review" && executionBlocked === undefined,
             blocked: busy || (walletBusy && !automaticPreparationActive.current),
-            foreground,
+            foreground: foreground && document.visibilityState !== "hidden",
             prepared: executionPlan !== undefined,
           }
         : undefined,
@@ -2731,7 +2940,7 @@ export function App() {
         ? {
             key: submissionKey,
             status: submission.status,
-            foreground,
+            foreground: foreground && document.visibilityState !== "hidden",
             blocked: walletBusy || busy,
           }
         : undefined,
@@ -3019,7 +3228,10 @@ export function App() {
       )}
       {reviewExit && view === "review" && proposal?.safeTxHash === reviewExit.hash && (
         <ReviewExitDialog
-          onStay={() => setReviewExit(undefined)}
+          onStay={() => {
+            navigation.stay();
+            setReviewExit(undefined);
+          }}
           onLeave={() => {
             if (reviewExit.revision === revision.current) performReviewExit(reviewExit.intent);
             else setReviewExit(undefined);
@@ -3040,9 +3252,14 @@ export function App() {
           safe={safe.safe}
           chainId={safe.chainId}
           networkName={selectedChain.name}
-          onCopy={() => copyAddress(safe.safe)}
+          onCopy={() => copyValue(safe.safe)}
           onClose={() => setReceiveOpen(false)}
         />
+      )}
+      {copyNotice && (
+        <div className="copy-notice" role="status">
+          {copyNotice}
+        </div>
       )}
       <div className="app-shell">
         <aside className="sidebar">
@@ -3084,17 +3301,14 @@ export function App() {
               </button>
               <nav className="account-navigation" aria-label="Safe account">
                 {accountSections.map((section) => (
-                  <button
+                  <a
                     key={section.id}
-                    type="button"
+                    href={buildRoute(safeRoute(safe, section.id, transactionKind))}
                     data-testid={`account-${section.id}-nav`}
                     aria-current={
                       view === "overview" && accountSection === section.id ? "page" : undefined
                     }
-                    onClick={(event) => {
-                      event.currentTarget.focus();
-                      showAccountSection(section.id);
-                    }}
+                    onClick={(event) => accountLink(event, () => showAccountSection(section.id))}
                   >
                     <Icon name={section.icon} size={19} />
                     <span>{section.label}</span>
@@ -3103,7 +3317,7 @@ export function App() {
                         {importedPendingCount}
                       </small>
                     )}
-                  </button>
+                  </a>
                 ))}
               </nav>
             </>
@@ -3169,11 +3383,21 @@ export function App() {
         </aside>
         <main
           id="main"
+          tabIndex={-1}
           ref={mainElement}
           className={`main-content view-${view}${safe && pickerVisible ? " account-workspace" : ""}`}
           data-testid={view === "overview" && safe ? "account-overview" : undefined}
         >
-          {!safe && pickerVisible && (
+          {routeInvalid && (
+            <section className="route-not-found" data-testid="route-not-found">
+              <h1>Page not found</h1>
+              <p>This link is not a supported Safu account or transaction address.</p>
+              <a href="/" onClick={(event) => accountLink(event, goHome)}>
+                Your Safes
+              </a>
+            </section>
+          )}
+          {!routeInvalid && !safe && pickerVisible && (
             <div className="safe-context-bar" data-testid="safe-context">
               <div className="safe-context-identity">
                 <div>
@@ -3201,7 +3425,7 @@ export function App() {
                     <button
                       type="button"
                       className="address-copy"
-                      onClick={() => void copyAddress(safe.safe)}
+                      onClick={() => void copyValue(safe.safe)}
                       aria-label="Copy Safe address"
                     >
                       <code>{short(safe.safe)}</code>
@@ -3222,6 +3446,8 @@ export function App() {
               <button
                 className="button button-dark new-transaction-trigger"
                 type="button"
+                aria-label="New transaction"
+                title="New transaction"
                 data-testid="new-transaction"
                 disabled={busy || walletBusy}
                 onClick={(event) => {
@@ -3230,13 +3456,13 @@ export function App() {
                   else requestReviewExit({ kind: "new-transaction" });
                 }}
               >
-                <Icon name="plus" /> New transaction
+                <Icon name="plus" /> <span>New transaction</span>
               </button>
             </div>
           )}
-          {error && (
+          {(chainsError || error) && (
             <div className="message error-message" role="alert" data-testid="app-error">
-              {error}
+              {chainsError ?? error}
             </div>
           )}
           <div
@@ -3429,7 +3655,7 @@ export function App() {
               </button>
             </div>
           )}
-          {home ? (
+          {routeInvalid ? null : home ? (
             <section className="home-view" data-testid="home-view">
               <div className="page-heading">
                 <div>
@@ -3785,10 +4011,40 @@ export function App() {
               <button className="back-link mobile-home" type="button" onClick={goHome}>
                 <Icon name="arrowLeft" /> Your Safes
               </button>
-              <div className="account-page-heading">
+              <div
+                className={`account-page-heading${accountSection === "assets" ? " sr-only" : ""}`}
+              >
                 <h1 tabIndex={-1}>
-                  {accountSections.find((section) => section.id === accountSection)?.label}
+                  {transactionHash && accountSection === "transactions"
+                    ? "Transaction"
+                    : accountSections.find((section) => section.id === accountSection)?.label}
                 </h1>
+                {accountSection === "transactions" && transactionHash && safe && (
+                  <button
+                    className="text-button"
+                    type="button"
+                    aria-label="Copy transaction link"
+                    onClick={() =>
+                      void copyValue(
+                        new URL(
+                          buildRoute(
+                            safeRoute(
+                              safe,
+                              "transactions",
+                              transactionKind,
+                              transactionHash,
+                              approvalOwner,
+                            ),
+                          ),
+                          location.origin,
+                        ).href,
+                        "link",
+                      )
+                    }
+                  >
+                    Copy link <Icon name="copy" size={14} />
+                  </button>
+                )}
                 {accountSection === "settings" && activeId && (
                   <button
                     className="text-button"
@@ -3860,9 +4116,6 @@ export function App() {
                             <span>
                               <Icon name="arrowUpRight" /> Send
                             </span>
-                            <span aria-hidden="true">
-                              <Icon name="arrowRight" />
-                            </span>
                           </button>
                           <button
                             className="button button-light"
@@ -3928,6 +4181,7 @@ export function App() {
                               currency: selectedChain,
                               status: balanceState,
                               onSend: startNativeSend,
+                              onRefresh: () => setBalanceRevision((value) => value + 1),
                             }
                           : undefined
                       }
@@ -3936,6 +4190,16 @@ export function App() {
                   <div className="account-pane" hidden={accountSection !== "transactions"}>
                     <SafeActivity
                       layout="transactions"
+                      active={accountSection === "transactions"}
+                      tokenSnapshots={knownTokenSnapshots}
+                      currentNonce={safe.nonce}
+                      selectedKind={transactionKind}
+                      selectedHash={transactionHash}
+                      selectedOwner={approvalOwner}
+                      onSelectKind={(kind) => showTransaction(kind)}
+                      onSelectTransaction={(kind, hash, owner) =>
+                        showTransaction(kind, hash, owner)
+                      }
                       scope={safe}
                       account={activityAccounts.find(
                         (account) => activityScope(account) === activityScope(safe),
@@ -4037,7 +4301,11 @@ export function App() {
                   {!pending && (
                     <button
                       className="button button-light"
-                      onClick={() => void openAccount(Number(chainId), address, accountName, false)}
+                      onClick={() =>
+                        visitRoute(
+                          parseRoute(`${location.pathname}${location.search}${location.hash}`),
+                        )
+                      }
                     >
                       Try again
                     </button>
@@ -4124,6 +4392,38 @@ export function App() {
                 From {accountName} <span className="chain-tag">{selectedChain?.name}</span>
               </p>
               <form className="flow-surface send-form" onSubmit={compose}>
+                {sendAssets.length > 0 && (
+                  <>
+                    <label htmlFor="send-asset">Asset</label>
+                    <select
+                      id="send-asset"
+                      data-testid="send-asset"
+                      value={sendToken?.token ?? "native"}
+                      disabled={busy || walletBusy}
+                      onChange={(event) => {
+                        const selected =
+                          event.target.value === "native"
+                            ? undefined
+                            : sendAssets.find((token) => token.token === event.target.value);
+                        if (event.target.value !== "native" && !selected) return;
+                        invalidate(true);
+                        clearProposal();
+                        setInspection(undefined);
+                        setSendToken(selected);
+                        setDraft((previous) => ({ to: previous.to, amount: "", data: "0x" }));
+                      }}
+                    >
+                      <option value="native">
+                        {selectedChain?.nativeCurrencySymbol ?? "Native currency"}
+                      </option>
+                      {sendAssets.map((token) => (
+                        <option value={token.token} key={token.token}>
+                          {token.symbol ?? "Token"} · {short(token.token)}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
                 {sendToken && (
                   <div className="token-send-asset" data-testid="send-token-context">
                     <span className="eyebrow">TOKEN</span>
@@ -4224,6 +4524,7 @@ export function App() {
                 )}
                 <button
                   className="button button-dark full-width"
+                  ref={sendReviewButton}
                   data-testid="compose-proposal"
                   aria-describedby={sendError ? "send-review-error" : undefined}
                   disabled={busy || !safe || !draft.to || !draft.amount}
@@ -4338,15 +4639,6 @@ export function App() {
                   </span>
                 )}
               </div>
-              {activityReview?.hash === proposal.safeTxHash && (
-                <p className="message" data-testid="imported-activity-review">
-                  Imported from Safe Transaction Service at {activityReview.retrievedAt}. Source
-                  history is unverified. Compatible approvals were checked locally:{" "}
-                  {activityReview.invalidApprovals} invalid and{" "}
-                  {activityReview.unsupportedApprovals} unsupported records omitted. Current owner
-                  eligibility and nonce are checked separately below.
-                </p>
-              )}
               <p className="review-approval-status" data-testid="review-approval-status">
                 {matchingInspection
                   ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
@@ -4405,6 +4697,7 @@ export function App() {
                     explanation && (
                       <TransactionExplanation
                         key={explanation.safeTxHash}
+                        compact
                         explanation={explanation}
                         nativeCurrency={proposalChain}
                         frozenContractEvidence={
@@ -4421,39 +4714,99 @@ export function App() {
                   {requiresNativeBatchRuntime(proposal) && nativeBatchProof && (
                     <NativeBatchProof proof={nativeBatchProof} />
                   )}
-                  <TransactionFields proposal={proposal} />
+                  {activityReview?.hash === proposal.safeTxHash && (
+                    <p className="review-source-note">
+                      Imported proposal. Source history is unverified.
+                    </p>
+                  )}
+                  {proposal.transaction.operation === 1 && (
+                    <p
+                      className="delegate-note review-risk-note"
+                      data-testid="review-delegate-warning"
+                    >
+                      Delegatecall runs target code using the Safe’s storage. Review its target and
+                      complete calldata before approving.
+                    </p>
+                  )}
+                  {(proposal.transaction.safeTxGas !== "0" ||
+                    proposal.transaction.baseGas !== "0" ||
+                    proposal.transaction.gasPrice !== "0" ||
+                    proposal.transaction.gasToken !== zeroAddress ||
+                    proposal.transaction.refundReceiver !== zeroAddress) && (
+                    <p className="review-risk-note" data-testid="review-refund-warning">
+                      Custom gas or refund settings.{" "}
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          const details = transactionDataElement.current;
+                          if (!details) return;
+                          details.open = true;
+                          const summary = details.querySelector("summary");
+                          summary?.focus();
+                          summary?.scrollIntoView({ block: "center" });
+                        }}
+                      >
+                        Review transaction data
+                      </button>
+                    </p>
+                  )}
                   <div className="proposal-hash">
-                    <span className="eyebrow">SAFE TRANSACTION HASH</span>
+                    <div className="proposal-hash-heading">
+                      <span className="eyebrow">SAFE TRANSACTION HASH</span>
+                      <button
+                        className="icon-button"
+                        type="button"
+                        aria-label="Refresh account check"
+                        title="Refresh account check"
+                        disabled={busy}
+                        onClick={() => void inspect(proposal)}
+                      >
+                        <Icon name="refresh" />
+                      </button>
+                    </div>
                     <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
                   </div>
-                  <div className="review-file-actions">
-                    <button
-                      className="text-button"
-                      data-testid="export-proposal"
-                      type="button"
-                      onClick={() =>
-                        downloadJson(
-                          `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
-                          proposal,
-                        )
-                      }
-                    >
-                      Download proposal <Icon name="arrowDown" />
-                    </button>
-                    <button
-                      className="text-button"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void inspect(proposal)}
-                    >
-                      Refresh account check <Icon name="refresh" />
-                    </button>
-                  </div>
-                  <p className="field-note">
-                    Send the proposal file to another owner; they can open it in Safu and return an
-                    approval file. Download collected approvals before leaving this review; they are
-                    kept only in this tab and cleared on navigation.
-                  </p>
+                  <details
+                    key={`transaction-data:${proposal.safeTxHash}`}
+                    ref={transactionDataElement}
+                    className="review-transaction-data"
+                    data-testid="transaction-data-disclosure"
+                  >
+                    <summary>
+                      Transaction data <span>All signed fields and proposal file</span>
+                    </summary>
+                    {activityReview?.hash === proposal.safeTxHash && (
+                      <p className="message" data-testid="imported-activity-review">
+                        Imported from Safe Transaction Service at {activityReview.retrievedAt}.
+                        Source history is unverified. Compatible approvals were checked locally:{" "}
+                        {activityReview.invalidApprovals} invalid and{" "}
+                        {activityReview.unsupportedApprovals} unsupported records omitted. Current
+                        owner eligibility and nonce are checked separately.
+                      </p>
+                    )}
+                    <TransactionFields proposal={proposal} showDelegateWarning={false} />
+                    <div className="review-file-actions">
+                      <button
+                        className="text-button"
+                        data-testid="export-proposal"
+                        type="button"
+                        onClick={() =>
+                          downloadJson(
+                            `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
+                            proposal,
+                          )
+                        }
+                      >
+                        Download proposal <Icon name="arrowDown" />
+                      </button>
+                    </div>
+                    <p className="field-note">
+                      Send the proposal file to another owner; they can open it in Safu and return
+                      an approval file. Download collected approvals before leaving this review;
+                      they are kept only in this tab and cleared on navigation.
+                    </p>
+                  </details>
                   {quorumCollected
                     ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
                     : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}
@@ -4461,10 +4814,6 @@ export function App() {
               </div>
             </section>
           ) : null}
-          <footer className="workspace-footer">
-            <span>Safu coordinates owner approvals. Your Safe controls your funds.</span>
-            <span>Onchain coordination is planned.</span>
-          </footer>
         </main>
       </div>
     </div>

@@ -9,13 +9,38 @@ verification gates. It does not attest a deployed public-chain account.
   Transactions (Queue/History), and Settings around persistent account context.
   New transaction groups existing composition/import paths; Receive uses a local
   chain-aware QR. Account navigation keeps approval-loss guards and cancels stale
-  imported-row checks. Hidden panels stop their read observers.
+  imported-row checks. Hidden token/pagination panels stop their read observers.
+  Chain-scoped account, queue/history, transaction, approval-owner and composition
+  URLs support direct loads, reloads and native Back/Forward. Viewing a public
+  account link does not save it or connect a wallet. Transaction links locate
+  retained/imported evidence, with an explicit unavailable state when missing;
+  they are not a universal hosted resolver. Undownloaded approvals protect native
+  history navigation and document unload; a skip link preserves Review.
+  Manual import retains its form and values after refused/cancelled reads, with
+  navigation only after validated success. Unavailable-account retry retains the
+  complete requested destination.
+  Native, tracked and discovered assets share one compact table with full-width
+  exact details and secondary management. Standard decoded row summaries, numeric
+  nonce ordering and snapshot-qualified position labels replace generic raw rows.
+  Send selects current observed assets without another paste; switching clears
+  amount/calldata and preserves recipient. Send/contract/batch refusals reveal
+  Review above fixed mobile navigation. Review keeps transaction meaning, full
+  hash and relevant warnings prominent. Exact signed fields and proposal export,
+  token observation metadata and manual decoder options have separate disclosures.
+  Delegatecall and custom gas/refund warnings remain visible; opening transaction
+  data changes no proposal, approval, request or execution state. Automatic ABI
+  enrichment stays mounted and its results/errors remain visible.
+  [The parity audit](safe-ui-parity.md)
+  separates this existing-workflow pass from further functional milestones.
 
 - Read-only work starts automatically for visible token holdings, settled valid
   contract targets, unresolved root CALL explanations and ready execution contexts.
   Receipt monitoring follows an accepted hash only with its original reviewed plan.
   Signing and submission remain explicit. Bounded caches, cancellation, exact-context
   guards and failure cooldowns prevent retries or hidden account/network sweeps.
+  Execution preparation and receipt monitoring pause synchronously on the hidden
+  visibility event, before React renders. Late results cannot create readiness or
+  verified outcomes; resuming preserves attempted work and the original polling budget.
 
 - [Browser evidence recovery](browser-recovery-evidence.md) opens retained combined
   publication evidence through Open transaction. Offline proposal/signature

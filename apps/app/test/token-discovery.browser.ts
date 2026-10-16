@@ -1,3 +1,4 @@
+import { revealTokenReviewDetails, revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -113,14 +114,15 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     return { context, page };
   }
   async function find(page: Page) {
-    // The first page is automatic; this helper observes it without toggling the
-    // still-available manual close/reopen control or spending another request.
+    // The first page joins holdings automatically; observing it spends no request.
     await page.getByTestId("token-suggestion").first().waitFor();
   }
   async function observationsSettled(page: Page) {
     await page.waitForFunction(() =>
       Array.from(document.querySelectorAll('[data-testid="token-suggestion"]')).every(
-        (element) => !element.textContent?.includes("Reading balance and units…"),
+        (element) =>
+          element.querySelector('[data-testid="suggested-token-balance"]')?.textContent !==
+          "Loading…",
       ),
     );
   }
@@ -153,6 +155,8 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     });
     const row = (token: Address) =>
       page.locator(`[data-testid="token-row"][data-token="${token}"]`);
+    const details = (token: Address) =>
+      page.locator(`[data-testid="asset-details-row"][data-token="${token}"]`);
     await row(settled).getByTestId("token-balance").filter({ hasText: "2" }).waitFor();
     await find(page);
     assert.equal(discoveryCount(), 1, "Loading an account starts exactly one first page");
@@ -164,7 +168,10 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       await suggestion(primary).getByTestId("token-suggestion-symbol").innerText(),
       "POISONED_INDEX",
     );
-    assert.match(await suggestion(primary).innerText(), new RegExp(primary));
+    assert.match(
+      (await suggestion(primary).getByTestId("asset-details").getAttribute("aria-label")) ?? "",
+      new RegExp(primary),
+    );
     assert.equal(
       await suggestion(settled).count(),
       0,
@@ -245,16 +252,30 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     for (const automaticCall of automaticReads)
       assert.match(JSON.stringify(automaticCall.params), /"requireCanonical":true/);
     const beforeTrack = input.rpcCalls().length;
-    await suggestion(primary).getByTestId("track-suggested-token").focus();
+    await suggestion(primary).getByTestId("asset-details").click();
+    await details(primary).getByTestId("track-suggested-token").focus();
     await page.keyboard.press("Enter");
-    await row(primary).getByTestId("token-balance").filter({ hasText: "1.234567" }).waitFor();
+    await row(primary)
+      .getByTestId("token-balance")
+      .filter({ hasText: /^≈1\.2345$/ })
+      .waitFor();
     assert.equal(
       await page
-        .locator("#token-discovery-heading")
+        .locator("#tracked-token-heading")
         .evaluate((element) => element === document.activeElement),
       true,
-      "Successful keyboard tracking must retain focus within suggestions",
+      "Successful keyboard tracking must focus the stable Assets heading",
     );
+    await row(primary).getByTestId("asset-details").click();
+    assert.equal(
+      (await details(primary).getByTestId("token-exact-balance").innerText()).trim(),
+      "1.234567",
+    );
+    assert.equal(
+      (await details(primary).getByTestId("token-base-units").innerText()).trim(),
+      "1234567 base units.",
+    );
+    await row(primary).getByTestId("asset-details").click();
     assert.match(await row(primary).innerText(), /LOCAL/);
     assert.doesNotMatch(await row(primary).innerText(), /POISONED_INDEX/);
     const trackedReads = input.rpcCalls().slice(beforeTrack);
@@ -265,7 +286,8 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     );
     assert.equal(callCount(settled), settledCalls);
     const beforeZeroTrack = input.rpcCalls().length;
-    await suggestion(zeroToken).getByTestId("track-suggested-token").click();
+    await suggestion(zeroToken).getByTestId("asset-details").click();
+    await details(zeroToken).getByTestId("track-suggested-token").click();
     await row(zeroToken).getByTestId("token-balance").filter({ hasText: /^0$/ }).waitFor();
     assert.equal(
       input.rpcCalls().slice(beforeZeroTrack).length,
@@ -273,23 +295,25 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       "Tracking retains the already-observed actual zero without another read",
     );
     const beforeUnavailable = input.rpcCalls().length;
-    await suggestion(input.recipient).getByTestId("track-suggested-token").click();
+    await suggestion(input.recipient).getByTestId("asset-details").click();
+    await details(input.recipient).getByTestId("track-suggested-token").click();
     await row(input.recipient)
       .getByTestId("token-balance")
       .filter({ hasText: "Unavailable" })
       .waitFor();
     assert.equal(input.rpcCalls().slice(beforeUnavailable).length, 0);
     assert.equal(await row(input.recipient).getByTestId("send-token").isDisabled(), true);
-    await page.getByTestId("close-token-discovery").click();
     const beforeSend = discoveryCount();
     await row(primary).getByTestId("send-token").click();
     await page.getByTestId("transaction-to").fill(input.recipient);
     await page.getByTestId("transaction-value").fill("1.000001");
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor();
+    await revealTokenReviewDetails(page);
     assert.equal((await page.getByTestId("token-review-units").innerText()).trim(), "1000001");
     assert.equal((await page.getByTestId("token-review-decimals").innerText()).trim(), "6");
     const downloadPromise = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const downloaded = await downloadPromise;
     const path = await downloaded.path();
@@ -346,6 +370,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await directSend.page.getByTestId("transaction-value").fill("1.000001");
     await directSend.page.getByTestId("compose-proposal").click();
     await directSend.page.getByTestId("transaction-review").waitFor();
+    await revealTokenReviewDetails(directSend.page);
     assert.equal(
       (await directSend.page.getByTestId("token-review-units").innerText()).trim(),
       "1000001",
@@ -355,6 +380,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       "6",
     );
     const directDownload = directSend.page.waitForEvent("download");
+    await revealExactTransactionFields(directSend.page);
     await directSend.page.getByTestId("export-proposal").click();
     const directPath = await (await directDownload).path();
     assert.ok(directPath);
@@ -396,8 +422,12 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     );
     await observationsSettled(full.page);
     const beforeFull = callCount(primary);
+    const fullSuggestion = full.page.locator(
+      `[data-testid="token-suggestion"][data-token="${primary}"]`,
+    );
+    await fullSuggestion.getByTestId("asset-details").click();
     const fullTrack = full.page
-      .locator(`[data-testid="token-suggestion"][data-token="${primary}"]`)
+      .locator(`[data-testid="asset-details-row"][data-token="${primary}"]`)
       .getByTestId("track-suggested-token");
     if (!(await fullTrack.isDisabled())) await fullTrack.click();
     assert.equal(callCount(primary), beforeFull);
@@ -418,10 +448,10 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await observationsSettled(stale.page);
     // Same-document storage changes do not dispatch a storage event. Reproduce
     // a click racing another tab's event while keeping the mutation guard real.
-    const staleCandidate = await stale.page
-      .getByTestId("token-suggestion-address")
-      .first()
-      .innerText();
+    const staleSuggestion = stale.page.getByTestId("token-suggestion").first();
+    await staleSuggestion.getByTestId("asset-details").click();
+    const staleDetails = stale.page.locator('[data-testid="asset-details-row"]:visible');
+    const staleCandidate = await staleDetails.getByTestId("token-suggestion-address").innerText();
     const persistedTokens = tokens.filter((token) => token !== staleCandidate).slice(0, 8);
     assert.equal(persistedTokens.length, 8);
     const persisted = {
@@ -437,7 +467,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     );
     const beforeStaleIndex = discoveryCount();
     const beforeStaleReads = input.rpcCalls().length;
-    const staleTrack = stale.page.getByTestId("track-suggested-token").first();
+    const staleTrack = staleDetails.getByTestId("track-suggested-token");
     await staleTrack.focus();
     await stale.page.keyboard.press("Enter");
     await stale.page.getByRole("alert").filter({ hasText: "Track up to 8 tokens" }).waitFor();
@@ -466,7 +496,10 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
 
     const pages = await createPage("Three manual pages");
     await find(pages.page);
-    await [1, 2].reduce(async (previous) => {
+    const firstPageTokens = await pages.page
+      .getByTestId("token-suggestion")
+      .evaluateAll((rows) => rows.map((assetRow) => assetRow.getAttribute("data-token")));
+    await [1, 2].reduce(async (previous, continuationPage) => {
       await previous;
       const before = discoveryCount();
       await delay(1100);
@@ -478,7 +511,15 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       await pageResponse;
       await frames(pages.page);
       assert.equal(discoveryCount(), before + 1);
-      assert.ok((await pages.page.getByTestId("token-suggestion").count()) <= 8);
+      const visibleTokens = await pages.page
+        .getByTestId("token-suggestion")
+        .evaluateAll((rows) => rows.map((assetRow) => assetRow.getAttribute("data-token")));
+      assert.ok(visibleTokens.length <= 8 * (continuationPage + 1));
+      assert.equal(new Set(visibleTokens).size, visibleTokens.length);
+      assert.ok(
+        firstPageTokens.every((token) => visibleTokens.includes(token)),
+        "Finding more retains the first page without duplicate holdings",
+      );
     }, Promise.resolve());
     assert.ok(await stopped(pages.page.getByTestId("more-token-suggestions")));
     reports.pages = apiRequests.filter(
@@ -584,13 +625,13 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
           assert.equal(await late.page.getByTestId("wallet-chooser").isVisible(), true);
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 4);
           await late.page.getByTestId("close-wallet-chooser").click();
-          await late.page.getByTestId("close-token-discovery").click();
         } else if (mode === "close") {
-          assert.equal(await late.page.getByTestId("token-discovery").count(), 0);
+          assert.equal(await late.page.getByTestId("token-suggestion").count(), 0);
+          assert.equal(await late.page.getByTestId("cancel-token-discovery").count(), 0);
         } else {
           await late.page
             .getByTestId("token-discovery-status")
-            .filter({ hasText: "0 assets" })
+            .filter({ hasText: "No additional assets found." })
             .waitFor();
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 0);
           assert.equal(

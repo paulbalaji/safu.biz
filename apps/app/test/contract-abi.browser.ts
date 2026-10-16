@@ -1,10 +1,12 @@
 import {
+  revealDecodingOptions,
+  revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
   openTransactionAction,
 } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -102,6 +104,7 @@ type Mode =
 let mode: Mode = "exact";
 let holding = false;
 const held: { release(): void }[] = [];
+const heldRequests = new EventEmitter();
 const requests: { chainId: number; address: string; mode: Mode }[] = [];
 const apiCalls: string[] = [];
 const errors: string[] = [];
@@ -249,8 +252,10 @@ const server = createServer((request, response) => {
         }
         json(result);
       };
-      if (holding) held.push({ release: complete });
-      else complete();
+      if (holding) {
+        held.push({ release: complete });
+        heldRequests.emit("held");
+      } else complete();
       return;
     }
     if (url.pathname === "/api/function-signatures")
@@ -298,6 +303,7 @@ async function importProposal(page: Page, proposal: SafeProposal, name = "propos
   );
 }
 async function unchanged(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
       const element = page.getByTestId(`review-${field}`);
@@ -403,7 +409,7 @@ try {
     await page.getByTestId("account-overview").waitFor();
     await page
       .getByTestId("token-discovery-status")
-      .filter({ hasText: "0 assets from 0 indexed records." })
+      .filter({ hasText: "No additional assets found." })
       .waitFor();
     await openActivityCategory(page, "pending");
     await page
@@ -454,6 +460,7 @@ try {
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
     await page.setViewportSize({ width, height: 900 });
+    await revealDecodingOptions(lookup());
     await lookup().scrollIntoViewIfNeeded();
     const dimensions = await page.evaluate(() => ({
       width: innerWidth,
@@ -467,12 +474,14 @@ try {
     async (previous, selected) => {
       await previous;
       mode = selected;
+      await revealDecodingOptions(lookup());
       await lookup().click();
       await result().waitFor();
       if (selected === "match") assert.match(await result().innerText(), /metadata differs/);
       if (selected === "empty") {
         assert.equal(await result().getByTestId("contract-abi-empty").isVisible(), true);
         await page.getByTestId("function-lookup-result").first().waitFor();
+        await revealDecodingOptions(page.getByTestId("lookup-function").first());
         await page.getByTestId("lookup-function").first().click();
         await page.getByTestId("function-lookup-result").first().waitFor();
         assert.equal(
@@ -490,6 +499,7 @@ try {
     async (previous, selected) => {
       await previous;
       mode = selected;
+      await revealDecodingOptions(lookup());
       await lookup().click();
       await lookupError().waitFor();
       assert.equal(await result().count(), 0);
@@ -503,6 +513,7 @@ try {
     args: [owner, 7n],
   });
   await importProposal(page, make(transfer));
+  await revealDecodingOptions(lookup());
   await lookup().click();
   await result().waitFor();
   assert.equal(await result().getByTestId("contract-abi-candidate").count(), 2);
@@ -512,11 +523,22 @@ try {
   mode = "exact";
   holding = true;
   await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", true));
+  await revealDecodingOptions(lookup());
+  const requestHeld = once(heldRequests, "held", { signal: AbortSignal.timeout(8000) });
   await lookup().click();
+  await requestHeld;
+  const collapsedAbiOptions = page.getByTestId("abi-decode-options").first();
+  const requestsBeforeCollapse = requests.length;
+  await collapsedAbiOptions.locator(":scope > summary").click();
+  assert.equal(await lookup().isVisible(), false);
+  assert.equal(requests.length, requestsBeforeCollapse);
+  assert.equal(await page.getByTestId("cancel-contract-abi").first().isVisible(), true);
   await page.getByTestId("cancel-contract-abi").first().focus();
   await page.getByTestId("cancel-contract-abi").first().click();
   await page.waitForFunction(
-    () => document.activeElement?.getAttribute("data-testid") === "lookup-contract-abi",
+    () =>
+      document.activeElement ===
+      document.querySelector("[data-testid=abi-decode-options] > summary"),
   );
   const cancelled = held.shift();
   assert.ok(cancelled);
@@ -532,6 +554,7 @@ try {
     await previous;
     await openAccount();
     await importProposal(page, initial);
+    await revealDecodingOptions(lookup());
     await lookup().click();
     await page.getByTestId("cancel-contract-abi").first().waitFor();
     const pending = held.shift();
@@ -548,6 +571,7 @@ try {
   await importProposal(page, initial);
   holding = true;
   const cancellationCount = cancelledRequests.length;
+  await revealDecodingOptions(lookup());
   await lookup().click();
   await page.getByTestId("cancel-contract-abi").first().waitFor();
   await page.getByTestId("cancel-contract-abi").first().click();
@@ -595,11 +619,17 @@ try {
     /encoded target inside an unverified batch/,
   );
   assert.match(await page.getByTestId("contract-abi-lookup").first().innerText(), /Delegatecall/);
+  await revealDecodingOptions(
+    page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi"),
+  );
   await page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi").click();
   await page.locator("[data-call-path='0']").getByTestId("contract-abi-result").waitFor();
   await unchanged(page, batched);
   holding = true;
   await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", true));
+  await revealDecodingOptions(
+    page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi"),
+  );
   await page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi").click();
   await page.locator("[data-call-path='0']").getByTestId("cancel-contract-abi").waitFor();
   const previousPath = held.shift();

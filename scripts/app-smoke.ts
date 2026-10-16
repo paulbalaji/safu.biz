@@ -1,4 +1,10 @@
-import { openAccountSection, openTransactionAction } from "../apps/app/test/account-ui-fixture.js";
+import {
+  revealTokenReviewDetails,
+  revealDecodingOptions,
+  revealExactTransactionFields,
+  openAccountSection,
+  openTransactionAction,
+} from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -315,14 +321,19 @@ function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors:
   refusedImportScopes.set(page, scopes);
   let documentRevision = 0;
   const requestDocuments = new WeakMap<object, number>();
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) {
+  page.on("request", (request) => {
+    // History API routes emit framenavigated without replacing the document.
+    // Reset only for a main-frame document request, before tagging its reads;
+    // responses from requests started before that navigation remain stale.
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      request.resourceType() === "document"
+    ) {
       documentRevision += 1;
       scopes.clear();
       failures.clear();
     }
-  });
-  page.on("request", (request) => {
     requestDocuments.set(request, documentRevision);
   });
   page.on("response", (response) => {
@@ -915,6 +926,7 @@ async function proposalHandoff(
     await proposer.getByTestId("compose-proposal").click();
     await proposer.getByTestId("transaction-review").waitFor();
     const proposalDownload = proposer.waitForEvent("download");
+    await revealExactTransactionFields(proposer);
     await proposer.getByTestId("export-proposal").click();
     const proposalPath = join(directory, "handoff-proposal.json");
     await (await proposalDownload).saveAs(proposalPath);
@@ -955,6 +967,7 @@ async function proposalHandoff(
       (await approver.getByTestId("proposal-hash").textContent())?.trim(),
       proposal.safeTxHash,
     );
+    await revealExactTransactionFields(approver);
     await Promise.all(
       Object.entries(proposal.transaction).map(async ([field, value]) => {
         const item = approver.getByTestId(`review-${field}`);
@@ -1616,6 +1629,7 @@ async function main() {
     async function home() {
       await page.getByTestId("account-home").click();
       await page.getByTestId("home-view").waitFor({ state: "visible" });
+      assert.equal(new URL(page.url()).pathname, "/", "Home navigation updates the URL");
     }
     async function send() {
       await page.getByTestId("send-transaction").click();
@@ -1699,10 +1713,13 @@ async function main() {
     );
 
     // Each named account-setup cohort uses its own unchanged optional-read quota.
-    // Bookmarks survive a document reload and reopen without entering an address.
+    // Reload restores the account URL. Bookmarks also remain available from
+    // Home and reopen without entering an address.
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.13" });
     await page.reload();
-    await page.getByTestId("home-view").waitFor({ state: "visible" });
+    await page.getByTestId("account-overview").waitFor({ state: "visible" });
+    assert.ok((await page.getByTestId("account-overview").textContent())?.includes(safe));
+    await home();
     await page
       .getByTestId("saved-safe-card")
       .filter({ hasText: "Treasury" })
@@ -1824,6 +1841,7 @@ async function main() {
     assert.equal(await page.getByTestId("review-data").inputValue(), proposal.transaction.data);
     await responsiveView(page, "review");
     const proposalDownload = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const proposalPath = join(directory, "proposal.json");
     await (await proposalDownload).saveAs(proposalPath);
@@ -1940,6 +1958,7 @@ async function main() {
       }
       await responsiveView(page, `explanation-${fixture.name}`);
       const download = page.waitForEvent("download");
+      await revealExactTransactionFields(page);
       await page.getByTestId("export-proposal").click();
       const filename = join(directory, `explanation-${fixture.name}.json`);
       await (await download).saveAs(filename);
@@ -2010,6 +2029,7 @@ async function main() {
     await importProposal(page, candidateProposal);
     await page.getByTestId("transaction-review").waitFor();
     assert.equal(functionLookups.length, 0);
+    await revealDecodingOptions(page.getByTestId("lookup-function"));
     await page.getByTestId("lookup-function").click();
     await eventually(
       async () => assert.equal(await page.getByTestId("function-candidate").count(), 2),
@@ -2040,12 +2060,14 @@ async function main() {
       candidateProposal.safeTxHash,
     );
     const candidateDownload = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const candidateFile = join(directory, "function-candidates-proposal.json");
     await (await candidateDownload).saveAs(candidateFile);
     assert.deepEqual(JSON.parse(await readFile(candidateFile, "utf8")), candidateProposal);
     await responsiveView(page, "function-candidates");
     lookupMode = "held";
+    await revealDecodingOptions(page.getByTestId("lookup-function"));
     await page.getByTestId("lookup-function").click();
     await eventually(async () => assert.equal(heldLookupStarted, true), Date.now() + 5000);
     const nextCandidate = createProposal({
@@ -2074,6 +2096,7 @@ async function main() {
     );
     lookupMode = "unavailable";
     const lookupErrorsBefore = browserErrors.length;
+    await revealDecodingOptions(page.getByTestId("lookup-function"));
     await page.getByTestId("lookup-function").click();
     await page.getByTestId("function-lookup-error").waitFor();
     assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
@@ -2551,6 +2574,7 @@ async function main() {
       .waitFor({ state: "visible" });
     await unavailablePage.getByTestId("remove-saved-safe").click();
     await unavailablePage.getByTestId("home-view").waitFor({ state: "visible" });
+    assert.equal(new URL(unavailablePage.url()).pathname, "/");
     assert.equal(
       await unavailablePage
         .locator(`[data-testid="saved-safe-card"][data-safe-address="${otherSafe}"]`)
@@ -2741,6 +2765,9 @@ async function main() {
       sourceReturned = true;
     });
     async function clearImports() {
+      // Discovery and Manage have their own URLs; reload preserves those routes.
+      // Enter Home before this deliberately Home-only storage reset.
+      await home();
       await page.evaluate(() => localStorage.removeItem("safu.saved-safes.v1"));
       await page.reload();
       await page.getByTestId("home-view").waitFor({ state: "visible" });
@@ -3018,6 +3045,7 @@ async function main() {
     const signaturesBeforeExecution = signingRequests.length;
     walletAccount = deployer.address; // A nonowner payer submits the owner quorum.
     await emitWalletEvent(page, "accountsChanged", [walletAccount]);
+    await home();
     await page.reload();
     await page.getByTestId("home-view").waitFor();
     const officialProxy = await officialArtifact("SafeProxy");
@@ -3342,6 +3370,7 @@ async function main() {
       !walletMethods.includes("wallet_sendTransaction") && !walletMethods.includes("personal_sign"),
     );
     await page.reload();
+    await page.getByTestId("account-overview").filter({ hasText: officialBase.address }).waitFor();
     await page.getByTestId("submission-hash").waitFor();
     assert.equal(
       await page.getByTestId("submission-hash").inputValue(),
@@ -3385,6 +3414,7 @@ async function main() {
     }
     const regularToken = await deployToken(false);
     const falseToken = await deployToken(true);
+    await finishOptionalReadWindow(page);
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.30" });
     await addBookmark(page, "Token treasury", tokenSafe.address);
     const tokenRequests: string[] = [];
@@ -3433,6 +3463,7 @@ async function main() {
       await page.getByTestId("compose-proposal").click();
       await page.getByTestId("transaction-review").waitFor();
       const review = page.getByTestId("token-transfer-review");
+      await revealTokenReviewDetails(page);
       assert.equal(
         (await review.getByTestId("token-review-contract").textContent())?.trim(),
         tokenAddress,
@@ -3493,6 +3524,7 @@ async function main() {
         current.safeTxHash,
       );
       const exported = page.waitForEvent("download");
+      await revealExactTransactionFields(page);
       await page.getByTestId("export-proposal").click();
       const path = join(directory, `token-proposal-${tokenIndex}.json`);
       await (await exported).saveAs(path);
@@ -3567,7 +3599,13 @@ async function main() {
           "not every claimed token or balance change",
         ),
       );
-      assert.ok((await review.textContent())?.includes("does not confirm how many tokens arrive"));
+      assert.equal(
+        await review
+          .getByText("Contract-reported symbol. Delivered amount is unverified.", { exact: true })
+          .isVisible(),
+        true,
+        "Safe execution does not establish token delivery, and the caveat stays visible",
+      );
       await page.getByTestId("acknowledge-submission").click();
       await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
       if (tokenIndex === 0) await leaveCollectedReview(page, current, "2 / 2");

@@ -34,6 +34,7 @@ summary {
 }
 button {
   cursor: pointer;
+  scroll-margin-block-end: 12px;
 }
 button:disabled {
   cursor: not-allowed;
@@ -490,16 +491,6 @@ button {
   color: var(--muted);
   margin-top: 25px;
 }
-.workspace-footer {
-  margin-top: auto;
-  padding: 36px 0 22px;
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.7;
-}
 .back-link {
   border: 0;
   padding: 0;
@@ -883,7 +874,8 @@ summary {
   color: var(--ink);
 }
 .send-form {
-  margin-top: 27px;
+  margin-top: 18px;
+  padding: 22px;
 }
 .send-form label {
   font-size: 14px;
@@ -892,7 +884,7 @@ summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 23px 0 10px;
+  margin: 16px 0 8px;
 }
 .send-amount-label > label {
   margin: 0;
@@ -907,6 +899,8 @@ summary {
   align-items: center;
 }
 .amount-input > input {
+  flex: 1 1 0;
+  width: 0;
   border: 0;
   background: none;
   font: 27px var(--mono);
@@ -914,6 +908,9 @@ summary {
   min-width: 0;
 }
 .amount-input > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
   padding-right: 16px;
   font-size: 13px;
   color: var(--muted);
@@ -984,6 +981,45 @@ summary {
   border: 1px solid var(--line);
   min-width: 0;
 }
+.review-transaction-data {
+  border-top: 1px solid var(--line);
+}
+.review-transaction-data > summary {
+  cursor: pointer;
+  padding: 16px 25px;
+  font-size: 12px;
+}
+.review-transaction-data > summary > span {
+  color: var(--muted);
+  font-size: 10px;
+  margin-left: 10px;
+}
+.review-transaction-data > .message {
+  margin: 16px 25px 0;
+}
+.review-transaction-data > .field-note {
+  margin: 0;
+  padding: 0 25px 18px;
+}
+.review-main > .review-risk-note,
+.review-main > .review-source-note {
+  margin: 0;
+  padding: 12px 25px;
+  font-size: 11px;
+  line-height: 1.7;
+  border-top: 1px solid var(--line);
+}
+.review-risk-note {
+  background: #f2ecdc;
+  color: #775d37;
+}
+.review-risk-note .text-button {
+  font: inherit;
+  text-decoration: underline;
+}
+.review-source-note {
+  color: var(--muted);
+}
 .exact-fields {
   padding: 25px;
 }
@@ -1048,12 +1084,23 @@ summary {
 .proposal-hash {
   border-top: 1px solid var(--line);
   background: #f1f3e7;
-  padding: 20px 25px;
+  padding: 12px 25px;
+}
+.proposal-hash-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.proposal-hash-heading .icon-button {
+  padding: 4px;
+  min-height: 36px;
+  min-width: 36px;
 }
 .proposal-hash .eyebrow {
   font-size: 8px;
   display: block;
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
 .proposal-hash code {
   font-size: 10px;
@@ -1370,10 +1417,6 @@ summary {
   .owners-list .quiet-badge {
     font-size: 7px;
   }
-  .workspace-footer {
-    flex-direction: column;
-    gap: 5px;
-  }
   .flow-surface {
     padding: 25px;
   }
@@ -1561,7 +1604,8 @@ summary {
   .review-heading {
     align-items: start;
     flex-direction: column;
-    gap: 17px;
+    gap: 10px;
+    margin-bottom: 16px;
   }
   .exact-fields {
     padding: 21px;
@@ -1585,14 +1629,44 @@ summary {
     font-size: 9px;
   }
   .proposal-hash {
-    padding: 19px 21px;
+    padding: 10px 16px;
+  }
+  .proposal-hash-heading .icon-button {
+    min-height: 44px;
+    min-width: 44px;
   }
   .review-file-actions {
     padding: 18px 21px;
   }
   .review-account-summary {
-    padding: 20px;
-    column-gap: 18px;
+    padding: 14px 16px;
+    column-gap: 14px;
+  }
+  .review-account-summary > .eyebrow {
+    display: none;
+  }
+  .review-account-summary > h2 {
+    margin-bottom: 8px;
+  }
+  .review-account-summary > .review-safe-address {
+    grid-column: 1/-1;
+    margin-top: 10px;
+  }
+  .review-account-summary .approval-rule {
+    grid-row: 1/3;
+  }
+  .review-transaction-data > summary,
+  .review-main > .review-risk-note,
+  .review-main > .review-source-note,
+  .review-transaction-data > .field-note {
+    padding-inline: 16px;
+  }
+  .review-transaction-data > summary > span {
+    display: block;
+    margin: 5px 0 0 14px;
+  }
+  .review-transaction-data > .message {
+    margin-inline: 16px;
   }
   .owner-approval {
     padding: 21px;
@@ -1619,10 +1693,6 @@ summary {
   }
   .approval-success p {
     font-size: 11px;
-  }
-  .workspace-footer {
-    padding-top: 34px;
-    font-size: 9px;
   }
   .message {
     font-size: 12px;
@@ -1946,6 +2016,82 @@ summary {
   .owner-approval-disclosure > summary {
     padding-inline: 21px;
   }
+  .view-review .safe-context-bar {
+    position: relative;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+  .view-review .safe-context-identity {
+    padding-right: 48px;
+  }
+  .view-review .new-transaction-trigger {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+    margin: 0;
+  }
+  .view-review .new-transaction-trigger > span {
+    display: none;
+  }
+  .view-review > .status-message:not(:empty) {
+    margin-bottom: 10px;
+  }
+  .review-page > .back-link {
+    margin-bottom: 12px;
+  }
+  .review-page .review-heading {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .review-heading .eyebrow {
+    display: none;
+  }
+  .review-page .review-heading h1 {
+    font-size: 25px;
+  }
+  .review-page > .review-approval-status {
+    margin-bottom: 12px;
+  }
+  .review-page .review-grid {
+    gap: 12px;
+  }
+  .review-account-summary > h2 {
+    display: none;
+  }
+  .review-account-summary > .chain-tag {
+    grid-row: 1;
+  }
+  .review-account-summary .approval-rule {
+    grid-row: 1;
+    max-width: none;
+    white-space: nowrap;
+  }
+  .review-account-summary .approval-rule > span {
+    font-size: 12px;
+  }
+  .review-account-summary .approval-rule > p {
+    display: inline;
+    margin-left: 6px;
+    font-size: 10px;
+  }
+  .review-page .owner-approval {
+    padding: 16px;
+  }
+  .review-page .owner-approval-heading .eyebrow {
+    display: none;
+  }
+  .review-page .owner-approval .wallet-status {
+    margin-block: 10px;
+  }
+  .review-page .owner-approval-buttons {
+    margin-top: 12px;
+  }
 }
 
 /* Account destinations share one selected Safe and the existing read/review lifecycle. */
@@ -1978,7 +2124,8 @@ summary {
   gap: 5px;
   margin-block: 14px 2px;
 }
-.account-navigation > button {
+.account-navigation > :is(button, a) {
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1987,10 +2134,10 @@ summary {
   font-size: 13px;
   min-height: 44px;
 }
-.account-navigation > button:hover {
+.account-navigation > :is(button, a):hover {
   background: #e5e9da;
 }
-.account-navigation > button[aria-current="page"] {
+.account-navigation > :is(button, a)[aria-current="page"] {
   background: #dfe8cc;
   font-weight: 600;
 }
@@ -2212,7 +2359,7 @@ summary {
     background: var(--paper);
     border-top: 1px solid var(--line);
   }
-  .account-navigation > button {
+  .account-navigation > :is(button, a) {
     min-height: 54px;
     padding: 8px 2px;
     flex-direction: column;
@@ -2272,4 +2419,80 @@ summary {
     gap: 10px;
     padding: 12px;
   }
+}
+
+/* Account pages prioritize working context and use the available width. */
+.account-workspace > section,
+.account-workspace .safe-context-bar {
+  max-width: 1440px;
+}
+.account-workspace .safe-context-bar {
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+}
+.account-workspace .account-page-heading {
+  margin-bottom: 16px;
+}
+.account-workspace .account-page-heading h1 {
+  font-size: 25px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.copy-notice {
+  position: fixed;
+  z-index: 25;
+  bottom: 24px;
+  right: 24px;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 12px;
+  pointer-events: none;
+}
+.account-workspace .surface-heading {
+  margin-bottom: 12px;
+}
+@media (max-width: 620px) {
+  .copy-notice {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+    right: 16px;
+  }
+  .account-workspace .balance-surface,
+  .account-workspace .account-queue-summary {
+    padding: 18px;
+  }
+  .account-workspace .balance-surface .page-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .account-workspace .balance-surface .page-actions > .button {
+    min-width: 0;
+    padding: 10px;
+    justify-content: center;
+  }
+  .account-workspace .account-queue-summary > p {
+    margin-block: 10px 14px;
+  }
+}
+
+@media (max-width: 620px) {
+  .account-workspace :is(button, input, select, textarea) {
+    scroll-margin-block-end: 100px;
+  }
+}
+
+.amount-input > input:focus-visible {
+  outline-offset: -2px;
 }

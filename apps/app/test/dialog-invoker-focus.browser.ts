@@ -271,7 +271,7 @@ async function start(
   await page.getByTestId("account-overview").waitFor();
   await page
     .getByTestId("token-discovery-status")
-    .filter({ hasText: "0 assets from 0 indexed records." })
+    .filter({ hasText: "No additional assets found." })
     .waitFor();
   await openActivityCategory(page, "history");
   await page

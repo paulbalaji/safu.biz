@@ -1,4 +1,8 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import {
+  revealDecodingOptions,
+  revealExactTransactionFields,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -282,6 +286,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
     await page.getByTestId("transaction-review").waitFor();
     await assertSignedFields(page, proposal);
     const downloaded = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const file = await (await downloaded).path();
     assert.ok(file);
@@ -568,6 +573,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
 }
 
 async function assertSignedFields(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
       const element = page.getByTestId(`review-${field}`);
@@ -681,6 +687,7 @@ export async function runContractAbiWorkerBrowser(
     const evidenceResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/contract-abi",
     );
+    await revealDecodingOptions(page.getByTestId("lookup-contract-abi"));
     await page.getByTestId("lookup-contract-abi").click();
     const response = await evidenceResponse;
     assert.equal(response.status(), 200);
@@ -727,6 +734,7 @@ export async function runContractAbiWorkerBrowser(
     assert.equal(query.get("address"), input.token);
     assert.equal(query.get("chainId"), String(input.chainId));
     const downloadPromise = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const download = await downloadPromise;
     const path = await download.path();
@@ -736,6 +744,7 @@ export async function runContractAbiWorkerBrowser(
     await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
       await previous;
       await page.setViewportSize({ width, height: 900 });
+      await revealDecodingOptions(page.getByTestId("lookup-contract-abi"));
       await page.getByTestId("lookup-contract-abi").scrollIntoViewIfNeeded();
       const dimensions = await page.evaluate(() => ({
         width: innerWidth,
