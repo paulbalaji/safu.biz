@@ -98,6 +98,8 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 ## Browser app and service
 
 The app saves named bookmarks for existing Safes from the four supported versions.
+Each account has an [Overview, Assets, Transactions and Settings workspace](docs/account-workspace.md),
+with Queue/History tabs, a New transaction chooser and a network-aware Receive QR.
 Connect an owner wallet to discover and select accounts, or import by address.
 The optional owner index is used only during import; selected membership is
 verified through fresh RPC reads. Discovery rows link to the matching account in Safe
@@ -187,6 +189,8 @@ personal accounts; the explicitly approved Alchemy project is the RPC exception.
 ```sh
 pnpm exec playwright install chromium
 pnpm app:smoke
+SAFU_ACCOUNT_SCREENSHOTS=/tmp/safu-account-workspace pnpm app:account-workspace
+SAFU_ACCOUNT_RACE_REPORT=/tmp/safu-account-section-race.json pnpm app:account-section-race
 pnpm app:native-batch-worker
 SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity
 SAFU_ACTIVITY_DETAILS_SCREENSHOTS=/tmp/safu-activity-details-screens pnpm app:safe-activity-details

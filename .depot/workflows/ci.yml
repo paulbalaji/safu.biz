@@ -77,6 +77,9 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps chromium webkit
           pnpm app:smoke
+          SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
+          SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race
+          SAFU_ACCOUNT_SECTION_BROWSER=webkit SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race-webkit.json" pnpm app:account-section-race
           SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
           SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
           SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus
