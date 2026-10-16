@@ -1,3 +1,4 @@
+import { unsupportedSafeImportFixture } from "../apps/app/test/safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -81,6 +82,7 @@ const server = createServer((request, response) => {
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify(value));
     };
+    if (url.pathname === "/api/safe-import") return json(unsupportedSafeImportFixture(url));
     if (url.pathname === "/api/chains")
       return json({
         chains: [
