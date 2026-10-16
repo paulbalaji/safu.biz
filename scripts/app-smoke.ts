@@ -2648,6 +2648,7 @@ async function main() {
     );
     // Removing in the other document propagates without resetting a loaded Safe.
     await openAccountSection(bookmarkTab, "settings");
+    await bookmarkTab.getByText("Advanced actions", { exact: true }).click();
     await bookmarkTab.getByTestId("remove-saved-safe").click();
     await page.waitForFunction(
       () => document.querySelectorAll('[data-testid="saved-safe-card"]').length === 2,
