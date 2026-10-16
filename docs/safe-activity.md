@@ -81,12 +81,16 @@ file was saved.
 
 Confirmation checks the exact unreadable bytes again under the lock. Data changed
 or repaired in another tab is left alone; inaccessible storage cannot be reset.
-Only a confirmed reset clears imported snapshots, their queue and tab-only source
-pages. Saved Safes, tracked tokens, checked transaction files and accepted submission
+Only a confirmed reset clears imported snapshots, their queue and this tab's
+retained source pages. A reset in another tab leaves an earlier protected unsaved
+page available only for download or explicit discard. It is excluded from the
+transaction list and cannot be opened, persisted or restored by acknowledging
+its exact download. Further imports stay paused until that copy is acknowledged
+or discarded. Old in-flight responses still cannot recreate the reset snapshot. Saved Safes, tracked tokens, checked transaction files and accepted submission
 references are separate. A failed write retains the recoverable copy; a write with
 unconfirmed readback asks you to keep the backup and reload.
 
-Reload or close other Safu tabs first. Ordering applies to updated cooperating
+Download any unsaved pages before reloading or closing other Safu tabs. Ordering applies to updated cooperating
 tabs, not older open bundles, extensions or external storage clearing, and does
 not guarantee disk durability. Browsers without Web Locks can read/export retained
 snapshots and use ordinary manual/file workflows, but cannot start indexed imports,

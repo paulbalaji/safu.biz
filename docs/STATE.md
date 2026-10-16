@@ -42,7 +42,9 @@ verification gates. It does not attest a deployed public-chain account.
   reset on Home. Updated tabs fence source work and final indexed Review admission
   with the same short lock and retained generation marker. Earlier readable stores
   hydrate without writes; explicit mutations preserve their pages in the new envelope.
-  Older open bundles and storage durability remain qualified. Manual/file workflows,
+  A remote reset preserves an earlier protected tab-only page for download or
+  explicit discard, excluding it from transaction Review and persistence. Older
+  open bundles and storage durability remain qualified. Manual/file workflows,
   saved accounts, tracked tokens and accepted submission references are separate.
 - Browser address, calldata and transaction JSON fields retain malformed pastes for
   explicit refusal instead of clipping them into accepted prefixes. Existing
