@@ -97,7 +97,8 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 The app saves named bookmarks for existing Safes from the four supported versions.
 Connect an owner wallet to discover and select accounts, or import by address.
 The optional owner index is used only during import; selected membership is
-verified through fresh RPC reads. Names and saved accounts remain browser-local. On mobile, the account name opens
+verified through fresh RPC reads. Discovery rows link to the matching account in Safe
+so you can check its context before choosing a name. Names and saved accounts remain browser-local. On mobile, the account name opens
 a saved-Safe picker with network/address context; switching reads only the selected
 account. Switching through the picker asks before clearing approvals not marked
 downloaded.

@@ -59,6 +59,7 @@ export {
 
 export {
   DISCOVERY_PAGE_SIZE,
+  discoveryChainPrefixes,
   MAX_DISCOVERY_OFFSET,
   discoveryResponseSchema,
   discoveryChainsSchema,

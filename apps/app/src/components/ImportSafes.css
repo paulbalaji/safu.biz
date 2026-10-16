@@ -71,6 +71,12 @@
   color: var(--muted);
   font-size: 11px;
 }
+.discovery-safe-link {
+  justify-self: start;
+  color: var(--ink);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
 .discovery-alias {
   display: grid;
   gap: 7px;

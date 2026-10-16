@@ -3,6 +3,7 @@ import { createPublicClient, http } from "viem";
 import { z } from "zod";
 import {
   configuredChainsSchema,
+  discoveryChainPrefixes,
   discoveryChainsSchema,
   discoveryResponseSchema,
   importVerifyRequestSchema,
@@ -46,7 +47,7 @@ import {
   type ContractAbiClient,
 } from "./contract-abi.js";
 
-import { discoverSafes, discoveryChainPrefixes } from "./discovery.js";
+import { discoverSafes } from "./discovery.js";
 import {
   createFunctionSignatureLookup,
   FunctionSignatureLookupError,
