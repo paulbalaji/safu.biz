@@ -1661,7 +1661,14 @@ async function main() {
     await page.getByTestId("safe-address").fill(safe);
     await page.getByTestId("load-safe").click();
     await page.getByTestId("account-overview").waitFor({ state: "visible" });
-    await headingFocused(page, "Treasury");
+    await headingFocused(page, "Overview");
+    assert.equal(
+      (
+        await page.getByTestId("safe-context").locator(".safe-picker-desktop-name").textContent()
+      )?.trim(),
+      "Treasury",
+      "The persistent account identity remains the imported Safe",
+    );
     const stateResponse = await fetch(`${appUrl}/api/safe?chainId=31337&address=${safe}`, {
       signal: AbortSignal.timeout(5_000),
     });
