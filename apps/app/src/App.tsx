@@ -1020,21 +1020,24 @@ export function App() {
     mainElement.current?.querySelector<HTMLInputElement>('[data-testid="proposal-file"]')?.focus();
   }
 
-  async function readFile(file: File | undefined) {
+  async function readFile(file: File | undefined, input: HTMLInputElement) {
     if (!file) return;
     const token = invalidate(true);
     clearProposal();
     setInspection(undefined);
     if (file.size > MAX_JSON_BYTES) {
-      setError("Transaction files must be 1 MiB or smaller.");
+      input.value = "";
+      setError("Transaction files must be 1 MiB or smaller. Your previous input is unchanged.");
       return;
     }
     try {
       const text = await file.text();
       if (token === revision.current) setImportText(text);
     } catch {
-      if (token === revision.current)
-        setError("Could not read this file. Choose a JSON transaction file.");
+      if (token === revision.current) {
+        input.value = "";
+        setError("Could not read this file. Your previous input is unchanged.");
+      }
     }
   }
 
@@ -2626,7 +2629,7 @@ export function App() {
                   data-testid="proposal-file"
                   type="file"
                   accept=".json,application/json"
-                  onChange={(event) => void readFile(event.target.files?.[0])}
+                  onChange={(event) => void readFile(event.target.files?.[0], event.currentTarget)}
                 />
                 <details className="advanced-fields">
                   <summary>Or paste transaction JSON</summary>
