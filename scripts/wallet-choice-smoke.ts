@@ -83,6 +83,21 @@ const server = createServer((request, response) => {
       response.end(JSON.stringify(value));
     };
     if (url.pathname === "/api/safe-import") return json(unsupportedSafeImportFixture(url));
+    if (url.pathname === "/api/token-discovery") {
+      assert.equal(url.searchParams.get("chainId"), String(state.chainId));
+      assert.equal(url.searchParams.get("safe"), state.safe);
+      return json({
+        chainId: state.chainId,
+        safe: state.safe,
+        source: "alchemy-token-api",
+        retrievedAt: "2026-10-16T00:00:00Z",
+        candidates: [],
+        examined: 0,
+        skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+        nextPageKey: null,
+        labelsIncomplete: false,
+      });
+    }
     if (url.pathname === "/api/chains")
       return json({
         chains: [
@@ -682,8 +697,12 @@ try {
     ),
   });
   await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
-  await page.getByTestId("simulate-execution").click();
   await page.getByTestId("simulation-summary").waitFor();
+  assert.equal(
+    methods.filter((entry) => entry.method === "eth_sendTransaction").length,
+    0,
+    "Automatic preparation never submits before explicit Execute",
+  );
   const sendGate = gate();
   held = { provider: "B", method: "eth_sendTransaction", gate: sendGate };
   await page.getByTestId("execute-transaction").click();

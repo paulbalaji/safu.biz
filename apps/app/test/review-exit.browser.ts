@@ -298,6 +298,36 @@ async function start(
         },
       });
     if (url.pathname === "/api/discovery/chains") return route.fulfill({ json: { chainIds: [] } });
+    if (url.pathname === "/api/token-discovery") {
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("safe"), safe);
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe,
+          source: "alchemy-token-api",
+          retrievedAt: "2026-10-16T00:00:00Z",
+          candidates: [],
+          examined: 0,
+          skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+          nextPageKey: null,
+          labelsIncomplete: false,
+        },
+      });
+    }
+    if (url.pathname === "/api/execution") {
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("safe"), safe);
+      assert.equal(url.searchParams.get("transactionHash"), numberToHex(777, { size: 32 }));
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe,
+          transactionHash: numberToHex(777, { size: 32 }),
+          status: "pending",
+        },
+      });
+    }
     const state = {
       chainId: 31337,
       safe: url.searchParams.get("address") ?? safe,
@@ -366,6 +396,12 @@ async function start(
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
+  await page.getByTestId("refresh-token-suggestions").waitFor();
+  if (acceptedSeed)
+    await page
+      .getByTestId("submission-status")
+      .filter({ hasText: "Safe outcome unverified" })
+      .waitFor();
   await frames(page);
   return {
     context,
