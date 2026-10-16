@@ -84,3 +84,23 @@ These limits bound work rather than prove source completeness, provider entitlem
 Cloudflare invocation CPU, global account spending or a security audit. The service
 retains its 250 ms CPU budget. Local Worker and browser tests, CI, production rollout,
 physical wallet tests and public-chain execution are separate evidence gates.
+
+## Next: durable imported evidence
+
+The job already uses durable SQLite, but its ten-minute expiry removes that job's
+server-side payload. Browser snapshots currently provide the longer-lived copy.
+A D1 evidence archive is the next proposed slice: reopening a configured Safe
+after browser loss or job expiry should recover the same imported transactions
+and explanations without another Safe-index request.
+
+Keep immutable capture identities and capture-local cursors; do not merge offset
+pages from different observations. Store canonical proposals separately from
+changing source claims and decoder-versioned explanations. Recovered approvals
+still require cryptographic checks and fresh Safe inspection. Cancellation,
+archive deletion, late-write fencing, retention and global storage admission need
+explicit semantics and actual local D1/Worker restart tests before deployment.
+
+This archive would initially contain imported public-source evidence only. Local
+private drafts, signature files and account names are not uploaded automatically.
+Wallet-linked private workspace synchronization needs its own explicit model.
+No D1 database or archive migration is provisioned by the current implementation.
