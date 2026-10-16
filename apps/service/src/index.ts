@@ -660,6 +660,10 @@ export function createApp(options: AppOptions = {}) {
       .strictObject({
         chainId: z.tuple([chainKey]).transform(([value]) => Number(value)),
         address: z.tuple([z.string()]).transform(([value]) => value),
+        mode: z
+          .tuple([z.literal("eip1967-implementation")])
+          .transform(([value]) => value)
+          .optional(),
       })
       .parse(context.req.queries());
     const reference = contractAbiReferenceSchema.parse(query);

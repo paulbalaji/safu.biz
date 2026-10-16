@@ -5,6 +5,12 @@ import {
   type ContractAbiEvidence,
 } from "@safu/core";
 import {
+  EIP1967_IMPLEMENTATION_SLOT,
+  implementationAddressFromSlot,
+  implementationAbiEvidenceSchema,
+  type ImplementationAbiEvidence,
+} from "@safu/core/implementation-abi";
+import {
   createClient,
   http,
   keccak256,
@@ -25,12 +31,13 @@ const addressSchema = safeTransactionSchema.shape.to.refine((value) => value !==
 export const contractAbiReferenceSchema = z.strictObject({
   chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   address: addressSchema,
+  mode: z.literal("eip1967-implementation").optional(),
 });
 export type ContractAbiReference = z.infer<typeof contractAbiReferenceSchema>;
 export type ContractAbiClient = Pick<PublicClient, "request">;
 type AbiRequest = Extract<
   EIP1193Parameters<PublicRpcSchema>,
-  { method: "eth_chainId" | "eth_getBlockByNumber" | "eth_getCode" }
+  { method: "eth_chainId" | "eth_getBlockByNumber" | "eth_getCode" | "eth_getStorageAt" }
 >;
 const quantitySchema = z
   .string()
@@ -97,7 +104,7 @@ const timedOut = () =>
     "Contract ABI lookup timed out. The original transaction is still available.",
   );
 
-/** Raw requests preserve EIP-1898 and cannot invoke CCIP, storage, calls or writes. */
+/** Raw requests preserve EIP-1898 and cannot invoke CCIP, calls or writes. */
 export function createContractAbiClient(rpcUrl: string, signal: AbortSignal): ContractAbiClient {
   return createClient({
     transport: http(rpcUrl, {
@@ -105,7 +112,9 @@ export function createContractAbiClient(rpcUrl: string, signal: AbortSignal): Co
       retryCount: 0,
       maxResponseBodySize: MAX_RPC_BYTES,
       fetchOptions: { signal, redirect: "manual" },
-      methods: { include: ["eth_chainId", "eth_getBlockByNumber", "eth_getCode"] },
+      methods: {
+        include: ["eth_chainId", "eth_getBlockByNumber", "eth_getCode", "eth_getStorageAt"],
+      },
       onFetchResponse: async (response) => {
         const declared = response.headers.get("content-length");
         if (
@@ -132,7 +141,7 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
     ip: string,
     signal: AbortSignal,
     clientFactory: (signal: AbortSignal) => ContractAbiClient,
-  ): Promise<ContractAbiEvidence> => {
+  ): Promise<ContractAbiEvidence | ImplementationAbiEvidence> => {
     signal.throwIfAborted();
     const reference = contractAbiReferenceSchema.parse(input);
     const time = options.now();
@@ -152,7 +161,7 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
     if (active || starts.length >= 2 || cooldownUntil > time) throw rateLimited();
     active = true;
     let abortListener: (() => void) | undefined;
-    async function work(): Promise<ContractAbiEvidence> {
+    async function readSource(sourceAddress: string) {
       const sourceController = new AbortController();
       const abortSource = () => sourceController.abort();
       signal.addEventListener("abort", abortSource, { once: true });
@@ -163,7 +172,7 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
         sourceController.signal.throwIfAborted();
         starts.push(options.now());
         const url = new URL(
-          `https://sourcify.dev/server/v2/contract/${reference.chainId}/${reference.address}`,
+          `https://sourcify.dev/server/v2/contract/${reference.chainId}/${sourceAddress}`,
         );
         url.searchParams.set("fields", "abi,runtimeBytecode.onchainBytecode");
         const response = await options.fetcher.call(globalThis, url, {
@@ -235,7 +244,9 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
           fetchSource(),
           new Promise<never>((_, reject) => {
             sourceAbortListener = () => reject(unavailable());
-            sourceController.signal.addEventListener("abort", sourceAbortListener, { once: true });
+            sourceController.signal.addEventListener("abort", sourceAbortListener, {
+              once: true,
+            });
             if (sourceController.signal.aborted) sourceAbortListener();
             sourceTimer = setTimeout(() => {
               reject(timedOut());
@@ -250,10 +261,16 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
         signal.removeEventListener("abort", abortSource);
       }
       signal.throwIfAborted();
-      if (source.chainId !== String(reference.chainId) || source.address !== reference.address)
+      if (source.chainId !== String(reference.chainId) || source.address !== sourceAddress)
         throw unavailable();
       const normalized = normalizeContractAbi(source.abi);
       signal.throwIfAborted();
+      return { source, normalized };
+    }
+    async function work(): Promise<ContractAbiEvidence | ImplementationAbiEvidence> {
+      const implementationMode = reference.mode === "eip1967-implementation";
+      // Preserve direct lookup's source-first miss and its four-request success path.
+      const direct = implementationMode ? undefined : await readSource(reference.address);
       const client = clientFactory(signal);
       const raw = client.request.bind(client);
       async function request(parameters: AbiRequest): Promise<unknown> {
@@ -269,12 +286,45 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
       const header = headerSchema.parse(
         await request({ method: "eth_getBlockByNumber", params: ["latest", false] }),
       );
-      const code = codeSchema.parse(
-        await request({
+      const targetResult = await request({
+        method: "eth_getCode",
+        params: [reference.address, { blockHash: header.hash, requireCanonical: true }],
+      });
+      const unresolved = () =>
+        new ContractAbiLookupError(
+          404,
+          "contract_abi_not_found",
+          "An implementation ABI could not be resolved from this target at the inspected block. The call remains unknown.",
+        );
+      if (implementationMode && targetResult === "0x") throw unresolved();
+      const targetCode = codeSchema.parse(targetResult);
+      let implementation = reference.address;
+      let slotWord: Hex | undefined;
+      let code = targetCode;
+      if (implementationMode) {
+        if (targetCode.startsWith("0xef0100")) throw unresolved();
+        slotWord = hashSchema.parse(
+          await request({
+            method: "eth_getStorageAt",
+            params: [
+              reference.address,
+              EIP1967_IMPLEMENTATION_SLOT,
+              { blockHash: header.hash, requireCanonical: true },
+            ],
+          }),
+        );
+        implementation = implementationAddressFromSlot(slotWord);
+        if (implementation === zeroAddress || implementation === reference.address)
+          throw unresolved();
+        const implementationResult = await request({
           method: "eth_getCode",
-          params: [reference.address, { blockHash: header.hash, requireCanonical: true }],
-        }),
-      );
+          params: [implementation, { blockHash: header.hash, requireCanonical: true }],
+        });
+        if (implementationResult === "0x") throw unresolved();
+        code = codeSchema.parse(implementationResult);
+        if (code.startsWith("0xef0100")) throw unresolved();
+      }
+      const { source, normalized } = direct ?? (await readSource(implementation));
       if (code !== source.runtimeBytecode.onchainBytecode)
         throw new ContractAbiLookupError(
           409,
@@ -290,9 +340,10 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
       if (finalHeader.number !== header.number || finalHeader.hash !== header.hash)
         throw unavailable();
       signal.throwIfAborted();
-      return contractAbiEvidenceSchema.parse({
+      const evidence = contractAbiEvidenceSchema.parse({
         schemaVersion: "safu.contract-abi.v1",
-        ...reference,
+        chainId: reference.chainId,
+        address: implementation,
         blockNumber: header.number.toString(),
         blockHash: header.hash,
         runtimeCodeHash: keccak256(code),
@@ -305,6 +356,21 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
           retrievedAt: new Date(options.now()).toISOString(),
         },
       });
+      return implementationMode
+        ? implementationAbiEvidenceSchema.parse({
+            schemaVersion: "safu.implementation-abi.v1",
+            chainId: reference.chainId,
+            target: reference.address,
+            targetRuntimeCodeHash: keccak256(targetCode),
+            blockNumber: header.number.toString(),
+            blockHash: header.hash,
+            slot: EIP1967_IMPLEMENTATION_SLOT,
+            slotWord,
+            implementation,
+            dispatch: "unverified",
+            implementationAbi: evidence,
+          })
+        : evidence;
     }
     try {
       return await Promise.race([
