@@ -171,6 +171,16 @@ describe("implementation-slot observations", () => {
 });
 
 describe("strict one-hop evidence association", () => {
+  it.each([undefined, null, 7, {}, "0x", "0x00", `0x${"gg".repeat(32)}`, `0x${"ab".repeat(33)}`])(
+    "safeParse refuses malformed slot observations without throwing %j",
+    (slotWord) => {
+      const input = { ...packet(), slotWord };
+      expect(() => implementationAbiEvidenceSchema.safeParse(input)).not.toThrow();
+      expect(implementationAbiEvidenceSchema.safeParse(input).success).toBe(false);
+      expect(decodeFunctionData).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     { schemaVersion: "safu.contract-abi.v1" },
     { chainId: 0 },

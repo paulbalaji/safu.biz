@@ -40,7 +40,7 @@ export const implementationAbiEvidenceSchema = z
     dispatch: z.literal("unverified"),
     implementationAbi: contractAbiEvidenceSchema,
   })
-  .superRefine((evidence, ctx) => {
+  .transform((evidence, ctx) => {
     if (
       evidence.target === evidence.implementation ||
       implementationAddressFromSlot(evidence.slotWord) !== evidence.implementation ||
@@ -53,6 +53,7 @@ export const implementationAbiEvidenceSchema = z
         code: "custom",
         message: "Implementation ABI evidence does not match its slot, target or block",
       });
+    return evidence;
   });
 export type ImplementationAbiEvidence = z.infer<typeof implementationAbiEvidenceSchema>;
 
