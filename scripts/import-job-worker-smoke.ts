@@ -317,7 +317,41 @@ async function browserConsumer() {
   const pendingJobReads = new Map<Request, string>();
   const completedJobReads: { path: string; phase: string; status: number; error: string | null }[] =
     [];
-  const readBarriers: { phase: string; completedReads: number }[] = [];
+  const readBarriers: { phase: string; completedReads: number; browserReadEvents?: unknown }[] = [];
+  const requestIds = new WeakMap<Request, number>();
+  const responseSeen = new WeakSet<Request>();
+  const responseStatuses = new WeakMap<Request, number>();
+  const readEvents: {
+    event: string;
+    id: number;
+    phase: string;
+    path: string;
+    at: number;
+    status?: number;
+    reason?: string;
+    responseSeen?: boolean;
+  }[] = [];
+  const traceRequest = (
+    request: Request,
+    event: string,
+    extra: {
+      status?: number;
+      reason?: string;
+      responseSeen?: boolean;
+    } = {},
+  ) => {
+    const id = requestIds.get(request);
+    if (id === undefined) return;
+    const url = new URL(request.url());
+    readEvents.push({
+      event,
+      id,
+      phase,
+      path: url.pathname + url.search,
+      at: Date.now(),
+      ...extra,
+    });
+  };
   let phase = "initial account and details";
   const browser = await chromium.launch();
   try {
@@ -349,6 +383,87 @@ async function browserConsumer() {
         },
       });
     }, selected);
+    // tsx preserves function names with this helper when serializing the diagnostic callback.
+    await context.addInitScript("globalThis.__name ??= (target) => target;");
+    await context.addInitScript(() => {
+      const events: { event: string; id: number; path: string; at: number; reason?: string }[] = [];
+      Reflect.set(window, "__jobFetchTrace", events);
+      const streams = new WeakMap<
+        ReadableStream<unknown>,
+        { id: number; path: string; cleanup(): void }
+      >();
+      const record = (event: string, id: number, path: string, reason?: string) => {
+        if (events.length < 200)
+          events.push({ event, id, path, at: performance.now(), ...(reason ? { reason } : {}) });
+      };
+      const nativeFetch = window.fetch;
+      let nextId = 0;
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const inputUrl =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const url = new URL(inputUrl, location.href);
+        const promise = nativeFetch.call(window, input, init);
+        if (
+          url.origin !== location.origin ||
+          !/^\/api\/import-jobs\/[a-f0-9]{64}\/(?:pages|explanations)$/.test(url.pathname)
+        )
+          return promise;
+        const id = ++nextId;
+        const path = url.pathname + url.search;
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        const aborted = () =>
+          record(
+            "signal-aborted",
+            id,
+            path,
+            signal?.reason instanceof Error
+              ? `${signal.reason.name}: ${signal.reason.message}`.slice(0, 120)
+              : "non-Error reason",
+          );
+        const cleanup = () => signal?.removeEventListener("abort", aborted);
+        record("fetch-start", id, path);
+        signal?.addEventListener("abort", aborted, { once: true });
+        void promise.then(
+          (response) => {
+            record(`fetch-headers-${response.status}`, id, path);
+            if (response.body) streams.set(response.body, { id, path, cleanup });
+            else cleanup();
+          },
+          () => {
+            record("fetch-rejected", id, path);
+            cleanup();
+          },
+        );
+        return promise;
+      };
+      const nativePipe = ReadableStream.prototype.pipeTo;
+      Reflect.set(
+        ReadableStream.prototype,
+        "pipeTo",
+        function (
+          this: ReadableStream<unknown>,
+          destination: WritableStream<unknown>,
+          options?: StreamPipeOptions,
+        ) {
+          const promise = nativePipe.call(this, destination, options);
+          const observed = streams.get(this);
+          if (observed) {
+            record("pipe-start", observed.id, observed.path);
+            void promise.then(
+              () => {
+                record("pipe-fulfilled", observed.id, observed.path);
+                observed.cleanup();
+              },
+              () => {
+                record("pipe-rejected", observed.id, observed.path);
+                observed.cleanup();
+              },
+            );
+          }
+          return promise;
+        },
+      );
+    });
     await context.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -430,20 +545,41 @@ async function browserConsumer() {
     });
     const tab = await context.newPage();
     tab.setDefaultTimeout(15000);
+    let requestIdsCounter = 1;
     tab.on("request", (request) => {
       const url = new URL(request.url());
       if (
         url.origin === origin &&
         request.method() === "GET" &&
         /^\/api\/import-jobs\/[a-f0-9]{64}\/(?:pages|explanations)$/.test(url.pathname)
-      )
+      ) {
+        requestIds.set(request, requestIdsCounter++);
         pendingJobReads.set(request, phase);
+        traceRequest(request, "request");
+      }
     });
+    tab.on("requestfinished", (request) => traceRequest(request, "requestfinished"));
     tab.on("pageerror", (error) => failures.push(error.message.slice(0, 160)));
     tab.on("console", (message) => {
       if (message.type() === "error") failures.push(message.text().slice(0, 160));
     });
     tab.on("requestfailed", (request) => {
+      traceRequest(request, "requestfailed", {
+        reason: request.failure()?.errorText ?? "unknown",
+        responseSeen: responseSeen.has(request),
+      });
+      const startedPhase = pendingJobReads.get(request);
+      if (startedPhase !== undefined) {
+        // Playwright requestfailed does not settle Response.finished(), even after headers.
+        // Account for the terminal failure without accepting it or waiting for page close.
+        completedJobReads.push({
+          path: new URL(request.url()).pathname + new URL(request.url()).search,
+          phase: startedPhase,
+          status: responseStatuses.get(request) ?? 0,
+          error: request.failure()?.errorText ?? "Request failed without a reason",
+        });
+        pendingJobReads.delete(request);
+      }
       transportNotifications.push({
         method: request.method(),
         path: new URL(request.url()).pathname,
@@ -457,13 +593,18 @@ async function browserConsumer() {
       const request = response.request();
       const startedPhase = pendingJobReads.get(request);
       if (startedPhase === undefined) return;
+      responseSeen.add(request);
+      responseStatuses.set(request, response.status());
+      traceRequest(request, "response", { status: response.status() });
       const recordCompletion = (error: string | null) => {
+        if (!pendingJobReads.has(request)) return;
         completedJobReads.push({
           path: url.pathname + url.search,
           phase: startedPhase,
           status: response.status(),
           error,
         });
+        traceRequest(request, "response.finished", { ...(error ? { reason: error } : {}) });
         pendingJobReads.delete(request);
       };
       void response.finished().then(
@@ -476,10 +617,35 @@ async function browserConsumer() {
       // Navigation here means a completed read, not an intentional cancellation test.
       await eventually(async () => {
         assert.equal(await tab.getByTestId("safe-activity").getAttribute("aria-busy"), "false");
-        assert.equal(pendingJobReads.size, 0, before);
+        assert.equal(
+          pendingJobReads.size,
+          0,
+          JSON.stringify({
+            before,
+            pending: [...pendingJobReads.keys()].map((request) => ({
+              id: requestIds.get(request),
+              url: request.url(),
+              responseSeen: responseSeen.has(request),
+              failure: request.failure()?.errorText ?? null,
+            })),
+          }),
+        );
       }, 15000);
-      assert.ok(completedJobReads.every((entry) => entry.status === 200 && entry.error === null));
-      readBarriers.push({ phase: before, completedReads: completedJobReads.length });
+      assert.ok(
+        completedJobReads.every((entry) => entry.status === 200 && entry.error === null),
+        JSON.stringify({
+          before,
+          failedReads: completedJobReads.filter(
+            (entry) => entry.status !== 200 || entry.error !== null,
+          ),
+          readEvents,
+        }),
+      );
+      readBarriers.push({
+        phase: before,
+        completedReads: completedJobReads.length,
+        browserReadEvents: await tab.evaluate(() => Reflect.get(window, "__jobFetchTrace")),
+      });
     };
     const open = async () => {
       await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
@@ -696,6 +862,8 @@ async function browserConsumer() {
       ledger,
       statuses,
       completedJobReads,
+      readEvents,
+      browserReadEvents: await tab.evaluate(() => Reflect.get(window, "__jobFetchTrace")),
       readBarriers,
       noContentNotifications,
       mockedAccountReads: mocked,
@@ -715,9 +883,18 @@ async function browserConsumer() {
           ledger,
           statuses,
           completedJobReads,
+          readEvents,
+          browserReadEvents: await browser
+            .contexts()[0]
+            ?.pages()[0]
+            ?.evaluate(() => Reflect.get(window, "__jobFetchTrace")),
           pendingJobReads: [...pendingJobReads].map(([request, startedPhase]) => ({
-            path: new URL(request.url()).pathname,
+            id: requestIds.get(request),
+            path: new URL(request.url()).pathname + new URL(request.url()).search,
             phase: startedPhase,
+            responseSeen: responseSeen.has(request),
+            status: responseStatuses.get(request) ?? null,
+            failure: request.failure()?.errorText ?? null,
           })),
           readBarriers,
           failures,
