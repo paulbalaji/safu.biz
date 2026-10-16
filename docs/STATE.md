@@ -17,6 +17,9 @@ verification gates. It does not attest a deployed public-chain account.
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no background lookup.
+- Imported transaction Review shows checking, sanitized errors and explicit retry
+  beside the selected row, including on mobile. Cancel or a context change stops
+  the operation; late results cannot update another row or admit a proposal.
 - [Import-time transaction snapshots](safe-activity.md) retain recent pending
   proposals and multisig history alongside saved accounts. Initial import requests
   one two-row page per category for up to four Safes; later groups/pages require
