@@ -445,6 +445,25 @@ async function seedActivity(page: Page, pages: SafeImportPage[]) {
   );
   await page.reload();
 }
+async function activityReadFault(page: Page, enabled: boolean) {
+  await page.evaluate(
+    (input) => {
+      if (!Reflect.get(window, "activityReadFaultInstalled")) {
+        const original = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (name) {
+          if (name === input.key && Reflect.get(window, "activityReadFault"))
+            throw new DOMException("Controlled storage read", "SecurityError");
+          return original.call(this, name);
+        };
+        Reflect.set(window, "activityReadFaultInstalled", true);
+      }
+      Reflect.set(window, "activityReadFault", input.enabled);
+      window.dispatchEvent(new StorageEvent("storage", { key: input.key }));
+    },
+    { key: activityKey, enabled },
+  );
+  await frames(page);
+}
 
 try {
   const activeBrowser = await chromium.launch();
@@ -724,6 +743,51 @@ try {
     Promise.resolve(),
   );
 
+  const emptyFailureContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = {
+      name: "empty-failure-quota",
+      mode: "current",
+      status: "unavailable",
+    };
+    const page = await start(emptyFailureContext, scenario);
+    await seedActivity(page, []);
+    await page.evaluate((key) => {
+      Reflect.set(window, "activityQuota", true);
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && Reflect.get(window, "activityQuota"))
+          throw new DOMException("Controlled quota", "QuotaExceededError");
+        original.call(this, name, value);
+      };
+    }, activityKey);
+    await openSaved(page);
+    await page.getByTestId("continue-safe-activity-pending").click();
+    await waitForQuiet(page);
+    assert.equal(sourceReads(scenario).length, 1);
+    assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+    assert.equal(
+      await page.getByTestId("activity-recovery").count(),
+      0,
+      "An empty failure page needs no recovery download",
+    );
+    assert.equal(await page.getByTestId("download-activity-recovery").count(), 0);
+    assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+    assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), false);
+    await page.evaluate(() => Reflect.set(window, "activityQuota", false));
+    scenario.status = "ok";
+    await page.getByTestId("continue-safe-activity-pending").click();
+    await page.getByTestId("safe-activity-row").first().waitFor();
+    await waitForQuiet(page);
+    assert.equal(
+      sourceReads(scenario).length,
+      2,
+      "Explicit retry remains possible without downloading failure metadata",
+    );
+  } finally {
+    await emptyFailureContext.close();
+  }
+
   await (["other-safe", "home"] as const).reduce<Promise<void>>(async (step, location) => {
     await step;
     const context = await activeBrowser.newContext({ acceptDownloads: true });
@@ -817,6 +881,33 @@ try {
         "Download acknowledges this one remaining queued page without fetching it",
       );
       assert.equal(sourceReads(scenario).length, 1, "Recovery/download never starts source work");
+      await activityReadFault(page, true);
+      assert.equal(
+        await recovery.count(),
+        0,
+        "An unrelated storage warning cannot re-protect an acknowledged page",
+      );
+      assert.equal(await page.getByTestId("download-activity-recovery").count(), 0);
+      if (location === "other-safe") {
+        await page
+          .getByTestId("safe-activity-warning")
+          .filter({ hasText: "could not be read" })
+          .waitFor();
+        assert.equal(await page.getByTestId("continue-safe-activity-history").isDisabled(), false);
+      }
+      await activityReadFault(page, false);
+      assert.equal(
+        await recovery.count(),
+        0,
+        "A healthy storage notification never re-locks the acknowledged page",
+      );
+      if (location === "other-safe")
+        await page.getByTestId("safe-activity-warning").waitFor({ state: "detached" });
+      assert.equal(
+        sourceReads(scenario).length,
+        1,
+        "Storage faults and notifications never query the source",
+      );
       if (location === "other-safe") {
         await page.getByTestId("continue-safe-activity-history").click();
         await waitForQuiet(page);
@@ -867,90 +958,127 @@ try {
     await readableContext.close();
   }
 
-  const discardedContext = await activeBrowser.newContext();
-  try {
-    const scenario: Scenario = {
-      name: "deleted-inflight-retains-other-queue",
-      mode: "current",
-      status: "ok",
-      hold: "source",
-      discovery: true,
-    };
-    const page = await start(discardedContext, scenario, "none");
-    await page.getByTestId("discover-wallet").click();
-    await page.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
-    await page.getByTestId("discovery-row").nth(1).waitFor();
-    await (
-      await page.getByTestId("discovery-row").all()
-    ).reduce<Promise<void>>(async (step, row) => {
-      await step;
-      await row.locator("input[type=checkbox]").check();
-    }, Promise.resolve());
-    await page.getByTestId("import-selected").click();
-    await assertEventually(() => scenario.entered === true);
-    assert.equal(new URLSearchParams(sourceReads(scenario)[0]?.query).get("safe"), safe);
-    // Mutate bookmarks before delivering the held page, then notify the UI.
-    // This reaches the fresh-store discard branch, not only the event's abort.
-    await page.evaluate(
-      (input) =>
-        localStorage.setItem(
-          input.key,
-          JSON.stringify({ schemaVersion: input.key, safes: [input.bookmark] }),
+  await ([false, true] as const).reduce<Promise<void>>(async (caseStep, readError) => {
+    await caseStep;
+    const discardedContext = await activeBrowser.newContext();
+    try {
+      const scenario: Scenario = {
+        name: `deleted-inflight-retains-other-queue${readError ? "-read-error" : ""}`,
+        mode: "current",
+        status: "ok",
+        hold: "source",
+        discovery: true,
+      };
+      const page = await start(discardedContext, scenario, "none");
+      await page.getByTestId("discover-wallet").click();
+      await page.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
+      await page.getByTestId("discovery-row").nth(1).waitFor();
+      await (
+        await page.getByTestId("discovery-row").all()
+      ).reduce<Promise<void>>(async (step, row) => {
+        await step;
+        await row.locator("input[type=checkbox]").check();
+      }, Promise.resolve());
+      await page.getByTestId("import-selected").click();
+      await assertEventually(() => scenario.entered === true);
+      assert.equal(new URLSearchParams(sourceReads(scenario)[0]?.query).get("safe"), safe);
+      if (readError) await activityReadFault(page, true);
+      // Mutate bookmarks before delivering the held page, then notify the UI.
+      // This reaches the fresh-store discard branch, not only the event's abort.
+      await page.evaluate(
+        (input) =>
+          localStorage.setItem(
+            input.key,
+            JSON.stringify({ schemaVersion: input.key, safes: [input.bookmark] }),
+          ),
+        { key: bookmarkKey, bookmark: otherBookmark },
+      );
+      delete scenario.hold;
+      scenario.release?.();
+      await page.getByTestId("continue-activity-import").waitFor();
+      assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+      if (readError) {
+        await page.getByTestId("account-home").click();
+        await page
+          .locator(`[data-testid=saved-safe-card][data-safe-address="${otherSafe}"]`)
+          .click();
+        await page.getByTestId("safe-activity").waitFor();
+        await page
+          .getByTestId("safe-activity-warning")
+          .filter({ hasText: "could not be read" })
+          .waitFor();
+        assert.equal(await page.getByTestId("activity-recovery").count(), 0);
+        assert.equal(
+          await page.getByTestId("continue-activity-import").isDisabled(),
+          false,
+          "Discarding A preserves the generic read warning without blocking B",
+        );
+      }
+      await page.evaluate(
+        (key) => window.dispatchEvent(new StorageEvent("storage", { key })),
+        bookmarkKey,
+      );
+      await frames(page);
+      assert.match(
+        await page.getByTestId("activity-import-progress").innerText(),
+        /2 transaction categories/,
+      );
+      assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+      if (readError) {
+        await page
+          .getByTestId("safe-activity-warning")
+          .filter({ hasText: "could not be read" })
+          .waitFor();
+        assert.equal(await page.getByTestId("activity-recovery").count(), 0);
+        assert.equal(
+          await page.getByTestId("continue-activity-import").isDisabled(),
+          false,
+          "A retained generic read warning does not block B's queue",
+        );
+        assert.equal(sourceReads(scenario).length, 1);
+        await activityReadFault(page, false);
+        await page.getByTestId("safe-activity-warning").waitFor({ state: "detached" });
+      }
+      await page.getByTestId("continue-activity-import").click();
+      await page
+        .getByTestId("activity-import-progress")
+        .filter({ hasText: "checks finished" })
+        .waitFor();
+      const queries = sourceReads(scenario).map((row) => new URLSearchParams(row.query));
+      assert.deepEqual(
+        queries.map((query) => [query.get("safe"), query.get("kind")]),
+        [
+          [safe, "pending"],
+          [otherSafe, "pending"],
+          [otherSafe, "history"],
+        ],
+      );
+      const retained: unknown = await page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+        activityKey,
+      );
+      assert.ok(
+        retained &&
+          typeof retained === "object" &&
+          "pages" in retained &&
+          Array.isArray(retained.pages),
+      );
+      assert.equal(retained.pages.length, 2);
+      assert.ok(
+        retained.pages.every(
+          (item: unknown) =>
+            item && typeof item === "object" && "safe" in item && item.safe === otherSafe,
         ),
-      { key: bookmarkKey, bookmark: otherBookmark },
-    );
-    delete scenario.hold;
-    scenario.release?.();
-    await page.getByTestId("continue-activity-import").waitFor();
-    assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
-    await page.evaluate(
-      (key) => window.dispatchEvent(new StorageEvent("storage", { key })),
-      bookmarkKey,
-    );
-    await frames(page);
-    assert.match(
-      await page.getByTestId("activity-import-progress").innerText(),
-      /2 transaction categories/,
-    );
-    assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
-    await page.getByTestId("continue-activity-import").click();
-    await page
-      .getByTestId("activity-import-progress")
-      .filter({ hasText: "checks finished" })
-      .waitFor();
-    const queries = sourceReads(scenario).map((row) => new URLSearchParams(row.query));
-    assert.deepEqual(
-      queries.map((query) => [query.get("safe"), query.get("kind")]),
-      [
-        [safe, "pending"],
-        [otherSafe, "pending"],
-        [otherSafe, "history"],
-      ],
-    );
-    const retained: unknown = await page.evaluate(
-      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
-      activityKey,
-    );
-    assert.ok(
-      retained &&
-        typeof retained === "object" &&
-        "pages" in retained &&
-        Array.isArray(retained.pages),
-    );
-    assert.equal(retained.pages.length, 2);
-    assert.ok(
-      retained.pages.every(
-        (item: unknown) =>
-          item && typeof item === "object" && "safe" in item && item.safe === otherSafe,
-      ),
-    );
-    measurements.push({
-      deletedInflightSafeRequests: queries.length,
-      retainedPages: retained.pages.length,
-    });
-  } finally {
-    await discardedContext.close();
-  }
+      );
+      measurements.push({
+        deletedInflightSafeRequests: queries.length,
+        retainedPages: retained.pages.length,
+        genericReadWarning: readError,
+      });
+    } finally {
+      await discardedContext.close();
+    }
+  }, Promise.resolve());
 
   const unsupportedContext = await activeBrowser.newContext();
   try {
