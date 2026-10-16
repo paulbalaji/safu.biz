@@ -5,8 +5,9 @@ separate transactions as owners sign. A fresh CLI process can reconstruct the
 proposal and signatures from explicit receipt references. The existing execution
 command still checks current Safe authority and simulates before submission.
 
-This is a local prototype. No publisher is deployed publicly, no browser or
-service publishing path exists, and explicit references do not provide a pending
+This is a local prototype. The [browser can open retained combined evidence](browser-recovery-evidence.md),
+with offline history separate from its fresh account check. No publisher is deployed
+publicly, no browser or service publishing path exists, and explicit references do not provide a pending
 inbox, complete history, archival retention, or a finality policy.
 
 ## Data and authority

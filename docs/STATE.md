@@ -5,6 +5,12 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- [Browser evidence recovery](browser-recovery-evidence.md) opens retained combined
+  publication evidence through Open transaction. Offline proposal/signature
+  recovery precedes a matching fresh Safe check; removed-owner approvals remain
+  excluded history and nonce conflicts are not rewritten. This adds no public
+  publisher, writer, receipt lookup or authoritative pending queue.
+
 - One personal `paulbalaji/safu.biz` monorepo, MIT first-party source and explicit
   third-party notices. No private organization dependency is required.
 - Shared strict `safu.proposal.v1` envelope with canonical decimal uint256 fields,
