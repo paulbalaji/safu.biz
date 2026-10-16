@@ -1,9 +1,9 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, exports, defineConfig } from "cf/config";
 
 export default defineConfig(({ mode }) => ({
   worker: {
     name: mode === "prod" ? "safu-app" : "safu-app-preview",
-    entrypoint: "./src/index.ts",
+    entrypoint: "./src/worker.ts",
     compatibilityDate: "2026-10-15",
     workersDev: true,
     previewUrls: false,
@@ -11,9 +11,14 @@ export default defineConfig(({ mode }) => ({
     // an explicit CPU budget rather than silently relying on burst tolerance.
     limits: { cpuMs: 250 },
     domains: mode === "prod" ? ["app.safu.biz"] : [],
+    exports: { SafeImportJob: exports.durableObject({ storage: "sqlite" }) },
     assets: { runWorkerFirst: true, notFoundHandling: "single-page-application" },
     env: {
       ASSETS: bindings.assets(),
+      SAFE_IMPORT_JOBS: bindings.durableObject({
+        worker: mode === "prod" ? "safu-app" : "safu-app-preview",
+        exportName: "SafeImportJob",
+      }),
       ALCHEMY_API_KEY: bindings.secret(),
       ...(process.env.SAFU_AUTHENTICATED_DISCOVERY === "1"
         ? { SAFE_API_KEY: bindings.secret() }
