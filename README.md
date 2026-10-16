@@ -111,9 +111,9 @@ account snapshot, not a promise of execution; refresh before continuing. Collect
 is local to the open review and is lost on leaving or reloading, so download first.
 Files are limited to 16 and 1 MiB total per import, with at most 256 entries.
 Saved bookmarks contain only network, address,
-and name in browser storage; no signing material or authority state is persisted. A separate, explicit execution action submits a complete owner quorum through the connected wallet.
+and name in browser storage; no signing material or authority state is persisted. A separate, explicit execution action submits a complete owner quorum through the connected wallet. Once the observed quorum is collected, review foregrounds fee-payer connection, simulation and execution; extra owner approval remains optional. Signed fields and the full hash stay visible before those actions.
 The browser still exchanges pending proposals as files; it does not display a
-fabricated pending queue or integrate the local publication CLI yet.
+hosted pending queue or publish transactions through the browser.
 
 **Interact with contract** looks up a source-associated ABI for an explicit target,
 then prepares a zero-native-value call from named, typed inputs. It enters the same

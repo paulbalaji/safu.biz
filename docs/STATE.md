@@ -79,6 +79,11 @@ verification gates. It does not attest a deployed public-chain account.
   Unknown state disables import/export; stale nonces are explicit and do not imply
   executability. Collection lasts only in the open review, with bounded files,
   bytes and entries; download before leaving or reloading.
+- Quorum-aware review keeps all signed fields visible, names the observed approval
+  snapshot, and foregrounds explicit fee-payer connection/simulation/execution once
+  that matching snapshot has enough current-owner signatures. Extra owner approval
+  remains optional; collection state and focus survive reordered actions. These
+  presentation checks do not replace fresh execution authorization.
 - [Portable browser handoff](browser-handoff.md) makes opening a received proposal
   a normal Home/account action. A snapshot-qualified owner checklist distinguishes
   collected approvals, signatures not held in this tab, excluded retained records
