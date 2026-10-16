@@ -92,7 +92,7 @@ button {
   left: 12px;
 }
 .app-header {
-  height: 78px;
+  height: 64px;
   display: flex;
   align-items: center;
   gap: 26px;
@@ -152,7 +152,7 @@ button {
   color: #92b455;
 }
 .app-shell {
-  min-height: calc(100dvh - 78px);
+  min-height: calc(100dvh - 64px);
   display: grid;
   grid-template-columns: 235px minmax(0, 1fr);
 }
@@ -251,11 +251,11 @@ button {
   margin-top: 16px;
 }
 .main-content {
-  padding: 42px 42px 0;
+  padding: 28px 32px 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - 78px);
+  min-height: calc(100dvh - 64px);
 }
 .main-content > section {
   width: 100%;
@@ -1945,5 +1945,331 @@ summary {
 @media (max-width: 600px) {
   .owner-approval-disclosure > summary {
     padding-inline: 21px;
+  }
+}
+
+/* Account destinations share one selected Safe and the existing read/review lifecycle. */
+.sidebar .sidebar-account-selector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px 10px;
+  margin-top: 10px;
+  border-block: 1px solid var(--line);
+}
+.sidebar-account-selector > span:nth-child(2) {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-account-selector strong {
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.sidebar-account-selector small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.sidebar .account-navigation {
+  gap: 5px;
+  margin-block: 14px 2px;
+}
+.account-navigation > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 12px;
+  width: 100%;
+  font-size: 13px;
+  min-height: 44px;
+}
+.account-navigation > button:hover {
+  background: #e5e9da;
+}
+.account-navigation > button[aria-current="page"] {
+  background: #dfe8cc;
+  font-weight: 600;
+}
+.account-nav-count {
+  margin-left: auto;
+  background: var(--ink);
+  color: var(--lime);
+  border-radius: 3px;
+  padding: 2px 5px;
+  font: 10px/1.4 var(--mono);
+}
+.safe-context-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 22px;
+  margin: 0 auto 24px;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+  max-width: 1120px;
+}
+.safe-context-identity {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+.safe-context-identity > .safe-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  font-size: 18px;
+}
+.safe-context-identity > div {
+  min-width: 0;
+}
+.safe-context-bar h2 {
+  font-size: 21px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.safe-context-bar .account-meta {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.safe-context-threshold,
+.safe-context-nonce {
+  color: var(--muted);
+  font: 10px/1.5 var(--mono);
+}
+.new-transaction-trigger {
+  padding: 12px 16px;
+  gap: 9px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.account-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.account-page-heading h1 {
+  font-size: 28px;
+  margin: 0;
+  letter-spacing: -0.8px;
+}
+.account-pane[hidden] {
+  display: none;
+}
+.account-workspace .balance-surface {
+  padding: 23px;
+}
+.account-workspace .balance-amount {
+  font-size: 35px;
+}
+.account-workspace .balance-caption {
+  margin-bottom: 18px;
+}
+.account-workspace .balance-surface .page-actions > .button {
+  min-width: 110px;
+  padding: 11px 15px;
+  font-size: 12px;
+}
+.account-queue-summary {
+  padding: 23px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.queue-summary-count {
+  font: 35px/1.3 var(--mono);
+  letter-spacing: -1px;
+}
+.queue-summary-count.queue-summary-label {
+  font-size: 20px;
+  letter-spacing: -0.4px;
+}
+.queue-summary-count > span {
+  font:
+    13px/1.5 Arial,
+    Helvetica,
+    sans-serif;
+  letter-spacing: 0;
+  margin-left: 10px;
+}
+.account-queue-summary > p {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+  margin-block: 12px 18px;
+}
+.account-queue-summary > .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+.new-transaction-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  margin: auto;
+  padding: 26px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 18px 60px #10291f26;
+}
+.new-transaction-dialog::backdrop {
+  background: #10291f73;
+}
+.transaction-dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.transaction-dialog-heading .eyebrow {
+  margin-bottom: 6px;
+}
+.transaction-dialog-heading h2 {
+  font-size: 25px;
+  margin: 0;
+}
+.transaction-choices {
+  display: grid;
+  gap: 10px;
+}
+.transaction-choice {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 16px;
+  min-height: 86px;
+}
+.transaction-choice:hover {
+  background: #edf1e1;
+  border-color: #a8b58d;
+}
+.transaction-choice-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  background: #e9efdc;
+}
+.transaction-choice strong,
+.transaction-choice small {
+  display: block;
+}
+.transaction-choice strong {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 5px;
+}
+.transaction-choice small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media (max-width: 850px) {
+  .safe-context-nonce {
+    font-size: 9px;
+  }
+  .safe-context-bar {
+    gap: 14px;
+  }
+  .safe-context-bar h2 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 620px) {
+  .app-shell > .sidebar:has(.account-navigation) {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .app-shell > .sidebar:has(.account-navigation) > :not(.account-navigation) {
+    display: none;
+  }
+  .sidebar .account-navigation {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 7px 7px max(8px, env(safe-area-inset-bottom));
+    gap: 2px;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+  }
+  .account-navigation > button {
+    min-height: 54px;
+    padding: 8px 2px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    font-size: 10px;
+    position: relative;
+  }
+  .account-nav-count {
+    position: absolute;
+    top: 3px;
+    right: 12px;
+    margin: 0;
+    font-size: 8px;
+  }
+  .main-content.account-workspace {
+    padding-bottom: 86px;
+  }
+  .safe-context-bar {
+    align-items: start;
+    padding-bottom: 18px;
+    margin-bottom: 18px;
+    gap: 13px;
+  }
+  .safe-context-identity {
+    gap: 9px;
+    width: 100%;
+  }
+  .safe-context-identity > .safe-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .safe-context-bar .account-meta {
+    gap: 7px;
+  }
+  .safe-context-threshold {
+    font-size: 9px;
+  }
+  .new-transaction-trigger {
+    min-height: 38px;
+    padding: 9px 12px;
+    margin-left: auto;
+  }
+  .account-page-heading {
+    margin-bottom: 18px;
+  }
+  .account-page-heading h1 {
+    font-size: 25px;
+  }
+  .account-queue-summary {
+    padding: 21px;
+  }
+  .new-transaction-dialog {
+    padding: 20px;
+  }
+  .transaction-choice {
+    gap: 10px;
+    padding: 12px;
   }
 }
