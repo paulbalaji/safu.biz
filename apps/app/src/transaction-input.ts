@@ -1,4 +1,5 @@
-import { parseProposal, type SafeProposal, type recoverPublishedEoaSignatures } from "@safu/core";
+import { parseProposal, type SafeProposal } from "@safu/core";
+import type { recoverPublishedEoaSignatures } from "@safu/core/approval-publication";
 import { AppError, MAX_JSON_BYTES } from "./api.js";
 
 type RecoveredEvidence = Awaited<ReturnType<typeof recoverPublishedEoaSignatures>>;
@@ -53,10 +54,10 @@ export async function recoverTransactionInput(
 
   const yieldNext = options.yield ?? (() => new Promise<void>((done) => setTimeout(done, 0)));
   signal.throwIfAborted();
-  const { recoverPublishedEoaSignatures: recover } =
-    await import("@safu/core/approval-publication");
-  signal.throwIfAborted();
   try {
+    const { recoverPublishedEoaSignatures: recover } =
+      await import("@safu/core/approval-publication");
+    signal.throwIfAborted();
     const recovered = await recover(input, {
       signal,
       yield: async () => {
