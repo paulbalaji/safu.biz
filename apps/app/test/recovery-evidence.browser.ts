@@ -229,7 +229,11 @@ const server = createServer(async (request, response) => {
         ? "text/javascript"
         : extname(asset) === ".css"
           ? "text/css"
-          : "text/html";
+          : extname(asset) === ".svg"
+            ? "image/svg+xml"
+            : extname(asset) === ".woff2"
+              ? "font/woff2"
+              : "text/html";
     response.writeHead(200, { "Content-Type": contentType });
     response.end(body);
   } catch (error) {
@@ -299,6 +303,16 @@ try {
     } else await route.continue();
   });
   await open(page);
+  assert.ok(
+    await page
+      .locator("img")
+      .evaluateAll((images) =>
+        images.every(
+          (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+        ),
+      ),
+    "Static image assets must be served with their real MIME type",
+  );
   const initialCalls = apiCalls.length;
   await upload(page, evidenceText);
   await frames(page);
