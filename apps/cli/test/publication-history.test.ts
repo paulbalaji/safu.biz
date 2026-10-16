@@ -8,9 +8,11 @@ import { encodeAbiParameters, encodeEventTopics, keccak256, zeroAddress } from "
 import { privateKeyToAccount } from "viem/accounts";
 import {
   approvalReferencesSchema,
+  eoaSignaturePublisherAbi,
+} from "@safu/core/approval-publication";
+import {
   createProposal,
   encodeProposalEnvelope,
-  eoaSignaturePublisherAbi,
   proposalPublisherAbi,
   safeTypedData,
 } from "@safu/core";

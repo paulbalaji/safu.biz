@@ -9,10 +9,12 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   approvalReferencesSchema,
+  eoaSignaturePublisherAbi,
+} from "@safu/core/approval-publication";
+import {
   assertSafeExecutionReceipt,
   createProposal,
   encodeProposalPublication,
-  eoaSignaturePublisherAbi,
   ownerSignatureSchema,
   parseProposal,
   proposalPublisherAbi,
