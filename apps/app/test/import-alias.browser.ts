@@ -1,3 +1,4 @@
+import { openAccountSection } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -263,16 +264,20 @@ async function verifyName(page: Page, expected: string) {
   await page.getByTestId("account-overview").waitFor();
   await settleAutomaticAccountReads(page);
   assert.equal(
-    (await page.locator(".account-heading h1 .safe-picker-desktop-name").textContent())?.trim(),
+    (
+      await page.getByTestId("safe-context").locator(".safe-picker-desktop-name").textContent()
+    )?.trim(),
     expected,
   );
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await openAccountSection(page, "settings");
+  await page.getByRole("button", { name: "Rename Safe", exact: true }).click();
   assert.equal(
     await page.locator("#rename-safe").inputValue(),
     expected,
     "The rename draft must match the resulting bookmark, not a generated fallback",
   );
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.getByRole("button", { name: "Rename Safe", exact: true }).click();
+  await openAccountSection(page, "overview");
 }
 try {
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {

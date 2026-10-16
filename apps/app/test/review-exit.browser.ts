@@ -1,3 +1,4 @@
+import { openActivityCategory, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -454,7 +455,7 @@ async function prepare(fixture: Fixture, kind: Origin) {
   const { page } = fixture;
   let review: () => Promise<void>;
   if (kind === "import") {
-    await page.getByTestId("import-proposal-action").click();
+    await openTransactionAction(page, "import-proposal-action");
     await page.getByTestId("proposal-file").setInputFiles({
       name: "proposal.json",
       mimeType: "application/json",
@@ -483,7 +484,7 @@ async function prepare(fixture: Fixture, kind: Origin) {
       await page.getByTestId("compose-proposal").click();
     };
   } else if (kind === "batch") {
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     await page.getByTestId("native-payment-recipient").nth(0).fill(recipient);
     await page.getByTestId("native-payment-amount").nth(0).fill("0.01");
     await page.getByTestId("native-payment-recipient").nth(1).fill(other);
@@ -492,7 +493,7 @@ async function prepare(fixture: Fixture, kind: Origin) {
       await page.getByTestId("review-native-batch").click();
     };
   } else if (kind === "contract") {
-    await page.getByTestId("interact-with-contract").click();
+    await openTransactionAction(page, "interact-with-contract");
     await page.getByTestId("contract-target").fill(target);
     await page.getByTestId("lookup-contract-functions").click();
     await page.getByTestId("contract-function").selectOption("configure(uint256)");
@@ -502,6 +503,7 @@ async function prepare(fixture: Fixture, kind: Origin) {
     };
   } else
     review = async () => {
+      await openActivityCategory(page);
       await page.getByTestId("open-imported-proposal").click();
     };
   const draft = await draftValues(page, kind);
@@ -607,7 +609,7 @@ async function cancel(
   assert.equal(
     await dialog.count(),
     1,
-    "Back/Edit must protect approvals before clearing the review",
+    `Back/Edit must protect approvals before clearing the review (${name}/${mode})`,
   );
   await dialog.waitFor();
   assert.deepEqual(await reviewState(page), expected);

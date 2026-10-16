@@ -73,6 +73,17 @@ Hyperlane private packages, contracts, or fixtures are included.
 - License copies: [MIT](contracts/licenses/forge-std-MIT.txt) and
   [Apache 2.0](contracts/licenses/forge-std-Apache-2.0.txt).
 
+## Local QR generation
+
+- Package: [`qrcode.react@4.2.0`](https://www.npmjs.com/package/qrcode.react/v/4.2.0),
+  pinned with package integrity in `pnpm-lock.yaml`.
+- License: **ISC**, copyright Paul O’Shannessy. Its bundled QR Code Generator is
+  **MIT**, copyright Project Nayuki. Preserve both upstream notices in browser
+  distributions; their full license text is shipped in
+  [qr-notices.txt](apps/app/public/qr-notices.txt).
+- Usage: generate the Receive dialog's network-aware QR locally, without an
+  external image service.
+
 For JavaScript dependency licenses, retain package license files in installation
 and distribution artifacts. Before distributing new vendored source or contract
 artifacts, update this inventory and include their upstream notices.

@@ -1,3 +1,4 @@
+import { openActivityCategory } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -762,6 +763,7 @@ async function browserConsumer() {
       await tab.getByTestId("saved-safe-card").filter({ hasText: "Job treasury" }).click();
       await tab.getByTestId("safe-nonce").waitFor();
       assert.equal(await tab.getByTestId("safe-nonce").innerText(), "0");
+      await openActivityCategory(tab);
       await eventually(async () =>
         assert.equal(
           await tab.getByTestId("account-overview").locator(".chain-tag").innerText(),

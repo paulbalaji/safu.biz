@@ -29,26 +29,46 @@
   margin: 24px 0 0;
   line-height: 1.8;
 }
-.tracked-token-list {
-  list-style: none;
-  padding: 0;
-  margin: 22px 0 0;
+.tracked-token-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-top: 22px;
+  text-align: left;
 }
-.tracked-token-list > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(80px, 0.6fr) auto;
-  gap: 22px;
-  align-items: center;
+.tracked-token-table th {
+  padding: 0 8px 10px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.tracked-token-table th:first-child {
+  width: 43%;
+}
+.tracked-token-table th:nth-child(2) {
+  width: 30%;
+}
+.tracked-token-table th:last-child {
+  text-align: right;
+}
+.tracked-token-table td {
+  padding: 16px 8px;
   border-top: 1px solid var(--line);
-  padding-block: 20px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
 }
-.tracked-token-list > li:last-child {
-  padding-bottom: 0;
+.tracked-token-table th:first-child,
+.tracked-token-table td:first-child {
+  padding-left: 0;
+}
+.tracked-token-table th:last-child,
+.tracked-token-table td:last-child {
+  padding-right: 0;
 }
 .tracked-token-identity {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
 }
 .tracked-token-identity strong {
@@ -56,40 +76,56 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.tracked-token-identity code {
-  font: 10px/1.6 var(--mono);
+.tracked-token-contract summary {
+  font: 10px/1.7 var(--mono);
+  color: var(--muted);
+  cursor: pointer;
   overflow-wrap: anywhere;
+}
+.tracked-token-contract code {
+  display: block;
+  margin-top: 8px;
+  font: 10px/1.7 var(--mono);
+  overflow-wrap: anywhere;
+}
+.tracked-token-contract p {
+  margin: 6px 0 0;
 }
 .tracked-token-observed {
   overflow-wrap: anywhere;
   font-size: 10px;
+  line-height: 1.6;
   color: var(--muted);
 }
 .tracked-token-balance {
-  font: 15px/1.8 var(--mono);
+  font: 13px/1.7 var(--mono);
   overflow-wrap: anywhere;
   min-width: 0;
 }
 .tracked-token-balance small {
   display: block;
   font:
-    10px/1.7 Arial,
+    10px/1.6 Arial,
     sans-serif;
   color: var(--muted);
 }
 .tracked-token-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 .tracked-token-actions .button {
+  white-space: nowrap;
   font-size: 11px;
-  padding: 10px 14px;
-  gap: 12px;
-  min-height: 38px;
+  padding: 8px 11px;
+  gap: 8px;
+  min-height: 36px;
 }
 .tracked-token-actions .text-button {
   font-size: 10px;
+  min-height: 28px;
 }
 .track-token-form {
   margin-top: 22px;
@@ -165,20 +201,29 @@
 .token-review .field-note {
   margin-bottom: 0;
 }
-@media (max-width: 768px) {
-  .tracked-token-list > li {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 14px;
-  }
-  .tracked-token-identity {
-    grid-column: 1/-1;
-  }
+@media (max-width: 620px) {
   .tracked-token-actions {
-    gap: 14px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .tracked-token-table th:first-child {
+    width: 40%;
+  }
+  .tracked-token-table th:nth-child(2) {
+    width: 32%;
+  }
+  .tracked-token-table td {
+    padding-block: 14px;
+  }
+  .tracked-token-balance {
+    font-size: 12px;
   }
 }
 @media (max-width: 480px) {
-  .tracked-tokens,
+  .tracked-tokens {
+    padding: 16px;
+  }
   .token-review {
     padding: 21px;
   }
@@ -188,15 +233,24 @@
   .tracked-token-tools {
     gap: 12px;
   }
-  .tracked-token-list > li {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+  .tracked-token-table th,
+  .tracked-token-table td {
+    padding-inline: 5px;
   }
-  .tracked-token-identity {
-    grid-column: auto;
+  .tracked-token-table th:first-child,
+  .tracked-token-table td:first-child {
+    padding-left: 0;
   }
-  .tracked-token-actions {
-    justify-content: space-between;
+  .tracked-token-table th:last-child,
+  .tracked-token-table td:last-child {
+    padding-right: 0;
+  }
+  .tracked-token-identity strong {
+    font-size: 13px;
+  }
+  .tracked-token-actions .button {
+    padding-inline: 6px;
+    gap: 4px;
   }
   .token-review dl {
     grid-template-columns: minmax(0, 1fr);

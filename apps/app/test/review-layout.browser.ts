@@ -1,3 +1,8 @@
+import {
+  openAccountSection,
+  openActivityCategory,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -233,18 +238,21 @@ async function inspect(
         .getByTestId("token-discovery-status")
         .filter({ hasText: "0 assets from 0 indexed records." })
         .waitFor();
+      await openActivityCategory(page, "history");
       await page
         .getByTestId("safe-activity-history")
         .getByText("This network has no supported Safe index for transaction import.", {
           exact: true,
         })
         .waitFor();
+      await openAccountSection(page, "overview");
       assert.equal(calls.filter((path) => path === "/api/token-discovery").length, 1);
       assert.equal(calls.filter((path) => path === "/api/safe-import").length, 2);
     }
     const initialAutomaticCalls = calls.length;
     if (mode === "baseline") await page.getByText("Advanced actions", { exact: true }).click();
-    await page.getByTestId("import-proposal-action").click();
+    if (mode === "baseline") await page.getByTestId("import-proposal-action").click();
+    else await openTransactionAction(page, "import-proposal-action");
     const measurements: unknown[] = [];
     await scenarios.reduce<Promise<void>>(async (previous, scenario) => {
       await previous;

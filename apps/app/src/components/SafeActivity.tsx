@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import type { ConfiguredChains } from "@safu/core";
 import {
@@ -22,6 +22,7 @@ export interface ActivityReviewFeedback {
 }
 
 interface Props {
+  layout?: "embedded" | "transactions";
   scope: Pick<SafeImportQuery, "chainId" | "safe">;
   account?: SafeActivityAccount | undefined;
   transient?: SafeImportPage | undefined;
@@ -57,6 +58,7 @@ export function SafeActivity(props: Props) {
   return <ScopedSafeActivity key={activityScope(props.scope)} {...props} />;
 }
 function ScopedSafeActivity({
+  layout = "embedded",
   scope,
   account,
   transient,
@@ -75,12 +77,23 @@ function ScopedSafeActivity({
   onClear,
   onExportTransient,
 }: Props) {
+  const tabsId = useId();
+  const [selectedKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
+  const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
   const [downloadError, setDownloadError] = useState<string>();
   const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();
   const moreButtons = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>(
     {},
   );
   const automaticAttempts = useRef({ epoch: "", keys: new Set<string>() });
+  const pagination = useRef<{ paused: boolean; kind: SafeImportQuery["kind"] | undefined }>({
+    paused: busy || importing || paused,
+    kind: layout === "transactions" ? selectedKind : undefined,
+  });
+  pagination.current = {
+    paused: busy || importing || paused,
+    kind: layout === "transactions" ? selectedKind : undefined,
+  };
   useEffect(() => {
     if (
       busy ||
@@ -95,6 +108,7 @@ function ScopedSafeActivity({
       automaticAttempts.current = { epoch, keys: new Set<string>() };
     const observers: IntersectionObserver[] = [];
     for (const kind of ["pending", "history"] as const) {
+      if (layout === "transactions" && selectedKind !== kind) continue;
       const button = moreButtons.current[kind];
       const offset = automaticOffsets?.[kind];
       if (
@@ -109,6 +123,8 @@ function ScopedSafeActivity({
       if (automaticAttempts.current.keys.has(key)) continue;
       const observer = new IntersectionObserver((entries) => {
         if (
+          pagination.current.paused ||
+          (pagination.current.kind !== undefined && pagination.current.kind !== kind) ||
           automaticAttempts.current.epoch !== epoch ||
           !entries.some((entry) => entry.isIntersecting) ||
           button.disabled ||
@@ -125,7 +141,17 @@ function ScopedSafeActivity({
     return () => {
       for (const observer of observers) observer.disconnect();
     };
-  }, [automaticOffsets, automationEpoch, busy, importing, paused, onAutoContinue, scope]);
+  }, [
+    automaticOffsets,
+    automationEpoch,
+    busy,
+    importing,
+    paused,
+    onAutoContinue,
+    scope,
+    layout,
+    selectedKind,
+  ]);
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
@@ -138,6 +164,11 @@ function ScopedSafeActivity({
     else pages[index] = localPage;
   }
   const displayed = safeActivityRows({ ...scope, pages });
+  function selectKind(kind: SafeImportQuery["kind"]) {
+    if (kind === selectedKind) return;
+    setSelectedKind(kind);
+    setExpandedHash(undefined);
+  }
   useEffect(() => {
     if (expandedHash && !displayed.some(({ row }) => row.proposal.safeTxHash === expandedHash))
       setExpandedHash(undefined);
@@ -157,7 +188,7 @@ function ScopedSafeActivity({
   }
   return (
     <section
-      className="safe-activity"
+      className={`safe-activity${layout === "transactions" ? " safe-activity-transactions" : ""}`}
       data-testid="safe-activity"
       data-chain-id={scope.chainId}
       data-safe={scope.safe}
@@ -165,7 +196,9 @@ function ScopedSafeActivity({
       aria-busy={busy || importing}
     >
       <div className="safe-activity-heading">
-        <h2 id="safe-activity-heading">Imported transactions</h2>
+        <h2 id="safe-activity-heading">
+          {layout === "transactions" ? "Transactions" : "Imported transactions"}
+        </h2>
         {(current || localPage) && (
           <button
             className="text-button"
@@ -197,6 +230,49 @@ function ScopedSafeActivity({
           {downloadError}
         </p>
       )}
+      {layout === "transactions" && (
+        <div className="safe-activity-tabs" role="tablist" aria-label="Transaction categories">
+          {(["pending", "history"] as const).map((kind) => (
+            <button
+              key={kind}
+              ref={(button) => {
+                tabs.current[kind] = button;
+              }}
+              id={`${tabsId}-${kind}`}
+              type="button"
+              role="tab"
+              data-testid={`activity-tab-${kind}`}
+              aria-selected={selectedKind === kind}
+              aria-controls={`${tabsId}-panel-${kind}`}
+              tabIndex={selectedKind === kind ? 0 : -1}
+              onClick={() => selectKind(kind)}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === "Home"
+                    ? "pending"
+                    : event.key === "End"
+                      ? "history"
+                      : event.key === "ArrowLeft" || event.key === "ArrowRight"
+                        ? kind === "pending"
+                          ? "history"
+                          : "pending"
+                        : undefined;
+                if (!next) return;
+                event.preventDefault();
+                selectKind(next);
+                tabs.current[next]?.focus();
+              }}
+            >
+              {kind === "pending" ? "Queue" : "History"}
+              <span
+                aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained records`}
+              >
+                {displayed.filter((item) => item.page.kind === kind).length}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       {(["pending", "history"] as const).map((kind) => {
         const sourcePages = pages
           .filter((page) => page.kind === kind)
@@ -218,6 +294,11 @@ function ScopedSafeActivity({
             className="safe-activity-category"
             key={kind}
             data-testid={`safe-activity-${kind}`}
+            hidden={layout === "transactions" && selectedKind !== kind}
+            id={layout === "transactions" ? `${tabsId}-panel-${kind}` : undefined}
+            role={layout === "transactions" ? "tabpanel" : undefined}
+            aria-labelledby={layout === "transactions" ? `${tabsId}-${kind}` : undefined}
+            tabIndex={layout === "transactions" ? 0 : undefined}
           >
             <div className="safe-activity-category-heading">
               <h3>{kind === "pending" ? "Imported proposals" : "Recent multisig history"}</h3>
@@ -279,7 +360,9 @@ function ScopedSafeActivity({
                     data-proposal-hash={row.proposal.safeTxHash}
                   >
                     <div className="safe-activity-transaction">
-                      <strong>Nonce {row.proposal.transaction.nonce}</strong>
+                      <strong className="safe-activity-nonce">
+                        Nonce {row.proposal.transaction.nonce}
+                      </strong>
                       <span className="safe-activity-value">
                         {row.proposal.transaction.operation === 1
                           ? "Raw value field"
@@ -288,14 +371,31 @@ function ScopedSafeActivity({
                           ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
                           : `${row.proposal.transaction.value} base units`}
                       </span>
-                      <span>
+                      <span className="safe-activity-kind">
                         {row.proposal.transaction.operation === 1
                           ? "Delegate call"
                           : row.proposal.transaction.data === "0x"
                             ? "Native call"
                             : "Contract call"}
                       </span>
-                      <code>{row.proposal.transaction.to}</code>
+                      <code className="safe-activity-target">{row.proposal.transaction.to}</code>
+                      {layout === "transactions" && (
+                        <>
+                          <span className="safe-activity-candidates">
+                            {row.approvalCandidates.length} approval{" "}
+                            {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                          </span>
+                          <span className="safe-activity-reported-status">
+                            {kind === "pending"
+                              ? "Pending when imported"
+                              : row.source.isSuccessful === true
+                                ? "Reported success"
+                                : row.source.isSuccessful === false
+                                  ? "Reported failure"
+                                  : "Reported execution"}
+                          </span>
+                        </>
+                      )}
                       <details className="safe-activity-row-details">
                         <summary>Source details</summary>
                         <p>Safe transaction hash</p>

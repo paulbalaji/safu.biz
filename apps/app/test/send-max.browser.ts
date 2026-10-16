@@ -382,8 +382,9 @@ try {
       assert.equal(await fixture.page.getByTestId("send-max").isDisabled(), true);
     } else {
       await fixture.page
-        .locator(".tracked-token-observed")
-        .filter({ hasNotText: "Reading token…" })
+        .getByTestId("token-row")
+        .getByTestId("token-balance")
+        .filter({ hasNotText: "Loading…" })
         .waitFor();
       assert.equal(await fixture.page.getByTestId("send-token").isDisabled(), true);
       await openSend(fixture.page, "native");

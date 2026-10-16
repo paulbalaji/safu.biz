@@ -5,6 +5,12 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- The [account workspace](account-workspace.md) separates Overview, Assets,
+  Transactions (Queue/History), and Settings around persistent account context.
+  New transaction groups existing composition/import paths; Receive uses a local
+  chain-aware QR. Account navigation keeps approval-loss guards and cancels stale
+  imported-row checks. Hidden panels stop their read observers.
+
 - Read-only work starts automatically for visible token holdings, settled valid
   contract targets, unresolved root CALL explanations and ready execution contexts.
   Receipt monitoring follows an accepted hash only with its original reviewed plan.

@@ -1,3 +1,4 @@
+import { openActivityCategory } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -166,6 +167,7 @@ try {
             .getByTestId("token-discovery-status")
             .filter({ hasText: "0 assets from 0 indexed records." })
             .waitFor();
+          await openActivityCategory(page);
           const holder = await context.newPage();
           await holder.goto(origin);
           await holder.evaluate(async () => {

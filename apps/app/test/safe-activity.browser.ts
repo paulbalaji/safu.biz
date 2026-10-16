@@ -1,3 +1,4 @@
+import { openAccountSection, openActivityCategory } from "./account-ui-fixture.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -470,6 +471,7 @@ async function start(
 }
 async function openSaved(page: Page, name = "Treasury") {
   await page.getByTestId("saved-safe-card").filter({ hasText: name }).click();
+  await openActivityCategory(page);
   await page.getByTestId("safe-activity").waitFor();
   await frames(page);
 }
@@ -644,6 +646,7 @@ try {
           assert.equal(await page.getByTestId("transaction-review").count(), 0);
           assert.equal(inspectReads(scenario).length, 0, "An old row refuses before fresh RPC");
         } else if (action === "more") {
+          await openActivityCategory(page, "pending");
           await page.getByTestId("continue-safe-activity-pending").click();
           await page
             .getByTestId("activity-import-progress")
@@ -1026,6 +1029,7 @@ try {
     assert.equal(JSON.parse(await readFile(approvalFile, "utf8")).length, 2);
     await page.getByRole("button", { name: "Back to account", exact: true }).click();
     assert.equal(await page.getByTestId("review-exit-dialog").count(), 0);
+    await openActivityCategory(page, "pending");
     await page.getByTestId("continue-safe-activity-pending").click();
     await page.getByTestId("safe-activity-row").first().waitFor();
     const epoch = stored.generation;
@@ -1084,6 +1088,7 @@ try {
       await openSaved(page);
       if (hold === "inspect") {
         await installPageQuota(page);
+        await openActivityCategory(page, "pending");
         await page.getByTestId("continue-safe-activity-pending").click();
         await page.getByTestId("activity-recovery").waitFor();
         await page.evaluate(() => Reflect.set(window, "activityQuota", false));
@@ -1093,8 +1098,10 @@ try {
         Reflect.set(window, "delayActivityNotifications", true);
         Reflect.set(window, "delayedActivityNotifications", []);
       });
-      if (hold === "source") await page.getByTestId("continue-safe-activity-pending").click();
-      else await page.getByTestId("open-imported-proposal").first().click();
+      if (hold === "source") {
+        await openActivityCategory(page, "pending");
+        await page.getByTestId("continue-safe-activity-pending").click();
+      } else await page.getByTestId("open-imported-proposal").first().click();
       await assertEventually(() => scenario.entered === true);
       const second = await start(context, scenario, "none");
       await second.evaluate((key) => {
@@ -1187,6 +1194,7 @@ try {
         // A normally delivered remote reset also keeps an already received page,
         // while a confirmed reset in the owning tab deliberately discards its copy.
         await page.evaluate(() => Reflect.set(window, "activityQuota", true));
+        await openActivityCategory(page, "pending");
         await page.getByTestId("continue-safe-activity-pending").click();
         await page.getByTestId("activity-recovery").waitFor();
         await page.evaluate(() => Reflect.set(window, "activityQuota", false));
@@ -1210,6 +1218,7 @@ try {
         assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
 
         await page.evaluate(() => Reflect.set(window, "activityQuota", true));
+        await openActivityCategory(page, "pending");
         await page.getByTestId("continue-safe-activity-pending").click();
         await page.getByTestId("activity-recovery").waitFor();
         await page.evaluate((key) => {
@@ -1252,6 +1261,7 @@ try {
       .getByTestId("activity-review-error")
       .filter({ hasText: "could not be locked" })
       .waitFor();
+    await openActivityCategory(page, "pending");
     await page.getByTestId("continue-safe-activity-pending").click();
     await page
       .getByTestId("activity-import-progress")
@@ -1413,6 +1423,7 @@ try {
     await page.getByTestId("chain-select").selectOption("31337");
     await page.getByTestId("safe-address").fill(safe);
     await page.getByTestId("load-safe").click();
+    await openActivityCategory(page, "pending");
     await page
       .getByTestId("safe-activity-pending")
       .getByTestId("safe-activity-row")
@@ -1599,6 +1610,7 @@ try {
     assert.equal(inspectReads(scenario).length, beforeBackInspections);
     assert.equal(sourceReads(scenario).length, retainedReadCount);
     await page.getByTestId("leave-review").click();
+    await openActivityCategory(page);
     await page.getByTestId("safe-activity").waitFor();
     assert.equal(await page.getByTestId("transaction-review").count(), 0);
     assert.equal(inspectReads(scenario).length, beforeBackInspections);
@@ -1727,6 +1739,7 @@ try {
         await page.getByTestId("chain-select").selectOption("31337");
         await page.getByTestId("safe-address").fill(safe);
         await page.getByTestId("load-safe").click();
+        await openActivityCategory(page);
         await page.getByTestId("safe-activity").waitFor();
         if (scenario.hold) {
           await assertEventually(() => scenario.entered === true);
@@ -1824,6 +1837,7 @@ try {
     const failureResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/safe-import",
     );
+    await openActivityCategory(page, "pending");
     await page.getByTestId("continue-safe-activity-pending").click();
     assert.equal((await failureResponse).status(), 200);
     await page.getByTestId("safe-activity-warning").waitFor();
@@ -1840,9 +1854,11 @@ try {
     assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), false);
     await page.evaluate(() => Reflect.set(window, "activityQuota", false));
     scenario.status = "ok";
+    await openActivityCategory(page, "pending");
     await page.getByTestId("continue-safe-activity-pending").click();
     await page.getByTestId("safe-activity-row").first().waitFor();
     await waitForQuiet(page);
+    await openActivityCategory(page, "history");
     await page
       .getByTestId("safe-activity-history")
       .getByTestId("safe-activity-row")
@@ -1878,6 +1894,7 @@ try {
       await seedActivity(page, [scopedPage(otherSafe, "pending")]);
       await installPageQuota(page);
       await openSaved(page);
+      await openActivityCategory(page, "pending");
       await page.getByTestId("continue-safe-activity-pending").click();
       await page.getByTestId("safe-activity-warning").waitFor();
       await waitForQuiet(page);
@@ -1986,8 +2003,10 @@ try {
             url.searchParams.get("kind") === "history"
           );
         });
+        await openActivityCategory(page, "history");
         await page.getByTestId("continue-safe-activity-history").click();
         assert.equal((await historyResponse).status(), 200);
+        await openActivityCategory(page, "pending");
         await page
           .getByTestId("safe-activity-pending")
           .getByTestId("safe-activity-row")
@@ -2092,6 +2111,7 @@ try {
         await page
           .locator(`[data-testid=saved-safe-card][data-safe-address="${otherSafe}"]`)
           .click();
+        await openActivityCategory(page);
         await page.getByTestId("safe-activity").waitFor();
         await page
           .getByTestId("safe-activity-warning")
@@ -2183,6 +2203,7 @@ try {
     await page.getByTestId("chain-select").selectOption("31337");
     await page.getByTestId("safe-address").fill(safe);
     await page.getByTestId("load-safe").click();
+    await openActivityCategory(page);
     await page.getByTestId("safe-activity").waitFor();
     await waitForQuiet(page);
     assert.equal(sourceReads(scenario).length, 2);
@@ -2291,6 +2312,7 @@ try {
     await page.getByTestId("safe-address").fill(safe);
     const started = Date.now();
     await page.getByTestId("load-safe").click();
+    await openActivityCategory(page);
     await page.getByTestId("safe-activity").waitFor();
     await assertEventually(() => scenario.entered === true);
     await page.waitForFunction(
@@ -2333,6 +2355,7 @@ try {
     await page.getByTestId("safe-activity-warning").waitFor();
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), "{broken");
     assert.equal(sourceReads(scenario).length, 0);
+    await openActivityCategory(page, "pending");
     await page.getByTestId("continue-safe-activity-pending").click();
     await page.getByTestId("safe-activity-warning").filter({ hasText: "Repair it" }).waitFor();
     assert.equal(
@@ -2341,6 +2364,7 @@ try {
       "Unreadable storage refuses admission before creating an import queue",
     );
     const advanced = page.locator("details").filter({ has: page.getByTestId("remove-saved-safe") });
+    await openAccountSection(page, "settings");
     await advanced.locator("summary").click();
     await page.getByTestId("remove-saved-safe").click();
     await page.getByTestId("home-view").waitFor();

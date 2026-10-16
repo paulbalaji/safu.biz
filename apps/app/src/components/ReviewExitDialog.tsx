@@ -41,7 +41,9 @@ export function ReviewExitDialog({ onStay, onLeave }: { onStay(): void; onLeave(
           type="button"
           className="button button-light"
           data-testid="stay-on-review"
-          onClick={stay}
+          onClick={(event) => {
+            if (event.detail <= 1) stay();
+          }}
           autoFocus
         >
           Stay
@@ -50,7 +52,9 @@ export function ReviewExitDialog({ onStay, onLeave }: { onStay(): void; onLeave(
           type="button"
           className="button button-dark"
           data-testid="leave-review"
-          onClick={onLeave}
+          onClick={(event) => {
+            if (event.detail <= 1) onLeave();
+          }}
         >
           Leave and clear approvals
         </button>

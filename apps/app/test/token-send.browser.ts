@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -319,7 +320,10 @@ try {
   assert.ok((await page.getByTestId("send-token-context").textContent())?.includes(token));
   await page.getByTestId("cancel-transaction").click();
   await track(unavailableToken);
-  await row(unavailableToken).getByText("Unavailable", { exact: false }).waitFor();
+  await row(unavailableToken)
+    .getByTestId("token-balance")
+    .filter({ hasText: /^Unavailable/ })
+    .waitFor();
   assert.equal(await row(unavailableToken).getByTestId("send-token").isDisabled(), true);
   // Native and imported proposal paths must not acquire token metadata/units.
   await page.getByTestId("send-transaction").click();
@@ -335,7 +339,7 @@ try {
     "Existing native draft survives cancel/reopen",
   );
   await page.getByTestId("cancel-transaction").click();
-  await page.getByTestId("import-proposal-action").click();
+  await openTransactionAction(page, "import-proposal-action");
   await page.getByTestId("proposal-file").setInputFiles({
     name: "token.json",
     mimeType: "application/json",

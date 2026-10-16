@@ -1,3 +1,4 @@
+import { openActivityCategory } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -275,8 +276,9 @@ async function runViewport(width: number) {
   );
   await tab.reload();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
-  await tab.getByTestId("safe-activity").waitFor();
   await settleAutomaticAccountReads(tab);
+  await openActivityCategory(tab);
+  await tab.getByTestId("safe-activity").waitFor();
   await frames(tab);
   assert.equal(await tab.getByTestId("safe-activity-row").count(), 6);
   const before = await storage(tab),
@@ -323,6 +325,12 @@ async function runViewport(width: number) {
     await tab.getByTestId("activity-calldata-details").innerText(),
     /Amount or token ID/,
   );
+  await openActivityCategory(tab, "history");
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    0,
+    "Changing category closes the prior Details panel",
+  );
   await rowFor(nested).getByTestId("toggle-activity-details").click();
   assert.equal(await tab.getByTestId("explanation-action").textContent(), "Possible batch");
   assert.match(await rowFor(nested).innerText(), /Raw value field/);
@@ -343,6 +351,7 @@ async function runViewport(width: number) {
   await tab.getByTestId("activity-details-refusal").waitFor();
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("transaction-explanation").count(), 0);
+  await openActivityCategory(tab);
   await transferButton.click();
   await transferButton.focus();
   await tab.keyboard.press("Space");
@@ -437,14 +446,16 @@ async function runViewport(width: number) {
   const beforeNavigation = ledger.length;
   await goHome();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
-  await tab.getByTestId("safe-activity").waitFor();
   await settleAutomaticAccountReads(tab);
+  await openActivityCategory(tab);
+  await tab.getByTestId("safe-activity").waitFor();
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
   assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
   await goHome();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
-  await tab.getByTestId("safe-activity").waitFor();
   await settleAutomaticAccountReads(tab);
+  await openActivityCategory(tab);
+  await tab.getByTestId("safe-activity").waitFor();
   assert.equal(
     await tab.getByTestId("activity-calldata-details").count(),
     0,

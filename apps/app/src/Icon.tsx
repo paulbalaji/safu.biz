@@ -9,6 +9,11 @@ const paths = {
   copy: "M8 8H21V21H8Z M16 8V3H3V16H8",
   refresh: "M20 12A8 8 0 1 0 12 20 M20 6V12H14",
   device: "M3 4H21V17H3Z M8 21H16 M12 17V21",
+  wallet: "M4 5H19V9 M4 5V20H21V9H4 M4 5L17 2V5 M16 13H21V17H16Z",
+  transactions: "M4 7H20 M15 3L20 7L15 11 M20 17H4 M9 13L4 17L9 21",
+  settings: "M6 3V8 M6 12V21 M18 3V12 M18 16V21 M2 8H10V12H2Z M14 12H22V16H14Z",
+  plus: "M12 4V20 M4 12H20",
+  chevronDown: "M6 9L12 15L18 9",
 } as const;
 
 type Props = { name: keyof typeof paths; size?: number };

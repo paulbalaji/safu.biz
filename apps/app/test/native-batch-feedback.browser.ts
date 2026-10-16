@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -253,7 +254,7 @@ async function start(name: string, width: number): Promise<Fixture> {
   };
 }
 async function compose(page: Page) {
-  await page.getByTestId("create-native-batch").click();
+  await openTransactionAction(page, "create-native-batch");
   await Array.from({ length: 6 }).reduce<Promise<void>>(async (previous) => {
     await previous;
     await page.getByTestId("add-native-payment").click();
@@ -428,14 +429,14 @@ async function contextChange() {
     await page.getByTestId("account-overview").waitFor();
     fixture.release();
     await frames(page);
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     await frames(page);
     assert.deepEqual(await values(page), before, "Same Safe draft survives Back/reopen");
     assert.equal(await page.getByTestId("native-batch-review-error").count(), 0);
     assert.equal(await page.getByTestId("app-error").count(), 0);
     await page.getByRole("button", { name: "Open Operations", exact: true }).click();
     await page.getByTestId("account-overview").waitFor();
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     assert.equal(await page.getByTestId("native-batch-review-error").count(), 0);
     assert.deepEqual(await values(page), { recipients: ["", ""], amounts: ["", ""] });
     measurements.push({
@@ -460,7 +461,7 @@ async function unrelated() {
     await page.getByTestId("send-review-error").waitFor();
     assert.equal(ledger.length, before);
     await page.getByTestId("cancel-transaction").click();
-    await page.getByTestId("create-native-batch").click();
+    await openTransactionAction(page, "create-native-batch");
     assert.equal(await page.getByTestId("native-batch-review-error").count(), 0);
     measurements.push({ scenario: "unrelated-send-error", leakedBatchFeedback: false });
   } finally {
