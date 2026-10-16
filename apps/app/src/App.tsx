@@ -100,6 +100,7 @@ type Pending = "safe" | "file" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const actionLabels: Record<Pending, string> = {
+  file: "Reading transaction file…",
   safe: "Reading the Safe…",
   inspection: "Checking the transaction…",
   wallet: "Connecting your wallet…",
