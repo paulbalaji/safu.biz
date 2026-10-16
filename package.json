@@ -24,6 +24,7 @@
     "app:review-layout": "tsx apps/app/test/review-layout.browser.ts",
     "app:wallets": "tsx scripts/wallet-choice-smoke.ts",
     "app:tokens": "tsx apps/app/test/token-send.browser.ts",
+    "app:send-feedback": "tsx apps/app/test/send-review-feedback.browser.ts",
     "app:contract-abi": "tsx apps/app/test/contract-abi.browser.ts",
     "app:contract-abi-worker": "tsx scripts/contract-abi-worker-smoke.ts",
     "app:token-discovery-worker": "tsx scripts/token-discovery-worker-smoke.ts",

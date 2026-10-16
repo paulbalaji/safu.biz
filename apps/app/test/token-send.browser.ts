@@ -238,13 +238,13 @@ try {
   assert.equal(await page.getByTestId("transaction-to").inputValue(), overlongRecipient);
   const tokenReadsBeforeInvalidRecipient = requests.length;
   await page.getByTestId("compose-proposal").click();
-  await page.getByTestId("app-error").waitFor();
+  await page.getByTestId("send-review-error").waitFor();
   assert.equal(proposals.length, 0, "Overlong token recipient refuses before inspection");
   assert.equal(requests.length, tokenReadsBeforeInvalidRecipient);
   await page.getByTestId("transaction-to").fill(recipient);
   await page.getByTestId("transaction-value").fill("1.2345678");
   await page.getByTestId("compose-proposal").click();
-  await page.getByTestId("app-error").waitFor();
+  await page.getByTestId("send-review-error").waitFor();
   assert.equal(proposals.length, 0, "Excess precision must refuse before inspection");
   await page.getByTestId("transaction-value").fill("1.234567");
   await page.getByTestId("compose-proposal").click();

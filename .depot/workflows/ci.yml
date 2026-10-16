@@ -82,6 +82,7 @@ jobs:
           SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout
           pnpm app:wallets
           SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
+          SAFU_SEND_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-send-feedback" pnpm app:send-feedback
           SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
           pnpm app:contract-abi-worker
           pnpm app:token-discovery-worker

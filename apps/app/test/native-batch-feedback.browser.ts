@@ -447,7 +447,7 @@ async function unrelated() {
     await page.getByTestId("transaction-value").fill("0.01");
     const before = ledger.length;
     await page.getByTestId("compose-proposal").click();
-    await page.getByTestId("app-error").waitFor();
+    await page.getByTestId("send-review-error").waitFor();
     assert.equal(ledger.length, before);
     await page.getByTestId("cancel-transaction").click();
     await page.getByTestId("create-native-batch").click();
