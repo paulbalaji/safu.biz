@@ -1,4 +1,5 @@
-import type { EIP1193Provider } from "viem";
+import type { Address, EIP1193Provider } from "viem";
+import { safeTransactionSchema } from "@safu/core";
 import { z } from "zod";
 
 declare global {
@@ -8,6 +9,34 @@ declare global {
 }
 
 export const MAX_INSTALLED_WALLETS = 16;
+export type WalletChangeEvent = "accountsChanged" | "chainChanged";
+const eventAccounts = z.array(z.string().length(42).pipe(safeTransactionSchema.shape.to));
+const eventChain = z
+  .string()
+  .max(66)
+  .regex(/^0x[0-9a-fA-F]+$/)
+  .transform((value) => BigInt(value))
+  .refine((value) => value > 0n && value <= BigInt(Number.MAX_SAFE_INTEGER));
+
+/** Keeps only discovery UI, never signing or execution readiness. */
+export function preservesImportOwner(
+  event: WalletChangeEvent,
+  payload: unknown,
+  currentOwner: Address,
+): boolean {
+  try {
+    if (event === "chainChanged") {
+      if (typeof payload !== "string" || payload.length > 66) return false;
+      return eventChain.safeParse(payload).success;
+    }
+    if (!Array.isArray(payload) || payload.length === 0 || payload.length > 256) return false;
+    const accounts = eventAccounts.safeParse(payload);
+    return accounts.success && accounts.data[0] === currentOwner;
+  } catch {
+    // A throwing provider payload is also an invalid notification, not identity evidence.
+    return false;
+  }
+}
 function readable(value: string) {
   for (const character of value) {
     const code = character.codePointAt(0);
@@ -168,7 +197,7 @@ export function discoverWallets(
 /** Keep injected hooks outside React's effect error path, including partial setup. */
 export function listenToWallet(
   provider: EIP1193Provider,
-  changed: () => void,
+  changed: (event: WalletChangeEvent, payload: unknown) => void,
   disconnected: () => void,
   failed: () => void,
 ): () => void {
@@ -177,7 +206,7 @@ export function listenToWallet(
   let remove: EIP1193Provider["removeListener"] | undefined;
   const subscriptions: {
     event: "accountsChanged" | "chainChanged" | "disconnect";
-    listener: () => void;
+    listener: (payload: unknown) => void;
   }[] = [];
   const report = () => {
     if (!reported) {
@@ -203,8 +232,10 @@ export function listenToWallet(
     remove = provider.removeListener;
     if (typeof subscribe !== "function" || typeof remove !== "function") return stop;
     for (const event of ["accountsChanged", "chainChanged", "disconnect"] as const) {
-      const listener = () => {
-        if (active) (event === "disconnect" ? disconnected : changed)();
+      const listener = (payload: unknown) => {
+        if (!active) return;
+        if (event === "disconnect") disconnected();
+        else changed(event, payload);
       };
       // A throwing hook can have registered its listener before throwing.
       subscriptions.push({ event, listener });

@@ -3,6 +3,7 @@ import type { EIP1193Provider } from "viem";
 import {
   discoverWallets,
   listenToWallet,
+  preservesImportOwner,
   MAX_INSTALLED_WALLETS,
   type WalletDiscoverySnapshot,
 } from "../src/wallet-providers.js";
@@ -211,11 +212,14 @@ describe("injected wallet event hooks", () => {
     expect(mocked.on.mock.contexts).toEqual([mocked.provider, mocked.provider, mocked.provider]);
     const accountListener: unknown = mocked.on.mock.calls[0]?.[1];
     const disconnectListener: unknown = mocked.on.mock.calls[2]?.[1];
+    const chainListener: unknown = mocked.on.mock.calls[1]?.[1];
     expect(typeof accountListener).toBe("function");
     expect(typeof disconnectListener).toBe("function");
     if (typeof accountListener === "function") accountListener();
     if (typeof disconnectListener === "function") disconnectListener();
-    expect(changed).toHaveBeenCalledOnce();
+    expect(changed).toHaveBeenCalledExactlyOnceWith("accountsChanged", undefined);
+    if (typeof chainListener === "function") chainListener("0x1");
+    expect(changed).toHaveBeenLastCalledWith("chainChanged", "0x1");
     expect(disconnected).toHaveBeenCalledOnce();
     stop();
     stop();
@@ -228,7 +232,7 @@ describe("injected wallet event hooks", () => {
     expect(getOn).toHaveBeenCalledOnce();
     expect(getRemove).toHaveBeenCalledOnce();
     if (typeof accountListener === "function") accountListener();
-    expect(changed).toHaveBeenCalledOnce();
+    expect(changed).toHaveBeenCalledTimes(2);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -297,5 +301,83 @@ describe("injected wallet event hooks", () => {
     expect(mocked.request).not.toHaveBeenCalled();
     expect(mocked.remove).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
+  });
+});
+
+describe("discovery-only wallet notification context", () => {
+  const owner = "0x52908400098527886E0F7030069857D2E4169EE7";
+  const other = "0x1111111111111111111111111111111111111111";
+  it("preserves a normalized unchanged first account without mutating its payload", () => {
+    const payload = [owner.toLowerCase(), other];
+    expect(preservesImportOwner("accountsChanged", payload, owner)).toBe(true);
+    expect(payload).toEqual([owner.toLowerCase(), other]);
+    expect(preservesImportOwner("accountsChanged", [other, owner], owner)).toBe(false);
+  });
+  it.each([
+    undefined,
+    null,
+    [],
+    "0x1",
+    {},
+    [other],
+    [owner, 1],
+    [owner, "bad"],
+    ["0x52908400098527886e0F7030069857D2E4169EE7"],
+    Array.from({ length: 257 }, () => owner),
+  ])("drops empty, changed, malformed or excessive account notification %j", (payload) => {
+    expect(preservesImportOwner("accountsChanged", payload, owner)).toBe(false);
+  });
+  it("checks the whole bounded account array, including its final neighbor", () => {
+    const full = Array.from({ length: 256 }, () => owner);
+    expect(preservesImportOwner("accountsChanged", full, owner)).toBe(true);
+    full[255] = "malformed";
+    expect(preservesImportOwner("accountsChanged", full, owner)).toBe(false);
+  });
+  it("refuses a throwing account payload so transaction invalidation can still run", () => {
+    const payload = [owner];
+    Object.defineProperty(payload, "0", {
+      get() {
+        throw new Error("Untrusted event data");
+      },
+    });
+    expect(preservesImportOwner("accountsChanged", payload, owner)).toBe(false);
+  });
+  it("refuses excessive event shapes before walking elements or matching their text", () => {
+    const payload = Array.from({ length: 257 }, () => owner);
+    const read = vi.fn(() => owner);
+    Object.defineProperty(payload, "0", { get: read });
+    expect(preservesImportOwner("accountsChanged", payload, owner)).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    const oversized = `0x${"1".repeat(1_000_000)}`;
+    const match = vi.spyOn(RegExp.prototype, "test");
+    try {
+      expect(preservesImportOwner("chainChanged", oversized, owner)).toBe(false);
+      expect(match.mock.calls.some(([value]) => value === oversized)).toBe(false);
+    } finally {
+      match.mockRestore();
+    }
+  });
+  it.each(["0x1", "0x7a69", "0x1fffffffffffff", "0x" + "0".repeat(63) + "1"])(
+    "preserves only import context for a well-formed chain notification %s",
+    (payload) => {
+      expect(preservesImportOwner("chainChanged", payload, owner)).toBe(true);
+    },
+  );
+  it.each([
+    undefined,
+    null,
+    1,
+    [],
+    {},
+    "",
+    "1",
+    "0x",
+    "0x0",
+    "0x-1",
+    "0x20000000000000",
+    "0x" + "1".repeat(65),
+    "0x1\n",
+  ])("drops malformed/out-of-range chain notification %j without throwing", (payload) => {
+    expect(preservesImportOwner("chainChanged", payload, owner)).toBe(false);
   });
 });
