@@ -596,7 +596,14 @@ export async function resetUnreadableSafeActivity(
         /* Explicit confirmation applies only to unreadable exact bytes. */
       }
       const generation = generationSchema.parse(crypto.randomUUID());
-      const next = serialized([], generation).text;
+      const bookmarks = loadSavedSafes(storage);
+      const scopes = bookmarks.safes.map(({ chainId, safe }) => ({
+        chainId,
+        safe,
+        epoch: generation,
+        automatic: false,
+      }));
+      const next = serialized([], generation, scopes).text;
       storage.setItem(SAFE_ACTIVITY_KEY, next);
       wrote = true;
       if (storage.getItem(SAFE_ACTIVITY_KEY) !== next)

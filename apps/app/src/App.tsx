@@ -312,6 +312,7 @@ export function App() {
   const activityQueueRef = useRef<SafeImportQuery[]>([]);
   const activityControl = useRef<AbortController | undefined>(undefined);
   const activityRevision = useRef(0);
+  const activityStopReason = useRef<"pause" | "cancel" | undefined>(undefined);
   const activityAutomation = useMemo(() => new ActivityAutomation(), []);
   const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
   const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
@@ -459,18 +460,26 @@ export function App() {
       mainElement.current?.querySelector("h1")?.focus();
   }, [view, activeId]);
 
-  const stopActivity = useCallback(() => {
-    activityAutomation.cancel();
-    activityRevision.current++;
-    if (activityControl.current) {
-      activityControl.current.abort();
-      setActivityMessage("Transaction import stopped. Your saved Safes are unchanged.");
-    }
-  }, [activityAutomation]);
+  const stopActivity = useCallback(
+    (reason: "pause" | "cancel" = "cancel") => {
+      if (reason === "cancel") activityAutomation.cancel();
+      activityRevision.current++;
+      if (activityControl.current && !activityControl.current.signal.aborted) {
+        activityStopReason.current = reason;
+        activityControl.current.abort();
+        setActivityMessage("Transaction import stopped. Your saved Safes are unchanged.");
+      }
+    },
+    [activityAutomation],
+  );
+
+  useEffect(() => {
+    if (!foreground) stopActivity("pause");
+  }, [foreground, stopActivity]);
 
   const invalidate = useCallback(
     (scopeChanged = false) => {
-      stopActivity();
+      stopActivity("pause");
       revision.current++;
       setReviewExit(undefined);
       if (scopeChanged) {
@@ -636,6 +645,7 @@ export function App() {
               generation = removed.generation;
               activityGenerationRef.current = generation;
             }
+            activityAutomation.forget(account);
             activityAccountsRef.current = removed.accounts;
             setActivityAccounts(removed.accounts);
             if (removed.warning) {
@@ -838,6 +848,7 @@ export function App() {
     const control = new AbortController();
     const token = ++activityRevision.current;
     activityControl.current = control;
+    activityStopReason.current = undefined;
     setActivityBusy(true);
     let completed = 0;
     let successful = false;
@@ -963,7 +974,10 @@ export function App() {
         );
       }
     } finally {
-      if (automatic) activityAutomation.settle(successful);
+      if (automatic) {
+        if (activityStopReason.current === "pause") activityAutomation.defer(automatic);
+        else activityAutomation.settle(successful);
+      }
       if (activityControl.current === control) {
         activityControl.current = undefined;
         setActivityBusy(false);
@@ -2997,7 +3011,7 @@ export function App() {
                   className="text-button"
                   type="button"
                   data-testid="cancel-activity-import"
-                  onClick={stopActivity}
+                  onClick={() => stopActivity()}
                 >
                   Cancel transaction import
                 </button>

@@ -99,6 +99,22 @@ export class ActivityAutomation {
     this.settle(false);
   }
 
+  /** Navigation pauses may resume the same finite work without retrying a source refusal. */
+  defer(tasks: readonly ActivityAutomationTask[]) {
+    this.active = false;
+    for (const task of tasks) {
+      const key = taskKey(task);
+      const previous = this.attempted.get(key);
+      if (
+        previous?.fence.generation !== task.fence.generation ||
+        previous.fence.scopeEpoch !== task.fence.scopeEpoch
+      )
+        continue;
+      this.attempted.delete(key);
+      if (!this.queued.has(key)) this.queued.set(key, cloneTask(task));
+    }
+  }
+
   /** Explicit Import may retry unfulfilled tasks. Retained failure pages use the explicit retry path. */
   retry(scope: Scope) {
     for (const [key, task] of this.attempted)

@@ -61,6 +61,19 @@ describe("finite initial activity scheduling", () => {
     queue.enqueueInitial(scopes, stored());
     expect(queue.take()).toEqual([]);
   });
+  it("resumes paused finite work once and omits categories already retained", () => {
+    const queue = new ActivityAutomation();
+    queue.enqueueInitial([scope], stored());
+    const paused = queue.take();
+    queue.defer(paused);
+    const updated = stored();
+    updated.accounts = [{ ...scope, pages: [sourcePage({ kind: "pending" })] }];
+    queue.enqueueInitial([scope], updated);
+    expect(queue.take().map((task) => task.query.kind)).toEqual(["history"]);
+    queue.settle(true);
+    queue.enqueueInitial([scope], updated);
+    expect(queue.take()).toEqual([]);
+  });
   it("never starts while foreground work is active and copies returned tasks", () => {
     const queue = new ActivityAutomation();
     queue.enqueueInitial([scope], stored());

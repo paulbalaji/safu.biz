@@ -892,8 +892,13 @@ describe("generation-fenced snapshot repair", () => {
     expect(loaded.generation).toMatch(/^[0-9a-f-]{36}$/);
     expect(loaded.accounts).toEqual([]);
     expect([...data].filter(([key]) => key !== SAFE_ACTIVITY_KEY)).toEqual(unrelated);
-    const next = { ...options, generation: loaded.generation ?? "legacy" };
-    const incoming = await saveSafeActivityPage([], page(), next);
+    expect(safeActivityScopeState(loaded, { chainId: 1, safe }).automatic).toBe(false);
+    const fence = await captureSafeActivityFence({ chainId: 1, safe }, options);
+    const resumed = await enableSafeActivityAutomation(
+      { chainId: 1, safe },
+      { ...options, ...fence },
+    );
+    const incoming = await saveSafeActivityPage([], page(), { ...options, ...resumed });
     expect(incoming.persisted).toBe(true);
     expect(loadSafeActivity(storage).accounts).toEqual(incoming.accounts);
     expect(loadSafeActivity(storage).generation).toBe(loaded.generation);
@@ -947,7 +952,7 @@ describe("generation-fenced snapshot repair", () => {
     data.set(SAFE_ACTIVITY_KEY, "{broken");
     let reads = 0;
     storage.getItem.mockImplementation((key) => {
-      if (++reads === 2) throw new Error("readback denied");
+      if (key === SAFE_ACTIVITY_KEY && ++reads === 2) throw new Error("readback denied");
       return data.get(key) ?? null;
     });
     const result = await resetUnreadableSafeActivity("{broken", mutation(storage));
