@@ -167,6 +167,7 @@ export function App() {
     [safe?.chainId, safe?.safe],
   );
   const [draft, setDraft] = useState<CallDraft>(initialDraft);
+  const [sendError, setSendError] = useState<string>();
   const [nativePayments, setNativePayments] = useState<NativePaymentDraft[]>(initialNativePayments);
   const [nativeBatchError, setNativeBatchError] = useState<string>();
   const nextNativePaymentId = useRef(3);
@@ -404,6 +405,7 @@ export function App() {
       setPending(undefined);
       setError(undefined);
       setNativeBatchError(undefined);
+      setSendError(undefined);
       setActivityReviewFeedback(undefined);
       setFeedback(undefined);
       return revision.current;
@@ -1412,7 +1414,7 @@ export function App() {
       activity?: ImportedActivityReview;
       activityGeneration?: ActivityGeneration;
     },
-    feedbackTarget: "global" | "batch" = "global",
+    feedbackTarget: "global" | "batch" | "send" = "global",
   ) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
@@ -1528,6 +1530,7 @@ export function App() {
               ? failure.message
               : "Could not inspect this transaction. Try again.";
         if (feedbackTarget === "batch") setNativeBatchError(message);
+        else if (feedbackTarget === "send") setSendError(message);
         else setError(message);
       }
     } finally {
@@ -1538,6 +1541,7 @@ export function App() {
   function compose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!safe || !selectedChain) return;
+    setSendError(undefined);
     try {
       const next = sendToken
         ? createTokenTransferProposal({
@@ -1567,10 +1571,10 @@ export function App() {
         });
       } else setTokenReview(undefined);
       setProposalSource("compose");
-      void inspect(next);
+      void inspect(next, undefined, "send");
     } catch (failure) {
       invalidate(true);
-      setError(
+      setSendError(
         sendToken
           ? "Check the token recipient and amount. Use a positive plain decimal within the observed token precision; mixed-case addresses need a valid checksum."
           : failure instanceof AppError
@@ -3500,9 +3504,20 @@ export function App() {
                     You’ll review the transaction before your wallet is asked to approve anything.
                   </p>
                 </div>
+                {sendError && (
+                  <p
+                    className="inline-error"
+                    role="alert"
+                    id="send-review-error"
+                    data-testid="send-review-error"
+                  >
+                    {sendError}
+                  </p>
+                )}
                 <button
                   className="button button-dark full-width"
                   data-testid="compose-proposal"
+                  aria-describedby={sendError ? "send-review-error" : undefined}
                   disabled={busy || !safe || !draft.to || !draft.amount}
                 >
                   Review transaction{" "}
