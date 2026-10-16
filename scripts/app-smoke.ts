@@ -229,7 +229,7 @@ async function importProposal(page: Page, proposal: unknown) {
       .click();
     await page.getByTestId("account-overview").waitFor({ state: "visible" });
     await page.getByTestId("import-proposal-action").click();
-    await page.getByText("Or paste proposal JSON", { exact: true }).click();
+    await page.getByText("Or paste transaction JSON", { exact: true }).click();
   }
   await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
   await page.getByTestId("import-proposal").click();
@@ -486,7 +486,7 @@ async function savedSafePicker(
       },
     });
     await page.getByTestId("import-proposal-action").click();
-    await page.getByText("Or paste proposal JSON", { exact: true }).click();
+    await page.getByText("Or paste transaction JSON", { exact: true }).click();
     await page.getByTestId("proposal-import").fill(JSON.stringify(proposal));
     await page.getByTestId("import-proposal").click();
     await page.getByTestId("transaction-review").waitFor();

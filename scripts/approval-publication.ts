@@ -8,10 +8,12 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  assertSafeExecutionReceipt,
   approvalReferencesSchema,
-  createProposal,
   eoaSignaturePublisherAbi,
+} from "@safu/core/approval-publication";
+import {
+  assertSafeExecutionReceipt,
+  createProposal,
   inspectProposal,
   ownerSignatureSchema,
   parseProposal,

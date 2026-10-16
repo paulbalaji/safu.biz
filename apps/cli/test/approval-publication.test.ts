@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeAbiParameters, encodeEventTopics, keccak256, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { eoaSignaturePublisherAbi } from "@safu/core/approval-publication";
 import {
   createProposal,
   encodeProposalEnvelope,
-  eoaSignaturePublisherAbi,
   ownerSignatureSchema,
   proposalPublisherAbi,
   safeTypedData,

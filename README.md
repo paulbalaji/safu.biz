@@ -128,6 +128,11 @@ approval and again during execution preparation. Missing code leaves single
 payments available. See [native batches](docs/native-batches.md) for import policy,
 recipient behavior, costs and remaining gates.
 
+**Open transaction** also accepts retained combined publication evidence. It
+recovers the proposal and EOA approvals locally, then checks the current Safe.
+History stays unverified; current ownership and nonce remain separate. See
+[browser recovery](docs/browser-recovery-evidence.md) for limits and local proof.
+
 **Find tokens** requests a small page of Alchemy suggestions for the selected
 Safe. Labels are unverified; tracking stores an address and independently reads
 its current balance and units. Suggestions never supply Send metadata or signing

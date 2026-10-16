@@ -28,7 +28,6 @@ import {
   callProposal,
   nativeAmount,
   downloadJson,
-  importProposal,
   safeAddress,
   type CallDraft,
 } from "./proposals.js";
@@ -49,6 +48,8 @@ import { TransactionFields } from "./components/TransactionFields.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
+import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
+import { recoverTransactionInput, type TransactionInputRecovery } from "./transaction-input.js";
 import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
 import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
 import {
@@ -95,10 +96,11 @@ type View =
 type ImportOrigin =
   | { view: "home" }
   | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
-type Pending = "safe" | "inspection" | "wallet" | "signature";
+type Pending = "safe" | "file" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const actionLabels: Record<Pending, string> = {
+  file: "Reading transaction file…",
   safe: "Reading the Safe…",
   inspection: "Checking the transaction…",
   wallet: "Connecting your wallet…",
@@ -184,6 +186,10 @@ export function App() {
     hash: string;
     entries: OwnerSignature[];
   }>();
+  const [recoveredEvidence, setRecoveredEvidence] = useState<{
+    hash: string;
+    recovery: TransactionInputRecovery;
+  }>();
   const [executionPlan, setExecutionPlan] = useState<BrowserExecutionPlan>();
   const [executionPhase, setExecutionPhase] = useState<ExecutionActionsProps["phase"]>("idle");
   const [executionError, setExecutionError] = useState<string>();
@@ -236,6 +242,7 @@ export function App() {
   const walletChoiceBlocked =
     collectingApprovals ||
     pending === "safe" ||
+    pending === "file" ||
     pending === "inspection" ||
     (!safe && chainsLoading);
   const mainElement = useRef<HTMLElement | null>(null);
@@ -313,6 +320,7 @@ export function App() {
   }, []);
 
   function clearProposal() {
+    setRecoveredEvidence(undefined);
     setNativeBatchReview(undefined);
     setContractReview(undefined);
     setDownloadedApprovals(undefined);
@@ -833,7 +841,10 @@ export function App() {
     }
   }
 
-  async function inspect(next: SafeProposal) {
+  async function inspect(
+    next: SafeProposal,
+    imported?: { token: number; signal: AbortSignal; recovery?: TransactionInputRecovery },
+  ) {
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
       previousSignature !== undefined &&
@@ -841,13 +852,21 @@ export function App() {
       downloadedApprovals.records.includes(
         `${previousSignature.owner}:${previousSignature.signature}`,
       );
-    const token = invalidate(true);
-    setProposal(next);
-    if (proposal?.safeTxHash !== next.safeTxHash) setPeerCollection(undefined);
-    setInspection(undefined);
+    const token = imported?.token ?? invalidate(true);
+    if (!imported) {
+      setProposal(next);
+      if (proposal?.safeTxHash !== next.safeTxHash) {
+        setPeerCollection(undefined);
+        setRecoveredEvidence(undefined);
+      }
+      setInspection(undefined);
+    }
     setPending("inspection");
+    const signal = imported?.signal ?? requestSignal();
     try {
-      const state = await api.inspect(next, requestSignal());
+      signal.throwIfAborted();
+      const state = await api.inspect(next, signal);
+      signal.throwIfAborted();
       if (token !== revision.current) return;
       if (
         state.safe !== next.safe ||
@@ -855,6 +874,30 @@ export function App() {
         state.contractHash !== next.safeTxHash
       )
         throw new AppError("The account check does not match this transaction.");
+      // Offline evidence and its historical approvals enter the review together only
+      // after the ordinary fresh account/hash/helper checks have succeeded.
+      if (imported) {
+        setProposal(next);
+        setProposalSource("import");
+        setSendToken(undefined);
+        setTokenReview(undefined);
+        setContractReview(undefined);
+        setNativeBatchReview(undefined);
+        setDownloadedApprovals(undefined);
+        setPeerCollection(
+          imported.recovery
+            ? { hash: next.safeTxHash, entries: imported.recovery.signatures }
+            : undefined,
+        );
+        setRecoveredEvidence(
+          imported.recovery ? { hash: next.safeTxHash, recovery: imported.recovery } : undefined,
+        );
+        const bookmark = savedSafes.find(
+          (saved) => saved.chainId === next.chainId && saved.safe === next.safe,
+        );
+        setActiveId(bookmark?.id);
+        setSafeName(bookmark?.name ?? `Safe ${short(next.safe)}`);
+      }
       setSafe(state);
       setView("review");
       setInspection(state);
@@ -889,9 +932,11 @@ export function App() {
     } catch (failure) {
       if (token === revision.current)
         setError(
-          failure instanceof AppError
-            ? failure.message
-            : "Could not inspect this transaction. Try again.",
+          imported && signal.aborted
+            ? "The transaction check was cancelled or took too long. Your input is unchanged."
+            : failure instanceof AppError
+              ? failure.message
+              : "Could not inspect this transaction. Try again.",
         );
     } finally {
       if (token === revision.current) setPending(undefined);
@@ -943,48 +988,79 @@ export function App() {
     }
   }
 
-  function importJson(event: FormEvent<HTMLFormElement>) {
+  async function importJson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || walletBusy || chainsLoading) return;
+    const token = invalidate(true);
+    const signal = requestSignal();
+    setPending("inspection");
     try {
-      setSendToken(undefined);
-      setTokenReview(undefined);
-      const next = importProposal(importText);
-      setProposalSource("import");
-      if (!chains.some((chain) => chain.chainId === next.chainId))
-        throw new AppError("This proposal’s network is not configured in Safu.");
-      setChainId(String(next.chainId));
-      setAddress(next.safe);
-      setSafe(undefined);
-      const bookmark = savedSafes.find(
-        (saved) => saved.chainId === next.chainId && saved.safe === next.safe,
-      );
-      setActiveId(bookmark?.id);
-      setSafeName(bookmark?.name ?? `Safe ${short(next.safe)}`);
-      void inspect(next);
+      const next = await recoverTransactionInput(importText, { signal });
+      if (token !== revision.current || signal.aborted) return;
+      if (!chains.some((chain) => chain.chainId === next.proposal.chainId))
+        throw new AppError("This proposal's network is not configured in this app.");
+      await inspect(next.proposal, {
+        token,
+        signal,
+        ...(next.recovery ? { recovery: next.recovery } : {}),
+      });
     } catch (failure) {
-      invalidate(true);
-      clearProposal();
-      setInspection(undefined);
-      setError(failure instanceof AppError ? failure.message : "Could not import this proposal.");
+      if (token === revision.current)
+        setError(
+          signal.aborted
+            ? "The transaction check was cancelled or took too long. Your input is unchanged."
+            : failure instanceof AppError
+              ? failure.message
+              : "Could not open this transaction file. Check the file and try again.",
+        );
+    } finally {
+      if (token === revision.current) setPending(undefined);
     }
   }
 
-  async function readFile(file: File | undefined) {
+  function cancelTransactionInput() {
+    if (pending === "file") {
+      const input = mainElement.current?.querySelector<HTMLInputElement>(
+        '[data-testid="proposal-file"]',
+      );
+      if (input) input.value = "";
+    }
+    invalidate(true);
+    setFeedback("Transaction check cancelled. Your input is unchanged.");
+    mainElement.current?.querySelector<HTMLInputElement>('[data-testid="proposal-file"]')?.focus();
+  }
+
+  async function readFile(file: File | undefined, input: HTMLInputElement) {
     if (!file) return;
     const token = invalidate(true);
     clearProposal();
     setInspection(undefined);
-    setImportText("");
     if (file.size > MAX_JSON_BYTES) {
-      setError("Proposal files must be 1 MiB or smaller.");
+      input.value = "";
+      setError("Transaction files must be 1 MiB or smaller. Your previous input is unchanged.");
       return;
     }
+    setPending("file");
+    const signal = requestSignal();
+    let releaseRead: (() => void) | undefined;
     try {
-      const text = await file.text();
+      signal.throwIfAborted();
+      const text = await new Promise<string>((finish, fail) => {
+        const stopRead = () => fail(signal.reason);
+        signal.addEventListener("abort", stopRead, { once: true });
+        releaseRead = () => signal.removeEventListener("abort", stopRead);
+        void file.text().then(finish, fail);
+      });
+      signal.throwIfAborted();
       if (token === revision.current) setImportText(text);
     } catch {
-      if (token === revision.current)
-        setError("Could not read this file. Choose a JSON proposal file.");
+      if (token === revision.current) {
+        input.value = "";
+        setError("Could not read this file. Your previous input is unchanged.");
+      }
+    } finally {
+      releaseRead?.();
+      if (token === revision.current) setPending(undefined);
     }
   }
 
@@ -2566,26 +2642,32 @@ export function App() {
               </button>
               <h1 tabIndex={-1}>Open transaction</h1>
               <p className="subtitle">
-                Choose a proposal file from another owner or the Safu CLI. Safu checks its account,
-                network and exact transaction fields before approval.
+                Open a proposal or combined approval evidence file. Safu checks the transaction
+                against its account and network before approval.
               </p>
-              <form className="flow-surface" onSubmit={importJson}>
-                <label htmlFor="proposal-file">Choose a proposal file</label>
+              <form className="flow-surface" onSubmit={(event) => void importJson(event)}>
+                <label htmlFor="proposal-file">Choose a transaction file</label>
                 <input
                   id="proposal-file"
                   data-testid="proposal-file"
                   type="file"
                   accept=".json,application/json"
-                  onChange={(event) => void readFile(event.target.files?.[0])}
+                  onChange={(event) => void readFile(event.target.files?.[0], event.currentTarget)}
                 />
                 <details className="advanced-fields">
-                  <summary>Or paste proposal JSON</summary>
-                  <label htmlFor="proposal-import">Canonical proposal JSON</label>
+                  <summary>Or paste transaction JSON</summary>
+                  <label htmlFor="proposal-import">
+                    Proposal or combined approval evidence JSON
+                  </label>
                   <textarea
                     id="proposal-import"
                     data-testid="proposal-import"
                     value={importText}
                     onChange={(event) => {
+                      const file = mainElement.current?.querySelector<HTMLInputElement>(
+                        '[data-testid="proposal-file"]',
+                      );
+                      if (file) file.value = "";
                       invalidate(true);
                       setImportText(event.target.value);
                       clearProposal();
@@ -2597,18 +2679,29 @@ export function App() {
                   />
                 </details>
                 <p className="field-note">
-                  Files up to 1 MiB. Proposals are validated before requesting an approval.
+                  Files up to 1 MiB. Evidence is recovered locally, then the transaction is sent to
+                  Safu’s RPC service for a fresh account check.
                 </p>
                 <button
                   className="button button-dark full-width"
                   data-testid="import-proposal"
-                  disabled={busy || chainsLoading || !importText}
+                  disabled={busy || walletBusy || chainsLoading || !importText}
                 >
                   Review imported proposal{" "}
                   <span>
                     <Icon name="arrowRight" />
                   </span>
                 </button>
+                {(pending === "file" || pending === "inspection") && (
+                  <button
+                    className="text-button"
+                    type="button"
+                    data-testid="cancel-transaction-input"
+                    onClick={cancelTransactionInput}
+                  >
+                    Cancel check
+                  </button>
+                )}
               </form>
             </section>
           ) : proposal ? (
@@ -2810,6 +2903,12 @@ export function App() {
                       this transaction.
                     </p>
                   </section>
+                  {recoveredEvidence?.hash === proposal.safeTxHash && (
+                    <RecoveryEvidence
+                      proposalHash={proposal.safeTxHash}
+                      recovery={recoveredEvidence.recovery}
+                    />
+                  )}
                   <ApprovalCollection
                     key={proposal.safeTxHash}
                     proposal={proposal}

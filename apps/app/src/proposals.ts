@@ -1,13 +1,12 @@
 import {
   safeStateSchema,
   createProposal,
-  parseProposal,
   type SafeProposal,
   type SafeStateSnapshot,
   type ProposalInspectionSnapshot,
 } from "@safu/core";
 import { getAddress, parseUnits, zeroAddress } from "viem";
-import { AppError, MAX_JSON_BYTES } from "./api.js";
+import { AppError } from "./api.js";
 
 export interface CallDraft {
   to: string;
@@ -66,18 +65,6 @@ export function callProposal(
   }
 }
 
-export function importProposal(text: string): SafeProposal {
-  if (new TextEncoder().encode(text).byteLength > MAX_JSON_BYTES)
-    throw new AppError("Proposal files must be 1 MiB or smaller.");
-  try {
-    return parseProposal(JSON.parse(text));
-  } catch {
-    throw new AppError(
-      "This is not a valid Safu proposal. Check every field and the transaction hash.",
-    );
-  }
-}
-
 export function assertInspection(proposal: SafeProposal, inspection: ProposalInspectionSnapshot) {
   if (
     inspection.chainId !== proposal.chainId ||
@@ -95,8 +82,9 @@ export function assertInspection(proposal: SafeProposal, inspection: ProposalIns
   }
 }
 
-export function downloadJson(filename: string, value: unknown) {
-  const blob = new Blob([`${JSON.stringify(value, null, 2)}\n`], { type: "application/json" });
+export function downloadJson(filename: string, value: unknown, space: 0 | 2 = 2) {
+  const text = JSON.stringify(value, null, space);
+  const blob = new Blob([space === 0 ? text : `${text}\n`], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

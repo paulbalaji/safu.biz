@@ -84,6 +84,8 @@ jobs:
           pnpm app:contract-abi-worker
           pnpm app:token-discovery-worker
           pnpm app:native-batch-worker
+          SAFU_RECOVERY_SCREENSHOTS="$RUNNER_TEMP/safu-recovery-evidence" pnpm app:recovery-evidence
+          pnpm app:recovery-evidence-worker
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   secrets:
