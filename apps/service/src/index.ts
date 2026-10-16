@@ -48,6 +48,8 @@ import {
 } from "./contract-abi.js";
 
 import { discoverSafes } from "./discovery.js";
+import { safeImportQuerySchema } from "@safu/core/safe-import";
+import { emptySafeImportPage, readSafeImportPage } from "./safe-import.js";
 import {
   createFunctionSignatureLookup,
   FunctionSignatureLookupError,
@@ -335,6 +337,7 @@ const configurationSchema = z
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
+  safeImportFetch?: typeof fetch;
   tokenDiscoveryFetch?: typeof fetch;
   functionSignaturesFetch?: typeof fetch;
   contractAbiFetch?: typeof fetch;
@@ -778,6 +781,63 @@ export function createApp(options: AppOptions = {}) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) return empty("rate_limited");
       return empty("unavailable");
+    }
+  });
+  app.get("/api/safe-import", async (context) => {
+    const values = context.req.queries();
+    if (Object.values(values).some((items) => items.length !== 1))
+      throw new ApiError(400, "invalid_request", "Request data is invalid");
+    const raw = z
+      .strictObject({
+        chainId: chainKey,
+        safe: z.string().length(42),
+        kind: z.enum(["pending", "history"]),
+        offset: z.enum(["0", "2", "4"]).default("0"),
+      })
+      .parse(Object.fromEntries(Object.entries(values).map(([key, items]) => [key, items[0]])));
+    const query = safeImportQuerySchema.parse({
+      ...raw,
+      chainId: Number(raw.chainId),
+      offset: Number(raw.offset),
+    });
+    const retrievedAt = new Date(now()).toISOString();
+    const empty = (status: "unsupported" | "unavailable" | "rate_limited") =>
+      context.json(emptySafeImportPage(query, status, retrievedAt));
+    const prefix = prefixes[query.chainId];
+    if (
+      prefix === undefined ||
+      !configuredChains(context.env).some((chain) => chain.chainId === query.chainId)
+    )
+      return empty("unsupported");
+    const time = now();
+    while (discoveryStarts.length && time - (discoveryStarts[0] ?? time) >= 1000)
+      discoveryStarts.shift();
+    if (discoveryStarts.length >= 2) return empty("rate_limited");
+    try {
+      return await withRead(
+        context,
+        async (signal) => {
+          discoveryStarts.push(time);
+          return context.json(
+            await readSafeImportPage({
+              query,
+              prefix,
+              signal,
+              fetcher: options.safeImportFetch ?? fetch,
+              retrievedAt,
+              ...(context.env.SAFE_API_KEY === undefined
+                ? {}
+                : { apiKey: context.env.SAFE_API_KEY }),
+            }),
+          );
+        },
+        "discovery",
+        () => empty("unavailable"),
+      );
+    } catch (error) {
+      return empty(
+        error instanceof ApiError && error.status === 429 ? "rate_limited" : "unavailable",
+      );
     }
   });
   app.post("/api/import/verify", (context) => {

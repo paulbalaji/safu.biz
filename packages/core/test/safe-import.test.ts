@@ -1,0 +1,362 @@
+import { describe, expect, it, vi } from "vitest";
+import { hashTypedData, numberToHex, zeroAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { createProposal, safeTypedData } from "../src/index.js";
+import {
+  normalizeSafeImportPage,
+  recoverSafeImportApprovals,
+  safeImportPageSchema,
+  safeImportQuerySchema,
+  safeImportRowSchema,
+  SafeImportError,
+} from "../src/safe-import.js";
+
+const safe = "0x1111111111111111111111111111111111111111";
+const other = "0x2222222222222222222222222222222222222222";
+const stamp = "2026-10-16T12:00:00.000Z";
+const query = { chainId: 31337, safe, kind: "pending", offset: 0 } as const;
+const alice = privateKeyToAccount(numberToHex(1, { size: 32 }));
+const bob = privateKeyToAccount(numberToHex(2, { size: 32 }));
+const base = createProposal({
+  chainId: query.chainId,
+  safe,
+  transaction: {
+    to: other,
+    value: "7",
+    data: "0x010203",
+    operation: 0,
+    safeTxGas: "17",
+    baseGas: "18",
+    gasPrice: "19",
+    gasToken: other,
+    refundReceiver: alice.address,
+    nonce: "3",
+  },
+});
+function rawRow(proposal = base, confirmations: unknown[] = []) {
+  return {
+    safe: proposal.safe,
+    ...proposal.transaction,
+    safeTxHash: proposal.safeTxHash,
+    confirmations,
+    isExecuted: false,
+    isSuccessful: null,
+    transactionHash: null,
+    blockNumber: null,
+    submissionDate: stamp,
+    executionDate: null,
+    origin: "ignored",
+    dataDecoded: { ignored: "untrusted" },
+  };
+}
+function page(rows: unknown[] = [rawRow()], count = rows.length, next: string | null = null) {
+  return { count, next, previous: "ignored", results: rows };
+}
+function normalized(confirmations: unknown[] = []) {
+  const row = normalizeSafeImportPage(page([rawRow(base, confirmations)]), query, stamp).rows[0];
+  if (!row) throw new Error("Missing test row");
+  return row;
+}
+async function approval(account = alice, proposal = base) {
+  return {
+    owner: account.address,
+    signature: await account.signTypedData(safeTypedData(proposal)),
+    signatureType: "EOA",
+  };
+}
+const a = await approval();
+const b = await approval(bob);
+
+describe("source snapshot canonicalization", () => {
+  it("retains every signed field and only whitelisted source claims, JSON-safe", () => {
+    const result = normalizeSafeImportPage(page(), query, stamp);
+    expect(result.rows[0]?.proposal).toEqual(base);
+    expect(result.rows[0]?.source).toEqual({
+      isExecuted: false,
+      isSuccessful: null,
+      transactionHash: null,
+      blockNumber: null,
+      submissionDate: stamp,
+      executionDate: null,
+    });
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+    expect(JSON.stringify(result)).not.toContain("ignored");
+  });
+  it("roundtrips generated uint256/byte/domain values through an independent typed hash oracle", () => {
+    for (let i = 0; i < 40; i++) {
+      const value = ((1n << BigInt((i * 37) % 256)) - 1n).toString();
+      const proposal = createProposal({
+        chainId: i + 1,
+        safe,
+        transaction: {
+          ...base.transaction,
+          value,
+          safeTxGas: value,
+          baseGas: String(i),
+          gasPrice: value,
+          nonce: String(i * 17),
+          operation: i % 2 === 0 ? 0 : 1,
+          data: `0x${"ab".repeat(i)}`,
+        },
+      });
+      const direct = hashTypedData({
+        domain: { chainId: BigInt(i + 1), verifyingContract: safe },
+        types: {
+          SafeTx: [
+            { name: "to", type: "address" },
+            { name: "value", type: "uint256" },
+            { name: "data", type: "bytes" },
+            { name: "operation", type: "uint8" },
+            { name: "safeTxGas", type: "uint256" },
+            { name: "baseGas", type: "uint256" },
+            { name: "gasPrice", type: "uint256" },
+            { name: "gasToken", type: "address" },
+            { name: "refundReceiver", type: "address" },
+            { name: "nonce", type: "uint256" },
+          ],
+        },
+        primaryType: "SafeTx",
+        message: {
+          ...proposal.transaction,
+          value: BigInt(value),
+          safeTxGas: BigInt(value),
+          baseGas: BigInt(i),
+          gasPrice: BigInt(value),
+          nonce: BigInt(i * 17),
+        },
+      });
+      expect(proposal.safeTxHash).toBe(direct);
+      const result = normalizeSafeImportPage(
+        page([rawRow(proposal)]),
+        { ...query, chainId: i + 1 },
+        stamp,
+      );
+      expect(result.rows[0]?.proposal).toEqual(proposal);
+      expect(safeImportPageSchema.parse(result)).toEqual(result);
+    }
+  });
+  it.each([
+    ["to", alice.address],
+    ["value", "8"],
+    ["data", "0x010204"],
+    ["operation", 1],
+    ["safeTxGas", "18"],
+    ["baseGas", "19"],
+    ["gasPrice", "20"],
+    ["gasToken", zeroAddress],
+    ["refundReceiver", zeroAddress],
+    ["nonce", "4"],
+    ["safe", other],
+    ["safeTxHash", numberToHex(9, { size: 32 })],
+  ])("rejects a claimed hash after signed field %s changes", (field, value) => {
+    const result = normalizeSafeImportPage(page([{ ...rawRow(), [field]: value }]), query, stamp);
+    expect(result.rows).toEqual([]);
+    expect(result.rejected).toBe(1);
+  });
+  it("rejects wrong chain domain and missing signed fields; does not default numeric values", () => {
+    expect(normalizeSafeImportPage(page(), { ...query, chainId: 1 }, stamp).rejected).toBe(1);
+    for (const field of Object.keys(base.transaction)) {
+      const row: Record<string, unknown> = rawRow();
+      delete row[field];
+      expect(normalizeSafeImportPage(page([row]), query, stamp).rejected).toBe(1);
+    }
+  });
+  it("allows only the explicit three nullable field normalizations", () => {
+    const proposal = createProposal({
+      chainId: base.chainId,
+      safe: base.safe,
+      transaction: {
+        ...base.transaction,
+        data: "0x",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+      },
+    });
+    const result = normalizeSafeImportPage(
+      page([{ ...rawRow(proposal), data: null, gasToken: null, refundReceiver: null }]),
+      query,
+      stamp,
+    );
+    expect(result.rows[0]?.proposal).toEqual(proposal);
+  });
+  it("retains a valid neighbor, competing nonce proposals, and counts exact duplicates", () => {
+    const competing = createProposal({
+      chainId: base.chainId,
+      safe: base.safe,
+      transaction: { ...base.transaction, value: "8" },
+    });
+    expect(
+      normalizeSafeImportPage(page([rawRow(), rawRow(competing)]), query, stamp).rows.map(
+        (row) => row.proposal.safeTxHash,
+      ),
+    ).toEqual([base.safeTxHash, competing.safeTxHash]);
+    const duplicate = normalizeSafeImportPage(page([rawRow(), rawRow()]), query, stamp);
+    expect(duplicate.rows).toHaveLength(1);
+    expect(duplicate.duplicates).toBe(1);
+    const partial = normalizeSafeImportPage(page([{}, rawRow()]), query, stamp);
+    expect(partial.rows).toHaveLength(1);
+    expect(partial.rejected).toBe(1);
+  });
+  it("treats executed records as source claims, not receipt evidence or current authority", () => {
+    const result = normalizeSafeImportPage(
+      page([
+        {
+          ...rawRow(),
+          isExecuted: true,
+          isSuccessful: false,
+          transactionHash: numberToHex(2, { size: 32 }),
+          blockNumber: 42,
+          executionDate: stamp,
+        },
+      ]),
+      { ...query, kind: "history" },
+      stamp,
+    );
+    expect(result.rows[0]?.source.blockNumber).toBe("42");
+    expect(result.rows[0]?.source.isSuccessful).toBe(false);
+    expect(normalizeSafeImportPage(page(), { ...query, kind: "history" }, stamp).rejected).toBe(1);
+  });
+  it("caps source pages locally even if more records are advertised", () => {
+    const raw = page([rawRow(), rawRow()], 100, "https://source.invalid/untrusted");
+    expect(normalizeSafeImportPage(raw, query, stamp)).toMatchObject({
+      nextOffset: 2,
+      hasMore: true,
+    });
+    expect(normalizeSafeImportPage(raw, { ...query, offset: 4 }, stamp)).toMatchObject({
+      nextOffset: null,
+      hasMore: true,
+    });
+    expect(() => normalizeSafeImportPage(page([], 1), query, stamp)).toThrow(SafeImportError);
+    expect(() => normalizeSafeImportPage(page([rawRow()], 1, "x"), query, stamp)).toThrow(
+      SafeImportError,
+    );
+    expect(() => normalizeSafeImportPage(page([], 0), { ...query, offset: 2 }, stamp)).toThrow(
+      SafeImportError,
+    );
+  });
+  it.each(["01", "-1", "1.0", "", "9".repeat(79)])(
+    "refuses malformed numeric value %j before hashing",
+    (value) => {
+      expect(normalizeSafeImportPage(page([{ ...rawRow(), value }]), query, stamp).rejected).toBe(
+        1,
+      );
+    },
+  );
+  it("prebounds page/confirmation arrays before traversing hostile elements", () => {
+    const access = vi.fn(() => {
+      throw new Error("must not traverse");
+    });
+    const oversized = Array.from({ length: 3 }, () => ({}));
+    Object.defineProperty(oversized, "0", { get: access });
+    expect(() =>
+      normalizeSafeImportPage({ count: 3, next: null, results: oversized }, query, stamp),
+    ).toThrow(SafeImportError);
+    const confirmations = Array.from({ length: 257 }, () => ({}));
+    Object.defineProperty(confirmations, "0", { get: access });
+    expect(
+      normalizeSafeImportPage(page([rawRow(base, confirmations)]), query, stamp).rejected,
+    ).toBe(1);
+    expect(access).not.toHaveBeenCalled();
+  });
+  it("strict cheap hydration binds page context/accounting but does not pretend to rehash", async () => {
+    const snapshot = normalizeSafeImportPage(page(), query, stamp);
+    const row = normalized();
+    row.proposal.safeTxHash = numberToHex(99, { size: 32 });
+    expect(safeImportRowSchema.safeParse(row).success).toBe(true);
+    await expect(recoverSafeImportApprovals(row)).rejects.toThrow(SafeImportError);
+    expect(safeImportPageSchema.safeParse({ ...snapshot, safe: other }).success).toBe(false);
+    expect(safeImportPageSchema.safeParse({ ...snapshot, examined: 0 }).success).toBe(false);
+    expect(safeImportPageSchema.safeParse({ ...snapshot, unexpected: true }).success).toBe(false);
+    expect(safeImportQuerySchema.safeParse({ ...query, offset: 6 }).success).toBe(false);
+  });
+});
+
+describe("explicit imported EOA approval recovery", () => {
+  it("verifies genuine approvals and sorts/deduplicates only after checking every candidate", async () => {
+    const row = normalized([b, a, a, { ...b, owner: alice.address }]);
+    const result = await recoverSafeImportApprovals(row);
+    expect(result.signatures.map((record) => record.owner)).toEqual(
+      [alice.address, bob.address].sort((left, right) => (BigInt(left) < BigInt(right) ? -1 : 1)),
+    );
+    expect(result).toMatchObject({
+      examinedApprovals: 4,
+      invalidApprovals: 1,
+      unsupportedApprovals: 0,
+      duplicates: 1,
+    });
+    expect(result.proposal).toEqual(base);
+  });
+  it.each(["ETH_SIGN", "CONTRACT_SIGNATURE", "APPROVED_HASH", "P256", "UNKNOWN"])(
+    "never converts or recovers unsupported %s",
+    async (signatureType) => {
+      const row = normalized([{ ...a, signatureType }]);
+      expect(row.approvalCandidates).toEqual([]);
+      expect(await recoverSafeImportApprovals(row)).toMatchObject({
+        signatures: [],
+        unsupportedApprovals: 1,
+        invalidApprovals: 0,
+      });
+    },
+  );
+  it("distinguishes malformed syntax, unsupported mode and cryptographic owner/domain mismatches", async () => {
+    const otherDomain = await approval(
+      alice,
+      createProposal({ chainId: 1, safe: base.safe, transaction: base.transaction }),
+    );
+    const highS = `0x${a.signature.slice(2, 66)}${"f".repeat(64)}1b`;
+    const row = normalized([
+      {},
+      { ...a, signature: "0x" },
+      { ...a, signature: `${a.signature.slice(0, -2)}1f` },
+      { ...a, signature: highS },
+      otherDomain,
+      { ...b, owner: alice.address },
+      a,
+    ]);
+    expect(row).toMatchObject({ examinedApprovals: 7, invalidApprovals: 4 });
+    expect(await recoverSafeImportApprovals(row)).toMatchObject({
+      invalidApprovals: 6,
+      signatures: [{ owner: alice.address, signature: a.signature }],
+    });
+  });
+  it("does not infer current membership, nonce readiness or quorum from source signatures", async () => {
+    const result = await recoverSafeImportApprovals(normalized([a, b]));
+    expect(result.signatures).toHaveLength(2);
+    expect(result).not.toHaveProperty("owners");
+    expect(result).not.toHaveProperty("threshold");
+    expect(result).not.toHaveProperty("nonceMatches");
+  });
+  it("snapshots candidate/proposal values before the first await", async () => {
+    const row = normalized([a, b]);
+    let first = true;
+    const result = await recoverSafeImportApprovals(row, {
+      yield: async () => {
+        if (!first) return;
+        first = false;
+        row.proposal.transaction.value = "999";
+        row.approvalCandidates.splice(0);
+      },
+    });
+    expect(result.proposal).toEqual(base);
+    expect(result.signatures).toHaveLength(2);
+  });
+  it("stops queued cryptographic work on a real event-loop cancellation without returning partial state", async () => {
+    const controller = new AbortController();
+    let yields = 0;
+    const deadline = setTimeout(() => controller.abort(new Error("cancelled test action")), 0);
+    try {
+      await expect(
+        recoverSafeImportApprovals(normalized(Array.from({ length: 256 }, () => a)), {
+          signal: controller.signal,
+          yield: () => {
+            yields++;
+            return new Promise<void>((resolve) => setTimeout(resolve, 0));
+          },
+        }),
+      ).rejects.toThrow("cancelled test action");
+      expect(yields).toBe(1);
+    } finally {
+      clearTimeout(deadline);
+    }
+  });
+});
