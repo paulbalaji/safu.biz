@@ -190,6 +190,7 @@ SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS=/tmp/safu-des
 SAFU_DIALOG_FOCUS_SCREENSHOTS=/tmp/safu-dialog-focus pnpm app:dialog-focus
 SAFU_BATCH_FEEDBACK_SCREENSHOTS=/tmp/safu-batch-feedback pnpm app:native-batch-feedback
 SAFU_SEND_FEEDBACK_SCREENSHOTS=/tmp/safu-send-feedback pnpm app:send-feedback
+SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max
 SAFU_CONTRACT_FEEDBACK_SCREENSHOTS=/tmp/safu-contract-feedback pnpm app:contract-feedback
 SAFU_IMPLEMENTATION_ABI_SCREENSHOTS=/tmp/safu-implementation-abi pnpm app:implementation-abi
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker

@@ -21,6 +21,7 @@ import {
   type ProposalInspectionSnapshot,
   type SafeProposal,
   type SafeStateSnapshot,
+  type SafeBalanceSnapshot,
 } from "@safu/core";
 import { decodeFunctionData, erc20Abi, formatUnits, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
@@ -296,7 +297,7 @@ export function App() {
   const [editingSavedId, setEditingSavedId] = useState<string>();
   const [savedNameDraft, setSavedNameDraft] = useState("");
   const [savedNameError, setSavedNameError] = useState<string>();
-  const [balance, setBalance] = useState<{ balance: string; blockNumber: string }>();
+  const [balance, setBalance] = useState<SafeBalanceSnapshot>();
   const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [balanceRevision, setBalanceRevision] = useState(0);
   const [importText, setImportText] = useState("");
@@ -2165,6 +2166,25 @@ export function App() {
   }
 
   const selectedChain = chains.find((chain) => chain.chainId === Number(chainId));
+  const sendBalance =
+    safe && selectedChain?.chainId === safe.chainId && safe.safe === address
+      ? sendToken
+        ? sendToken.chainId === safe.chainId &&
+          sendToken.safe === safe.safe &&
+          sendToken.balance !== null &&
+          sendToken.decimals !== null
+          ? { units: sendToken.balance, decimals: sendToken.decimals }
+          : undefined
+        : balanceState === "ready" &&
+            balance?.chainId === safe.chainId &&
+            balance.safe === safe.safe
+          ? { units: balance.balance, decimals: selectedChain.nativeCurrencyDecimals }
+          : undefined
+      : undefined;
+  const maximumSendAmount =
+    sendBalance && BigInt(sendBalance.units) > 0n
+      ? formatUnits(BigInt(sendBalance.units), sendBalance.decimals)
+      : undefined;
   const proposalChain = chains.find((chain) => chain.chainId === proposal?.chainId);
   const nativeBatchProof =
     executionPlan?.proposal.safeTxHash === proposal?.safeTxHash
@@ -3471,7 +3491,22 @@ export function App() {
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <label htmlFor="transaction-value">Amount</label>
+                <div className="send-amount-label">
+                  <label htmlFor="transaction-value">Amount</label>
+                  <button
+                    type="button"
+                    className="text-button"
+                    data-testid="send-max"
+                    disabled={busy || walletBusy || maximumSendAmount === undefined}
+                    title="Use the full observed balance"
+                    onClick={() => {
+                      if (maximumSendAmount !== undefined)
+                        changeDraft({ ...draft, amount: maximumSendAmount });
+                    }}
+                  >
+                    Max
+                  </button>
+                </div>
                 <div className={`amount-input${sendToken ? " token-amount-input" : ""}`}>
                   <input
                     id="transaction-value"
@@ -3497,9 +3532,9 @@ export function App() {
                 )}
                 {!sendToken && balanceState === "ready" && balance && selectedChain && (
                   <p className="available-balance">
-                    Account balance:{" "}
+                    Observed balance:{" "}
                     {formatUnits(BigInt(balance.balance), selectedChain.nativeCurrencyDecimals)}{" "}
-                    {selectedChain.nativeCurrencySymbol}
+                    {selectedChain.nativeCurrencySymbol} at block {balance.blockNumber}
                   </p>
                 )}
                 {!sendToken && (

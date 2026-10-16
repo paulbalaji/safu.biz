@@ -25,6 +25,7 @@
     "app:wallets": "tsx scripts/wallet-choice-smoke.ts",
     "app:tokens": "tsx apps/app/test/token-send.browser.ts",
     "app:send-feedback": "tsx apps/app/test/send-review-feedback.browser.ts",
+    "app:send-max": "tsx apps/app/test/send-max.browser.ts",
     "app:contract-feedback": "tsx apps/app/test/contract-review-feedback.browser.ts",
     "app:contract-abi": "tsx apps/app/test/contract-abi.browser.ts",
     "app:implementation-abi": "tsx apps/app/test/implementation-abi.browser.ts",
