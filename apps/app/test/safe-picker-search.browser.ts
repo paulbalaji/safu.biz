@@ -1,0 +1,472 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit, type BrowserContext, type Page } from "playwright";
+import { createProposal, parseProposal, safeTypedData } from "@safu/core";
+import { getAddress, numberToHex, zeroAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+// Actual built app and native browser events, controlled read API, genuine
+// public-key fixture approvals. No real wallet, provider, source or EVM proof.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(process.env.SAFU_PICKER_SEARCH_DIST ?? resolve(project, "apps/app/dist"));
+const output = process.env.SAFU_PICKER_SEARCH_SCREENSHOTS;
+const selectedEngine = process.env.SAFU_PICKER_SEARCH_ENGINE;
+let engine = "";
+if (selectedEngine && selectedEngine !== "chromium" && selectedEngine !== "webkit")
+  throw new Error("Choose chromium or webkit for the saved Safe search checks");
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error(
+    "Set SAFU_PICKER_SEARCH_SCREENSHOTS to an absolute scratch directory outside the repo",
+  );
+const reportDirectory = output;
+await mkdir(reportDirectory, { recursive: true });
+const safe = "0x1111111111111111111111111111111111111111";
+const other = "0x2222222222222222222222222222222222222222";
+const recipient = "0x3333333333333333333333333333333333333333";
+const alice = privateKeyToAccount(numberToHex(1, { size: 32 }));
+const bob = privateKeyToAccount(numberToHex(2, { size: 32 }));
+const proposal = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    to: recipient,
+    value: "1",
+    data: "0x",
+    operation: 0,
+    nonce: "7",
+    safeTxGas: "0",
+    baseGas: "0",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+  },
+});
+const approvals = await Promise.all(
+  [alice, bob].map(async (owner) => ({
+    owner: owner.address,
+    signature: await owner.signTypedData(safeTypedData(proposal)),
+  })),
+);
+const bookmarkKey = "safu.saved-safes.v1";
+const submissionKey = "safu.submission.v1";
+const bookmarkEntries = [
+  { chainId: 31337, safe, name: "Treasury" },
+  { chainId: 31338, safe, name: "Treasury" },
+  { chainId: 31337, safe: other, name: "Operations" },
+  ...Array.from({ length: 29 }, (_, index) => ({
+    chainId: index === 28 ? 999999 : 31337,
+    safe: getAddress(numberToHex(index + 100, { size: 20 })),
+    name: `Saved account ${index}`,
+  })),
+];
+const bookmarks = {
+  schemaVersion: bookmarkKey,
+  safes: bookmarkEntries,
+};
+const accepted = JSON.stringify({
+  schemaVersion: submissionKey,
+  status: "submitted",
+  chainId: 31337,
+  safe,
+  transactionHash: numberToHex(777, { size: 32 }),
+});
+const requests: { scenario: string; path: string; address: string | null }[] = [];
+const wallet: unknown[] = [],
+  external: string[] = [],
+  errors: string[] = [];
+const results: unknown[] = [];
+const server = createServer(async (request, response) => {
+  try {
+    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const file = resolve(dist, pathname === "/" ? "index.html" : `.${pathname}`);
+    assert.equal(relative(dist, file).startsWith(".."), false);
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+      ".woff2": "font/woff2",
+    };
+    const body = await readFile(file);
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+interface Fixture {
+  context: BrowserContext;
+  page: Page;
+  name: string;
+}
+async function frames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+async function start(name: string, width = 1280): Promise<Fixture> {
+  assert.ok(browser);
+  const context = await browser.newContext({
+    viewport: { width, height: 900 },
+    acceptDownloads: true,
+  });
+  await context.exposeFunction("unexpectedSidebarWallet", (input: unknown) => {
+    wallet.push(input);
+    throw new Error("Account navigation must not request a wallet");
+  });
+  await context.addInitScript(
+    (seed) => {
+      localStorage.setItem(seed.bookmarkKey, JSON.stringify(seed.bookmarks));
+      sessionStorage.setItem(seed.submissionKey, seed.accepted);
+      Reflect.set(window, "ethereum", {
+        on() {},
+        removeListener() {},
+        request(input: unknown) {
+          const bridge: unknown = Reflect.get(window, "unexpectedSidebarWallet");
+          if (typeof bridge !== "function") throw new Error("Missing wallet ledger");
+          return bridge(input);
+        },
+      });
+      window.addEventListener(
+        "storage",
+        (event) => {
+          if (
+            Reflect.get(window, "holdSidebarStorage") === true &&
+            event.key === seed.bookmarkKey
+          ) {
+            event.stopImmediatePropagation();
+            const previous: unknown = Reflect.get(window, "heldSidebarStorageEvents");
+            Reflect.set(
+              window,
+              "heldSidebarStorageEvents",
+              typeof previous === "number" ? previous + 1 : 1,
+            );
+          }
+        },
+        true,
+      );
+    },
+    { bookmarkKey, submissionKey, bookmarks, accepted },
+  );
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      external.push(url.origin);
+      await route.abort();
+      return;
+    }
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    assert.ok(requests.length < 256, "Bounded controlled API ledger");
+    requests.push({ scenario: name, path: url.pathname, address: url.searchParams.get("address") });
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        json: {
+          chains: [
+            {
+              chainId: 31337,
+              name: "Local fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+            {
+              chainId: 31338,
+              name: "Other fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    const state = {
+      chainId: 31337,
+      safe: url.searchParams.get("address") ?? safe,
+      version: "1.5.0",
+      blockNumber: "123",
+      nonce: "7",
+      owners: [alice.address, bob.address],
+      threshold: 2,
+    };
+    if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+    if (url.pathname === "/api/balance")
+      return route.fulfill({
+        json: {
+          chainId: state.chainId,
+          safe: state.safe,
+          blockNumber: state.blockNumber,
+          balance: "1000000000000000000",
+        },
+      });
+    if (url.pathname === "/api/proposal/inspect") {
+      const input = parseProposal(route.request().postDataJSON());
+      return route.fulfill({
+        json: { ...state, safe: input.safe, contractHash: input.safeTxHash, nonceMatches: true },
+      });
+    }
+    errors.push(`Unexpected API ${url.pathname}`);
+    return route.fulfill({
+      status: 404,
+      json: { error: { code: "not_found", message: "Unexpected fixture request" } },
+    });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(origin);
+  await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).first().click();
+  await page.getByTestId("account-overview").waitFor();
+  await frames(page);
+  return { context, page, name };
+}
+async function framesAndNoWork(page: Page, before: number, walletBefore: number) {
+  await frames(page);
+  assert.equal(
+    requests.length,
+    before,
+    "Local filtering/cancellation/current selection makes no API reads",
+  );
+  assert.equal(wallet.length, walletBefore, "Local filtering cannot request wallet access");
+}
+async function openPicker(page: Page, width: number) {
+  // The existing list entry is mobile-only. Desktop sizes exercise the same open
+  // native dialog after resize; no new desktop entry point is claimed.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByTestId("safe-picker-trigger").click();
+  await page.getByTestId("safe-picker").waitFor();
+  await page.setViewportSize({ width, height: 900 });
+  assert.equal(
+    await page.getByTestId("safe-picker-search").count(),
+    1,
+    "Saved Safe picker must expose local search",
+  );
+  assert.equal(await page.getByLabel("Search saved Safes").inputValue(), "");
+}
+async function storage(page: Page, entries: typeof bookmarkEntries) {
+  const writer = await page.context().newPage();
+  try {
+    await writer.goto(`${origin}/favicon.svg`);
+    await writer.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      key: bookmarkKey,
+      value: JSON.stringify({ schemaVersion: bookmarkKey, safes: entries }),
+    });
+    await frames(page);
+  } finally {
+    await writer.close();
+  }
+}
+async function retained(page: Page) {
+  assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+  assert.equal(
+    (await page.getByTestId("proposal-hash").textContent())?.trim(),
+    proposal.safeTxHash,
+  );
+  assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), submissionKey), accepted);
+  assert.equal(
+    await page.getByTestId("submission-hash").inputValue(),
+    numberToHex(777, { size: 32 }),
+  );
+  await Promise.all(
+    Object.entries(proposal.transaction).map(async ([field, value]) => {
+      const control = page.getByTestId(`review-${field}`);
+      const actual =
+        field === "data" ? await control.inputValue() : (await control.textContent())?.trim();
+      const expected = field === "operation" ? `${value} · CALL` : value.toString();
+      assert.equal(actual, expected, `Exact signed field ${field}`);
+    }),
+  );
+}
+async function review(page: Page) {
+  await page.getByTestId("import-proposal-action").click();
+  await page.getByTestId("proposal-file").setInputFiles({
+    name: "proposal.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(proposal)),
+  });
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLButtonElement>("[data-testid=import-proposal]")?.disabled,
+  );
+  await page.getByTestId("import-proposal").click();
+  await page.getByTestId("transaction-review").waitFor();
+  await page.getByTestId("approval-files").setInputFiles({
+    name: "approvals.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(approvals)),
+  });
+  await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+  await retained(page);
+}
+async function scenario(width: number) {
+  const { page, context, name } = await start(`${engine}-${width}`, width);
+  try {
+    let before = requests.length;
+    const walletBefore = wallet.length;
+    await openPicker(page, width);
+    const search = page.getByTestId("safe-picker-search"),
+      options = page.getByTestId("safe-picker-option");
+    assert.equal(await options.count(), 32);
+    assert.equal(
+      await page.locator("[data-testid=safe-picker-option][aria-current=true]").count(),
+      1,
+    );
+    await search.fill("  tReAsUrY  ");
+    assert.equal(await options.count(), 2);
+    assert.equal(await options.filter({ hasText: "Other fixture" }).count(), 1);
+    await search.fill("OTHER FIXTURE");
+    assert.equal(await options.count(), 1);
+    assert.equal(await options.getAttribute("data-chain-id"), "31338");
+    await search.fill("31338");
+    assert.equal(await options.count(), 1);
+    await search.fill(safe.toUpperCase());
+    assert.equal(await options.count(), 2);
+    await search.fill("999999");
+    assert.equal(await options.count(), 1);
+    assert.match(await options.innerText(), /Chain 999999/);
+    await search.fill("No matching Safe");
+    assert.equal(await options.count(), 0);
+    await page.getByTestId("safe-picker-no-results").waitFor();
+    // macOS WebKit follows Safari’s native Option-Tab setting for buttons.
+    await search.press(engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+    assert.equal(
+      await page
+        .getByTestId("clear-safe-picker-search")
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
+    await page.keyboard.press("Enter");
+    assert.equal(await options.count(), 32);
+    assert.equal(await search.evaluate((el) => el === document.activeElement), true);
+    await search.fill("Operations");
+    assert.equal(await options.count(), 1);
+    const renamed = bookmarkEntries.map((entry) =>
+      entry.safe === other ? { ...entry, name: "Renamed account" } : entry,
+    );
+    await storage(page, renamed);
+    await page.getByTestId("safe-picker-no-results").waitFor();
+    await search.fill("renamed");
+    assert.equal(await options.count(), 1);
+    assert.match(await options.innerText(), /Renamed account/);
+    await storage(
+      page,
+      renamed.filter((entry) => entry.safe !== other),
+    );
+    await page.getByTestId("safe-picker-no-results").waitFor();
+    await storage(page, bookmarkEntries);
+    await search.fill("Treasury");
+    assert.equal(await options.count(), 2);
+    assert.equal(
+      await page.getByTestId("safe-picker").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      true,
+      "No dialog horizontal overflow",
+    );
+    await page.screenshot({ path: resolve(reportDirectory, `${name}-filter.png`) });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.getByTestId("close-safe-picker").click();
+    assert.equal(
+      await page.getByTestId("safe-picker-trigger").evaluate((el) => el === document.activeElement),
+      true,
+    );
+    await framesAndNoWork(page, before, walletBefore);
+    await review(page);
+    before = requests.length;
+    await openPicker(page, width);
+    await search.fill("Operations");
+    await page.getByTestId("safe-picker-option").click();
+    await page.getByTestId("safe-picker-confirm").waitFor();
+    assert.equal(await page.getByTestId("safe-picker-search").count(), 0);
+    assert.match(await page.getByTestId("safe-picker-confirm-target").innerText(), /Local fixture/);
+    assert.equal(
+      (await page.getByTestId("safe-picker-confirm-target").locator("code").textContent())?.trim(),
+      other,
+    );
+    await retained(page);
+    await framesAndNoWork(page, before, walletBefore);
+    await page.screenshot({ path: resolve(reportDirectory, `${name}-stay.png`) });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.getByTestId("stay-on-safe").click();
+    await retained(page);
+    assert.equal(
+      await page.getByTestId("safe-picker-trigger").evaluate((el) => el === document.activeElement),
+      true,
+    );
+    await openPicker(page, width);
+    await search.fill("Treasury");
+    await page.setViewportSize({ width: 390, height: 900 });
+    const current = page.locator("[data-testid=safe-picker-option][aria-current=true]");
+    await current.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await page.getByTestId("safe-picker").count(), 0);
+    assert.equal(
+      await page.getByTestId("safe-picker-trigger").evaluate((el) => el === document.activeElement),
+      true,
+    );
+    await retained(page);
+    await framesAndNoWork(page, before, walletBefore);
+    await openPicker(page, width);
+    await search.focus();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("safe-picker").waitFor({ state: "hidden" });
+    await retained(page);
+    await framesAndNoWork(page, before, walletBefore);
+    results.push({
+      engine,
+      width,
+      localActionsHttp: 0,
+      wallet: 0,
+      bookmarks: 32,
+      reviewHash: proposal.safeTxHash,
+      quorum: "2 / 2",
+      desktopQualification: width > 620 ? "Opened mobile picker then resized" : undefined,
+    });
+  } finally {
+    await context.close();
+  }
+}
+try {
+  await Object.entries({ chromium, webkit }).reduce<Promise<void>>(
+    async (previous, [name, type]) => {
+      await previous;
+      if (selectedEngine && selectedEngine !== name) return;
+      engine = name;
+      browser = await type.launch();
+      try {
+        await [320, 390, 768, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+          await previousWidth;
+          await scenario(width);
+        }, Promise.resolve());
+      } finally {
+        await browser.close();
+        browser = undefined;
+      }
+    },
+    Promise.resolve(),
+  );
+  assert.deepEqual(wallet, []);
+  assert.deepEqual(external, []);
+  assert.deepEqual(errors, []);
+} finally {
+  if (browser) await browser.close();
+  server.closeAllConnections();
+  await new Promise<void>((done) => server.close(() => done()));
+  await writeFile(
+    resolve(reportDirectory, "results.json"),
+    JSON.stringify({ dist, results, requests, wallet, external, errors }, null, 2) + "\n",
+  );
+}
+console.log(
+  JSON.stringify({
+    cases: results.length,
+    setupHttp: requests.length,
+    wallet: wallet.length,
+    errors: errors.length,
+  }),
+);

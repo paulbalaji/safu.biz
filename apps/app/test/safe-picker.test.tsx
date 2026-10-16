@@ -53,6 +53,17 @@ describe("saved Safe picker", () => {
     expect(render({ currentSafe: other })).not.toContain('aria-current="true"');
     expect(render({ currentChainId: 42161 })).not.toContain('aria-current="true"');
   });
+  it("labels a bounded local search without changing the initial selection or dialog focus", () => {
+    const markup = render();
+    expect(markup).toContain('<label for="safe-picker-search">Search saved Safes</label>');
+    expect(markup).toContain('placeholder="Name, network or address"');
+    expect(markup).toContain('type="search"');
+    expect(markup).toContain('maxLength="128"');
+    expect(markup).toContain('value=""');
+    expect(markup).not.toContain('data-testid="clear-safe-picker-search"');
+    expect(markup.match(/data-testid="safe-picker-option"/g)).toHaveLength(2);
+    expect(markup.match(/autofocus=""/g)).toHaveLength(1);
+  });
   it("renders current bookmark names, escapes printable markup and labels unsupported networks", () => {
     const bookmarks = upsertSavedSafe([], {
       chainId: 31338,
@@ -74,6 +85,7 @@ describe("saved Safe picker", () => {
     expect(markup).toContain(address);
     expect(markup).not.toContain("Ethereum");
     expect(markup).not.toContain('data-testid="safe-picker-option"');
+    expect(markup).not.toContain('data-testid="safe-picker-search"');
   });
   it("does not keep a stale deleted confirmation target or invent a saved-account list", () => {
     const markup = render({
