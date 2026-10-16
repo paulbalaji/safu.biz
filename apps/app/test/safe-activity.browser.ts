@@ -1,4 +1,4 @@
-import { openActivityCategory } from "./account-ui-fixture.js";
+import { openAccountSection, openActivityCategory } from "./account-ui-fixture.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -2364,6 +2364,7 @@ try {
       "Unreadable storage refuses admission before creating an import queue",
     );
     const advanced = page.locator("details").filter({ has: page.getByTestId("remove-saved-safe") });
+    await openAccountSection(page, "settings");
     await advanced.locator("summary").click();
     await page.getByTestId("remove-saved-safe").click();
     await page.getByTestId("home-view").waitFor();

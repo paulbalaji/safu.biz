@@ -788,7 +788,8 @@ try {
     assert.equal(await target.evaluate(() => document.activeElement === document.body), true);
     if (claim === "pointer")
       await target
-        .getByText("2 owner approvals are required to execute a transaction.", { exact: true })
+        .getByTestId("account-overview")
+        .getByRole("heading", { name: "Overview", exact: true })
         .click();
     if (claim === "focus") {
       await target.getByTestId("change-wallet").focus();
