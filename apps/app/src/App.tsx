@@ -3173,6 +3173,19 @@ export function App() {
           className={`main-content view-${view}${safe && pickerVisible ? " account-workspace" : ""}`}
           data-testid={view === "overview" && safe ? "account-overview" : undefined}
         >
+          {!safe && pickerVisible && (
+            <div className="safe-context-bar" data-testid="safe-context">
+              <div className="safe-context-identity">
+                <div>
+                  <h2>{accountNameControl}</h2>
+                  <div className="account-meta">
+                    <span className="chain-tag">{selectedChain?.name ?? `Chain ${chainId}`}</span>
+                    <code>{short(address)}</code>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {safe && pickerVisible && (
             <div className="safe-context-bar" data-testid="safe-context">
               <div className="safe-context-identity">
