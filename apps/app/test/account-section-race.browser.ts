@@ -251,7 +251,10 @@ async function run(width: number) {
       if (
         url.origin === origin &&
         url.pathname === "/api/proposal/inspect" &&
-        request.failure()?.errorText === (engine === "webkit" ? "cancelled" : "net::ERR_ABORTED")
+        request.method() === "POST" &&
+        (engine === "webkit"
+          ? ["cancelled", "Load request cancelled"].includes(request.failure()?.errorText ?? "")
+          : request.failure()?.errorText === "net::ERR_ABORTED")
       )
         inspectionAborted = true;
       else errors.push(`Unexpected failed request ${url.pathname}`);
