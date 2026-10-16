@@ -130,6 +130,25 @@ function sourcePage(kind: "pending" | "history", offset: 0 | 2 | 4 = 0): SafeImp
     hasMore: kind === "pending",
   });
 }
+function scopedPage(address: string, kind: "pending" | "history", offset: 0 | 2 | 4 = 0) {
+  const page = sourcePage(kind, offset);
+  if (address === safe) return page;
+  return safeImportPageSchema.parse({
+    ...page,
+    safe: address,
+    rows: page.rows.map((row) => ({
+      ...row,
+      proposal: createProposal({
+        chainId: row.proposal.chainId,
+        safe: address,
+        transaction: row.proposal.transaction,
+      }),
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      unsupportedApprovals: 0,
+    })),
+  });
+}
 const initialPages = [sourcePage("pending"), sourcePage("history")];
 const bookmark = { chainId: 31337, safe, name: "Treasury" };
 const otherBookmark = { ...bookmark, safe: otherSafe, name: "Operations" };
@@ -138,6 +157,7 @@ const external: string[] = [];
 const measurements: unknown[] = [];
 const ledger: { scenario: string; path: string; query: string; at: number }[] = [];
 const wallet: unknown[] = [];
+const discoveryWallet: string[] = [];
 type Mode = "current" | "future" | "consumed" | "removed" | "unknown" | "mismatch";
 interface Scenario {
   name: string;
@@ -146,6 +166,7 @@ interface Scenario {
   hold?: "source" | "inspect";
   release?: () => void;
   entered?: boolean;
+  discovery?: boolean;
 }
 const sourceReads = (scenario: Scenario) =>
   ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
@@ -199,6 +220,18 @@ async function start(
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.exposeFunction("unexpectedActivityWallet", (input: unknown) => {
+    if (
+      scenario.discovery &&
+      input &&
+      typeof input === "object" &&
+      "method" in input &&
+      typeof input.method === "string"
+    ) {
+      discoveryWallet.push(input.method);
+      if (input.method === "eth_chainId") return "0x7a69";
+      if (input.method === "eth_accounts" || input.method === "eth_requestAccounts")
+        return [alice.address];
+    }
     wallet.push(input);
     throw new Error("Activity import must not query a wallet");
   });
@@ -236,9 +269,10 @@ async function start(
           ],
         },
       });
+    const requestedSafe = url.searchParams.get("address") ?? safe;
     const state = {
       chainId: 31337,
-      safe,
+      safe: requestedSafe,
       version: "1.5.0",
       blockNumber: "123",
       nonce: scenario.mode === "future" ? "6" : scenario.mode === "consumed" ? "8" : "7",
@@ -251,7 +285,36 @@ async function start(
     if (url.pathname === "/api/safe") return route.fulfill({ json: state });
     if (url.pathname === "/api/balance")
       return route.fulfill({
-        json: { chainId: 31337, safe, blockNumber: "123", balance: "3000000000000000000" },
+        json: {
+          chainId: 31337,
+          safe: requestedSafe,
+          blockNumber: "123",
+          balance: "3000000000000000000",
+        },
+      });
+    if (scenario.discovery && url.pathname === "/api/discovery/chains")
+      return route.fulfill({ json: { chainIds: [31337] } });
+    if (scenario.discovery && url.pathname === "/api/discovery")
+      return route.fulfill({
+        json: {
+          owner: alice.address,
+          chainId: 31337,
+          status: "ok",
+          safes: [safe, otherSafe],
+          nextOffset: null,
+        },
+      });
+    if (scenario.discovery && url.pathname === "/api/import/verify")
+      return route.fulfill({
+        json: {
+          owner: alice.address,
+          results: [safe, otherSafe].map((entrySafe) => ({
+            chainId: 31337,
+            safe: entrySafe,
+            status: "verified",
+            state: { ...state, safe: entrySafe },
+          })),
+        },
       });
     if (url.pathname === "/api/safe-import") {
       const query = safeImportQuerySchema.parse(
@@ -262,14 +325,14 @@ async function start(
           ]),
         ),
       );
-      assert.equal(query.safe, safe);
+      assert.ok(query.safe === safe || query.safe === otherSafe);
       if (scenario.hold === "source") {
         scenario.entered = true;
         await new Promise<void>((done) => {
           scenario.release = done;
         });
       }
-      const result = sourcePage(query.kind, query.offset);
+      const result = scopedPage(query.safe, query.kind, query.offset);
       return route.fulfill({
         json:
           scenario.status === "ok"
@@ -333,8 +396,8 @@ async function start(
   }
   return page;
 }
-async function openSaved(page: Page) {
-  await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+async function openSaved(page: Page, name = "Treasury") {
+  await page.getByTestId("saved-safe-card").filter({ hasText: name }).click();
   await page.getByTestId("safe-activity").waitFor();
   await frames(page);
 }
@@ -365,6 +428,22 @@ async function fields(page: Page) {
 }
 async function pause(milliseconds = 750) {
   await new Promise<void>((done) => setTimeout(done, milliseconds));
+}
+async function seedActivity(page: Page, pages: SafeImportPage[]) {
+  await page.evaluate(
+    (input) => {
+      localStorage.setItem(
+        input.bookmarkKey,
+        JSON.stringify({ schemaVersion: input.bookmarkKey, safes: input.bookmarks }),
+      );
+      localStorage.setItem(
+        input.activityKey,
+        JSON.stringify({ schemaVersion: input.activityKey, pages: input.pages }),
+      );
+    },
+    { bookmarkKey, activityKey, bookmarks: [bookmark, otherBookmark], pages },
+  );
+  await page.reload();
 }
 
 try {
@@ -645,6 +724,234 @@ try {
     Promise.resolve(),
   );
 
+  await (["other-safe", "home"] as const).reduce<Promise<void>>(async (step, location) => {
+    await step;
+    const context = await activeBrowser.newContext({ acceptDownloads: true });
+    try {
+      const scenario: Scenario = {
+        name: `protected-recovery-${location}`,
+        mode: "current",
+        status: "ok",
+      };
+      const page = await start(context, scenario);
+      await seedActivity(page, [scopedPage(otherSafe, "pending")]);
+      await page.evaluate((key) => {
+        Reflect.set(window, "activityQuota", true);
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (name, value) {
+          if (name === key && Reflect.get(window, "activityQuota"))
+            throw new DOMException("Controlled quota", "QuotaExceededError");
+          original.call(this, name, value);
+        };
+      }, activityKey);
+      await openSaved(page);
+      await page.getByTestId("continue-safe-activity-pending").click();
+      await page.getByTestId("safe-activity-warning").waitFor();
+      await waitForQuiet(page);
+      assert.equal(sourceReads(scenario).length, 1);
+      await page.evaluate(() => Reflect.set(window, "activityQuota", false));
+      await page.getByTestId("account-home").click();
+      await openSaved(page, "Operations");
+      await page.getByTestId("clear-safe-activity").click();
+      assert.equal(
+        await page.getByTestId("continue-activity-import").isDisabled(),
+        true,
+        "Clearing persisted B cannot acknowledge the unsaved page for A",
+      );
+      assert.equal(await page.getByTestId("continue-safe-activity-history").isDisabled(), true);
+      await page.evaluate(
+        (key) => window.dispatchEvent(new StorageEvent("storage", { key })),
+        activityKey,
+      );
+      await frames(page);
+      assert.equal(
+        await page.getByTestId("continue-activity-import").isDisabled(),
+        true,
+        "Readable storage does not acknowledge an unsaved page",
+      );
+      if (location === "home") await page.getByTestId("account-home").click();
+      const recovery = page.getByTestId("activity-recovery");
+      assert.match(await recovery.innerText(), new RegExp(safe));
+      assert.match(await recovery.innerText(), /Local fixture/);
+      assert.doesNotMatch(await recovery.innerText(), new RegExp(otherSafe));
+      await [320, 390].reduce<Promise<void>>(async (widthStep, width) => {
+        await widthStep;
+        await page.setViewportSize({ width, height: 900 });
+        await frames(page);
+        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(scrollWidth <= width, "The full recovery Safe identity wraps on mobile");
+        measurements.push({ recoveryLocation: location, width, scrollWidth });
+        await page.screenshot({
+          path: resolve(output, `recovery-${location}-${width}.png`),
+          fullPage: true,
+        });
+      }, Promise.resolve());
+      // A failed browser download must not release the only recovery copy.
+      await page.evaluate(() => {
+        const original = URL.createObjectURL;
+        Reflect.set(window, "restoreActivityDownload", () => {
+          URL.createObjectURL = original;
+        });
+        URL.createObjectURL = () => {
+          throw new Error("Controlled download failure");
+        };
+      });
+      await page.getByTestId("download-activity-recovery").click();
+      assert.equal(await recovery.isVisible(), true);
+      assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), true);
+      await page.evaluate(() => {
+        const restore: unknown = Reflect.get(window, "restoreActivityDownload");
+        if (typeof restore === "function") restore();
+      });
+      const downloaded = page.waitForEvent("download");
+      await page.getByTestId("download-activity-recovery").click();
+      const file = await downloaded;
+      const path = await file.path();
+      assert.ok(path);
+      const input: unknown = JSON.parse(await readFile(path, "utf8"));
+      assert.deepEqual(safeImportPageSchema.parse(input), sourcePage("pending"));
+      assert.equal(await recovery.count(), 0);
+      assert.equal(
+        await page.getByTestId("continue-activity-import").count(),
+        0,
+        "Download acknowledges this one remaining queued page without fetching it",
+      );
+      assert.equal(sourceReads(scenario).length, 1, "Recovery/download never starts source work");
+      if (location === "other-safe") {
+        await page.getByTestId("continue-safe-activity-history").click();
+        await waitForQuiet(page);
+        assert.equal(sourceReads(scenario).length, 2);
+        assert.equal(
+          new URLSearchParams(sourceReads(scenario).at(-1)?.query).get("safe"),
+          otherSafe,
+        );
+      }
+      measurements.push({
+        recoveryLocation: location,
+        sourceRequests: sourceReads(scenario).length,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+
+  const readableContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = {
+      name: "read-error-clears-on-storage",
+      mode: "current",
+      status: "ok",
+    };
+    const page = await start(readableContext, scenario, "corrupt");
+    await openSaved(page);
+    await page.getByTestId("safe-activity-warning").waitFor();
+    const second = await readableContext.newPage();
+    try {
+      await second.goto(origin);
+      await second.evaluate(
+        (input) =>
+          localStorage.setItem(
+            input.key,
+            JSON.stringify({ schemaVersion: input.key, pages: input.pages }),
+          ),
+        { key: activityKey, pages: initialPages },
+      );
+      await page.getByTestId("safe-activity-row").first().waitFor();
+      await page.getByTestId("safe-activity-warning").waitFor({ state: "detached" });
+      assert.equal(sourceReads(scenario).length, 0);
+      assert.equal(await page.getByTestId("activity-recovery").count(), 0);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await readableContext.close();
+  }
+
+  const discardedContext = await activeBrowser.newContext();
+  try {
+    const scenario: Scenario = {
+      name: "deleted-inflight-retains-other-queue",
+      mode: "current",
+      status: "ok",
+      hold: "source",
+      discovery: true,
+    };
+    const page = await start(discardedContext, scenario, "none");
+    await page.getByTestId("discover-wallet").click();
+    await page.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
+    await page.getByTestId("discovery-row").nth(1).waitFor();
+    await (
+      await page.getByTestId("discovery-row").all()
+    ).reduce<Promise<void>>(async (step, row) => {
+      await step;
+      await row.locator("input[type=checkbox]").check();
+    }, Promise.resolve());
+    await page.getByTestId("import-selected").click();
+    await assertEventually(() => scenario.entered === true);
+    assert.equal(new URLSearchParams(sourceReads(scenario)[0]?.query).get("safe"), safe);
+    // Mutate bookmarks before delivering the held page, then notify the UI.
+    // This reaches the fresh-store discard branch, not only the event's abort.
+    await page.evaluate(
+      (input) =>
+        localStorage.setItem(
+          input.key,
+          JSON.stringify({ schemaVersion: input.key, safes: [input.bookmark] }),
+        ),
+      { key: bookmarkKey, bookmark: otherBookmark },
+    );
+    delete scenario.hold;
+    scenario.release?.();
+    await page.getByTestId("continue-activity-import").waitFor();
+    assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+    await page.evaluate(
+      (key) => window.dispatchEvent(new StorageEvent("storage", { key })),
+      bookmarkKey,
+    );
+    await frames(page);
+    assert.match(
+      await page.getByTestId("activity-import-progress").innerText(),
+      /2 transaction categories/,
+    );
+    assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+    await page.getByTestId("continue-activity-import").click();
+    await page
+      .getByTestId("activity-import-progress")
+      .filter({ hasText: "checks finished" })
+      .waitFor();
+    const queries = sourceReads(scenario).map((row) => new URLSearchParams(row.query));
+    assert.deepEqual(
+      queries.map((query) => [query.get("safe"), query.get("kind")]),
+      [
+        [safe, "pending"],
+        [otherSafe, "pending"],
+        [otherSafe, "history"],
+      ],
+    );
+    const retained: unknown = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+      activityKey,
+    );
+    assert.ok(
+      retained &&
+        typeof retained === "object" &&
+        "pages" in retained &&
+        Array.isArray(retained.pages),
+    );
+    assert.equal(retained.pages.length, 2);
+    assert.ok(
+      retained.pages.every(
+        (item: unknown) =>
+          item && typeof item === "object" && "safe" in item && item.safe === otherSafe,
+      ),
+    );
+    measurements.push({
+      deletedInflightSafeRequests: queries.length,
+      retainedPages: retained.pages.length,
+    });
+  } finally {
+    await discardedContext.close();
+  }
+
   const unsupportedContext = await activeBrowser.newContext();
   try {
     const scenario: Scenario = {
@@ -664,6 +971,8 @@ try {
     assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
     assert.match(await page.getByTestId("safe-activity-pending").innerText(), /not imported/);
     assert.match(await page.getByTestId("safe-activity-history").innerText(), /not imported/);
+    assert.equal(await page.getByTestId("continue-safe-activity-pending").count(), 0);
+    assert.equal(await page.getByTestId("continue-safe-activity-history").count(), 0);
     await page.screenshot({ path: resolve(output, "unsupported-categories.png"), fullPage: true });
     assert.doesNotMatch(
       await page.getByTestId("activity-import-progress").innerText(),
@@ -882,6 +1191,13 @@ try {
     await tabsContext.close();
   }
   assert.deepEqual(wallet, [], "All source import/recovery/storage actions are wallet independent");
+  assert.ok(discoveryWallet.length > 0);
+  assert.ok(
+    discoveryWallet.every((method) =>
+      ["eth_accounts", "eth_requestAccounts", "eth_chainId"].includes(method),
+    ),
+    "Only explicit discovery connection may query the controlled wallet",
+  );
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
