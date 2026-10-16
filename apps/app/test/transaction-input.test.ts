@@ -1,0 +1,346 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  encodeAbiParameters,
+  keccak256,
+  numberToHex,
+  toEventSelector,
+  zeroAddress,
+  type Hex,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import {
+  createProposal,
+  encodeProposalEnvelope,
+  safeTypedData,
+  type OwnerSignature,
+} from "@safu/core";
+import { AppError, MAX_JSON_BYTES } from "../src/api.js";
+import { importProposal } from "../src/proposals.js";
+import { recoverTransactionInput } from "../src/transaction-input.js";
+
+const safe = "0x4444444444444444444444444444444444444444";
+const proposalPublisher = "0x5555555555555555555555555555555555555555";
+const approvalPublisher = "0x6666666666666666666666666666666666666666";
+const alice = privateKeyToAccount(numberToHex(1, { size: 32 }));
+const bob = privateKeyToAccount(numberToHex(2, { size: 32 }));
+const proposal = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    to: bob.address,
+    value: "7",
+    data: "0x123456",
+    operation: 0,
+    safeTxGas: "123",
+    baseGas: "45",
+    gasPrice: "6",
+    gasToken: alice.address,
+    refundReceiver: bob.address,
+    nonce: "99",
+  },
+});
+const signatures: OwnerSignature[] = await Promise.all(
+  [alice, bob].map(async (owner) => ({
+    owner: owner.address,
+    signature: await owner.signTypedData(safeTypedData(proposal)),
+  })),
+);
+const hash = (n: number) => numberToHex(n, { size: 32 });
+const addressTopic = (address: string): Hex =>
+  `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
+function source(
+  height: number,
+  logs: { address: typeof safe | string; topics: Hex[]; data: Hex; logIndex: number }[],
+) {
+  const context = {
+    transactionHash: hash(height + 1000),
+    blockHash: hash(height),
+    blockNumber: String(height),
+  };
+  return {
+    receipt: {
+      ...context,
+      status: "success",
+      logs: logs.map((log) => ({ ...log, ...context, removed: false })),
+    },
+    block: { number: String(height), hash: hash(height) },
+  };
+}
+function evidence(records: readonly OwnerSignature[] = signatures) {
+  const envelope = encodeProposalEnvelope(proposal);
+  const original = source(10, [
+    {
+      address: proposalPublisher,
+      topics: [
+        toEventSelector("ProposalPublished(address,bytes32,bytes32,bytes)"),
+        addressTopic(safe),
+        proposal.safeTxHash,
+        keccak256(envelope),
+      ],
+      data: encodeAbiParameters([{ type: "bytes" }], [envelope]),
+      logIndex: 0,
+    },
+  ]);
+  const receipts = [original];
+  const approvals: {
+    chainId: number;
+    publisher: string;
+    transactionHash: Hex;
+    logIndex: number;
+  }[] = [];
+  for (let first = 0; first < records.length; first += 8) {
+    const height = 20 + first / 8;
+    const logs = records.slice(first, first + 8).map((entry, index) => ({
+      address: approvalPublisher,
+      topics: [
+        toEventSelector("EoaSignaturePublishedV1(address,bytes32,address,bytes)"),
+        addressTopic(safe),
+        proposal.safeTxHash,
+        addressTopic(entry.owner),
+      ],
+      data: encodeAbiParameters([{ type: "bytes" }], [entry.signature]),
+      logIndex: index,
+    }));
+    receipts.push(source(height, logs));
+    approvals.push(
+      ...logs.map((log) => ({
+        chainId: 31337,
+        publisher: approvalPublisher,
+        transactionHash: hash(height + 1000),
+        logIndex: log.logIndex,
+      })),
+    );
+  }
+  return {
+    schemaVersion: "safu.approval-evidence.v1",
+    references: {
+      proposal: {
+        chainId: 31337,
+        publisher: proposalPublisher,
+        transactionHash: hash(1010),
+        logIndex: 0,
+      },
+      approvals,
+    },
+    receipts,
+  };
+}
+const options = () => ({ signal: new AbortController().signal });
+const input = (records?: readonly OwnerSignature[]) => JSON.stringify(evidence(records));
+function approvalLog(value: ReturnType<typeof evidence>) {
+  const log = value.receipts[1]?.receipt.logs[0];
+  if (!log) throw new Error("Missing test log");
+  return log;
+}
+afterEach(() => vi.restoreAllMocks());
+
+describe("local transaction input boundary", () => {
+  it("preserves every canonical proposal field and ordinary import behavior without recovery", async () => {
+    const text = JSON.stringify(proposal);
+    const result = await recoverTransactionInput(text, options());
+    expect(result).toEqual({ proposal: importProposal(text) });
+    expect(result.proposal).toEqual(proposal);
+    expect(result.recovery).toBeUndefined();
+  });
+  it("recovers genuine full-domain EOA records and normalized sources without claiming membership/history", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("UNEXPECTED NETWORK"));
+    const original = evidence();
+    const text = JSON.stringify(original);
+    let yielded = 0;
+    const result = await recoverTransactionInput(text, {
+      ...options(),
+      yield: async () => {
+        yielded++;
+      },
+    });
+    expect(result.proposal).toEqual(proposal);
+    expect(result.recovery?.signatures).toEqual(
+      [...signatures].sort((a, b) => (BigInt(a.owner) < BigInt(b.owner) ? -1 : 1)),
+    );
+    expect(result.recovery?.historyStatus).toBe("unverified-offline");
+    expect(result.recovery?.currentStateStatus).toBe("unverified-offline");
+    expect(result.recovery).not.toHaveProperty("inspection");
+    expect(result.recovery).not.toHaveProperty("currentOwners");
+    expect(result.recovery?.proposalPublication).toEqual({
+      reference: original.references.proposal,
+      inclusion: { blockNumber: "10", blockHash: hash(10) },
+    });
+    expect(result.recovery?.evidence.references).toEqual(original.references);
+    expect(yielded).toBe(2);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(JSON.stringify(original)).toBe(text);
+    expect(
+      await recoverTransactionInput(JSON.stringify(result.recovery?.evidence), options()),
+    ).toEqual(result);
+  });
+  it("accepts exactly the actual1MiB text boundary, but rejects larger text before JSON parsing", async () => {
+    const text = JSON.stringify(proposal);
+    const boundary = text + " ".repeat(MAX_JSON_BYTES - text.length);
+    expect((await recoverTransactionInput(boundary, options())).proposal).toEqual(proposal);
+    const parse = vi.spyOn(JSON, "parse");
+    const oversized = recoverTransactionInput(boundary + " ", options());
+    await expect(oversized).rejects.toThrow("1 MiB");
+    expect(parse).not.toHaveBeenCalled();
+  });
+  it("refuses oversized character counts before allocating UTF8 bytes", async () => {
+    const encode = vi.spyOn(TextEncoder.prototype, "encode");
+    const pending = recoverTransactionInput(" ".repeat(MAX_JSON_BYTES + 1), options());
+    await expect(pending).rejects.toThrow("1 MiB");
+    expect(encode).not.toHaveBeenCalled();
+  });
+  it("counts UTF8 bytes rather than UTF16 characters before JSON parsing", async () => {
+    const text = JSON.stringify({
+      schemaVersion: "safu.approval-evidence.v1",
+      padding: "é".repeat(MAX_JSON_BYTES / 2),
+    });
+    expect(text.length).toBeLessThan(MAX_JSON_BYTES);
+    const parse = vi.spyOn(JSON, "parse");
+    const pending = recoverTransactionInput(text, options());
+    await expect(pending).rejects.toThrow("1 MiB");
+    expect(parse).not.toHaveBeenCalled();
+  });
+  it.each([
+    "",
+    "{",
+    "null",
+    "[]",
+    "{}",
+    JSON.stringify(signatures),
+    JSON.stringify({ schemaVersion: "safu.approval-evidence.v2" }),
+  ])("refuses malformed or unsupported format%#", async (text) => {
+    await expect(recoverTransactionInput(text, options())).rejects.toBeInstanceOf(AppError);
+  });
+  it("does not fall back when a claimed format is invalid or includes both shapes", async () => {
+    await Promise.all(
+      [
+        { ...proposal, safeTxHash: hash(999) },
+        { ...proposal, ...evidence(), schemaVersion: "safu.proposal.v1" },
+        { ...proposal, ...evidence(), schemaVersion: "safu.approval-evidence.v1" },
+        { ...evidence(), schemaVersion: "safu.proposal.v1" },
+      ].map(async (candidate) =>
+        expect(
+          recoverTransactionInput(JSON.stringify(candidate), options()),
+        ).rejects.toBeInstanceOf(AppError),
+      ),
+    );
+  });
+  it("rejects forged envelope/claim/source contexts instead of returning a partial collection", async () => {
+    const candidates = [evidence(), evidence(), evidence(), evidence(), evidence()];
+    const [claimedHash, claimedOwner, wrongBlock, removed, forgedEnvelope] = candidates;
+    if (!claimedHash || !claimedOwner || !wrongBlock || !removed || !forgedEnvelope)
+      throw new Error("Missing fixtures");
+    approvalLog(claimedHash).topics[2] = hash(999);
+    approvalLog(claimedOwner).topics[3] = addressTopic(zeroAddress);
+    const sourceBlock = wrongBlock.receipts[1]?.block;
+    if (!sourceBlock) throw new Error("Missing block");
+    sourceBlock.hash = hash(999);
+    approvalLog(removed).removed = true;
+    const first = forgedEnvelope.receipts[0]?.receipt.logs[0];
+    if (!first) throw new Error("Missing original");
+    first.topics[3] = hash(999);
+    await Promise.all(
+      candidates.map(async (candidate) =>
+        expect(recoverTransactionInput(JSON.stringify(candidate), options())).rejects.toThrow(
+          "combined approval evidence could not be recovered",
+        ),
+      ),
+    );
+  });
+  it("rejects malformed, wrong-owner, high-s and duplicate-owner signatures", async () => {
+    const first = signatures[0],
+      second = signatures[1];
+    if (!first || !second) throw new Error("Missing signatures");
+    const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+    const high = order - BigInt(`0x${first.signature.slice(66, 130)}`);
+    const highSignature: Hex = `0x${first.signature.slice(2, 66)}${high.toString(16).padStart(64, "0")}${first.signature.slice(130) === "1b" ? "1c" : "1b"}`;
+    await Promise.all(
+      [
+        [{ ...first, signature: "0x" as const }, second],
+        [{ owner: second.owner, signature: first.signature }, first],
+        [{ ...first, signature: highSignature }, second],
+        [first, first],
+      ].map(async (records) =>
+        expect(recoverTransactionInput(input(records), options())).rejects.toBeInstanceOf(AppError),
+      ),
+    );
+  });
+  it("suppresses untrusted source strings in errors", async () => {
+    const candidate = evidence();
+    approvalLog(candidate).data = `0x${"de".repeat(161)}`;
+    const pending = recoverTransactionInput(
+      JSON.stringify({ ...candidate, source: "https://PRIVATE.invalid/KEY\u001b[31m" }),
+      options(),
+    );
+    await expect(pending).rejects.toThrow("combined approval evidence");
+    await expect(pending).rejects.not.toThrow(/PRIVATE|KEY|31m/);
+  });
+  it("honors already-aborted work before text encoding or parsing", async () => {
+    const controller = new AbortController();
+    const reason = new Error("CANCELLED");
+    controller.abort(reason);
+    const parse = vi.spyOn(JSON, "parse");
+    await expect(recoverTransactionInput(input(), { signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(parse).not.toHaveBeenCalled();
+  });
+  it("stops after the first yielded recovery when the caller cancels", async () => {
+    const controller = new AbortController();
+    const reason = new Error("CANCELLED");
+    let yields = 0;
+    await expect(
+      recoverTransactionInput(input(), {
+        signal: controller.signal,
+        yield: async () => {
+          yields++;
+          controller.abort(reason);
+        },
+      }),
+    ).rejects.toBe(reason);
+    expect(yields).toBe(1);
+  });
+  it("provides a default macrotask turn so a caller deadline can stop serial crypto", async () => {
+    await import("@safu/core/approval-publication");
+    const controller = new AbortController();
+    const reason = new Error("CALLER DEADLINE");
+    const timer = setTimeout(() => controller.abort(reason), 0);
+    try {
+      await expect(recoverTransactionInput(input(), { signal: controller.signal })).rejects.toBe(
+        reason,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  it("handles the full256-owner32-receipt selected-log domain without network", async () => {
+    const records = await Promise.all(
+      Array.from({ length: 256 }, async (_, index) => {
+        const account = privateKeyToAccount(numberToHex(index + 1, { size: 32 }));
+        return {
+          owner: account.address,
+          signature: await account.signTypedData(safeTypedData(proposal)),
+        };
+      }),
+    );
+    let yields = 0;
+    const result = await recoverTransactionInput(input(records), {
+      ...options(),
+      yield: async () => {
+        yields++;
+      },
+    });
+    expect(result.recovery?.signatures).toHaveLength(256);
+    expect(result.recovery?.evidence.receipts).toHaveLength(33);
+    expect(yields).toBe(256);
+    expect(result.recovery?.signatures).toEqual(
+      [...records].sort((a, b) => (BigInt(a.owner) < BigInt(b.owner) ? -1 : 1)),
+    );
+    const excess = evidence([
+      ...records,
+      records[0] ?? records[1] ?? { owner: alice.address, signature: "0x" },
+    ]);
+    await expect(recoverTransactionInput(JSON.stringify(excess), options())).rejects.toThrow(
+      "combined approval evidence",
+    );
+  });
+});
