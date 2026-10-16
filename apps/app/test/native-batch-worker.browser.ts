@@ -636,7 +636,29 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       (await page.getByTestId("native-batch-proof").textContent()) ?? "",
       new RegExp(NATIVE_BATCH_HELPER.codeHash),
     );
+    await signedFields(page, proposal);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    const pendingReference = await page.getByTestId("pending-submission").innerText();
+    for (const identity of [input.safe, proposal.safeTxHash, input.owner])
+      assert.ok(
+        pendingReference.includes(identity),
+        "Pending attempt retains its original context",
+      );
+    assert.equal(await page.getByTestId("acknowledge-wallet-attempt").isDisabled(), true);
+    const exitApi = api.length,
+      exitMethods = methods.length;
     await page.getByTestId("account-home").click();
+    await page.getByTestId("review-exit-dialog").waitFor();
+    await signedFields(page, proposal);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.equal(await page.getByTestId("pending-submission").innerText(), pendingReference);
+    assert.equal(api.length, exitApi, "Opening the discard guard does not inspect or simulate");
+    assert.equal(methods.length, exitMethods, "The guard never queries or resubmits to the wallet");
+    await page.getByTestId("leave-review").click();
+    assert.equal(await page.getByTestId("pending-submission").innerText(), pendingReference);
+    assert.equal(await page.getByTestId("acknowledge-wallet-attempt").isDisabled(), true);
+    assert.equal(api.length, exitApi, "Confirmed discard is local");
+    assert.equal(methods.length, exitMethods, "Discard preserves the existing submission mutex");
     await page
       .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.otherSafe}"]`)
       .click();
