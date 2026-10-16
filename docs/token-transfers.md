@@ -37,6 +37,15 @@ rounding. The observed balance is not a future spending limit. Preparation and
 inspection failures appear beside Review; editing or retrying clears stale feedback
 while retaining the entered recipient and amount.
 
+Max fills the amount from that account's observed token balance using exact
+base units and its captured decimals. It preserves the recipient and starts no
+request. Missing precision, zero balance or another account/chain's observation
+disables it. Native Send offers the same action from its named block observation,
+retaining recipient and calldata. No reserve or fee estimate is subtracted;
+the existing zero-refund proposal and separate execution fee payer remain unchanged.
+Review still builds and inspects the complete proposal. A later balance change
+or unusual token behavior can prevent delivery, so Max is not a send-all guarantee.
+
 Preparing a transfer uses the shared core constructor and produces an ordinary
 Safe proposal: CALL to the token address, zero native value, canonical
 `transfer(recipient, amount)` calldata, the loaded nonce and zero gas/refund

@@ -31,6 +31,11 @@ verification gates. It does not attest a deployed public-chain account.
 - Native and token Send show preparation and inspection errors beside Review,
   retaining inputs and clearing stale feedback on editing, retry or context change.
   Complete proposal fields, token units and current-account checks are unchanged.
+- Native and token Send offer Max from the current account's observed balance,
+  using exact base units and the existing token precision. Missing, zero or
+  mismatched observations disable it. Filling the amount starts no request;
+  Review still prepares and inspects a fresh proposal. No fee reserve, spending
+  guarantee or automatic refresh is inferred from the displayed observation.
 - Imported transaction Review shows checking, sanitized errors and explicit retry
   beside the selected row, including on mobile. Cancel or a context change stops
   the operation; late results cannot update another row or admit a proposal.
