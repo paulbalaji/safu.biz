@@ -323,6 +323,7 @@ async function cancel(
     text: document.activeElement?.textContent?.slice(0, 80),
   }));
   const focused = await invoker.evaluate((element) => element === document.activeElement);
+  const requestDelta = requests.slice(before, before + 4);
   focusResults.push({
     engine,
     name,
@@ -330,9 +331,14 @@ async function cancel(
     focused,
     active,
     newRequests: requests.length - before,
+    requestDelta,
     newWalletCalls: wallet.length - walletBefore,
   });
-  assert.equal(requests.length, before, "Dialog cancellation makes no HTTP reads");
+  assert.equal(
+    requests.length,
+    before,
+    `${engine} ${name} ${mode}: Dialog cancellation makes no HTTP reads ${JSON.stringify(requestDelta)}`,
+  );
   assert.equal(wallet.length, walletBefore, "Dialog cancellation never requests wallet permission");
   assert.equal(
     focused,
@@ -427,8 +433,18 @@ async function importer(width: number, kind: "home" | "import" | "reconnect") {
       await page.getByTestId("add-safe").click();
       if (kind === "reconnect") {
         await page.getByTestId("discover-from-import").click();
+        const metadataResponse = page.waitForResponse(
+          (response) =>
+            response.url() === `${origin}/api/discovery/chains` &&
+            response.request().method() === "GET",
+        );
         await page.getByTestId("wallet-option").click();
-        await page.getByTestId("discovery-progress").waitFor();
+        assert.equal((await metadataResponse).status(), 200);
+        // Finish empty discovery setup before measuring the disconnected invoker.
+        await page
+          .getByTestId("discovery-progress")
+          .filter({ hasText: "Checked 0 of 0 networks" })
+          .waitFor();
         await page.evaluate(() => window.dispatchEvent(new Event("dialog-fixture-disconnect")));
         invoker = page.locator("main").getByRole("button", { name: "Connect wallet", exact: true });
       } else invoker = page.getByTestId("discover-from-import");
