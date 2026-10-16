@@ -94,6 +94,7 @@ import {
 } from "./wallet-providers.js";
 import { WalletChooser } from "./components/WalletChooser.js";
 import { SafePicker } from "./components/SafePicker.js";
+import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import {
   NativeBatchComposer,
   NativeBatchReview,
@@ -122,6 +123,11 @@ type View =
 type ImportOrigin =
   | { view: "home" }
   | { view: "overview"; chainId: number; safe: SafeStateSnapshot["safe"]; name: string };
+type ReviewExitIntent =
+  | { kind: "back"; destination: View }
+  | { kind: "home" }
+  | { kind: "add" }
+  | { kind: "manage" };
 interface ImportedActivityReview {
   hash: string;
   retrievedAt: string;
@@ -218,6 +224,11 @@ export function App() {
   const [safePickerOpen, setSafePickerOpen] = useState(false);
   const [safePickerPendingId, setSafePickerPendingId] = useState<string>();
   const [safePickerWarning, setSafePickerWarning] = useState<string>();
+  const [reviewExit, setReviewExit] = useState<{
+    hash: string;
+    revision: number;
+    intent: ReviewExitIntent;
+  }>();
   const [peerCollection, setPeerCollection] = useState<{
     hash: string;
     entries: OwnerSignature[];
@@ -391,6 +402,7 @@ export function App() {
     (scopeChanged = false) => {
       stopActivity();
       revision.current++;
+      setReviewExit(undefined);
       if (scopeChanged) {
         scopeRevision.current++;
         setWalletChoice(undefined);
@@ -1212,6 +1224,33 @@ export function App() {
     clearProposal();
     setInspection(undefined);
     setView(next);
+  }
+  function leaveReview() {
+    if (!proposal) return;
+    const destination =
+      proposalSource === "activity"
+        ? "overview"
+        : proposalSource === "import"
+          ? "import"
+          : proposalSource === "batch"
+            ? "batch"
+            : proposalSource === "contract"
+              ? "contract"
+              : "send";
+    requestReviewExit({ kind: "back", destination });
+  }
+  function performReviewExit(intent: ReviewExitIntent) {
+    if (intent.kind === "home") goHome();
+    else if (intent.kind === "add") addSafe();
+    else if (intent.kind === "manage") manageSafes();
+    else navigate(intent.destination);
+  }
+  function requestReviewExit(intent: ReviewExitIntent) {
+    if (view === "review" && proposal && hasUndownloadedApprovals) {
+      setReviewExit({ hash: proposal.safeTxHash, revision: revision.current, intent });
+      return;
+    }
+    performReviewExit(intent);
   }
   function openTransaction(origin: "home" | "overview") {
     if (origin === "overview") {
@@ -2542,13 +2581,25 @@ export function App() {
           onClose={closeSafePicker}
         />
       )}
+      {reviewExit && view === "review" && proposal?.safeTxHash === reviewExit.hash && (
+        <ReviewExitDialog
+          onStay={() => setReviewExit(undefined)}
+          onLeave={() => {
+            if (reviewExit.revision === revision.current) performReviewExit(reviewExit.intent);
+            else setReviewExit(undefined);
+          }}
+        />
+      )}
       <div className="app-shell">
         <aside className="sidebar">
           <button
             className={`sidebar-home${home ? " selected" : ""}`}
             type="button"
             data-testid="account-home"
-            onClick={goHome}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              requestReviewExit({ kind: "home" });
+            }}
           >
             <span aria-hidden="true">
               <Icon name="grid" />
@@ -2586,7 +2637,10 @@ export function App() {
             className="add-sidebar"
             data-testid="add-another-safe"
             type="button"
-            onClick={addSafe}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              requestReviewExit({ kind: "add" });
+            }}
           >
             Import existing Safe
           </button>
@@ -2594,7 +2648,10 @@ export function App() {
             className={`manage-sidebar${view === "manage" ? " selected" : ""}`}
             data-testid="manage-safes-nav"
             type="button"
-            onClick={manageSafes}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              requestReviewExit({ kind: "manage" });
+            }}
           >
             Manage Safes
           </button>
@@ -3667,19 +3724,10 @@ export function App() {
                 className="back-link"
                 data-testid="edit-transaction"
                 type="button"
-                onClick={() =>
-                  navigate(
-                    proposalSource === "activity"
-                      ? "overview"
-                      : proposalSource === "import"
-                        ? "import"
-                        : proposalSource === "batch"
-                          ? "batch"
-                          : proposalSource === "contract"
-                            ? "contract"
-                            : "send",
-                  )
-                }
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  leaveReview();
+                }}
               >
                 <Icon name="arrowLeft" />{" "}
                 {proposalSource === "activity"
