@@ -17,6 +17,11 @@ verification gates. It does not attest a deployed public-chain account.
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no background lookup.
+- Online root CALL Review offers a separate explicit implementation ABI lookup.
+  A strict wrapper retains the signed target/runtime, fixed ERC-1967 slot/full word,
+  derived code address and same-block ABI evidence with dispatch unverified.
+  Direct candidates and raw fields remain separate; no guided composition,
+  automatic traversal, nested/delegatecall lookup or offline Details lookup is added.
 - Wallet choice and unreadable-snapshot confirmation return focus to their actual
   invoking buttons after pointer or keyboard cancellation, including WebKit.
   Existing connection, approval, submission and reset gates are unchanged.
@@ -203,7 +208,9 @@ offline in the browser and CLI, with conditional token interpretations and bound
 MultiSend expansion. Raw signed fields remain available and unchanged. Optional
 [contract ABI lookup](contract-abi.md) associates Sourcify function definitions
 with the target's own runtime at a named block, retaining ambiguity and unknown
-calls. Proxy implementation resolution remains future work. An optional
+calls. A separate explicit root-CALL implementation-slot lookup adds conditional
+evidence while dispatch remains unverified; beacons, custom slots, nested
+resolution and delegated execution remain unresolved. An optional
 per-call selector lookup now displays bounded, unverified public function
 candidates separately from the proposal. It sends only a selector and preserves
 ambiguity, source time, incomplete coverage and raw fields; no lookup is eager

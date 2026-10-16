@@ -18,6 +18,7 @@ import {
   type SafeProposal,
 } from "@safu/core";
 import { z } from "zod";
+import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
 import { assertNativeBatchRuntimeProof } from "@safu/core/native-batch";
 import {
   tokenDiscoveryQuerySchema,
@@ -132,6 +133,16 @@ export const api = {
       contractAbiEvidenceSchema,
       signal,
     ),
+  implementationAbi: async (chainId: number, address: string, signal: AbortSignal) => {
+    const evidence = await request(
+      `/api/contract-abi?${new URLSearchParams({ chainId: String(chainId), address, mode: "eip1967-implementation" })}`,
+      implementationAbiEvidenceSchema,
+      signal,
+    );
+    if (evidence.chainId !== chainId || evidence.target !== address)
+      throw new AppError("The implementation ABI evidence does not match this call.");
+    return evidence;
+  },
   token: (chainId: number, address: string, token: string, signal: AbortSignal) =>
     request(
       `/api/token?${new URLSearchParams({ chainId: String(chainId), address, token })}`,

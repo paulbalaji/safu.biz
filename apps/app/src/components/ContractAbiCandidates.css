@@ -78,3 +78,9 @@
   margin: 9px 0;
   padding-left: 18px;
 }
+.implementation-abi-result {
+  border-top: 1px solid #ccd6bd;
+  margin-top: 14px;
+  padding-top: 2px;
+  min-width: 0;
+}

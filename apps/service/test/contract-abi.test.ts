@@ -8,6 +8,7 @@ import {
   zeroAddress,
 } from "viem";
 import { contractAbiEvidenceSchema, decodeContractAbiCandidates } from "@safu/core";
+import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
 import { z } from "zod";
 import { createApp } from "../src/index.js";
 import { createContractAbiClient } from "../src/contract-abi.js";
@@ -557,6 +558,9 @@ describe("explicit code-associated ABI lookup", () => {
     );
     await entered.promise;
     expect((await app.request(path, ip("abi"), env)).status).toBe(429);
+    expect(
+      (await app.request(`${path}&mode=eip1967-implementation`, ip("implementation"), env)).status,
+    ).toBe(429);
     expect(source).not.toHaveBeenCalled();
     held.release();
     expect((await Promise.all(reads)).every((response) => response.status === 200)).toBe(true);
@@ -751,5 +755,443 @@ describe("explicit code-associated ABI lookup", () => {
     expect(response.status).toBe(502);
     expect(ledger).toHaveLength(1);
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("explicit EIP-1967 implementation ABI observation", () => {
+  const implementationPath = `${path}&mode=eip1967-implementation`;
+  const slot = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+  const slotWord = `0x${"ca".repeat(12)}${other.slice(2)}`;
+  const targetRuntime = "0x60006001";
+  function implementationReply(rpc: Rpc): unknown {
+    if (rpc.method === "eth_getStorageAt") {
+      expect(rpc.params).toEqual([address, slot, { blockHash: hash, requireCanonical: true }]);
+      return slotWord;
+    }
+    if (rpc.method === "eth_getCode") {
+      expect(rpc.params?.[1]).toEqual({ blockHash: hash, requireCanonical: true });
+      expect([address, other]).toContain(rpc.params?.[0]);
+      return rpc.params?.[0] === address ? targetRuntime : runtime;
+    }
+    if (rpc.method === "eth_getBlockByNumber")
+      expect(rpc.params).toEqual([rpc.params?.[0] === "latest" ? "latest" : "0x7b", false]);
+    return reply(rpc);
+  }
+  const implementationPacket = (overrides: Record<string, unknown> = {}) =>
+    packet({ address: other, ...overrides });
+
+  it.each(["exact_match", "match"])(
+    "observes %s at one block without asserting dispatch",
+    async (runtimeMatch) => {
+      const order: string[] = [];
+      const ledger = mockRpc((rpc) => {
+        order.push(rpc.method);
+        return Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) });
+      });
+      const source = vi.fn<typeof fetch>().mockImplementation(async function (
+        this: unknown,
+        input,
+        options,
+      ) {
+        expect(this).toBe(globalThis);
+        expect(String(input)).toBe(
+          `https://sourcify.dev/server/v2/contract/31337/${other}?fields=abi%2CruntimeBytecode.onchainBytecode`,
+        );
+        expect(options?.redirect).toBe("manual");
+        expect(options?.body).toBeUndefined();
+        order.push("source");
+        return Response.json(
+          implementationPacket({
+            runtimeMatch,
+            proxyResolution: { implementations: [{ address }] },
+          }),
+        );
+      });
+      const response = await createApp({ contractAbiFetch: source, now: () => 0 }).request(
+        implementationPath,
+        {},
+        env,
+      );
+      expect(response.status).toBe(200);
+      const evidence = implementationAbiEvidenceSchema.parse(await response.json());
+      expect(evidence).toMatchObject({
+        schemaVersion: "safu.implementation-abi.v1",
+        chainId: 31337,
+        target: address,
+        targetRuntimeCodeHash: keccak256(targetRuntime),
+        blockNumber: "123",
+        blockHash: hash,
+        slot,
+        slotWord,
+        implementation: other,
+        dispatch: "unverified",
+        implementationAbi: {
+          address: other,
+          chainId: 31337,
+          blockNumber: "123",
+          blockHash: hash,
+          runtimeCodeHash: keccak256(runtime),
+          functions: [{ signature: "setValue(uint256)", inputNames: ["value"] }],
+          source: { runtimeMatch, matchId: "123" },
+        },
+      });
+      expect(order).toEqual([
+        "eth_chainId",
+        "eth_getBlockByNumber",
+        "eth_getCode",
+        "eth_getStorageAt",
+        "eth_getCode",
+        "source",
+        "eth_getBlockByNumber",
+      ]);
+      expect(ledger).toHaveLength(6);
+      expect(source).toHaveBeenCalledTimes(1);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      // Arbitrary target code plus an observed slot is deliberately accepted only as unverified evidence.
+      expect(JSON.stringify(evidence)).not.toContain("proxyResolution");
+    },
+  );
+
+  it("identifies a missing source as the observed implementation address", async () => {
+    const ledger = mockRpc((rpc) =>
+      Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) }),
+    );
+    const source = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const response = await createApp({ contractAbiFetch: source }).request(
+      implementationPath,
+      {},
+      env,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "contract_abi_not_found",
+        message:
+          "Sourcify has no verified contract record for the observed implementation address. The call remains unknown.",
+      },
+    });
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(String(source.mock.calls[0]?.[0])).toContain(`/${other}?`);
+    expect(ledger.map((rpc) => rpc.method)).toEqual([
+      "eth_chainId",
+      "eth_getBlockByNumber",
+      "eth_getCode",
+      "eth_getStorageAt",
+      "eth_getCode",
+    ]);
+  });
+
+  it.each([
+    "",
+    "direct",
+    "beacon",
+    "eip1967",
+    "eip1967-implementation&mode=eip1967-implementation",
+  ])("refuses invalid/duplicate mode before work (%s)", async (mode) => {
+    const source = vi.fn<typeof fetch>();
+    const factory = vi.fn();
+    const response = await createApp({
+      contractAbiFetch: source,
+      contractAbiClientFactory: factory,
+    }).request(`${path}&mode=${mode}`, {}, env);
+    expect(response.status).toBe(400);
+    expect(source).not.toHaveBeenCalled();
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "zero", phase: 4, result: `0x${"00".repeat(32)}`, status: 404 },
+    { name: "self", phase: 4, result: `0x${"00".repeat(12)}${address.slice(2)}`, status: 404 },
+    { name: "short slot", phase: 4, result: "0x01", status: 502 },
+    { name: "oversized slot", phase: 4, result: `0x${"ab".repeat(33)}`, status: 502 },
+    { name: "nonhex slot", phase: 4, result: `0x${"zz".repeat(32)}`, status: 502 },
+    { name: "empty target", phase: 3, result: "0x", status: 404 },
+    { name: "empty implementation", phase: 5, result: "0x", status: 404 },
+    { name: "target delegation", phase: 3, result: `0xef0100${other.slice(2)}`, status: 404 },
+    {
+      name: "implementation delegation",
+      phase: 5,
+      result: `0xef0100${address.slice(2)}`,
+      status: 404,
+    },
+    { name: "oversized target", phase: 3, result: `0x${"ab".repeat(65537)}`, status: 502 },
+    { name: "oversized implementation", phase: 5, result: `0x${"ab".repeat(65537)}`, status: 502 },
+    { name: "wrong chain", phase: 1, result: "0x1", status: 502 },
+    { name: "malformed header", phase: 2, result: { ...header, number: "0x007b" }, status: 502 },
+  ])(
+    "refuses $name without source, queued reads or fallback",
+    async ({ phase, result, status }) => {
+      const ledger = mockRpc((rpc) =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: rpc.id,
+          result: ledger.length === phase ? result : implementationReply(rpc),
+        }),
+      );
+      const source = vi.fn<typeof fetch>();
+      const response = await createApp({ contractAbiFetch: source }).request(
+        implementationPath,
+        {},
+        env,
+      );
+      expect(response.status).toBe(status);
+      expect(ledger).toHaveLength(phase);
+      expect(source).not.toHaveBeenCalled();
+      expect(await response.text()).not.toContain("slotWord");
+    },
+  );
+
+  it.each(["unsupported", "reorg", "height"])(
+    "refuses %s pinned RPC evidence without another lookup",
+    async (variant) => {
+      const ledger = mockRpc((rpc) =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: rpc.id,
+          ...(variant === "unsupported" && rpc.method === "eth_getStorageAt"
+            ? { error: { code: -32602, message: "PRIVATE block objects unsupported" } }
+            : {
+                result:
+                  rpc.params?.[0] === "0x7b"
+                    ? {
+                        ...header,
+                        ...(variant === "height"
+                          ? { number: "0x7c" }
+                          : { hash: `0x${"cd".repeat(32)}` }),
+                      }
+                    : implementationReply(rpc),
+              }),
+        }),
+      );
+      const source = vi.fn<typeof fetch>().mockResolvedValue(Response.json(implementationPacket()));
+      const response = await createApp({ contractAbiFetch: source }).request(
+        implementationPath,
+        {},
+        env,
+      );
+      expect(response.status).toBe(502);
+      expect(ledger).toHaveLength(variant === "unsupported" ? 4 : 6);
+      expect(source).toHaveBeenCalledTimes(variant === "unsupported" ? 0 : 1);
+      expect(await response.text()).not.toContain("PRIVATE");
+    },
+  );
+
+  it.each([
+    { overrides: { address }, status: 502 },
+    { overrides: { chainId: "1" }, status: 502 },
+    { overrides: { runtimeBytecode: { onchainBytecode: targetRuntime } }, status: 409 },
+    { overrides: { runtimeMatch: null, creationMatch: "exact_match" }, status: 502 },
+  ])(
+    "requires actual implementation source identity/runtime (%j)",
+    async ({ overrides, status }) => {
+      const ledger = mockRpc((rpc) =>
+        Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) }),
+      );
+      const source = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json(implementationPacket(overrides)));
+      const response = await createApp({ contractAbiFetch: source }).request(
+        implementationPath,
+        {},
+        env,
+      );
+      expect(response.status).toBe(status);
+      expect(ledger).toHaveLength(5);
+      expect(source).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([1, 2, 3, 4, 5, 6])("cancels after RPC phase%d before any later phase", async (phase) => {
+    const controller = new AbortController();
+    const ledger = mockRpc((rpc) => {
+      if (ledger.length === phase) controller.abort();
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) });
+    });
+    const source = vi.fn<typeof fetch>().mockResolvedValue(Response.json(implementationPacket()));
+    const response = await createApp({ contractAbiFetch: source }).request(
+      implementationPath,
+      { signal: controller.signal },
+      env,
+    );
+    expect(response.status).toBe(502);
+    await Promise.resolve();
+    expect(ledger).toHaveLength(phase);
+    expect(source).toHaveBeenCalledTimes(phase === 6 ? 1 : 0);
+  });
+
+  it("shares the same no-queue action admission with direct lookup and releases failure", async () => {
+    const ledger = mockRpc((rpc) =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: rpc.id,
+        result:
+          rpc.method === "eth_getStorageAt" || rpc.params?.[0] === other
+            ? implementationReply(rpc)
+            : reply(rpc),
+      }),
+    );
+    const held = gate(),
+      entered = gate();
+    const source = vi.fn<typeof fetch>().mockImplementation(async () => {
+      entered.release();
+      await held.promise;
+      return Response.json(implementationPacket());
+    });
+    const app = createApp({ contractAbiFetch: source, clientFactory: () => normalClient() });
+    const pending = app.request(implementationPath, ip("a"), env);
+    await entered.promise;
+    expect((await app.request(path, ip("b"), env)).status).toBe(429);
+    expect(
+      (await app.request(`/api/safe?chainId=31337&address=${address}`, ip("c"), env)).status,
+    ).toBe(200);
+    held.release();
+    expect((await pending).status).toBe(200);
+    expect(ledger).toHaveLength(6);
+  });
+
+  it("cancels a stalled implementation source stream after its five real state reads", async () => {
+    const controller = new AbortController(),
+      started = gate(),
+      cancel = vi.fn();
+    const ledger = mockRpc((rpc) =>
+      Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) }),
+    );
+    const source = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start() {
+              started.release();
+            },
+            cancel,
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    const pending = createApp({ contractAbiFetch: source }).request(
+      implementationPath,
+      { signal: controller.signal },
+      env,
+    );
+    await started.promise;
+    controller.abort();
+    expect((await pending).status).toBe(502);
+    await Promise.resolve();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(ledger).toHaveLength(5);
+  });
+
+  it.each(["missing", "lying"])(
+    "caps implementation source %s byte streams and skips final header",
+    async (variant) => {
+      const ledger = mockRpc((rpc) =>
+        Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) }),
+      );
+      const body = stream(" ".repeat(256 * 1024 + 1), variant === "lying" ? "1" : undefined);
+      const response = await createApp({ contractAbiFetch: async () => body.response }).request(
+        implementationPath,
+        {},
+        env,
+      );
+      expect(response.status).toBe(502);
+      expect(body.cancel).toHaveBeenCalledTimes(1);
+      expect(ledger).toHaveLength(5);
+    },
+  );
+  it.each(["truthful", "missing", "lying"])(
+    "bounds %s raw storage responses at the actual transport",
+    async (variant) => {
+      let body: ReturnType<typeof stream> | undefined;
+      const ledger = mockRpc((rpc) => {
+        if (rpc.method !== "eth_getStorageAt")
+          return Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) });
+        body = stream(
+          JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: slotWord }) +
+            " ".repeat(1024 * 1024),
+          variant === "missing" ? undefined : variant === "lying" ? "1" : String(1024 * 1024 + 100),
+        );
+        return body.response;
+      });
+      const source = vi.fn<typeof fetch>();
+      const response = await createApp({ contractAbiFetch: source }).request(
+        implementationPath,
+        {},
+        env,
+      );
+      expect(response.status).toBe(502);
+      expect(ledger).toHaveLength(4);
+      expect(body?.cancel).toHaveBeenCalledTimes(1);
+      expect(source).not.toHaveBeenCalled();
+    },
+  );
+  it("stops implementation work at the existing ten-second whole-action deadline", async () => {
+    vi.useFakeTimers();
+    const ledger = mockRpc(async (rpc, signal) => {
+      await new Promise<void>((done, reject) => {
+        const timer = setTimeout(done, 2000);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(new Error("aborted"));
+          },
+          { once: true },
+        );
+      });
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) });
+    });
+    const source = vi.fn<typeof fetch>();
+    const pending = createApp({ contractAbiFetch: source }).request(implementationPath, {}, env);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect((await pending).status).toBe(504);
+    expect(ledger).toHaveLength(5);
+    expect(source).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(ledger).toHaveLength(5);
+  });
+  it("retains the three-second source timeout and cancels its late response", async () => {
+    vi.useFakeTimers();
+    const held = gate(),
+      late = stream(JSON.stringify(implementationPacket()));
+    const ledger = mockRpc((rpc) =>
+      Response.json({ jsonrpc: "2.0", id: rpc.id, result: implementationReply(rpc) }),
+    );
+    const source = vi.fn<typeof fetch>().mockImplementation(async () => {
+      await held.promise;
+      return late.response;
+    });
+    const pending = createApp({ contractAbiFetch: source }).request(implementationPath, {}, env);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await pending).status).toBe(504);
+    expect(ledger).toHaveLength(5);
+    held.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late.cancel).toHaveBeenCalledTimes(1);
+  });
+  it("shares the six-per-minute attempt budget between both explicit modes", async () => {
+    let time = 1800000000000;
+    const ledger = mockRpc((rpc) =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: rpc.id,
+        result: rpc.method === "eth_getCode" ? runtime : implementationReply(rpc),
+      }),
+    );
+    const source = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) =>
+        Response.json(String(input).includes(`/${other}?`) ? implementationPacket() : packet()),
+      );
+    const app = createApp({ contractAbiFetch: source, now: () => time });
+    await Array.from({ length: 6 }, (_, index) => index).reduce(async (previous, index) => {
+      await previous;
+      time += 1001;
+      expect(
+        (await app.request(index % 2 ? implementationPath : path, ip("shared-modes"), env)).status,
+      ).toBe(200);
+    }, Promise.resolve());
+    expect((await app.request(implementationPath, ip("shared-modes"), env)).status).toBe(429);
+    expect(source).toHaveBeenCalledTimes(6);
+    expect(ledger).toHaveLength(30);
   });
 });

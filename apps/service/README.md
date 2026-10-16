@@ -89,6 +89,19 @@ The Worker adds a restrictive content security policy and other browser headers
 to API and asset responses. Unknown API paths remain JSON errors; they never
 fall through to the browser application.
 
+## Optional contract ABI evidence
+
+`GET /api/contract-abi?chainId=…&address=…` retains direct-target v1 evidence.
+An explicit `mode=eip1967-implementation` instead returns a separate strict
+wrapper with target code, fixed implementation-slot observation and same-block
+implementation ABI evidence. Dispatch is always unverified. It performs six
+sequential RPCs and one bounded source GET; the default remains source-first
+with zero RPCs for a source miss and four on success. Unknown/repeated query
+fields refuse before work. Both modes share one ABI action, source/IP budgets,
+cooldown and the existing read admission/deadline. Neither calls, signs, writes,
+follows redirects or recursively resolves contracts. See
+[ABI evidence](../../docs/contract-abi.md) for context and refusal limits.
+
 ## Optional function signatures
 
 The lookup route sends only an exact four-byte selector to the fixed

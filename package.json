@@ -27,6 +27,7 @@
     "app:send-feedback": "tsx apps/app/test/send-review-feedback.browser.ts",
     "app:contract-feedback": "tsx apps/app/test/contract-review-feedback.browser.ts",
     "app:contract-abi": "tsx apps/app/test/contract-abi.browser.ts",
+    "app:implementation-abi": "tsx apps/app/test/implementation-abi.browser.ts",
     "app:contract-abi-worker": "tsx scripts/contract-abi-worker-smoke.ts",
     "app:token-discovery-worker": "tsx scripts/token-discovery-worker-smoke.ts",
     "deploy:app": "pnpm --filter @safu/service... build && pnpm --filter @safu/service deploy",
