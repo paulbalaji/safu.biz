@@ -1,7 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import type { ConfiguredChains } from "@safu/core";
-import type { SafeImportPage, SafeImportQuery, SafeImportRow } from "@safu/core/safe-import";
+import {
+  SAFE_IMPORT_LIMITS,
+  safeImportQuerySchema,
+  type SafeImportPage,
+  type SafeImportQuery,
+  type SafeImportRow,
+} from "@safu/core/safe-import";
 import { activityScope, safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
 import { downloadJson } from "../proposals.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
@@ -31,6 +37,10 @@ interface Props {
   reviewFeedback?: ActivityReviewFeedback | undefined;
   onCancelReview?(): void;
   onContinue(kind: SafeImportQuery["kind"], offset: SafeImportQuery["offset"]): void;
+  /** Supplied only for successful, enabled, fenced next pages. */
+  automaticOffsets?: Partial<Record<SafeImportQuery["kind"], number>> | undefined;
+  automationEpoch?: string | undefined;
+  onAutoContinue?(kind: SafeImportQuery["kind"], offset: number): void;
   onReview(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
   onExportTransient(page: SafeImportPage): void;
@@ -56,12 +66,57 @@ function ScopedSafeActivity({
   reviewFeedback,
   onCancelReview,
   onContinue,
+  automaticOffsets,
+  automationEpoch,
+  onAutoContinue,
   onReview,
   onClear,
   onExportTransient,
 }: Props) {
   const [downloadError, setDownloadError] = useState<string>();
   const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();
+  const moreButtons = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>(
+    {},
+  );
+  const automaticAttempts = useRef({ epoch: "", keys: new Set<string>() });
+  useEffect(() => {
+    if (busy || paused || !onAutoContinue || typeof IntersectionObserver === "undefined") return;
+    const epoch = automationEpoch ?? "legacy";
+    if (automaticAttempts.current.epoch !== epoch)
+      automaticAttempts.current = { epoch, keys: new Set<string>() };
+    const observers: IntersectionObserver[] = [];
+    for (const kind of ["pending", "history"] as const) {
+      const button = moreButtons.current[kind];
+      const offset = automaticOffsets?.[kind];
+      if (
+        !button ||
+        offset === undefined ||
+        offset === 0 ||
+        !safeImportQuerySchema.safeParse({ chainId: scope.chainId, safe: scope.safe, kind, offset })
+          .success
+      )
+        continue;
+      const key = `${kind}:${offset}`;
+      if (automaticAttempts.current.keys.has(key)) continue;
+      const observer = new IntersectionObserver((entries) => {
+        if (
+          automaticAttempts.current.epoch !== epoch ||
+          !entries.some((entry) => entry.isIntersecting) ||
+          button.disabled ||
+          automaticAttempts.current.keys.has(key)
+        )
+          return;
+        automaticAttempts.current.keys.add(key);
+        observer.disconnect();
+        onAutoContinue(kind, offset);
+      });
+      observer.observe(button);
+      observers.push(observer);
+    }
+    return () => {
+      for (const observer of observers) observer.disconnect();
+    };
+  }, [automaticOffsets, automationEpoch, busy, paused, onAutoContinue, scope]);
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
@@ -112,7 +167,8 @@ function ScopedSafeActivity({
         )}
       </div>
       <p className="safe-activity-note">
-        Recent Safe index pages, kept in this browser. Opening this account does not refresh them.
+        Recent Safe index pages, kept in this browser. Existing pages are not refreshed
+        automatically.
       </p>
       {warning && (
         <p className="message" role="status" data-testid="safe-activity-warning">
@@ -334,6 +390,9 @@ function ScopedSafeActivity({
             <div className="safe-activity-page-actions">
               {next !== null && failure?.status !== "unsupported" && (
                 <button
+                  ref={(button) => {
+                    moreButtons.current[kind] = button;
+                  }}
                   className="text-button"
                   data-testid={`continue-safe-activity-${kind}`}
                   disabled={busy || paused}
@@ -345,7 +404,8 @@ function ScopedSafeActivity({
               )}
               {latest?.hasMore && latest.nextOffset === null && (
                 <p className="safe-activity-status">
-                  More records exist. The three-page import limit has been reached.
+                  More records exist. The {SAFE_IMPORT_LIMITS.pages}-page import limit has been
+                  reached.
                 </p>
               )}
               {localPage?.kind === kind && localPage.status === "ok" && (

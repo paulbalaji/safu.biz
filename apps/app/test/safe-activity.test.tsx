@@ -7,7 +7,7 @@ import {
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { numberToHex, zeroAddress } from "viem";
+import { numberToHex, zeroAddress, type Address } from "viem";
 import {
   loadSafeActivity,
   captureActivityGeneration,
@@ -22,6 +22,11 @@ import {
   safeActivityRows,
   SAFE_ACTIVITY_KEY,
   MAX_SAFE_ACTIVITY_BYTES,
+  captureSafeActivityFence,
+  checkSafeActivityFence,
+  admitSafeActivityScope,
+  enableSafeActivityAutomation,
+  safeActivityScopeState,
   readSafeActivityPages,
   type SafeActivityAccount,
 } from "../src/safe-activity.js";
@@ -29,8 +34,8 @@ import { saveSavedSafes, upsertSavedSafe, type SavedSafe } from "../src/saved-sa
 import { api } from "../src/api.js";
 import { SafeActivity } from "../src/components/SafeActivity.js";
 
-const safe = "0x1111111111111111111111111111111111111111";
-const other = "0x2222222222222222222222222222222222222222";
+const safe: Address = "0x1111111111111111111111111111111111111111";
+const other: Address = "0x2222222222222222222222222222222222222222";
 function memory() {
   const data = new Map<string, string>();
   const storage = {
@@ -127,7 +132,179 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("scope-fenced automatic import", () => {
+  it.each(["safu.safe-activity.v1", "safu.safe-activity.v2"])(
+    "hydrates %s without migration writes",
+    (schemaVersion) => {
+      const { storage, data } = memory();
+      const pages = [page()];
+      data.set(
+        SAFE_ACTIVITY_KEY,
+        JSON.stringify({
+          schemaVersion,
+          pages,
+          ...(schemaVersion.endsWith("v2") ? { generation: "legacy" } : {}),
+        }),
+      );
+      expect(loadSafeActivity(storage).accounts[0]?.pages).toEqual(pages);
+      expect(loadSafeActivity(storage).scopes).toEqual([]);
+      expect(storage.setItem).not.toHaveBeenCalled();
+    },
+  );
+  it("Clear survives reload and fences old writes and admission before storage events", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const scope = { chainId: 1, safe };
+    const access = mutation(storage);
+    const fence = await captureSafeActivityFence(scope, access);
+    const first = await saveSafeActivityPage([], page(), { ...access, ...fence });
+    const cleared = await removeSafeActivity(first.accounts, scope, { ...access, ...fence });
+    const reloaded = loadSafeActivity(storage);
+    expect(reloaded.accounts).toEqual([]);
+    expect(safeActivityScopeState(reloaded, scope).automatic).toBe(false);
+    expect(safeActivityScopeState(reloaded, scope).epoch).not.toBe(fence.scopeEpoch);
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    const late = await saveSafeActivityPage(first.accounts, page(), { ...access, ...fence });
+    expect(late.discarded).toBe("scope");
+    expect(late.transient).toBeUndefined();
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    const admit = vi.fn();
+    await expect(admitSafeActivityScope(scope, fence, admit, access)).rejects.toThrow(/changed/);
+    expect(admit).not.toHaveBeenCalled();
+    expect(cleared.generation).toBe("legacy");
+  });
+  it("explicit Import resumes only the chosen scope without rewriting unrelated source pages", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage, [
+      { chainId: 1, safe },
+      { chainId: 1, safe: other },
+    ]);
+    const access = mutation(storage),
+      scope = { chainId: 1, safe };
+    const first = await saveSafeActivityPage([], page(), access);
+    const both = await saveSafeActivityPage(first.accounts, page({ safe: other }), access);
+    const unrelated = JSON.stringify(both.accounts.find((account) => account.safe === other));
+    await removeSafeActivity(both.accounts, scope, access);
+    const old = await captureSafeActivityFence(scope, access);
+    const resumed = await enableSafeActivityAutomation(scope, { ...access, ...old });
+    expect(resumed.scopeEpoch).not.toBe(old.scopeEpoch);
+    expect(safeActivityScopeState(loadSafeActivity(storage), scope).automatic).toBe(true);
+    expect(
+      JSON.stringify(loadSafeActivity(storage).accounts.find((account) => account.safe === other)),
+    ).toBe(unrelated);
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    await expect(enableSafeActivityAutomation(scope, { ...access, ...old })).rejects.toThrow(
+      /changed/,
+    );
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    await checkSafeActivityFence(scope, resumed, access);
+    const accepted = await saveSafeActivityPage([], page(), {
+      ...access,
+      ...resumed,
+      initialOnly: true,
+    });
+    expect(accepted.persisted).toBe(true);
+  });
+  it("remove/re-add of identical bookmarks and pages cannot recreate an old valid fence", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    const access = mutation(storage),
+      scope = { chainId: 1, safe };
+    const fence = await captureSafeActivityFence(scope, access);
+    const first = await saveSafeActivityPage([], page(), { ...access, ...fence });
+    saveSavedSafes([], storage);
+    const removed = await removeSafeActivity(first.accounts, scope, { ...access, ...fence });
+    expect(removed.generation).not.toBe(fence.generation);
+    bookmarks(storage);
+    const nextFence = await captureSafeActivityFence(scope, access);
+    const next = await saveSafeActivityPage([], page(), { ...access, ...nextFence });
+    expect(next.accounts).toEqual(first.accounts);
+    const late = await saveSafeActivityPage(first.accounts, page({ kind: "history" }), {
+      ...access,
+      ...fence,
+    });
+    expect(late.discarded).toBe("generation");
+    expect(late.transient).toBeUndefined();
+    await expect(checkSafeActivityFence(scope, fence, access)).rejects.toThrow(/changed/);
+  });
+  it("does not automatically retry a retained initial error or append another initial into a continuation", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const access = mutation(storage);
+    const failed = await saveSafeActivityPage(
+      [],
+      page({ status: "auth_required", rows: [], examined: 0 }),
+      access,
+    );
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    const duplicate = await saveSafeActivityPage([], page(), { ...access, initialOnly: true });
+    expect(duplicate.skipped).toBe("existing");
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(duplicate.accounts).toEqual(failed.accounts);
+    const continuation = await saveSafeActivityPage(
+      [],
+      page({ kind: "history", offset: 2 }),
+      access,
+    );
+    const late = await saveSafeActivityPage([], page({ kind: "history" }), {
+      ...access,
+      initialOnly: true,
+    });
+    expect(late.skipped).toBe("existing");
+    expect(late.accounts).toEqual(continuation.accounts);
+  });
+  it("keeps a failed-lock/read incoming capability but never makes an unlocked write", async () => {
+    vi.stubGlobal("navigator", {});
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const pageValue = page();
+    const unavailable = { storage, generation: "legacy" as const, initialOnly: true };
+    const noLock = await saveSafeActivityPage([], pageValue, unavailable);
+    expect(noLock.transient).toEqual(pageValue);
+    expect(data.has(SAFE_ACTIVITY_KEY)).toBe(false);
+    await expect(captureSafeActivityFence({ chainId: 1, safe }, unavailable)).rejects.toThrow(
+      /lock/,
+    );
+    const options = mutation(storage);
+    storage.getItem.mockImplementation((key) => {
+      if (key === SAFE_ACTIVITY_KEY) throw new Error("blocked");
+      return data.get(key) ?? null;
+    });
+    const readFailed = await saveSafeActivityPage([], pageValue, options);
+    expect(readFailed.transient).toEqual(pageValue);
+    expect(readFailed.warning).toMatch(/only in this tab/);
+    expect(data.has(SAFE_ACTIVITY_KEY)).toBe(false);
+  });
+  it("preserves a Clear fence even when a later operation cannot acquire the lock", async () => {
+    vi.stubGlobal("navigator", {});
+    const { storage } = memory();
+    bookmarks(storage);
+    const scope = { chainId: 1, safe },
+      options = mutation(storage);
+    const fence = await captureSafeActivityFence(scope, options);
+    await removeSafeActivity([], scope, options);
+    const refused = await saveSafeActivityPage([], page(), { storage, ...fence });
+    expect(refused.discarded).toBe("scope");
+    expect(refused.transient).toBeUndefined();
+  });
+});
+
 describe("retained import snapshots", () => {
+  it("keeps the first initial category and its continuations when a duplicate finishes late", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const options = { ...mutation(storage), initialOnly: true };
+    const first = await saveSafeActivityPage([], page(), options);
+    const continued = await saveSafeActivityPage(
+      first.accounts,
+      page({ offset: 2 }),
+      mutation(storage),
+    );
+    const before = data.get(SAFE_ACTIVITY_KEY);
+    const late = await saveSafeActivityPage([], page({ rows: [row({}, "99")] }), options);
+    expect(late.accounts).toEqual(continued.accounts);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+  });
   it("roundtrips a source snapshot separately from authority-free bookmarks", async () => {
     const { storage, data } = memory();
     bookmarks(storage);
@@ -169,7 +346,7 @@ describe("retained import snapshots", () => {
     await removeSafeActivity(initial.accounts, { chainId: 1, safe }, mutation(storage));
     const before = data.get(SAFE_ACTIVITY_KEY);
     const late = await saveSafeActivityPage(initial.accounts, page(), mutation(storage));
-    expect(late.discarded).toBe("removed");
+    expect(late.discarded).toBe("generation");
     expect(late.transient).toBeUndefined();
     expect(late.accounts).toEqual([]);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
@@ -670,7 +847,7 @@ describe("explicit source import work", () => {
 });
 
 describe("generation-fenced snapshot repair", () => {
-  it("hydrates valid v1 without writes, then preserves every page in stable legacy v2", async () => {
+  it("hydrates valid v1 without writes, then preserves every page in stable legacy v3", async () => {
     const { storage, data } = memory();
     bookmarks(storage, [
       { chainId: 1, safe },
@@ -691,8 +868,9 @@ describe("generation-fenced snapshot repair", () => {
     const result = await saveSafeActivityPage(loaded.accounts, page({ kind: "history" }), options);
     expect(result.persisted).toBe(true);
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null")).toEqual({
-      schemaVersion: "safu.safe-activity.v2",
+      schemaVersion: "safu.safe-activity.v3",
       generation: "legacy",
+      scopes: [],
       pages: [original[0], page({ kind: "history" }), original[1]],
     });
     expect(await captureActivityGeneration(options)).toBe("legacy");
