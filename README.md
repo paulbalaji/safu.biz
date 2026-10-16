@@ -121,17 +121,20 @@ Files are limited to 16 and 1 MiB total per import, with at most 256 entries.
 Saved bookmarks contain only network, address,
 and name in browser storage. Optional transaction snapshots use a separate store
 and can include public approval candidates; neither store establishes authority. A separate, explicit execution action submits a complete owner quorum through the connected wallet. Once the observed quorum is collected, review foregrounds fee-payer connection, simulation and execution; extra owner approval remains optional. Signed fields and the full hash stay visible before those actions.
-Importing a Safe also requests small recent pending-proposal and multisig-history
-pages from Safe's optional index. Retained snapshots remain usable when that source
-is unavailable, and opening an account does not refresh them. Review rechecks the
-full proposal and compatible approvals before fresh account inspection. Files still
-exchange new proposals and approvals; there is no hosted authoritative pending
-queue or browser publication. See [transaction import](docs/safe-activity.md) for
-partial coverage, explicit continuation, cleanup and source-access limits.
-Each imported proposal or history row also offers offline calldata details. One
-row expands at a time, with local canonical validation, conditional interpretations
-and every raw signed field. This makes no source, RPC or signature-directory lookup
-and does not verify historical effects or current approval authority.
+Importing or opening a saved Safe fills missing recent pending-proposal and
+multisig-history snapshots automatically. A finite private Worker job fetches and
+parses public source records; the browser resumes its handle after reload and
+loads further successful pages as they become visible. Retained snapshots remain
+usable when the source is unavailable. Clear suppresses automatic importing until
+explicitly resumed. Review rechecks the complete proposal, candidate signatures
+and fresh account state. Files and onchain reconstruction remain independent;
+there is no authoritative hosted pending queue. See [transaction import](docs/safe-activity.md)
+and [background jobs](docs/background-imports.md) for coverage and bounds.
+
+Each imported transaction offers calldata details with every raw signed field.
+Details prefers a known job's versioned explanation and falls back to the shared
+offline decoder. Explanations and indexed history establish neither historical
+effects nor current approval authority.
 
 **Interact with contract** looks up a source-associated ABI for an explicit target,
 then prepares a zero-native-value call from named, typed inputs. It enters the same
@@ -151,10 +154,10 @@ recovers the proposal and EOA approvals locally, then checks the current Safe.
 History stays unverified; current ownership and nonce remain separate. See
 [browser recovery](docs/browser-recovery-evidence.md) for limits and local proof.
 
-**Find tokens** requests a small page of Alchemy suggestions for the selected
-Safe. Labels are unverified; tracking stores an address and independently reads
-its current balance and units. Suggestions never supply Send metadata or signing
-state. Manual tracking remains available. See [token suggestions](docs/token-discovery.md)
+**Assets** automatically requests a small first page of Alchemy suggestions for
+the selected Safe, then checks current balances and units independently. Labels
+are unverified. Tracking stores an address preference; suggestions never supply
+Send metadata or signing state. Manual tracking and additional pages remain available. See [token suggestions](docs/token-discovery.md)
 for coverage, paging and resource limits.
 
 Review explains standard-shaped token transfers and approvals, preserves ambiguous

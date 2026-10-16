@@ -5,7 +5,7 @@ const jobId = "1".repeat(64);
 const safe = "0x1111111111111111111111111111111111111111";
 const scope = { chainId: 31337, safe };
 const capability = "11111111-1111-4111-8111-111111111111";
-const env = {
+const localBindings = {
   SAFU_RPC_URLS_JSON: JSON.stringify({
     "31337": { name: "Local", rpcUrl: "http://127.0.0.1:8545" },
   }),
@@ -37,7 +37,7 @@ function fixture() {
   };
   return {
     app: createApp({ discoveryChainPrefixes: { 31337: "fixture" } }),
-    env: { ...env, SAFE_IMPORT_JOBS: namespace },
+    env: { ...localBindings, SAFE_IMPORT_JOBS: namespace },
     namespace,
     fetcher,
   };
@@ -51,7 +51,7 @@ const start = (body: unknown = scope) => ({
 describe("durable import HTTP boundary", () => {
   it("advertises background importing only when its binding exists", async () => {
     const { app, env: configured } = fixture();
-    const without = await app.request("/api/chains", {}, env);
+    const without = await app.request("/api/chains", {}, localBindings);
     const withJobs = await app.request("/api/chains", {}, configured);
     expect(without.headers.get("X-Safu-Background-Imports")).toBeNull();
     expect(withJobs.headers.get("X-Safu-Background-Imports")).toBe("1");
@@ -103,7 +103,7 @@ describe("durable import HTTP boundary", () => {
   });
   it("does not provision a job without a namespace or configured chain", async () => {
     const { app, env: configured, namespace } = fixture();
-    expect((await app.request("/api/import-jobs", start(), env)).status).toBe(503);
+    expect((await app.request("/api/import-jobs", start(), localBindings)).status).toBe(503);
     expect(
       (await app.request("/api/import-jobs", start({ ...scope, chainId: 2 }), configured)).status,
     ).toBe(404);
@@ -150,14 +150,15 @@ describe("durable import HTTP boundary", () => {
   });
   it("bounds metadata polling separately from the RPC budget", async () => {
     const { app, env, fetcher } = fixture();
-    for (let index = 0; index < 120; index++) {
+    await Array.from({ length: 120 }).reduce<Promise<void>>(async (previous) => {
+      await previous;
       const response = await app.request(
         `/api/import-jobs/${jobId}/pages?kind=pending`,
         { headers: { Authorization: `Bearer ${capability}` } },
         env,
       );
       expect(response.status).toBe(200);
-    }
+    }, Promise.resolve());
     expect(
       (
         await app.request(

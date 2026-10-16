@@ -1,7 +1,8 @@
 # Working on the Safu service
 
-- This is a read-only HTTP boundary. It must never sign, submit chain writes, or
-  acquire Safe authority. Reuse `@safu/core` schemas and RPC inspection.
+- Chain operations are read-only. The service may retain bounded, expiring import
+  jobs and parsing evidence, but must never sign, submit chain writes, or acquire
+  Safe authority. Reuse `@safu/core` schemas and RPC inspection.
 - Production RPC URLs derive only from the Cloudflare `ALCHEMY_API_KEY` secret
   and the supported Alchemy chain metadata. Never expose provider URLs or keys.
 - `SAFU_RPC_URLS_JSON` is only for loopback development fixtures. No caller may

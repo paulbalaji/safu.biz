@@ -39,6 +39,12 @@
     "apps/app/test/send-review-feedback.browser.ts",
     "apps/app/test/contract-review-feedback.browser.ts",
     "scripts/safe-import-worker-smoke.ts",
-    "apps/app/test/safe-import-worker.browser.ts"
+    "apps/app/test/safe-import-worker.browser.ts",
+    "apps/app/test/activity-automation.browser.ts",
+    "apps/app/test/assets-automation.browser.ts",
+    "apps/app/test/automatic-lookup.browser.ts",
+    "apps/app/test/automatic-execution.browser.ts",
+    "apps/app/test/activity-preflight.browser.ts",
+    "scripts/import-job-worker-smoke.ts"
   ]
 }
