@@ -1150,31 +1150,45 @@ export function App() {
     setSafePickerPendingId(undefined);
     setSafePickerWarning(undefined);
   }
+  function safeSelectionWarning(message: string) {
+    setSafePickerPendingId(undefined);
+    setSafePickerWarning(message);
+    if (pickerVisible) setSafePickerOpen(true);
+    else setError(message);
+  }
   function chooseSavedSafe(id: string, confirmed = false) {
     if (!safePickerOpen) return;
+    selectSavedSafe(id, confirmed);
+  }
+  function selectSavedSafe(id: string, confirmed = false) {
     // Re-read local bookmarks at the action boundary: a queued storage event or
     // stale confirmation must never revive an account removed in another tab.
     const persisted = loadSavedSafes();
     if (persisted.warning && !sessionBookmarks.current) {
-      setSafePickerPendingId(undefined);
-      setSafePickerWarning("Saved accounts could not be checked. Close this picker and try again.");
+      safeSelectionWarning(
+        "Saved accounts could not be checked. Try again when browser storage is available.",
+      );
       return;
     }
     const latest = sessionBookmarks.current ? savedSafes : persisted.safes;
     if (!sessionBookmarks.current) setSavedSafes(latest);
     const target = latest.find((entry) => entry.id === id);
     if (!target) {
-      setSafePickerPendingId(undefined);
-      setSafePickerWarning("That Safe was removed from this browser. Choose another account.");
+      safeSelectionWarning("That Safe was removed from this browser. Choose another account.");
       return;
     }
-    if (target.chainId === Number(chainId) && target.safe.toLowerCase() === address.toLowerCase()) {
+    if (
+      pickerVisible &&
+      target.chainId === Number(chainId) &&
+      target.safe.toLowerCase() === address.toLowerCase()
+    ) {
       closeSafePicker();
       return;
     }
     if (hasUndownloadedApprovals && !confirmed) {
       setSafePickerWarning(undefined);
       setSafePickerPendingId(target.id);
+      setSafePickerOpen(true);
       return;
     }
     closeSafePicker();
@@ -2497,7 +2511,7 @@ export function App() {
                 key={saved.id}
                 type="button"
                 className={`sidebar-safe${activeId === saved.id && !home && view !== "manage" ? " selected" : ""}`}
-                onClick={() => openSaved(saved)}
+                onClick={() => selectSavedSafe(saved.id)}
                 disabled={chainsLoading}
                 aria-label={`Open ${saved.name}`}
               >
