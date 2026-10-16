@@ -469,7 +469,8 @@ export function App() {
       }
       activityRevision.current++;
       activityPreflight.current?.abort();
-      if (reason === "pause") setActivityMessage(undefined);
+      if (reason === "pause" && activityQueueRef.current.length === 0)
+        setActivityMessage(undefined);
       if (activityControl.current && !activityControl.current.signal.aborted) {
         if (activityStopReason.current !== "cancel") activityStopReason.current = reason;
         activityControl.current.abort();
