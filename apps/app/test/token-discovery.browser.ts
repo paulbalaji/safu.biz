@@ -44,7 +44,14 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
   const external: string[] = [];
   const apiRequests: { case: string; method: string; url: string }[] = [];
   let cohort = 100;
-  async function createPage(name: string, initial: readonly Address[] = []) {
+  async function createPage(
+    name: string,
+    initial: readonly Address[] = [],
+    beforeOpen?: (page: Page) => Promise<void>,
+  ) {
+    // Opening the account now starts its first page automatically. Space cohort
+    // starts before opening rather than delaying a manual discovery click.
+    await delay(1100);
     // Distinct controlled local admission cohorts keep independent cases within
     // existing quotas. No production policy or browser API response is changed.
     const context = await browser.newContext({
@@ -94,6 +101,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
         await route.abort();
       } else await route.continue();
     });
+    await beforeOpen?.(page);
     await page.goto(origin);
     await page.getByTestId("add-safe").click();
     await page.getByTestId("safe-name").fill(name);
@@ -105,10 +113,16 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     return { context, page };
   }
   async function find(page: Page) {
-    // Respect the production global two-starts/second limit; no policy override.
-    await delay(1100);
-    await page.getByTestId("find-tokens").click();
+    // The first page is automatic; this helper observes it without toggling the
+    // still-available manual close/reopen control or spending another request.
     await page.getByTestId("token-suggestion").first().waitFor();
+  }
+  async function observationsSettled(page: Page) {
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll('[data-testid="token-suggestion"]')).every(
+        (element) => !element.textContent?.includes("Reading balance and units…"),
+      ),
+    );
   }
   const discoveryCount = () =>
     apiRequests.filter((request) => request.url.startsWith("/api/token-discovery?")).length;
@@ -121,16 +135,28 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
           JSON.stringify(call.params).toLowerCase().includes(token.toLowerCase()),
       ).length;
   const reports: Record<string, unknown> = {};
+  let releaseObservations: (() => void) | undefined;
   try {
     input.setScenario("poisoned");
-    const { page } = await createPage("Fresh chain data", [settled]);
+    const observationGate = new Promise<void>((done) => {
+      releaseObservations = done;
+    });
+    const { page } = await createPage("Fresh chain data", [settled], async (opening) => {
+      await opening.route(`${origin}/api/token?*`, async (route) => {
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 10_000 });
+        const body = await response.body();
+        assert.ok(body.byteLength <= 4096);
+        if (new URL(route.request().url()).searchParams.get("token") !== settled)
+          await observationGate;
+        await route.fulfill({ response, body });
+      });
+    });
     const row = (token: Address) =>
       page.locator(`[data-testid="token-row"][data-token="${token}"]`);
     await row(settled).getByTestId("token-balance").filter({ hasText: "2" }).waitFor();
-    assert.equal(discoveryCount(), 0, "Loading an account must not start token discovery");
-    assert.equal(input.rpcCalls().filter((call) => call.method.startsWith("alchemy_")).length, 0);
-    const settledCalls = callCount(settled);
     await find(page);
+    assert.equal(discoveryCount(), 1, "Loading an account starts exactly one first page");
+    const settledCalls = callCount(settled);
     const suggestion = (token: Address) =>
       page.locator(`[data-testid="token-suggestion"][data-token="${token}"]`);
     assert.equal(await page.getByTestId("token-suggestion").count(), 4);
@@ -156,8 +182,14 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       ],
     );
     assert.ok(indexPhase.slice(1).every((call) => call.params?.[0] !== settled));
-    assert.equal(callCount(primary), 0, "Suggestions must not start token state reads");
-    assert.equal(callCount(zeroToken), 0);
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), storageKey),
+      JSON.stringify({
+        schemaVersion: storageKey,
+        tokens: [{ chainId: 31337, safe, token: settled }],
+      }),
+      "Automatic observations must not pin suggested tokens",
+    );
     assert.equal(
       callCount(settled),
       settledCalls,
@@ -180,6 +212,38 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       });
       geometry.push(dimensions);
     }, Promise.resolve());
+    releaseObservations?.();
+    await suggestion(primary)
+      .getByTestId("token-suggestion-symbol")
+      .filter({ hasText: /^LOCAL$/ })
+      .waitFor();
+    await suggestion(zeroToken)
+      .getByTestId("suggested-token-balance")
+      .filter({ hasText: /^0$/ })
+      .waitFor();
+    await suggestion(input.recipient)
+      .getByTestId("suggested-token-balance")
+      .filter({ hasText: "Unavailable" })
+      .waitFor();
+    await observationsSettled(page);
+    assert.equal(callCount(primary), 3);
+    assert.equal(callCount(zeroToken), 3);
+    assert.equal(callCount(input.recipient), 3);
+    assert.equal(
+      await suggestion(input.recipient).getByTestId("send-suggested-token").isDisabled(),
+      true,
+    );
+    const automaticReads = input
+      .rpcCalls()
+      .filter(
+        (entry) =>
+          entry.method === "eth_call" &&
+          [...tokens, input.recipient].some((token) =>
+            JSON.stringify(entry.params).toLowerCase().includes(token.toLowerCase()),
+          ),
+      );
+    for (const automaticCall of automaticReads)
+      assert.match(JSON.stringify(automaticCall.params), /"requireCanonical":true/);
     const beforeTrack = input.rpcCalls().length;
     await suggestion(primary).getByTestId("track-suggested-token").focus();
     await page.keyboard.press("Enter");
@@ -195,26 +259,18 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     assert.doesNotMatch(await row(primary).innerText(), /POISONED_INDEX/);
     const trackedReads = input.rpcCalls().slice(beforeTrack);
     assert.deepEqual(
-      trackedReads.map((call) => call.method),
-      [
-        "eth_chainId",
-        "eth_getBlockByNumber",
-        "eth_call",
-        "eth_call",
-        "eth_call",
-        "eth_getBlockByNumber",
-      ],
+      trackedReads,
+      [],
+      "Tracking an observed suggestion reuses its fresh observation",
     );
-    for (const trackedCall of trackedReads.filter((entry) => entry.method === "eth_call"))
-      assert.match(JSON.stringify(trackedCall.params), /"requireCanonical":true/);
     assert.equal(callCount(settled), settledCalls);
     const beforeZeroTrack = input.rpcCalls().length;
     await suggestion(zeroToken).getByTestId("track-suggested-token").click();
     await row(zeroToken).getByTestId("token-balance").filter({ hasText: /^0$/ }).waitFor();
     assert.equal(
       input.rpcCalls().slice(beforeZeroTrack).length,
-      6,
-      "Stale indexed positive balance must become actual zero",
+      0,
+      "Tracking retains the already-observed actual zero without another read",
     );
     const beforeUnavailable = input.rpcCalls().length;
     await suggestion(input.recipient).getByTestId("track-suggested-token").click();
@@ -222,7 +278,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       .getByTestId("token-balance")
       .filter({ hasText: "Unavailable" })
       .waitFor();
-    assert.equal(input.rpcCalls().slice(beforeUnavailable).length, 6);
+    assert.equal(input.rpcCalls().slice(beforeUnavailable).length, 0);
     assert.equal(await row(input.recipient).getByTestId("send-token").isDisabled(), true);
     await page.getByTestId("close-token-discovery").click();
     const beforeSend = discoveryCount();
@@ -267,11 +323,52 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     reports.primary = {
       geometry,
       trackedReads,
-      zeroReads: 6,
-      unavailableReads: 6,
+      automaticReads,
+      trackingReads: 0,
+      zeroTrackingReads: 0,
+      unavailableTrackingReads: 0,
       settledCalls,
       proposal,
     };
+
+    // A suggested token is immediately usable after its separate chain read;
+    // sending it must not silently turn it into a persisted tracked preference.
+    const directSend = await createPage("Send without tracking");
+    await find(directSend.page);
+    await observationsSettled(directSend.page);
+    const suggestedSend = directSend.page
+      .locator(`[data-testid="token-suggestion"][data-token="${primary}"]`)
+      .getByTestId("send-suggested-token");
+    assert.equal(await suggestedSend.isEnabled(), true);
+    const directDiscoveryCount = discoveryCount();
+    await suggestedSend.click();
+    await directSend.page.getByTestId("transaction-to").fill(input.recipient);
+    await directSend.page.getByTestId("transaction-value").fill("1.000001");
+    await directSend.page.getByTestId("compose-proposal").click();
+    await directSend.page.getByTestId("transaction-review").waitFor();
+    assert.equal(
+      (await directSend.page.getByTestId("token-review-units").innerText()).trim(),
+      "1000001",
+    );
+    assert.equal(
+      (await directSend.page.getByTestId("token-review-decimals").innerText()).trim(),
+      "6",
+    );
+    const directDownload = directSend.page.waitForEvent("download");
+    await directSend.page.getByTestId("export-proposal").click();
+    const directPath = await (await directDownload).path();
+    assert.ok(directPath);
+    const directProposal = parseProposal(JSON.parse(await readFile(directPath, "utf8")));
+    assert.deepEqual(directProposal, proposal);
+    assert.equal(discoveryCount(), directDiscoveryCount);
+    assert.deepEqual(
+      await directSend.page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
+        storageKey,
+      ),
+      { schemaVersion: storageKey, tokens: [] },
+    );
+    reports.directSend = { tracked: 0, proposal: directProposal, extraIndexCalls: 0 };
 
     // Another tab fills the same Safe's eight slots. Track must re-read storage,
     // preserve every existing record and never start a ninth chain observation.
@@ -297,6 +394,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
         (element) => !element.textContent?.includes("Reading token…"),
       ),
     );
+    await observationsSettled(full.page);
     const beforeFull = callCount(primary);
     const fullTrack = full.page
       .locator(`[data-testid="token-suggestion"][data-token="${primary}"]`)
@@ -317,6 +415,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     input.setScenario("pages");
     const stale = await createPage("Stale token capacity");
     await find(stale.page);
+    await observationsSettled(stale.page);
     // Same-document storage changes do not dispatch a storage event. Reproduce
     // a click racing another tab's event while keeping the mutation guard real.
     const staleCandidate = await stale.page
@@ -402,10 +501,8 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await (["malformed", "private-error"] as const).reduce(async (previous, failure) => {
       await previous;
       input.setScenario(failure);
-      const failed = await createPage(failure);
-      await delay(1100);
       const previousErrors = browserErrors.length;
-      await failed.page.getByTestId("find-tokens").click();
+      const failed = await createPage(failure);
       await failed.page.getByTestId("token-discovery-error").waitFor();
       assert.doesNotMatch(
         await failed.page.locator("body").innerText(),
@@ -421,7 +518,6 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     }, Promise.resolve());
 
     input.setScenario("poisoned");
-    const late = await createPage("Late context");
     await (["chooser", "close", "navigation"] as const).reduce(async (previous, mode) => {
       await previous;
       await delay(1100);
@@ -438,7 +534,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       const delivered = new Promise<void>((done) => {
         complete = done;
       });
-      const pattern = `${origin}/api/token-discovery?*`;
+      const pattern = `${origin}/api/token-discovery?chainId=31337&safe=${safe}*`;
       const hold = async (route: Route) => {
         try {
           const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 10_000 });
@@ -460,9 +556,11 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
         ready?.();
         deliver?.();
       }, 15_000);
-      await late.page.route(pattern, hold);
+      const late = await createPage(`Late context ${mode}`, [], async (opening) => {
+        await opening.route(pattern, hold);
+      });
       try {
-        await Promise.all([late.page.getByTestId("find-tokens").click(), started]);
+        await started;
         if (failure) throw failure;
         if (mode === "chooser") {
           await late.page.getByTestId("connect-wallet").click();
@@ -487,7 +585,19 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 4);
           await late.page.getByTestId("close-wallet-chooser").click();
           await late.page.getByTestId("close-token-discovery").click();
-        } else assert.equal(await late.page.getByTestId("token-discovery").count(), 0);
+        } else if (mode === "close") {
+          assert.equal(await late.page.getByTestId("token-discovery").count(), 0);
+        } else {
+          await late.page
+            .getByTestId("token-discovery-status")
+            .filter({ hasText: "0 assets" })
+            .waitFor();
+          assert.equal(await late.page.getByTestId("token-suggestion").count(), 0);
+          assert.equal(
+            await late.page.getByTestId("account-overview").locator("h1").innerText(),
+            "Other actual Safe",
+          );
+        }
       } finally {
         clearTimeout(timer);
         deliver?.();
@@ -511,6 +621,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     reports.external = external;
     return { ...reports, proposal };
   } finally {
+    releaseObservations?.();
     await Promise.all(contexts.map((context) => context.close()));
   }
 }

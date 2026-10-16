@@ -155,7 +155,8 @@ async function main() {
       assert.ok(record(raw));
       ledger.push(packet);
       if (packet.method === "alchemy_getTokenBalances") {
-        assert.equal(packet.params?.[0], safe);
+        const indexedSafe = packet.params?.[0];
+        assert.ok(indexedSafe === safe || indexedSafe === otherSafe);
         assert.equal(packet.params?.[1], "erc20");
         const options = z
           .object({ maxCount: z.literal(8), pageKey: z.string().optional() })
@@ -165,7 +166,8 @@ async function main() {
           tokenBalance,
         });
         let result: unknown;
-        if (scenario === "malformed")
+        if (indexedSafe === otherSafe) result = { address: otherSafe, tokenBalances: [] };
+        else if (scenario === "malformed")
           result = { address: safe, tokenBalances: Array.from({ length: 9 }, () => candidate(0)) };
         else if (scenario === "private-error") {
           response.writeHead(200, { "Content-Type": "application/json" });
