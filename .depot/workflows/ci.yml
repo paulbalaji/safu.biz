@@ -79,6 +79,7 @@ jobs:
           pnpm app:smoke
           SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
           SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
+          SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus
           SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout
           pnpm app:wallets
           SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
