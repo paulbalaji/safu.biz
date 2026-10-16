@@ -86,6 +86,7 @@ jobs:
           pnpm app:contract-abi-worker
           pnpm app:token-discovery-worker
           pnpm app:native-batch-worker
+          SAFU_BATCH_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-native-batch-feedback" pnpm app:native-batch-feedback
           SAFU_RECOVERY_SCREENSHOTS="$RUNNER_TEMP/safu-recovery-evidence" pnpm app:recovery-evidence
           pnpm app:recovery-evidence-worker
           SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
