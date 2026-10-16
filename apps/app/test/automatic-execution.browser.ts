@@ -410,6 +410,10 @@ async function start(browser: Browser, name: string, width = 1280) {
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
   await page
+    .getByTestId("native-balance")
+    .filter({ hasText: /^1ETH$/ })
+    .waitFor();
+  await page
     .locator(`[data-testid="token-row"][data-token="${token}"]`)
     .getByTestId("token-balance")
     .filter({ hasText: "2" })
@@ -745,6 +749,21 @@ try {
                             ? "reverted"
                             : "mismatch",
                     );
+                    // The verified status renders before the monitor and balance
+                    // effects finish. Observe the exact refresh, not only that status.
+                    const refreshedBalance =
+                      name === "verified"
+                        ? f.page.waitForResponse((response) => {
+                            const url = new URL(response.url());
+                            return (
+                              url.origin === origin &&
+                              url.pathname === "/api/balance" &&
+                              url.searchParams.get("chainId") === "31337" &&
+                              url.searchParams.get("address") === safe &&
+                              response.request().method() === "GET"
+                            );
+                          })
+                        : undefined;
                     await f.page.getByTestId("check-submission").click();
                     await f.page.clock.runFor(1);
                     await f.page
@@ -760,6 +779,11 @@ try {
                                 : "Safe outcome unverified",
                       })
                       .waitFor();
+                    if (refreshedBalance) {
+                      const response = await refreshedBalance;
+                      assert.equal(response.status(), 200);
+                      assert.equal(await response.finished(), null);
+                    }
                     assert.equal(
                       f.count("/api/balance"),
                       balances + (name === "verified" ? 1 : 0),
@@ -770,6 +794,11 @@ try {
                       f.count("/api/execution"),
                       2,
                       "A terminal result stops monitoring",
+                    );
+                    assert.equal(
+                      f.count("/api/balance"),
+                      balances + (name === "verified" ? 1 : 0),
+                      "Settled terminal results cannot cause an extra or unverified asset refresh",
                     );
                   }
                   assert.equal(
