@@ -1,4 +1,8 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import {
+  revealTokenReviewDetails,
+  revealExactTransactionFields,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -319,6 +323,7 @@ async function localError(page: Page, name: string) {
   return bounds;
 }
 async function exactReview(page: Page, proposal: SafeProposal = expected) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("transaction-review").waitFor();
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
@@ -468,6 +473,7 @@ async function tokenSend() {
     fixture.setMode("good");
     await page.getByTestId("compose-proposal").click();
     await exactReview(page, expectedToken);
+    await revealTokenReviewDetails(page);
     assert.equal((await page.getByTestId("token-review-units").textContent())?.trim(), "1234567");
     assert.equal(
       ledger.length - requestsBefore,

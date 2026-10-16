@@ -42,7 +42,7 @@ import {
   type SafeStateSnapshot,
   type SafeBalanceSnapshot,
 } from "@safu/core";
-import { decodeFunctionData, erc20Abi, formatUnits, type EIP1193Provider } from "viem";
+import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import {
   callProposal,
@@ -455,6 +455,7 @@ export function App() {
     pending === "inspection" ||
     (!safe && chainsLoading);
   const mainElement = useRef<HTMLElement | null>(null);
+  const transactionDataElement = useRef<HTMLDetailsElement | null>(null);
   const focusedView = useRef<string | undefined>(undefined);
   const sendReviewButton = useReviewFeedbackScroll(sendError);
   const managedNameInput = useRef<HTMLInputElement | null>(null);
@@ -3435,6 +3436,8 @@ export function App() {
               <button
                 className="button button-dark new-transaction-trigger"
                 type="button"
+                aria-label="New transaction"
+                title="New transaction"
                 data-testid="new-transaction"
                 disabled={busy || walletBusy}
                 onClick={(event) => {
@@ -3443,7 +3446,7 @@ export function App() {
                   else requestReviewExit({ kind: "new-transaction" });
                 }}
               >
-                <Icon name="plus" /> New transaction
+                <Icon name="plus" /> <span>New transaction</span>
               </button>
             </div>
           )}
@@ -4622,15 +4625,6 @@ export function App() {
                   </span>
                 )}
               </div>
-              {activityReview?.hash === proposal.safeTxHash && (
-                <p className="message" data-testid="imported-activity-review">
-                  Imported from Safe Transaction Service at {activityReview.retrievedAt}. Source
-                  history is unverified. Compatible approvals were checked locally:{" "}
-                  {activityReview.invalidApprovals} invalid and{" "}
-                  {activityReview.unsupportedApprovals} unsupported records omitted. Current owner
-                  eligibility and nonce are checked separately below.
-                </p>
-              )}
               <p className="review-approval-status" data-testid="review-approval-status">
                 {matchingInspection
                   ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
@@ -4689,6 +4683,7 @@ export function App() {
                     explanation && (
                       <TransactionExplanation
                         key={explanation.safeTxHash}
+                        compact
                         explanation={explanation}
                         nativeCurrency={proposalChain}
                         frozenContractEvidence={
@@ -4705,39 +4700,99 @@ export function App() {
                   {requiresNativeBatchRuntime(proposal) && nativeBatchProof && (
                     <NativeBatchProof proof={nativeBatchProof} />
                   )}
-                  <TransactionFields proposal={proposal} />
+                  {activityReview?.hash === proposal.safeTxHash && (
+                    <p className="review-source-note">
+                      Imported proposal. Source history is unverified.
+                    </p>
+                  )}
+                  {proposal.transaction.operation === 1 && (
+                    <p
+                      className="delegate-note review-risk-note"
+                      data-testid="review-delegate-warning"
+                    >
+                      Delegatecall runs target code using the Safe’s storage. Review its target and
+                      complete calldata before approving.
+                    </p>
+                  )}
+                  {(proposal.transaction.safeTxGas !== "0" ||
+                    proposal.transaction.baseGas !== "0" ||
+                    proposal.transaction.gasPrice !== "0" ||
+                    proposal.transaction.gasToken !== zeroAddress ||
+                    proposal.transaction.refundReceiver !== zeroAddress) && (
+                    <p className="review-risk-note" data-testid="review-refund-warning">
+                      Custom gas or refund settings.{" "}
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          const details = transactionDataElement.current;
+                          if (!details) return;
+                          details.open = true;
+                          const summary = details.querySelector("summary");
+                          summary?.focus();
+                          summary?.scrollIntoView({ block: "center" });
+                        }}
+                      >
+                        Review transaction data
+                      </button>
+                    </p>
+                  )}
                   <div className="proposal-hash">
-                    <span className="eyebrow">SAFE TRANSACTION HASH</span>
+                    <div className="proposal-hash-heading">
+                      <span className="eyebrow">SAFE TRANSACTION HASH</span>
+                      <button
+                        className="icon-button"
+                        type="button"
+                        aria-label="Refresh account check"
+                        title="Refresh account check"
+                        disabled={busy}
+                        onClick={() => void inspect(proposal)}
+                      >
+                        <Icon name="refresh" />
+                      </button>
+                    </div>
                     <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
                   </div>
-                  <div className="review-file-actions">
-                    <button
-                      className="text-button"
-                      data-testid="export-proposal"
-                      type="button"
-                      onClick={() =>
-                        downloadJson(
-                          `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
-                          proposal,
-                        )
-                      }
-                    >
-                      Download proposal <Icon name="arrowDown" />
-                    </button>
-                    <button
-                      className="text-button"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void inspect(proposal)}
-                    >
-                      Refresh account check <Icon name="refresh" />
-                    </button>
-                  </div>
-                  <p className="field-note">
-                    Send the proposal file to another owner; they can open it in Safu and return an
-                    approval file. Download collected approvals before leaving this review; they are
-                    kept only in this tab and cleared on navigation.
-                  </p>
+                  <details
+                    key={`transaction-data:${proposal.safeTxHash}`}
+                    ref={transactionDataElement}
+                    className="review-transaction-data"
+                    data-testid="transaction-data-disclosure"
+                  >
+                    <summary>
+                      Transaction data <span>All signed fields and proposal file</span>
+                    </summary>
+                    {activityReview?.hash === proposal.safeTxHash && (
+                      <p className="message" data-testid="imported-activity-review">
+                        Imported from Safe Transaction Service at {activityReview.retrievedAt}.
+                        Source history is unverified. Compatible approvals were checked locally:{" "}
+                        {activityReview.invalidApprovals} invalid and{" "}
+                        {activityReview.unsupportedApprovals} unsupported records omitted. Current
+                        owner eligibility and nonce are checked separately.
+                      </p>
+                    )}
+                    <TransactionFields proposal={proposal} showDelegateWarning={false} />
+                    <div className="review-file-actions">
+                      <button
+                        className="text-button"
+                        data-testid="export-proposal"
+                        type="button"
+                        onClick={() =>
+                          downloadJson(
+                            `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
+                            proposal,
+                          )
+                        }
+                      >
+                        Download proposal <Icon name="arrowDown" />
+                      </button>
+                    </div>
+                    <p className="field-note">
+                      Send the proposal file to another owner; they can open it in Safu and return
+                      an approval file. Download collected approvals before leaving this review;
+                      they are kept only in this tab and cleared on navigation.
+                    </p>
+                  </details>
                   {quorumCollected
                     ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
                     : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}

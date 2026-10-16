@@ -1,3 +1,4 @@
+import { revealTokenReviewDetails, revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -308,9 +309,11 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await page.getByTestId("transaction-value").fill("1.000001");
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor();
+    await revealTokenReviewDetails(page);
     assert.equal((await page.getByTestId("token-review-units").innerText()).trim(), "1000001");
     assert.equal((await page.getByTestId("token-review-decimals").innerText()).trim(), "6");
     const downloadPromise = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const downloaded = await downloadPromise;
     const path = await downloaded.path();
@@ -367,6 +370,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await directSend.page.getByTestId("transaction-value").fill("1.000001");
     await directSend.page.getByTestId("compose-proposal").click();
     await directSend.page.getByTestId("transaction-review").waitFor();
+    await revealTokenReviewDetails(directSend.page);
     assert.equal(
       (await directSend.page.getByTestId("token-review-units").innerText()).trim(),
       "1000001",
@@ -376,6 +380,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       "6",
     );
     const directDownload = directSend.page.waitForEvent("download");
+    await revealExactTransactionFields(directSend.page);
     await directSend.page.getByTestId("export-proposal").click();
     const directPath = await (await directDownload).path();
     assert.ok(directPath);

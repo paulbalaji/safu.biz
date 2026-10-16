@@ -613,19 +613,22 @@ export function TokenTransferReview({
           <dt>Recipient</dt>
           <dd data-testid="token-review-recipient">{recipient}</dd>
         </div>
-        <div>
-          <dt>Amount (base units)</dt>
-          <dd data-testid="token-review-units">{baseUnits}</dd>
-        </div>
-        <div>
-          <dt>Observed decimals</dt>
-          <dd data-testid="token-review-decimals">{snapshot.decimals}</dd>
-        </div>
       </dl>
-      <p className="field-note">
-        Token details read at block {snapshot.blockNumber}. The symbol is reported by the contract.
-        Safe execution does not confirm how many tokens arrive.
-      </p>
+      <p className="field-note">Contract-reported symbol. Delivered amount is unverified.</p>
+      <details className="token-review-details" data-testid="token-review-details">
+        <summary>Token details</summary>
+        <dl>
+          <div>
+            <dt>Amount (base units)</dt>
+            <dd data-testid="token-review-units">{baseUnits}</dd>
+          </div>
+          <div>
+            <dt>Observed decimals</dt>
+            <dd data-testid="token-review-decimals">{snapshot.decimals}</dd>
+          </div>
+        </dl>
+        <p className="field-note">Token details read at block {snapshot.blockNumber}.</p>
+      </details>
     </section>
   );
 }

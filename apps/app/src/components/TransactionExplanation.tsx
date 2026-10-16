@@ -16,6 +16,7 @@ interface Props {
   nativeCurrency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
   allowLookups?: boolean;
+  compact?: boolean;
 }
 
 function nativeValue(value: string, currency: NativeCurrency | undefined) {
@@ -182,12 +183,14 @@ function CallDetails({
   explanation,
   frozenContractEvidence,
   allowLookups,
+  compact = false,
 }: {
   call: Call;
   currency: NativeCurrency | undefined;
   explanation: ProposalExplanation;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
   allowLookups: boolean;
+  compact?: boolean;
 }) {
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
@@ -209,10 +212,12 @@ function CallDetails({
             <code>{call.to}</code>
           </dd>
         </div>
-        <div>
-          <dt>{call.operation === 1 ? "Raw value field" : "Native value"}</dt>
-          <dd>{nativeValue(call.value, currency)}</dd>
-        </div>
+        {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (
+          <div>
+            <dt>{call.operation === 1 ? "Raw value field" : "Native value"}</dt>
+            <dd>{nativeValue(call.value, currency)}</dd>
+          </div>
+        )}
       </dl>
       {standards.length > 0 && (
         <p className="explanation-evidence">
@@ -300,11 +305,12 @@ export function TransactionExplanation({
   nativeCurrency,
   frozenContractEvidence,
   allowLookups = true,
+  compact = false,
 }: Props) {
   const call = explanation.root;
   return (
     <section
-      className="transaction-explanation"
+      className={`transaction-explanation${compact ? " compact-explanation" : ""}`}
       aria-labelledby="transaction-explanation-heading"
       data-testid="transaction-explanation"
     >
@@ -316,19 +322,23 @@ export function TransactionExplanation({
           <h2 id="transaction-explanation-heading" data-testid="explanation-action">
             {title(call, nativeCurrency)}
           </h2>
-          <p>
-            {call.children !== undefined
-              ? call.status === "incomplete"
-                ? `${call.children.length} expanded ${call.children.length === 1 ? "call" : "calls"} · interpretation incomplete`
-                : `${call.children.length} ${call.children.length === 1 ? "call" : "calls"} in encoded order`
-              : call.data === "0x"
-                ? "Empty calldata"
-                : `${call.selector ? `${call.selector} · ` : ""}${(call.data.length - 2) / 2} calldata bytes`}
-          </p>
+          {(!compact || call.data !== "0x") && (
+            <p>
+              {call.children !== undefined
+                ? call.status === "incomplete"
+                  ? `${call.children.length} expanded ${call.children.length === 1 ? "call" : "calls"} · interpretation incomplete`
+                  : `${call.children.length} ${call.children.length === 1 ? "call" : "calls"} in encoded order`
+                : call.data === "0x"
+                  ? "Empty calldata"
+                  : `${call.selector ? `${call.selector} · ` : ""}${(call.data.length - 2) / 2} calldata bytes`}
+            </p>
+          )}
         </div>
-        <span className="explanation-operation">
-          {call.operation === 1 ? "DELEGATECALL" : "CALL"}
-        </span>
+        {(!compact || call.operation === 1 || call.data !== "0x") && (
+          <span className="explanation-operation">
+            {call.operation === 1 ? "DELEGATECALL" : "CALL"}
+          </span>
+        )}
       </div>
       <CallDetails
         call={call}
@@ -336,6 +346,7 @@ export function TransactionExplanation({
         explanation={explanation}
         frozenContractEvidence={frozenContractEvidence}
         allowLookups={allowLookups}
+        compact={compact}
       />
       <p className="explanation-footnote">
         This explains the calldata, not an execution result. The exact signed fields follow below.

@@ -1,3 +1,7 @@
+import {
+  revealDecodingOptions,
+  revealExactTransactionFields,
+} from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -834,6 +838,7 @@ async function main() {
     );
     assert.deepEqual(sourceRequests.slice(sourcesBeforeBrowser), [delegate.toLowerCase()]);
     async function exactImplementationFields() {
+      await revealExactTransactionFields(implementationPage);
       assert.equal(Object.keys(implementationProposal.transaction).length, 10);
       await Promise.all(
         Object.entries(implementationProposal.transaction).map(async ([field, value]) => {
@@ -860,6 +865,7 @@ async function main() {
         url.searchParams.get("mode") === "eip1967-implementation"
       );
     });
+    await revealDecodingOptions(implementationPage.getByTestId("lookup-implementation-abi"));
     const [observedResponse, captured] = await Promise.all([
       implementationResponse,
       capturedResponse,
@@ -926,6 +932,7 @@ async function main() {
     );
     await exactImplementationFields();
     const downloadEvent = implementationPage.waitForEvent("download");
+    await revealExactTransactionFields(implementationPage);
     await implementationPage.getByTestId("export-proposal").click();
     const downloadPath = await (await downloadEvent).path();
     assert.ok(downloadPath);

@@ -1,4 +1,4 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -77,6 +77,7 @@ function manualProposal(
   });
 }
 async function signedFields(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
       const element = page.getByTestId(`review-${field}`);
@@ -608,6 +609,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     await signedFields(page, proposal);
     await page.getByTestId("native-batch-proof").locator("summary").click();
     const exported = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const exportPath = await (await exported).path();
     assert.ok(exportPath);

@@ -54,6 +54,24 @@ A denser interface must still retain errors, units, network disambiguation and
 visible next actions. Do not make users dismiss routine explanatory panels before
 they can work.
 
+Review defaults keep the full Safe address, network, quorum snapshot and Safe
+transaction hash visible. The transaction summary leads into the existing approval
+and execution stages. Transaction data contains every signed field and the proposal
+file; token details contain exact units, observed decimals and block provenance.
+These disclosures change presentation only. Delegatecall and custom gas/refund
+warnings stay outside them, with a direct action to inspect customized fields.
+Manual decoder controls and provider notes are secondary; automatic root ABI
+enrichment remains mounted, and interpretations, ambiguity, errors and cancellation
+remain visible. Standalone offline transaction details retain their full raw view.
+
+Default mobile Review was measured separately from deliberately expanded raw/batch
+fixtures. A synthetic native transfer's approval action moved from about 2,000 px
+to 870 px on a 390 px viewport. An unconnected token transfer uses about 1,028 px;
+complex batches retain more content. These are controlled layout measurements,
+not production timing or a promise that every proposal fits one screen. Native
+checks separately open the actual disclosures and retain complete field/hash,
+signature, quorum, refusal, focus and request-budget assertions.
+
 ## Ordered functional gaps
 
 These are distinct milestones with independent consumers and acceptance gates.

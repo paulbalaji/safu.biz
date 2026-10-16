@@ -1,4 +1,32 @@
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
+
+async function revealDisclosure(disclosure: Locator) {
+  await disclosure.waitFor();
+  if ((await disclosure.getAttribute("open")) === null)
+    await disclosure.locator(":scope > summary").click();
+}
+
+/** Inspect signed bytes through Review's visible secondary disclosure. */
+export async function revealExactTransactionFields(page: Page) {
+  await revealDisclosure(page.getByTestId("transaction-data-disclosure"));
+  await page.getByTestId("review-data").waitFor();
+}
+
+/** Inspect the frozen token precision and provenance through its disclosure. */
+export async function revealTokenReviewDetails(page: Page) {
+  await revealDisclosure(page.getByTestId("token-review-details"));
+  await page.getByTestId("token-review-units").waitFor();
+}
+
+/** Reveal the options belonging to one explicit manual decode control. */
+export async function revealDecodingOptions(control: Locator) {
+  await revealDisclosure(
+    control.locator(
+      "xpath=ancestor::details[@data-testid='function-decode-options' or @data-testid='abi-decode-options'][1]",
+    ),
+  );
+  await control.waitFor();
+}
 
 /** Follow the visible account navigation; never acknowledge a review-exit guard. */
 export async function openAccountSection(

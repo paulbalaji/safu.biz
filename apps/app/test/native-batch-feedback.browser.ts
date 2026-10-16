@@ -1,4 +1,4 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -330,6 +330,7 @@ async function localError(page: Page, width: number) {
   return bounds;
 }
 async function exactReview(page: Page) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("transaction-review").waitFor();
   await Promise.all(
     Object.entries(expected.transaction).map(async ([field, value]) => {

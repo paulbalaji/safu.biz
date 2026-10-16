@@ -6,7 +6,14 @@ import { createServer } from "node:http";
 import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit, type Browser, type Page } from "playwright";
-import { createProposal, parseProposal, safeTypedData } from "@safu/core";
+import {
+  createProposal,
+  ownerSignatureSchema,
+  parseProposal,
+  safeTypedData,
+  validateOwnerSignatures,
+  type SafeProposal,
+} from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, numberToHex, parseAbi, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -191,6 +198,20 @@ async function settleBalance(page: Page) {
 async function expectPath(page: Page, path: string) {
   await page.waitForURL(`${origin}${path}`);
   assert.equal(urlPath(page), path);
+}
+async function assertVisibleTransactionFields(page: Page, expected: SafeProposal) {
+  await page.getByTestId("review-to").waitFor({ state: "visible" });
+  await serial(Object.entries(expected.transaction), async ([field, value]) => {
+    const element = page.getByTestId(`review-${field}`);
+    assert.equal(await element.isVisible(), true, `${field} is visible after revealing data`);
+    if (field === "data") assert.equal(await element.inputValue(), value);
+    else if (field === "operation")
+      assert.equal(
+        await element.innerText(),
+        `${value} · ${value === 0 ? "CALL" : "DELEGATECALL"}`,
+      );
+    else assert.equal(await element.innerText(), String(value));
+  });
 }
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -495,6 +516,63 @@ async function run(browser: Browser, engine: string, width: number) {
       path: resolve(outputDirectory, `account-routes-${engine}-${width}-approval-review.png`),
       fullPage: true,
     });
+    // Native disclosure toggles reveal the exact proposal without changing
+    // genuine collected approvals, quorum eligibility, scope or network work.
+    const transactionData = page.getByTestId("transaction-data-disclosure");
+    assert.equal(await transactionData.getAttribute("open"), null);
+    assert.equal(await page.getByTestId("review-to").isVisible(), false);
+    const beforeDisclosure = {
+      calls: calls.length,
+      wallet: walletCalls,
+      signatures: await page.getByTestId("signature-output").inputValue(),
+      quorum: await page.getByTestId("approval-count").innerText(),
+      snapshot: await page.getByTestId("approval-snapshot").innerText(),
+      simulationDisabled: await page.getByTestId("simulate-execution").isDisabled(),
+    };
+    const exactApprovals = await validateOwnerSignatures(
+      proposal,
+      ownerSignatureSchema.array().parse(JSON.parse(beforeDisclosure.signatures)),
+      owners.map((owner) => owner.address),
+    );
+    assert.deepEqual(
+      exactApprovals,
+      await validateOwnerSignatures(
+        proposal,
+        approvals,
+        owners.map((owner) => owner.address),
+      ),
+    );
+    const transactionDataSummary = transactionData.locator(":scope > summary");
+    await transactionDataSummary.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await transactionData.getAttribute("open"), "");
+    await assertVisibleTransactionFields(page, proposal);
+    assert.equal(await page.getByTestId("proposal-hash").innerText(), proposal.safeTxHash);
+    await transactionDataSummary.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await transactionData.getAttribute("open"), null);
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    assert.equal(await page.getByTestId("review-to").isVisible(), false);
+    assert.equal(
+      await page.getByTestId("signature-output").inputValue(),
+      beforeDisclosure.signatures,
+    );
+    assert.equal(await page.getByTestId("approval-count").innerText(), beforeDisclosure.quorum);
+    assert.equal(
+      await page.getByTestId("approval-snapshot").innerText(),
+      beforeDisclosure.snapshot,
+    );
+    assert.equal(
+      await page.getByTestId("simulate-execution").isDisabled(),
+      beforeDisclosure.simulationDisabled,
+    );
+    assert.equal(calls.length, beforeDisclosure.calls, "Data disclosure adds no API requests");
+    assert.equal(walletCalls, beforeDisclosure.wallet, "Data disclosure never queries a wallet");
     await expectPath(page, detail);
     assert.equal(inspections, 1);
     // Ordinary focus fragments never clear or prompt away collected approvals.
@@ -633,16 +711,32 @@ async function run(browser: Browser, engine: string, width: number) {
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor();
     assert.equal(await page.getByTestId("proposal-hash").innerText(), tokenTransfer.safeTxHash);
-    assert.equal(await page.getByTestId("review-to").innerText(), tokenTransfer.transaction.to);
-    assert.equal(await page.getByTestId("review-value").innerText(), "0");
-    assert.equal(
-      await page.getByTestId("review-data").inputValue(),
-      tokenTransfer.transaction.data,
-    );
     await page.screenshot({
       path: resolve(outputDirectory, `account-routes-${engine}-${width}-token-review.png`),
       fullPage: true,
     });
+    await page.getByTestId("transaction-data-disclosure").locator(":scope > summary").click();
+    await assertVisibleTransactionFields(page, tokenTransfer);
+    await page.getByTestId("transaction-data-disclosure").locator(":scope > summary").click();
+    const tokenDetails = page.getByTestId("token-review-details");
+    assert.equal(await tokenDetails.getAttribute("open"), null);
+    assert.equal(await page.getByTestId("token-review-units").isVisible(), false);
+    assert.equal(
+      await page.getByTestId("token-review-contract").innerText(),
+      tokenTransfer.transaction.to,
+    );
+    assert.equal(await page.getByTestId("token-review-recipient").innerText(), otherSafe);
+    const beforeTokenDetails = { calls: calls.length, wallet: walletCalls };
+    await tokenDetails.locator(":scope > summary").click();
+    await page.getByTestId("token-review-units").waitFor({ state: "visible" });
+    assert.equal(await page.getByTestId("token-review-units").innerText(), "1234567");
+    assert.equal(await page.getByTestId("token-review-decimals").innerText(), "6");
+    assert.ok((await tokenDetails.innerText()).includes("block 123"));
+    await tokenDetails.locator(":scope > summary").click();
+    assert.equal(await tokenDetails.getAttribute("open"), null);
+    assert.equal(await page.getByTestId("proposal-hash").innerText(), tokenTransfer.safeTxHash);
+    assert.equal(calls.length, beforeTokenDetails.calls, "Token details add no API requests");
+    assert.equal(walletCalls, beforeTokenDetails.wallet, "Token details never query a wallet");
     await page.getByTestId("edit-transaction").click();
     assert.equal(await page.getByTestId("send-asset").inputValue(), proposal.transaction.to);
     const beforeNativeSelection = calls.length;
@@ -662,16 +756,13 @@ async function run(browser: Browser, engine: string, width: number) {
     await page.getByTestId("transaction-review").waitFor();
     assert.equal(await page.getByTestId("proposal-hash").innerText(), nativeTransfer.safeTxHash);
     assert.notEqual(nativeTransfer.safeTxHash, tokenTransfer.safeTxHash);
-    assert.equal(await page.getByTestId("review-to").innerText(), otherSafe);
-    assert.equal(
-      await page.getByTestId("review-value").innerText(),
-      nativeTransfer.transaction.value,
-    );
-    assert.equal(await page.getByTestId("review-data").inputValue(), "0x");
     await page.screenshot({
       path: resolve(outputDirectory, `account-routes-${engine}-${width}-native-review.png`),
       fullPage: true,
     });
+    await page.getByTestId("transaction-data-disclosure").locator(":scope > summary").click();
+    await assertVisibleTransactionFields(page, nativeTransfer);
+    await page.getByTestId("transaction-data-disclosure").locator(":scope > summary").click();
     assert.equal(inspections, 4);
     allowInspection = false;
     // A slow account read is cancelled before another account may become active.
@@ -727,6 +818,20 @@ async function run(browser: Browser, engine: string, width: number) {
       blockedBackStayLeave: true,
       blockedForwardStayLeave: true,
       reviewFocusPreservesApprovals: true,
+      transactionDataDisclosure: {
+        defaultClosed: true,
+        keyboardToggle: true,
+        exactFieldsVisibleOnReveal: true,
+        exactVerifiedApprovalsPreserved: true,
+        quorumAndSimulationGatePreserved: true,
+        noExtraApiOrWalletRequests: true,
+      },
+      tokenDetailsDisclosure: {
+        defaultClosed: true,
+        exactUnitsDecimalsAndBlockOnReveal: true,
+        contractRecipientAndHashPreserved: true,
+        noExtraApiOrWalletRequests: true,
+      },
       tokenSendModeFence: true,
       assetSelection: {
         noExtraReads: true,

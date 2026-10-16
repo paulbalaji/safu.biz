@@ -1,4 +1,4 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -493,6 +493,7 @@ async function ready(f: Awaited<ReturnType<typeof start>>) {
   );
 }
 async function exact(page: Page) {
+  await revealExactTransactionFields(page);
   assert.equal(
     (await page.getByTestId("proposal-hash").textContent())?.trim(),
     proposal.safeTxHash,

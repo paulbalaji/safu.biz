@@ -1,4 +1,8 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import {
+  revealTokenReviewDetails,
+  revealExactTransactionFields,
+  openTransactionAction,
+} from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -259,6 +263,42 @@ try {
   await page.getByTestId("transaction-value").fill("1.234567");
   await page.getByTestId("compose-proposal").click();
   await page.getByTestId("token-transfer-review").waitFor();
+  assert.equal(await page.getByTestId("token-review-details").getAttribute("open"), null);
+  assert.equal(await page.getByTestId("token-review-units").isVisible(), false);
+  assert.equal(await page.getByTestId("token-review-contract").isVisible(), true);
+  assert.equal(await page.getByTestId("token-review-recipient").isVisible(), true);
+  assert.equal(
+    (await page.locator("#token-transfer-heading").innerText()).replace(/\s+/g, " ").trim(),
+    "Transfer 1.234567 TEST",
+  );
+  const compactTokenGeometry: unknown[] = [];
+  await [320, 390, 768, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+    await previousWidth;
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const geometry = await page.evaluate(() => {
+      const action = document.querySelector("[data-testid=sign-proposal]");
+      if (!action) throw new Error("Missing owner action");
+      return {
+        width: innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        actionTop: action.getBoundingClientRect().top,
+        actionBottom: action.getBoundingClientRect().bottom,
+        documentHeight: document.documentElement.scrollHeight,
+      };
+    });
+    assert.equal(geometry.overflow, false);
+    compactTokenGeometry.push(geometry);
+    await page.screenshot({
+      path: join(output, `token-review-${width}-compact.png`),
+      fullPage: true,
+    });
+  }, Promise.resolve());
+  await writeFile(
+    join(output, "token-review-compact-geometry.json"),
+    JSON.stringify(compactTokenGeometry, null, 2) + "\n",
+  );
+  await revealTokenReviewDetails(page);
   assert.equal((await page.getByTestId("token-review-units").textContent())?.trim(), "1234567");
   const first = proposals.at(-1);
   assert.ok(first);
@@ -269,6 +309,10 @@ try {
     first.transaction.data,
     `0xa9059cbb${recipient.slice(2).toLowerCase().padStart(64, "0")}${1234567n.toString(16).padStart(64, "0")}`,
   );
+  assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
+  assert.equal(await page.getByTestId("review-data").isVisible(), false);
+  assert.equal(await page.getByTestId("proposal-hash").isVisible(), true);
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(first.transaction).map(async ([field, value]) => {
       const displayed = page.getByTestId(`review-${field}`);
@@ -374,6 +418,7 @@ try {
     await page.getByTestId("transaction-value").fill(example.amount);
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("token-transfer-review").waitFor();
+    await revealTokenReviewDetails(page);
     assert.equal((await page.getByTestId("token-review-units").textContent())?.trim(), "7");
     assert.equal(
       (await page.getByTestId("token-review-decimals").textContent())?.trim(),
@@ -498,6 +543,7 @@ try {
   await page.getByTestId("token-transfer-review").waitFor();
   assert.equal(proposals.at(-1)?.safe, anotherSafe);
   assert.equal(proposals.at(-1)?.chainId, 8453);
+  await revealTokenReviewDetails(page);
   assert.equal((await page.getByTestId("token-review-units").textContent())?.trim(), "7");
   await page.getByTestId("edit-transaction").click();
   await page.getByTestId("cancel-transaction").click();

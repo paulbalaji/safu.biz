@@ -1,3 +1,4 @@
+import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -472,6 +473,7 @@ try {
   assert.equal(compact, evidenceText);
   assert.ok(Buffer.byteLength(compact) <= 1024 * 1024);
   const proposalDownload = page.waitForEvent("download");
+  await revealExactTransactionFields(page);
   await page.getByTestId("export-proposal").click();
   const proposalPath = await (await proposalDownload).path();
   assert.ok(proposalPath);

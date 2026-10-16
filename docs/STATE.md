@@ -21,7 +21,13 @@ verification gates. It does not attest a deployed public-chain account.
   nonce ordering and snapshot-qualified position labels replace generic raw rows.
   Send selects current observed assets without another paste; switching clears
   amount/calldata and preserves recipient. Send/contract/batch refusals reveal
-  Review above fixed mobile navigation. [The parity audit](safe-ui-parity.md)
+  Review above fixed mobile navigation. Review keeps transaction meaning, full
+  hash and relevant warnings prominent. Exact signed fields and proposal export,
+  token observation metadata and manual decoder options have separate disclosures.
+  Delegatecall and custom gas/refund warnings remain visible; opening transaction
+  data changes no proposal, approval, request or execution state. Automatic ABI
+  enrichment stays mounted and its results/errors remain visible.
+  [The parity audit](safe-ui-parity.md)
   separates this existing-workflow pass from further functional milestones.
 
 - Read-only work starts automatically for visible token holdings, settled valid

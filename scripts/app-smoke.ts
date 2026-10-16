@@ -1,4 +1,10 @@
-import { openAccountSection, openTransactionAction } from "../apps/app/test/account-ui-fixture.js";
+import {
+  revealTokenReviewDetails,
+  revealDecodingOptions,
+  revealExactTransactionFields,
+  openAccountSection,
+  openTransactionAction,
+} from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -920,6 +926,7 @@ async function proposalHandoff(
     await proposer.getByTestId("compose-proposal").click();
     await proposer.getByTestId("transaction-review").waitFor();
     const proposalDownload = proposer.waitForEvent("download");
+    await revealExactTransactionFields(proposer);
     await proposer.getByTestId("export-proposal").click();
     const proposalPath = join(directory, "handoff-proposal.json");
     await (await proposalDownload).saveAs(proposalPath);
@@ -960,6 +967,7 @@ async function proposalHandoff(
       (await approver.getByTestId("proposal-hash").textContent())?.trim(),
       proposal.safeTxHash,
     );
+    await revealExactTransactionFields(approver);
     await Promise.all(
       Object.entries(proposal.transaction).map(async ([field, value]) => {
         const item = approver.getByTestId(`review-${field}`);
@@ -1833,6 +1841,7 @@ async function main() {
     assert.equal(await page.getByTestId("review-data").inputValue(), proposal.transaction.data);
     await responsiveView(page, "review");
     const proposalDownload = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const proposalPath = join(directory, "proposal.json");
     await (await proposalDownload).saveAs(proposalPath);
@@ -1949,6 +1958,7 @@ async function main() {
       }
       await responsiveView(page, `explanation-${fixture.name}`);
       const download = page.waitForEvent("download");
+      await revealExactTransactionFields(page);
       await page.getByTestId("export-proposal").click();
       const filename = join(directory, `explanation-${fixture.name}.json`);
       await (await download).saveAs(filename);
@@ -2019,6 +2029,7 @@ async function main() {
     await importProposal(page, candidateProposal);
     await page.getByTestId("transaction-review").waitFor();
     assert.equal(functionLookups.length, 0);
+    await revealDecodingOptions(page.getByTestId("lookup-function"));
     await page.getByTestId("lookup-function").click();
     await eventually(
       async () => assert.equal(await page.getByTestId("function-candidate").count(), 2),
@@ -2049,12 +2060,14 @@ async function main() {
       candidateProposal.safeTxHash,
     );
     const candidateDownload = page.waitForEvent("download");
+    await revealExactTransactionFields(page);
     await page.getByTestId("export-proposal").click();
     const candidateFile = join(directory, "function-candidates-proposal.json");
     await (await candidateDownload).saveAs(candidateFile);
     assert.deepEqual(JSON.parse(await readFile(candidateFile, "utf8")), candidateProposal);
     await responsiveView(page, "function-candidates");
     lookupMode = "held";
+    await revealDecodingOptions(page.getByTestId("lookup-function"));
     await page.getByTestId("lookup-function").click();
     await eventually(async () => assert.equal(heldLookupStarted, true), Date.now() + 5000);
     const nextCandidate = createProposal({
@@ -2083,6 +2096,7 @@ async function main() {
     );
     lookupMode = "unavailable";
     const lookupErrorsBefore = browserErrors.length;
+    await revealDecodingOptions(page.getByTestId("lookup-function"));
     await page.getByTestId("lookup-function").click();
     await page.getByTestId("function-lookup-error").waitFor();
     assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
@@ -3449,6 +3463,7 @@ async function main() {
       await page.getByTestId("compose-proposal").click();
       await page.getByTestId("transaction-review").waitFor();
       const review = page.getByTestId("token-transfer-review");
+      await revealTokenReviewDetails(page);
       assert.equal(
         (await review.getByTestId("token-review-contract").textContent())?.trim(),
         tokenAddress,
@@ -3509,6 +3524,7 @@ async function main() {
         current.safeTxHash,
       );
       const exported = page.waitForEvent("download");
+      await revealExactTransactionFields(page);
       await page.getByTestId("export-proposal").click();
       const path = join(directory, `token-proposal-${tokenIndex}.json`);
       await (await exported).saveAs(path);
@@ -3583,7 +3599,13 @@ async function main() {
           "not every claimed token or balance change",
         ),
       );
-      assert.ok((await review.textContent())?.includes("does not confirm how many tokens arrive"));
+      assert.equal(
+        await review
+          .getByText("Contract-reported symbol. Delivered amount is unverified.", { exact: true })
+          .isVisible(),
+        true,
+        "Safe execution does not establish token delivery, and the caveat stays visible",
+      );
       await page.getByTestId("acknowledge-submission").click();
       await page.getByTestId("submitted-transaction").waitFor({ state: "detached" });
       if (tokenIndex === 0) await leaveCollectedReview(page, current, "2 / 2");

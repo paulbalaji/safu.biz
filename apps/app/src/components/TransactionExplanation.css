@@ -277,3 +277,18 @@
     font-size: 19px;
   }
 }
+
+.explanation-decode-options > summary {
+  color: var(--muted);
+}
+.explanation-decode-options-body {
+  margin-top: 12px;
+}
+.compact-explanation .explanation-heading {
+  margin-bottom: 14px;
+}
+@media (max-width: 600px) {
+  .compact-explanation {
+    padding: 16px;
+  }
+}

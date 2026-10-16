@@ -187,18 +187,18 @@
   overflow-wrap: anywhere;
 }
 .token-review {
-  padding: 25px;
+  padding: 20px;
   border-bottom: 1px solid var(--line);
   background: #eef1e5;
 }
 .token-review h2 {
-  margin-block: 10px 22px;
+  margin-block: 8px 14px;
   font-size: 23px;
 }
 .token-review dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px 22px;
+  gap: 12px 18px;
   margin: 0;
 }
 .token-review dl > div {
@@ -207,7 +207,7 @@
 .token-review dt {
   font-size: 11px;
   color: var(--muted);
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .token-review dd {
   margin: 0;
@@ -219,6 +219,17 @@
 }
 .token-review .field-note {
   margin-bottom: 0;
+}
+.token-review-details {
+  margin-top: 12px;
+}
+.token-review-details > summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+}
+.token-review-details > dl {
+  margin-top: 12px;
 }
 @media (max-width: 620px) {
   .tracked-token-actions {
@@ -244,7 +255,7 @@
     padding: 16px;
   }
   .token-review {
-    padding: 21px;
+    padding: 18px;
   }
   .tracked-token-heading {
     gap: 12px;

@@ -1,4 +1,5 @@
 import {
+  revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
   openActivityStorage,
@@ -516,6 +517,7 @@ async function review(page: Page) {
   );
 }
 async function fields(page: Page) {
+  await revealExactTransactionFields(page);
   await Object.entries(proposal.transaction).reduce<Promise<void>>(async (step, [name, value]) => {
     await step;
     const field = page.getByTestId(`review-${name}`);
@@ -1608,7 +1610,8 @@ try {
         await refreshed;
         await page.waitForFunction(() =>
           [...document.querySelectorAll<HTMLButtonElement>("button")].some(
-            (button) => button.textContent?.trim() === "Refresh account check" && !button.disabled,
+            (button) =>
+              button.getAttribute("aria-label") === "Refresh account check" && !button.disabled,
           ),
         );
         if (mode === "future" || mode === "consumed")
@@ -2348,6 +2351,8 @@ try {
           () =>
             document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "0 / 2",
         );
+        assert.equal(await page.locator(".review-source-note").isVisible(), true);
+        await revealExactTransactionFields(page);
         assert.match(
           await page.getByTestId("imported-activity-review").innerText(),
           /1 invalid and 2 unsupported/,

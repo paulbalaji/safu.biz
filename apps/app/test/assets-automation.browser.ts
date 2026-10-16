@@ -1,3 +1,4 @@
+import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -290,6 +291,7 @@ const suggestion = (page: Page, token: string) =>
 const details = (page: Page, token: string) =>
   page.locator(`[data-testid="asset-details-row"][data-token="${token}"]`);
 async function verifyReview(page: Page, expected: SafeProposal) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("transaction-review").waitFor();
   assert.equal(
     (await page.getByTestId("proposal-hash").textContent())?.trim(),

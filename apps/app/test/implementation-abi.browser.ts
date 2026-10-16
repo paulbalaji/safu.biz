@@ -1,4 +1,6 @@
 import {
+  revealDecodingOptions,
+  revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
   openTransactionAction,
@@ -221,6 +223,7 @@ async function importProposal(page: Page, proposal: SafeProposal, name = "propos
   );
 }
 async function unchanged(page: Page, proposal: SafeProposal) {
+  await revealExactTransactionFields(page);
   await Promise.all(
     Object.entries(proposal.transaction).map(async ([field, value]) => {
       const element = page.getByTestId(`review-${field}`);
@@ -326,7 +329,7 @@ try {
     await page.getByTestId("account-overview").waitFor();
     await page
       .getByTestId("token-discovery-status")
-      .filter({ hasText: "0 assets from 0 indexed records." })
+      .filter({ hasText: "No additional assets found." })
       .waitFor();
     await openActivityCategory(page, "pending");
     await page
@@ -378,6 +381,7 @@ try {
   );
   assert.equal(requests[0]?.kind, "direct");
   const originalDirect = await directResult().innerHTML();
+  await revealDecodingOptions(implementationLookup());
   await implementationLookup().focus();
   await page.keyboard.press("Enter");
   await implementationResult().waitFor();
@@ -402,14 +406,17 @@ try {
     "Compatible direct ABI suppresses the directory fallback",
   );
   mode = "empty";
+  await revealDecodingOptions(direct());
   await direct().click();
   await page.getByTestId("function-lookup-result").first().waitFor();
+  await revealDecodingOptions(page.getByTestId("lookup-function").first());
   await page.getByTestId("lookup-function").first().click();
   await page.getByTestId("function-lookup-result").first().waitFor();
   assert.equal(await directResult().count(), 1);
   assert.equal(await implementationResult().count(), 1);
   await unchanged(page, initial);
   mode = "ordinary";
+  await revealDecodingOptions(direct());
   await direct().click();
   await directResult().getByTestId("contract-abi-candidate").waitFor();
   assert.equal(await directResult().innerHTML(), originalDirect);
@@ -428,6 +435,7 @@ try {
     await previous;
     mode = selected;
     const requestsBefore = requests.length;
+    await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationError().waitFor();
     assert.equal(await implementationResult().count(), 0);
@@ -444,6 +452,7 @@ try {
   await (["empty", "incomplete"] as const).reduce<Promise<void>>(async (previous, selected) => {
     await previous;
     mode = selected;
+    await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationResult().waitFor();
     assert.equal(await page.getByTestId(`implementation-abi-${selected}`).count(), 1);
@@ -455,6 +464,7 @@ try {
     args: [owner, 7n],
   });
   await importProposal(page, make(transfer));
+  await revealDecodingOptions(implementationLookup());
   await implementationLookup().click();
   await implementationResult().waitFor();
   assert.equal(await implementationResult().getByTestId("implementation-abi-candidate").count(), 2);
@@ -467,8 +477,10 @@ try {
   await (["direct", "implementation"] as const).reduce<Promise<void>>(async (previous, kind) => {
     await previous;
     await importProposal(page, initial);
+    await revealDecodingOptions(direct());
     await direct().click();
     await directResult().waitFor();
+    await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationResult().waitFor();
     holding = kind;
@@ -512,6 +524,7 @@ try {
       await openAccount();
       await importProposal(page, initial);
       holding = kind;
+      await revealDecodingOptions(kind === "direct" ? direct() : implementationLookup());
       await (kind === "direct" ? direct() : implementationLookup()).click();
       const pending = await takeHeld();
       assert.ok(pending);
@@ -533,6 +546,7 @@ try {
     await openAccount();
     await importProposal(page, initial);
     holding = kind;
+    await revealDecodingOptions(kind === "direct" ? direct() : implementationLookup());
     await (kind === "direct" ? direct() : implementationLookup()).click();
     const pending = await takeHeld();
     assert.ok(pending);
@@ -554,6 +568,7 @@ try {
     await importProposal(page, initial);
     holding = kind;
     const before = cancelledRequests.length;
+    await revealDecodingOptions(kind === "direct" ? direct() : implementationLookup());
     await (kind === "direct" ? direct() : implementationLookup()).click();
     const pending = await takeHeld();
     assert.ok(pending);
@@ -581,8 +596,10 @@ try {
   // Full long arguments/provenance and local refusal remain readable at four widths.
   mode = "long";
   await importProposal(page, make(longCalldata));
+  await revealDecodingOptions(direct());
   await direct().click();
   await directResult().waitFor();
+  await revealDecodingOptions(implementationLookup());
   await implementationLookup().click();
   await implementationResult().waitFor();
   await implementationResult()
@@ -609,6 +626,7 @@ try {
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
     await page.setViewportSize({ width, height: 900 });
+    await revealDecodingOptions(implementationLookup());
     await implementationLookup().scrollIntoViewIfNeeded();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -619,6 +637,7 @@ try {
       fullPage: true,
     });
     mode = "badslot";
+    await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationError().waitFor();
     const bounds = await implementationError().evaluate((element) => {
@@ -637,6 +656,7 @@ try {
     assert.equal(await directResult().count(), 1);
     await page.screenshot({ path: join(output, `implementation-error-${width}.png`) });
     mode = "long";
+    await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationResult().waitFor();
     await implementationResult()
@@ -668,6 +688,7 @@ try {
   assert.equal(await directResult().count(), 1);
   assert.equal(await implementationLookup().count(), 1);
   const frozenDirect = await directResult().innerHTML();
+  await revealDecodingOptions(implementationLookup());
   await implementationLookup().click();
   await implementationResult().waitFor();
   assert.equal(await directResult().innerHTML(), frozenDirect);
@@ -735,9 +756,13 @@ try {
     window.dispatchEvent(new StorageEvent("storage", { key: "safu.safe-activity.v1" }));
   }, offline);
   await openActivityCategory(page);
-  await page.getByTestId("toggle-activity-details").first().waitFor();
+  const offlineDetails = (hash: SafeProposal["safeTxHash"]) =>
+    page
+      .locator(`[data-testid=safe-activity-row][data-proposal-hash="${hash}"]`)
+      .getByTestId("toggle-activity-details");
+  await offlineDetails(initial.safeTxHash).waitFor();
   const offlineRequests = requests.length;
-  await page.getByTestId("toggle-activity-details").first().click();
+  await offlineDetails(initial.safeTxHash).click();
   assert.equal(
     await page
       .getByTestId("activity-calldata-details")
@@ -745,7 +770,8 @@ try {
       .count(),
     0,
   );
-  await page.getByTestId("toggle-activity-details").nth(1).click();
+  await openActivityCategory(page);
+  await offlineDetails(batch.safeTxHash).click();
   await page.locator("[data-call-path='0'] > summary").click();
   assert.equal(
     await page.getByTestId("activity-calldata-details").locator("[data-testid^=lookup-]").count(),

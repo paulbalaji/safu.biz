@@ -1,4 +1,5 @@
 import {
+  revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
   openTransactionAction,
@@ -400,6 +401,7 @@ async function localError(page: Page, name: string) {
   return bounds;
 }
 async function exactReview(page: Page) {
+  await revealExactTransactionFields(page);
   await page.getByTestId("transaction-review").waitFor();
   await Promise.all(
     Object.entries(expected.transaction).map(async ([field, value]) => {

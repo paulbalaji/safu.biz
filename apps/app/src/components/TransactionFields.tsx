@@ -1,6 +1,12 @@
 import type { SafeProposal } from "@safu/core";
 
-export function TransactionFields({ proposal }: { proposal: SafeProposal }) {
+export function TransactionFields({
+  proposal,
+  showDelegateWarning = true,
+}: {
+  proposal: SafeProposal;
+  showDelegateWarning?: boolean;
+}) {
   const transaction = proposal.transaction;
   const fields = [
     ["to", "Transaction target", transaction.to],
@@ -50,7 +56,7 @@ export function TransactionFields({ proposal }: { proposal: SafeProposal }) {
         rows={3}
         spellCheck={false}
       />
-      {transaction.operation === 1 && (
+      {showDelegateWarning && transaction.operation === 1 && (
         <p className="delegate-note">
           Delegatecall runs target code using the Safe’s storage. Review its target and complete
           calldata before approving.
