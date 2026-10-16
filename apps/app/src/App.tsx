@@ -688,7 +688,7 @@ export function App() {
         setActivityMessage(
           activityQueueRef.current.length
             ? `Safes remain saved. ${activityQueueRef.current.length} transaction categories are not imported. Continue explicitly when the source and browser storage are available.`
-            : "Safe transaction pages imported. These are partial source snapshots, not a live queue.",
+            : "Transaction import checks finished. Each category shows what was available.",
         );
     } catch (failure) {
       if (token === activityRevision.current)
