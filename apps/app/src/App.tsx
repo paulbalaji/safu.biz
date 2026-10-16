@@ -862,8 +862,8 @@ export function App() {
       setInspection(undefined);
     }
     setPending("inspection");
+    const signal = imported?.signal ?? requestSignal();
     try {
-      const signal = imported?.signal ?? requestSignal();
       signal.throwIfAborted();
       const state = await api.inspect(next, signal);
       signal.throwIfAborted();
@@ -932,9 +932,11 @@ export function App() {
     } catch (failure) {
       if (token === revision.current)
         setError(
-          failure instanceof AppError
-            ? failure.message
-            : "Could not inspect this transaction. Try again.",
+          imported && signal.aborted
+            ? "The transaction check was cancelled or took too long. Your input is unchanged."
+            : failure instanceof AppError
+              ? failure.message
+              : "Could not inspect this transaction. Try again.",
         );
     } finally {
       if (token === revision.current) setPending(undefined);

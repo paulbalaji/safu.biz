@@ -414,6 +414,33 @@ try {
   await page.getByTestId("app-error").filter({ hasText: "does not match" }).waitFor();
   assert.equal(await page.getByTestId("transaction-review").count(), 0);
   assert.equal(await page.getByTestId("proposal-import").inputValue(), evidenceText);
+  await page.evaluate(() => {
+    const original = AbortSignal.timeout;
+    AbortSignal.timeout = (milliseconds: number) =>
+      original(milliseconds === 25_000 ? 150 : milliseconds);
+    window.addEventListener(
+      "safu-test-restore-timeout",
+      () => {
+        AbortSignal.timeout = original;
+      },
+      { once: true },
+    );
+  });
+  mode = "held";
+  holdReached = newHold();
+  await page.getByTestId("import-proposal").click();
+  await waitForHold();
+  await page.getByTestId("app-error").waitFor();
+  assert.match(
+    await page.getByTestId("app-error").innerText(),
+    /cancelled or took too long.*input is unchanged/,
+    "A fresh inspection timeout must preserve the same input and explain its deadline",
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("safu-test-restore-timeout")));
+  assert.equal(await page.getByTestId("transaction-review").count(), 0);
+  assert.equal(await page.getByTestId("proposal-import").inputValue(), evidenceText);
+  assert.equal(await page.getByTestId("import-proposal").isEnabled(), true);
+  for (const release of releases.splice(0)) release();
   mode = "held";
   holdReached = newHold();
   await page.getByTestId("import-proposal").click();
@@ -546,6 +573,7 @@ try {
   assert.deepEqual(pageErrors, []);
   results.cases = {
     pendingFileCannotMislabelPreviousInput: true,
+    freshInspectionDeadlineExplained: true,
     rejectedFileDoesNotMislabelPreviousInput: true,
     failedInspectionAtomic: true,
     mismatchedInspectionAtomic: true,
