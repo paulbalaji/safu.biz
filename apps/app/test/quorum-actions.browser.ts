@@ -1,0 +1,705 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type BrowserContext, type Page } from "playwright";
+import {
+  browserSimulationRequestSchema,
+  createProposal,
+  encodeExecuteTransaction,
+  parseProposal,
+  safeTypedData,
+  validateAndPackSignatures,
+  type SafeProposal,
+} from "@safu/core";
+import { numberToHex, zeroAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+// Built-app presentation/lifecycle witness with real local EOA signatures and
+// controlled API/wallet responses. This does not prove EVM execution or inclusion.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(project, "apps/app/dist");
+const output = process.env.SAFU_QUORUM_SCREENSHOTS;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error("Set SAFU_QUORUM_SCREENSHOTS to an absolute scratch directory outside the repo");
+await mkdir(output, { recursive: true });
+const safe = "0x4444444444444444444444444444444444444444";
+const recipient = "0x5555555555555555555555555555555555555555";
+const alice = privateKeyToAccount(numberToHex(1, { size: 32 }));
+const bob = privateKeyToAccount(numberToHex(2, { size: 32 }));
+const payer = privateKeyToAccount(numberToHex(3, { size: 32 }));
+const proposal = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    to: recipient,
+    value: "7",
+    data: "0x",
+    operation: 0,
+    safeTxGas: "19",
+    baseGas: "23",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+    nonce: "7",
+  },
+});
+const signatures = await Promise.all(
+  [alice, bob].map(async (owner) => ({
+    owner: owner.address,
+    signature: await owner.signTypedData(safeTypedData(proposal)),
+  })),
+);
+const packed = await validateAndPackSignatures(
+  proposal,
+  signatures,
+  [alice.address, bob.address],
+  2,
+);
+const blockHash = numberToHex(123, { size: 32 });
+const sentHash = numberToHex(999, { size: 32 });
+const errors: string[] = [];
+const unexpected: string[] = [];
+const ledger: { path: string; body?: unknown; snapshotMode: string }[] = [];
+const walletCalls: string[] = [];
+let account = payer.address;
+let chain = 31337;
+let rejectSignature = false;
+let mode: "current" | "stale" | "unknown" | "removed" | "inconsistent" = "current";
+const snapshot = (next: SafeProposal) => ({
+  chainId: next.chainId,
+  safe: next.safe,
+  version: "1.5.0",
+  blockNumber: "123",
+  nonce: mode === "stale" || mode === "inconsistent" ? "8" : "7",
+  owners: mode === "removed" ? [alice.address, payer.address] : [alice.address, bob.address],
+  threshold: 2,
+  contractHash: next.safeTxHash,
+  nonceMatches: mode !== "stale",
+});
+const server = createServer(async (request, response) => {
+  try {
+    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const file = resolve(dist, pathname === "/" ? "index.html" : `.${pathname}`);
+    if (relative(dist, file).startsWith("..")) {
+      response.writeHead(404).end();
+      return;
+    }
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+      ".woff2": "font/woff2",
+    };
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(await readFile(file));
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+const measurements: unknown[] = [];
+
+async function frames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+async function start(context: BrowserContext) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", (error) => {
+    if (errors.length < 16) errors.push(error.message);
+  });
+  await page.exposeFunction("quorumWalletRequest", async (input: unknown) => {
+    assert.ok(
+      input && typeof input === "object" && "method" in input && typeof input.method === "string",
+    );
+    const method = input.method;
+    walletCalls.push(method);
+    assert.ok(walletCalls.length <= 128, "Wallet request budget");
+    if (method === "eth_requestAccounts" || method === "eth_accounts") return [account];
+    if (method === "eth_chainId") return numberToHex(chain);
+    if (method === "eth_signTypedData_v4") {
+      if (rejectSignature) return { rejected: true };
+      assert.equal(account, alice.address);
+      return signatures[0]?.signature;
+    }
+    if (method === "eth_sendTransaction") {
+      assert.ok("params" in input && Array.isArray(input.params));
+      assert.deepEqual(input.params, [
+        {
+          from: payer.address,
+          to: safe,
+          data: encodeExecuteTransaction(proposal, packed),
+          value: "0x0",
+          gas: "0x493e0",
+          gasPrice: "0x1",
+          chainId: "0x7a69",
+          type: "0x0",
+        },
+      ]);
+      return sentHash;
+    }
+    throw new Error(`Unexpected wallet method: ${method}`);
+  });
+  await page.addInitScript(() => {
+    Reflect.set(window, "ethereum", {
+      on() {},
+      removeListener() {},
+      request(input: unknown) {
+        const bridge: unknown = Reflect.get(window, "quorumWalletRequest");
+        if (typeof bridge !== "function") throw new Error("Missing controlled wallet bridge");
+        return Promise.resolve(bridge(input)).then((result: unknown) => {
+          if (result && typeof result === "object" && "rejected" in result)
+            throw { code: 4001, message: "Controlled owner rejection" };
+          return result;
+        });
+      },
+    });
+  });
+  await page.route("**/*", async (route) => {
+    try {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) {
+        unexpected.push(url.origin);
+        await route.abort();
+        return;
+      }
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      const body: unknown = route.request().postDataJSON();
+      if (ledger.length >= 128) throw new Error("API request budget exceeded");
+      ledger.push({ path: url.pathname, snapshotMode: mode, ...(body === null ? {} : { body }) });
+      if (url.pathname === "/api/chains")
+        return route.fulfill({
+          json: {
+            chains: [
+              {
+                chainId: 31337,
+                name: "Local fixture",
+                nativeCurrencySymbol: "ETH",
+                nativeCurrencyDecimals: 18,
+              },
+            ],
+          },
+        });
+      if (url.pathname === "/api/safe") {
+        assert.equal(url.searchParams.get("chainId"), "31337");
+        assert.equal(url.searchParams.get("address"), safe);
+        const {
+          chainId,
+          safe: currentSafe,
+          version,
+          blockNumber,
+          nonce,
+          owners,
+          threshold,
+        } = snapshot(proposal);
+        return route.fulfill({
+          json: { chainId, safe: currentSafe, version, blockNumber, nonce, owners, threshold },
+        });
+      }
+      if (url.pathname === "/api/balance")
+        return route.fulfill({
+          json: { chainId: 31337, safe, blockNumber: "123", balance: "1000000000000000000" },
+        });
+      if (url.pathname === "/api/proposal/inspect") {
+        const next = parseProposal(body);
+        assert.equal(next.safeTxHash, proposal.safeTxHash);
+        if (mode === "unknown")
+          return route.fulfill({
+            status: 503,
+            json: { error: { code: "busy", message: "Account check unavailable." } },
+          });
+        return route.fulfill({ json: snapshot(next) });
+      }
+      if (url.pathname === "/api/proposal/simulate") {
+        const request = browserSimulationRequestSchema.parse(body);
+        assert.deepEqual(request.proposal, proposal);
+        assert.equal(request.packedSignatures, packed);
+        assert.equal(request.sender, payer.address);
+        return route.fulfill({
+          json: {
+            state: snapshot(proposal),
+            sender: payer.address,
+            data: encodeExecuteTransaction(proposal, packed),
+            gas: "300000",
+            gasPrice: "1",
+            blockHash,
+            attestation: {
+              safe,
+              version: "1.5.0",
+              variant: "Safe",
+              proxyCodeHash: blockHash,
+              singleton: recipient,
+              singletonCodeHash: blockHash,
+              blockNumber: "123",
+            },
+          },
+        });
+      }
+      if (url.pathname === "/api/execution")
+        return route.fulfill({
+          json: { chainId: 31337, safe, transactionHash: sentHash, status: "pending" },
+        });
+      unexpected.push(url.pathname);
+      return route.fulfill({
+        status: 404,
+        json: { error: { code: "not_found", message: "Unexpected fixture request" } },
+      });
+    } catch (error) {
+      if (errors.length < 16)
+        errors.push(error instanceof Error ? error.message : "Unknown fixture route error");
+      await route.fulfill({
+        status: 500,
+        json: {
+          error: { code: "fixture_error", message: "Controlled fixture refused this request." },
+        },
+      });
+    }
+  });
+  await page.goto(origin);
+  await page.getByTestId("open-transaction-home").click();
+  await page.getByTestId("proposal-file").setInputFiles({
+    name: "proposal.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(proposal)),
+  });
+  await page.waitForFunction(
+    (text) =>
+      document.querySelector<HTMLTextAreaElement>("[data-testid=proposal-import]")?.value === text,
+    JSON.stringify(proposal),
+  );
+  await page.getByTestId("import-proposal").click();
+  await page.getByTestId("transaction-review").waitFor();
+  return page;
+}
+async function imports(page: Page, count: 1 | 2) {
+  await page.getByTestId("approval-files").setInputFiles({
+    name: "approvals.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(signatures.slice(0, count))),
+  });
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === `${n} / 2`,
+    count,
+  );
+  await frames(page);
+}
+async function connect(page: Page, execution: boolean, expected = true) {
+  const trigger = execution
+    ? page.getByRole("button", { name: "Connect wallet for fees", exact: true })
+    : page
+        .locator("section[data-testid=owner-approval]")
+        .getByRole("button", { name: "Connect wallet", exact: true });
+  await trigger.click();
+  await page
+    .getByTestId("wallet-chooser")
+    .getByTestId("wallet-option")
+    .filter({ hasText: "Legacy browser wallet" })
+    .click();
+  await page.waitForFunction(() => !document.querySelector("[data-testid=wallet-chooser]"));
+  if (!expected) {
+    await page
+      .getByText(
+        "Switch your wallet to chain 31337, then reconnect. Safu will not switch networks automatically.",
+        { exact: true },
+      )
+      .waitFor();
+    return;
+  }
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".wallet-chip")?.textContent?.includes("Change wallet") ||
+      document.querySelector("[data-testid=execution-actions]")?.textContent?.includes("0x"),
+  );
+  await frames(page);
+}
+async function refresh(page: Page) {
+  const response = page.waitForResponse(
+    (result) => new URL(result.url()).pathname === "/api/proposal/inspect",
+  );
+  await page.getByRole("button", { name: "Refresh account check", exact: true }).click();
+  await response;
+  await frames(page);
+}
+async function details(page: Page) {
+  assert.equal(
+    await page
+      .getByRole("heading", { name: "Review transaction", level: 1, exact: true })
+      .isVisible(),
+    true,
+  );
+  await Promise.all(
+    Object.entries(proposal.transaction).map(async ([field, value]) => {
+      const element = page.getByTestId(`review-${field}`);
+      assert.equal(await element.isVisible(), true, `Signed ${field} visible`);
+      assert.equal(
+        field === "data" ? await element.inputValue() : (await element.textContent())?.trim(),
+        field === "operation" ? "0 · CALL" : String(value),
+      );
+    }),
+  );
+  assert.equal((await page.locator(".review-safe-address").textContent())?.trim(), safe);
+  assert.equal(
+    (await page.getByTestId("proposal-hash").textContent())?.trim(),
+    proposal.safeTxHash,
+  );
+  assert.equal(
+    await page.getByTestId("sign-proposal").count(),
+    1,
+    "One signing control is mounted",
+  );
+}
+async function geometry(page: Page, complete: boolean) {
+  const result = await page.evaluate(() => {
+    const execution = document.querySelector("[data-testid=execution-actions]");
+    const collection = document.querySelector(".approval-collection");
+    const owner = document.querySelector("section[data-testid=owner-approval]");
+    const hash = document.querySelector("[data-testid=proposal-hash]");
+    if (!execution || !collection || !owner || !hash) throw new Error("Review regions missing");
+    const action = execution.querySelector("button:not(:disabled)") ?? execution;
+    return {
+      width: innerWidth,
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      executionFirst: Boolean(
+        execution.compareDocumentPosition(collection) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      ownerFirst: Boolean(
+        owner.compareDocumentPosition(collection) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      fieldsFirst:
+        [...document.querySelectorAll(".signed-fields [data-testid], [data-testid=review-data]")]
+          .length === 10 &&
+        [
+          ...document.querySelectorAll(".signed-fields [data-testid], [data-testid=review-data]"),
+        ].every(
+          (field) =>
+            Boolean(field.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+            Boolean(field.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING),
+        ),
+      hashFirst:
+        Boolean(hash.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        Boolean(hash.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING),
+      hashToAction: action.getBoundingClientRect().top - hash.getBoundingClientRect().bottom,
+    };
+  });
+  measurements.push({ complete, ...result });
+  assert.equal(result.overflow, false);
+  assert.equal(result.fieldsFirst, true);
+  assert.equal(result.hashFirst, true);
+  assert.equal(result.ownerFirst, true);
+  assert.equal(
+    result.executionFirst,
+    complete,
+    "A complete matching quorum puts execution before the collection",
+  );
+}
+
+try {
+  browser = await chromium.launch();
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  try {
+    const page = await start(context);
+    await details(page);
+    await geometry(page, false);
+    assert.equal(
+      await page.getByTestId("sign-proposal").isVisible(),
+      true,
+      "Incomplete0/2 foregrounds the owner action",
+    );
+    assert.deepEqual(walletCalls, [], "Opening a proposal never queries wallets");
+    await imports(page, 1);
+    await geometry(page, false);
+    assert.equal(
+      await page.getByTestId("sign-proposal").isVisible(),
+      true,
+      "Incomplete1/2 retains the owner-first action",
+    );
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    await imports(page, 1);
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "1 / 2",
+      "Duplicate owner is one approval",
+    );
+    await imports(page, 2);
+    const beforeBound = { api: ledger.length, wallet: walletCalls.length };
+    await page.getByTestId("approval-files").setInputFiles(
+      Array.from({ length: 17 }, (_, index) => ({
+        name: `excess-${index}.json`,
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(signatures)),
+      })),
+    );
+    await page.getByTestId("approval-error").filter({ hasText: "1 and 16" }).waitFor();
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeBound,
+      "Excess files preserve the collection without external work",
+    );
+    await details(page);
+    await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
+      await previous;
+      await page.setViewportSize({ width, height: 900 });
+      await frames(page);
+      await geometry(page, true);
+      assert.equal(
+        (await page.locator("body").innerText()).includes("\uFFFD"),
+        false,
+        "No replacement glyphs",
+      );
+      await page.screenshot({ path: resolve(output, `complete-${width}.png`), fullPage: true });
+    }, Promise.resolve());
+    assert.equal(
+      await page.getByTestId("sign-proposal").isVisible(),
+      true,
+      "Completing an already-open collection does not automatically collapse its owner action",
+    );
+    await page.getByTestId("owner-approval-disclosure").locator("summary").click();
+    assert.equal(
+      await page.getByTestId("sign-proposal").isVisible(),
+      false,
+      "Optional owner action can be collapsed without losing its mounted control",
+    );
+    await page.getByTestId("review-data").focus();
+    const keyboard: (string | null)[] = [];
+    await [0, 1, 2].reduce<Promise<void>>(async (previous) => {
+      await previous;
+      await page.keyboard.press("Tab");
+      keyboard.push(
+        await page.evaluate(
+          () =>
+            document.activeElement?.getAttribute("data-testid") ??
+            document.activeElement?.getAttribute("aria-label") ??
+            document.activeElement?.textContent?.trim() ??
+            null,
+        ),
+      );
+    }, Promise.resolve());
+    assert.deepEqual(
+      keyboard,
+      ["export-proposal", "Refresh account check", "execution-connect-wallet"],
+      "Keyboard order reaches explicit fee connection after the signed fields and exports",
+    );
+    const beforeChooser = ledger.length;
+    await page.getByRole("button", { name: "Connect wallet for fees", exact: true }).click();
+    await page.getByTestId("wallet-chooser").waitFor();
+    assert.deepEqual(walletCalls, []);
+    await page.keyboard.press("Escape");
+    assert.equal(ledger.length, beforeChooser, "Opening/cancelling wallet choice adds no RPC");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Connect wallet for fees", exact: true })
+        .evaluate((button) => button === document.activeElement),
+      true,
+    );
+    await connect(page, true);
+    assert.equal(walletCalls.filter((method) => method === "eth_requestAccounts").length, 1);
+    assert.equal(
+      walletCalls.some((method) => /sign|send|switch/i.test(method)),
+      false,
+    );
+    assert.equal(ledger.filter((entry) => entry.path.includes("simulate")).length, 0);
+    assert.ok(
+      (await page.getByTestId("execution-actions").innerText()).includes(payer.address),
+      "Full nonowner payer identity is visible",
+    );
+    assert.ok(
+      (await page.getByTestId("simulate-execution").getAttribute("class"))?.includes("button-dark"),
+      "Explicit simulation is primary before a checked plan",
+    );
+    await page.getByTestId("simulate-execution").click();
+    await page.getByTestId("simulation-summary").waitFor();
+    assert.ok(
+      (await page.getByTestId("execute-transaction").getAttribute("class"))?.includes(
+        "button-dark",
+      ),
+      "Explicit submission becomes primary only after checking",
+    );
+    assert.equal(await page.getByTestId("execute-transaction").isEnabled(), true);
+    await page
+      .getByTestId("approval-files")
+      .evaluate((input) => input.setAttribute("data-fixture-retained", "yes"));
+    await page.getByTestId("approval-files").focus();
+    await page
+      .getByTestId("remove-approval")
+      .last()
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await frames(page);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "1 / 2");
+    assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
+    assert.equal(
+      await page.getByTestId("simulation-summary").count(),
+      0,
+      "Removing quorum invalidates checked plan",
+    );
+    assert.equal(
+      await page.getByTestId("approval-files").getAttribute("data-fixture-retained"),
+      "yes",
+      "Presentation changes retain collection DOM/state",
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+      "approval-files",
+      "Quorum demotion does not lose keyboard focus",
+    );
+    await imports(page, 2);
+    mode = "removed";
+    await refresh(page);
+    await page.getByTestId("retained-approvals").waitFor();
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "1 / 2");
+    await geometry(page, false);
+    mode = "inconsistent";
+    await refresh(page);
+    await page.getByTestId("approval-stale").waitFor();
+    await geometry(page, false);
+    assert.equal(
+      await page.getByTestId("simulate-execution").isDisabled(),
+      true,
+      "A true nonceMatches flag cannot override a different actual nonce",
+    );
+    mode = "stale";
+    await refresh(page);
+    await page.getByTestId("approval-stale").waitFor();
+    await geometry(page, false);
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    mode = "unknown";
+    await refresh(page);
+    await page.getByTestId("approval-snapshot").filter({ hasText: "unavailable" }).waitFor();
+    await geometry(page, false);
+    assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
+    mode = "current";
+    await refresh(page);
+    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await page.getByTestId("simulate-execution").click();
+    await page.getByTestId("simulation-summary").waitFor();
+    await page.getByTestId("execute-transaction").click();
+    await page.getByTestId("submission-hash").filter({ hasText: sentHash }).waitFor();
+    assert.equal(walletCalls.filter((method) => method === "eth_sendTransaction").length, 1);
+    assert.equal(
+      walletCalls.some((method) => /sign|switch/i.test(method)),
+      false,
+      "A nonowner payer executes without owner signing or network fallback",
+    );
+    await page.close();
+  } finally {
+    await context.close();
+  }
+  account = alice.address;
+  const ownerContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    const page = await start(ownerContext);
+    await imports(page, 2);
+    await connect(page, true);
+    await page.getByTestId("connected-approval").waitFor();
+    assert.equal(
+      (await page.getByTestId("connected-approval").innerText()).trim(),
+      "An approval from this wallet is already in the collection.",
+    );
+    assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
+    assert.equal(
+      await page.getByTestId("sign-proposal").isDisabled(),
+      true,
+      "An already-collected owner is not asked for a redundant required signature",
+    );
+    await details(page);
+    await page.close();
+  } finally {
+    await ownerContext.close();
+  }
+  const rejectedContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    rejectSignature = true;
+    const page = await start(rejectedContext);
+    await connect(page, false);
+    await page.getByTestId("sign-proposal").waitFor({ state: "visible" });
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLButtonElement>("[data-testid=sign-proposal]")?.disabled ===
+        false,
+    );
+    const methodStart = walletCalls.length;
+    await page.getByTestId("sign-proposal").click();
+    await page.getByText("Signing was declined. No approval was saved.", { exact: true }).waitFor();
+    assert.deepEqual(
+      walletCalls.slice(methodStart).filter((method) => /sign/i.test(method)),
+      ["eth_signTypedData_v4"],
+      "Rejection has no alternate signing fallback",
+    );
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "0 / 2");
+    measurements.push({
+      rejectedSignatureFocus: await page.evaluate(() => ({
+        tag: document.activeElement?.tagName,
+        testId: document.activeElement?.getAttribute("data-testid"),
+        text: document.activeElement?.textContent?.trim().slice(0, 120),
+      })),
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLButtonElement>("[data-testid=sign-proposal]")?.disabled ===
+        false,
+    );
+    await frames(page);
+    await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+      "sign-proposal",
+      "Rejected signing can be retried through the ordinary keyboard order",
+    );
+    await page.close();
+  } finally {
+    rejectSignature = false;
+    await rejectedContext.close();
+  }
+  account = payer.address;
+  chain = 1;
+  const wrongChainContext = await browser.newContext({ viewport: { width: 320, height: 900 } });
+  try {
+    const page = await start(wrongChainContext);
+    await imports(page, 2);
+    await connect(page, true, false);
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
+    assert.ok((await page.getByTestId("execution-actions").innerText()).includes("network"));
+    assert.equal(
+      walletCalls.some((method) => /switch/i.test(method)),
+      false,
+    );
+    await page.close();
+  } finally {
+    await wrongChainContext.close();
+  }
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Quorum actions browser checks passed (controlled API/wallet, genuine local EOA signatures; no EVM execution claim).",
+  );
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    await new Promise<void>((done, fail) =>
+      server.close((error) => (error ? fail(error) : done())),
+    );
+  }
+  await writeFile(
+    resolve(output, "results.json"),
+    JSON.stringify({ measurements, ledger, walletCalls, errors, unexpected }, null, 2) + "\n",
+  );
+}
