@@ -1,4 +1,4 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import { openActivityCategory, openTransactionAction } from "./account-ui-fixture.js";
 import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -432,6 +432,7 @@ try {
       );
       await page.reload();
       await page.getByTestId("saved-safe-card").click();
+      await openActivityCategory(page, "pending");
       await page.getByTestId("toggle-activity-details").click();
       await page.getByTestId("activity-calldata-details").waitFor();
       await page.waitForTimeout(850);
