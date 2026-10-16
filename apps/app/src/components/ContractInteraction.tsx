@@ -22,6 +22,7 @@ interface Props {
   onChange(draft: ContractDraft): void;
   onLookupResult(draft: ContractDraft): void;
   onReview(call: EncodedContractCall): void;
+  reviewError?: string | undefined;
 }
 const reasons = {
   complex_inputs: "Arrays and tuples are not supported in this form.",
@@ -36,9 +37,12 @@ export function ContractInteraction({
   onChange,
   onLookupResult,
   onReview,
+  reviewError,
 }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  const [preparationError, setPreparationError] = useState<string>();
+  const displayedReviewError = preparationError ?? reviewError;
   const request = useRef<AbortController | undefined>(undefined);
   const revision = useRef(0);
   const lookupButton = useRef<HTMLButtonElement>(null);
@@ -87,12 +91,14 @@ export function ContractInteraction({
       stopLookup();
       onChange(next);
       setError(undefined);
+      setPreparationError(undefined);
     } catch (cause) {
       setError(cause instanceof AppError ? cause.message : "Check the contract address.");
     }
   }
   async function lookup() {
     if (disabled || pending) return;
+    setPreparationError(undefined);
     let target: string;
     try {
       target = safeAddress(draft.target);
@@ -136,6 +142,7 @@ export function ContractInteraction({
   function select(signature: string) {
     const next = choices.find((entry) => entry.signature === signature);
     setError(undefined);
+    setPreparationError(undefined);
     onChange({
       ...draft,
       signature,
@@ -156,14 +163,15 @@ export function ContractInteraction({
           value,
         ),
       });
-      setError(undefined);
+      setPreparationError(undefined);
     } catch (cause) {
-      setError(cause instanceof AppError ? cause.message : "Check this input.");
+      setPreparationError(cause instanceof AppError ? cause.message : "Check this input.");
     }
   }
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || pending || !draft.evidence || !selected?.supported) return;
+    setPreparationError(undefined);
     try {
       const encoded = encodeContractCall(
         {
@@ -174,10 +182,9 @@ export function ContractInteraction({
         },
         draft.evidence,
       );
-      setError(undefined);
       onReview(encoded);
     } catch (cause) {
-      setError(
+      setPreparationError(
         cause instanceof Error
           ? cause.message.slice(0, 240)
           : "Check every function input before reviewing.",
@@ -423,10 +430,21 @@ export function ContractInteraction({
           String and bytes inputs are limited to 4 KiB in total; prepared transaction imports have
           separate limits.
         </p>
+        {displayedReviewError && (
+          <p
+            className="contract-error"
+            role="alert"
+            id="contract-review-error"
+            data-testid="contract-review-error"
+          >
+            {displayedReviewError}
+          </p>
+        )}
         <button
           className="button button-dark"
           type="submit"
           data-testid="review-contract-transaction"
+          aria-describedby={displayedReviewError ? "contract-review-error" : undefined}
           disabled={disabled || pending || !selected?.supported}
         >
           Review transaction

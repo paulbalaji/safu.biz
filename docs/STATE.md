@@ -17,6 +17,9 @@ verification gates. It does not attest a deployed public-chain account.
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no background lookup.
+- Contract preparation and inspection failures appear beside Review, retaining
+  entered arguments and ABI evidence. Lookup failures stay by the lookup action;
+  encoding, supported inputs and existing fresh-account checks are unchanged.
 - Native and token Send show preparation and inspection errors beside Review,
   retaining inputs and clearing stale feedback on editing, retry or context change.
   Complete proposal fields, token units and current-account checks are unchanged.
