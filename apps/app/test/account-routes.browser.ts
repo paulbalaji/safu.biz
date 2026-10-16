@@ -384,6 +384,25 @@ async function run(browser: Browser, engine: string, width: number) {
           await page.getByTestId("activity-details-hash").innerText(),
           path.includes(historical.safeTxHash) ? historical.safeTxHash : proposal.safeTxHash,
         );
+        const categorySemantics = await page
+          .getByTestId("safe-activity")
+          .locator(".safe-activity-category")
+          .evaluateAll((elements) =>
+            elements.map((element) =>
+              ["role", "aria-labelledby", "id", "tabindex"].map((attribute) =>
+                element.getAttribute(attribute),
+              ),
+            ),
+          );
+        assert.deepEqual(
+          categorySemantics,
+          [
+            [null, null, null, null],
+            [null, null, null, null],
+          ],
+          "Standalone details never retain tab-panel semantics without tabs",
+        );
+        assert.equal(await page.getByTestId("safe-activity").getByRole("tab").count(), 0);
       } else if (path.endsWith("/history"))
         assert.equal(
           await page.getByTestId("activity-tab-history").getAttribute("aria-selected"),
