@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { chromium, webkit, type Locator } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
@@ -395,6 +395,113 @@ try {
           const page = await context.newPage();
           await page.clock.install({ time: clockNow });
           page.on("pageerror", (error) => errors.push(error.message));
+          async function transactionPopup(link: Locator, token: string) {
+            const popupReady = context.waitForEvent("page");
+            const popupBalance = context.waitForEvent("response", {
+              predicate: (response) => new URL(response.url()).pathname === "/api/balance",
+            });
+            const popupToken = context.waitForEvent("response", {
+              predicate: (response) => {
+                const url = new URL(response.url());
+                return url.pathname === "/api/token" && url.searchParams.get("token") === token;
+              },
+            });
+            // Observe rejection during earlier awaits; the original promises still fail below.
+            for (const pending of [popupReady, popupBalance, popupToken])
+              void pending.catch(() => undefined);
+            let stage = "modifier-click";
+            try {
+              await link.click({ modifiers: ["ControlOrMeta"] });
+              stage = "popup-acquisition";
+              const popup = await popupReady;
+              popup.on("pageerror", (error) => errors.push(error.message));
+              stage = "popup-content";
+              await popup.bringToFront();
+              await popup.getByTestId("activity-transaction-data").waitFor();
+              stage = "popup-responses";
+              await Promise.all([popupBalance, popupToken]);
+              return popup;
+            } catch (error) {
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              let diagnostic: unknown;
+              try {
+                diagnostic = await Promise.race([
+                  Promise.all(
+                    context
+                      .pages()
+                      .slice(0, 4)
+                      .map(async (candidate) => ({
+                        source: candidate === page,
+                        closed: candidate.isClosed(),
+                        state: await candidate.evaluate(() => ({
+                          path: location.pathname.slice(0, 300),
+                          readyState: document.readyState,
+                          visibility: document.visibilityState,
+                          focused: document.hasFocus(),
+                          elements: [
+                            "safe-context",
+                            "activity-transaction-data",
+                            "transaction-unavailable",
+                            "route-invalid",
+                            "cross-safe-inbox",
+                          ].map((id) => {
+                            const elements = document.querySelectorAll(`[data-testid="${id}"]`);
+                            return {
+                              id,
+                              count: elements.length,
+                              visible: [...elements].some((element) => {
+                                const style = getComputedStyle(element);
+                                return (
+                                  element.getClientRects().length > 0 &&
+                                  style.visibility !== "hidden" &&
+                                  style.display !== "none"
+                                );
+                              }),
+                            };
+                          }),
+                          storage: [
+                            "safu.saved-safes.v1",
+                            "safu.safe-activity.v1",
+                            "safu.tracked-tokens.v1",
+                          ].map((key) => {
+                            const value = localStorage.getItem(key);
+                            return { key, present: value !== null, characters: value?.length ?? 0 };
+                          }),
+                        })),
+                      })),
+                  ),
+                  new Promise<{ unavailable: true }>((done) => {
+                    timer = setTimeout(() => done({ unavailable: true }), 2_000);
+                  }),
+                ]);
+              } catch {
+                diagnostic = { unavailable: true };
+              } finally {
+                if (timer) clearTimeout(timer);
+              }
+              const serialized = JSON.stringify({
+                stage,
+                engine: engine.name(),
+                nativeMode,
+                width,
+                reads: reads.slice(0, 64),
+                errors: errors.slice(-8).map((value) => value.slice(0, 300)),
+                diagnostic,
+              });
+              const bounded =
+                Buffer.byteLength(serialized) <= 16_384 ? serialized : '{"unavailable":true}';
+              try {
+                await writeFile(
+                  `${output}/popup-failure-${engine.name()}-${nativeMode}-${width}.json`,
+                  bounded,
+                );
+                process.stderr.write(`OVERVIEW_POPUP_DIAGNOSTIC ${bounded}\n`);
+              } catch {
+                // Diagnostic I/O must not replace the original popup failure.
+              }
+              throw error;
+            }
+          }
           await page.goto(`${origin}/safes/1/${safe}`);
           await page
             .getByTestId("portfolio-usd-value")
@@ -692,22 +799,7 @@ try {
               "Passive ordering context does not request a wallet",
             );
             const beforeNavigation = [...reads];
-            const popupReady = context.waitForEvent("page");
-            const popupBalance = context.waitForEvent("response", {
-              predicate: (response) => new URL(response.url()).pathname === "/api/balance",
-            });
-            const popupToken = context.waitForEvent("response", {
-              predicate: (response) => {
-                const url = new URL(response.url());
-                return url.pathname === "/api/token" && url.searchParams.get("token") === third;
-              },
-            });
-            await rows.nth(2).click({ modifiers: ["ControlOrMeta"] });
-            const popup = await popupReady;
-            popup.on("pageerror", (error) => errors.push(error.message));
-            await popup.bringToFront();
-            await popup.getByTestId("activity-transaction-data").waitFor();
-            await Promise.all([popupBalance, popupToken]);
+            const popup = await transactionPopup(rows.nth(2), third);
             assert.equal(new URL(popup.url()).pathname, expectedPaths[2]);
             assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
             const popupReads = reads.slice(beforeNavigation.length);
@@ -791,22 +883,7 @@ try {
             });
             const path = `/safes/1/${safe}/transactions/${proposal.safeTxHash}`;
             assert.equal(await row.getAttribute("href"), path);
-            const popupReady = context.waitForEvent("page");
-            const popupBalance = context.waitForEvent("response", {
-              predicate: (response) => new URL(response.url()).pathname === "/api/balance",
-            });
-            const popupToken = context.waitForEvent("response", {
-              predicate: (response) => {
-                const url = new URL(response.url());
-                return url.pathname === "/api/token" && url.searchParams.get("token") === first;
-              },
-            });
-            await row.click({ modifiers: ["ControlOrMeta"] });
-            const popup = await popupReady;
-            popup.on("pageerror", (error) => errors.push(error.message));
-            await popup.bringToFront();
-            await popup.getByTestId("activity-transaction-data").waitFor();
-            await Promise.all([popupBalance, popupToken]);
+            const popup = await transactionPopup(row, first);
             assert.equal(new URL(popup.url()).pathname, path);
             assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
             const popupReads = reads.slice(beforeContacts.length);

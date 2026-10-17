@@ -653,8 +653,12 @@ try {
               const serialized = JSON.stringify(diagnostic);
               const bounded =
                 Buffer.byteLength(serialized) <= 16_384 ? serialized : '{"unavailable":true}';
-              await writeFile(resolve(output, `popup-timeout-${engine.name()}.json`), bounded);
-              process.stderr.write(`POPUP_TIMEOUT_DIAGNOSTIC ${bounded}\n`);
+              try {
+                await writeFile(resolve(output, `popup-timeout-${engine.name()}.json`), bounded);
+                process.stderr.write(`POPUP_TIMEOUT_DIAGNOSTIC ${bounded}\n`);
+              } catch {
+                // Diagnostic I/O must not replace the original popup failure.
+              }
               throw error;
             }
             assert.equal(new URL(popup.url()).pathname, exactPath);
