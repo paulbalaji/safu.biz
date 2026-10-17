@@ -10,11 +10,7 @@ import {
   type SafeProposal,
 } from "@safu/core";
 import { recoverPublishedEoaSignatures } from "@safu/core/approval-publication";
-import type {
-  PublicationPlan,
-  PublicationRequest,
-  PublisherDeployment,
-} from "@safu/core/publication-coordination";
+import type { PublicationPlan, PublicationRequest } from "@safu/core/publication-coordination";
 import { api, AppError } from "./api.js";
 import { downloadJson } from "./proposals.js";
 import { buildRoute, safeRoute } from "./account-routes.js";
@@ -77,7 +73,9 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
   const journal = useMemo(() => createPublicationJournal(), []);
   const [attempt, setAttempt] = useState<PublicationSubmission>();
   const [journalWarning, setJournalWarning] = useState<string>();
-  const [deployment, setDeployment] = useState<PublisherDeployment>();
+  const [configuration, setConfiguration] =
+    useState<Awaited<ReturnType<typeof api.publicationConfig>>>();
+  const deployment = configuration?.deployment ?? undefined;
   const [plan, setPlan] = useState<PublicationPlan>();
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -143,14 +141,14 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
     options.wallet?.chainId,
   ]);
   useEffect(() => {
-    setDeployment(undefined);
+    setConfiguration(undefined);
     setResult(undefined);
     if (!enabled || !options.account) return;
     const control = new AbortController();
     void api
       .publicationConfig(options.account.chainId, control.signal)
       .then((config) => {
-        if (!control.signal.aborted && config.deployment) setDeployment(config.deployment);
+        if (!control.signal.aborted) setConfiguration(config);
       })
       .catch(() => {
         if (!control.signal.aborted)
@@ -161,7 +159,13 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
   useEffect(() => () => operation.current?.abort(), []);
 
   useEffect(() => {
-    if (!deployment || !options.account || !options.active || document.visibilityState === "hidden")
+    if (
+      !deployment ||
+      !configuration?.discoveryAvailable ||
+      !options.account ||
+      !options.active ||
+      document.visibilityState === "hidden"
+    )
       return;
     const control = new AbortController();
     const hide = () => {
@@ -190,7 +194,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
       document.removeEventListener("visibilitychange", hide);
       setDiscovering(false);
     };
-  }, [deployment, accountKey, options.active, reload]);
+  }, [deployment, configuration?.discoveryAvailable, accountKey, options.active, reload]);
 
   function context(request: PublicationRequest) {
     const snapshot = current.current;
@@ -353,7 +357,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         refs = { ...refs, approvals: [...all.values()].slice(0, 32) };
       }
       let archived = false;
-      if (refs) {
+      if (refs && configuration?.archiveAvailable) {
         knownReferences.current.set(submitted.safeTxHash, refs);
         try {
           const retainedRefs = refs;
@@ -414,7 +418,14 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         );
     });
     return () => control.abort();
-  }, [attempt, deployment, options.foreground, receiptProposal?.safeTxHash, receiptRevision]);
+  }, [
+    attempt,
+    deployment,
+    configuration?.archiveAvailable,
+    options.foreground,
+    receiptProposal?.safeTxHash,
+    receiptRevision,
+  ]);
 
   async function open(record: PublishedRecord) {
     if (!deployment || !options.account || options.busy || working) return;
@@ -597,7 +608,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
     ) : null,
     activity: (
       <PublishedActivity
-        enabled={Boolean(deployment)}
+        enabled={Boolean(deployment && configuration?.discoveryAvailable)}
         busy={discovering || working}
         result={result}
         error={discoveryError}
