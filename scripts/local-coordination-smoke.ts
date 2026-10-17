@@ -293,6 +293,13 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
             .parse(JSON.parse(text));
           assert.equal(retained.transactionHash, expected.transactionHash);
           assert.equal(retained.calldataHash, expected.calldataHash);
+          const visibleVerifiedHashes = await page
+            .locator('[data-testid="verified-publication"] code:visible')
+            .allTextContents();
+          assert.ok(
+            visibleVerifiedHashes.every((value) => value.trim() === retained.transactionHash),
+            "A new pending publication must not reuse another transaction's verified banner",
+          );
           acceptedBeforeReceipt.push(retained.transactionHash);
           receiptRequests.push(retained.transactionHash);
           if (!heldReceipt) {
