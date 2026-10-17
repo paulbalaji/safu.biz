@@ -28,6 +28,7 @@ import {
   validateAndPackSignatures,
   ownerSignatureSchema,
   type OwnerSignature,
+  type SafeProposal,
 } from "@safu/core";
 import { encodeEoaSignaturePublication } from "@safu/core/approval-publication";
 import { publisherDeploymentSchema } from "@safu/core/publication-coordination";
@@ -160,6 +161,13 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   }[] = [];
   const api: { cohort: string; method: string; path: string; status?: number }[] = [];
   const methods: { cohort: string; method: string }[] = [];
+  const spamCase: {
+    proposal?: SafeProposal;
+    proposalPublication?: Hex;
+    nonOwnerApprovals: { owner: Address; hash: Hex }[];
+    reviewed?: boolean;
+    warning?: string;
+  } = { nonOwnerApprovals: [] };
   const acceptedBeforeReceipt: string[] = [];
   let heldReceipt: { hash: Hex; elapsedMs: number } | undefined;
   const receiptRequests: Hex[] = [];
@@ -863,11 +871,11 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     await context.close();
     await Promise.all(responseAudits);
   }
-  async function fields(page: Page) {
+  async function fields(page: Page, expected: SafeProposal = proposal) {
     await page.getByTestId("transaction-review").waitFor();
     await revealExactTransactionFields(page);
     await Promise.all(
-      Object.entries(proposal.transaction).map(async ([key, value]) => {
+      Object.entries(expected.transaction).map(async ([key, value]) => {
         const field = page.getByTestId(`review-${key}`);
         assert.equal(
           key === "data" ? await field.inputValue() : (await field.textContent())?.trim(),
@@ -878,7 +886,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     );
     assert.equal(
       (await page.getByTestId("proposal-hash").textContent())?.trim(),
-      proposal.safeTxHash,
+      expected.safeTxHash,
     );
   }
   async function connect(page: Page, execution = false) {
@@ -1120,6 +1128,97 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     checkpoint(
       "Fresh unrelated payer reconstructed the quorum and executed once with proven Safe event, nonce and recipient effect",
     );
+    // Public development nonowners deliberately exercise permissionless-source limits.
+    // These are actual chain publications, not wallet requests or mocked job pages.
+    const currentNonce = await client.readContract({
+      address: input.safe,
+      abi: safeAbi,
+      functionName: "nonce",
+    });
+    assert.equal(currentNonce, 1n);
+    const spamProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, nonce: currentNonce.toString(), value: "1" },
+    });
+    spamCase.proposal = spamProposal;
+    const actualOwners = await client.readContract({
+      address: input.safe,
+      abi: safeAbi,
+      functionName: "getOwners",
+    });
+    const nonOwners = Array.from({ length: 33 }, (_, offset) =>
+      mnemonicToAccount("test test test test test test test test test test test junk", {
+        addressIndex: offset + 6,
+      }),
+    );
+    assert.equal(new Set(nonOwners.map((value) => value.address)).size, 33);
+    assert.ok(nonOwners.every((value) => !actualOwners.includes(value.address)));
+    const publishingWallet = createWalletClient({
+      account: payer,
+      chain: foundry,
+      transport: http(input.rpcUrl, { retryCount: 0, timeout: 5000 }),
+    });
+    async function availabilityPublication(to: Address, data: Hex, label: string) {
+      const hash = await publishingWallet.sendTransaction({ to, data, value: 0n, gas: 500_000n });
+      const receipt = await client.waitForTransactionReceipt({ hash, timeout: 10_000 });
+      assert.equal(receipt.status, "success");
+      input.receipts.push({ label, hash, gasUsed: receipt.gasUsed.toString() });
+      return hash;
+    }
+    spamCase.proposalPublication = await availabilityPublication(
+      deployment.proposalPublisher.address,
+      encodeProposalPublication(spamProposal),
+      "Partial discovery fixture proposal",
+    );
+    async function publishNonOwner(index: number): Promise<void> {
+      const account = nonOwners[index];
+      if (!account) return;
+      const signature = {
+        owner: account.address,
+        signature: await account.signTypedData(safeTypedData(spamProposal)),
+      };
+      const hash = await availabilityPublication(
+        deployment.approvalPublisher.address,
+        await encodeEoaSignaturePublication(spamProposal, signature),
+        `Partial discovery nonowner ${index + 1}`,
+      );
+      spamCase.nonOwnerApprovals.push({ owner: account.address, hash });
+      return publishNonOwner(index + 1);
+    }
+    await publishNonOwner(0);
+    assert.equal(spamCase.nonOwnerApprovals.length, 33);
+    const partial = await freshPage(0, "198.51.100.214");
+    await partial.page.goto(
+      `${origin}/safes/31337/${input.safe}/transactions/${spamProposal.safeTxHash}`,
+    );
+    await fields(partial.page, spamProposal);
+    const warning =
+      "Approval discovery is incomplete. This review contains only the recovered references; missing approvals are not counted.";
+    await partial.page.getByText(warning, { exact: true }).waitFor();
+    await partial.page.getByTestId("approval-count").filter({ hasText: "0 / 2" }).waitFor();
+    assert.equal(await partial.page.getByTestId("simulate-execution").isDisabled(), true);
+    assert.equal(await partial.page.getByTestId("execute-transaction").isDisabled(), true);
+    assert.equal(
+      methods.filter((value) => value.cohort === "198.51.100.214").length,
+      0,
+      "Partial recovery must never prompt an owner or fee-paying wallet",
+    );
+    assert.equal(
+      await client.readContract({ address: input.safe, abi: safeAbi, functionName: "nonce" }),
+      1n,
+    );
+    assert.deepEqual(
+      await client.readContract({ address: input.safe, abi: safeAbi, functionName: "getOwners" }),
+      actualOwners,
+    );
+    spamCase.reviewed = true;
+    spamCase.warning = warning;
+    await Promise.all(responseAudits);
+    await closeContext("198.51.100.214", partial.context);
+    checkpoint(
+      "33 valid nonowner publications leave bounded partial recovery available, explicitly incomplete and at 0 / 2 eligible approvals without wallet requests",
+    );
     assert.equal(
       new Set(acceptedBeforeReceipt).size,
       3,
@@ -1212,6 +1311,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
             "Owned local Anvil, Worker, R2 and SQLite only; synthetic wallets, no public transactions or physical wallet acceptance",
           elapsedMs: Date.now() - started,
           proposal,
+          spamCase,
           references,
           checkpoints,
           receipts: input.receipts,
@@ -1243,6 +1343,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
         elapsedMs: Date.now() - started,
         proposalHash: proposal.safeTxHash,
         publications: 3,
+        additionalAvailabilityPublications: spamCase.nonOwnerApprovals.length + 1,
         executions: 1,
       }),
     );
@@ -1257,6 +1358,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
         unexpectedResponses,
         bodyAuditDiagnostics,
         checkpoints,
+        spamCase,
         failedReceiptRequests,
         rendererValidatedArtifacts,
         rendererReceipts: [...rendererReceipts],
@@ -1273,6 +1375,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           status: "failed",
           error: error instanceof Error ? error.stack : String(error),
           checkpoints,
+          spamCase,
           apiRequests: api,
           walletRequests: methods,
           acceptedBeforeReceipt,
