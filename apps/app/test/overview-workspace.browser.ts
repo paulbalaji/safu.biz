@@ -207,6 +207,7 @@ try {
             : "Treasury";
           await context.addInitScript(
             ({
+              origin: expectedOrigin,
               safe: selectedSafe,
               tokens: selectedTokens,
               name,
@@ -215,6 +216,7 @@ try {
               walletProbe,
               activity,
             }) => {
+              if (location.origin !== expectedOrigin) return;
               document.addEventListener(
                 "click",
                 (event) => {
@@ -301,6 +303,7 @@ try {
               }
             },
             {
+              origin,
               safe,
               tokens,
               name: safeName,

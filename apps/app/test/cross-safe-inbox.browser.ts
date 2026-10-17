@@ -105,6 +105,7 @@ async function setup(
   });
   await context.addInitScript(
     (seed) => {
+      if (location.origin !== seed.origin) return;
       localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
       localStorage.setItem(seed.activityKey, seed.raw);
       document.addEventListener(
@@ -164,7 +165,7 @@ async function setup(
         },
       });
     },
-    { bookmarks, raw, bookmarkKey, activityKey },
+    { origin, bookmarks, raw, bookmarkKey, activityKey },
   );
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
