@@ -30,6 +30,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [ ] Unify queue summaries, expanded actions and Review around the same core
       interpretation. Show useful amounts and human labels with exact data accessible.
 
+- [ ] Retain imported public evidence independently of the ten-minute import job:
+      implement a bounded per-Safe SQLite Durable Object archive with capture-local
+      pages, exact-hash retrieval, fixed retention and late-write fencing. This is
+      underway in an isolated branch; no public archive is activated.
+- [ ] Implement a distinct draft simulation path against owned Anvil fixtures:
+      preserve guards and refund policy, disclose simulated owner/threshold/nonce
+      assumptions, distinguish Safe failure from RPC success, and prove no persistent
+      chain changes. Personal Tenderly transport follows separately.
+
 ## Next product milestones
 
 - [ ] Persist versioned structural parsing and optional enrichment in finite

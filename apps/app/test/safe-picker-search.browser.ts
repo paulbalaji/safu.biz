@@ -1,4 +1,4 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import { openTransactionAction, revealExactTransactionFields } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -395,6 +395,59 @@ async function scenario(width: number) {
     await framesAndNoWork(page, before, walletBefore);
     await review(page);
     before = requests.length;
+    if (width >= 768) {
+      await revealExactTransactionFields(page);
+      const calldata = page.getByTestId("review-data");
+      await openPicker(page, width);
+      const bounds = await calldata.boundingBox();
+      assert.ok(bounds);
+      await calldata.evaluate((element) => {
+        element.addEventListener(
+          "pointerdown",
+          () => {
+            element.setAttribute(
+              "data-picker-open-at-pointer",
+              String(document.querySelector("[data-testid=safe-picker]")?.matches(":popover-open")),
+            );
+          },
+          { once: true },
+        );
+      });
+      await calldata.hover({ position: { x: bounds.width - 12, y: 12 } });
+      await page.mouse.down();
+      await frames(page);
+      await page.mouse.up();
+      assert.equal(await calldata.getAttribute("data-picker-open-at-pointer"), "true");
+      await page.getByTestId("safe-picker").waitFor({ state: "detached" });
+      await frames(page);
+      assert.equal(
+        await calldata.evaluate((element) => document.activeElement === element),
+        true,
+        "Light dismissal preserves focus on the background calldata field",
+      );
+      await retained(page);
+      await framesAndNoWork(page, before, walletBefore);
+    }
+    await openPicker(page, width);
+    const walletControl = page.locator("header .wallet-button");
+    await walletControl.click();
+    const chooser = page.getByTestId("wallet-chooser");
+    await chooser.waitFor();
+    await page.getByTestId("safe-picker").waitFor({ state: "detached" });
+    await frames(page);
+    assert.equal(await chooser.count(), 1, "One background action opens one wallet chooser");
+    assert.equal(
+      await chooser.evaluate((element) => element.contains(document.activeElement)),
+      true,
+      "Light dismissal does not steal focus from the newly opened wallet chooser",
+    );
+    await page.getByTestId("close-wallet-chooser").click();
+    assert.equal(
+      await walletControl.evaluate((element) => document.activeElement === element),
+      true,
+    );
+    await retained(page);
+    await framesAndNoWork(page, before, walletBefore);
     await openPicker(page, width);
     await search.fill("Operations");
     await page.getByTestId("safe-picker-option").click();

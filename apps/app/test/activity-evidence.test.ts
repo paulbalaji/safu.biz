@@ -284,4 +284,30 @@ describe("finite activity selector evidence", () => {
     await turn();
     expect(lookup).toHaveBeenCalledTimes(1);
   });
+  it("shares second and minute admission across remounted account controllers", async () => {
+    const admission = { starts: [] as number[] };
+    const lookup = vi.fn(async (selector: string) => evidence(selector, []));
+    const controllers = Array.from({ length: 8 }, (_, index) => {
+      const account: ActivityEvidenceInput["scope"] = { chainId: index + 1, safe };
+      const controller = new ActivityEvidence(lookup, new Map(), admission);
+      controller.update(
+        input([proposal(data(`account${index}()`), "0", account)], { scope: account }),
+        vi.fn(),
+      );
+      return controller;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(599);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2401);
+    expect(lookup).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(56_999);
+    expect(lookup).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lookup).toHaveBeenCalledTimes(7);
+    controllers.forEach((controller) => controller.stop());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lookup).toHaveBeenCalledTimes(7);
+  });
 });

@@ -81,7 +81,11 @@ export function SafeActivityDetails({
     <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
       {loading && <p role="status">Preparing transaction details…</p>}
       {canonical && (semantic || intent?.kind === "batch") && (
-        <TransactionIntentActions proposal={canonical} functionEvidence={functionEvidence} />
+        <TransactionIntentActions
+          proposal={canonical}
+          functionEvidence={functionEvidence}
+          currency={currency}
+        />
       )}
       {explanation && !semantic ? (
         <TransactionExplanation

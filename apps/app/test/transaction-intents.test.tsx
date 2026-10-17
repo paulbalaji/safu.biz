@@ -14,13 +14,13 @@ const abi = parseAbi([
   "function swapOwner(address prevOwner,address oldOwner,address newOwner)",
   "function claimRewards(uint256 epoch)",
 ]);
-const proposal = (data: Hex, operation: 0 | 1 = 0) =>
+const proposal = (data: Hex, operation: 0 | 1 = 0, value = "0") =>
   createProposal({
     chainId: 1,
     safe,
     transaction: {
       to: target,
-      value: "0",
+      value,
       data,
       operation,
       nonce: "7",
@@ -127,4 +127,32 @@ describe("shared advisory transaction meanings", () => {
       ),
     ).toContain("Delegatecall: claimRewards");
   });
+  it.each([0, 1] as const)(
+    "keeps nonzero native value visible for admin and directory operation %s",
+    (operation) => {
+      const admin = proposal(
+        encodeFunctionData({ abi, functionName: "swapOwner", args: [zeroAddress, target, owner] }),
+        operation,
+        "1000000000000000000",
+      );
+      const generic = proposal(call.transaction.data, operation, "1000000000000000000");
+      for (const input of [admin, generic]) {
+        const html = renderToStaticMarkup(
+          <TransactionIntentActions
+            proposal={input}
+            functionEvidence={directory}
+            currency={{ nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
+          />,
+        );
+        expect(html).toContain('data-testid="intent-native-value"');
+        expect(html).toContain("1 ETH");
+        expect(html.indexOf('data-testid="intent-native-value"')).toBeLessThan(
+          html.indexOf("<details"),
+        );
+        expect(html).toContain(
+          operation === 1 ? "Raw value (not forwarded)" : "Attached native value",
+        );
+      }
+    },
+  );
 });

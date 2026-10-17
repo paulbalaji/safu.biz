@@ -1,3 +1,5 @@
+import { formatUnits } from "viem";
+import type { NativeCurrency } from "../proposals.js";
 import { useMemo } from "react";
 import {
   explainTransactionIntents,
@@ -37,9 +39,11 @@ function intentText(action: TransactionIntentAction) {
 export function TransactionIntentActions({
   proposal,
   functionEvidence,
+  currency,
 }: {
   proposal: SafeProposal;
   functionEvidence?: FunctionCandidates | undefined;
+  currency?: NativeCurrency | undefined;
 }) {
   const analysis = useMemo(() => explainTransactionIntents(proposal), [proposal]);
   const candidate = useMemo(
@@ -69,6 +73,18 @@ export function TransactionIntentActions({
         </span>
       </div>
       {administrative && <p className="intent-description">{intentText(root)}</p>}
+      {root.value !== "0" && (
+        <p data-testid="intent-native-value" className="intent-native-value">
+          <span>
+            {root.operation === 1 ? "Raw value (not forwarded)" : "Attached native value"}
+          </span>{" "}
+          <strong>
+            {currency
+              ? `${formatUnits(BigInt(root.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+              : `${root.value} native base units`}
+          </strong>
+        </p>
+      )}
       {administrative && root.target !== proposal.safe && (
         <p className="intent-target-note">
           Targets <code>{root.target}</code>, rather than this Safe. This encoding does not

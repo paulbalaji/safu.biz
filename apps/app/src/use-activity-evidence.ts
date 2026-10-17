@@ -67,10 +67,10 @@ function waitForStart(delay: number, signal: AbortSignal): Promise<void> {
 /** Finite display enrichment. No wallet, approval, persistence or execution consumer. */
 export class ActivityEvidence {
   private session: Session | undefined;
-  private nextStart = 0;
   constructor(
     private readonly lookup: Lookup = readSelectorEvidence,
     private readonly contexts = new Map<string, Context>(),
+    private readonly admission = { starts: [] as number[] },
   ) {}
 
   update(input: ActivityEvidenceInput, publish: (result: Evidence) => void): void {
@@ -175,14 +175,22 @@ export class ActivityEvidence {
       return;
     }
     const now = Date.now();
-    // Bound wall-clock rollback too; it must not indefinitely defer this finite queue.
-    this.nextStart = Math.min(this.nextStart, now + START_INTERVAL_MS);
-    if (this.nextStart > now) {
-      await waitForStart(this.nextStart - now, session.controller.signal);
+    // Share admission across mounted accounts. Ignore future timestamps on clock rollback.
+    this.admission.starts = this.admission.starts.filter(
+      (start) => start <= now && now - start < 60_000,
+    );
+    const last = this.admission.starts.at(-1);
+    const first = this.admission.starts[0];
+    const nextStart = Math.max(
+      last === undefined ? now : last + START_INTERVAL_MS,
+      this.admission.starts.length >= 6 && first !== undefined ? first + 60_000 : now,
+    );
+    if (nextStart > now) {
+      await waitForStart(nextStart - now, session.controller.signal);
       await this.run(session);
       return;
     }
-    this.nextStart = now + START_INTERVAL_MS;
+    this.admission.starts.push(now);
     session.context.attempted.add(next.selector);
     try {
       const evidence = await this.lookup(next.selector, session.controller.signal);
@@ -201,10 +209,13 @@ export class ActivityEvidence {
 }
 
 const browserContexts = new Map<string, Context>();
+const browserAdmission = { starts: [] as number[] };
 
 /** Available only with background imports; historical/offline review never starts a lookup. */
 export function useActivityEvidence(input: ActivityEvidenceInput): Evidence {
-  const [controller] = useState(() => new ActivityEvidence(readSelectorEvidence, browserContexts));
+  const [controller] = useState(
+    () => new ActivityEvidence(readSelectorEvidence, browserContexts, browserAdmission),
+  );
   const [result, setResult] = useState<{
     context: string;
     proposals: string;

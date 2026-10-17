@@ -4684,10 +4684,10 @@ export function App() {
               <div className="review-grid">
                 <div className="review-main">
                   {intentAnalysis?.actions[0]?.kind === "batch" && (
-                    <TransactionIntentActions proposal={proposal} />
+                    <TransactionIntentActions proposal={proposal} currency={proposalChain} />
                   )}
                   {administrativeIntent ? (
-                    <TransactionIntentActions proposal={proposal} />
+                    <TransactionIntentActions proposal={proposal} currency={proposalChain} />
                   ) : nativeBatchReview?.hash === proposal.safeTxHash && proposalChain ? (
                     <NativeBatchReview
                       payments={nativeBatchReview.payments}

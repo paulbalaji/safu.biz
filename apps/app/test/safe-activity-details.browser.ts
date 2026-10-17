@@ -639,7 +639,7 @@ async function runEnrichmentViewport(width: number) {
     }),
     7,
     0,
-    "0",
+    "1000000000000000000",
   );
   const encodedOwnerChange = make(
     encodeFunctionData({
@@ -649,7 +649,7 @@ async function runEnrichmentViewport(width: number) {
     }),
     8,
     0,
-    "0",
+    "1000000000000000000",
   );
   const ownerChange = createProposal({
     chainId: encodedOwnerChange.chainId,
@@ -797,6 +797,10 @@ async function runEnrichmentViewport(width: number) {
   await claimIntent.waitFor();
   assert.match(await claimIntent.innerText(), /claimRewards/);
   assert.match(await claimIntent.innerText(), /Directory candidate/);
+  assert.match(
+    await claimIntent.getByTestId("intent-native-value").innerText(),
+    /Attached native value.*1 ETH/,
+  );
   assert.equal(await claimIntent.locator(".intent-arguments pre").innerText(), "123456789");
   await claimIntent.locator(".intent-evidence > summary").click();
   assert.match(await claimIntent.innerText(), /4byte\.directory/);
@@ -816,6 +820,10 @@ async function runEnrichmentViewport(width: number) {
   await ownerIntent.waitFor();
   assert.match(await ownerIntent.innerText(), new RegExp(`Replace ${owner} with ${recipient}`));
   assert.match(await ownerIntent.innerText(), /Calldata interpretation/);
+  assert.match(
+    await ownerIntent.getByTestId("intent-native-value").innerText(),
+    /Attached native value.*1 ETH/,
+  );
   await ownerIntent.locator(".intent-evidence > summary").click();
   assert.match(await ownerIntent.innerText(), /unverified/);
   await revealActivityData(tab);
@@ -843,6 +851,10 @@ async function runEnrichmentViewport(width: number) {
   await review.waitFor();
   const reviewIntent = review.getByTestId("transaction-intents");
   assert.match(await reviewIntent.innerText(), new RegExp(`Replace ${owner} with ${recipient}`));
+  assert.match(
+    await reviewIntent.getByTestId("intent-native-value").innerText(),
+    /Attached native value.*1 ETH/,
+  );
   assert.match(
     await review.locator(".review-source-note").innerText(),
     /Source history is unverified/,
