@@ -716,11 +716,15 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
             receiptRequests.push(retained.transactionHash);
             if (!heldReceipt) {
               heldReceipt = { hash: retained.transactionHash, elapsedMs: 0 };
-              const holdStarted = Date.now();
+              const holdStarted = performance.now();
               // Passive delay only: the actual Worker handles the original request.
               // A discovery render must not abort/restart this accepted transaction's check.
               await delay(3500);
-              heldReceipt.elapsedMs = Date.now() - holdStarted;
+              // Timers may wake just before their requested interval. Keep the
+              // minimum hold and its assertion on the same monotonic clock.
+              const remaining = 3500 - (performance.now() - holdStarted);
+              if (remaining > 0) await delay(Math.ceil(remaining) + 1);
+              heldReceipt.elapsedMs = performance.now() - holdStarted;
               const currentText = await page.evaluate(() =>
                 sessionStorage.getItem("safu.publication-submission.v1"),
               );
