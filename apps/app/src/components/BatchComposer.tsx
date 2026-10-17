@@ -19,12 +19,14 @@ import { useAssetTokenReads, useAssetsVisible } from "../assets-automation.js";
 import { tokenScope } from "../tracked-tokens.js";
 import type { TokenReadCache } from "./TrackedTokens.js";
 import { ContractInteraction } from "./ContractInteraction.js";
+import { ContactPickerButton } from "./ContactPicker.js";
 import "./BatchComposer.css";
 
 export function BatchComposer({
   draft,
   safe,
   currency,
+  networkName,
   cache,
   tokenRevision,
   disabled,
@@ -35,6 +37,7 @@ export function BatchComposer({
   draft: BatchDraft;
   safe: SafeStateSnapshot;
   currency: NativeCurrency;
+  networkName?: string | undefined;
   cache: TokenReadCache;
   tokenRevision: string;
   disabled: boolean;
@@ -213,20 +216,29 @@ export function BatchComposer({
               <div className="native-payment-fields">
                 <div>
                   <label htmlFor={`native-recipient-${entry.id}`}>Recipient</label>
-                  <input
-                    id={`native-recipient-${entry.id}`}
-                    data-testid="native-payment-recipient"
-                    placeholder="0x…"
-                    value={entry.recipient}
-                    disabled={disabled}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) =>
-                      text(event.target.value, 128, () =>
-                        edit({ ...entry, recipient: event.target.value }),
-                      )
-                    }
-                  />
+                  <div className="contact-address-control">
+                    <input
+                      id={`native-recipient-${entry.id}`}
+                      data-testid="native-payment-recipient"
+                      placeholder="0x…"
+                      value={entry.recipient}
+                      disabled={disabled}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) =>
+                        text(event.target.value, 128, () =>
+                          edit({ ...entry, recipient: event.target.value }),
+                        )
+                      }
+                    />
+                    <ContactPickerButton
+                      chainId={safe.chainId}
+                      networkName={networkName}
+                      disabled={disabled}
+                      testId="choose-native-payment-contact"
+                      onSelect={(recipient) => edit({ ...entry, recipient })}
+                    />
+                  </div>
                 </div>
                 <div>
                   <label htmlFor={`native-amount-${entry.id}`}>
@@ -328,17 +340,26 @@ export function BatchComposer({
               <fieldset className="batch-focused-editor" disabled={disabled}>
                 <legend>Raw CALL · action {index + 1}</legend>
                 <label htmlFor="batch-raw-target">Target</label>
-                <input
-                  id="batch-raw-target"
-                  data-testid="batch-raw-target"
-                  value={entry.target}
-                  onChange={(event) =>
-                    text(event.target.value, 128, () =>
-                      edit({ ...entry, target: event.target.value }),
-                    )
-                  }
-                  spellCheck={false}
-                />
+                <div className="contact-address-control">
+                  <input
+                    id="batch-raw-target"
+                    data-testid="batch-raw-target"
+                    value={entry.target}
+                    onChange={(event) =>
+                      text(event.target.value, 128, () =>
+                        edit({ ...entry, target: event.target.value }),
+                      )
+                    }
+                    spellCheck={false}
+                  />
+                  <ContactPickerButton
+                    chainId={safe.chainId}
+                    networkName={networkName}
+                    disabled={disabled}
+                    testId="choose-batch-target-contact"
+                    onSelect={(target) => edit({ ...entry, target })}
+                  />
+                </div>
                 <label htmlFor="batch-raw-value">Native value (base units)</label>
                 <input
                   id="batch-raw-value"
@@ -376,6 +397,7 @@ export function BatchComposer({
                 safe={safe}
                 cache={cache}
                 tokenRevision={tokenRevision}
+                networkName={networkName}
                 disabled={disabled}
                 onChange={edit}
                 onError={setError}
@@ -386,6 +408,7 @@ export function BatchComposer({
                 <ContractInteraction
                   key={entry.id}
                   safe={safe}
+                  networkName={networkName}
                   draft={entry.draft}
                   disabled={disabled}
                   onChange={(next) => edit({ ...entry, draft: next, call: undefined })}
@@ -497,6 +520,7 @@ function TokenEditor({
   safe,
   cache,
   tokenRevision,
+  networkName,
   disabled,
   onChange,
   onError,
@@ -505,6 +529,7 @@ function TokenEditor({
   safe: SafeStateSnapshot;
   cache: TokenReadCache;
   tokenRevision: string;
+  networkName?: string | undefined;
   disabled: boolean;
   onChange(row: BatchRow): void;
   onError(error: string): void;
@@ -556,21 +581,39 @@ function TokenEditor({
     <fieldset className="batch-focused-editor" disabled={disabled}>
       <legend>ERC-20 transfer</legend>
       <label htmlFor="batch-token-target">Token address</label>
-      <input
-        id="batch-token-target"
-        data-testid="batch-token-target"
-        value={row.token}
-        onChange={(event) => update("token", event.target.value)}
-        spellCheck={false}
-      />
+      <div className="contact-address-control">
+        <input
+          id="batch-token-target"
+          data-testid="batch-token-target"
+          value={row.token}
+          onChange={(event) => update("token", event.target.value)}
+          spellCheck={false}
+        />
+        <ContactPickerButton
+          chainId={safe.chainId}
+          networkName={networkName}
+          disabled={disabled}
+          testId="choose-batch-token-target-contact"
+          onSelect={(contractAddress) => update("token", contractAddress)}
+        />
+      </div>
       <label htmlFor="batch-token-recipient">Recipient</label>
-      <input
-        id="batch-token-recipient"
-        data-testid="batch-token-recipient"
-        value={row.recipient}
-        onChange={(event) => update("recipient", event.target.value)}
-        spellCheck={false}
-      />
+      <div className="contact-address-control">
+        <input
+          id="batch-token-recipient"
+          data-testid="batch-token-recipient"
+          value={row.recipient}
+          onChange={(event) => update("recipient", event.target.value)}
+          spellCheck={false}
+        />
+        <ContactPickerButton
+          chainId={safe.chainId}
+          networkName={networkName}
+          disabled={disabled}
+          testId="choose-batch-token-contact"
+          onSelect={(recipient) => update("recipient", recipient)}
+        />
+      </div>
       <label htmlFor="batch-token-amount">Amount (observed token units)</label>
       <input
         id="batch-token-amount"

@@ -26,6 +26,7 @@ const examples: [string, AppRoute, string][] = [
   [`${base}/assets#main`, safeRoute(scope, "assets"), `${base}/assets`],
   [`${base}/assets`, safeRoute(scope, "assets"), `${base}/assets`],
   [`${base}/settings`, safeRoute(scope, "settings"), `${base}/settings`],
+  [`${base}/contacts`, safeRoute(scope, "contacts"), `${base}/contacts`],
   [`${base}/transactions`, safeRoute(scope, "transactions"), `${base}/transactions/queue`],
   [`${base}/transactions/queue`, safeRoute(scope, "transactions"), `${base}/transactions/queue`],
   [
@@ -131,6 +132,7 @@ describe("public account routes", () => {
           safeRoute(next, "overview"),
           safeRoute(next, "assets"),
           safeRoute(next, "settings"),
+          safeRoute(next, "contacts"),
           safeRoute(next, "transactions"),
           safeRoute(next, "transactions", "history"),
           safeRoute(next, "transactions", "pending", nextHash),

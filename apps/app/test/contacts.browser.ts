@@ -1,0 +1,500 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit, type Page } from "playwright";
+import { parseProposal } from "@safu/core";
+import { getAddress, numberToHex } from "viem";
+import {
+  settleAutomaticAccountReads,
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+} from "./safe-import-fixture.js";
+
+// Built app, synthetic public data and a controlled request ledger. No external
+// provider, wallet permission, signing, source service or transaction submission.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const output = process.env.SAFU_CONTACTS_REPORT;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error("Set SAFU_CONTACTS_REPORT to an absolute scratch directory outside the repo");
+await mkdir(output, { recursive: true });
+const dist = resolve(project, "apps/app/dist");
+const safe = getAddress(numberToHex(100, { size: 20 }));
+const owner = getAddress(numberToHex(101, { size: 20 }));
+const recipient = getAddress(numberToHex(102, { size: 20 }));
+const rawTarget = getAddress(numberToHex(103, { size: 20 }));
+const otherChainContact = getAddress(numberToHex(105, { size: 20 }));
+const dirtyContact = getAddress(numberToHex(106, { size: 20 }));
+const base = `/safes/31337/${safe}`;
+const server = createServer(async (request, response) => {
+  const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  const requested = resolve(dist, pathname === "/" ? "index.html" : `.${pathname}`);
+  const file = relative(dist, requested).startsWith("..") ? resolve(dist, "index.html") : requested;
+  try {
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+    };
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(await readFile(file));
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+const errors: string[] = [];
+const external: string[] = [];
+const wallet: unknown[] = [];
+const results: unknown[] = [];
+
+async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
+  await values.reduce<Promise<void>>(async (previous, value) => {
+    await previous;
+    await action(value);
+  }, Promise.resolve());
+}
+
+async function chooseContact(page: Page, button: string) {
+  await page.getByTestId(button).first().click();
+  await page.getByTestId("contact-picker").waitFor();
+  await page.getByTestId("contact-picker-search").fill("Recipient");
+  const option = page.getByTestId("contact-picker-option").filter({ hasText: recipient });
+  await option.click();
+}
+
+try {
+  await serial([chromium, webkit], async (engine) => {
+    const browser = await engine.launch();
+    try {
+      await serial([1280, 390, 320], async (width) => {
+        const context = await browser.newContext({ viewport: { width, height: 900 } });
+        const calls: { method: string; path: string }[] = [];
+        try {
+          await context.exposeFunction("contactsFixtureWallet", (input: unknown) =>
+            wallet.push(input),
+          );
+          await context.addInitScript(
+            ({ safe: seededSafe, owner: seededOwner }) => {
+              localStorage.setItem(
+                "safu.saved-safes.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.saved-safes.v1",
+                  safes: [{ chainId: 31337, safe: seededSafe, name: "Contacts fixture" }],
+                }),
+              );
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.contacts.v1",
+                  contacts: [{ chainId: 31337, address: seededOwner, name: "Operations owner" }],
+                }),
+              );
+              Reflect.set(window, "ethereum", {
+                on() {},
+                removeListener() {},
+                async request(input: unknown) {
+                  const bridge: unknown = Reflect.get(window, "contactsFixtureWallet");
+                  if (typeof bridge === "function") await bridge(input);
+                  throw new Error("Contacts acceptance must never request wallet permission");
+                },
+              });
+            },
+            { safe, owner },
+          );
+          await context.route("**/*", async (route) => {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (url.origin !== origin) {
+              external.push(url.href);
+              return route.abort();
+            }
+            if (!url.pathname.startsWith("/api/")) return route.continue();
+            calls.push({ method: request.method(), path: url.pathname });
+            assert.ok(calls.length <= 30, "Contacts acceptance has a finite request budget");
+            if (url.pathname === "/api/chains")
+              return route.fulfill({
+                json: {
+                  chains: [
+                    {
+                      chainId: 31337,
+                      name: "Local fixture",
+                      nativeCurrencySymbol: "ETH",
+                      nativeCurrencyDecimals: 18,
+                    },
+                  ],
+                },
+              });
+            const state = {
+              chainId: 31337,
+              safe,
+              version: "1.5.0",
+              blockNumber: "123",
+              nonce: "7",
+              owners: [owner],
+              threshold: 1,
+            };
+            if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+            if (url.pathname === "/api/balance")
+              return route.fulfill({
+                json: { chainId: 31337, safe, blockNumber: "123", balance: "1000000000000000000" },
+              });
+            if (url.pathname === "/api/safe-import")
+              return route.fulfill({ json: unsupportedSafeImportFixture(url) });
+            if (url.pathname === "/api/token-discovery")
+              return route.fulfill({ status: 400, json: unsupportedTokenDiscoveryFixture(url) });
+            if (url.pathname === "/api/contract-abi")
+              return route.fulfill({
+                status: 404,
+                json: { error: { code: "source_not_found", message: "No fixture source." } },
+              });
+            if (url.pathname === "/api/proposal/inspect") {
+              const proposal = parseProposal(request.postDataJSON());
+              assert.equal(proposal.chainId, 31337);
+              assert.equal(proposal.safe, safe);
+              assert.equal(proposal.transaction.to, recipient);
+              return route.fulfill({
+                json: { ...state, contractHash: proposal.safeTxHash, nonceMatches: true },
+              });
+            }
+            return route.fulfill({
+              status: 400,
+              json: { error: { code: "fixture_unavailable", message: "Controlled fixture." } },
+            });
+          });
+
+          const page = await context.newPage();
+          page.setDefaultTimeout(12_000);
+          page.on("pageerror", (error) =>
+            errors.push(`${engine.name()}/${width}: ${error.message}`),
+          );
+          await page.goto(origin);
+          await page.locator(`[data-testid=saved-safe-card][data-safe-address='${safe}']`).click();
+          await settleAutomaticAccountReads(page);
+          await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor();
+
+          const beforeContacts = calls.length;
+          await page.getByTestId("account-contacts-nav").click();
+          await page.getByTestId("contacts-page").waitFor();
+          assert.equal(new URL(page.url()).pathname, `${base}/contacts`);
+          assert.equal(calls.length, beforeContacts, "Opening Contacts performs no API work");
+          await page.getByTestId("contact-name").fill("Recipient treasury");
+          await page.getByTestId("contact-address").fill(recipient);
+          await page.getByTestId("save-contact").click();
+          await page.getByTestId("contacts-search").fill("recipient");
+          await page.getByTestId("contact-row").filter({ hasText: recipient }).waitFor();
+          await page.getByTestId("contacts-search").fill("");
+          await page.getByTestId("contact-name").fill("Remove me");
+          await page.getByTestId("contact-address").fill(rawTarget);
+          await page.getByTestId("save-contact").click();
+          const removable = page.getByTestId("contact-row").filter({ hasText: rawTarget });
+          const removeButton = removable.getByTestId("remove-contact");
+          await removeButton.focus();
+          await removeButton.click();
+          await removable.waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () => document.querySelector("[data-testid=contact-name]") === document.activeElement,
+          );
+          assert.equal(
+            await page
+              .getByTestId("contact-name")
+              .evaluate((element) => element === document.activeElement),
+            true,
+            "Deleting the focused row restores focus to the add-contact name field",
+          );
+          await page.getByTestId("contacts-search").fill("recipient");
+          assert.equal(calls.length, beforeContacts, "Contact CRUD and search perform no API work");
+
+          await page.getByTestId("account-settings-nav").click();
+          const ownerIdentity = page.getByTestId("owner-address");
+          await ownerIdentity.getByText("Operations owner", { exact: true }).waitFor();
+          assert.ok((await ownerIdentity.textContent())?.includes(owner));
+          assert.equal(calls.length, beforeContacts, "Advisory owner labels perform no API work");
+
+          await page.getByTestId("new-transaction").click();
+          await page.getByTestId("interact-with-contract").click();
+          const contractPicker = page.getByTestId("choose-contract-contact");
+          await contractPicker.focus();
+          await contractPicker.click();
+          assert.equal(
+            await page
+              .getByTestId("contact-picker-search")
+              .evaluate((element) => element === document.activeElement),
+            true,
+            "Opening the contact picker focuses local search",
+          );
+          await page.keyboard.press("Escape");
+          await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=choose-contract-contact]") ===
+              document.activeElement,
+          );
+          assert.equal(
+            await contractPicker.evaluate((element) => element === document.activeElement),
+            true,
+            "Escape restores the contact-picker trigger",
+          );
+          await contractPicker.click();
+          const pickerBounds = await page.getByTestId("contact-picker").boundingBox();
+          assert.ok(pickerBounds && (pickerBounds.x > 2 || pickerBounds.y > 2));
+          await page.mouse.click(2, 2);
+          await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=choose-contract-contact]") ===
+              document.activeElement,
+          );
+          assert.equal(
+            await contractPicker.evaluate((element) => element === document.activeElement),
+            true,
+            "Backdrop dismissal restores the contact-picker trigger",
+          );
+          await contractPicker.click();
+          await page.getByTestId("contact-picker-search").fill("Recipient");
+          await page.getByTestId("contact-picker-option").filter({ hasText: recipient }).click();
+          assert.equal(await page.getByTestId("contract-target").inputValue(), recipient);
+          await page.getByTestId("contract-back").click();
+
+          await page.getByTestId("new-transaction").click();
+          await page.getByTestId("create-native-batch").click();
+          await chooseContact(page, "choose-native-payment-contact");
+          assert.equal(
+            await page.getByTestId("native-payment-recipient").first().inputValue(),
+            recipient,
+          );
+          await page.getByTestId("batch-action-type").first().selectOption("raw");
+          await page.getByTestId("choose-batch-target-contact").click();
+          await page.getByTestId("contact-picker-search").fill("Recipient");
+          await page.getByTestId("contact-picker-option").filter({ hasText: recipient }).click();
+          assert.equal(await page.getByTestId("batch-raw-target").inputValue(), recipient);
+          await page.getByTestId("batch-action-type").nth(1).selectOption("token");
+          const beforeTokenTargetSelection = calls.length;
+          const tokenMetadata = page.waitForResponse(
+            (response) => new URL(response.url()).pathname === "/api/token",
+          );
+          await chooseContact(page, "choose-batch-token-target-contact");
+          await tokenMetadata;
+          assert.equal(await page.getByTestId("batch-token-target").inputValue(), recipient);
+          assert.deepEqual(
+            calls.slice(beforeTokenTargetSelection),
+            [{ method: "GET", path: "/api/token" }],
+            "Selecting a token-contract contact triggers only the existing bounded metadata read",
+          );
+          await chooseContact(page, "choose-batch-token-contact");
+          assert.equal(await page.getByTestId("batch-token-recipient").inputValue(), recipient);
+          await page.getByTestId("batch-back").click();
+
+          await page.getByTestId("new-transaction").click();
+          await page.getByTestId("new-send-tokens").click();
+          const beforeSendSelection = calls.length;
+          await page.getByTestId("choose-send-contact").click();
+          await page.getByTestId("contact-picker-search").fill("Recipient");
+          await page.getByTestId("contact-picker-option").filter({ hasText: recipient }).click();
+          assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+          assert.equal(
+            calls.length,
+            beforeSendSelection,
+            "Recipient selection performs no API work",
+          );
+          await page.getByTestId("transaction-to").fill(rawTarget);
+          assert.equal(await page.getByTestId("transaction-to").inputValue(), rawTarget);
+          assert.equal(
+            calls.length,
+            beforeSendSelection,
+            "Manual recipient entry performs no API work",
+          );
+          await chooseContact(page, "choose-send-contact");
+          await page.getByTestId("transaction-value").fill("0.1");
+          await page.getByTestId("compose-proposal").click();
+          await page.getByTestId("transaction-review").waitFor();
+          const reviewIdentity = page.locator(".transaction-explanation .address-identity").first();
+          await reviewIdentity.getByText("Recipient treasury", { exact: true }).waitFor();
+          assert.ok((await reviewIdentity.textContent())?.includes(recipient));
+          const reviewedHash = (await page.getByTestId("proposal-hash").textContent())?.trim();
+
+          const peer = await context.newPage();
+          await peer.goto(origin);
+          await peer.waitForFunction(
+            () =>
+              document.querySelector<HTMLButtonElement>("[data-testid=saved-safe-card]")
+                ?.disabled === false,
+          );
+          const beforeRemoteLabel = calls.length;
+          await peer.evaluate(
+            ({ owner: currentOwner, recipient: currentRecipient }) => {
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.contacts.v1",
+                  contacts: [
+                    { chainId: 31337, address: currentOwner, name: "Operations owner" },
+                    { chainId: 31337, address: currentRecipient, name: "Recipient renamed" },
+                  ],
+                }),
+              );
+            },
+            { owner, recipient },
+          );
+          await reviewIdentity.getByText("Recipient renamed", { exact: true }).waitFor();
+          assert.ok((await reviewIdentity.textContent())?.includes(recipient));
+          assert.equal(
+            (await page.getByTestId("proposal-hash").textContent())?.trim(),
+            reviewedHash,
+            "Advisory label updates do not mutate the reviewed proposal",
+          );
+          assert.equal(calls.length, beforeRemoteLabel, "Remote label updates perform no API work");
+          assert.equal(wallet.length, 0);
+
+          await page.getByTestId("account-contacts-nav").click();
+          const recipientRow = page.getByTestId("contact-row").filter({ hasText: recipient });
+          await recipientRow.getByTestId("edit-contact").click();
+          await peer.evaluate(
+            ({ owner: currentOwner, recipient: currentRecipient }) => {
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.contacts.v1",
+                  contacts: [
+                    { chainId: 31337, address: currentOwner, name: "Operations owner" },
+                    { chainId: 31337, address: currentRecipient, name: "Changed elsewhere" },
+                  ],
+                }),
+              );
+            },
+            { owner, recipient },
+          );
+          await page.getByTestId("contact-row").filter({ hasText: "Changed elsewhere" }).waitFor();
+          await page.getByTestId("contact-name").fill("Stale local edit");
+          await page.getByTestId("save-contact").click();
+          await page
+            .getByTestId("contact-error")
+            .filter({ hasText: "changed in another tab" })
+            .waitFor();
+
+          await page.getByTestId("cancel-contact-edit").click();
+          await page.evaluate(() => {
+            const original = Storage.prototype.setItem;
+            Reflect.set(window, "restoreContactsStorage", () => {
+              Storage.prototype.setItem = original;
+              Reflect.deleteProperty(window, "restoreContactsStorage");
+            });
+            Storage.prototype.setItem = function (key: string, value: string) {
+              if (key === "safu.contacts.v1") throw new Error("Controlled storage refusal");
+              original.call(this, key, value);
+            };
+          });
+          await page.getByTestId("contact-name").fill("Session addition");
+          await page.getByTestId("contact-address").fill(rawTarget);
+          await page.getByTestId("save-contact").click();
+          await page.getByTestId("retry-save-contacts").waitFor();
+          await peer.evaluate(
+            ({ owner: currentOwner, recipient: currentRecipient, other: peerContact }) => {
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.contacts.v1",
+                  contacts: [
+                    { chainId: 31337, address: currentOwner, name: "Operations owner" },
+                    { chainId: 31337, address: currentRecipient, name: "Changed elsewhere" },
+                    { chainId: 10, address: peerContact, name: "Other-chain peer" },
+                  ],
+                }),
+              );
+            },
+            { owner, recipient, other: otherChainContact },
+          );
+          await page.evaluate(() => {
+            const restore: unknown = Reflect.get(window, "restoreContactsStorage");
+            if (typeof restore === "function") restore();
+          });
+          await page.getByTestId("retry-save-contacts").click();
+          await page.getByTestId("contacts-storage-warning").waitFor({ state: "hidden" });
+          const merged = await page.evaluate(() => localStorage.getItem("safu.contacts.v1"));
+          assert.ok(merged);
+          assert.ok(merged.includes(rawTarget), "Retry keeps the session addition");
+          assert.ok(merged.includes(otherChainContact), "Retry preserves an unrelated peer write");
+
+          await page.evaluate(() => {
+            const original = Storage.prototype.setItem;
+            Reflect.set(window, "restoreContactsStorage", () => {
+              Storage.prototype.setItem = original;
+              Reflect.deleteProperty(window, "restoreContactsStorage");
+            });
+            Storage.prototype.setItem = function (key: string, value: string) {
+              if (key === "safu.contacts.v1") throw new Error("Controlled storage refusal");
+              original.call(this, key, value);
+            };
+          });
+          await page.getByTestId("contact-name").fill("Dirty session addition");
+          await page.getByTestId("contact-address").fill(dirtyContact);
+          await page.getByTestId("save-contact").click();
+          await page.getByTestId("retry-save-contacts").waitFor();
+          await peer.evaluate(() => localStorage.setItem("safu.contacts.v1", "{broken"));
+          await page.evaluate(() => {
+            const restore: unknown = Reflect.get(window, "restoreContactsStorage");
+            if (typeof restore === "function") restore();
+          });
+          await page.getByTestId("retry-save-contacts").click();
+          await page.getByTestId("reset-contacts").waitFor();
+          assert.equal(
+            await page.evaluate(() => localStorage.getItem("safu.contacts.v1")),
+            "{broken",
+            "Retry leaves unreadable peer bytes untouched until explicit reset",
+          );
+          await page.getByTestId("reset-contacts").click();
+          const repaired = await page.evaluate(() => localStorage.getItem("safu.contacts.v1"));
+          assert.ok(repaired);
+          const repairedInput: unknown = JSON.parse(repaired);
+          assert.equal(
+            typeof repairedInput === "object" && repairedInput !== null
+              ? Reflect.get(repairedInput, "schemaVersion")
+              : undefined,
+            "safu.contacts.v1",
+          );
+
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            true,
+          );
+          await page.screenshot({
+            path: resolve(output, `${engine.name()}-${width}.png`),
+            fullPage: true,
+          });
+          await peer.close();
+          results.push({
+            engine: engine.name(),
+            width,
+            requests: calls,
+            contactNavigationCrudRequests: 0,
+            batchTokenTargetSelectionRequests: 1,
+            sendSelectionRequests: 0,
+            remoteLabelRequests: 0,
+            walletRequests: 0,
+          });
+        } finally {
+          await context.close();
+        }
+      });
+    } finally {
+      await browser.close();
+    }
+  });
+} finally {
+  server.close();
+}
+assert.deepEqual(errors, []);
+assert.deepEqual(external, []);
+assert.deepEqual(wallet, []);
+await writeFile(
+  resolve(output, "report.json"),
+  `${JSON.stringify({ results, errors, external, wallet }, null, 2)}\n`,
+);
+console.log(`contacts browser acceptance passed: ${output}`);

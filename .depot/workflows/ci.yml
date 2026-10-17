@@ -127,11 +127,13 @@ jobs:
       - name: Install the pinned browsers
         run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run app:account-routes
-        run: SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes.json" pnpm app:account-routes
+        run: SAFU_ACCOUNT_ROUTES_BROWSER=chromium SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes.json" pnpm app:account-routes
       - name: Run app:account-routes (WebKit)
         run: SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes-webkit.json" pnpm app:account-routes
       - name: Run app:account-workspace
         run: SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
+      - name: Run app:contacts
+        run: SAFU_CONTACTS_REPORT="$RUNNER_TEMP/safu-contacts" pnpm app:contacts
       - name: Run app:overview
         run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
       - name: Run app:draft-simulation

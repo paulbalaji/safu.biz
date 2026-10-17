@@ -189,55 +189,61 @@ try {
           const initialBookmarks = await page.evaluate(() =>
             localStorage.getItem("safu.saved-safes.v1"),
           );
-          await serial(["overview", "assets", "transactions", "settings"], async (section) => {
-            await page.getByTestId(`account-${section}-nav`).click();
-            await page
-              .getByRole("heading", {
-                name:
-                  section === "overview"
-                    ? "Overview"
-                    : section[0]?.toUpperCase() + section.slice(1),
-                exact: true,
-                level: 1,
-              })
-              .waitFor();
-            assert.equal(
-              await page.getByTestId(`account-${section}-nav`).getAttribute("aria-current"),
-              "page",
-            );
-            assert.equal(
-              await page.getByTestId("safe-context").locator("h2").innerText(),
-              "Treasury",
-            );
-            assert.equal(await page.getByTestId("safe-nonce").innerText(), "7");
-            assert.equal(
-              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-              true,
-              `${engine.name()}/${width}/${section}: no horizontal overflow`,
-            );
-            if (section === "assets")
-              await page.getByTestId("native-asset-balance").filter({ hasText: "1 ETH" }).waitFor();
-            if (section === "transactions") {
-              await page.getByTestId("activity-tab-history").click();
+          await serial(
+            ["overview", "assets", "transactions", "contacts", "settings"],
+            async (section) => {
+              await page.getByTestId(`account-${section}-nav`).click();
               await page
-                .getByTestId("safe-activity-history")
-                .getByText("This network has no supported Safe index for transaction import.", {
+                .getByRole("heading", {
+                  name:
+                    section === "overview"
+                      ? "Overview"
+                      : section[0]?.toUpperCase() + section.slice(1),
                   exact: true,
+                  level: 1,
                 })
                 .waitFor();
-              await page.getByTestId("activity-tab-pending").click();
-              await page
-                .getByTestId("safe-activity-pending")
-                .getByText("This network has no supported Safe index for transaction import.", {
-                  exact: true,
-                })
-                .waitFor();
-            }
-            await page.screenshot({
-              path: resolve(output, `${engine.name()}-${width}-${section}.png`),
-              fullPage: true,
-            });
-          });
+              assert.equal(
+                await page.getByTestId(`account-${section}-nav`).getAttribute("aria-current"),
+                "page",
+              );
+              assert.equal(
+                await page.getByTestId("safe-context").locator("h2").innerText(),
+                "Treasury",
+              );
+              assert.equal(await page.getByTestId("safe-nonce").innerText(), "7");
+              assert.equal(
+                await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+                true,
+                `${engine.name()}/${width}/${section}: no horizontal overflow`,
+              );
+              if (section === "assets")
+                await page
+                  .getByTestId("native-asset-balance")
+                  .filter({ hasText: "1 ETH" })
+                  .waitFor();
+              if (section === "transactions") {
+                await page.getByTestId("activity-tab-history").click();
+                await page
+                  .getByTestId("safe-activity-history")
+                  .getByText("This network has no supported Safe index for transaction import.", {
+                    exact: true,
+                  })
+                  .waitFor();
+                await page.getByTestId("activity-tab-pending").click();
+                await page
+                  .getByTestId("safe-activity-pending")
+                  .getByText("This network has no supported Safe index for transaction import.", {
+                    exact: true,
+                  })
+                  .waitFor();
+              }
+              await page.screenshot({
+                path: resolve(output, `${engine.name()}-${width}-${section}.png`),
+                fullPage: true,
+              });
+            },
+          );
           assert.equal(
             calls.length,
             initialReads,
@@ -323,7 +329,7 @@ try {
           await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
           const afterReviewReads = calls.length;
           await serial(
-            ["overview", "assets", "transactions", "settings", "new"],
+            ["overview", "assets", "transactions", "contacts", "settings", "new"],
             async (destination) => {
               const invoker = page.getByTestId(
                 destination === "new" ? "new-transaction" : `account-${destination}-nav`,

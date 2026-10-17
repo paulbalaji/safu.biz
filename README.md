@@ -114,7 +114,7 @@ and [contract provenance](docs/contracts.md) before extending the supported scop
 ## Browser app and service
 
 The app saves named bookmarks for existing Safes from the four supported versions.
-Each account has an [Overview, Assets, Transactions and Settings workspace](docs/account-workspace.md),
+Each account has an [Overview, Assets, Transactions, Contacts and Settings workspace](docs/account-workspace.md),
 with shareable account/transaction URLs, Queue/History tabs, a New transaction chooser and a network-aware Receive QR. Native Back/Forward protects undownloaded approvals; missing transaction evidence stays explicit.
 Connect an owner wallet to discover and select accounts, or import by address.
 The optional owner index is used only during import; selected membership is
@@ -217,6 +217,7 @@ pnpm app:smoke
 SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes.json pnpm app:account-routes
 SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes-webkit.json pnpm app:account-routes
 SAFU_ACCOUNT_SCREENSHOTS=/tmp/safu-account-workspace pnpm app:account-workspace
+SAFU_CONTACTS_REPORT=/tmp/safu-contacts pnpm app:contacts
 SAFU_ACCOUNT_RACE_REPORT=/tmp/safu-account-section-race.json pnpm app:account-section-race
 pnpm app:native-batch-worker
 SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity

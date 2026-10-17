@@ -17,9 +17,11 @@ import {
   type ContractDraft,
 } from "../contract-draft.js";
 import "./ContractInteraction.css";
+import { ContactPickerButton } from "./ContactPicker.js";
 
 interface InteractionProps {
   safe: SafeStateSnapshot;
+  networkName?: string | undefined;
   draft: ContractDraft;
   disabled: boolean;
   onChange(draft: ContractDraft): void;
@@ -39,6 +41,7 @@ const reasons = {
 
 export function ContractInteraction({
   safe,
+  networkName,
   draft,
   disabled,
   onChange,
@@ -227,17 +230,26 @@ export function ContractInteraction({
       <div className="contract-target-row">
         <div className="contract-field">
           <label htmlFor="contract-target">Contract address</label>
-          <input
-            id="contract-target"
-            data-testid="contract-target"
-            value={draft.target}
-            onChange={(event) => targetChanged(event.target.value)}
-            disabled={disabled}
-            placeholder="0x…"
-            spellCheck={false}
-            autoComplete="off"
-            aria-describedby="contract-lookup-note"
-          />
+          <div className="contact-address-control">
+            <input
+              id="contract-target"
+              data-testid="contract-target"
+              value={draft.target}
+              onChange={(event) => targetChanged(event.target.value)}
+              disabled={disabled}
+              placeholder="0x…"
+              spellCheck={false}
+              autoComplete="off"
+              aria-describedby="contract-lookup-note"
+            />
+            <ContactPickerButton
+              chainId={safe.chainId}
+              networkName={networkName}
+              disabled={disabled || pending}
+              testId="choose-contract-contact"
+              onSelect={targetChanged}
+            />
+          </div>
         </div>
         <button
           ref={lookupButton}

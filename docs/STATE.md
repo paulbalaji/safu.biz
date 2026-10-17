@@ -3,25 +3,47 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #74](https://github.com/paulbalaji/safu.biz/pull/74),
-source `a4add6a6214a7e4f88e5a1227741a3f7a80cb8a9`, Worker
-`d3ef9513-5f00-4556-815c-32cb7f758d02`. All seven PR and exact-main checks passed.
-Both HTTPS origins serve the matching built JavaScript and CSS; 31-chain metadata,
-a live Safe read, canonical draft preview and token snapshot passed. Both live
-implementation-ABI endpoints also returned canonical clone/source evidence and
-correctly decoded synthetic `claimRewards(address,address,bytes)` calldata. The
-protected readback confirmed 100% deployment, the 250 ms CPU limit and the private
-Alchemy secret. Retained imports and production publication remain disabled.
-This is deployment/read-only evidence; physical-wallet and public transaction
-proof, positions and simulated asset effects are separate.
+The latest app rollout is [PR #75](https://github.com/paulbalaji/safu.biz/pull/75),
+source `50ac12eeb77d63047afbdc58d03a351aad6cdadb`, Worker
+`62770d38-5c44-4e91-9a85-ae7f7e681f58`. All seven PR and exact-main checks passed.
+Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
+a live Safe read, canonical draft preview and token snapshot passed. The protected
+readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
+secret. Retained imports and production publication remain disabled. This is
+deployment/read-only evidence; physical-wallet and public transaction proof,
+positions and simulated asset effects are separate. PR #74's canonical clone ABI
+qualification remains recorded in the worklist.
 
 ## Implemented
+
+- Chain-scoped browser-local Contacts support bounded local search and address
+  selection across current composers, plus visibly saved labels in owner and
+  transaction review. Full addresses remain in direct/expanded review; names never
+  authorize an action. Retry preserves unrelated peer edits and refuses conflicts
+  or unreadable storage; Reset is separate. Independent storage and UI reviews,
+  local unit tests and six Chromium/WebKit cases passed. Combined local checks
+  and browser navigation/layout coverage also passed; protected CI, deployment
+  and live readback remain separate gates.
+
+- Expired foreground asset refresh chooses its revision in the visibility event
+  before child reads start. A controlled eight-token case now issues exactly eight
+  token reads, one native-balance read and one price query in both browsers, with
+  warm-cache and held-response hide/untrack controls. Existing cancellation and
+  request ceilings remain. Independent review and combined local checks/browser
+  coverage passed; protected CI, deployment and live verification remain.
+
+- Overview pending rows show compact source-reported ages with exact source
+  timestamps available, using the same visible clock as Transactions. Changing
+  account, category or exact transaction resynchronizes a paused clock. Ticks add
+  no API reads. Independent review, context-transition regressions and combined
+  local Chromium/WebKit layout checks passed; protected CI and release remain.
 
 - Explicit navigation now owns the initial route while network metadata loads,
   preserving uploaded transaction files and typed import addresses. Real held-
   response browser regressions cover both paths in Chromium and WebKit, alongside
   existing direct-link, Back/Forward and approval-exit checks. Local verification
-  passed; protected CI and release remain.
+  passed. All seven PR and exact-main checks passed, and PR #75 deployed with
+  the live asset/runtime checks recorded above.
 
 - Imported Queue rows show compact source-reported submission ages. History
   groups source-reported execution dates by browser-local day, newest first,
@@ -30,8 +52,8 @@ proof, positions and simulated asset effects are separate.
   foreground Queue timer pauses when hidden and adds no network reads. Sixty-nine
   focused tests, independent malformed-date/DST review and Chromium/WebKit activity
   fixtures passed at 320, 390 and 1280px, retaining prior request budgets. This is
-  locally verified source integrated with the implementation-ABI milestone;
-  protected CI, deployment and live verification remain. Reported dates do not
+  deployed through PR #75 after all seven PR and exact-main checks, with matching
+  live assets and protected runtime readback. Reported dates do not
   establish execution receipts or current approval authority.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
@@ -102,7 +124,7 @@ proof, positions and simulated asset effects are separate.
   physical wallet acceptance or public-network qualification is asserted.
 
 - The [account workspace](account-workspace.md) separates Overview, Assets,
-  Transactions (Queue/History), and Settings around persistent account context.
+  Transactions (Queue/History), Contacts and Settings around persistent account context.
   New transaction groups existing composition/import paths; Receive uses a local
   chain-aware QR. Account navigation keeps approval-loss guards and cancels stale
   imported-row checks. Hidden token/pagination panels stop their read observers.

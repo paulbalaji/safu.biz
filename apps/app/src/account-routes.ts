@@ -5,7 +5,7 @@ import {
   type SafeStateSnapshot,
 } from "@safu/core";
 
-export type AccountSection = "overview" | "assets" | "transactions" | "settings";
+export type AccountSection = "overview" | "assets" | "transactions" | "contacts" | "settings";
 export type TransactionKind = "pending" | "history";
 export type ComposeView = "send" | "batch" | "contract" | "import";
 type Scope = Pick<SafeStateSnapshot, "chainId" | "safe">;
@@ -70,7 +70,8 @@ export function parseRoute(input: string): ParsedRoute {
   if (parts.length === 4) return safeRoute(scope, "overview");
   if (parts.length === 5) {
     const section = parts[4];
-    if (section === "assets" || section === "settings") return safeRoute(scope, section);
+    if (section === "assets" || section === "contacts" || section === "settings")
+      return safeRoute(scope, section);
     if (section === "transactions") return safeRoute(scope, "transactions");
     if (section === "send" || section === "batch" || section === "contract" || section === "import")
       return { kind: "compose", ...scope, view: section };
@@ -111,7 +112,8 @@ export function buildRoute(route: AppRoute): string {
   if (route.owner !== undefined && route.hash === undefined)
     throw new Error("Approval references require a transaction hash.");
   if (route.section === "overview") return base;
-  if (route.section === "assets" || route.section === "settings") return `${base}/${route.section}`;
+  if (route.section === "assets" || route.section === "contacts" || route.section === "settings")
+    return `${base}/${route.section}`;
   if (route.section !== "transactions") throw new Error("Unknown account page.");
   if (route.hash !== undefined) {
     const hash = proposalSchema.shape.safeTxHash.parse(route.hash);

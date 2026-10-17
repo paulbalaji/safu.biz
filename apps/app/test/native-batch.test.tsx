@@ -1,6 +1,13 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { encodeFunctionData, formatUnits, parseAbi, type Hex, type EIP1193Provider } from "viem";
+import {
+  encodeFunctionData,
+  formatUnits,
+  getAddress,
+  parseAbi,
+  type Hex,
+  type EIP1193Provider,
+} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { explainTransactionIntents, safeTypedData } from "@safu/core";
 import { createBatchProposal, type BatchAction } from "@safu/core/batch";
@@ -15,6 +22,7 @@ import { signOwnerProposal } from "../src/wallet.js";
 import { NativeBatchReview, NativeBatchProof } from "../src/components/NativeBatch.js";
 import { BatchComposer } from "../src/components/BatchComposer.js";
 import { initialBatchDraft } from "../src/batch-draft.js";
+import { ContactsProvider } from "../src/contacts-context.js";
 const safe = "0x1111111111111111111111111111111111111111";
 const recipient = "0x2222222222222222222222222222222222222222";
 const hash: Hex = `0x${"12".repeat(32)}`;
@@ -172,6 +180,45 @@ describe("native batch form boundaries", () => {
     expect(html).toContain(NATIVE_BATCH_HELPER.codeHash);
     expect(html).toContain("not a guarantee");
     expect(html).toContain("not Safe authority");
+  });
+  it("distinguishes saved contacts with identical compact prefixes and suffixes in exact disclosure", () => {
+    const first = getAddress("0x123456000000000000000000000000000000abcd");
+    const second = getAddress("0x123456111111111111111111111111111111abcd");
+    const distinct = createNativeBatchProposal({
+      chainId: 31337,
+      safe,
+      nonce: "7",
+      payments: [
+        { to: first, value: "1" },
+        { to: second, value: "2" },
+      ],
+    });
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: () =>
+          JSON.stringify({
+            schemaVersion: "safu.contacts.v1",
+            contacts: [
+              { chainId: 31337, address: first, name: "First saved recipient" },
+              { chainId: 31337, address: second, name: "Second saved recipient" },
+            ],
+          }),
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ContactsProvider>
+        <NativeBatchReview
+          actions={distinct.payments.map((payment) => ({ ...payment, data: "0x", operation: 0 }))}
+          proposal={distinct.proposal}
+          total={distinct.total}
+          currency={currency}
+        />
+      </ContactsProvider>,
+    );
+    expect(html).toContain("Saved · First saved recipient");
+    expect(html).toContain("Saved · Second saved recipient");
+    expect(html).toContain(first);
+    expect(html).toContain(second);
   });
   it.each([
     {

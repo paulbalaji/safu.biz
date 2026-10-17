@@ -14,16 +14,21 @@ export function sourceDate(input: unknown, now: number): SourceDate {
   return { kind: milliseconds > now ? "future" : "known", iso: parsed.data, milliseconds };
 }
 
-export function submissionAge(input: unknown, now: number): string {
+export function submissionAge(
+  input: unknown,
+  now: number,
+  format: "sentence" | "compact" = "sentence",
+): string {
   const date = sourceDate(input, now);
   if (date.kind === "unknown") return "Submission date unavailable";
   if (date.kind === "future") return "Future source date";
+  const prefix = format === "compact" ? "" : "Submitted ";
   const minutes = Math.floor((now - date.milliseconds) / 60_000);
-  if (minutes === 0) return "Submitted <1m ago";
-  if (minutes < 60) return `Submitted ${minutes}m ago`;
+  if (minutes === 0) return `${prefix}<1m ago`;
+  if (minutes < 60) return `${prefix}${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Submitted ${hours}h ago`;
-  return `Submitted ${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return `${prefix}${hours}h ago`;
+  return `${prefix}${Math.floor(hours / 24)}d ago`;
 }
 
 export interface ActivityDateOptions {

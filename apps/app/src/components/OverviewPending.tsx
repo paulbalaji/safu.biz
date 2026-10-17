@@ -4,6 +4,8 @@ import { safeActivityRows, type SafeActivityAccount } from "../safe-activity.js"
 import { summarizeTransaction } from "../transaction-summary.js";
 import type { NativeCurrency } from "../proposals.js";
 import { activityEvidenceKey, useActivityEvidence } from "../use-activity-evidence.js";
+import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
+import { useActivityDateNow } from "../use-activity-date-now.js";
 import { Icon } from "../Icon.js";
 
 export function OverviewPending({
@@ -56,11 +58,17 @@ export function OverviewPending({
     .sort()
     .at(-1);
   const next = rows.find(({ row }) => BigInt(row.proposal.transaction.nonce) >= BigInt(safe.nonce));
+  const visibleRows = rows.slice(0, 3);
+  const dateNow = useActivityDateNow(
+    visibleRows.some(({ row }) => row.source.submissionDate !== null),
+    true,
+    `${safe.chainId}:${safe.safe}`,
+  );
   const evidence = useActivityEvidence({
     active: automaticEvidence,
     scope: safe,
     generation: evidenceGeneration,
-    proposals: rows.slice(0, 3).map(({ row }) => row.proposal),
+    proposals: visibleRows.map(({ row }) => row.proposal),
   });
   return (
     <aside className="overview-pending" aria-labelledby="overview-pending-heading">
@@ -79,8 +87,9 @@ export function OverviewPending({
             Pending when imported
           </p>
           <div className="overview-pending-list">
-            {rows.slice(0, 3).map(({ row }) => {
+            {visibleRows.map(({ row }) => {
               const proposal = row.proposal;
+              const date = sourceDate(row.source.submissionDate, dateNow);
               const summary = summarizeTransaction(proposal, {
                 nativeCurrency: currency,
                 tokens,
@@ -122,6 +131,18 @@ export function OverviewPending({
                     <small>
                       {row.approvalCandidates.length} approval{" "}
                       {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                      {date.kind !== "unknown" && (
+                        <>
+                          {" · "}
+                          <time
+                            dateTime={date.iso}
+                            aria-label={`Source-reported submission: ${date.iso}`}
+                            title={`Source-reported submission: ${sourceDateDetails(date.iso, dateNow)} · ${date.iso}`}
+                          >
+                            {submissionAge(date.iso, dateNow, "compact")}
+                          </time>
+                        </>
+                      )}
                     </small>
                   </span>
                   <Icon name="arrowRight" size={16} />

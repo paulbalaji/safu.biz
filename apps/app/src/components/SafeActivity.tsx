@@ -13,6 +13,7 @@ import { downloadJson } from "../proposals.js";
 import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
 import { useActivityEvidence, activityEvidenceKey } from "../use-activity-evidence.js";
 import { summarizeTransaction } from "../transaction-summary.js";
+import { useActivityDateNow } from "../use-activity-date-now.js";
 import {
   historyDateRows,
   sourceDate,
@@ -121,23 +122,11 @@ function ScopedSafeActivity({
   const hasTabs = layout === "transactions" && selectedHash === undefined;
   const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
   const selectedKind = routedKind ?? localKind;
-  const [dateNow, setDateNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active || layout !== "transactions") return;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    function synchronize() {
-      clearInterval(timer);
-      setDateNow(Date.now());
-      if (document.visibilityState === "visible" && selectedKind === "pending" && !selectedHash)
-        timer = setInterval(() => setDateNow(Date.now()), 60_000);
-    }
-    synchronize();
-    document.addEventListener("visibilitychange", synchronize);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", synchronize);
-    };
-  }, [active, layout, selectedKind, selectedHash]);
+  const dateNow = useActivityDateNow(
+    active && layout === "transactions",
+    selectedKind === "pending" && selectedHash === undefined,
+    `${activityScope(scope)}:${selectedKind}:${selectedHash ?? ""}`,
+  );
   const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
   const [downloadError, setDownloadError] = useState<string>();
   const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();

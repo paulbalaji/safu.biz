@@ -6,6 +6,7 @@ import type { NativeCurrency } from "../proposals.js";
 import "./TransactionExplanation.css";
 import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 import { ContractAbiCandidates } from "./ContractAbiCandidates.js";
+import { AddressIdentity } from "./AddressIdentity.js";
 
 type Call = ProposalExplanation["root"];
 type Candidate = Call["candidates"][number];
@@ -71,7 +72,15 @@ function argumentLabel(argument: Argument, signature: string, index: number) {
   return labels[argument.name] ?? argument.name;
 }
 
-function ArgumentValue({ value }: { value: Argument["value"] }) {
+function ArgumentValue({
+  value,
+  type,
+  chainId,
+}: {
+  value: Argument["value"];
+  type: Argument["type"];
+  chainId: number;
+}) {
   if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
   if (Array.isArray(value))
     return (
@@ -80,7 +89,11 @@ function ArgumentValue({ value }: { value: Argument["value"] }) {
         <ol>
           {value.map((item, index) => (
             <li key={`${index}:${item}`}>
-              <code>{item}</code>
+              {type === "address[]" && typeof item === "string" ? (
+                <AddressIdentity chainId={chainId} address={item} />
+              ) : (
+                <code>{item}</code>
+              )}
             </li>
           ))}
         </ol>
@@ -93,17 +106,21 @@ function ArgumentValue({ value }: { value: Argument["value"] }) {
         <code>{value}</code>
       </details>
     );
-  return <code>{value}</code>;
+  return type === "address" ? (
+    <AddressIdentity chainId={chainId} address={value} />
+  ) : (
+    <code>{value}</code>
+  );
 }
 
-function CandidateArguments({ candidate }: { candidate: Candidate }) {
+function CandidateArguments({ candidate, chainId }: { candidate: Candidate; chainId: number }) {
   return (
     <dl className="explanation-arguments">
       {candidate.arguments.map((argument, index) => (
         <div key={`${index}:${argument.name}`}>
           <dt>{argumentLabel(argument, candidate.signature, index)}</dt>
           <dd>
-            <ArgumentValue value={argument.value} />
+            <ArgumentValue value={argument.value} type={argument.type} chainId={chainId} />
           </dd>
         </div>
       ))}
@@ -139,7 +156,7 @@ function BatchCall({
           </span>
           <span className="explanation-child-title">
             <strong>{title(child, currency)}</strong>
-            <code>{child.to}</code>
+            <AddressIdentity chainId={explanation.chainId} address={child.to} compact />
             {child.value !== "0" && (
               <span className="explanation-attached-value">
                 {child.operation === 1
@@ -226,7 +243,7 @@ function CallDetails({
         <div>
           <dt>Target</dt>
           <dd>
-            <code>{call.to}</code>
+            <AddressIdentity chainId={explanation.chainId} address={call.to} />
           </dd>
         </div>
         {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (
@@ -243,7 +260,7 @@ function CallDetails({
             : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}
         </p>
       )}
-      {commonArguments && <CandidateArguments candidate={first} />}
+      {commonArguments && <CandidateArguments candidate={first} chainId={explanation.chainId} />}
       {first?.signature === "setApprovalForAll(address,bool)" && (
         <p className="explanation-evidence">
           For ERC-721 or ERC-1155, this {first.arguments[1]?.value === true ? "enables" : "revokes"}{" "}
@@ -289,7 +306,9 @@ function CallDetails({
               >
                 <span>{candidate.standard} candidate</span>
                 <code>{candidate.signature}</code>
-                {!commonArguments && <CandidateArguments candidate={candidate} />}
+                {!commonArguments && (
+                  <CandidateArguments candidate={candidate} chainId={explanation.chainId} />
+                )}
               </li>
             ))}
           </ul>

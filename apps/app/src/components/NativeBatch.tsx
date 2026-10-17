@@ -12,6 +12,7 @@ import { decodeFunctionData, erc20Abi, formatUnits } from "viem";
 import { type NativeBatchRuntimeProof } from "@safu/core/native-batch";
 import { type NativeCurrency } from "../proposals.js";
 import "./NativeBatch.css";
+import { useContacts } from "../contacts-context.js";
 
 export function NativeBatchReview({
   actions,
@@ -28,6 +29,7 @@ export function NativeBatchReview({
   total: string;
   currency: NativeCurrency;
 }) {
+  const contacts = useContacts();
   const analysis = explainTransactionIntents(proposal);
   const direct = new Map<number, TransactionIntentAction>();
   for (const action of analysis.actions) {
@@ -65,6 +67,8 @@ export function NativeBatchReview({
             currency,
             leaf?.kind === "token_transfer",
           );
+          const meaningContact = contacts.resolve(proposal.chainId, meaning.recipient);
+          const targetContact = contacts.resolve(proposal.chainId, payment.to);
           return (
             <li key={index} data-testid="native-batch-payment" data-payment-index={index}>
               <details className="batch-action-raw batch-review-action">
@@ -83,6 +87,9 @@ export function NativeBatchReview({
                         Renunciation requested · inspect arguments
                       </small>
                     )}
+                    {meaningContact && (
+                      <small className="contact-label">Saved · {meaningContact.name}</small>
+                    )}
                     <code>
                       {meaning.recipient.slice(0, 6)}…{meaning.recipient.slice(-4)}
                     </code>
@@ -93,6 +100,9 @@ export function NativeBatchReview({
                   <span className="native-batch-label">
                     {payment.data === "0x" ? "Recipient" : "Target"}
                   </span>
+                  {targetContact && (
+                    <strong className="contact-label">Saved · {targetContact.name}</strong>
+                  )}
                   <code data-testid="batch-review-recipient">{payment.to}</code>
                   <span className="native-batch-label">
                     Native base units: <code data-testid="batch-review-value">{payment.value}</code>

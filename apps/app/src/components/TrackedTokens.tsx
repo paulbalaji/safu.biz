@@ -32,6 +32,7 @@ import {
   tokenScope,
   updateTrackedTokens,
 } from "../tracked-tokens.js";
+import { useContacts } from "../contacts-context.js";
 import { tokenSuggestions, useAssetTokenReads, useAssetsVisible } from "../assets-automation.js";
 import { summarizePortfolio, type PortfolioSummary } from "../portfolio-summary.js";
 import "./TrackedTokens.css";
@@ -716,6 +717,9 @@ export function TokenTransferReview({
   recipient: string;
   baseUnits: string;
 }) {
+  const contacts = useContacts();
+  const tokenContact = contacts.resolve(snapshot.chainId, snapshot.token);
+  const recipientContact = contacts.resolve(snapshot.chainId, recipient);
   return (
     <section
       className="token-review"
@@ -730,11 +734,11 @@ export function TokenTransferReview({
       </h2>
       <dl>
         <div className="token-review-wide">
-          <dt>Token contract</dt>
+          <dt>Token contract{tokenContact ? ` · Saved: ${tokenContact.name}` : ""}</dt>
           <dd data-testid="token-review-contract">{snapshot.token}</dd>
         </div>
         <div className="token-review-wide">
-          <dt>Recipient</dt>
+          <dt>Recipient{recipientContact ? ` · Saved: ${recipientContact.name}` : ""}</dt>
           <dd data-testid="token-review-recipient">{recipient}</dd>
         </div>
       </dl>

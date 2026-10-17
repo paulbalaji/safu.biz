@@ -2361,7 +2361,7 @@ summary {
     inset: auto 0 0;
     z-index: 15;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     margin: 0;
     padding: 7px 7px max(8px, env(safe-area-inset-bottom));
     gap: 2px;

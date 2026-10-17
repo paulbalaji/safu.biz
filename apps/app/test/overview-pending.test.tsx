@@ -15,7 +15,11 @@ const state: SafeStateSnapshot = {
   threshold: 1,
   blockNumber: "123",
 };
-function page(nonces: number[], status: "ok" | "unsupported" = "ok") {
+function page(
+  nonces: number[],
+  status: "ok" | "unsupported" = "ok",
+  submissionDate: string | null = null,
+) {
   return safeImportPageSchema.parse({
     schemaVersion: "safu.safe-import.v1",
     chainId: 1,
@@ -57,7 +61,7 @@ function page(nonces: number[], status: "ok" | "unsupported" = "ok") {
         isSuccessful: null,
         transactionHash: null,
         blockNumber: null,
-        submissionDate: null,
+        submissionDate,
         executionDate: null,
       },
     })),
@@ -79,6 +83,26 @@ function render(pages = [page([7, 8])], importing = false, selected = state) {
   );
 }
 describe("overview pending actions", () => {
+  it.each([
+    ["2026-10-17T11:58:00Z", "2m ago"],
+    ["2026-10-18T12:00:00Z", "Future source date"],
+  ])("qualifies the source date %s without replacing exact transaction context", (date, age) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:00:00Z"));
+    try {
+      const markup = render([page([7], "ok", date)]);
+      expect(markup).toContain(age);
+      expect(markup).toContain(`dateTime="${date}"`);
+      expect(markup).toContain("Source-reported submission:");
+      expect(markup).toContain("0 approval candidates");
+      expect(markup).toContain("Pending when imported");
+      expect(markup).not.toContain("Ready to execute");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it("omits unavailable dates from the compact preview", () => {
+    expect(render([page([7])])).not.toContain("<time");
+  });
   it("prioritizes the observed next nonce and upcoming work over stale imported nonces", () => {
     const markup = render([page([4, 3]), page([2, 9]), page([8, 7])]);
     expect(markup).toContain("#7");
