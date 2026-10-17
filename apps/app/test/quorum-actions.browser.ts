@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, webkit, type Browser, type BrowserContext, type Page } from "playwright";
 import {
   browserSimulationRequestSchema,
   createProposal,
@@ -22,6 +22,13 @@ import { privateKeyToAccount } from "viem/accounts";
 // controlled API/wallet responses. This does not prove EVM execution or inclusion.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
+const engineName = process.env.SAFU_QUORUM_BROWSER ?? "chromium";
+if (engineName !== "chromium" && engineName !== "webkit")
+  throw new Error("SAFU_QUORUM_BROWSER must be chromium or webkit");
+const engine = engineName === "webkit" ? webkit : chromium;
+// macOS WebKit uses Option-Tab to visit all clickable controls; plain Tab skips buttons.
+// https://support.apple.com/guide/safari/cpsh003/mac
+const forwardTab = engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 const output = process.env.SAFU_QUORUM_SCREENSHOTS;
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error("Set SAFU_QUORUM_SCREENSHOTS to an absolute scratch directory outside the repo");
@@ -106,7 +113,7 @@ await once(server, "listening");
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let browser: Browser | undefined;
 const measurements: unknown[] = [];
 
 async function frames(page: Page) {
@@ -409,7 +416,7 @@ async function geometry(page: Page, complete: boolean) {
 }
 
 try {
-  browser = await chromium.launch();
+  browser = await engine.launch();
   const context = await browser.newContext({
     viewport: { width: 390, height: 900 },
     acceptDownloads: true,
@@ -518,7 +525,7 @@ try {
     const keyboard: (string | null)[] = [];
     await [0, 1].reduce<Promise<void>>(async (previous) => {
       await previous;
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(forwardTab);
       keyboard.push(
         await page.evaluate(
           () =>
@@ -809,7 +816,7 @@ try {
     );
     await frames(page);
     await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(forwardTab);
     assert.equal(
       await page
         .getByTestId("transaction-data-disclosure")
@@ -819,7 +826,7 @@ try {
       "Keyboard can inspect transaction data before retrying approval",
     );
     assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(forwardTab);
     assert.equal(
       await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
       "sign-proposal",
@@ -873,6 +880,10 @@ try {
   }
   await writeFile(
     resolve(output, "results.json"),
-    JSON.stringify({ measurements, ledger, walletCalls, errors, unexpected }, null, 2) + "\n",
+    JSON.stringify(
+      { engine: engineName, measurements, ledger, walletCalls, errors, unexpected },
+      null,
+      2,
+    ) + "\n",
   );
 }

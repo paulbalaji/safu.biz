@@ -256,6 +256,8 @@ jobs:
         run: pnpm app:recovery-evidence-worker
       - name: Run app:quorum-actions
         run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
+      - name: Run app:quorum-actions (WebKit)
+        run: SAFU_QUORUM_BROWSER=webkit SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions-webkit" pnpm app:quorum-actions
       - name: Run app:safe-activity
         run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
       - name: Run app:safe-activity (WebKit)
