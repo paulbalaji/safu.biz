@@ -13,6 +13,17 @@ physical-wallet and public transaction proof are separate.
 
 ## Implemented
 
+- Imported Queue rows show compact source-reported submission ages. History
+  groups source-reported execution dates by browser-local day, newest first,
+  with future and unavailable dates explicit. Queue nonce order and competing
+  proposals are unchanged; exact source dates remain in secondary details. The
+  foreground Queue timer pauses when hidden and adds no network reads. Sixty-nine
+  focused tests, independent malformed-date/DST review and Chromium/WebKit activity
+  fixtures passed at 320, 390 and 1280px, retaining prior request budgets. This is
+  locally verified source integrated with the implementation-ABI milestone;
+  protected CI, deployment and live verification remain. Reported dates do not
+  establish execution receipts or current approval authority.
+
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI
   validation and remain opaque. Queue, details, local transaction links and Review share compact

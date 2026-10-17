@@ -132,7 +132,8 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation, full local checks, independent substrate review, public
       finalized/source verification and native/Chromium/WebKit consumer fixtures
       passed. Independent automatic-consumer and integration review passed;
-      protected CI and release gates remain.
+      PR #74 passed all seven checks and merged; exact-main checks, deployment
+      and live readback remain.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
@@ -144,7 +145,10 @@ the 24 browser cases now include zero, dust and large native balances.
       pending ages and History date groups, with an explicit unknown-date state.
       Keep nonce ordering and source provenance; a reported date must not imply a
       verified receipt. Cover invalid/future dates, timezone boundaries and mobile
-      reflow without new API reads.
+      reflow without new API reads. Implementation, 69 focused tests, full local
+      checks, independent date/DST review and Chromium/WebKit activity fixtures
+      passed. The branch is integrated with PR #74; protected CI, release and
+      live verification remain.
 - [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
       with origin/chain/method permissions and revocation.
 - [ ] After durable cold-link retrieval, add optional transaction context,
