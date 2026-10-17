@@ -230,6 +230,7 @@ SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max
 SAFU_IMPORT_ALIAS_SCREENSHOTS=/tmp/safu-import-alias pnpm app:import-alias
 SAFU_CONTRACT_FEEDBACK_SCREENSHOTS=/tmp/safu-contract-feedback pnpm app:contract-feedback
 SAFU_IMPLEMENTATION_ABI_SCREENSHOTS=/tmp/safu-implementation-abi pnpm app:implementation-abi
+SAFU_CLONE_AUTO_REPORT=/tmp/safu-clone-abi-automatic pnpm app:clone-abi-automatic
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 
