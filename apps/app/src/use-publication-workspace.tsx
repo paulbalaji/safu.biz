@@ -17,6 +17,7 @@ import type {
 } from "@safu/core/publication-coordination";
 import { api, AppError } from "./api.js";
 import { downloadJson } from "./proposals.js";
+import { buildRoute, safeRoute } from "./account-routes.js";
 import type { WalletIdentity } from "./wallet.js";
 import { readPublicationJob } from "./publication-job-client.js";
 import { prepareBrowserPublication, submitBrowserPublication } from "./publication.js";
@@ -254,6 +255,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
           },
           (record) => {
             submittedProposal.current = ctx.request.proposal;
+            setLastReference(undefined);
             setAttempt(record);
             setPlan(undefined);
           },
@@ -358,14 +360,18 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
           async function retain(remaining: number): Promise<void> {
             control.signal.throwIfAborted();
             try {
-              await api.publicationRetain(
-                {
-                  chainId: submitted.chainId,
-                  proposal: select(retainedRefs.proposal),
-                  approvals: retainedRefs.approvals.map(select),
-                },
-                control.signal,
-              );
+              const selection = {
+                chainId: submitted.chainId,
+                proposal: select(retainedRefs.proposal),
+                approvals: retainedRefs.approvals.map(select),
+              };
+              const acknowledgement = await api.publicationRetain(selection, control.signal);
+              control.signal.throwIfAborted();
+              const { validatePublicationRetention } = await import("./publication-retention.js");
+              await validatePublicationRetention(acknowledgement, observedProposal, retainedRefs, {
+                signal: control.signal,
+              });
+              control.signal.throwIfAborted();
             } catch (failure) {
               if (
                 remaining <= 0 ||
@@ -408,14 +414,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         );
     });
     return () => control.abort();
-  }, [
-    attempt,
-    deployment,
-    options.foreground,
-    options.proposal?.safeTxHash,
-    receiptProposal?.safeTxHash,
-    receiptRevision,
-  ]);
+  }, [attempt, deployment, options.foreground, receiptProposal?.safeTxHash, receiptRevision]);
 
   async function open(record: PublishedRecord) {
     if (!deployment || !options.account || options.busy || working) return;
@@ -522,7 +521,10 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         </strong>
         {attempt?.status === "submitted" && (
           <p>
-            <code>{attempt.transactionHash}</code>
+            <code>{attempt.transactionHash}</code>{" "}
+            <a href={buildRoute(safeRoute(attempt, "transactions", "pending", attempt.safeTxHash))}>
+              Open transaction
+            </a>
           </p>
         )}
         <p>

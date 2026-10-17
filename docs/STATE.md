@@ -5,6 +5,20 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- [Local onchain coordination](local-coordination.md) connects explicit browser
+  publication to the unchanged stateless V1 publishers, exact receipt recovery,
+  immutable R2 mirrors and finite SQLite-backed discovery jobs. The owned local
+  acceptance run uses actual Anvil/workerd/R2/SQLite and three fresh browser
+  contexts: two owners publish a proposal and approvals; an unrelated payer
+  reconstructs the quorum after deleting the original file and restarting the
+  Worker, then executes once with matching Safe event, nonce and recipient effect.
+  Accepted hashes persist before receipt work; automatic receipt checks clear
+  successful hints. Runtime/anchor, altered calldata/payer/value, reorg, quota,
+  cancellation, corrupt archive and paginated snapshot refusals have focused tests.
+  Only explicit loopback chain 31337 manifests enable this feature. Production
+  publication remains disabled; no public publisher deployment, production bucket,
+  physical wallet acceptance or public-network qualification is asserted.
+
 - The [account workspace](account-workspace.md) separates Overview, Assets,
   Transactions (Queue/History), and Settings around persistent account context.
   New transaction groups existing composition/import paths; Receive uses a local

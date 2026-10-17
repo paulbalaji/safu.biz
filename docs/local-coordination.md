@@ -57,5 +57,60 @@ not be a silent fallback when a large proposal costs more to publish. Local gas
 measurements must keep publication, approval publication and Safe execution
 separate.
 
-No completion or public support is asserted by this design document. Acceptance
-results and remaining activation gates belong in STATE.md after verification.
+## Local bounds and activation
+
+The configured chain must be 31337 and its RPC must be an HTTP loopback root URL.
+Publisher runtime hashes and deployment blocks are fixed in the local manifest.
+The regular production entrypoint exports no publication actor and production has
+no publication manifest or archive binding. Existing clients make no publication
+requests without the service capability header.
+
+Discovery captures its confirmed head when a finite job starts, scans ten blocks
+per page, and covers at most 2,000 blocks. A job lasts ten minutes; the local actor
+retains at most 16 scopes, 64 immutable object keys and 16 MiB of reserved archive
+bytes. Reads contain at most two records. One source operation starts per second,
+with cancellation and a 30-second deadline. Browser discovery has a shared
+150-request, five-minute budget, including retries. These are local development
+limits, not a production capacity claim. Quota reservation survives restarts and
+orphaned candidates remain charged.
+
+Publication receipts bind the accepted transaction hash, original calldata hash,
+payer, configured publisher and zero native value. Normal included transactions
+are checked automatically and their recovery hints clear after receipt validation.
+Unknown wallet outcomes retain a separate hint and never cause automatic resend.
+Mirroring checks the recovered proposal, selected receipts and both content
+hashes before reporting success. Reorg checks run again after storage writes.
+
+Public activation still requires chain-specific publisher deployment and runtime
+qualification, provider history/receipt coverage, finality policy, RPC and Worker
+CPU measurements, public resource quotas and physical wallet acceptance. The V1
+approval publisher accepts typed EOA approvals; this does not expand publication
+to personal-sign, contract-owner or passkey signatures. Existing execution support
+is separate. Full onchain payloads remain the chosen V1 availability model.
+
+## Acceptance and gas observations
+
+The owned local three-browser run passed in about 38 seconds, including a held
+3.5-second receipt request and a Worker restart. Original proposal files were
+removed before independent discovery. The final payer recovered both genuine EOA
+approvals, then the existing execution flow verified its Safe event, nonce and
+recipient effect. This is local integration evidence; synthetic wallet bridges
+cannot attest a physical device or production edge CPU.
+
+The existing publication demos also passed. The Osaka Anvil sample measured:
+
+| Publication                         |      Gas used |
+| ----------------------------------- | ------------: |
+| Empty inner calldata                |        33,966 |
+| 128 KiB ABI-shaped inner calldata   |     1,908,494 |
+| 128 KiB high-entropy inner calldata |     5,256,220 |
+| Separate EOA approval               | 27,830–27,890 |
+
+Run `pnpm publication:demo`, `pnpm approval:demo` and `pnpm history:demo` to reproduce
+these synthetic measurements. Publication is separate from Safe execution.
+The payload shape and chain gas rules matter; these are neither a public fee
+quote nor measurements of private operational transactions. Every sampled outer
+gas limit was capped at 16,777,216 because Anvil 1.5.0 does not itself enforce
+EIP-7825 admission. Full payload publication has a real cost at the largest V1
+payloads, which is why a future hash-only mode needs an explicit availability
+tradeoff rather than an implicit fallback.
