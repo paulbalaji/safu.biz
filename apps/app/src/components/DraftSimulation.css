@@ -36,6 +36,9 @@
   margin-top: 12px;
 }
 .draft-queued-assumption input {
+  width: auto;
+  min-height: 0;
+  padding: 0;
   flex: 0 0 auto;
   margin-top: 3px;
 }

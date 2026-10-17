@@ -32,6 +32,7 @@ import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import {
   decodeProposal,
   explainTransactionIntents,
+  isAdministrativeIntentKind,
   createTokenTransferProposal,
   type SafeTokenSnapshot,
   type ContractAbiEvidence,
@@ -3002,7 +3003,7 @@ export function App() {
     () => (proposal ? explainTransactionIntents(proposal) : undefined),
     [proposal],
   );
-  const administrativeIntent = intentAnalysis?.actions[0]?.kind.startsWith("safe_");
+  const administrativeIntent = isAdministrativeIntentKind(intentAnalysis?.actions[0]?.kind);
 
   const ownerPanel = proposal ? (
     <details
@@ -4710,7 +4711,18 @@ export function App() {
                     <TransactionIntentActions proposal={proposal} currency={proposalChain} />
                   )}
                   {administrativeIntent ? (
-                    <TransactionIntentActions proposal={proposal} currency={proposalChain} />
+                    <TransactionIntentActions
+                      proposal={proposal}
+                      currency={proposalChain}
+                      frozenContractEvidence={
+                        contractReview?.hash === proposal.safeTxHash &&
+                        contractReview.chainId === proposal.chainId &&
+                        contractReview.target === proposal.transaction.to &&
+                        contractReview.data === proposal.transaction.data
+                          ? contractReview.evidence
+                          : undefined
+                      }
+                    />
                   ) : nativeBatchReview?.hash === proposal.safeTxHash && proposalChain ? (
                     <NativeBatchReview
                       payments={nativeBatchReview.payments}

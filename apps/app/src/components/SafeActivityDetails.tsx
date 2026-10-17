@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   decodeProposal,
   explainTransactionIntents,
+  isAdministrativeIntentKind,
   parseProposal,
   type SafeProposal,
   type ProposalExplanation,
@@ -39,7 +40,7 @@ export function SafeActivityDetails({
     [canonical],
   );
   const semantic = Boolean(
-    intent?.kind.startsWith("safe_") ||
+    isAdministrativeIntentKind(intent?.kind) ||
     (canonical && activityFunctionCandidate(canonical, functionEvidence)),
   );
   const key = canonical

@@ -55,29 +55,53 @@ the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
       implement a bounded per-Safe SQLite Durable Object archive with capture-local
-      pages, exact-hash retrieval, fixed retention and late-write fencing. This is
-      underway in an isolated branch; no public archive is activated.
-- [ ] Implement a distinct draft simulation path against owned Anvil fixtures:
+      pages, exact-hash retrieval, fixed retention and late-write fencing. The isolated
+      implementation passed full functional Cloudflare qualification, but 350 ms
+      maximum CPU exceeded its 250 ms gate. Further persistence/cleanup work and
+      renewed qualification are required before activation; no public archive is active.
+- [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
       chain changes. Shared core, Worker and Review integration passed comprehensive
       review, full local checks and actual Worker/Anvil acceptance, including both
       official Safe/SafeL2 previews before normal quorum execution. Deadline and
-      funding refusals have regression coverage. CI, merge, deployment and live
-      readback remain pending; personal Tenderly transport follows separately.
+      funding refusals have regression coverage. [PR #67](https://github.com/paulbalaji/safu.biz/pull/67)
+      passed required PR and exact-main checks, then deployed as Worker
+      `484e095a-1fdf-4506-bcde-bf9e2f7f1f8f`. Both HTTPS origins serve matching
+      assets; a live EOA draft returned Safe success with hypothetical threshold
+      and no authorization, while a deployed-code owner was refused. Personal
+      Tenderly transport and asset effects follow separately.
+
+- [ ] Ship thirteen canonical contract-administration request explanations across
+      queue, details and Review: ownership/roles, upgrades and
+      single-operation timelocks. Independent core/UI/generalist review, compiler
+      oracles, malformed-input probes and 96 ownership/role plus 168 upgrade/timelock
+      browser paths passed. Preserve opaque payloads, exact units, literal roles,
+      supplied alternatives and visible qualifications. Final CI and release remain
+      pending independently of retained imports.
 
 ## Next product milestones
 
-- [ ] Add a compact positions section to Overview once an independent provider
-      or protocol adapter can supply useful holdings (for example vault shares or
-      staking positions). Preserve contract/chain identity, observation dates and
-      partial valuation; avoid duplicate counting with wallet token balances.
-      Research actual coverage and personal-project access before selecting an API.
+- [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
+      section through the existing personal Alchemy RPC. Preserve exact-block
+      conversion, underlying units, partial/unpriced state and receipt overlap;
+      keep its value separate from wallet totals. Select an actual consumer before
+      adding adapters. Independent conversion and responsive/refusal evidence are
+      release gates.
+- [ ] Qualify broad protocol-position discovery separately. Alchemy's documented
+      Portfolio API does not provide normalized DeFi positions; Zerion is the
+      current documented candidate. Verify personal access, useful protocol/chain
+      coverage, advanced quota, observation freshness and receipt/debt deduplication
+      before activation. No new provider account, key or paid plan is configured.
 - [ ] Persist versioned structural parsing and optional enrichment in finite
       backend work, with independent import/enrichment status, durable admission,
-      caching and reanalysis. Source imports and signing must survive lookup outages.
-- [ ] Expand intent coverage: Ownable/AccessControl changes, contract upgrades,
-      timelock schedule/execute/cancel, generic ABI arguments, then ERC-4626, permit
+      caching and reanalysis. Start with four selector lookups in existing import
+      jobs and one bounded aggregate evidence response for reloads. Keep optional
+      analysis capacity separate from source-page capacity and the ten-minute job
+      lifetime separate from seven-day retained evidence. Source imports and signing
+      must survive lookup outages.
+- [ ] Expand intent coverage after upgrades and single-operation timelocks: generic
+      ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
 - [ ] Add draft simulation before signatures: Tenderly integration through the
@@ -147,3 +171,9 @@ checks against its merge base, appropriate independent/comprehensive review,
 required Depot checks, protected merge, exact-main checks, immutable deployment,
 and live readback. Keep these stages distinct. Preserve third-party provenance,
 personal-project infrastructure and public-ready repository hygiene.
+
+Public positions research (2026-10-17): [Alchemy Portfolio catalog](https://www.alchemy.com/docs/reference/portfolio-apis)
+covers token/NFT/transfer data; [ERC-4626](https://eips.ethereum.org/EIPS/eip-4626)
+allows explicit vault accounting reads through existing RPC. Broad discovery needs
+a separately qualified provider, such as [Zerion complex positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions).
+Documented capability does not establish actual funded coverage or entitlement.

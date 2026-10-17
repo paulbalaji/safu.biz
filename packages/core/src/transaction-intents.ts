@@ -10,7 +10,12 @@ import {
   type Hex,
 } from "viem";
 import { parseProposal } from "./index.js";
-import { decodeProposal, type CallExplanation, type DecodedArgument } from "./decoding.js";
+import {
+  decodeProposal,
+  type CallExplanation,
+  type DecodedArgument,
+  DECODING_LIMITS,
+} from "./decoding.js";
 
 export type TransactionIntentKind =
   | "safe_owner_add"
@@ -21,6 +26,19 @@ export type TransactionIntentKind =
   | "safe_module_disable"
   | "safe_guard"
   | "safe_fallback"
+  | "ownable_transfer"
+  | "ownable_renounce"
+  | "ownable_accept"
+  | "access_role_grant"
+  | "access_role_revoke"
+  | "access_role_renounce"
+  | "upgrade_implementation"
+  | "upgrade_setup"
+  | "upgrade_proxy"
+  | "upgrade_proxy_setup"
+  | "timelock_schedule"
+  | "timelock_execute"
+  | "timelock_cancel"
   | "token_transfer"
   | "token_approval"
   | "operator_approval"
@@ -58,8 +76,8 @@ export interface TransactionIntents {
   actions: TransactionIntentAction[];
 }
 
-type SafeDefinition = { kind: TransactionIntentKind; title: string; abi: AbiFunction };
-const safeDefinitions: readonly SafeDefinition[] = [
+type AdministrativeDefinition = { kind: TransactionIntentKind; title: string; abi: AbiFunction };
+const safeDefinitions: readonly AdministrativeDefinition[] = [
   {
     kind: "safe_owner_add",
     title: "Add Safe owner",
@@ -101,7 +119,100 @@ const safeDefinitions: readonly SafeDefinition[] = [
     abi: parseAbiItem("function setFallbackHandler(address handler)"),
   },
 ];
-const safeCandidates = safeDefinitions.map((definition) => ({
+const administrativeDefinitions = [
+  ...safeDefinitions.map((definition) => ({ ...definition, standard: "Safe" })),
+  {
+    kind: "ownable_transfer",
+    title: "Request ownership transfer",
+    standard: "Ownable",
+    abi: parseAbiItem("function transferOwnership(address newOwner)"),
+  },
+  {
+    kind: "ownable_renounce",
+    title: "Request ownership renunciation",
+    standard: "Ownable",
+    abi: parseAbiItem("function renounceOwnership()"),
+  },
+  {
+    kind: "ownable_accept",
+    title: "Request ownership acceptance",
+    standard: "Ownable",
+    abi: parseAbiItem("function acceptOwnership()"),
+  },
+  {
+    kind: "access_role_grant",
+    title: "Request role grant",
+    standard: "AccessControl",
+    abi: parseAbiItem("function grantRole(bytes32 role, address account)"),
+  },
+  {
+    kind: "access_role_revoke",
+    title: "Request role revocation",
+    standard: "AccessControl",
+    abi: parseAbiItem("function revokeRole(bytes32 role, address account)"),
+  },
+  {
+    kind: "access_role_renounce",
+    title: "Request role renunciation",
+    standard: "AccessControl",
+    abi: parseAbiItem("function renounceRole(bytes32 role, address callerConfirmation)"),
+  },
+  {
+    kind: "upgrade_implementation",
+    title: "Request implementation upgrade",
+    standard: "Upgrade interface",
+    abi: parseAbiItem("function upgradeTo(address implementation)"),
+  },
+  {
+    kind: "upgrade_setup",
+    title: "Request upgrade and setup call",
+    standard: "Upgrade interface",
+    abi: parseAbiItem("function upgradeToAndCall(address implementation, bytes setup)"),
+  },
+  {
+    kind: "upgrade_proxy",
+    title: "Request proxy upgrade",
+    standard: "ProxyAdmin interface",
+    abi: parseAbiItem("function upgrade(address proxy, address implementation)"),
+  },
+  {
+    kind: "upgrade_proxy_setup",
+    title: "Request proxy upgrade and setup call",
+    standard: "ProxyAdmin interface",
+    abi: parseAbiItem(
+      "function upgradeAndCall(address proxy, address implementation, bytes setup)",
+    ),
+  },
+  {
+    kind: "timelock_schedule",
+    title: "Request timelock scheduling",
+    standard: "TimelockController",
+    abi: parseAbiItem(
+      "function schedule(address target, uint256 value, bytes payload, bytes32 predecessor, bytes32 salt, uint256 delay)",
+    ),
+  },
+  {
+    kind: "timelock_execute",
+    title: "Request timelock execution",
+    standard: "TimelockController",
+    abi: parseAbiItem(
+      "function execute(address target, uint256 value, bytes payload, bytes32 predecessor, bytes32 salt)",
+    ),
+  },
+  {
+    kind: "timelock_cancel",
+    title: "Request timelock cancellation",
+    standard: "TimelockController",
+    abi: parseAbiItem("function cancel(bytes32 operationId)"),
+  },
+] satisfies readonly (AdministrativeDefinition & { standard: string })[];
+
+/** Known administrative encodings, not verified contract identities or permissions. */
+export function isAdministrativeIntentKind(kind: TransactionIntentKind | undefined): boolean {
+  return administrativeDefinitions.some((definition) => definition.kind === kind);
+}
+
+const administrativeCandidates = administrativeDefinitions.map((definition) => ({
   ...definition,
   selector: toFunctionSelector(definition.abi),
   signature: toFunctionSignature(definition.abi),
@@ -110,12 +221,33 @@ const safeCandidates = safeDefinitions.map((definition) => ({
 function adminArgument(value: unknown): string | boolean {
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "string" || typeof value === "boolean") return value;
-  throw new Error("Unsupported Safe administrative argument");
+  throw new Error("Unsupported administrative argument");
 }
 
-function safeIntent(call: CallExplanation) {
-  for (const definition of safeCandidates) {
+// Each supported administrative ABI has at most one dynamic bytes parameter.
+// Bound its complete canonical tail before viem can allocate or decode it.
+function administrativeEncodingFits(data: Hex, abi: AbiFunction): boolean {
+  const bytes = (data.length - 2) / 2;
+  const head = abi.inputs.length * 32;
+  if (bytes > DECODING_LIMITS.bytes || bytes < 4 + head) return false;
+  const dynamicIndex = abi.inputs.findIndex((input) => input.type === "bytes");
+  if (dynamicIndex === -1) return bytes === 4 + head;
+  const word = (offset: number) => BigInt(`0x${data.slice(10 + offset * 2, 74 + offset * 2)}`);
+  const offset = word(dynamicIndex * 32);
+  // Canonical ABI places the sole dynamic tail immediately after the complete head.
+  if (offset !== BigInt(head) || offset % 32n !== 0n || bytes < 4 + head + 32) return false;
+  const length = word(head);
+  const available = BigInt(bytes - 4 - head - 32);
+  if (length > available) return false;
+  const paddedLength = ((length + 31n) / 32n) * 32n;
+  return paddedLength === available;
+}
+
+function administrativeIntent(call: CallExplanation) {
+  if (call.status === "incomplete") return undefined;
+  for (const definition of administrativeCandidates) {
     if (definition.selector !== call.selector) continue;
+    if (!administrativeEncodingFits(call.data, definition.abi)) continue;
     try {
       const decoded = decodeFunctionData({ abi: [definition.abi], data: call.data });
       if (
@@ -130,7 +262,7 @@ function safeIntent(call: CallExplanation) {
       return {
         kind: definition.kind,
         title: definition.title,
-        interpretations: [{ standard: "Safe", signature: definition.signature }],
+        interpretations: [{ standard: definition.standard, signature: definition.signature }],
         arguments: definition.abi.inputs.map((input, index) => ({
           name: input.name || `argument${index}`,
           type: input.type,
@@ -138,7 +270,7 @@ function safeIntent(call: CallExplanation) {
         })),
       };
     } catch {
-      // A matching selector does not establish a valid encoding or a Safe call.
+      // A matching selector does not establish a valid encoding or contract behavior.
     }
   }
   return undefined;
@@ -182,11 +314,65 @@ function parameters(call: CallExplanation): DecodedArgument[] {
 }
 
 function action(call: CallExplanation): TransactionIntentAction {
-  const admin = safeIntent(call);
+  const admin = administrativeIntent(call);
   const interpreted = admin ?? candidateKind(call);
   const qualifiers: string[] = [];
-  if (admin)
-    qualifiers.push("Possible Safe administrative encoding; target identity is unverified.");
+  if (admin) {
+    const standard = admin.interpretations[0]?.standard;
+    qualifiers.push(
+      `Possible ${standard} administrative encoding; target identity is unverified. Selector collisions can encode unrelated behavior.`,
+    );
+    if (admin.kind.startsWith("upgrade_")) {
+      qualifiers.push(
+        "Upgrade interface, implementation code, storage compatibility and caller-dependent proxy dispatch are unverified.",
+      );
+      if (admin.kind === "upgrade_implementation")
+        qualifiers.push("This encoding may also target a beacon affecting multiple proxies.");
+      const setup = admin.arguments.find((argument) => argument.name === "setup")?.value;
+      if (typeof setup === "string" && setup !== "0x")
+        qualifiers.push(
+          "Encoded setup code may run in proxy storage. Review the exact bytes; no initializer identity or effects are established.",
+        );
+      if (setup === "0x")
+        qualifiers.push(
+          "Empty setup bytes do not establish identical behavior across upgrade interface versions.",
+        );
+    }
+    if (admin.kind === "timelock_schedule")
+      qualifiers.push(
+        "Scheduling requests a future operation; it does not execute the encoded payload. Delay is a duration in seconds, not an execution timestamp.",
+      );
+    if (admin.kind === "timelock_execute")
+      qualifiers.push(
+        call.operation === 1
+          ? "Safe DELEGATECALL does not establish ordinary timelock execution. Readiness, predecessor completion, permissions, funding and execution effects are unverified."
+          : "Requests the encoded CALL from the timelock context. Readiness, predecessor completion, permissions, funding and execution effects are unverified.",
+      );
+    if (admin.kind === "timelock_cancel")
+      qualifiers.push(
+        "Only an operation ID is encoded; no target, payload or cancellation outcome is established.",
+      );
+    if (admin.kind === "ownable_transfer")
+      qualifiers.push(
+        "The target may transfer ownership immediately or start a pending two-step transfer. A zero new owner may revert or cancel a pending transfer; behavior is unverified.",
+      );
+    if (admin.kind === "ownable_renounce")
+      qualifiers.push(
+        "If accepted, owner-only access may be lost; current ownership is unverified.",
+      );
+    if (admin.kind === "ownable_accept")
+      qualifiers.push(
+        "No new owner is encoded; pending ownership and caller eligibility are unverified.",
+      );
+    if (standard === "AccessControl")
+      qualifiers.push(
+        "Role IDs are literal bytes; role privileges and current membership are unverified.",
+      );
+    if (admin.kind === "access_role_renounce")
+      qualifiers.push(
+        "The address is caller confirmation, not a replacement administrator; effective caller is unverified.",
+      );
+  }
   if (call.operation === 1)
     qualifiers.push("Delegatecall uses the caller's storage; raw value is not a native transfer.");
   if (call.path.length) qualifiers.push("Encoded child; parent wrapper behavior is unverified.");
@@ -196,15 +382,16 @@ function action(call: CallExplanation): TransactionIntentAction {
   )
     qualifiers.push("Maximum ERC-20 allowance or ERC-721 token ID; token standard is ambiguous.");
   const malformedAdmin =
-    !admin && safeCandidates.some((definition) => definition.selector === call.selector);
+    call.status !== "incomplete" &&
+    !admin &&
+    administrativeCandidates.some((definition) => definition.selector === call.selector);
   const issues = call.issues
     .filter((issue) => !admin || issue.code !== "unknown_selector")
     .map((issue) => ({ ...issue }));
   if (malformedAdmin)
     issues.push({
       code: "malformed_admin_calldata",
-      message:
-        "The complete calldata is not a canonical encoding of the Safe administrative candidate.",
+      message: "The complete calldata is not a canonical encoding of the administrative candidate.",
     });
   return {
     path: [...call.path],

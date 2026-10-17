@@ -28,6 +28,29 @@ const first = tokens[0],
   zero = tokens[2],
   unavailable = tokens[3];
 assert.ok(first && second && zero && unavailable);
+// Transaction-source checks are already observed as unsupported for these saved Safes.
+// Otherwise their paced bootstrap races context teardown and the exact asset-read budget.
+const activity = JSON.stringify({
+  schemaVersion: "safu.safe-activity.v1",
+  pages: [
+    { chainId: 1, safe },
+    { chainId: 8453, safe: other },
+  ].flatMap((scope) =>
+    ["pending", "history"].map((kind) =>
+      unsupportedSafeImportFixture(
+        new URL(
+          `/api/safe-import?${new URLSearchParams({
+            chainId: String(scope.chainId),
+            safe: scope.safe,
+            kind,
+            offset: "0",
+          })}`,
+          "http://localhost",
+        ),
+      ),
+    ),
+  ),
+});
 const ledger: { name: string; path: string; safe: string; token: string }[] = [];
 const errors: string[] = [],
   external: string[] = [],
@@ -102,7 +125,14 @@ async function start(
     throw new Error("No wallet action authorized");
   });
   await context.addInitScript(
-    ({ safe: selectedSafe, other: selectedOther, selected, hidden }) => {
+    ({
+      safe: selectedSafe,
+      other: selectedOther,
+      selected,
+      hidden,
+      activity: activitySnapshot,
+    }) => {
+      localStorage.setItem("safu.safe-activity.v1", activitySnapshot);
       localStorage.setItem(
         "safu.saved-safes.v1",
         JSON.stringify({
@@ -147,6 +177,7 @@ async function start(
     {
       safe,
       other,
+      activity,
       selected:
         mode === "queue" || mode === "held" || mode === "visibility" ? tokens.slice(0, 8) : [first],
       hidden: mode === "hidden",
@@ -832,6 +863,11 @@ try {
     0,
     "Older services without the price capability receive no optional price requests",
   );
+  assert.equal(
+    ledger.filter((entry) => entry.path === "/api/safe-import").length,
+    0,
+    "Already-observed transaction categories must not start unrelated activity imports",
+  );
   assert.deepEqual(wallet, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
@@ -847,5 +883,6 @@ try {
     `Automatic assets passed: ${results.length} native cases, ${ledger.length} controlled API reads, no wallet/external requests.`,
   );
 } finally {
+  await writeFile(resolve(output, "request-ledger.json"), JSON.stringify(ledger, null, 2));
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
 }

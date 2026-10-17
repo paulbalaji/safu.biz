@@ -3,6 +3,7 @@ import {
   decodeFunctionCandidates,
   decodeProposal,
   explainTransactionIntents,
+  isAdministrativeIntentKind,
   parseProposal,
   type SafeProposal as CanonicalProposal,
   type FunctionCandidates,
@@ -111,7 +112,8 @@ export class ActivityEvidence {
         if (proposal.chainId !== input.scope.chainId || proposal.safe !== safe) continue;
         const root = decodeProposal(proposal).root;
         if (root.status !== "raw" || root.selector === null || root.candidates.length > 0) continue;
-        if (explainTransactionIntents(proposal).actions[0]?.kind.startsWith("safe_")) continue;
+        if (isAdministrativeIntentKind(explainTransactionIntents(proposal).actions[0]?.kind))
+          continue;
         candidates.push({ proposal, key: activityEvidenceKey(proposal), selector: root.selector });
       } catch {
         // Invalid stored proposals have their own refusal surface; enrichment cannot repair them.

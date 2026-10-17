@@ -415,6 +415,29 @@ try {
         "Queued drafts require an explicit nonce assumption",
       );
       assert.equal(requests.length, beforeQueued);
+      await [320, 390].reduce<Promise<void>>(async (previousWidth, width) => {
+        await previousWidth;
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const checkbox = panel.getByRole("checkbox");
+        const box = await checkbox.boundingBox();
+        assert.ok(box);
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          width,
+          "Queued draft assumption fits the mobile viewport",
+        );
+        assert.ok(box.width <= 24, "Queued assumption uses a compact native checkbox");
+        assert.equal(await checkbox.isChecked(), false);
+        assert.equal(await simulate.isEnabled(), false);
+        assert.equal(requests.length, beforeQueued, "Reflow never opts in or simulates");
+        await page.screenshot({
+          path: join(output, `${engine}-${width}-queued-assumption.png`),
+          fullPage: true,
+        });
+        report.push({ engine, width, queuedAssumptionFits: true });
+      }, Promise.resolve());
+      await page.setViewportSize({ width: 1280, height: 900 });
       await panel.getByRole("checkbox").check();
       assert.equal(
         requests.length,

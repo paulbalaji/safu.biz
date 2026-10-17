@@ -5,6 +5,25 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- The shared intent overlay recognizes seven upgrade and single-operation
+  timelock request encodings. Dynamic payloads pass bounded canonical ABI
+  validation and remain opaque. Queue, details, local transaction links and Review share compact
+  summaries, exact chain units and duration formatting, visible qualifications and
+  complete raw disclosures. Encodings do not attest implementation compatibility,
+  proxy dispatch, timelock readiness or execution. Independent compiler/fuzz and
+  malformed-input checks, 168 browser paths and core/generalist review passed;
+  integration, required CI and release remain pending.
+
+- Canonical transaction intent also recognizes six fixed-shape Ownable and
+  AccessControl request encodings. Queue, expanded details, local transaction links
+  and Review share the same labels and exact arguments without another lookup.
+  Transfer requests retain immediate/two-step/zero-owner ambiguity; role IDs remain
+  literal, and renunciation warnings stay visible. Supplied directory collisions
+  and source-associated ABI interpretations remain secondary evidence, rebound to
+  exact bytes and context. Original Solidity compiler oracles validate encodings;
+  no target identity, membership, dispatch, effects or Safe authorization is inferred.
+  Independent core, UI and generalist review passed; CI and rollout remain pending.
+
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;
   fixed-block reads attest the released Safe runtime and retain guards, refunds,
@@ -12,8 +31,14 @@ verification gates. It does not attest a deployed public-chain account.
   disclosed, insufficient maximum-gas funding is refused clearly, and stale or
   hidden browser work is cancelled. Outcomes distinguish Safe failure, revert
   and provider failure; asset effects remain unavailable. The private Worker
-  shares the existing simulation limits. Local Anvil and browser/Worker evidence,
-  CI, deployment and public-provider acceptance remain distinct gates.
+  shares the existing simulation limits. PR #67 passed required PR and exact-main
+  checks and deployed as Worker `484e095a-1fdf-4506-bcde-bf9e2f7f1f8f`; both
+  HTTPS origins serve matching release assets. A live EOA-owner, zero-value draft
+  returned Safe success with a disclosed threshold assumption and
+  `authorization: not-established`, bound to the complete canonical request.
+  A deployed-code owner was refused. This is read-only public-provider evidence;
+  physical-wallet signing, public transaction submission and asset effects are
+  separate from this preview.
 
 - [Local onchain coordination](local-coordination.md) connects explicit browser
   publication to the unchanged stateless V1 publishers, exact receipt recovery,

@@ -1,7 +1,16 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createProposal, decodeFunctionCandidates, type FunctionCandidates } from "@safu/core";
-import { encodeFunctionData, parseAbi, zeroAddress, type Hex } from "viem";
+import {
+  createProposal,
+  decodeFunctionCandidates,
+  normalizeContractAbi,
+  contractAbiEvidenceSchema,
+  type FunctionCandidates,
+  type ContractAbiEvidence,
+} from "@safu/core";
+import { encodeFunctionData, encodePacked, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
 import { summarizeTransaction } from "../src/transaction-summary.js";
 import { TransactionIntentActions } from "../src/components/TransactionIntentActions.js";
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
@@ -155,4 +164,472 @@ describe("shared advisory transaction meanings", () => {
       }
     },
   );
+});
+
+const accessAbi = parseAbi([
+  "function transferOwnership(address newOwner)",
+  "function renounceOwnership()",
+  "function acceptOwnership()",
+  "function grantRole(bytes32 role,address account)",
+  "function revokeRole(bytes32 role,address account)",
+  "function renounceRole(bytes32 role,address callerConfirmation)",
+]);
+const role: Hex = `0x${"ab".repeat(32)}`;
+const accessCalls = [
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
+    "Request ownership transfer",
+    owner,
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "renounceOwnership" }),
+    "Request ownership renunciation",
+    "owner-only functionality may become unavailable",
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "acceptOwnership" }),
+    "Request ownership acceptance",
+    "execution caller",
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "grantRole", args: [role, owner] }),
+    "Request role grant",
+    role,
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "revokeRole", args: [role, owner] }),
+    "Request role revocation",
+    role,
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "renounceRole", args: [role, owner] }),
+    "Request role renunciation",
+    "effective caller",
+  ],
+] as const;
+
+describe("ownership and role request presentation", () => {
+  it.each(accessCalls)("keeps queue and details consistent for %s", (data, title, detail) => {
+    const input = proposal(data);
+    expect(summarizeTransaction(input)).toMatchObject({ title, status: "candidate" });
+    const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
+    expect(html).toContain(title);
+    expect(html).toContain(detail);
+    expect(html).not.toContain("rather than this Safe");
+    expect(html).not.toContain('data-testid="transaction-explanation"');
+    expect(html).toContain("target identity is unverified");
+    expect(html).toContain(input.safeTxHash);
+    expect(html).toContain(input.transaction.data);
+    expect(html).not.toContain("DEFAULT_ADMIN_ROLE");
+  });
+  it("keeps zero-address transfer valid and makes cancellation/rejection ambiguity visible", () => {
+    const input = proposal(
+      encodeFunctionData({
+        abi: accessAbi,
+        functionName: "transferOwnership",
+        args: [zeroAddress],
+      }),
+    );
+    const html = renderToStaticMarkup(<TransactionIntentActions proposal={input} />);
+    expect(html).toContain('data-testid="zero-owner-warning"');
+    expect(html).toContain("cancel a pending two-step transfer or be rejected");
+    expect(html.indexOf('data-testid="zero-owner-warning"')).toBeLessThan(html.indexOf("<details"));
+  });
+  it.each(accessCalls)("preserves delegatecall and original bytes for %s", (data) => {
+    const input = proposal(data, 1, "19");
+    const before = JSON.stringify(input);
+    const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
+    expect(summarizeTransaction(input).title).toBe("Delegatecall");
+    expect(html).toContain("Delegatecall:");
+    expect(html).toContain("Delegatecall runs target code using the Safe");
+    expect(html).toContain("Raw value (not forwarded)");
+    expect(JSON.stringify(input)).toBe(before);
+  });
+  it("rejects trailing administrative bytes instead of promoting the request", () => {
+    const first = accessCalls[0];
+    if (!first) throw new Error("Fixture missing");
+    const input = proposal(`${first[0]}00`);
+    expect(summarizeTransaction(input).title).toBe("Contract call");
+    expect(renderToStaticMarkup(<TransactionIntentActions proposal={input} />)).toBe("");
+  });
+});
+
+it("retains rebound directory evidence secondarily for an administrative request", () => {
+  const input = proposal(
+    encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
+  );
+  const supplied = decodeFunctionCandidates(input.transaction.data, {
+    schemaVersion: "safu.function-signatures.v1",
+    source: "4byte.directory",
+    selector: input.transaction.data.slice(0, 10),
+    retrievedAt: "2026-10-17T00:00:00Z",
+    complete: true,
+    signatures: [{ signature: "transferOwnership(address)", sourceRecordId: "123" }],
+  });
+  const argument = supplied.candidates[0]?.arguments[0];
+  if (!argument) throw new Error("Missing candidate");
+  argument.value = zeroAddress;
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} functionEvidence={supplied} />,
+  );
+  expect(html).toContain("Request ownership transfer");
+  expect(html).toContain('data-testid="intent-directory-evidence"');
+  expect(html).toContain("transferOwnership(address)");
+  expect(html).toContain(owner);
+  expect(html).not.toContain(zeroAddress);
+  expect(html.indexOf('data-testid="intent-directory-evidence"')).toBeGreaterThan(
+    html.indexOf("<details"),
+  );
+  const refused = renderToStaticMarkup(
+    <TransactionIntentActions
+      proposal={input}
+      functionEvidence={{ ...supplied, calldataHash: `0x${"aa".repeat(32)}` }}
+    />,
+  );
+  expect(refused).not.toContain('data-testid="intent-directory-evidence"');
+  expect(refused).toContain("could not be rebound");
+});
+
+it("keeps multiple compatible directory interpretations available without selecting a meaning", () => {
+  const input = proposal(`0x42966c68${"00".repeat(32)}`);
+  const supplied = decodeFunctionCandidates(input.transaction.data, {
+    schemaVersion: "safu.function-signatures.v1",
+    source: "4byte.directory",
+    selector: "0x42966c68",
+    retrievedAt: "2026-10-17T00:00:00Z",
+    complete: true,
+    signatures: [
+      { signature: "burn(uint256)", sourceRecordId: "1" },
+      { signature: "collate_propagate_storage(bytes16)", sourceRecordId: "2" },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} functionEvidence={supplied} />,
+  );
+  expect(html).toContain("Compatible interpretations");
+  expect(html).toContain("burn(uint256)");
+  expect(html).toContain("collate_propagate_storage(bytes16)");
+  expect(summarizeTransaction(input, { functionEvidence: supplied }).title).toBe("Contract call");
+});
+
+it("preserves existing source-associated ABI arguments without treating association as dispatch", () => {
+  const input = proposal(
+    encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
+  );
+  const supplied = contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: input.chainId,
+    address: target,
+    blockNumber: "123",
+    blockHash: `0x${"11".repeat(32)}`,
+    runtimeCodeHash: `0x${"22".repeat(32)}`,
+    ...normalizeContractAbi(parseAbi(["function transferOwnership(address proposedOwner)"])),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: "2026-10-17T00:00:00Z",
+    },
+  });
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} frozenContractEvidence={supplied} />,
+  );
+  expect(html).toContain("Request ownership transfer");
+  expect(html).toContain('data-testid="intent-contract-evidence"');
+  expect(html).toContain("proposedOwner");
+  expect(html).toContain(owner);
+  expect(html).toContain("does not establish proxy dispatch or effects");
+  expect(html.indexOf('data-testid="intent-contract-evidence"')).toBeGreaterThan(
+    html.indexOf("<details"),
+  );
+  for (const invalid of [
+    { ...supplied, address: owner },
+    { ...supplied, chainId: 2 },
+    { ...supplied, abiDigest: `0x${"33".repeat(32)}` },
+  ] satisfies ContractAbiEvidence[]) {
+    const refused = renderToStaticMarkup(
+      <TransactionIntentActions proposal={input} frozenContractEvidence={invalid} />,
+    );
+    expect(refused).not.toContain('data-testid="intent-contract-evidence"');
+    expect(refused).toContain('data-testid="intent-contract-refusal"');
+  }
+});
+
+const upgradeFixtures = z
+  .array(
+    z.object({
+      key: z.string(),
+      data: z.templateLiteral(["0x", z.string()]).transform((value): Hex => value),
+    }),
+  )
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../packages/core/test/fixtures/upgrade-timelock-intents.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ),
+  );
+const upgradeTitles: Record<string, string> = {
+  upgradeTo: "Request implementation upgrade",
+  upgradeToAndCall: "Request upgrade and setup call",
+  upgrade: "Request proxy upgrade",
+  upgradeAndCall: "Request proxy upgrade and setup call",
+  schedule: "Request timelock scheduling",
+  execute: "Request timelock execution",
+  cancel: "Request timelock cancellation",
+};
+describe("compact upgrade and timelock interpretations", () => {
+  it.each(upgradeFixtures)(
+    "keeps $key request qualifications visible and exact arguments disclosed",
+    ({ key, data }) => {
+      const input = proposal(data, 0, "19");
+      const title = upgradeTitles[key.split("-", 1)[0] ?? ""];
+      expect(title).toBeDefined();
+      const summary = summarizeTransaction(input);
+      expect(summary).toMatchObject({ title, status: "candidate" });
+      expect(summary.secondary?.length ?? 0).toBeLessThan(200);
+      const html = renderToStaticMarkup(
+        <SafeActivityDetails id="upgrade-details" proposal={input} />,
+      );
+      expect(html).toContain(title);
+      expect(html).toContain('data-testid="intent-critical-warning"');
+      expect(html.indexOf('data-testid="intent-critical-warning"')).toBeLessThan(
+        html.indexOf("<details"),
+      );
+      expect(html).toContain('data-testid="intent-exact-arguments"');
+      expect(html).toContain(keccak256(data));
+      expect(html).toContain(input.safeTxHash);
+      expect(html).toContain(data);
+      expect(html).not.toContain("rather than this Safe");
+      if (key === "upgradeTo") expect(html).toContain("beacon affecting multiple proxies");
+      if (key.startsWith("schedule"))
+        expect(html).toContain("does not execute the encoded payload");
+      if (key.startsWith("execute")) expect(html).toContain("Readiness, predecessor completion");
+      if (key === "cancel") expect(html).toContain("Only an operation ID is encoded");
+    },
+  );
+
+  it("shows setup only as a byte count and selector outside interpretation evidence", () => {
+    const data = encodeFunctionData({
+      abi: parseAbi(["function upgradeToAndCall(address,bytes)"]),
+      functionName: "upgradeToAndCall",
+      args: [owner, `0xa9059cbb${"ab".repeat(8192)}`],
+    });
+    const html = renderToStaticMarkup(<TransactionIntentActions proposal={proposal(data)} />);
+    const preview = html.slice(0, html.indexOf("<details"));
+    expect(preview).toContain("8196 encoded bytes");
+    expect(preview).toContain("selector 0xa9059cbb");
+    expect(preview).not.toContain("abababababababab");
+    expect(preview).not.toContain("Transfer tokens");
+    expect(preview).toContain("setup code may run in proxy storage");
+    expect(html).toContain(`0xa9059cbb${"ab".repeat(8192)}`);
+    const delegated = renderToStaticMarkup(
+      <TransactionIntentActions proposal={proposal(data, 1)} />,
+    );
+    expect(delegated.slice(0, delegated.indexOf("<details"))).toContain(
+      "Delegatecall uses the caller&#x27;s storage",
+    );
+  });
+
+  it("retains source ABI and directory alternatives secondarily, rederives args and refuses context substitution", () => {
+    const upgradeAbi = parseAbi([
+      "function upgradeToAndCall(address nextImplementation,bytes opaqueSetup)",
+    ]);
+    const data = encodeFunctionData({
+      abi: upgradeAbi,
+      functionName: "upgradeToAndCall",
+      args: [owner, "0x12345678"],
+    });
+    const input = proposal(data);
+    const upgradeDirectory = decodeFunctionCandidates(data, {
+      schemaVersion: "safu.function-signatures.v1",
+      source: "4byte.directory",
+      selector: data.slice(0, 10),
+      retrievedAt: "2026-10-17T00:00:00Z",
+      complete: true,
+      signatures: [{ signature: "upgradeToAndCall(address,bytes)", sourceRecordId: "7" }],
+    });
+    const argument = upgradeDirectory.candidates[0]?.arguments[0];
+    if (!argument) throw new Error("Missing directory candidate");
+    argument.value = zeroAddress;
+    const frozen = contractAbiEvidenceSchema.parse({
+      schemaVersion: "safu.contract-abi.v1",
+      chainId: 1,
+      address: target,
+      blockNumber: "123",
+      blockHash: `0x${"11".repeat(32)}`,
+      runtimeCodeHash: `0x${"22".repeat(32)}`,
+      ...normalizeContractAbi(upgradeAbi),
+      source: {
+        provider: "sourcify",
+        matchId: "1",
+        runtimeMatch: "exact_match",
+        retrievedAt: "2026-10-17T00:00:00Z",
+      },
+    });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions
+        proposal={input}
+        functionEvidence={upgradeDirectory}
+        frozenContractEvidence={frozen}
+      />,
+    );
+    expect(html).toContain('data-testid="intent-contract-evidence"');
+    expect(html).toContain('data-testid="intent-directory-evidence"');
+    expect(html).toContain("nextImplementation");
+    expect(html).toContain("opaqueSetup");
+    expect(html).toContain("0x12345678");
+    expect(html).not.toContain(zeroAddress);
+    for (const invalid of [
+      { ...frozen, chainId: 2 },
+      { ...frozen, address: owner },
+      { ...frozen, abiDigest: `0x${"33".repeat(32)}` },
+    ] satisfies ContractAbiEvidence[]) {
+      expect(
+        renderToStaticMarkup(
+          <TransactionIntentActions proposal={input} frozenContractEvidence={invalid} />,
+        ),
+      ).toContain('data-testid="intent-contract-refusal"');
+    }
+  });
+});
+
+const timelockDisplayAbi = parseAbi([
+  "function schedule(address,uint256,bytes,bytes32,bytes32,uint256)",
+  "function execute(address,uint256,bytes,bytes32,bytes32)",
+]);
+function timelockDisplayProposal(delay: bigint, innerValue = 1000000000000000000n) {
+  return proposal(
+    encodeFunctionData({
+      abi: timelockDisplayAbi,
+      functionName: "schedule",
+      args: [
+        owner,
+        innerValue,
+        "0x12345678",
+        `0x${"00".repeat(32)}`,
+        `0x${"11".repeat(32)}`,
+        delay,
+      ],
+    }),
+    0,
+    "2000000000000000000",
+  );
+}
+
+describe("human-readable timelock request units", () => {
+  const ethCurrency = { nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 };
+  it("distinguishes one encoded ETH and a two-day delay from two attached ETH while preserving exact disclosures", () => {
+    const input = timelockDisplayProposal(172800n);
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={input} currency={ethCurrency} />,
+    );
+    const visible = html.slice(0, html.indexOf("<details"));
+    expect(visible).toContain("· 1 ETH ·");
+    expect(visible).toContain("delay 2 days");
+    expect(visible).toContain("Attached native value");
+    expect(visible).toContain("2 ETH");
+    expect(visible).not.toContain("1000000000000000000");
+    expect(visible).not.toContain("172800");
+    expect(visible).toContain("does not execute the encoded payload");
+    expect(html.slice(html.indexOf("<details"))).toContain("1000000000000000000");
+    expect(html.slice(html.indexOf("<details"))).toContain("172800");
+    expect(html).toContain(keccak256(input.transaction.data));
+  });
+  it.each([
+    [86400n, "1 day"],
+    [3600n, "1 hour"],
+    [7200n, "2 hours"],
+    [60n, "1 minute"],
+    [120n, "2 minutes"],
+    [61n, "61 seconds"],
+    [86400n * (1n << 200n), `${1n << 200n} days`],
+    [0n, "0 seconds"],
+    [1n, "1 second"],
+    [(1n << 256n) - 1n, `${(1n << 256n) - 1n} seconds`],
+  ] as const)("renders delay %s without approximating seconds", (delay, expected) => {
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={timelockDisplayProposal(delay)} currency={ethCurrency} />,
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain(`delay ${expected}`);
+    expect(html).toContain(delay.toString());
+  });
+  it("formats exact fractional units and another chain currency using the supplied decimals", () => {
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions
+        proposal={timelockDisplayProposal(90n, 1234567n)}
+        currency={{ nativeCurrencySymbol: "LOCAL", nativeCurrencyDecimals: 6 }}
+      />,
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain("· 1.234567 LOCAL ·");
+    expect(html.slice(0, html.indexOf("<details"))).toContain("delay 90 seconds");
+  });
+  it("falls back to exact base units when no currency metadata is available", () => {
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={timelockDisplayProposal(172800n)} />,
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain(
+      "1000000000000000000 native base units",
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain("delay 2 days");
+    expect(html).not.toContain(" ETH");
+  });
+  it("formats the encoded execution value without inventing a delay or execution readiness", () => {
+    const input = proposal(
+      encodeFunctionData({
+        abi: timelockDisplayAbi,
+        functionName: "execute",
+        args: [owner, 1000000000000000001n, "0x", `0x${"00".repeat(32)}`, `0x${"11".repeat(32)}`],
+      }),
+      1,
+    );
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={input} currency={ethCurrency} />,
+    );
+    const visible = html.slice(0, html.indexOf("<details"));
+    expect(visible).toContain("1.000000000000000001 ETH");
+    expect(visible).not.toContain("delay ");
+    expect(visible).toContain("Readiness, predecessor completion");
+    expect(visible).toContain("Delegatecall uses the caller&#x27;s storage");
+  });
+  it("uses the same units for an opaque encoded timelock child in the action overview", () => {
+    const inner = timelockDisplayProposal(172800n).transaction.data;
+    const packed = encodePacked(
+      ["uint8", "address", "uint256", "uint256", "bytes"],
+      [0, target, 0n, BigInt((inner.length - 2) / 2), inner],
+    );
+    const batchData = encodeFunctionData({
+      abi: parseAbi(["function multiSend(bytes)"]),
+      functionName: "multiSend",
+      args: [packed],
+    });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={proposal(batchData, 1)} currency={ethCurrency} />,
+    );
+    expect(html).toContain("Action overview");
+    expect(html).toContain("· 1 ETH ·");
+    expect(html).toContain("delay 2 days");
+    expect(html).toContain("Encoded child; parent wrapper behavior is unverified");
+  });
+  it("does not format a malformed or forged request as a valid timelock intent", () => {
+    const input = timelockDisplayProposal(172800n);
+    const malformed = proposal(`${input.transaction.data}00`);
+    expect(
+      renderToStaticMarkup(
+        <TransactionIntentActions proposal={malformed} currency={ethCurrency} />,
+      ),
+    ).toBe("");
+    expect(() =>
+      renderToStaticMarkup(
+        <TransactionIntentActions
+          proposal={{ ...input, safeTxHash: `0x${"ff".repeat(32)}` }}
+          currency={ethCurrency}
+        />,
+      ),
+    ).toThrow();
+  });
 });

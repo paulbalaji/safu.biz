@@ -1,0 +1,82 @@
+{
+  "transfer": {
+    "kind": "ownable_transfer",
+    "signature": "transferOwnership(address)",
+    "selector": "0xf2fde38b",
+    "data": "0xf2fde38b00000000000000000000000052908400098527886e0f7030069857d2e4169ee7",
+    "account": "0x52908400098527886E0F7030069857D2E4169EE7",
+    "role": null
+  },
+  "renounceOwnership": {
+    "kind": "ownable_renounce",
+    "signature": "renounceOwnership()",
+    "selector": "0x715018a6",
+    "data": "0x715018a6",
+    "account": null,
+    "role": null
+  },
+  "accept": {
+    "kind": "ownable_accept",
+    "signature": "acceptOwnership()",
+    "selector": "0x79ba5097",
+    "data": "0x79ba5097",
+    "account": null,
+    "role": null
+  },
+  "grant": {
+    "kind": "access_role_grant",
+    "signature": "grantRole(bytes32,address)",
+    "selector": "0x2f2ff15d",
+    "data": "0x2f2ff15da5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a500000000000000000000000052908400098527886e0f7030069857d2e4169ee7",
+    "account": "0x52908400098527886E0F7030069857D2E4169EE7",
+    "role": "0xa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
+  },
+  "revoke": {
+    "kind": "access_role_revoke",
+    "signature": "revokeRole(bytes32,address)",
+    "selector": "0xd547741f",
+    "data": "0xd547741fa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a500000000000000000000000052908400098527886e0f7030069857d2e4169ee7",
+    "account": "0x52908400098527886E0F7030069857D2E4169EE7",
+    "role": "0xa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
+  },
+  "renounceRole": {
+    "kind": "access_role_renounce",
+    "signature": "renounceRole(bytes32,address)",
+    "selector": "0x36568abe",
+    "data": "0x36568abea5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a500000000000000000000000052908400098527886e0f7030069857d2e4169ee7",
+    "account": "0x52908400098527886E0F7030069857D2E4169EE7",
+    "role": "0xa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
+  },
+  "transferZero": {
+    "kind": "ownable_transfer",
+    "signature": "transferOwnership(address)",
+    "selector": "0xf2fde38b",
+    "data": "0xf2fde38b0000000000000000000000000000000000000000000000000000000000000000",
+    "account": "0x0000000000000000000000000000000000000000",
+    "role": null
+  },
+  "grantZero": {
+    "kind": "access_role_grant",
+    "signature": "grantRole(bytes32,address)",
+    "selector": "0x2f2ff15d",
+    "data": "0x2f2ff15d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "account": "0x0000000000000000000000000000000000000000",
+    "role": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "revokeMax": {
+    "kind": "access_role_revoke",
+    "signature": "revokeRole(bytes32,address)",
+    "selector": "0xd547741f",
+    "data": "0xd547741fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000000000000000000052908400098527886e0f7030069857d2e4169ee7",
+    "account": "0x52908400098527886E0F7030069857D2E4169EE7",
+    "role": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "renounceMax": {
+    "kind": "access_role_renounce",
+    "signature": "renounceRole(bytes32,address)",
+    "selector": "0x36568abe",
+    "data": "0x36568abeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000",
+    "account": "0x0000000000000000000000000000000000000000",
+    "role": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+}

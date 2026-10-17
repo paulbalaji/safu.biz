@@ -209,3 +209,62 @@ has domain, spender, amount, deadline, and signature context; it is not a transf
 Simulation, execution receipts, and observed effects remain separate evidence.
 A decoded transfer describes the requested call shape; it does not guarantee a
 balance change or token compliance.
+
+## Ownership and role request encodings
+
+The canonical intent overlay recognizes `transferOwnership`, `renounceOwnership`,
+`acceptOwnership`, `grantRole`, `revokeRole` and `renounceRole` only when their
+complete fixed-shape calldata re-encodes exactly. Their labels describe requests;
+selectors can collide and do not attest a target's interface or behavior.
+
+Ownership transfer may apply immediately, start a pending two-step transfer, or,
+for a zero new owner, cancel a pending transfer or revert. Acceptance contains no
+encoded new-owner address. Role IDs remain literal bytes, and the address in
+`renounceRole` is caller confirmation rather than a replacement administrator.
+Renunciation may remove owner-only access. Delegatecall and encoded-child warnings
+remain qualified by their actual context.
+
+The app uses this interpretation in queue rows, expanded actions, local transaction
+links and Review without additional network work. Existing directory and
+source-associated ABI alternatives remain closed secondary evidence and are
+rederived from the exact current bytes and context. These observations do not
+establish dispatch, membership, effects or authorization.
+
+`pnpm app:access-intents` checks queue and direct-link Review across Chromium and
+WebKit at 320, 390 and 1280px. The focused core tests use literal ABI vectors; an
+original Solidity interface and compiler `abi.encodeCall` oracle independently
+check selectors and arbitrary role/address encodings. This proves encoding rather
+than any deployed OpenZeppelin version or execution behavior.
+
+## Upgrade and timelock request encodings
+
+The shared overlay also recognizes `upgradeTo`, `upgradeToAndCall`, ProxyAdmin-style
+`upgrade` and `upgradeAndCall`, and single-operation TimelockController-style
+`schedule`, `execute` and `cancel`. A complete canonical ABI head, bounded bytes
+tail and exact re-encoding are required. Setup and timelock payloads remain opaque;
+their bytes are not inserted into the executed-call tree. Existing bounded MultiSend
+children retain order and delegatecall context.
+
+An upgrade encoding does not establish a proxy, admin, compatible implementation,
+storage layout or successful dispatch. `upgradeTo` may also target a beacon;
+nonempty setup bytes can request code execution in proxy storage. Timelock scheduling
+requests a future operation; its delay is a duration. Execution does not establish
+readiness, completed dependencies, permissions or effects. Cancellation supplies
+only an operation ID. No derived operation ID, interface lookup or status query is
+added by these interpretations.
+
+Queue summaries show targets and payload sizes. Details and Review retain exact
+arguments, calldata hash, raw signed fields and qualified ABI/directory alternatives.
+Encoded native values use known chain units; attached Safe value is separate. Whole
+days, hours or minutes are shown only when exact; raw seconds remain available.
+
+`pnpm app:upgrade-intents` exercises 168 Chromium/WebKit queue, direct-link and Review
+paths at three widths. Original Solidity compiler oracles and arbitrary-value fuzz
+checks validate encodings, with malformed offsets, lengths, padding and budget
+refusals tested separately. These checks do not attest deployed target behavior.
+
+These browser commands use existing local source evidence for direct transaction
+links, preserve unsaved-account Review refusal, and enter Review through explicit
+canonical proposal import. Setting `SAFU_ADMIN_RETAINED_BROWSER=1` additionally
+runs the original backend cold-recovery cases once that separate archive consumer
+is present. That optional mode does not activate or qualify a production archive.
