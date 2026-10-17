@@ -84,7 +84,14 @@ export class SafeImportArchive extends DurableObject<RetainedImportBindings> {
       this.storage,
       {
         confirm: async (input, signal) => {
-          if (!env.SAFE_IMPORT_ARCHIVE_ADMISSION) return false;
+          if (
+            !env.SAFE_IMPORT_ARCHIVE_ADMISSION ||
+            !env.SAFE_IMPORT_ARCHIVES ||
+            !ctx.id.equals(
+              env.SAFE_IMPORT_ARCHIVES.idFromName(retainedImportObjectName(input.scope)),
+            )
+          )
+            return false;
           try {
             const result = await internalPost(
               env.SAFE_IMPORT_ARCHIVE_ADMISSION,

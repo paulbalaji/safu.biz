@@ -400,6 +400,7 @@ export class RetainedImportController {
         state: cancel ? "cancelled" : "complete",
         generation: capture.generation + 1,
       };
+      request.signal.throwIfAborted();
       await values.write({
         ...state,
         captures: state.captures.map((entry) => (entry.captureId === captureId ? updated : entry)),

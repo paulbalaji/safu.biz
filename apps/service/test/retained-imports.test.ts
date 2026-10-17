@@ -333,6 +333,55 @@ describe("retained public import archive", () => {
     expect((await f.readPage(second)).status).toBe(200);
   });
 
+  it.each(["seal", "cancel"])(
+    "does not commit an aborted %s after a held storage read",
+    async (operation) => {
+      const f = fixture(),
+        capture = f.start();
+      await f.begin(capture);
+      await f.sendPage(capture, page("pending", 0, [proposal(7), proposal(8)], true));
+      const before = f.state(),
+        writes = f.write.mock.calls.length;
+      let markReading = () => {},
+        releaseRead = () => {};
+      const reading = new Promise<void>((resolve) => {
+        markReading = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      const atomic = vi.spyOn(f.storage, "atomic").mockImplementationOnce(async (action) =>
+        action({
+          read: async () => {
+            markReading();
+            await held;
+            return f.storage.read();
+          },
+          write: f.write,
+        }),
+      );
+      const control = new AbortController();
+      const pending = f.controller.fetch(
+        request(
+          `/internal/captures/${capture.captureId}/${operation}`,
+          { generation: 0 },
+          capture.capability,
+          control.signal,
+        ),
+      );
+      await reading;
+      control.abort();
+      releaseRead();
+      const result = await pending;
+      atomic.mockRestore();
+      expect(result.ok).toBe(false);
+      expect(f.write).toHaveBeenCalledTimes(writes);
+      expect(f.state()).toEqual(before);
+      expect((await f.hashRead()).status).toBe(200);
+      expect((await f.sendPage(capture, page("pending", 2, [proposal(9)]))).status).toBe(200);
+    },
+  );
+
   it("does not extend retention through reads or duplicate starts and cleans expired references", async () => {
     const f = fixture(),
       first = f.start();
