@@ -2031,8 +2031,8 @@ try {
               button.getAttribute("aria-label") === "Refresh account check" && !button.disabled,
           ),
         );
-        if (mode === "future" || mode === "consumed")
-          await page.getByTestId("approval-stale").waitFor();
+        if (mode === "future") await page.getByTestId("approval-queued").waitFor();
+        if (mode === "consumed") await page.getByTestId("approval-stale").waitFor();
         if (mode === "removed") {
           await page.getByTestId("retained-approvals").waitFor();
           await page.waitForFunction(

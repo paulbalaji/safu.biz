@@ -2,6 +2,7 @@ import {
   assertSafeExecutionReceipt,
   assertCanonicalEoaSignature,
   inspectProposal,
+  proposalNonceRelation,
   safeTypedData,
   prepareSafeExecution,
   type SafeExecutionOptions,
@@ -31,9 +32,14 @@ export function connect(rpcUrl: string): PublicClient<HttpTransport, undefined> 
 
 export type SafeClient = ReturnType<typeof connect>;
 
-function requireCurrentNonce(state: Awaited<ReturnType<typeof inspectProposal>>) {
-  if (!state.nonceMatches)
-    throw new Error(`Proposal nonce does not match the current Safe nonce (${state.nonce})`);
+function requireApprovalNonce(
+  proposal: SafeProposal,
+  state: Awaited<ReturnType<typeof inspectProposal>>,
+) {
+  if (proposalNonceRelation(proposal.transaction.nonce, state.nonce.toString()) === "stale")
+    throw new Error(
+      `Proposal nonce ${proposal.transaction.nonce} has been consumed; the current Safe nonce is ${state.nonce}`,
+    );
 }
 
 export function localAccount(privateKey: string) {
@@ -53,7 +59,7 @@ export async function signProposal(
   privateKey: string,
 ): Promise<OwnerSignature> {
   const state = await inspectProposal(proposal, client);
-  requireCurrentNonce(state);
+  requireApprovalNonce(proposal, state);
   const account = localAccount(privateKey);
   if (!state.owners.includes(account.address))
     throw new Error("Signing account is not a current Safe owner");

@@ -142,9 +142,33 @@ describe("current-owner approval checklist", () => {
     expect(row(markup, second.address)).toContain('data-testid="remove-approval"');
     expect(row(markup, second.address)).not.toContain("Approval collected");
     expect(markup).toContain('data-testid="approval-stale"');
-    expect(markup).toContain("account snapshot uses 1");
+    expect(markup).toContain("Safe is currently at 1");
     expect(markup.match(/data-testid="collected-approval"/g)).toHaveLength(2);
     expect(row(markup, third.address)).toContain("Not collected here");
+  });
+  it("distinguishes queued approvals from consumed nonce material", () => {
+    const queuedProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, nonce: "1" },
+    });
+    const markup = renderToStaticMarkup(
+      <ApprovalCollection
+        proposal={queuedProposal}
+        inspection={{
+          ...snapshot,
+          contractHash: queuedProposal.safeTxHash,
+          nonceMatches: false,
+        }}
+        entries={[]}
+        onEntriesChange={() => {
+          throw new Error("Rendering must not change the approval collection");
+        }}
+      />,
+    );
+    expect(markup).toContain('data-testid="approval-queued"');
+    expect(markup).toContain("Queued nonce 1");
+    expect(markup).not.toContain('data-testid="approval-stale"');
   });
   it("keeps unknown current ownership unknown instead of manufacturing missing owners", () => {
     const markup = render({ ownSignature: own, entries: [peer], connectedOwner: second.address });

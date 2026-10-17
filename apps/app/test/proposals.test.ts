@@ -6,7 +6,12 @@ import {
 } from "@safu/core";
 import { getAddress, zeroAddress } from "viem";
 import { MAX_JSON_BYTES } from "../src/api.js";
-import { assertInspection, callProposal, safeAddress } from "../src/proposals.js";
+import {
+  assertApprovalInspection,
+  assertInspection,
+  callProposal,
+  safeAddress,
+} from "../src/proposals.js";
 import { recoverTransactionInput } from "../src/transaction-input.js";
 import { assertWallet, walletMessage } from "../src/wallet.js";
 
@@ -126,6 +131,21 @@ describe("browser proposal boundaries", () => {
       expect(() => assertInspection(proposal, { ...inspection, ...changed })).toThrow();
     }
     expect(() => assertInspection(proposal, inspection)).not.toThrow();
+  });
+  it("permits a queued approval inspection but refuses consumed and mismatched proposals", () => {
+    expect(
+      assertApprovalInspection(proposal, { ...inspection, nonce: "6", nonceMatches: false }),
+    ).toBe("queued");
+    expect(assertApprovalInspection(proposal, inspection)).toBe("current");
+    expect(assertApprovalInspection(proposal, { ...inspection, nonceMatches: false })).toBe(
+      "current",
+    );
+    expect(() =>
+      assertApprovalInspection(proposal, { ...inspection, nonce: "8", nonceMatches: false }),
+    ).toThrow(/advanced/);
+    expect(() =>
+      assertApprovalInspection(proposal, { ...inspection, contractHash: `0x${"00".repeat(32)}` }),
+    ).toThrow(/does not match/);
   });
   it("requires the same wallet identity, proposal chain and current ownership", () => {
     const wallet = { account: owner, chainId: safe.chainId };
