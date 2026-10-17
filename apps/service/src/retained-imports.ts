@@ -285,7 +285,7 @@ export class RetainedImportController {
         pages: [],
       };
       const next = { ...state, captures: [...state.captures, created] };
-      if (retainedArchiveByteLength(next, next.proposals) > LIMITS.storedBytes)
+      if (retainedArchiveByteLength(next, next.proposals, next.captures) > LIMITS.storedBytes)
         throw new ArchiveFailure(413, "retained_storage_limit");
       signal.throwIfAborted();
       await values.write(next);
@@ -367,7 +367,7 @@ export class RetainedImportController {
       };
       if (
         next.proposals.length > LIMITS.proposals ||
-        retainedArchiveByteLength(next, next.proposals) > LIMITS.storedBytes
+        retainedArchiveByteLength(next, next.proposals, next.captures) > LIMITS.storedBytes
       )
         throw new ArchiveFailure(413, "retained_storage_limit");
       request.signal.throwIfAborted();

@@ -150,7 +150,7 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
     };
   });
   const state = { scope: saved.scope, captures: retained, proposals };
-  if (retainedArchiveByteLength(state, proposals) > LIMITS.storedBytes)
+  if (retainedArchiveByteLength(state, proposals, retained) > LIMITS.storedBytes)
     throw new Error("Retained import storage limit");
   return state;
 }
@@ -257,7 +257,10 @@ async function write(
       entries[proposalKey(proposal.safeTxHash)] = storedProposalSchema.parse(proposal);
   // Changed raw write inputs are counted natively: validation returns different
   // objects, while only the immutable original transaction identities match.
-  if (retainedArchiveByteLength(state, original?.proposals ?? []) > LIMITS.storedBytes)
+  if (
+    retainedArchiveByteLength(state, original?.proposals ?? [], original?.captures ?? []) >
+    LIMITS.storedBytes
+  )
     throw new Error("Retained import storage limit");
   // Never put the aggregate 8 MiB state into one SQLite KV value (provider limit: 2 MB).
   // Proposal, page-reference and capture-metadata records are each comfortably below 1 MiB.

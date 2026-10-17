@@ -205,6 +205,27 @@ function calldataSamples(): Hex[] {
 }
 
 describe("retained proposal storage validation boundaries", () => {
+  it.each(["signature", "toJSON"])(
+    "refuses changed raw candidate %s before any write",
+    async (corruption) => {
+      const f = await fixture(pageWithApprovals),
+        before = structuredClone(f.database.records);
+      await expect(
+        f.storage.atomic(async (values) => {
+          const state = await values.read();
+          if (!state) throw new Error("Missing candidate accounting fixture");
+          const changed = structuredClone(state);
+          const candidate = changed.captures[0]?.pages[0]?.page.rows[0]?.approvalCandidates[0];
+          if (!candidate) throw new Error("Missing changed raw candidate");
+          if (corruption === "signature") candidate.signature = "0xgg";
+          else Object.assign(candidate, { toJSON: () => "💩" });
+          await values.write(changed);
+        }),
+      ).rejects.toThrow();
+      expect(f.database.records).toEqual(before);
+    },
+  );
+
   it.each(["x", "💩"])(
     "preserves the exact aggregate byte boundary with %s padding",
     async (unit) => {
