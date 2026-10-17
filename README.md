@@ -161,11 +161,14 @@ tuples, conflicting definitions and known selector collisions remain unavailable
 in this form. See [contract interactions](docs/contract-interactions.md) for limits
 and what the ABI evidence establishes.
 
-**Batch send** prepares two to eight ordered native payments with exact amounts
-and one Safe nonce. It verifies the fixed official helper's runtime before
-approval and again during execution preparation. Missing code leaves single
-payments available. See [native batches](docs/native-batches.md) for import policy,
-recipient behavior, costs and remaining gates.
+**Batch transaction** prepares two to eight ordered native payments, ERC-20
+transfers and contract calls with one Safe nonce. Import bounded Safe Transaction
+Builder v1.0 files or edit, reorder and duplicate actions locally. One focused
+editor reuses observed token units or the existing scalar ABI composer; Review
+freezes the exact bytes and shows compact expandable actions. It verifies the
+fixed official helper's runtime before approval and execution preparation.
+Missing code leaves single payments available. See [batches](docs/native-batches.md)
+for import limits, recipient behavior, costs and remaining gates.
 
 **Open transaction** also accepts retained combined publication evidence. It
 recovers the proposal and EOA approvals locally, then checks the current Safe.

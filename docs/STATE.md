@@ -229,14 +229,15 @@ verification gates. It does not attest a deployed public-chain account.
   a zero-native-value CALL, retains its source evidence through Review/Edit and
   reuses the complete proposal, approval and execution checks. ABI association
   does not establish proxy dispatch, mutability, intent or effects.
-- [Native payment batches](native-batches.md) prepare two to eight ordered payments
-  through a fixed official Call-only library, retaining exact values and one
-  nonce/hash. Its runtime is checked before approval and during fresh execution
-  preparation; the same signed-target policy covers imports to that helper.
-  Missing code fails closed. Token and arbitrary contract batch composition remain
-  outside this slice, and chain deployment is not inferred from the registry.
-  Preparation and helper-check failures appear beside Review, preserving payment
-  inputs. Editing, retrying or changing context clears stale batch feedback.
+- [Batch transactions](native-batches.md) prepare two to eight ordered native,
+  token, raw or scalar ABI CALLs through the fixed official Call-only library.
+  The composer supports local edit/reorder/duplicate and atomic, bounded Safe
+  Transaction Builder v1.0 import. Compact expandable rows retain exact bytes,
+  path-bound intent warnings and frozen observations. Runtime checks before
+  approval and fresh execution preparation remain mandatory; chain deployment is
+  not inferred from a registry. Local browser, independent contract-hash, mixed
+  effects, rollback and false-return fixtures passed. Protected CI, production
+  rollout and live readback for the mixed composer remain separate release gates.
 - [Token suggestions](token-discovery.md) automatically query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;
