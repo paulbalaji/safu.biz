@@ -1300,7 +1300,6 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       const snapshot = failure.snapshot;
       if (
         !hash ||
-        hash === heldReceipt?.hash ||
         failure.error !== "net::ERR_ABORTED" ||
         failure.response?.status !== 200 ||
         !snapshot?.verifiedHashes.includes(hash) ||
@@ -1319,6 +1318,19 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
         renderer.rejectedAtMs !== undefined
       )
         return false;
+      // Linux CDP can report stream-end ERR_ABORTED after HTTP 200 and renderer
+      // validation (observed 4627ms vs response 4624ms after a 3501ms hold).
+      // The held request qualifies only after its full uninterrupted hold ended;
+      // a failure during the hold or any aborted renderer signal still fails.
+      if (hash === heldReceipt?.hash) {
+        const heldUntilMs = renderer.startedAtMs + heldReceipt.elapsedMs;
+        if (
+          failure.atMs < heldUntilMs ||
+          renderer.responseAtMs === undefined ||
+          renderer.responseAtMs < heldUntilMs
+        )
+          return false;
+      }
       if (snapshot.journal !== null) {
         const journal = z
           .object({ status: z.literal("submitted"), transactionHash: digest })
