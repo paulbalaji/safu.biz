@@ -242,7 +242,7 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
 }
 try {
   await serial([chromium, webkit], async (engine) => {
-    const browser = await engine.launch();
+    const browser = await engine.launch(engine === chromium ? { channel: "chromium" } : {});
     try {
       await serial([320, 390, 1280], async (width) => {
         const { context, page, ledger } = await setup(browser, width);
