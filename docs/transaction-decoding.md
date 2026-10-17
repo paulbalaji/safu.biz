@@ -224,13 +224,13 @@ encoded new-owner address. Role IDs remain literal bytes, and the address in
 Renunciation may remove owner-only access. Delegatecall and encoded-child warnings
 remain qualified by their actual context.
 
-The app uses this interpretation in queue rows, expanded actions, retained cold
+The app uses this interpretation in queue rows, expanded actions, local transaction
 links and Review without additional network work. Existing directory and
 source-associated ABI alternatives remain closed secondary evidence and are
 rederived from the exact current bytes and context. These observations do not
 establish dispatch, membership, effects or authorization.
 
-`pnpm app:access-intents` checks queue and cold-link Review across Chromium and
+`pnpm app:access-intents` checks queue and direct-link Review across Chromium and
 WebKit at 320, 390 and 1280px. The focused core tests use literal ABI vectors; an
 original Solidity interface and compiler `abi.encodeCall` oracle independently
 check selectors and arbitrary role/address encodings. This proves encoding rather
@@ -258,7 +258,13 @@ arguments, calldata hash, raw signed fields and qualified ABI/directory alternat
 Encoded native values use known chain units; attached Safe value is separate. Whole
 days, hours or minutes are shown only when exact; raw seconds remain available.
 
-`pnpm app:upgrade-intents` exercises 168 Chromium/WebKit queue, cold-link and Review
+`pnpm app:upgrade-intents` exercises 168 Chromium/WebKit queue, direct-link and Review
 paths at three widths. Original Solidity compiler oracles and arbitrary-value fuzz
 checks validate encodings, with malformed offsets, lengths, padding and budget
 refusals tested separately. These checks do not attest deployed target behavior.
+
+These browser commands use existing local source evidence for direct transaction
+links, preserve unsaved-account Review refusal, and enter Review through explicit
+canonical proposal import. Setting `SAFU_ADMIN_RETAINED_BROWSER=1` additionally
+runs the original backend cold-recovery cases once that separate archive consumer
+is present. That optional mode does not activate or qualify a production archive.

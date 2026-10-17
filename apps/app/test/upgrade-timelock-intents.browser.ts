@@ -1,3 +1,4 @@
+import { openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -178,7 +179,12 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
     await action(value);
   }, Promise.resolve());
 }
-async function run(browser: Browser, engine: string, width: number, mode: "queue" | "cold") {
+async function run(
+  browser: Browser,
+  engine: string,
+  width: number,
+  mode: "queue" | "direct" | "cold",
+) {
   const context = await browser.newContext({ viewport: { width, height: 960 } });
   const ledger: { method: string; path: string }[] = [];
   await context.exposeFunction("accessWallet", () => {
@@ -186,12 +192,10 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
     throw new Error("No wallet permission in parsing flow");
   });
   await context.addInitScript(
-    ({ source, saved, queue, expectedOrigin }) => {
+    ({ source, saved, mode: initialMode, expectedOrigin }) => {
       if (location.origin !== expectedOrigin) return;
-      if (queue) {
-        localStorage.setItem("safu.saved-safes.v1", saved);
-        localStorage.setItem("safu.safe-activity.v1", source);
-      }
+      if (initialMode === "queue") localStorage.setItem("safu.saved-safes.v1", saved);
+      if (initialMode !== "cold") localStorage.setItem("safu.safe-activity.v1", source);
       Reflect.set(window, "ethereum", {
         on() {},
         removeListener() {},
@@ -202,7 +206,7 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
         },
       });
     },
-    { source: activity, saved: bookmarks, queue: mode === "queue", expectedOrigin: origin },
+    { source: activity, saved: bookmarks, mode, expectedOrigin: origin },
   );
   context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
   let allowInspection = false;
@@ -217,7 +221,7 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
     ledger.push({ method: request.method(), path: url.pathname });
     if (url.pathname === "/api/chains")
       return route.fulfill({
-        headers: { "X-Safu-Retained-Imports": "1" },
+        ...(mode === "cold" ? { headers: { "X-Safu-Retained-Imports": "1" } } : {}),
         json: {
           chains: [
             {
@@ -310,7 +314,7 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
       );
       await page.getByTestId("safe-context").waitFor();
       const row =
-        mode === "queue"
+        mode !== "cold"
           ? page.locator(
               `[data-testid="safe-activity-row"][data-proposal-hash="${call.proposal.safeTxHash}"]`,
             )
@@ -321,7 +325,7 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
           await row.innerText(),
           new RegExp(call.proposal.transaction.operation === 1 ? "Delegatecall" : call.title),
         );
-        await row.getByTestId("toggle-activity-summary").click();
+        if (mode === "queue") await row.getByTestId("toggle-activity-summary").click();
       }
       const details = row
         ? row.getByTestId("transaction-intents")
@@ -358,9 +362,31 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
         "Exact arguments fit viewport",
       );
       assert.equal(await intent.getByTestId("intent-critical-warning").first().isVisible(), true);
-      allowInspection = true;
-      if (row) await row.getByTestId("open-imported-proposal").click();
-      else await page.getByRole("button", { name: "Review for signing", exact: true }).click();
+      if (mode === "direct") {
+        assert.ok(row);
+        const inspectionsBefore = ledger.filter(
+          (request) => request.path === "/api/proposal/inspect",
+        ).length;
+        await row.getByTestId("open-imported-proposal").click();
+        await row
+          .getByTestId("activity-review-error")
+          .filter({ hasText: "This Safe is no longer saved." })
+          .waitFor();
+        assert.equal(
+          ledger.filter((request) => request.path === "/api/proposal/inspect").length,
+          inspectionsBefore,
+          "An unsaved snapshot cannot initiate a fresh review inspection",
+        );
+        await openTransactionAction(page, "import-proposal-action");
+        await page.getByText("Or paste transaction JSON", { exact: true }).click();
+        await page.getByTestId("proposal-import").fill(JSON.stringify(call.proposal));
+        allowInspection = true;
+        await page.getByTestId("import-proposal").click();
+      } else {
+        allowInspection = true;
+        if (row) await row.getByTestId("open-imported-proposal").click();
+        else await page.getByRole("button", { name: "Review for signing", exact: true }).click();
+      }
       await page.getByTestId("transaction-review").waitFor();
       const meaning = page.getByTestId("transaction-intents");
       assert.match(await meaning.innerText(), new RegExp(call.title));
@@ -399,7 +425,7 @@ async function run(browser: Browser, engine: string, width: number, mode: "queue
         console.log(JSON.stringify({ call: call.key, mode, reviewedLayout }));
       }
       assert.ok(reviewedLayout.width <= reviewedLayout.viewport + 1, "Reviewed data fits viewport");
-      if (mode === "cold")
+      if (mode !== "queue")
         assert.equal(await page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")), null);
       const reviewEvidence = meaning.locator("details.intent-evidence");
       await reviewEvidence.locator("summary").first().click();
@@ -445,7 +471,12 @@ try {
     const browser = await engine.launch(engine === chromium ? { channel: "chromium" } : {});
     try {
       await serial([320, 390, 1280], (width) =>
-        serial(["queue", "cold"] as const, (mode) => run(browser, engine.name(), width, mode)),
+        serial(
+          process.env.SAFU_ADMIN_RETAINED_BROWSER === "1"
+            ? (["queue", "direct", "cold"] as const)
+            : (["queue", "direct"] as const),
+          (mode) => run(browser, engine.name(), width, mode),
+        ),
       );
     } finally {
       await browser.close();
