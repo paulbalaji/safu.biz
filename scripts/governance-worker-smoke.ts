@@ -176,6 +176,7 @@ async function main() {
   const deadline = Date.now() + 180_000;
   const rpcLedger: z.infer<typeof rpcPacketSchema>[] = [];
   const apiLedger: { client: string; method: string; path: string; status?: number }[] = [];
+  const apiFailures: { client: string; method: string; path: string }[] = [];
   const browserErrors: string[] = [];
   const browserExternal: string[] = [];
   const proxy = createServer(async (request, response) => {
@@ -514,6 +515,11 @@ async function main() {
           simulations.push(captured);
         }
       });
+      page.on("requestfailed", (request) => {
+        const url = new URL(request.url());
+        if (url.origin === origin && url.pathname.startsWith("/api/"))
+          apiFailures.push({ client: label, method: request.method(), path: url.pathname });
+      });
       return page;
     }
 
@@ -759,7 +765,10 @@ async function main() {
         ).length >= 4,
         "Settings preparation and success must include a fresh policy readback",
       );
-      assert.ok(apiLedger.every((entry) => entry.status !== undefined));
+      assert.ok(
+        apiLedger.every((entry) => entry.status !== undefined),
+        JSON.stringify({ apiLedger, apiFailures }),
+      );
 
       const report = {
         qualification:
