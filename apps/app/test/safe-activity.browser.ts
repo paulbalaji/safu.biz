@@ -1129,7 +1129,6 @@ try {
         if (timer) clearTimeout(timer);
       }
     }
-    const orphanDiagnostics: unknown[] = [];
     // The controller only coordinates storage and locks. Keep the retained app
     // foregrounded so it may schedule the intended automatic replacement.
     await second.bringToFront();
@@ -1172,7 +1171,6 @@ try {
     // still be observed independently.
     const oldRelease = scenario.release;
     assert.ok(oldRelease);
-    orphanDiagnostics.push(await orphanDiagnostic("before-controller-release", oldRelease));
     await controller.evaluate(() => {
       const release: unknown = Reflect.get(window, "releaseOrphanLock");
       if (typeof release === "function") release();
@@ -1215,15 +1213,14 @@ try {
       },
       { activityKey, removedSafe: safe, preservedSafe: otherSafe },
     );
-    orphanDiagnostics.push(await orphanDiagnostic("before-old-response-release", oldRelease));
     oldRelease();
     try {
       await assertEventually(
         () => sourceReads(scenario).length === 2 && scenario.release !== oldRelease,
       );
     } catch (failure) {
-      orphanDiagnostics.push(await orphanDiagnostic("post-timeout", oldRelease));
-      console.error(`ORPHAN_CI_DIAGNOSTIC ${JSON.stringify(orphanDiagnostics)}`);
+      const diagnostic = await orphanDiagnostic("post-timeout", oldRelease);
+      console.error(`ORPHAN_CI_DIAGNOSTIC ${JSON.stringify(diagnostic)}`);
       throw failure;
     }
     const fenced: unknown = await controller.evaluate(
