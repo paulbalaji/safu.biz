@@ -31,6 +31,13 @@ verification gates. It does not attest a deployed public-chain account.
   critical-operation samples were missing. Its preview and both namespaces were
   verified deleted. Fresh complete CPU qualification, final CI, deployment and live
   recovery remain pending. Production bindings are not activated.
+  Signature-only byte accounting and early metadata refusal subsequently passed
+  independent equivalence/race review, full local checks and native restarts.
+  Their fresh Cloudflare campaign passed 232 source writes and ten redeploy reads,
+  but three of 567 numeric CPU samples exceeded budget (345 ms maximum). Cleanup
+  retained one reservation after 32 alarms, and two successful critical samples
+  were missing. The preview and both namespaces were verified deleted; the parent
+  endpoints are disabled. These failures remain under investigation, not activation.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI

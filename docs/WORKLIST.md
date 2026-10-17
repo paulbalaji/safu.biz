@@ -74,6 +74,13 @@ the 24 browser cases now include zero, dust and large native balances.
       Its preview and both namespaces are verified deleted. Optimization, complete
       CPU qualification, final CI/release and activation remain pending; no public
       archive is active.
+      The next reviewed signature-accounting and stale-preflight changes passed
+      full local checks and native restart tests. Fresh Cloudflare source writes
+      and redeploy reads passed, but CPU peaked at 345 ms across 567 numeric samples;
+      three exceeded budget, cleanup retained one reservation after 32 alarms,
+      and two successful critical samples were missing. All temporary resources
+      were verified deleted. Investigate measured costs, cleanup and telemetry;
+      keep activation held without changing the 250 ms gate or coverage.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
