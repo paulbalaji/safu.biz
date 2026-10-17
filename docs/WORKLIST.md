@@ -98,6 +98,20 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
+- [ ] Complete a route-by-route inventory against Safe's useful account and
+      transaction workflows. Record live, built-only and missing behavior, then
+      close gaps proactively: overview, assets, queue/history, transaction details,
+      approvals/execution, settings, contacts and import/recovery. Compare complete
+      workflows and information hierarchy, not just screenshot spacing. Keep
+      Safu's branding and independent coordination; omit upselling surfaces.
+- [ ] Add a compact transaction audit timeline beside expanded transaction details
+      and Review: creation, signer identities and approval progress, submission,
+      verified execution, timestamps where available and the next required action.
+      Distinguish imported event metadata, cryptographically checked approvals and
+      receipt evidence without repeating verbose source disclaimers. Preserve
+      original signatures/source details in disclosures and never invent missing
+      actors, timestamps or execution outcomes. Reuse existing approval and
+      execution controls, with responsive and refusal coverage.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
