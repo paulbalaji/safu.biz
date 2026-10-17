@@ -32,7 +32,10 @@ import {
   safeTypedData,
   encodeExecuteTransaction,
   validateAndPackSignatures,
+  prepareSafeExecution,
+  type SafeProposal,
 } from "@safu/core";
+import { createBatchProposal, type BatchAction } from "@safu/core/batch";
 import { z } from "zod";
 import { runNativeBatchWorkerBrowser } from "../apps/app/test/native-batch-worker.browser.js";
 
@@ -576,6 +579,262 @@ async function main() {
     assert.equal(baselineAfter[0], (baselineBefore[0] ?? 0n) + 10n ** 16n);
     assert.equal(baselineAfter[1], (baselineBefore[1] ?? 0n) + 2n * 10n ** 16n);
     assert.equal(await client.getBalance({ address: otherSafe }), 0n);
+    // Core/contract oracle independent of the browser's existing one-send ledger.
+    // CALL success does not imply ERC-20 movement: test false-return behavior explicitly.
+    const tokenAbi = parseAbi([
+      "constructor(address holder,uint256 amount)",
+      "function transfer(address to,uint256 amount) returns (bool)",
+      "function balanceOf(address owner) view returns (uint256)",
+    ]);
+    const targetAbi = parseAbi([
+      "function step(uint256 expected,uint256 next)",
+      "function value() view returns (uint256)",
+    ]);
+    const mixedRecipient = first;
+    const signingOwners = [signer, peer];
+    async function fixtureBytecode(name: string): Promise<Hex> {
+      const artifact = artifactSchema.parse(
+        JSON.parse(await readFile(resolve(`contracts/out/${name}.sol/${name}.json`), "utf8")),
+      );
+      return `0x${artifact.bytecode.object.slice(2)}`;
+    }
+    const token = await deployed(
+      await wallet.deployContract({
+        abi: tokenAbi,
+        bytecode: await fixtureBytecode("TestToken"),
+        args: [safe, 1000n],
+      }),
+    );
+    const falseToken = await deployed(
+      await wallet.deployContract({
+        abi: parseAbi(["constructor(address holder,uint256 amount,bool returnFalse)"]),
+        bytecode: await fixtureBytecode("GuidedTransferToken"),
+        args: [safe, 1000n, true],
+      }),
+    );
+    const target = await deployed(
+      await wallet.deployContract({ abi: [], bytecode: await fixtureBytecode("MixedBatchTarget") }),
+    );
+    function step(expected: bigint, next: bigint): BatchAction {
+      return {
+        to: target,
+        value: "0",
+        operation: 0,
+        data: encodeFunctionData({ abi: targetAbi, functionName: "step", args: [expected, next] }),
+      };
+    }
+    function transfer(to: Address, amount: bigint): BatchAction {
+      return {
+        to,
+        value: "0",
+        operation: 0,
+        data: encodeFunctionData({
+          abi: tokenAbi,
+          functionName: "transfer",
+          args: [mixedRecipient, amount],
+        }),
+      };
+    }
+    async function batch(actions: BatchAction[]) {
+      const nonce = await client.readContract({
+        address: safe,
+        abi: safeAbi,
+        functionName: "nonce",
+      });
+      const { proposal } = createBatchProposal({
+        chainId: 31337,
+        safe,
+        nonce: String(nonce),
+        actions,
+      });
+      assert.equal(
+        await client.readContract({
+          address: safe,
+          abi: safeAbi,
+          functionName: "getTransactionHash",
+          args: [...safeTransactionArgs(proposal.transaction), nonce],
+        }),
+        proposal.safeTxHash,
+        "Mixed batch hash must match the actual Safe contract oracle",
+      );
+      return proposal;
+    }
+    async function approvals(proposal: SafeProposal) {
+      return Promise.all(
+        signingOwners.map(async (owner) => ({
+          owner: owner.address,
+          signature: await owner.signTypedData(safeTypedData(proposal)),
+        })),
+      );
+    }
+    const unrelatedPayer = wallet;
+    assert.ok(!state.owners.includes(account.address));
+    async function submitChecked(proposal: SafeProposal) {
+      const prepared = await prepareSafeExecution(
+        proposal,
+        await approvals(proposal),
+        client,
+        account.address,
+        { requireRuntimeAttestation: true },
+      );
+      assert.ok(prepared.attestation && prepared.nativeBatchRuntime);
+      const hash = await unrelatedPayer.sendTransaction({
+        to: safe,
+        value: 0n,
+        data: prepared.data,
+        gas: prepared.gas,
+        gasPrice: prepared.gasPrice,
+        type: "legacy",
+      });
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
+      return { hash, gasUsed: String(receipt.gasUsed) };
+    }
+    const mixedBefore = await client.getBalance({ address: first });
+    const mixedProposal = await batch([
+      { to: first, value: "1", data: "0x", operation: 0 },
+      transfer(token, 17n),
+      step(0n, 1n),
+      step(1n, 2n),
+    ]);
+    const mixedSuccess = await submitChecked(mixedProposal);
+    assert.equal(await client.getBalance({ address: first }), mixedBefore + 1n);
+    assert.equal(
+      await client.readContract({
+        address: token,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [first],
+      }),
+      17n,
+    );
+    assert.equal(
+      await client.readContract({
+        address: token,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [safe],
+      }),
+      983n,
+    );
+    assert.equal(
+      await client.readContract({ address: target, abi: targetAbi, functionName: "value" }),
+      2n,
+    );
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      2n,
+    );
+    const mixedRollback = await batch([
+      transfer(token, 19n),
+      { to: first, value: "2", data: "0x", operation: 0 },
+      step(2n, 3n),
+      step(999n, 4n),
+    ]);
+    const rollbackApprovals = await approvals(mixedRollback);
+    await assert.rejects(
+      prepareSafeExecution(mixedRollback, rollbackApprovals, client, account.address, {
+        requireRuntimeAttestation: true,
+      }),
+      "The shared execution preparation must refuse the reverting mixed batch",
+    );
+    // Deliberate local broadcast despite preparation refusal proves EVM rollback of prior CALLs.
+    const mixedRollbackHash = await unrelatedPayer.sendTransaction({
+      to: safe,
+      value: 0n,
+      data: encodeExecuteTransaction(
+        mixedRollback,
+        await validateAndPackSignatures(mixedRollback, rollbackApprovals, state.owners, 2),
+      ),
+      gas: 1_000_000n,
+      type: "legacy",
+      gasPrice: 2_000_000_000n,
+    });
+    const mixedRollbackReceipt = await client.waitForTransactionReceipt({
+      hash: mixedRollbackHash,
+    });
+    assert.equal(mixedRollbackReceipt.status, "reverted");
+    assert.equal(await client.getBalance({ address: first }), mixedBefore + 1n);
+    assert.equal(
+      await client.readContract({
+        address: token,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [first],
+      }),
+      17n,
+    );
+    assert.equal(
+      await client.readContract({
+        address: token,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [safe],
+      }),
+      983n,
+    );
+    assert.equal(
+      await client.readContract({ address: target, abi: targetAbi, functionName: "value" }),
+      2n,
+    );
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      2n,
+    );
+    const falseReturnProposal = await batch([transfer(falseToken, 23n), step(2n, 3n)]);
+    const falseReturn = await submitChecked(falseReturnProposal);
+    assert.equal(
+      await client.readContract({
+        address: falseToken,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [safe],
+      }),
+      1000n,
+    );
+    assert.equal(
+      await client.readContract({
+        address: falseToken,
+        abi: tokenAbi,
+        functionName: "balanceOf",
+        args: [first],
+      }),
+      0n,
+    );
+    assert.equal(
+      await client.readContract({ address: target, abi: targetAbi, functionName: "value" }),
+      3n,
+    );
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+      3n,
+    );
+    const mixed = {
+      qualification:
+        "Owned local contract/core oracle, separate from browser sends. Actual Safe hash, runtime attestation, fresh quorum, unrelated payer, ordered dependent calls and token/native effects. False-return CALL succeeds without moving tokens.",
+      success: {
+        ...mixedSuccess,
+        safeTxHash: mixedProposal.safeTxHash,
+        nativeMoved: "1",
+        tokensMoved: "17",
+        orderedValue: "2",
+        nonce: "2",
+      },
+      rollback: {
+        hash: mixedRollbackHash,
+        safeTxHash: mixedRollback.safeTxHash,
+        status: mixedRollbackReceipt.status,
+        priorEffectsUnchanged: true,
+        nonce: "2",
+      },
+      falseReturn: {
+        ...falseReturn,
+        safeTxHash: falseReturnProposal.safeTxHash,
+        tokensMoved: "0",
+        orderedValue: "3",
+        nonce: "3",
+      },
+    };
     const singleGas = singles.reduce((sum, row) => sum + BigInt(row.gasUsed), 0n);
     const helperReads = ledger.filter(
       (packet) => packet.method === "eth_getCode" && packet.params?.[0] === helper,
@@ -619,6 +878,7 @@ async function main() {
         batchCalldataBytes: (result.simulation.data.length - 2) / 2,
         finalNonce: "2",
       },
+      mixed,
       rpc: ledger,
       methodCounts: Object.fromEntries(
         [...new Set(ledger.map((row) => row.method))].map((method) => [
@@ -638,6 +898,7 @@ async function main() {
         success: report.success,
         rollback: report.rollback,
         controlledSinglesComparison: report.controlledSinglesComparison,
+        mixed: report.mixed,
         methodCounts: report.methodCounts,
         reportPath,
       }),
