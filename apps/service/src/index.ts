@@ -37,6 +37,7 @@ import {
 } from "@safu/core/native-batch";
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
+import { mountPublicationRoutes, localPublicationDeployments } from "./publication-routes.js";
 import { assetPricesRequestSchema } from "@safu/core/asset-prices";
 import { createAssetPriceLookup, AssetPricesError } from "./asset-prices.js";
 import { tokenDiscoveryQuerySchema } from "@safu/core/token-discovery";
@@ -75,6 +76,9 @@ export interface ServiceBindings {
   SAFU_RPC_URLS_JSON?: string;
   ASSETS?: Assets;
   SAFE_IMPORT_JOBS?: DurableObjectNamespace;
+  SAFU_LOCAL_PUBLICATIONS_JSON?: string;
+  PUBLICATION_ARCHIVE?: R2Bucket;
+  PUBLICATION_DISCOVERY?: DurableObjectNamespace;
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -348,6 +352,10 @@ const configurationSchema = z
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
+  publicationClientFactory?: (
+    chain: { rpcUrl: string },
+    signal: AbortSignal,
+  ) => import("./publication-client.js").PublicationBackendClient;
   safeImportFetch?: typeof fetch;
   tokenDiscoveryFetch?: typeof fetch;
   assetPricesFetch?: typeof fetch;
@@ -543,13 +551,15 @@ export function createApp(options: AppOptions = {}) {
       | "token-discovery"
       | "asset-prices"
       | "simulation"
-      | "job" = "rpc",
+      | "job"
+      | "publication" = "rpc",
     onTimeout?: () => Response,
+    timeoutMs = REQUEST_TIMEOUT_MS,
   ) {
     const rates =
       category === "job"
         ? jobReadRates
-        : category === "rpc" || category === "asset-prices"
+        : category === "rpc" || category === "asset-prices" || category === "publication"
           ? rpcRates
           : category === "discovery"
             ? discoveryRates
@@ -565,7 +575,10 @@ export function createApp(options: AppOptions = {}) {
             ? MAX_TOKEN_DISCOVERY_PER_MINUTE
             : MAX_READS_PER_MINUTE;
     const indexed =
-      category === "discovery" || category === "token-discovery" || category === "asset-prices";
+      category === "discovery" ||
+      category === "token-discovery" ||
+      category === "asset-prices" ||
+      category === "publication";
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
     const previous = rates.get(ip);
@@ -604,7 +617,7 @@ export function createApp(options: AppOptions = {}) {
             controller.abort();
             if (onTimeout) resolve(onTimeout());
             else reject(new ApiError(504, "rpc_timeout", "RPC read timed out"));
-          }, REQUEST_TIMEOUT_MS);
+          }, timeoutMs);
         }),
       ]);
     } finally {
@@ -675,6 +688,23 @@ export function createApp(options: AppOptions = {}) {
     return context.json({ error: { code: "rpc_read_failed", message: "RPC read failed" } }, 502);
   });
 
+  mountPublicationRoutes(app, {
+    isRequestError: (error) => error instanceof ApiError,
+    ...(options.publicationClientFactory
+      ? { clientFactory: options.publicationClientFactory }
+      : {}),
+    chain: selectedChain,
+    readJson,
+    run: (context, action) =>
+      withRead(
+        context,
+        action,
+        context.req.path.includes("/publications/jobs/") ? "job" : "publication",
+        undefined,
+        30_000,
+      ),
+  });
+
   app.get("/api/health", (context) => context.json({ status: "ok" }));
   app.get("/api/function-signatures", async (context) => {
     return context.json(
@@ -712,6 +742,7 @@ export function createApp(options: AppOptions = {}) {
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
     if (context.env.SAFE_IMPORT_JOBS) context.header("X-Safu-Background-Imports", "1");
+    if (localPublicationDeployments(context.env).length) context.header("X-Safu-Publications", "1");
     if (context.env.ALCHEMY_API_KEY) context.header("X-Safu-Asset-Prices", "1");
     return context.json(configuredChainsSchema.parse({ chains }));
   });

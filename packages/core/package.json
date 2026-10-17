@@ -50,6 +50,14 @@
     "./asset-prices": {
       "types": "./dist/asset-prices.d.ts",
       "import": "./dist/asset-prices.js"
+    },
+    "./publication-coordination": {
+      "types": "./dist/publication-coordination.d.ts",
+      "import": "./dist/publication-coordination.js"
+    },
+    "./publication-jobs": {
+      "types": "./dist/publication-jobs.d.ts",
+      "import": "./dist/publication-jobs.js"
     }
   },
   "scripts": {

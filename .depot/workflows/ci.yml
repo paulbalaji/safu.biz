@@ -114,6 +114,41 @@ jobs:
           SAFU_IMPORT_JOB_REPORT="$RUNNER_TEMP/safu-import-job.json" pnpm app:import-job-worker
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  coordination:
+    name: coordination
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install pinned Foundry
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+        with:
+          version: v1.5.0
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Install the pinned Chromium browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Publish, discover, retain, reconstruct and execute on owned local infrastructure
+        env:
+          SAFU_COORDINATION_REPORT: ${{ runner.temp }}/safu-local-coordination.json
+        run: pnpm coordination:smoke
+      - name: Verify dependencies and contract pins stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock
   secrets:
     name: secrets
     runs-on: depot-ubuntu-24.04

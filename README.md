@@ -44,6 +44,22 @@ actual CLI through hash inspection, owner signing, simulation, execution, and
 quorum/nonowner/replay refusals, checking the destination effect and each release's
 execution event layout. See [fixture provenance](contracts/README.md).
 
+## Local onchain coordination
+
+`pnpm dev:coordination` builds and starts an owned Anvil instance, deploys the
+pinned Safe and stateless publishers, and serves the app through a local Worker
+with local R2 and SQLite. It prints the local app URL, RPC URL, Safe and publisher
+manifest. The chain and storage are temporary and removed when the command stops.
+
+`pnpm coordination:smoke` runs the complete flow automatically in four fresh
+browser contexts: publish a proposal and two owner approvals, discard the original
+file, restart the Worker, discover and reconstruct the quorum, then execute against
+the owned Safe. A fourth context checks partial recovery after 33 unrelated signer
+records, without counting them toward quorum or requesting a wallet. Set `SAFU_COORDINATION_REPORT` to an absolute path outside the repo
+to retain its report. No public RPC, private key or Cloudflare resource is needed.
+See [the local coordination design](docs/local-coordination.md) for limits and
+remaining public activation gates.
+
 ## CLI
 
 ```sh

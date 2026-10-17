@@ -1,5 +1,8 @@
 import {
   apiErrorSchema,
+  publicationReferenceSchema,
+  proposalSchema,
+  ownerSignatureSchema,
   parseProposal,
   type SafeProposal as CanonicalProposal,
   configuredChainsSchema,
@@ -20,6 +23,20 @@ import {
   type SafeProposal,
 } from "@safu/core";
 import { z } from "zod";
+import {
+  publisherDeploymentSchema,
+  publicationRequestSchema,
+  publicationPlanSchema,
+  type PublicationRequest,
+} from "@safu/core/publication-coordination";
+import {
+  publicationJobScopeSchema,
+  publicationJobHandleSchema,
+  publicationJobResponseSchema,
+  publicationJobSelectionSchema,
+  type PublicationJobScope,
+  type PublicationJobHandle,
+} from "@safu/core/publication-jobs";
 import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
 import {
   assetPricesRequestSchema,
@@ -47,6 +64,52 @@ import {
 
 let backgroundImports = false;
 let assetPrices = false;
+let publications = false;
+const publicationConfigSchema = z.strictObject({
+  schemaVersion: z.literal("safu.publication-config.v1"),
+  mode: z.literal("local-only"),
+  deployment: publisherDeploymentSchema.nullable(),
+  archiveAvailable: z.boolean(),
+  discoveryAvailable: z.boolean(),
+});
+const publicationRecoveryRequestSchema = z.strictObject({
+  chainId: z.number().int().positive(),
+  proposal: publicationJobSelectionSchema,
+  approvals: z.array(publicationJobSelectionSchema).max(32).default([]),
+});
+const publicationReceiptRequestSchema = z.strictObject({
+  kind: z.enum(["proposal", "approval"]),
+  proposal: proposalSchema,
+  payer: publicationReferenceSchema.shape.publisher,
+  transactionHash: publicationReferenceSchema.shape.transactionHash,
+  calldataHash: publicationReferenceSchema.shape.transactionHash,
+});
+const publicationInclusionFields = {
+  kind: z.enum(["proposal", "approval"]),
+  proposalHash: publicationReferenceSchema.shape.transactionHash,
+  blockNumber: proposalSchema.shape.transaction.shape.nonce,
+  blockHash: publicationReferenceSchema.shape.transactionHash,
+};
+const publicationReceiptSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("pending") }),
+  z.strictObject({
+    status: z.literal("reverted"),
+    transactionHash: publicationReferenceSchema.shape.transactionHash,
+    ...publicationInclusionFields,
+  }),
+  z.strictObject({
+    status: z.literal("included"),
+    reference: publicationReferenceSchema,
+    ...publicationInclusionFields,
+    approval: ownerSignatureSchema.optional(),
+  }),
+  z.strictObject({
+    status: z.literal("included-not-confirmed"),
+    reference: publicationReferenceSchema,
+    ...publicationInclusionFields,
+    approval: ownerSignatureSchema.optional(),
+  }),
+]);
 export const MAX_JSON_BYTES = 1024 * 1024;
 export class AppError extends Error {
   constructor(
@@ -84,7 +147,7 @@ async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   signal: AbortSignal,
-  body?: SafeProposal | z.input<typeof importVerifyRequestSchema> | BrowserSimulationRequest,
+  body?: unknown,
   onResponse?: (response: Response) => void,
 ): Promise<T> {
   let response: Response;
@@ -104,6 +167,7 @@ async function request<T>(
       signal.aborted
         ? "The request stopped. Try again."
         : "Could not reach Safu. Check your connection and try again.",
+      signal.aborted ? "request_cancelled" : "network_unavailable",
     );
   }
   const data = await readBody(response);
@@ -123,6 +187,59 @@ async function request<T>(
 }
 
 export const api = {
+  publicationReceipt: (
+    input: z.input<typeof publicationReceiptRequestSchema>,
+    signal: AbortSignal,
+  ) =>
+    request(
+      "/api/publications/receipt",
+      publicationReceiptSchema,
+      signal,
+      publicationReceiptRequestSchema.parse(input),
+    ),
+  publicationsAvailable: () => publications,
+  publicationConfig: (chainId: number, signal: AbortSignal) =>
+    request(`/api/publications/config?chainId=${chainId}`, publicationConfigSchema, signal),
+  publicationPrepare: (input: PublicationRequest, signal: AbortSignal) =>
+    request(
+      "/api/publications/prepare",
+      publicationPlanSchema,
+      signal,
+      publicationRequestSchema.parse(input),
+    ),
+  publicationRecover: (
+    input: z.input<typeof publicationRecoveryRequestSchema>,
+    signal: AbortSignal,
+  ) =>
+    request(
+      "/api/publications/recover",
+      z.unknown(),
+      signal,
+      publicationRecoveryRequestSchema.parse(input),
+    ),
+  publicationRetain: (
+    input: z.input<typeof publicationRecoveryRequestSchema>,
+    signal: AbortSignal,
+  ) =>
+    request(
+      "/api/publications/retain",
+      z.unknown(),
+      signal,
+      publicationRecoveryRequestSchema.parse(input),
+    ),
+  publicationStart: (scope: PublicationJobScope, signal: AbortSignal) =>
+    request(
+      "/api/publications/jobs",
+      publicationJobHandleSchema,
+      signal,
+      publicationJobScopeSchema.parse(scope),
+    ),
+  publicationPage: (handle: PublicationJobHandle, offset: number, signal: AbortSignal) =>
+    request(
+      `/api/publications/jobs/${handle.jobId}?chainId=${handle.scope.chainId}&offset=${offset}`,
+      publicationJobResponseSchema,
+      signal,
+    ),
   assetPricesAvailable: () => assetPrices,
   assetPrices: async (input: AssetPricesRequest, signal: AbortSignal) => {
     const query = assetPricesRequestSchema.parse(input);
@@ -213,6 +330,7 @@ export const api = {
     return request("/api/chains", configuredChainsSchema, signal, undefined, (response) => {
       backgroundImports = response.headers.get("X-Safu-Background-Imports") === "1";
       assetPrices = response.headers.get("X-Safu-Asset-Prices") === "1";
+      publications = response.headers.get("X-Safu-Publications") === "1";
     });
   },
   cancelActivityImport: (scope: Pick<SafeImportQuery, "chainId" | "safe">, signal?: AbortSignal) =>
