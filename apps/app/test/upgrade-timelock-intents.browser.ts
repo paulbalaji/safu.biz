@@ -309,9 +309,21 @@ async function run(
     await serial(calls, async (call) => {
       activeKey = `${call.key}-${call.proposal.transaction.operation}`;
       allowInspection = false;
-      await page.goto(
-        `${origin}${mode === "queue" ? `${base}/transactions/queue` : `${base}/transactions/${call.proposal.safeTxHash}`}`,
-      );
+      await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            response.request().method() === "GET" &&
+            url.origin === origin &&
+            url.pathname === "/api/balance" &&
+            url.searchParams.get("chainId") === "31337" &&
+            url.searchParams.get("address") === safe
+          );
+        }),
+        page.goto(
+          `${origin}${mode === "queue" ? `${base}/transactions/queue` : `${base}/transactions/${call.proposal.safeTxHash}`}`,
+        ),
+      ]);
       await page.getByTestId("safe-context").waitFor();
       const row =
         mode !== "cold"

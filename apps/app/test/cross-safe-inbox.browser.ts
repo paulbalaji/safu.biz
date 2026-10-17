@@ -557,11 +557,17 @@ try {
             // Observe rejection while click is pending; await the original promise below.
             void popupPromise.catch(() => undefined);
             let popup: Page;
+            let stage = "modifier-click";
             try {
               await link.click({ modifiers: ["ControlOrMeta"] });
               if (popupEvents.length < 8)
                 popupEvents.push({ kind: "modifier-click-complete", url: page.url() });
+              stage = "popup-acquisition";
               popup = await popupPromise;
+              popup.on("pageerror", (error) => failures.push(error.message));
+              stage = "popup-content";
+              await popup.bringToFront();
+              await popup.getByTestId("activity-transaction-data").waitFor();
             } catch (error) {
               let timer: ReturnType<typeof setTimeout> | undefined;
               let diagnostic: unknown;
@@ -576,10 +582,47 @@ try {
                           url: candidate.url().slice(0, 300),
                           closed: candidate.isClosed(),
                           openerUrl: opener?.url().slice(0, 300),
+                          state: await candidate.evaluate(() => ({
+                            path: location.pathname.slice(0, 300),
+                            readyState: document.readyState,
+                            visibility: document.visibilityState,
+                            focused: document.hasFocus(),
+                            elements: [
+                              "safe-context",
+                              "safe-activity-row",
+                              "activity-transaction-data",
+                              "transaction-unavailable",
+                              "route-invalid",
+                              "cross-safe-inbox",
+                            ].map((id) => {
+                              const elements = document.querySelectorAll(`[data-testid="${id}"]`);
+                              return {
+                                id,
+                                count: elements.length,
+                                visible: [...elements].some((element) => {
+                                  const style = getComputedStyle(element);
+                                  return (
+                                    element.getClientRects().length > 0 &&
+                                    style.visibility !== "hidden" &&
+                                    style.display !== "none"
+                                  );
+                                }),
+                              };
+                            }),
+                            storage: ["safu.safe-activity.v1", "safu.saved-safes.v1"].map((key) => {
+                              const value = localStorage.getItem(key);
+                              return {
+                                key,
+                                present: value !== null,
+                                characters: value?.length ?? 0,
+                              };
+                            }),
+                          })),
                         };
                       }),
                     );
                     return {
+                      stage,
                       engine: engine.name(),
                       browserVersion: browser.version(),
                       source: await page.evaluate(() => ({
@@ -614,9 +657,6 @@ try {
               process.stderr.write(`POPUP_TIMEOUT_DIAGNOSTIC ${bounded}\n`);
               throw error;
             }
-            popup.on("pageerror", (error) => failures.push(error.message));
-            await popup.bringToFront();
-            await popup.getByTestId("activity-transaction-data").waitFor();
             assert.equal(new URL(popup.url()).pathname, exactPath);
             assert.equal(new URL(page.url()).pathname, "/");
             await popup.close();
