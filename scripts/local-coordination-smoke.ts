@@ -1,0 +1,671 @@
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { chromium, type Page } from "playwright";
+import {
+  createPublicClient,
+  createWalletClient,
+  getAddress,
+  http,
+  keccak256,
+  serializeTypedData,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type TypedData,
+} from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import { foundry } from "viem/chains";
+import { z } from "zod";
+import {
+  createProposal,
+  encodeExecuteTransaction,
+  encodeProposalPublication,
+  safeAbi,
+  safeTypedData,
+  assertSafeExecutionReceipt,
+  validateAndPackSignatures,
+  ownerSignatureSchema,
+  type OwnerSignature,
+} from "@safu/core";
+import { encodeEoaSignaturePublication } from "@safu/core/approval-publication";
+import { publisherDeploymentSchema } from "@safu/core/publication-coordination";
+import {
+  publicationJobHandleSchema,
+  publicationJobResponseSchema,
+} from "@safu/core/publication-jobs";
+import { revealExactTransactionFields } from "../apps/app/test/account-ui-fixture.js";
+
+interface SmokeContext {
+  origin: string;
+  rpcUrl: string;
+  directory: string;
+  deployment: unknown;
+  safe: Address;
+  receipts: { label: string; hash: Hex; gasUsed: string }[];
+  restart(): Promise<void>;
+}
+const digest = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/)
+  .transform((v): Hex => `0x${v.slice(2).toLowerCase()}`);
+const hex = z
+  .string()
+  .regex(/^0x(?:[0-9a-fA-F]{2})*$/)
+  .transform((v): Hex => `0x${v.slice(2)}`);
+const quantity = z
+  .string()
+  .max(66)
+  .regex(/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/)
+  .transform((v) => BigInt(v));
+const selection = z.object({ transactionHash: digest, logIndex: z.number().int().nonnegative() });
+const packet = z.object({
+  proposal: z.unknown(),
+  references: z.object({ proposal: selection, approvals: z.array(selection) }),
+  evidence: z.object({ kind: z.enum(["proposal", "proposal-and-approvals"]), value: z.unknown() }),
+});
+const receiptResult = z.object({
+  status: z.enum(["included", "included-not-confirmed"]),
+  reference: selection,
+  proposalHash: digest,
+});
+const transactionInput = z.strictObject({
+  from: z.string(),
+  to: z.string(),
+  data: hex,
+  value: quantity,
+  gas: quantity,
+  chainId: quantity,
+  gasPrice: quantity.optional(),
+  type: z.literal("0x0").optional(),
+});
+
+/** Actual owned Anvil/Worker/R2/SQLite/browser proof. No source, API or RPC responses are mocked. */
+export async function runLocalCoordinationSmoke(input: SmokeContext) {
+  const started = Date.now();
+  const origin = new URL(input.origin).origin;
+  for (const url of [new URL(origin), new URL(input.rpcUrl)]) {
+    assert.equal(url.protocol, "http:");
+    assert.equal(url.hostname, "127.0.0.1");
+    assert.equal(url.pathname, "/");
+    assert.equal(url.username + url.password + url.search + url.hash, "");
+  }
+  const deployment = publisherDeploymentSchema.parse(input.deployment);
+  assert.equal(deployment.chainId, 31337);
+  // Public Anvil development accounts only. No key or RPC is loaded from environment.
+  const accounts = Array.from({ length: 6 }, (_, addressIndex) =>
+    mnemonicToAccount("test test test test test test test test test test test junk", {
+      addressIndex,
+    }),
+  );
+  function accountAt(index: number) {
+    const value = accounts[index];
+    assert.ok(value);
+    return value;
+  }
+  const payer = accountAt(0),
+    firstOwner = accountAt(1),
+    secondOwner = accountAt(2),
+    recipient = accountAt(5);
+  const client = createPublicClient({
+    chain: foundry,
+    cacheTime: 0,
+    transport: http(input.rpcUrl, { retryCount: 0, timeout: 5000 }),
+  });
+  assert.equal(await client.getChainId(), 31337);
+  assert.match(await client.request({ method: "web3_clientVersion" }), /anvil/i);
+  const proposal = createProposal({
+    chainId: 31337,
+    safe: input.safe,
+    transaction: {
+      to: recipient.address,
+      value: "1234567890000",
+      data: "0x",
+      operation: 0,
+      safeTxGas: "0",
+      baseGas: "0",
+      gasPrice: "0",
+      gasToken: zeroAddress,
+      refundReceiver: zeroAddress,
+      nonce: "0",
+    },
+  });
+  const reportPath =
+    process.env.SAFU_COORDINATION_REPORT ?? join(input.directory, "coordination-report.json");
+  assert.ok(isAbsolute(reportPath), "Report path must be absolute");
+  const workspaceRelative = relative(resolve("."), resolve(reportPath));
+  assert.ok(
+    workspaceRelative.startsWith(`..${sep}`) || isAbsolute(workspaceRelative),
+    "Report must stay outside the repository",
+  );
+  const signatures = new Map<Address, OwnerSignature>();
+  const sent: {
+    kind: "proposal" | "approval" | "execution";
+    payer: Address;
+    hash: Hex;
+    data: Hex;
+    at: number;
+  }[] = [];
+  const api: { cohort: string; method: string; path: string; status?: number }[] = [];
+  const methods: { cohort: string; method: string }[] = [];
+  const acceptedBeforeReceipt: string[] = [];
+  const errors: string[] = [],
+    external: string[] = [],
+    unexpectedResponses: string[] = [];
+  const checkpoints: { name: string; elapsedMs: number }[] = [];
+  const checkpoint = (name: string) => checkpoints.push({ name, elapsedMs: Date.now() - started });
+  const browser = await chromium.launch({ headless: true });
+  async function request(path: string, body?: unknown, expectedStatus = 200) {
+    assert.ok(path.startsWith("/api/publications/"));
+    const response = await fetch(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.210" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await response.text();
+    api.push({
+      cohort: "node",
+      method: body === undefined ? "GET" : "POST",
+      path: new URL(origin + path).pathname,
+      status: response.status,
+    });
+    assert.equal(
+      response.status,
+      expectedStatus,
+      `${path}: ${response.status} ${text.slice(0, 1000)}`,
+    );
+    return JSON.parse(text) as unknown;
+  }
+  async function freshPage(index: number, cohort: string) {
+    const account = accounts[index];
+    assert.ok(account);
+    const context = await browser.newContext({ acceptDownloads: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    await page.setExtraHTTPHeaders({ "CF-Connecting-IP": cohort });
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith("/api/"))
+        api.push({
+          cohort,
+          method: response.request().method(),
+          path: url.pathname,
+          status: response.status(),
+        });
+      if (
+        response.status() >= 400 &&
+        !["/api/token-discovery", "/api/safe-import", "/api/import-jobs"].includes(url.pathname)
+      )
+        unexpectedResponses.push(`${url.pathname}:${response.status()}`);
+    });
+    await page.route("**/*", async (route) => {
+      if (new URL(route.request().url()).origin === origin) {
+        if (new URL(route.request().url()).pathname === "/api/publications/receipt") {
+          const expected = z
+            .object({ transactionHash: digest, calldataHash: digest })
+            .parse(route.request().postDataJSON());
+          const text = await page.evaluate(() =>
+            sessionStorage.getItem("safu.publication-submission.v1"),
+          );
+          assert.ok(text, "The accepted hash is persisted before receipt work starts");
+          const retained = z
+            .object({
+              status: z.literal("submitted"),
+              transactionHash: digest,
+              calldataHash: digest,
+            })
+            .parse(JSON.parse(text));
+          assert.equal(retained.transactionHash, expected.transactionHash);
+          assert.equal(retained.calldataHash, expected.calldataHash);
+          acceptedBeforeReceipt.push(retained.transactionHash);
+        }
+        await route.continue();
+      } else {
+        external.push(route.request().url());
+        await route.abort();
+      }
+    });
+    let authorityRequests = 0;
+    await page.exposeFunction("__safuLocalWallet", async (serialized: string) => {
+      const call = z
+        .object({ method: z.string(), params: z.unknown().optional() })
+        .parse(JSON.parse(serialized));
+      methods.push({ cohort, method: call.method });
+      if (call.method === "eth_accounts" || call.method === "eth_requestAccounts")
+        return JSON.stringify([account.address]);
+      if (call.method === "eth_chainId") return JSON.stringify("0x7a69");
+      authorityRequests++;
+      assert.equal(authorityRequests, 1, "Only one wallet authority request may be open");
+      try {
+        if (call.method === "eth_signTypedData_v4") {
+          assert.ok(
+            index === 1 || index === 2,
+            "The unrelated payer must never be asked to sign as an owner",
+          );
+          const params = z.tuple([z.string(), z.string()]).parse(call.params);
+          assert.equal(getAddress(params[0]), account.address);
+          const types: TypedData = {
+            EIP712Domain: [
+              { name: "chainId", type: "uint256" },
+              { name: "verifyingContract", type: "address" },
+            ],
+            ...safeTypedData(proposal).types,
+          };
+          assert.deepEqual(
+            JSON.parse(params[1]),
+            JSON.parse(
+              serializeTypedData({
+                ...safeTypedData(proposal),
+                types,
+              }),
+            ),
+          );
+          const signature = ownerSignatureSchema.parse({
+            owner: account.address,
+            signature: await account.signTypedData(safeTypedData(proposal)),
+          });
+          signatures.set(account.address, signature);
+          return JSON.stringify(signature.signature);
+        }
+        assert.equal(
+          call.method,
+          "eth_sendTransaction",
+          "No alternative signing, network switch or submission method is permitted",
+        );
+        const [transaction] = z.tuple([transactionInput]).parse(call.params);
+        assert.equal(getAddress(transaction.from), account.address);
+        assert.equal(transaction.chainId, 31337n);
+        assert.equal(transaction.value, 0n);
+        assert.ok(transaction.gas > 0n && transaction.gas <= 16_777_216n);
+        const to = getAddress(transaction.to);
+        let kind: "proposal" | "approval" | "execution";
+        if (to === deployment.proposalPublisher.address) {
+          kind = "proposal";
+          assert.equal(transaction.data, encodeProposalPublication(proposal));
+        } else if (to === deployment.approvalPublisher.address) {
+          kind = "approval";
+          const signature = signatures.get(account.address);
+          assert.ok(signature);
+          assert.equal(transaction.data, await encodeEoaSignaturePublication(proposal, signature));
+        } else {
+          assert.equal(
+            to,
+            input.safe,
+            "The synthetic wallet only submits to the owned publishers or Safe",
+          );
+          kind = "execution";
+          assert.equal(account.address, payer.address);
+          const packed = await validateAndPackSignatures(
+            proposal,
+            [...signatures.values()],
+            [
+              firstOwner.address,
+              secondOwner.address,
+              ...accounts.slice(3, 4).map((owner) => owner.address),
+            ],
+            2,
+          );
+          assert.equal(transaction.data, encodeExecuteTransaction(proposal, packed));
+          assert.equal(
+            sent.filter((item) => item.kind === "execution").length,
+            0,
+            "Execution is sent exactly once",
+          );
+        }
+        const wallet = createWalletClient({
+          account,
+          chain: foundry,
+          transport: http(input.rpcUrl, { retryCount: 0, timeout: 5000 }),
+        });
+        const hash = await wallet.sendTransaction({
+          to,
+          data: transaction.data,
+          value: 0n,
+          gas: transaction.gas,
+          ...(transaction.gasPrice === undefined ? {} : { gasPrice: transaction.gasPrice }),
+        });
+        sent.push({
+          kind,
+          payer: account.address,
+          hash,
+          data: transaction.data,
+          at: Date.now() - started,
+        });
+        return JSON.stringify(hash);
+      } finally {
+        authorityRequests--;
+      }
+    });
+    await page.addInitScript(() => {
+      Reflect.set(globalThis, "ethereum", {
+        async request(call: unknown) {
+          const bridge: unknown = Reflect.get(globalThis, "__safuLocalWallet");
+          if (typeof bridge !== "function")
+            throw new Error("Owned local wallet bridge is unavailable");
+          const text: unknown = await bridge(JSON.stringify(call));
+          if (typeof text !== "string") throw new Error("Invalid owned wallet result");
+          return JSON.parse(text);
+        },
+        on() {},
+        removeListener() {},
+      });
+    });
+    return { page, context };
+  }
+  async function fields(page: Page) {
+    await page.getByTestId("transaction-review").waitFor();
+    await revealExactTransactionFields(page);
+    await Promise.all(
+      Object.entries(proposal.transaction).map(async ([key, value]) => {
+        const field = page.getByTestId(`review-${key}`);
+        assert.equal(
+          key === "data" ? await field.inputValue() : (await field.textContent())?.trim(),
+          key === "operation" ? "0 · CALL" : String(value),
+          `Exact ${key}`,
+        );
+      }),
+    );
+    assert.equal(
+      (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      proposal.safeTxHash,
+    );
+  }
+  async function connect(page: Page, execution = false) {
+    await page.getByTestId(execution ? "execution-connect-wallet" : "connect-wallet").click();
+    await page.getByTestId("wallet-option").filter({ hasText: "Legacy browser wallet" }).click();
+  }
+  const references: {
+    proposal?: { transactionHash: Hex; logIndex: number };
+    approvals: { transactionHash: Hex; logIndex: number }[];
+  } = { approvals: [] };
+  async function publish(page: Page, kind: "proposal" | "approval") {
+    const before = sent.length;
+    await page
+      .getByTestId(
+        kind === "proposal" ? "prepare-proposal-publication" : "prepare-approval-publication",
+      )
+      .click();
+    await page.getByTestId("publication-plan").waitFor();
+    assert.equal(sent.length, before, "Preparation never asks the wallet to submit");
+    await page.getByTestId("confirm-publication").click();
+    const until = Date.now() + 10_000;
+    async function submitted(): Promise<void> {
+      if (sent.length > before) return;
+      assert.ok(Date.now() < until, "Wallet did not return an accepted hash");
+      await delay(25);
+      return submitted();
+    }
+    await submitted();
+    const submission = sent.at(-1);
+    assert.ok(submission);
+    const accepted = submission.hash;
+    await page
+      .locator(
+        '[data-testid="global-publication-attempt"] code, [data-testid="verified-publication"] code',
+      )
+      .filter({ hasText: accepted })
+      .first()
+      .waitFor();
+    assert.equal(submission.hash, accepted);
+    assert.equal(submission.kind, kind);
+    const receipt = await client.waitForTransactionReceipt({ hash: accepted, timeout: 10_000 });
+    assert.equal(receipt.status, "success");
+    input.receipts.push({
+      label: `Browser ${kind} publication`,
+      hash: accepted,
+      gasUsed: receipt.gasUsed.toString(),
+    });
+    const result = receiptResult.parse(
+      await request("/api/publications/receipt", {
+        kind,
+        proposal,
+        payer: submission.payer,
+        transactionHash: accepted,
+        calldataHash: keccak256(submission.data),
+      }),
+    );
+    assert.equal(result.status, "included");
+    assert.equal(result.proposalHash, proposal.safeTxHash);
+    if (kind === "proposal") references.proposal = result.reference;
+    else references.approvals.push(result.reference);
+    assert.ok(references.proposal);
+    const selectionRequest = {
+      chainId: 31337,
+      proposal: references.proposal,
+      approvals: references.approvals,
+    };
+    const recovered = packet.parse(await request("/api/publications/recover", selectionRequest));
+    assert.equal(
+      z.object({ safeTxHash: digest }).parse(recovered.proposal).safeTxHash,
+      proposal.safeTxHash,
+    );
+    await request("/api/publications/retain", selectionRequest);
+    await page
+      .getByTestId("verified-publication")
+      .locator("code")
+      .filter({ hasText: accepted })
+      .waitFor();
+    await page.getByTestId("global-publication-attempt").waitFor({ state: "hidden" });
+    return recovered;
+  }
+  try {
+    const config = await request("/api/publications/config?chainId=31337");
+    assert.equal(
+      z.object({ mode: z.literal("local-only"), discoveryAvailable: z.boolean() }).parse(config)
+        .discoveryAvailable,
+      true,
+    );
+    await request(
+      "/api/publications/prepare",
+      { kind: "proposal", proposal, payer: payer.address, rpcUrl: "https://example.invalid" },
+      400,
+    );
+    const original = join(input.directory, "original-proposal.json");
+    await writeFile(original, JSON.stringify(proposal));
+    const first = await freshPage(1, "198.51.100.211");
+    await first.page.goto(origin);
+    await first.page.getByTestId("open-transaction-home").click();
+    await first.page.getByTestId("proposal-file").setInputFiles(original);
+    await first.page.getByTestId("import-proposal").click();
+    await fields(first.page);
+    await connect(first.page);
+    await first.page.getByTestId("sign-proposal").click();
+    await first.page.getByTestId("prepare-approval-publication").waitFor({ state: "visible" });
+    await publish(first.page, "proposal");
+    await publish(first.page, "approval");
+    await first.context.close();
+    checkpoint("First owner published the proposal and one approval through the browser");
+    await rm(original);
+    assert.equal(
+      await readFile(original).then(
+        () => true,
+        () => false,
+      ),
+      false,
+    );
+    const transactionUrl = `${origin}/safes/31337/${input.safe}/transactions/${proposal.safeTxHash}`;
+    const second = await freshPage(2, "198.51.100.212");
+    await second.page.goto(transactionUrl);
+    await fields(second.page);
+    assert.equal(
+      methods.filter((item) => item.cohort === "198.51.100.212").length,
+      0,
+      "Automatic discovery and reconstruction never request wallet permission",
+    );
+    await connect(second.page);
+    await second.page.getByTestId("sign-proposal").click();
+    await publish(second.page, "approval");
+    await second.context.close();
+    assert.equal(signatures.size, 2);
+    checkpoint("Independent second owner discovered, recovered and published the second approval");
+    const selected = {
+      chainId: 31337,
+      proposal: references.proposal,
+      approvals: references.approvals,
+    };
+    const jobHandle = publicationJobHandleSchema.parse(
+      await request("/api/publications/jobs", {
+        chainId: 31337,
+        safe: input.safe,
+        fromBlock: deployment.approvalPublisher.deploymentBlock,
+        proposal: references.proposal,
+      }),
+    );
+    const jobPath = `/api/publications/jobs/${jobHandle.jobId}?chainId=31337&offset=0`;
+    const deadline = Date.now() + 30_000;
+    async function completedJob(): Promise<ReturnType<typeof publicationJobResponseSchema.parse>> {
+      const result = publicationJobResponseSchema.parse(await request(jobPath));
+      if (result.state !== "running") {
+        assert.equal(result.state, "complete", JSON.stringify(result));
+        return result;
+      }
+      assert.ok(Date.now() < deadline, "Finite discovery did not finish in 30 seconds");
+      await delay(1000);
+      return completedJob();
+    }
+    const persistedJob = await completedJob();
+    const record = persistedJob.records.find(
+      (value) => value.proposal.safeTxHash === proposal.safeTxHash,
+    );
+    assert.ok(record);
+    assert.equal(record.approvals.length, 2);
+    const mirrorPath = `/api/publications/mirror?chainId=31337&envelopeHash=${record.envelopeHash}&evidenceHash=${record.evidenceHash}`;
+    const beforeMirror = await request(mirrorPath);
+    assert.equal(
+      z.object({ status: z.literal("retained-candidate") }).parse(beforeMirror).status,
+      "retained-candidate",
+    );
+    const beforeRestart = packet.parse(await request("/api/publications/recover", selected));
+    await input.restart();
+    const afterRestart = packet.parse(await request("/api/publications/recover", selected));
+    assert.deepEqual(afterRestart, beforeRestart);
+    assert.deepEqual(
+      await request(mirrorPath),
+      beforeMirror,
+      "Local R2 objects survive Worker restart",
+    );
+    assert.deepEqual(
+      publicationJobResponseSchema.parse(await request(jobPath)),
+      persistedJob,
+      "The original SQLite job handle and records survive restart",
+    );
+    checkpoint("Worker restarted with publication receipts independently recoverable");
+    const final = await freshPage(0, "198.51.100.213");
+    await final.page.goto(transactionUrl);
+    await fields(final.page);
+    await final.page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    assert.equal(methods.filter((item) => item.cohort === "198.51.100.213").length, 0);
+    assert.equal(
+      await client.readContract({ address: input.safe, abi: safeAbi, functionName: "nonce" }),
+      0n,
+      "Publishing proposals and approvals does not consume Safe nonces",
+    );
+    const nativeBefore = await client.getBalance({ address: recipient.address });
+    await connect(final.page, true);
+    await final.page.getByTestId("simulation-summary").waitFor();
+    await final.page.getByTestId("execute-transaction").click();
+    await final.page.getByTestId("submission-hash").waitFor();
+    const executionHash = digest.parse(
+      await final.page.getByTestId("submission-hash").inputValue(),
+    );
+    const execution = await client.waitForTransactionReceipt({
+      hash: executionHash,
+      timeout: 10_000,
+    });
+    assertSafeExecutionReceipt(proposal, "1.5.0", execution);
+    assert.equal(
+      await client.getBalance({ address: recipient.address }),
+      nativeBefore + BigInt(proposal.transaction.value),
+    );
+    assert.equal(
+      await client.readContract({ address: input.safe, abi: safeAbi, functionName: "nonce" }),
+      1n,
+    );
+    input.receipts.push({
+      label: "Browser independent recovered Safe execution",
+      hash: executionHash,
+      gasUsed: execution.gasUsed.toString(),
+    });
+    assert.equal(sent.filter((item) => item.kind === "execution").length, 1);
+    assert.equal(sent.filter((item) => item.kind === "proposal").length, 1);
+    assert.equal(sent.filter((item) => item.kind === "approval").length, 2);
+    assert.equal(methods.filter((item) => item.method === "eth_signTypedData_v4").length, 2);
+    assert.equal(
+      await final.page.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+      null,
+      "Opening a public transaction does not silently bookmark its Safe",
+    );
+    await final.context.close();
+    checkpoint(
+      "Fresh unrelated payer reconstructed the quorum and executed once with proven Safe event, nonce and recipient effect",
+    );
+    assert.equal(
+      new Set(acceptedBeforeReceipt).size,
+      3,
+      "All three accepted hashes were persisted before actual browser receipt checks",
+    );
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    assert.deepEqual(unexpectedResponses, []);
+    await writeFile(
+      reportPath,
+      JSON.stringify(
+        {
+          status: "passed",
+          qualification:
+            "Owned local Anvil, Worker, R2 and SQLite only; synthetic wallets, no public transactions or physical wallet acceptance",
+          elapsedMs: Date.now() - started,
+          proposal,
+          references,
+          checkpoints,
+          receipts: input.receipts,
+          apiRequests: api,
+          walletRequests: methods,
+          acceptedBeforeReceipt,
+          submissions: sent,
+          errors,
+          external,
+          unexpectedResponses,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      JSON.stringify({
+        localCoordination: "passed",
+        report: reportPath,
+        elapsedMs: Date.now() - started,
+        proposalHash: proposal.safeTxHash,
+        publications: 3,
+        executions: 1,
+      }),
+    );
+  } catch (error) {
+    await writeFile(
+      reportPath,
+      JSON.stringify(
+        {
+          status: "failed",
+          error: error instanceof Error ? error.stack : String(error),
+          checkpoints,
+          apiRequests: api,
+          walletRequests: methods,
+          acceptedBeforeReceipt,
+          submissions: sent,
+          errors,
+          external,
+          unexpectedResponses,
+        },
+        null,
+        2,
+      ),
+    );
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
