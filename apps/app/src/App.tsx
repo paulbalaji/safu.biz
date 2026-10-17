@@ -4551,9 +4551,9 @@ export function App() {
                           proposal={retainedEvidence.proposal}
                           currency={selectedChain}
                         />
-                        {!explainTransactionIntents(
-                          retainedEvidence.proposal,
-                        ).actions[0]?.kind.startsWith("safe_") && (
+                        {!isAdministrativeIntentKind(
+                          explainTransactionIntents(retainedEvidence.proposal).actions[0]?.kind,
+                        ) && (
                           <TransactionExplanation
                             explanation={retainedExplanation}
                             nativeCurrency={selectedChain}
