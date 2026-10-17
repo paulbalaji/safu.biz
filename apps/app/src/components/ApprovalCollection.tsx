@@ -43,7 +43,11 @@ function snapshotIdentity(inspection: ProposalInspectionSnapshot | undefined) {
 
 export function ApprovalCollection(props: ApprovalCollectionProps) {
   const { proposal, inspection, ownSignature, disabled = false } = props;
+  const current = snapshotFor(proposal, inspection);
   const [expanded, setExpanded] = useState(!props.compact);
+  const [rosterExpanded, setRosterExpanded] = useState(
+    () => !props.compact && (current?.owners.length ?? Number.POSITIVE_INFINITY) <= 8,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -55,7 +59,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   const entries = props.entries;
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
-  const current = snapshotFor(proposal, inspection);
   const snapshotKey = snapshotIdentity(current);
   const available = current !== undefined;
   const nonceRelation = current
@@ -297,7 +300,8 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           <details
             className="collection-roster"
             data-testid="owner-checklist"
-            open={!props.compact && current.owners.length <= 8}
+            open={rosterExpanded}
+            onToggle={(event) => setRosterExpanded(event.currentTarget.open)}
           >
             <summary>Current owners ({current.owners.length})</summary>
             <p className="collection-roster-note">

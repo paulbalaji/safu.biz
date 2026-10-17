@@ -456,6 +456,26 @@ try {
       "1 / 2",
       "Duplicate owner is one approval",
     );
+    const ownerChecklist = page.getByTestId("owner-checklist");
+    const ownerList = ownerChecklist.getByRole("list", {
+      name: "Current owners and approvals collected here",
+    });
+    assert.equal(await ownerChecklist.getAttribute("open"), "");
+    await ownerList.focus();
+    await imports(page, 2);
+    assert.equal(
+      await ownerChecklist.getAttribute("open"),
+      "",
+      "Completing quorum preserves an already-open owner roster",
+    );
+    assert.equal(await ownerList.isVisible(), true);
+    assert.equal(
+      await ownerList.evaluate((list) => list === document.activeElement),
+      true,
+      "Completing quorum retains focus in the open owner roster",
+    );
+    await page.getByTestId("remove-approval").last().click();
+    await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
     const signatureDetails = page.getByText("View collected signature data", { exact: true });
     await signatureDetails.click();
     await page.getByTestId("signature-output").focus();
