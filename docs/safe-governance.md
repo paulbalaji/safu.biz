@@ -36,11 +36,15 @@ It exports the canonical proposal, exchanges two real development-EOA approval
 files, simulates, submits once, checks the receipt/event and reads the resulting
 owners, threshold and nonce. Set `SAFU_GOVERNANCE_WORKER_REPORT` to an absolute
 path outside the repository. It removes its local processes and temporary state.
+The fixture captures each actual simulation response before delivering its
+unchanged bytes, status and headers to the browser, without retrying the request.
 The final ledger waits up to five seconds, within the overall deadline, for
-already-recorded browser API responses to settle. API/RPC/wallet counts must
-remain unchanged during that wait; failed or aborted requests do not become
-successful responses. A controlled delayed final balance read reproduces the
-former premature assertion and passes with this bounded completion check.
+already-recorded browser API responses to settle. API and wallet counts must
+remain unchanged during that wait. RPC work inside those existing requests may
+finish under the original RPC budget; failed or aborted requests do not become
+successful responses. Controlled delayed balance reads reproduce both the former
+premature assertion and the overly strict RPC-completion assertion. A new API
+request during settlement remains a failure.
 This is local acceptance, separate from protected CI, release, physical-wallet
 tests and public transactions. Modules, guards and contract upgrades remain
 separate governance milestones.

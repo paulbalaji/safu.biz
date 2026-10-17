@@ -490,7 +490,34 @@ async function main() {
         { bridgeName: `${label}Wallet` },
       );
       await context.route("**/*", async (route) => {
-        if (new URL(route.request().url()).origin === origin) return route.continue();
+        const url = new URL(route.request().url());
+        if (url.origin === origin) {
+          if (label === "proposer" && url.pathname === "/api/proposal/simulate") {
+            const captured = (async () => {
+              assert.equal(route.request().method(), "POST");
+              const remaining = deadline - Date.now();
+              assert.ok(remaining > 0, "Simulation capture remains within the fixture deadline");
+              const actual = await route.fetch({
+                maxRetries: 0,
+                maxRedirects: 0,
+                timeout: Math.min(12_000, remaining),
+              });
+              const body = await actual.body();
+              assert.equal(actual.status(), 200);
+              assert.ok(body.byteLength <= 1024 * 1024);
+              const result = browserSimulationResponseSchema.parse(
+                JSON.parse(body.toString("utf8")),
+              );
+              await route.fulfill({ response: actual, body });
+              return result;
+            })();
+            void captured.catch(() => undefined);
+            simulations.push(captured);
+            await captured;
+            return;
+          }
+          return route.continue();
+        }
         browserExternal.push(route.request().url());
         await route.abort("blockedbyclient");
       });
@@ -521,13 +548,6 @@ async function main() {
             candidate.status === undefined,
         );
         if (entry) entry.status = response.status();
-        if (label === "proposer" && url.pathname === "/api/proposal/simulate") {
-          const captured = response
-            .json()
-            .then((value: unknown) => browserSimulationResponseSchema.parse(value));
-          void captured.catch(() => undefined);
-          simulations.push(captured);
-        }
       });
       page.on("requestfailed", (request) => {
         const url = new URL(request.url());
@@ -765,7 +785,6 @@ async function main() {
       assert.equal(finalNonce, 1n);
       const requestsBeforeResponseSettlement = {
         api: apiLedger.length,
-        rpc: rpcLedger.length,
         wallet: walletCalls.length,
       };
       await eventually(
@@ -780,11 +799,10 @@ async function main() {
       assert.deepEqual(
         {
           api: apiLedger.length,
-          rpc: rpcLedger.length,
           wallet: walletCalls.length,
         },
         requestsBeforeResponseSettlement,
-        "Waiting for in-flight API responses adds no API, RPC, or wallet request",
+        "Waiting for in-flight API responses adds no API or wallet request",
       );
       assert.deepEqual(browserErrors, []);
       assert.deepEqual(browserExternal, []);
