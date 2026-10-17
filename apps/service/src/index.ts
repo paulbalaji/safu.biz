@@ -724,7 +724,7 @@ export function createApp(options: AppOptions = {}) {
         chainId: z.tuple([chainKey]).transform(([value]) => Number(value)),
         address: z.tuple([z.string()]).transform(([value]) => value),
         mode: z
-          .tuple([z.literal("eip1967-implementation")])
+          .tuple([z.literal("implementation")])
           .transform(([value]) => value)
           .optional(),
       })

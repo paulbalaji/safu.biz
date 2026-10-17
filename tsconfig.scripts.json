@@ -49,6 +49,7 @@
     "apps/app/test/activity-automation.browser.ts",
     "apps/app/test/assets-automation.browser.ts",
     "apps/app/test/automatic-lookup.browser.ts",
+    "apps/app/test/clone-abi-automatic.browser.ts",
     "apps/app/test/automatic-execution.browser.ts",
     "apps/app/test/activity-preflight.browser.ts",
     "scripts/import-job-worker-smoke.ts",

@@ -3,6 +3,7 @@ import { buildRoute, safeRoute } from "../account-routes.js";
 import { safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
 import { summarizeTransaction } from "../transaction-summary.js";
 import type { NativeCurrency } from "../proposals.js";
+import { activityEvidenceKey, useActivityEvidence } from "../use-activity-evidence.js";
 import { Icon } from "../Icon.js";
 
 export function OverviewPending({
@@ -11,6 +12,8 @@ export function OverviewPending({
   tokens,
   currency,
   importing,
+  automaticEvidence,
+  evidenceGeneration,
   onOpen,
   onTransaction,
 }: {
@@ -19,6 +22,8 @@ export function OverviewPending({
   tokens: readonly SafeTokenSnapshot[];
   currency: NativeCurrency | undefined;
   importing: boolean;
+  automaticEvidence: boolean;
+  evidenceGeneration: string;
   onOpen(): void;
   onTransaction(hash: SafeProposal["safeTxHash"]): void;
 }) {
@@ -51,6 +56,12 @@ export function OverviewPending({
     .sort()
     .at(-1);
   const next = rows.find(({ row }) => BigInt(row.proposal.transaction.nonce) >= BigInt(safe.nonce));
+  const evidence = useActivityEvidence({
+    active: automaticEvidence,
+    scope: safe,
+    generation: evidenceGeneration,
+    proposals: rows.slice(0, 3).map(({ row }) => row.proposal),
+  });
   return (
     <aside className="overview-pending" aria-labelledby="overview-pending-heading">
       <div className="overview-section-heading">
@@ -70,7 +81,11 @@ export function OverviewPending({
           <div className="overview-pending-list">
             {rows.slice(0, 3).map(({ row }) => {
               const proposal = row.proposal;
-              const summary = summarizeTransaction(proposal, { nativeCurrency: currency, tokens });
+              const summary = summarizeTransaction(proposal, {
+                nativeCurrency: currency,
+                tokens,
+                functionEvidence: evidence.get(activityEvidenceKey(proposal)),
+              });
               const nonce = BigInt(proposal.transaction.nonce);
               const amount = summary.amount?.includes("base units") ? undefined : summary.amount;
               return (

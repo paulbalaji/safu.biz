@@ -4249,6 +4249,14 @@ export function App() {
                                 tokens={snapshots}
                                 currency={selectedChain}
                                 importing={activityBusy}
+                                automaticEvidence={
+                                  foreground &&
+                                  !busy &&
+                                  !walletBusy &&
+                                  !activityProtected &&
+                                  !activityUnreadable
+                                }
+                                evidenceGeneration={`${currentActivityStore.generation}:${currentActivityState?.epoch}`}
                                 onOpen={() => showAccountSection("transactions")}
                                 onTransaction={(hash) => showTransaction("pending", hash)}
                               />

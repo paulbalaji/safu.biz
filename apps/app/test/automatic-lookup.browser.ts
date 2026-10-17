@@ -366,11 +366,10 @@ try {
       await revealDecodingOptions(page.getByTestId("lookup-contract-abi"));
       await page.getByTestId("lookup-contract-abi").click();
       await page.getByTestId("contract-abi-empty").waitFor();
-      await page.getByTestId("function-lookup-result").waitFor();
       assert.equal(
         directoryRequests.length,
-        1,
-        "No fitting ABI automatically falls back to selector only",
+        0,
+        "Valid source evidence with no fitting function is not replaced by a directory guess",
       );
       await signedFields(page, proposal(other));
       empty = false;

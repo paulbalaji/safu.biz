@@ -2,8 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contractAbiEvidenceSchema, normalizeContractAbi } from "@safu/core";
 import { numberToHex } from "viem";
 import { api, AppError } from "../src/api.js";
+import {
+  implementationPacket,
+  target as implementationTarget,
+} from "./implementation-abi-fixture.js";
 
 let read: (typeof import("../src/evidence-lookup.js"))["readContractEvidence"];
+let implementations: (typeof import("../src/evidence-lookup.js"))["readImplementationEvidence"];
 let selectors: (typeof import("../src/evidence-lookup.js"))["readSelectorEvidence"];
 const address = "0x1111111111111111111111111111111111111111";
 const hash = `0x${"11".repeat(32)}`;
@@ -41,8 +46,11 @@ beforeEach(async () => {
   vi.resetModules();
   // The API singleton below remains the same instance across the dynamically reset cache module.
   vi.doMock("../src/api.js", () => ({ api, AppError }));
-  ({ readContractEvidence: read, readSelectorEvidence: selectors } =
-    await import("../src/evidence-lookup.js"));
+  ({
+    readContractEvidence: read,
+    readImplementationEvidence: implementations,
+    readSelectorEvidence: selectors,
+  } = await import("../src/evidence-lookup.js"));
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -51,6 +59,20 @@ afterEach(() => {
 });
 
 describe("bounded display evidence cache", () => {
+  it("caches implementation evidence separately and binds its signed target", async () => {
+    const load = vi.spyOn(api, "implementationAbi").mockResolvedValue(implementationPacket());
+    const signal = new AbortController().signal;
+    expect((await implementations(1, implementationTarget, signal)).implementation).toBe(
+      implementationPacket().implementation,
+    );
+    await implementations(1, implementationTarget, signal);
+    expect(load).toHaveBeenCalledTimes(1);
+    load.mockResolvedValue(implementationPacket(1, numberToHex(2, { size: 20 })));
+    await expect(implementations(1, implementationTarget, signal, true)).rejects.toThrow(
+      /does not match/,
+    );
+  });
+
   it("deduplicates an exact contract/chain without letting one subscriber abort the other", async () => {
     const held = deferred<ReturnType<typeof evidence>>();
     const load = vi.spyOn(api, "contractAbi").mockReturnValue(held.promise);

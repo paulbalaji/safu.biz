@@ -1,7 +1,4 @@
-import {
-  revealDecodingOptions,
-  revealExactTransactionFields,
-} from "../apps/app/test/account-ui-fixture.js";
+import { revealExactTransactionFields } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -14,6 +11,7 @@ import { chromium } from "playwright";
 import {
   createPublicClient,
   createWalletClient,
+  encodeErrorResult,
   encodeFunctionData,
   getAddress,
   http,
@@ -23,6 +21,7 @@ import {
   type Address,
   type Hex,
 } from "viem";
+import { BaseError, ContractFunctionRevertedError } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import {
@@ -36,6 +35,8 @@ import {
 } from "@safu/core";
 import {
   EIP1967_IMPLEMENTATION_SLOT,
+  ERC1167_RUNTIME_PREFIX,
+  ERC1167_RUNTIME_SUFFIX,
   decodeImplementationAbiCandidates,
   implementationAbiEvidenceSchema,
 } from "@safu/core/implementation-abi";
@@ -65,8 +66,21 @@ const tokenConstructor = parseAbi(["constructor(address holder,uint256 amount,bo
 const setupAbi = parseAbi([
   "function setup(address[] owners,uint256 threshold,address to,bytes data,address fallbackHandler,address paymentToken,uint256 payment,address paymentReceiver)",
 ]);
+const cloneAbi = parseAbi([
+  "error CloneFailure(uint256 code)",
+  "function stored() view returns(uint256)",
+  "function setAndReturn(uint256 value) returns(uint256)",
+  "function echo(bytes value) pure returns(bytes)",
+  "function fail(uint256 code) pure",
+]);
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function rawRevertData(error: unknown): Hex {
+  if (!(error instanceof BaseError)) throw error;
+  const reverted = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
+  if (!(reverted instanceof ContractFunctionRevertedError) || !reverted.raw) throw error;
+  return reverted.raw;
 }
 async function freePort() {
   const server = createServer();
@@ -349,9 +363,93 @@ async function main() {
         args: [implementation],
       }),
     );
+    const cloneLogicArtifact = artifactSchema.parse(
+      JSON.parse(
+        await readFile(resolve("contracts/out/CloneAbiFixtures.sol/CloneAbiLogic.json"), "utf8"),
+      ),
+    );
+    const cloneImplementation = await deployed(
+      await wallet.deployContract({
+        abi: [],
+        bytecode: `0x${cloneLogicArtifact.bytecode.object.slice(2)}`,
+      }),
+    );
+    const cloneCreationCode: Hex = `0x3d602d80600a3d3981f3${ERC1167_RUNTIME_PREFIX.slice(2)}${cloneImplementation.slice(2)}${ERC1167_RUNTIME_SUFFIX}`;
+    const clone = await deployed(await wallet.sendTransaction({ data: cloneCreationCode }));
+    const expectedCloneRuntime: Hex = `${ERC1167_RUNTIME_PREFIX}${cloneImplementation.slice(2).toLowerCase()}${ERC1167_RUNTIME_SUFFIX}`;
+    const cloneRuntime = await client.getCode({ address: clone });
+    assert.equal(cloneRuntime, expectedCloneRuntime);
+    assert.equal(
+      await client.readContract({ address: clone, abi: cloneAbi, functionName: "stored" }),
+      0n,
+    );
+    assert.equal(
+      await client
+        .simulateContract({
+          account,
+          address: clone,
+          abi: cloneAbi,
+          functionName: "setAndReturn",
+          args: [41n],
+        })
+        .then(({ result }) => result),
+      42n,
+    );
+    const cloneWrite = await client.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: clone,
+        abi: cloneAbi,
+        functionName: "setAndReturn",
+        args: [41n],
+      }),
+    });
+    assert.equal(cloneWrite.status, "success");
+    assert.equal(
+      await client.readContract({ address: clone, abi: cloneAbi, functionName: "stored" }),
+      41n,
+    );
+    assert.equal(
+      await client.readContract({
+        address: cloneImplementation,
+        abi: cloneAbi,
+        functionName: "stored",
+      }),
+      0n,
+    );
+    const echoValue = "0x1234abcdef";
+    assert.equal(
+      await client.readContract({
+        address: clone,
+        abi: cloneAbi,
+        functionName: "echo",
+        args: [echoValue],
+      }),
+      echoValue,
+    );
+    async function failureData(address: Address) {
+      try {
+        await client.readContract({
+          address,
+          abi: cloneAbi,
+          functionName: "fail",
+          args: [73n],
+        });
+      } catch (error) {
+        return rawRevertData(error);
+      }
+      throw new Error("Clone failure fixture unexpectedly returned");
+    }
+    const expectedFailure = encodeErrorResult({
+      abi: cloneAbi,
+      errorName: "CloneFailure",
+      args: [73n],
+    });
+    assert.equal(await failureData(cloneImplementation), expectedFailure);
+    assert.equal(await failureData(clone), expectedFailure);
     const implementationFixtures = await Promise.all(
       [
         { address: implementation, abi: logicArtifact.abi },
+        { address: cloneImplementation, abi: cloneLogicArtifact.abi },
         { address: delegate, abi: delegateArtifact.abi },
         { address: caller, abi: callerArtifact.abi },
         { address: fake, abi: fakeArtifact.abi },
@@ -587,6 +685,11 @@ async function main() {
     sourceRequests.splice(0);
     const answerAbi = parseAbi(["function answer(uint256 value) view returns(uint256)"]);
     const answerData = encodeFunctionData({ abi: answerAbi, functionName: "answer", args: [7n] });
+    const cloneData = encodeFunctionData({
+      abi: cloneAbi,
+      functionName: "setAndReturn",
+      args: [7n],
+    });
     const nonadmin = owners[0];
     assert.ok(nonadmin);
     const nonadminAddress = nonadmin.address;
@@ -594,9 +697,11 @@ async function main() {
       await delay(1100);
       const sourceStart = sourceRequests.length;
       const upstreamStart = upstreamMethods.length;
-      const result = await fetch(`${targetUrl(target)}&mode=eip1967-implementation`);
+      const result = await fetch(`${targetUrl(target)}&mode=implementation`);
       assert.equal(result.status, 200);
       const observed = implementationAbiEvidenceSchema.parse(await result.json());
+      if (observed.schemaVersion !== "safu.implementation-abi.v1")
+        throw new Error("Expected storage-slot implementation evidence");
       assert.equal(observed.target, target);
       assert.equal(observed.implementation, implementation);
       assert.equal(observed.dispatch, "unverified");
@@ -698,6 +803,88 @@ async function main() {
       await observeImplementation(caller),
       await observeImplementation(fake),
     ];
+    async function observeClone() {
+      await delay(1100);
+      const sourceStart = sourceRequests.length;
+      const upstreamStart = upstreamMethods.length;
+      const result = await fetch(`${targetUrl(clone)}&mode=implementation`);
+      assert.equal(result.status, 200);
+      const observed = implementationAbiEvidenceSchema.parse(await result.json());
+      if (observed.schemaVersion !== "safu.erc1167-implementation-abi.v1")
+        throw new Error("Expected canonical ERC-1167 implementation evidence");
+      assert.equal(observed.target, clone);
+      assert.equal(observed.implementation, cloneImplementation);
+      assert.equal(observed.targetRuntimeCode, expectedCloneRuntime);
+      assert.equal(observed.targetRuntimeCodeHash, keccak256(expectedCloneRuntime));
+      assert.equal(observed.dispatch, "erc1167-canonical");
+      const block = await client.getBlock({ blockNumber: BigInt(observed.blockNumber) });
+      assert.equal(observed.blockHash, block.hash);
+      const blockContext = { blockHash: observed.blockHash, requireCanonical: true };
+      const implementationCode = await client.request({
+        method: "eth_getCode",
+        params: [cloneImplementation, blockContext],
+      });
+      assert.equal(observed.implementationAbi.runtimeCodeHash, keccak256(implementationCode));
+      assert.equal(observed.implementationAbi.address, cloneImplementation);
+      assert.equal(observed.implementationAbi.blockHash, observed.blockHash);
+      assert.equal(observed.implementationAbi.blockNumber, observed.blockNumber);
+      const rpc = ledger.splice(0);
+      assert.deepEqual(
+        rpc.map((packet) => packet.method),
+        [
+          "eth_chainId",
+          "eth_getBlockByNumber",
+          "eth_getCode",
+          "eth_getCode",
+          "eth_getBlockByNumber",
+        ],
+      );
+      assert.deepEqual(rpc[2]?.params, [clone, blockContext]);
+      assert.deepEqual(rpc[3]?.params, [cloneImplementation, blockContext]);
+      assert.deepEqual(rpc[4]?.params, [`0x${BigInt(observed.blockNumber).toString(16)}`, false]);
+      assert.equal(
+        rpc.some((packet) => packet.method === "eth_getStorageAt"),
+        false,
+      );
+      assert.deepEqual(sourceRequests.slice(sourceStart), [cloneImplementation.toLowerCase()]);
+      const upstream = upstreamMethods.slice(upstreamStart);
+      assert.deepEqual(upstream, [
+        "eth_chainId",
+        "eth_getBlockByNumber",
+        "eth_getCode",
+        "eth_getCode",
+        "sourceGET",
+        "eth_getBlockByNumber",
+      ]);
+      const decoded = decodeImplementationAbiCandidates(
+        { chainId: 31337, address: clone, data: cloneData },
+        observed,
+      );
+      assert.equal(decoded.evidence.target, clone);
+      assert.equal(decoded.decoded.address, cloneImplementation);
+      assert.deepEqual(decoded.decoded.candidates, [
+        {
+          signature: "setAndReturn(uint256)",
+          arguments: [{ name: "value", type: "uint256", value: "7" }],
+        },
+      ]);
+      const returnValue = await client.call({
+        account: nonadminAddress,
+        to: clone,
+        data: cloneData,
+        blockNumber: BigInt(observed.blockNumber),
+      });
+      assert.equal(BigInt(returnValue.data ?? "0x"), 8n);
+      return {
+        evidence: observed,
+        decoded: decoded.decoded,
+        rpc,
+        sourceGets: sourceRequests.length - sourceStart,
+        upstream,
+        returnValue: (returnValue.data ?? "0x").toString(),
+      };
+    }
+    const cloneReport = await observeClone();
     await page.close();
     await guidedPage.close();
     // Measure the new UI action in its own isolate without changing rate policies.
@@ -718,7 +905,7 @@ async function main() {
     const implementationExternal: string[] = [];
     const implementationBrowserRequests: { url: string; method: string; body: string | null }[] =
       [];
-    const implementationUrl = `${targetUrl(delegate)}&mode=eip1967-implementation`;
+    const implementationUrl = `${targetUrl(clone)}&mode=implementation`;
     let capturedCount = 0;
     let captureComplete: ((value: { status: number; body: Buffer }) => void) | undefined;
     let captureFailed: ((failure: unknown) => void) | undefined;
@@ -791,8 +978,8 @@ async function main() {
       chainId: 31337,
       safe,
       transaction: {
-        to: delegate,
-        data: answerData,
+        to: clone,
+        data: cloneData,
         value: "19",
         operation: 0,
         safeTxGas: "17",
@@ -812,7 +999,6 @@ async function main() {
       }),
       implementationProposal.safeTxHash,
     );
-    const sourcesBeforeBrowser = sourceRequests.length;
     await implementationPage.goto(origin);
     await implementationPage.getByTestId("open-transaction-home").click();
     await implementationPage.getByTestId("proposal-file").setInputFiles({
@@ -820,23 +1006,35 @@ async function main() {
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(implementationProposal)),
     });
+    const rpcStart = ledger.length;
+    const sourceStart = sourceRequests.length;
+    const upstreamStart = upstreamMethods.length;
     await implementationPage.getByTestId("import-proposal").click();
     await implementationPage.getByTestId("transaction-review").waitFor();
     await implementationPage.waitForLoadState("networkidle");
-    await implementationPage.getByTestId("contract-abi-result").waitFor();
-    await implementationPage.getByTestId("function-lookup-result").waitFor();
+    const captured = await capturedResponse;
+    const displayedImplementation = implementationPage.getByTestId("implementation-abi-result");
+    await displayedImplementation.waitFor();
     assert.deepEqual(
       implementationBrowserRequests,
       [
         {
-          url: targetUrl(delegate),
+          url: targetUrl(clone),
+          method: "GET",
+          body: null,
+        },
+        {
+          url: implementationUrl,
           method: "GET",
           body: null,
         },
       ],
-      "Root CALL automatically looks up its signed target once; implementation traversal stays explicit",
+      "Root CALL automatically tries its signed target and then implementation evidence once",
     );
-    assert.deepEqual(sourceRequests.slice(sourcesBeforeBrowser), [delegate.toLowerCase()]);
+    assert.deepEqual(sourceRequests.slice(sourceStart), [
+      clone.toLowerCase(),
+      cloneImplementation.toLowerCase(),
+    ]);
     async function exactImplementationFields() {
       await revealExactTransactionFields(implementationPage);
       assert.equal(Object.keys(implementationProposal.transaction).length, 10);
@@ -855,55 +1053,28 @@ async function main() {
       );
     }
     await exactImplementationFields();
-    const rpcStart = ledger.length;
-    const sourceStart = sourceRequests.length;
-    const upstreamStart = upstreamMethods.length;
-    const implementationResponse = implementationPage.waitForResponse((candidateResponse) => {
-      const url = new URL(candidateResponse.url());
-      return (
-        url.pathname === "/api/contract-abi" &&
-        url.searchParams.get("mode") === "eip1967-implementation"
-      );
-    });
-    await revealDecodingOptions(implementationPage.getByTestId("lookup-implementation-abi"));
-    const [observedResponse, captured] = await Promise.all([
-      implementationResponse,
-      capturedResponse,
-      implementationPage.getByTestId("lookup-implementation-abi").click(),
-    ]);
-    assert.equal(observedResponse.status(), 200);
     assert.equal(captured.status, 200);
     assert.equal(capturedCount, 1);
     const observedBrowserEvidence = implementationAbiEvidenceSchema.parse(
       JSON.parse(captured.body.toString("utf8")),
     );
-    const displayedImplementation = implementationPage.getByTestId("implementation-abi-result");
-    await displayedImplementation.waitFor();
+    if (observedBrowserEvidence.schemaVersion !== "safu.erc1167-implementation-abi.v1")
+      throw new Error("Expected canonical ERC-1167 implementation evidence");
     assert.match(
       await implementationPage.getByTestId("implementation-dispatch").innerText(),
-      /Dispatch unverified/,
+      /Canonical ERC-1167 runtime/,
     );
-    await Promise.all(
-      [
-        { label: "Signed target", value: delegate },
-        { label: "Recorded implementation", value: implementation },
-      ].map(async ({ label, value }) => {
-        const row = displayedImplementation
-          .locator("dl")
-          .first()
-          .getByText(label, { exact: true })
-          .locator("..");
-        assert.equal((await row.locator("dd code").textContent())?.trim(), value);
-      }),
+    assert.notEqual(clone, cloneImplementation);
+    assert.equal(
+      await displayedImplementation
+        .getByTestId("implementation-abi-candidate")
+        .locator("summary")
+        .count(),
+      0,
     );
-    assert.notEqual(delegate, implementation);
-    await displayedImplementation
-      .getByTestId("implementation-abi-candidate")
-      .locator("summary")
-      .click();
     assert.match(
       await displayedImplementation.getByTestId("implementation-abi-candidate").innerText(),
-      /answer\(uint256\)/,
+      /setAndReturn\(uint256\)/,
     );
     assert.equal((await displayedImplementation.locator("pre").innerText()).trim(), "7");
     const provenance = displayedImplementation.getByTestId("implementation-abi-source");
@@ -911,6 +1082,8 @@ async function main() {
     await Promise.all(
       [
         { label: "Chain", value: String(observedBrowserEvidence.chainId) },
+        { label: "Signed target", value: clone },
+        { label: "Recorded implementation", value: cloneImplementation },
         { label: "Block number", value: observedBrowserEvidence.blockNumber },
         { label: "Block hash", value: observedBrowserEvidence.blockHash },
         { label: "Target runtime hash", value: observedBrowserEvidence.targetRuntimeCodeHash },
@@ -918,8 +1091,8 @@ async function main() {
           label: "Implementation runtime hash",
           value: observedBrowserEvidence.implementationAbi.runtimeCodeHash,
         },
-        { label: "Implementation slot", value: observedBrowserEvidence.slot },
-        { label: "Stored slot word", value: observedBrowserEvidence.slotWord },
+        { label: "Association", value: "Canonical ERC-1167 runtime" },
+        { label: "Target runtime", value: observedBrowserEvidence.targetRuntimeCode },
         { label: "ABI digest", value: observedBrowserEvidence.implementationAbi.abiDigest },
       ].map(async ({ label, value }) => {
         const row = provenance.getByText(label, { exact: true }).locator("..");
@@ -938,24 +1111,25 @@ async function main() {
     assert.ok(downloadPath);
     assert.deepEqual(JSON.parse(await readFile(downloadPath, "utf8")), implementationProposal);
     await implementationPage.waitForLoadState("networkidle");
-    const implementationBrowserRpc = ledger.slice(rpcStart);
+    const implementationBrowserWindow = ledger.slice(rpcStart);
+    const implementationBrowserRpc = implementationBrowserWindow.slice(-5);
     assert.deepEqual(
       implementationBrowserRpc.map((packet) => packet.method),
-      [
-        "eth_chainId",
-        "eth_getBlockByNumber",
-        "eth_getCode",
-        "eth_getStorageAt",
-        "eth_getCode",
-        "eth_getBlockByNumber",
-      ],
+      ["eth_chainId", "eth_getBlockByNumber", "eth_getCode", "eth_getCode", "eth_getBlockByNumber"],
     );
-    assert.deepEqual(sourceRequests.slice(sourceStart), [implementation.toLowerCase()]);
-    assert.deepEqual(upstreamMethods.slice(upstreamStart), [
+    assert.deepEqual(sourceRequests.slice(sourceStart), [
+      clone.toLowerCase(),
+      cloneImplementation.toLowerCase(),
+    ]);
+    assert.equal(
+      implementationBrowserWindow.some((packet) => packet.method === "eth_getStorageAt"),
+      false,
+    );
+    assert.deepEqual(upstreamMethods.slice(upstreamStart).slice(-7), [
+      "sourceGET",
       "eth_chainId",
       "eth_getBlockByNumber",
       "eth_getCode",
-      "eth_getStorageAt",
       "eth_getCode",
       "sourceGET",
       "eth_getBlockByNumber",
@@ -965,21 +1139,20 @@ async function main() {
     assert.ok(browserRequest);
     assert.equal(browserRequest.method, "GET");
     assert.equal(browserRequest.body, null);
-    assert.equal(browserRequest.url, `${targetUrl(delegate)}&mode=eip1967-implementation`);
+    assert.equal(browserRequest.url, `${targetUrl(clone)}&mode=implementation`);
     const inspectedBrowserBlock = await client.getBlock({
       blockNumber: BigInt(observedBrowserEvidence.blockNumber),
     });
     assert.equal(observedBrowserEvidence.blockHash, inspectedBrowserBlock.hash);
-    assert.equal(observedBrowserEvidence.target, delegate);
-    assert.equal(observedBrowserEvidence.implementation, implementation);
-    const earlierObservation = implementationReports[0]?.evidence;
-    assert.ok(earlierObservation);
+    assert.equal(observedBrowserEvidence.target, clone);
+    assert.equal(observedBrowserEvidence.implementation, cloneImplementation);
+    const earlierObservation = cloneReport.evidence;
     assert.equal(observedBrowserEvidence.blockHash, earlierObservation.blockHash);
     assert.equal(
       observedBrowserEvidence.targetRuntimeCodeHash,
       earlierObservation.targetRuntimeCodeHash,
     );
-    assert.equal(observedBrowserEvidence.slotWord, earlierObservation.slotWord);
+    assert.equal(observedBrowserEvidence.targetRuntimeCode, earlierObservation.targetRuntimeCode);
     assert.equal(
       observedBrowserEvidence.implementationAbi.runtimeCodeHash,
       earlierObservation.implementationAbi.runtimeCodeHash,
@@ -992,13 +1165,11 @@ async function main() {
       blockHash: observedBrowserEvidence.blockHash,
       requireCanonical: true,
     };
-    assert.deepEqual(implementationBrowserRpc[2]?.params, [delegate, browserBlockContext]);
+    assert.deepEqual(implementationBrowserRpc[2]?.params, [clone, browserBlockContext]);
     assert.deepEqual(implementationBrowserRpc[3]?.params, [
-      delegate,
-      EIP1967_IMPLEMENTATION_SLOT,
+      cloneImplementation,
       browserBlockContext,
     ]);
-    assert.deepEqual(implementationBrowserRpc[4]?.params, [implementation, browserBlockContext]);
     assert.deepEqual(implementationWalletCalls, []);
     assert.deepEqual(implementationErrors, []);
     assert.deepEqual(implementationExternal, []);
@@ -1035,6 +1206,7 @@ async function main() {
       browserReport,
       browserRpc,
       implementation: implementationReports,
+      clone: cloneReport,
       implementationBrowser,
       guided: {
         ...guided,

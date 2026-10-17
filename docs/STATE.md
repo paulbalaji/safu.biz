@@ -3,6 +3,14 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+The latest app rollout is [PR #73](https://github.com/paulbalaji/safu.biz/pull/73),
+source `22cbc6b8176cb16a1819d15410f301569ee5c85b`, Worker
+`547344b4-3d76-48d1-b6bf-f916f187deaa`. All seven PR and exact-main checks passed.
+Both HTTPS origins serve the matching built JavaScript and CSS; 31-chain metadata,
+a live Safe read, canonical draft preview and token snapshot passed. Retained imports
+and production publication remain disabled. This is deployment/read-only evidence;
+physical-wallet and public transaction proof are separate.
+
 ## Implemented
 
 - The shared intent overlay recognizes seven upgrade and single-operation
@@ -35,8 +43,8 @@ verification gates. It does not attest a deployed public-chain account.
   existing bounded cache. Exact-scope, clear, generation and visibility fences
   discard stale work. Contract-reported symbols/decimals remain display evidence;
   source bytes and signing authority are unchanged. Local browser acceptance
-  passed 44 Chromium/WebKit cases at 320/390px; review, CI and release are separate
-  gates.
+  passed 44 Chromium/WebKit cases at 320/390px; PR #71 passed review, required
+  checks and rollout. PR #72 corrected mobile status wrapping.
 
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;
@@ -126,11 +134,22 @@ verification gates. It does not attest a deployed public-chain account.
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no wallet action. Valid targets may load display ABI evidence automatically.
-- Online root CALL Review offers a separate explicit implementation ABI lookup.
-  A strict wrapper retains the signed target/runtime, fixed ERC-1967 slot/full word,
-  derived code address and same-block ABI evidence with dispatch unverified.
-  Direct candidates and raw fields remain separate; no guided composition,
-  automatic traversal, nested/delegatecall lookup or offline Details lookup is added.
+- Online Overview and Queue enrich unresolved root CALLs using shared, bounded
+  source packets; Review automatically tries direct ABI, implementation ABI and
+  then directory candidates. It also offers an explicit implementation lookup.
+  Separate strict packets retain either exact canonical ERC-1167 runtime and its
+  embedded implementation or the fixed ERC-1967 slot/full word with dispatch
+  unverified. Same-block implementation source/runtime checks preserve the signed
+  target and distinguish mechanism from behavior. Direct candidates and raw fields
+  remain separate; no guided composition, recursive traversal, nested/delegatecall
+  lookup or offline Details lookup is added. The local substrate's owned Anvil
+  fixtures passed forwarding/storage/return/revert and exact RPC-ledger checks.
+  Full local checks passed (1,360 core, 800 app, 654 service, 139 CLI and 161
+  Foundry tests). Chromium/WebKit followed Overview → Queue → Review with exactly
+  two ABI requests, preserved fields and no wallet request; the native fixture
+  also checked exact raw return/revert forwarding. Independent substrate review
+  and a bounded public finalized/source consumer check passed. Automatic-consumer
+  review and final integration passed. Protected CI and rollout remain pending.
 - Wallet choice and unreadable-snapshot confirmation return focus to their actual
   invoking buttons after pointer or keyboard cancellation, including WebKit.
   Existing connection, approval, submission and reset gates are unchanged.
@@ -236,8 +255,9 @@ verification gates. It does not attest a deployed public-chain account.
   path-bound intent warnings and frozen observations. Runtime checks before
   approval and fresh execution preparation remain mandatory; chain deployment is
   not inferred from a registry. Local browser, independent contract-hash, mixed
-  effects, rollback and false-return fixtures passed. Protected CI, production
-  rollout and live readback for the mixed composer remain separate release gates.
+  effects, rollback and false-return fixtures passed. Independent core, contract
+  and generalist review, required PR/exact-main checks and the verified rollout
+  above passed. No public transaction or physical-wallet proof is asserted.
 - [Token suggestions](token-discovery.md) automatically query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;
@@ -330,12 +350,12 @@ offline in the browser and CLI, with conditional token interpretations and bound
 MultiSend expansion. Raw signed fields remain available and unchanged. Optional
 [contract ABI lookup](contract-abi.md) associates Sourcify function definitions
 with the target's own runtime at a named block, retaining ambiguity and unknown
-calls. A separate explicit root-CALL implementation-slot lookup adds conditional
-evidence while dispatch remains unverified; beacons, custom slots, nested
+calls. Separate root-CALL implementation evidence describes an exact canonical
+clone or qualifies an unverified slot association; beacons, custom slots, nested
 resolution and delegated execution remain unresolved. An optional
 per-call selector lookup now displays bounded, unverified public function
 candidates separately from the proposal. It sends only a selector and preserves
-ambiguity, source time, incomplete coverage and raw fields; settled valid root CALLs may load target evidence and then selector candidates
+ambiguity, source time, incomplete coverage and raw fields; settled valid root CALLs may load target/implementation evidence and then selector candidates
 automatically. Neither lookup is part of signing authority. Local tests and rollout evidence remain separate.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,

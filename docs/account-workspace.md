@@ -43,6 +43,10 @@ canonical transaction links, observed nonce position and source-qualified approv
 candidates. Review still checks current ownership and execution conditions. Mobile
 places pending work immediately after the portfolio, before the asset list.
 Moving between Overview and Assets preserves the same read and quote owners.
+Overview and Queue also share a bounded source-evidence budget for unresolved
+root calls. Each interpretation is rebound to the full calldata; Review can reuse
+recent packets, and unique complete matches show named arguments immediately.
+Source evidence stays separate from current ownership, quorum and execution.
 
 ## Account and transaction URLs
 

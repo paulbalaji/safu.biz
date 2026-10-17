@@ -186,9 +186,12 @@ for coverage, paging and resource limits.
 
 Review explains standard-shaped token transfers and approvals, preserves ambiguous
 interpretations, and expands possible MultiSend batches within fixed bounds. Raw
-signed fields remain visible. Root CALL review can explicitly look up the ABI at
-an observed ERC-1967 implementation address. Its separate evidence preserves the
-signed target and marks dispatch unverified; it cannot seed guided composition.
+signed fields remain visible. Online Overview, Queue and Review automatically try
+bounded source-associated evidence for unresolved root calls. Root CALL review can
+also explicitly look up the ABI at
+an implementation observed through exact canonical ERC-1167 runtime or the fixed
+ERC-1967 slot. Separate evidence preserves the signed target and distinguishes the
+observed mechanism from unverified behavior; it cannot seed guided composition.
 These explanations do not attest contract behavior
 or execution effects. `pnpm safu decode --proposal <file>` provides the same reader
 offline without RPC or a private key. See [transaction explanations](docs/transaction-decoding.md).
@@ -229,6 +232,7 @@ SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max
 SAFU_IMPORT_ALIAS_SCREENSHOTS=/tmp/safu-import-alias pnpm app:import-alias
 SAFU_CONTRACT_FEEDBACK_SCREENSHOTS=/tmp/safu-contract-feedback pnpm app:contract-feedback
 SAFU_IMPLEMENTATION_ABI_SCREENSHOTS=/tmp/safu-implementation-abi pnpm app:implementation-abi
+SAFU_CLONE_AUTO_REPORT=/tmp/safu-clone-abi-automatic pnpm app:clone-abi-automatic
 SAFU_SAFE_IMPORT_REPORT=/tmp/safu-import-proof.json pnpm app:safe-import-worker
 ```
 

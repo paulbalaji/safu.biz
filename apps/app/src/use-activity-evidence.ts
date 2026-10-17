@@ -1,22 +1,35 @@
 import { useEffect, useState } from "react";
 import {
+  decodeContractAbiCandidates,
   decodeFunctionCandidates,
   decodeProposal,
   explainTransactionIntents,
   isAdministrativeIntentKind,
   parseProposal,
-  type SafeProposal as CanonicalProposal,
-  type FunctionCandidates,
+  type ContractAbiEvidence,
   type FunctionSignatures,
+  type SafeProposal as CanonicalProposal,
 } from "@safu/core";
-import { getAddress, keccak256, type Address } from "viem";
+import {
+  decodeImplementationAbiCandidates,
+  type ImplementationAbiEvidence,
+} from "@safu/core/implementation-abi";
+import { getAddress, keccak256, zeroAddress, type Address } from "viem";
 import { api } from "./api.js";
-import { readSelectorEvidence } from "./evidence-lookup.js";
+import type { ActivityCallEvidence } from "./activity-interpretation.js";
+import {
+  readContractEvidence,
+  readImplementationEvidence,
+  readSelectorEvidence,
+} from "./evidence-lookup.js";
 
 const MAX_PROPOSALS = 40;
 const MAX_SCOPES = 32;
-const MAX_ATTEMPTS = 4;
-// The signature proxy admits two starts per second; leave room for dispatch jitter.
+const MAX_TARGETS = 2;
+const MAX_ABI_STARTS = 4;
+const MAX_DIRECTORY_STARTS = 2;
+const SESSION_DEADLINE_MS = 25_000;
+// The source proxies admit two starts per second; leave room for dispatch jitter.
 const START_INTERVAL_MS = 600;
 export interface ActivityEvidenceInput {
   active: boolean;
@@ -25,17 +38,32 @@ export interface ActivityEvidenceInput {
   generation: string;
   proposals: readonly CanonicalProposal[];
 }
-type Evidence = ReadonlyMap<string, FunctionCandidates>;
-const EMPTY_EVIDENCE: Evidence = new Map();
-type Lookup = (selector: string, signal: AbortSignal) => Promise<FunctionSignatures>;
+export type ActivityEvidenceMap = ReadonlyMap<string, ActivityCallEvidence>;
+const EMPTY_EVIDENCE: ActivityEvidenceMap = new Map();
+export interface ActivityEvidenceLookups {
+  contract(chainId: number, address: Address, signal: AbortSignal): Promise<ContractAbiEvidence>;
+  implementation(
+    chainId: number,
+    address: Address,
+    signal: AbortSignal,
+  ): Promise<ImplementationAbiEvidence>;
+  directory(selector: string, signal: AbortSignal): Promise<FunctionSignatures>;
+}
+interface TargetState {
+  direct?: ContractAbiEvidence | "miss";
+  implementation?: ImplementationAbiEvidence | "miss";
+}
 interface Context {
   generation: string;
-  attempted: Set<string>;
-  evidence: Map<string, FunctionSignatures>;
+  targets: Map<string, TargetState>;
+  directories: Map<string, FunctionSignatures | "miss">;
+  abiStarts: number;
+  directoryStarts: number;
 }
 interface Candidate {
   proposal: CanonicalProposal;
   key: string;
+  targetKey: string;
   selector: string;
 }
 interface Session {
@@ -43,9 +71,22 @@ interface Session {
   context: Context;
   candidates: Candidate[];
   controller: AbortController;
-  publish: (result: Evidence) => void;
+  publish: (result: ActivityEvidenceMap) => void;
   running: boolean;
+  deadline: number;
+  deadlineTimer: ReturnType<typeof setTimeout>;
 }
+type Work =
+  | { kind: "contract"; candidate: Candidate; target: TargetState }
+  | { kind: "implementation"; candidate: Candidate; target: TargetState }
+  | { kind: "directory"; candidate: Candidate };
+
+const browserLookups: ActivityEvidenceLookups = {
+  contract: (chainId, address, signal) => readContractEvidence(chainId, address, signal),
+  implementation: (chainId, address, signal) =>
+    readImplementationEvidence(chainId, address, signal),
+  directory: readSelectorEvidence,
+};
 
 export function activityEvidenceKey(proposal: CanonicalProposal): string {
   return `${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${keccak256(proposal.transaction.data)}`;
@@ -69,12 +110,12 @@ function waitForStart(delay: number, signal: AbortSignal): Promise<void> {
 export class ActivityEvidence {
   private session: Session | undefined;
   constructor(
-    private readonly lookup: Lookup = readSelectorEvidence,
+    private readonly lookups: ActivityEvidenceLookups = browserLookups,
     private readonly contexts = new Map<string, Context>(),
     private readonly admission = { starts: [] as number[] },
   ) {}
 
-  update(input: ActivityEvidenceInput, publish: (result: Evidence) => void): void {
+  update(input: ActivityEvidenceInput, publish: (result: ActivityEvidenceMap) => void): void {
     if (
       !input.active ||
       !Number.isSafeInteger(input.scope.chainId) ||
@@ -102,7 +143,13 @@ export class ActivityEvidence {
         publish(EMPTY_EVIDENCE);
         return;
       }
-      context = { generation: input.generation, attempted: new Set(), evidence: new Map() };
+      context = {
+        generation: input.generation,
+        targets: new Map(),
+        directories: new Map(),
+        abiStarts: 0,
+        directoryStarts: 0,
+      };
       this.contexts.set(scope, context);
     }
     const candidates: Candidate[] = [];
@@ -111,10 +158,23 @@ export class ActivityEvidence {
         const proposal = parseProposal(inputProposal);
         if (proposal.chainId !== input.scope.chainId || proposal.safe !== safe) continue;
         const root = decodeProposal(proposal).root;
-        if (root.status !== "raw" || root.selector === null || root.candidates.length > 0) continue;
+        if (
+          root.path.length !== 0 ||
+          root.operation !== 0 ||
+          root.to === zeroAddress ||
+          root.status !== "raw" ||
+          root.selector === null ||
+          root.candidates.length > 0
+        )
+          continue;
         if (isAdministrativeIntentKind(explainTransactionIntents(proposal).actions[0]?.kind))
           continue;
-        candidates.push({ proposal, key: activityEvidenceKey(proposal), selector: root.selector });
+        candidates.push({
+          proposal,
+          key: activityEvidenceKey(proposal),
+          targetKey: `${proposal.chainId}:${root.to}`,
+          selector: root.selector,
+        });
       } catch {
         // Invalid stored proposals have their own refusal surface; enrichment cannot repair them.
         continue;
@@ -122,13 +182,16 @@ export class ActivityEvidence {
     }
     if (this.session?.scope !== scope || this.session.context !== context) {
       this.stop();
+      const controller = new AbortController();
       this.session = {
         scope,
         context,
         candidates,
-        controller: new AbortController(),
+        controller,
         publish,
         running: false,
+        deadline: Date.now() + SESSION_DEADLINE_MS,
+        deadlineTimer: setTimeout(() => controller.abort(), SESSION_DEADLINE_MS),
       };
     } else {
       this.session.candidates = candidates;
@@ -140,38 +203,126 @@ export class ActivityEvidence {
   }
 
   stop(): void {
+    if (this.session) clearTimeout(this.session.deadlineTimer);
     this.session?.controller.abort();
     this.session = undefined;
   }
 
   private current(session: Session): boolean {
-    return this.session === session && !session.controller.signal.aborted;
+    return (
+      this.session === session &&
+      !session.controller.signal.aborted &&
+      Date.now() < session.deadline
+    );
   }
 
   private publish(session: Session): void {
     if (!this.current(session)) return;
-    const result = new Map<string, FunctionCandidates>();
-    for (const { proposal, key, selector } of session.candidates) {
-      const evidence = session.context.evidence.get(selector);
-      if (!evidence) continue;
-      try {
-        result.set(key, decodeFunctionCandidates(proposal.transaction.data, evidence));
-      } catch {
-        // A mismatched or malformed evidence packet supplies no interpretation.
-        continue;
+    const result = new Map<string, ActivityCallEvidence>();
+    for (const candidate of session.candidates) {
+      const { key, targetKey, selector } = candidate;
+      const target = session.context.targets.get(targetKey);
+      if (
+        target?.direct &&
+        target.direct !== "miss" &&
+        this.directSupports(candidate, target.direct)
+      )
+        result.set(key, { kind: "contract", evidence: structuredClone(target.direct) });
+      else if (
+        target?.implementation &&
+        target.implementation !== "miss" &&
+        this.implementationSupports(candidate, target.implementation)
+      )
+        result.set(key, {
+          kind: "implementation",
+          evidence: structuredClone(target.implementation),
+        });
+      else {
+        const directory = session.context.directories.get(selector);
+        if (directory && directory !== "miss")
+          result.set(key, { kind: "directory", evidence: structuredClone(directory) });
       }
     }
     session.publish(result);
+  }
+
+  private directSupports(candidate: Candidate, evidence: ContractAbiEvidence): boolean {
+    try {
+      return (
+        decodeContractAbiCandidates(
+          {
+            chainId: candidate.proposal.chainId,
+            address: candidate.proposal.transaction.to,
+            data: candidate.proposal.transaction.data,
+          },
+          evidence,
+        ).candidates.length > 0
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private implementationSupports(
+    candidate: Candidate,
+    evidence: ImplementationAbiEvidence,
+  ): boolean {
+    try {
+      return (
+        decodeImplementationAbiCandidates(
+          {
+            chainId: candidate.proposal.chainId,
+            address: candidate.proposal.transaction.to,
+            data: candidate.proposal.transaction.data,
+          },
+          evidence,
+        ).decoded.candidates.length > 0
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private next(session: Session): Work | undefined {
+    for (const candidate of session.candidates) {
+      let target = session.context.targets.get(candidate.targetKey);
+      if (!target) {
+        if (
+          session.context.targets.size >= MAX_TARGETS ||
+          session.context.abiStarts >= MAX_ABI_STARTS
+        )
+          continue;
+        target = {};
+        session.context.targets.set(candidate.targetKey, target);
+      }
+      if (target.direct === undefined && session.context.abiStarts < MAX_ABI_STARTS)
+        return { kind: "contract", candidate, target };
+      if (
+        target.direct !== undefined &&
+        (target.direct === "miss" || !this.directSupports(candidate, target.direct)) &&
+        target.implementation === undefined &&
+        session.context.abiStarts < MAX_ABI_STARTS
+      )
+        return { kind: "implementation", candidate, target };
+      if (
+        target.direct !== undefined &&
+        (target.direct === "miss" || !this.directSupports(candidate, target.direct)) &&
+        (target.implementation === "miss" ||
+          (target.implementation !== undefined &&
+            !this.implementationSupports(candidate, target.implementation))) &&
+        !session.context.directories.has(candidate.selector) &&
+        session.context.directoryStarts < MAX_DIRECTORY_STARTS
+      )
+        return { kind: "directory", candidate };
+    }
+    return undefined;
   }
 
   private async run(session: Session): Promise<void> {
     session.running = true;
     // Effect cleanup and synchronous account changes can cancel before an attempt starts.
     await Promise.resolve();
-    const next =
-      this.current(session) && session.context.attempted.size < MAX_ATTEMPTS
-        ? session.candidates.find(({ selector }) => !session.context.attempted.has(selector))
-        : undefined;
+    const next = this.current(session) ? this.next(session) : undefined;
     if (!next) {
       session.running = false;
       return;
@@ -188,24 +339,65 @@ export class ActivityEvidence {
       this.admission.starts.length >= 6 && first !== undefined ? first + 60_000 : now,
     );
     if (nextStart > now) {
-      await waitForStart(nextStart - now, session.controller.signal);
+      await waitForStart(Math.min(nextStart, session.deadline) - now, session.controller.signal);
       await this.run(session);
       return;
     }
     this.admission.starts.push(now);
-    session.context.attempted.add(next.selector);
+    const { candidate } = next;
     try {
-      const evidence = await this.lookup(next.selector, session.controller.signal);
-      if (!this.current(session)) return;
-      // Check the packet against actual bytes before retaining it for other matching rows.
-      decodeFunctionCandidates(next.proposal.transaction.data, evidence);
-      session.context.evidence.set(next.selector, structuredClone(evidence));
+      if (next.kind === "contract") {
+        session.context.abiStarts += 1;
+        next.target.direct = "miss";
+        const evidence = await this.lookups.contract(
+          candidate.proposal.chainId,
+          candidate.proposal.transaction.to,
+          session.controller.signal,
+        );
+        if (!this.current(session)) return;
+        decodeContractAbiCandidates(
+          {
+            chainId: candidate.proposal.chainId,
+            address: candidate.proposal.transaction.to,
+            data: candidate.proposal.transaction.data,
+          },
+          evidence,
+        );
+        next.target.direct = structuredClone(evidence);
+      } else if (next.kind === "implementation") {
+        session.context.abiStarts += 1;
+        next.target.implementation = "miss";
+        const evidence = await this.lookups.implementation(
+          candidate.proposal.chainId,
+          candidate.proposal.transaction.to,
+          session.controller.signal,
+        );
+        if (!this.current(session)) return;
+        decodeImplementationAbiCandidates(
+          {
+            chainId: candidate.proposal.chainId,
+            address: candidate.proposal.transaction.to,
+            data: candidate.proposal.transaction.data,
+          },
+          evidence,
+        );
+        next.target.implementation = structuredClone(evidence);
+      } else {
+        session.context.directoryStarts += 1;
+        session.context.directories.set(candidate.selector, "miss");
+        const evidence = await this.lookups.directory(
+          candidate.selector,
+          session.controller.signal,
+        );
+        if (!this.current(session)) return;
+        decodeFunctionCandidates(candidate.proposal.transaction.data, evidence);
+        session.context.directories.set(candidate.selector, structuredClone(evidence));
+      }
       this.publish(session);
     } catch {
       // Optional evidence failures consume their attempt; never retry on render or expansion.
       if (!this.current(session)) return;
     }
-    // At most four sequential attempts. No additional queued operation survives cancellation.
     await this.run(session);
   }
 }
@@ -214,14 +406,14 @@ const browserContexts = new Map<string, Context>();
 const browserAdmission = { starts: [] as number[] };
 
 /** Available only with background imports; historical/offline review never starts a lookup. */
-export function useActivityEvidence(input: ActivityEvidenceInput): Evidence {
+export function useActivityEvidence(input: ActivityEvidenceInput): ActivityEvidenceMap {
   const [controller] = useState(
-    () => new ActivityEvidence(readSelectorEvidence, browserContexts, browserAdmission),
+    () => new ActivityEvidence(browserLookups, browserContexts, browserAdmission),
   );
   const [result, setResult] = useState<{
     context: string;
     proposals: string;
-    evidence: Evidence;
+    evidence: ActivityEvidenceMap;
   }>();
   const enabled = input.active && api.backgroundImportsAvailable();
   const context = `${input.scope.chainId}:${input.scope.safe}:${input.generation}`;

@@ -1,0 +1,424 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit } from "playwright";
+import {
+  contractAbiEvidenceSchema,
+  createProposal,
+  normalizeContractAbi,
+  parseProposal,
+} from "@safu/core";
+import {
+  ERC1167_RUNTIME_PREFIX,
+  ERC1167_RUNTIME_SUFFIX,
+  erc1167ImplementationAbiEvidenceSchema,
+} from "@safu/core/implementation-abi";
+import { safeImportPageSchema } from "@safu/core/safe-import";
+import { encodeFunctionData, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
+
+// Built-app fixture with synthetic same-origin APIs. It proves UI request, cache and
+// context behavior; it does not claim public-chain execution or source availability.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(process.env.SAFU_CLONE_AUTO_DIST ?? resolve(project, "apps/app/dist"));
+const output = process.env.SAFU_CLONE_AUTO_REPORT;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error("Set SAFU_CLONE_AUTO_REPORT to an absolute scratch directory outside the repo");
+await mkdir(output, { recursive: true });
+
+const safe = "0x1111111111111111111111111111111111111111";
+const owner = "0x2222222222222222222222222222222222222222";
+const target = "0x3333333333333333333333333333333333333333";
+const implementation = "0x4444444444444444444444444444444444444444";
+const token = "0x5555555555555555555555555555555555555555";
+const claimAbi = parseAbi(["function claimRewards(address recipient,address token,bytes data)"]);
+const data = encodeFunctionData({
+  abi: claimAbi,
+  functionName: "claimRewards",
+  args: [owner, token, "0x12345678"],
+});
+assert.equal(data.slice(0, 10), "0x5d0b5205");
+const proposal = createProposal({
+  chainId: 1,
+  safe,
+  transaction: {
+    to: target,
+    value: "0",
+    data,
+    operation: 0,
+    nonce: "7",
+    safeTxGas: "0",
+    baseGas: "0",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+  },
+});
+const pending = safeImportPageSchema.parse({
+  schemaVersion: "safu.safe-import.v1",
+  chainId: 1,
+  safe,
+  kind: "pending",
+  offset: 0,
+  source: "safe-transaction-service",
+  retrievedAt: "2026-10-17T00:00:00Z",
+  status: "ok",
+  coverage: "source-page",
+  rows: [
+    {
+      proposal,
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      invalidApprovals: 0,
+      unsupportedApprovals: 0,
+      source: {
+        isExecuted: false,
+        isSuccessful: null,
+        transactionHash: null,
+        blockNumber: null,
+        submissionDate: null,
+        executionDate: null,
+      },
+    },
+  ],
+  examined: 1,
+  rejected: 0,
+  duplicates: 0,
+  nextOffset: null,
+  hasMore: false,
+});
+const activity = JSON.stringify({
+  schemaVersion: "safu.safe-activity.v3",
+  generation: "11111111-1111-4111-8111-111111111111",
+  pages: [pending],
+  scopes: [
+    {
+      chainId: 1,
+      safe,
+      epoch: "22222222-2222-4222-8222-222222222222",
+      automatic: false,
+    },
+  ],
+});
+const bookmarks = JSON.stringify({
+  schemaVersion: "safu.saved-safes.v1",
+  safes: [{ chainId: 1, safe, name: "Clone fixture" }],
+});
+const blockHash: Hex = `0x${"ab".repeat(32)}`;
+const implementationRuntime: Hex = "0x60006000";
+const implementationAbi = contractAbiEvidenceSchema.parse({
+  schemaVersion: "safu.contract-abi.v1",
+  chainId: 1,
+  address: implementation,
+  blockNumber: "123",
+  blockHash,
+  runtimeCodeHash: keccak256(implementationRuntime),
+  ...normalizeContractAbi(claimAbi),
+  source: {
+    provider: "sourcify",
+    matchId: "1",
+    runtimeMatch: "exact_match",
+    retrievedAt: "2026-10-17T00:00:00Z",
+  },
+});
+const targetRuntimeCode: Hex = `${ERC1167_RUNTIME_PREFIX}${implementation.slice(2)}${ERC1167_RUNTIME_SUFFIX}`;
+const cloneEvidence = erc1167ImplementationAbiEvidenceSchema.parse({
+  schemaVersion: "safu.erc1167-implementation-abi.v1",
+  chainId: 1,
+  target,
+  targetRuntimeCode,
+  targetRuntimeCodeHash: keccak256(targetRuntimeCode),
+  blockNumber: "123",
+  blockHash,
+  implementation,
+  dispatch: "erc1167-canonical",
+  implementationAbi,
+});
+
+const index = await readFile(resolve(dist, "index.html"));
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  const file = resolve(dist, `.${path}`);
+  if (relative(dist, file).startsWith("..")) return void response.writeHead(400).end();
+  try {
+    const body = await readFile(file);
+    response
+      .writeHead(200, {
+        "Content-Type":
+          (
+            {
+              ".js": "text/javascript",
+              ".css": "text/css",
+              ".svg": "image/svg+xml",
+              ".woff2": "font/woff2",
+            } as Record<string, string>
+          )[extname(file)] ?? "application/octet-stream",
+      })
+      .end(body);
+  } catch {
+    response.writeHead(200, { "Content-Type": "text/html" }).end(index);
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+const reports: unknown[] = [];
+const errors: string[] = [];
+async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
+  await values.reduce<Promise<void>>(async (previous, value) => {
+    await previous;
+    await action(value);
+  }, Promise.resolve());
+}
+
+try {
+  await serial(
+    [
+      ["chromium", chromium],
+      ["webkit", webkit],
+    ] as const,
+    async ([engine, launcher]) => {
+      const browser = await launcher.launch();
+      try {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        const ledger: { method: string; path: string }[] = [];
+        let walletRequests = 0;
+        await context.addInitScript(
+          ({ activity: source, bookmarks: saved }) => {
+            localStorage.setItem("safu.safe-activity.v1", source);
+            localStorage.setItem("safu.saved-safes.v1", saved);
+            Reflect.set(window, "ethereum", {
+              on() {},
+              removeListener() {},
+              request() {
+                const bridge: unknown = Reflect.get(window, "__cloneWalletRequest");
+                if (typeof bridge !== "function") throw new Error("Missing wallet request ledger");
+                return bridge();
+              },
+            });
+          },
+          { activity, bookmarks },
+        );
+        await context.exposeFunction("__cloneWalletRequest", () => {
+          walletRequests++;
+          throw new Error("No wallet operation is authorized in this fixture");
+        });
+        await context.route("**/*", async (route) => {
+          const request = route.request();
+          const url = new URL(request.url());
+          assert.equal(url.origin, origin, "No external request is allowed");
+          if (!url.pathname.startsWith("/api/")) return route.continue();
+          ledger.push({ method: request.method(), path: url.pathname + url.search });
+          if (url.pathname === "/api/chains")
+            return route.fulfill({
+              headers: { "X-Safu-Background-Imports": "1" },
+              json: {
+                chains: [
+                  {
+                    chainId: 1,
+                    name: "Ethereum",
+                    nativeCurrencySymbol: "ETH",
+                    nativeCurrencyDecimals: 18,
+                  },
+                ],
+              },
+            });
+          if (url.pathname === "/api/safe")
+            return route.fulfill({
+              json: {
+                chainId: 1,
+                safe,
+                version: "1.5.0",
+                blockNumber: "123",
+                nonce: "7",
+                owners: [owner],
+                threshold: 1,
+              },
+            });
+          if (url.pathname === "/api/balance")
+            return route.fulfill({
+              json: { chainId: 1, safe, blockNumber: "123", balance: "0" },
+            });
+          if (url.pathname === "/api/token-discovery")
+            return route.fulfill({
+              json: {
+                chainId: 1,
+                safe,
+                source: "alchemy-token-api",
+                retrievedAt: "2026-10-17T00:00:00Z",
+                candidates: [],
+                nextPageKey: null,
+                examined: 0,
+                skipped: {
+                  zeroBalance: 0,
+                  failedBalance: 0,
+                  invalidEntry: 0,
+                  duplicate: 0,
+                },
+                labelsIncomplete: false,
+              },
+            });
+          if (url.pathname === "/api/contract-abi") {
+            assert.equal(url.searchParams.get("chainId"), "1");
+            assert.equal(url.searchParams.get("address"), target);
+            if (!url.searchParams.has("mode"))
+              return route.fulfill({
+                status: 404,
+                json: {
+                  error: {
+                    code: "contract_abi_unavailable",
+                    message:
+                      "Contract ABI lookup is unavailable. The original transaction is still available.",
+                  },
+                },
+              });
+            assert.equal(url.searchParams.get("mode"), "implementation");
+            return route.fulfill({ json: cloneEvidence });
+          }
+          if (url.pathname === "/api/proposal/inspect") {
+            const input = parseProposal(request.postDataJSON());
+            assert.equal(input.safeTxHash, proposal.safeTxHash);
+            return route.fulfill({
+              json: {
+                chainId: 1,
+                safe,
+                version: "1.5.0",
+                blockNumber: "124",
+                nonce: "7",
+                owners: [owner],
+                threshold: 1,
+                contractHash: proposal.safeTxHash,
+                nonceMatches: true,
+              },
+            });
+          }
+          if (url.pathname === "/api/import-jobs")
+            return route.fulfill({
+              status: 503,
+              json: { error: { code: "unavailable", message: "Fixture has no retained job" } },
+            });
+          throw new Error(`Unexpected request ${request.method()} ${url.pathname}${url.search}`);
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(10_000);
+        page.on("pageerror", (error) => errors.push(`${engine}: ${error.message}`));
+        await page.goto(`${origin}/safes/1/${safe}`);
+        const overviewRow = page.getByRole("link", { name: /#7 Next/ });
+        await overviewRow.getByText("claimRewards", { exact: true }).waitFor();
+        assert.equal(
+          ledger.filter(({ path }) => path.startsWith("/api/contract-abi")).length,
+          2,
+          "Overview starts the bounded source lookup chain",
+        );
+        await page.getByTestId("overview-open-transactions").click();
+        const row = page.locator(
+          `[data-testid="safe-activity-row"][data-proposal-hash="${proposal.safeTxHash}"]`,
+        );
+        try {
+          await row.waitFor();
+        } catch (failure) {
+          console.error(
+            JSON.stringify({
+              engine,
+              ledger,
+              url: page.url(),
+              body: (await page.locator("body").innerText()).slice(0, 2000),
+            }),
+          );
+          throw failure;
+        }
+        await row.getByText("claimRewards", { exact: true }).waitFor();
+        assert.match(await row.innerText(), /claimRewards\(address,address,bytes\)/);
+        assert.deepEqual(
+          ledger.filter(({ path }) => path.startsWith("/api/contract-abi")),
+          [
+            {
+              method: "GET",
+              path: `/api/contract-abi?chainId=1&address=${target}`,
+            },
+            {
+              method: "GET",
+              path: `/api/contract-abi?chainId=1&address=${target}&mode=implementation`,
+            },
+          ],
+        );
+        assert.equal(
+          ledger.some(({ path }) => path.startsWith("/api/function-signatures")),
+          false,
+        );
+        await row.getByTestId("toggle-activity-details").click();
+        const details = row.getByTestId("activity-calldata-details");
+        await details.locator(".intent-evidence > summary").click();
+        await details.getByTestId("intent-implementation-provenance").waitFor();
+        const detailText = await details.innerText();
+        for (const expected of [
+          "Implementation ABI candidate",
+          "Canonical ERC-1167 runtime observed at this block",
+          owner,
+          token,
+          "0x12345678",
+          target,
+          implementation,
+        ])
+          assert.ok(detailText.includes(expected), `Missing Queue evidence: ${expected}`);
+        const beforeReview = ledger.filter(({ path }) =>
+          path.startsWith("/api/contract-abi"),
+        ).length;
+        await row.getByTestId("open-imported-proposal").click();
+        await page.getByTestId("transaction-review").waitFor();
+        await page.getByTestId("implementation-abi-result").waitFor();
+        const reviewCandidate = page.getByTestId("implementation-abi-candidate");
+        await reviewCandidate.waitFor();
+        assert.equal(await reviewCandidate.locator("summary").count(), 0);
+        const reviewText = await reviewCandidate.innerText();
+        for (const expected of [
+          "claimRewards(address,address,bytes)",
+          "recipient address",
+          owner,
+          "token address",
+          token,
+          "data bytes",
+          "0x12345678",
+        ])
+          assert.ok(reviewText.includes(expected), `Missing visible Review evidence: ${expected}`);
+        assert.equal(
+          ledger.filter(({ path }) => path.startsWith("/api/contract-abi")).length,
+          beforeReview,
+          "Review reuses the Queue direct failure and implementation evidence cache",
+        );
+        assert.equal(
+          (await page.getByTestId("implementation-dispatch").innerText()).includes(
+            "Canonical ERC-1167 runtime observed at this block",
+          ),
+          true,
+        );
+        assert.equal(await page.getByTestId("review-to").textContent(), target);
+        assert.equal(await page.getByTestId("review-data").inputValue(), proposal.transaction.data);
+        assert.equal(walletRequests, 0);
+        assert.equal(
+          ledger.some(({ path }) => /simulate|approval|execution/.test(path)),
+          false,
+        );
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.screenshot({ path: resolve(output, `${engine}.png`), fullPage: true });
+        reports.push({ engine, ledger, walletRequests });
+        await context.close();
+      } finally {
+        await browser.close();
+      }
+    },
+  );
+  assert.deepEqual(errors, []);
+} finally {
+  await writeFile(
+    resolve(output, "report.json"),
+    JSON.stringify({ reports, errors }, null, 2) + "\n",
+  );
+  server.close();
+  await once(server, "close");
+}
+console.log(JSON.stringify({ engines: reports.length, errors: errors.length }));

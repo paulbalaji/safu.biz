@@ -13,6 +13,7 @@ import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import { parseProposal, type SafeProposal } from "@safu/core";
+import { EIP1967_IMPLEMENTATION_SLOT } from "@safu/core/implementation-abi";
 import { encodeFunctionData, encodePacked, parseAbi, zeroAddress } from "viem";
 
 // Actual built React app and shared decoder, synthetic same-origin evidence/API.
@@ -26,6 +27,7 @@ if (!output || !isAbsolute(output) || !relative(projectRoot, output).startsWith(
   );
 await mkdir(output, { recursive: true });
 import {
+  cloneImplementationPacket,
   directPacket,
   implementationPacket,
   make,
@@ -44,6 +46,7 @@ import { safeImportPageSchema } from "@safu/core/safe-import";
 let mode:
   | Variant
   | "badchain"
+  | "clone"
   | "badtarget"
   | "badslot"
   | "wrong-schema"
@@ -143,8 +146,7 @@ const server = createServer((request, response) => {
         [...url.searchParams.keys()].sort(),
         kind === "implementation" ? ["address", "chainId", "mode"] : ["address", "chainId"],
       );
-      if (kind === "implementation")
-        assert.equal(url.searchParams.get("mode"), "eip1967-implementation");
+      if (kind === "implementation") assert.equal(url.searchParams.get("mode"), "implementation");
       const selected = mode;
       requests.push({ chainId, address, kind, mode: selected });
       assert.ok(requests.length < 128);
@@ -172,6 +174,7 @@ const server = createServer((request, response) => {
         if (selected === "wrong-schema") return json(directPacket(chainId, address));
         if (selected === "badslot")
           return json({ ...implementationPacket(chainId, address), slotWord: "0x" });
+        if (selected === "clone") return json(cloneImplementationPacket(chainId, address));
         return json(implementationPacket(chainId, address, selected));
       };
       if (holding === kind) held.push({ kind, release: complete });
@@ -391,20 +394,37 @@ try {
     "Implementation evidence preserves direct evidence",
   );
   assert.match(await implementationResult().innerText(), /Dispatch unverified/);
-  assert.match(await implementationResult().innerText(), /Signed target/);
-  assert.ok((await implementationResult().innerText()).includes(target));
-  assert.ok((await implementationResult().innerText()).includes(implementation));
-  await implementationResult()
-    .getByTestId("implementation-abi-candidate")
-    .locator("summary")
-    .click();
+  assert.equal((await implementationResult().innerText()).includes(target), false);
+  assert.equal((await implementationResult().innerText()).includes(implementation), false);
+  assert.equal(
+    await implementationResult()
+      .getByTestId("implementation-abi-candidate")
+      .locator("summary")
+      .count(),
+    0,
+  );
   assert.ok((await implementationResult().innerText()).includes(hostileLabel));
   assert.equal(await implementationResult().locator("img").count(), 0);
+  await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
+  assert.ok((await implementationResult().innerText()).includes(target));
+  assert.ok((await implementationResult().innerText()).includes(implementation));
+  await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
   assert.equal(
     await page.getByTestId("lookup-function").count(),
     0,
     "Compatible direct ABI suppresses the directory fallback",
   );
+  mode = "clone";
+  await revealDecodingOptions(implementationLookup());
+  await implementationLookup().click();
+  await implementationResult().waitFor();
+  assert.match(await implementationResult().innerText(), /Canonical ERC-1167 runtime observed/);
+  await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
+  const cloneText = await implementationResult().innerText();
+  assert.match(cloneText, /Canonical ERC-1167 runtime/);
+  assert.ok(cloneText.includes(cloneImplementationPacket().targetRuntimeCode));
+  assert.equal(cloneText.includes(EIP1967_IMPLEMENTATION_SLOT), false);
+  mode = "ordinary";
   mode = "empty";
   await revealDecodingOptions(direct());
   await direct().click();
@@ -602,10 +622,13 @@ try {
   await revealDecodingOptions(implementationLookup());
   await implementationLookup().click();
   await implementationResult().waitFor();
-  await implementationResult()
-    .getByTestId("implementation-abi-candidate")
-    .locator("summary")
-    .click();
+  assert.equal(
+    await implementationResult()
+      .getByTestId("implementation-abi-candidate")
+      .locator("summary")
+      .count(),
+    0,
+  );
   await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
   const expectedProvenance = implementationPacket(1, target, "long");
   const provenanceText = await implementationResult().innerText();
@@ -659,17 +682,19 @@ try {
     await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationResult().waitFor();
-    await implementationResult()
-      .getByTestId("implementation-abi-candidate")
-      .locator("summary")
-      .click();
+    assert.equal(
+      await implementationResult()
+        .getByTestId("implementation-abi-candidate")
+        .locator("summary")
+        .count(),
+      0,
+    );
     await implementationResult()
       .getByTestId("implementation-abi-source")
       .locator("summary")
       .click();
   }, Promise.resolve());
   await unchanged(page, make(longCalldata));
-  mode = "ordinary";
 
   // Captured direct form evidence is retained; it does not hide the optional implementation action.
   await openAccount();

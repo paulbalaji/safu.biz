@@ -6,11 +6,13 @@ import {
   parseProposal,
   type SafeProposal,
   type ProposalExplanation,
-  type FunctionCandidates,
 } from "@safu/core";
 import { api } from "../api.js";
 import type { NativeCurrency } from "../proposals.js";
-import { activityFunctionCandidate } from "../activity-interpretation.js";
+import {
+  activityFunctionCandidate,
+  type ActivityCallEvidence,
+} from "../activity-interpretation.js";
 import { TransactionIntentActions } from "./TransactionIntentActions.js";
 import { TransactionExplanation } from "./TransactionExplanation.js";
 import { TransactionFields } from "./TransactionFields.js";
@@ -25,7 +27,7 @@ export function SafeActivityDetails({
   id: string;
   proposal: SafeProposal;
   currency?: NativeCurrency | undefined;
-  functionEvidence?: FunctionCandidates | undefined;
+  functionEvidence?: ActivityCallEvidence | undefined;
 }) {
   // Shape-only snapshots are rebound to canonical bytes before any interpretation.
   const canonical = useMemo(() => {

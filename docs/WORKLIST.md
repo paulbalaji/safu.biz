@@ -116,17 +116,23 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Add draft simulation before signatures: Tenderly integration through the
       Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
       Invalidate on any changed input; separate simulated overrides from authorization.
-- [ ] Release the locally implemented mixed batch composer: two to eight native,
-      token, raw and scalar ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0
-      import and compact per-action review. Local Chromium/WebKit and Worker/Anvil
-      fixtures passed, including Safe hash, ordered effects, rollback and false-return
-      tokens. Independent review found a nested summary index defect; path binding
-      and regression tests correct it. Final review, protected CI and rollout remain.
+- [x] Release the mixed batch composer: two to eight native, token, raw and scalar
+      ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
+      per-action review. Independent review corrected nested summary path binding;
+      regression, Chromium/WebKit and Worker/Anvil fixtures passed, including Safe
+      hash, ordered effects, rollback and false-return tokens. PR #73 passed all seven
+      PR and exact-main checks and deployed as Worker
+      `547344b4-3d76-48d1-b6bf-f916f187deaa`. Both HTTPS origins serve matching
+      assets; live Safe and canonical draft checks passed.
 - [ ] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
       contract used by an existing Safe has a source record with no direct ABI but
       an exact 45-byte clone runtime and a source-matched implementation. Preserve
       the signed target, same-block code association, bounded lookup and explicit
       dispatch qualifications; use synthetic fixtures and public upstream evidence.
+      Implementation, full local checks, independent substrate review, public
+      finalized/source verification and native/Chromium/WebKit consumer fixtures
+      passed. Independent automatic-consumer and integration review passed;
+      protected CI and release gates remain.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
@@ -134,6 +140,11 @@ the 24 browser cases now include zero, dust and large native balances.
       current-owner eligibility and execution receipts.
 - [ ] Add a concise transaction timeline with source-qualified creation/signature
       dates, publication records, checked receipts, failures and replacement conflicts.
+- [ ] Make imported activity easier to scan using existing source dates: compact
+      pending ages and History date groups, with an explicit unknown-date state.
+      Keep nonce ordering and source provenance; a reported date must not imply a
+      verified receipt. Cover invalid/future dates, timezone boundaries and mobile
+      reflow without new API reads.
 - [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
       with origin/chain/method permissions and revocation.
 - [ ] After durable cold-link retrieval, add optional transaction context,

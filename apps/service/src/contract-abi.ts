@@ -6,6 +6,7 @@ import {
 } from "@safu/core";
 import {
   EIP1967_IMPLEMENTATION_SLOT,
+  implementationAddressFromErc1167Runtime,
   implementationAddressFromSlot,
   implementationAbiEvidenceSchema,
   type ImplementationAbiEvidence,
@@ -31,7 +32,7 @@ const addressSchema = safeTransactionSchema.shape.to.refine((value) => value !==
 export const contractAbiReferenceSchema = z.strictObject({
   chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   address: addressSchema,
-  mode: z.literal("eip1967-implementation").optional(),
+  mode: z.literal("implementation").optional(),
 });
 export type ContractAbiReference = z.infer<typeof contractAbiReferenceSchema>;
 export type ContractAbiClient = Pick<PublicClient, "request">;
@@ -190,7 +191,7 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
           throw new ContractAbiLookupError(
             404,
             "contract_abi_not_found",
-            reference.mode === "eip1967-implementation"
+            reference.mode === "implementation"
               ? "Sourcify has no verified contract record for the observed implementation address. The call remains unknown."
               : "Sourcify has no verified contract record for this address. The call remains unknown.",
           );
@@ -265,12 +266,20 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
       signal.throwIfAborted();
       if (source.chainId !== String(reference.chainId) || source.address !== sourceAddress)
         throw unavailable();
+      if (source.abi === null)
+        throw new ContractAbiLookupError(
+          404,
+          "contract_abi_not_found",
+          reference.mode === "implementation"
+            ? "Sourcify has no usable ABI for the observed implementation address. The call remains unknown."
+            : "Sourcify has no usable ABI for this address. The call remains unknown.",
+        );
       const normalized = normalizeContractAbi(source.abi);
       signal.throwIfAborted();
       return { source, normalized };
     }
     async function work(): Promise<ContractAbiEvidence | ImplementationAbiEvidence> {
-      const implementationMode = reference.mode === "eip1967-implementation";
+      const implementationMode = reference.mode === "implementation";
       // Preserve direct lookup's source-first miss and its four-request success path.
       const direct = implementationMode ? undefined : await readSource(reference.address);
       const client = clientFactory(signal);
@@ -302,20 +311,26 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
       const targetCode = codeSchema.parse(targetResult);
       let implementation = reference.address;
       let slotWord: Hex | undefined;
+      let canonicalClone = false;
       let code = targetCode;
       if (implementationMode) {
         if (targetCode.startsWith("0xef0100")) throw unresolved();
-        slotWord = hashSchema.parse(
-          await request({
-            method: "eth_getStorageAt",
-            params: [
-              reference.address,
-              EIP1967_IMPLEMENTATION_SLOT,
-              { blockHash: header.hash, requireCanonical: true },
-            ],
-          }),
-        );
-        implementation = implementationAddressFromSlot(slotWord);
+        try {
+          implementation = implementationAddressFromErc1167Runtime(targetCode);
+          canonicalClone = true;
+        } catch {
+          slotWord = hashSchema.parse(
+            await request({
+              method: "eth_getStorageAt",
+              params: [
+                reference.address,
+                EIP1967_IMPLEMENTATION_SLOT,
+                { blockHash: header.hash, requireCanonical: true },
+              ],
+            }),
+          );
+          implementation = implementationAddressFromSlot(slotWord);
+        }
         if (implementation === zeroAddress || implementation === reference.address)
           throw unresolved();
         const implementationResult = await request({
@@ -359,19 +374,34 @@ export function createContractAbiLookup(options: { fetcher: typeof fetch; now: (
         },
       });
       return implementationMode
-        ? implementationAbiEvidenceSchema.parse({
-            schemaVersion: "safu.implementation-abi.v1",
-            chainId: reference.chainId,
-            target: reference.address,
-            targetRuntimeCodeHash: keccak256(targetCode),
-            blockNumber: header.number.toString(),
-            blockHash: header.hash,
-            slot: EIP1967_IMPLEMENTATION_SLOT,
-            slotWord,
-            implementation,
-            dispatch: "unverified",
-            implementationAbi: evidence,
-          })
+        ? implementationAbiEvidenceSchema.parse(
+            canonicalClone
+              ? {
+                  schemaVersion: "safu.erc1167-implementation-abi.v1",
+                  chainId: reference.chainId,
+                  target: reference.address,
+                  targetRuntimeCode: targetCode,
+                  targetRuntimeCodeHash: keccak256(targetCode),
+                  blockNumber: header.number.toString(),
+                  blockHash: header.hash,
+                  implementation,
+                  dispatch: "erc1167-canonical",
+                  implementationAbi: evidence,
+                }
+              : {
+                  schemaVersion: "safu.implementation-abi.v1",
+                  chainId: reference.chainId,
+                  target: reference.address,
+                  targetRuntimeCodeHash: keccak256(targetCode),
+                  blockNumber: header.number.toString(),
+                  blockHash: header.hash,
+                  slot: EIP1967_IMPLEMENTATION_SLOT,
+                  slotWord,
+                  implementation,
+                  dispatch: "unverified",
+                  implementationAbi: evidence,
+                },
+          )
         : evidence;
     }
     try {

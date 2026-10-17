@@ -1,9 +1,12 @@
 import { contractAbiEvidenceSchema, createProposal, normalizeContractAbi } from "@safu/core";
 import {
   EIP1967_IMPLEMENTATION_SLOT,
-  implementationAbiEvidenceSchema,
+  ERC1167_RUNTIME_PREFIX,
+  ERC1167_RUNTIME_SUFFIX,
+  eip1967ImplementationAbiEvidenceSchema,
+  erc1167ImplementationAbiEvidenceSchema,
 } from "@safu/core/implementation-abi";
-import { encodeFunctionData, parseAbi, zeroAddress, type Hex } from "viem";
+import { encodeFunctionData, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
 export const safe = "0x1111111111111111111111111111111111111111";
 export const otherSafe = "0x2222222222222222222222222222222222222222";
 export const target = "0x3333333333333333333333333333333333333333";
@@ -99,7 +102,7 @@ export function directPacket(chainId = 1, address = target, variant: Variant = "
   });
 }
 export function implementationPacket(chainId = 1, address = target, variant: Variant = "ordinary") {
-  return implementationAbiEvidenceSchema.parse({
+  return eip1967ImplementationAbiEvidenceSchema.parse({
     schemaVersion: "safu.implementation-abi.v1",
     chainId,
     target: address,
@@ -110,6 +113,25 @@ export function implementationPacket(chainId = 1, address = target, variant: Var
     slotWord: `0x${"12".repeat(12)}${implementation.slice(2)}`,
     implementation,
     dispatch: "unverified",
+    implementationAbi: directPacket(chainId, implementation, variant),
+  });
+}
+export function cloneImplementationPacket(
+  chainId = 1,
+  address = target,
+  variant: Variant = "ordinary",
+) {
+  const targetRuntimeCode: Hex = `${ERC1167_RUNTIME_PREFIX}${implementation.slice(2).toLowerCase()}${ERC1167_RUNTIME_SUFFIX}`;
+  return erc1167ImplementationAbiEvidenceSchema.parse({
+    schemaVersion: "safu.erc1167-implementation-abi.v1",
+    chainId,
+    target: address,
+    targetRuntimeCode,
+    targetRuntimeCodeHash: keccak256(targetRuntimeCode),
+    blockNumber: "123",
+    blockHash: `0x${"ab".repeat(32)}`,
+    implementation,
+    dispatch: "erc1167-canonical",
     implementationAbi: directPacket(chainId, implementation, variant),
   });
 }

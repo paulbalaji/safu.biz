@@ -12,8 +12,11 @@ import { normalizeContractAbi, contractAbiEvidenceSchema } from "../src/contract
 import { encodeContractCall } from "../src/contract-call.js";
 import {
   EIP1967_IMPLEMENTATION_SLOT,
+  ERC1167_RUNTIME_PREFIX,
+  ERC1167_RUNTIME_SUFFIX,
   decodeImplementationAbiCandidates,
   implementationAbiEvidenceSchema,
+  implementationAddressFromErc1167Runtime,
   implementationAddressFromSlot,
 } from "../src/implementation-abi.js";
 
@@ -70,6 +73,23 @@ function packet(abi: unknown = transfer) {
     }),
   };
 }
+const cloneRuntime = (address: string): Hex =>
+  `${ERC1167_RUNTIME_PREFIX}${address.slice(2).toLowerCase()}${ERC1167_RUNTIME_SUFFIX}`;
+function clonePacket(abi: unknown = transfer) {
+  const targetRuntimeCode = cloneRuntime(implementation);
+  return {
+    schemaVersion: "safu.erc1167-implementation-abi.v1",
+    chainId: 1,
+    target,
+    targetRuntimeCode,
+    targetRuntimeCodeHash: keccak256(targetRuntimeCode),
+    blockNumber: "100",
+    blockHash,
+    implementation,
+    dispatch: "erc1167-canonical",
+    implementationAbi: packet(abi).implementationAbi,
+  };
+}
 const context = (data: Hex = `0xa9059cbb${recipient.slice(2).padStart(64, "0")}${word(7n)}`) => ({
   chainId: 1,
   address: target,
@@ -87,6 +107,8 @@ describe("implementation-slot observations", () => {
     input.slotWord = `0x${"Ff".repeat(12)}${implementation.slice(2)}`;
     input.blockHash = blockHash.toUpperCase().replace("0X", "0x");
     const parsed = implementationAbiEvidenceSchema.parse(input);
+    if (parsed.schemaVersion !== "safu.implementation-abi.v1")
+      throw new Error("Expected storage-slot evidence");
     expect(parsed.slotWord).toBe(input.slotWord.toLowerCase());
     expect(parsed.blockHash).toBe(blockHash);
     expect(parsed.implementation).toBe(implementation);
@@ -170,6 +192,87 @@ describe("implementation-slot observations", () => {
   });
 });
 
+describe("canonical ERC-1167 runtime observations", () => {
+  it("extracts the implementation from the public canonical runtime vector", () => {
+    const runtime =
+      "0x363d3d373d3d3d363d73e7b6dafe6e5e3d6f7fa3ed7624633e4518b1bc545af43d82803e903d91602b57fd5bf3";
+    expect(implementationAddressFromErc1167Runtime(runtime)).toBe(
+      "0xE7B6daFe6e5E3D6F7fA3eD7624633E4518B1bc54",
+    );
+  });
+
+  it("roundtrips generated embedded addresses without inspecting unrelated bytes", () => {
+    const values = [
+      1n,
+      1n << 159n,
+      (1n << 160n) - 1n,
+      ...Array.from({ length: 48 }, (_, index) => BigInt(index + 7) ** 13n),
+    ];
+    for (const value of values) {
+      const expected = getAddress(`0x${value.toString(16).padStart(40, "0")}`);
+      const runtime = cloneRuntime(expected);
+      expect(implementationAddressFromErc1167Runtime(runtime)).toBe(expected);
+      expect(
+        implementationAddressFromErc1167Runtime(runtime.toUpperCase().replace("0X", "0x")),
+      ).toBe(expected);
+    }
+  });
+
+  it.each([
+    undefined,
+    null,
+    1,
+    {},
+    [],
+    "",
+    "0x",
+    cloneRuntime(implementation).slice(0, -2),
+    `${cloneRuntime(implementation)}00`,
+    `0x00${cloneRuntime(implementation).slice(2, -2)}`,
+    `${cloneRuntime(implementation).slice(0, -2)}00`,
+    `0x${"00".repeat(41)}${implementation.slice(2)}${ERC1167_RUNTIME_SUFFIX}`,
+    `0x${"aa".repeat(1024 * 1024)}`,
+  ])("refuses noncanonical runtime before address normalization", (runtime) => {
+    vi.mocked(getAddress).mockClear();
+    expect(() => implementationAddressFromErc1167Runtime(runtime)).toThrow();
+    expect(getAddress).not.toHaveBeenCalled();
+  });
+
+  it("binds the whole runtime, embedded address, hash and nested source evidence", () => {
+    const input = clonePacket();
+    const parsed = implementationAbiEvidenceSchema.parse(input);
+    if (parsed.schemaVersion !== "safu.erc1167-implementation-abi.v1")
+      throw new Error("Expected canonical clone evidence");
+    expect(parsed.targetRuntimeCode).toBe(cloneRuntime(implementation));
+    expect(parsed.targetRuntimeCodeHash).toBe(keccak256(cloneRuntime(implementation)));
+    for (const change of [
+      { implementation: recipient },
+      { targetRuntimeCodeHash: keccak256("0x00") },
+      { target: implementation },
+      { dispatch: "unverified" },
+      { extra: true },
+    ])
+      expect(() => implementationAbiEvidenceSchema.parse({ ...input, ...change })).toThrow();
+    expect(() =>
+      implementationAbiEvidenceSchema.parse({
+        ...input,
+        implementationAbi: { ...input.implementationAbi, blockHash: keccak256("0x01") },
+      }),
+    ).toThrow();
+  });
+
+  it("decodes against implementation source while retaining the signed target", () => {
+    const input = clonePacket();
+    const result = decodeImplementationAbiCandidates(context(), input);
+    expect(result.evidence.target).toBe(target);
+    expect(result.evidence.implementation).toBe(implementation);
+    expect(result.evidence.dispatch).toBe("erc1167-canonical");
+    expect(result.decoded.address).toBe(implementation);
+    expect(result.decoded.calldataHash).toBe(keccak256(context().data));
+    expect(result.decoded.candidates[0]?.signature).toBe("transfer(address,uint256)");
+  });
+});
+
 describe("strict one-hop evidence association", () => {
   it.each([undefined, null, 7, {}, "0x", "0x00", `0x${"gg".repeat(32)}`, `0x${"ab".repeat(33)}`])(
     "safeParse refuses malformed slot observations without throwing %j",
@@ -226,19 +329,20 @@ describe("strict one-hop evidence association", () => {
   });
 
   it("rejects wrappers in existing direct evidence and guided composition boundaries", () => {
-    const input = packet();
-    expect(() => contractAbiEvidenceSchema.parse(input)).toThrow();
-    expect(() =>
-      encodeContractCall(
-        {
-          chainId: 1,
-          address: target,
-          signature: "transfer(address,uint256)",
-          values: [recipient, "7"],
-        },
-        input,
-      ),
-    ).toThrow();
+    for (const input of [packet(), clonePacket()]) {
+      expect(() => contractAbiEvidenceSchema.parse(input)).toThrow();
+      expect(() =>
+        encodeContractCall(
+          {
+            chainId: 1,
+            address: target,
+            signature: "transfer(address,uint256)",
+            values: [recipient, "7"],
+          },
+          input,
+        ),
+      ).toThrow();
+    }
   });
 
   it.each([null, undefined, false, "{}", [], {}])(
