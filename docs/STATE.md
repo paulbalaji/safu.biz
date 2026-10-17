@@ -16,6 +16,16 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- The mobile account shell uses a compact header and grid while retaining the
+  full Safe name, network, address, owner/threshold snapshot, nonce and New action.
+  Overview shares its heading row with Your Safes; ordinary 320/390px fixtures
+  start portfolio at 259.5px and show the first asset above bottom navigation.
+  Long names and storage-recovery warnings retain their content and may need more
+  space. Independent review found a Review picker/New overlap; a one-declaration
+  grid fix passes actual click-target regressions and independent corrective
+  review. Local checks and 58 browser cases passed; final restack, protected CI
+  and release remain.
+
 - App and CLI owner approval accept current or future nonces and refuse consumed
   nonces through one numeric policy. Queued assumptions stay visible; execution
   and ordinary simulation remain strictly current. A matching own signature and

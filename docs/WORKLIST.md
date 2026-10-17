@@ -205,9 +205,13 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Compact the mobile account shell before adding more Overview content.
       Preserve account context, Your Safes/New actions, all warnings and fixed
       navigation; reduce repeated heading/status space so portfolio, pending work
-      and the first asset are reachable earlier. The current 390px fixture starts
-      portfolio at 336px and leaves its first asset below navigation. Require
-      two-engine geometry, long-name/warning variants and unchanged read ledgers.
+      and the first asset are reachable earlier. Ordinary 320/390px fixtures now
+      start portfolio at 259.5px and place the first asset above navigation,
+      compared with the earlier 336px start at 390px. Full names, recovery warnings
+      and read ledgers remain. Independent review reproduced a Review picker/New
+      overlap; the grid correction passes red/green hit-target regressions.
+      All 58 browser cases, local checks, tests and independent corrective review
+      passed. Final restack, protected CI and release remain.
 - [ ] Carry structured recipient/spender/target context into Overview transaction
       previews, using existing chain-scoped contacts and exact addresses. Avoid
       parsing display strings, unbounded administrative arguments or new lookups.

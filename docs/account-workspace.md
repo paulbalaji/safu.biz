@@ -22,7 +22,10 @@ Safu keeps an imported account in view while moving between five destinations:
 - **Settings:** local name, address, network, contract version, nonce and owners.
 
 The account switcher, network, threshold snapshot and nonce remain visible. On
-small screens, the five destinations use bottom navigation. New transaction opens
+small screens, the five destinations use bottom navigation. Compact account
+context keeps New transaction beside the full Safe name, with network, address,
+threshold snapshot and nonce on the following row. Long names and warnings keep
+their content rather than being clipped to a fixed height. New transaction opens
 one chooser for sending native currency, batch payments, contract interaction or
 opening an existing proposal. Receive displays the complete Safe address and a
 locally generated EIP-681 QR containing the chain ID. Copy feedback waits for the
