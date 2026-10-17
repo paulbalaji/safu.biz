@@ -5,6 +5,17 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- [Retained public imports](retained-imports.md) add bounded per-Safe SQLite
+  captures and a fixed global admission budget, optional background source-job
+  retention, read-only exact-hash/page APIs and cold transaction-link recovery.
+  Local native acceptance covers actual namespaces, SQLite, cancellation,
+  physical cleanup acknowledgments and recovery after job expiry and a hard
+  terminal-job crash. Canonical bytes and candidate approvals remain separate
+  from current Safe authority. Browser recovery preserves clear/removal and
+  generation/epoch fences without creating bookmarks or wallet requests.
+  Production bindings remain disabled; remote CPU qualification, required CI,
+  deployment, activation and live recovery are separate pending gates.
+
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI
   validation and remain opaque. Queue, details, local transaction links and Review share compact

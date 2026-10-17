@@ -55,10 +55,12 @@ the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
       implement a bounded per-Safe SQLite Durable Object archive with capture-local
-      pages, exact-hash retrieval, fixed retention and late-write fencing. The isolated
-      implementation passed full functional Cloudflare qualification, but 350 ms
-      maximum CPU exceeded its 250 ms gate. Further persistence/cleanup work and
-      renewed qualification are required before activation; no public archive is active.
+      pages, exact-hash retrieval, fixed retention and late-write fencing. Core,
+      actual objects, automatic source-job sink and cold-link browser recovery are
+      implemented and independently reviewed. Local tests cover cancellation,
+      quota, six process restarts, terminal-job crash recovery and mobile races.
+      Remote runtime qualification, CI/release and activation remain pending;
+      no public archive is activated.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent

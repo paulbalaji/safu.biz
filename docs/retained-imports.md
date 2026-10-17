@@ -1,14 +1,15 @@
 # Retained public imports
 
 This implementation adds shared schemas, a SQLite-backed archive, fixed global
-admission and a read-only HTTP gateway. Production archive bindings are not
-provisioned or activated. Source-job ingress and browser recovery remain separate
-integration gates.
+admission, source-job retention and a read-only HTTP gateway. Cold transaction
+links have a browser consumer. Production archive bindings are not provisioned
+or activated; remote qualification and release remain separate gates.
 
 The first consumer is restoring imported public Safe proposals and their source
 observations after browser loss or the ten-minute import job expires. An exact
-chain/Safe/transaction-hash read will support the existing transaction URLs. A
-capture/page read will restore a bounded queue/history snapshot. Neither read
+chain/Safe/transaction-hash read supports the existing transaction URLs. The
+capture/page API also exposes bounded source snapshots; automatic whole-snapshot
+restoration is a follow-up. Neither read
 queries Safe Transaction Service, an RPC, a directory or an ABI provider.
 
 ## Records and identity
@@ -104,25 +105,45 @@ A `complete` capture is sealed against further writes. It means the finite impor
 finished, not that the Safe's history, pending proposals or chain coverage is
 complete. Cancelled captures can still contain useful committed public evidence.
 
-## Integration still required
+## Source jobs and cold links
 
-1. Provision personal archive/admission bindings only after the remaining local
-   consumer, security and resource-budget qualification gates pass. The actual
-   classes and deterministic routing are exercised locally, without provisioning
-   production resources.
-2. After the source job publishes its normal page and built-in explanation, send
-   that canonical source page to its reserved archive capture. Archive failure
-   must not remove or delay the normal source-page result. Fence cancellation
-   and stale job generations before archive admission and page publication.
-3. Restore retained captures or exact proposals before requesting another Safe
-   index import. Preserve local clear/removal fences, aliases and files. An
-   archive miss or outage keeps the existing browser/file path available.
-4. Carry restored approvals through the same cryptographic checks and fresh Safe
-   inspection as ordinary imported activity. Check nonce, owners, threshold,
-   transaction hash and runtime independently before signing or execution.
-5. Only then add separately versioned, exact-hash-bound selector/ABI sidecars and
-   finite enrichment alarms. They must not replace canonical proposal bytes,
-   block source import, start network work from GET, or become authority.
+The source job commits its normal page, structural explanation and next alarm
+before waking one coalesced background archive sink. Its private capability and
+checkpoint stay inside the existing reserved job overhead, outside strict V1
+responses. A job containing no canonical proposal consumes no capture slot.
+Missing bindings, quota refusal and a five-second sink deadline leave source
+pages and completion/reason unchanged. Immutable replay resumes the first
+unacknowledged page; cancellation and exact generation/cursor comparisons reject
+stale work. Completed/stopped jobs with unfinished retention persist a recovery
+alarm within five seconds, bounded by source expiry, so a crash after the final
+source-page commit does not strand the cursor until deletion. GET does not wake
+or extend either job or capture.
+
+When the read capability is advertised, a cold transaction URL tries the exact
+archive hash before automatic index work. The browser validates canonical bytes,
+scope, hash, observation offset and expiry, then shows compact decoded meaning.
+It keeps the first two observations separate in tab memory, discloses partial
+coverage and a continuation, and does not fabricate or persist source pages.
+Automatic whole-snapshot restoration and observation pagination are not included.
+
+Review remains explicit: candidate EOA signatures are recovered locally and
+deduplicated, followed by ordinary fresh Safe inspection and admission checks.
+Source claims cannot establish current owners, nonce, threshold or execution.
+Public links create no bookmarks, aliases or wallet requests. Clear/removal,
+generation/scope-epoch changes, queued native storage locks, navigation and hidden
+visibility fence old reads and review results. An unavailable archive leaves the
+existing source-import and file paths available.
+
+## Remaining activation and enrichment gates
+
+1. Qualify the actual personal Cloudflare runtime in an isolated preview,
+   recording Durable Object CPU/outcomes, finite storage and cleanup behavior.
+   Local request time and V8 samples alone do not establish the production budget.
+2. Complete required CI, exact-main verification and deployment before provisioning
+   production bindings and verifying automatic import plus cold recovery live.
+3. Add separately versioned, exact-hash-bound selector/ABI sidecars and finite
+   enrichment alarms. They must not replace canonical proposal bytes, block
+   source import, start network work from GET, or become authority.
 
 There is no D1 database, global index, automatic ABI work or new production
 resource in this slice. D1 should follow an actual cross-Safe query consumer, not
@@ -142,11 +163,17 @@ after a virtual eleven-minute gap, checks cancellation fencing, refuses reads at
 the fixed seven-day expiry and runs expiry cleanup. Its admission and clock are
 synthetic; it makes no provider, source-index or wallet request.
 
-The object fixture separately uses both actual wrapper classes and real native
-namespace calls across four process restarts. It proves deterministic identity
+The object fixture uses the actual source-job constructor, background lifetime,
+archive/admission classes and real namespace calls across six process restarts.
+It proves deterministic identity
 refusal, sixty-four fixed reservations, no quota release after interrupted cleanup
 or lost acknowledgment, persisted backoff, and release of exactly one slot after
-physical emptiness is acknowledged. Held-read controller regressions also prove
+physical emptiness is acknowledged. A held archive write does not delay later
+source pages or their explanations. After job expiry, the public gateway restores
+the exact proposal and separate source observations without another source read.
+A hard process kill after final source completion resumes the same unfinished
+cursor through the native persisted alarm and seals it without source refetching.
+Held-read controller regressions also prove
 that aborted seal/cancel operations leave committed pages and generation intact.
 These are local correctness checks; elapsed request time is not production CPU
 qualification.
@@ -179,3 +206,10 @@ Global admission, source-job/browser integration, worst-case production CPU and
 provider budgets, CI, review, provisioning, deployment and live readback remain
 separate gates. Local fixture wall-clock read timings are not Cloudflare CPU or
 production performance measurements.
+
+Browser acceptance uses `pnpm app:retained-imports`. Its 38 cases cover both
+Chromium and WebKit, cold links, explicit recovery, unavailable and expired
+evidence, cancellation and generation/lock races. Opening raw source and Review
+evidence preserves complete hashes and signatures without extra API calls or
+page overflow at 320px and 390px. These are controlled fixtures, not a live
+archive activation.
