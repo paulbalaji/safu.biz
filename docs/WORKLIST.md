@@ -135,6 +135,10 @@ the 24 browser cases now include zero, dust and large native balances.
       ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
+      Qualify automatic bounded ABI enrichment through the existing Sourcify v2
+      transport after selector jobs; reuse fixed-block runtime matching and exact
+      calldata binding. Request only needed fields, cache responses and respect
+      upstream cooldowns. Proxy observations remain separate from dispatch proof.
 - [ ] Add draft simulation before signatures: Tenderly integration through the
       Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
       Invalidate on any changed input; separate simulated overrides from authorization.
@@ -164,6 +168,8 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Continue visual passes over every route: density, typography, hover/focus,
       modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
       Safe workflows without importing upselling or irrelevant technical controls.
+      Keep narrow Queue status labels from breaking mid-word at 320/390px; verify
+      row actions, full nonce access and expanded details still fit.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
