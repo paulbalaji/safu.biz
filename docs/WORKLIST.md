@@ -200,6 +200,18 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] After durable cold-link retrieval, add optional transaction context,
       opt-in reminders and reusable payment/batch templates. Keep confidential notes
       out of public chain/bucket records.
+- [ ] Compact the mobile account shell before adding more Overview content.
+      Preserve account context, Your Safes/New actions, all warnings and fixed
+      navigation; reduce repeated heading/status space so portfolio, pending work
+      and the first asset are reachable earlier. The current 390px fixture starts
+      portfolio at 336px and leaves its first asset below navigation. Require
+      two-engine geometry, long-name/warning variants and unchanged read ledgers.
+- [ ] Carry structured recipient/spender/target context into Overview transaction
+      previews, using existing chain-scoped contacts and exact addresses. Avoid
+      parsing display strings, unbounded administrative arguments or new lookups.
+- [ ] Evaluate concise portfolio observation context from accepted balance blocks
+      and price timestamps. Mixed observations need honest ranges; retain this
+      only if responsive review confirms it improves clarity without excess copy.
 - [ ] Continue visual passes over every route: density, typography, hover/focus,
       modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
       Safe workflows without importing upselling or irrelevant technical controls.
