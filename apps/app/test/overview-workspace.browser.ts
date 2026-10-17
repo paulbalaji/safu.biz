@@ -5,12 +5,13 @@ import { createServer } from "node:http";
 import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
-import { createProposal } from "@safu/core";
+import { createProposal, parseProposal } from "@safu/core";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
 } from "./safe-import-fixture.js";
+import { openTransactionAction } from "./account-ui-fixture.js";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
 const output = process.env.SAFU_OVERVIEW_SCREENSHOTS ?? "/tmp/safu-overview-proof";
@@ -70,15 +71,18 @@ const binding = server.address();
 assert.ok(binding && typeof binding !== "string");
 const origin = `http://127.0.0.1:${binding.port}`;
 const evidence: unknown[] = [];
+const reviewFailures: string[] = [];
 const clockNow = Date.now();
 const submittedAt = new Date(clockNow - 120_000).toISOString();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
 const nativeModes = requestedNativeMode
   ? [requestedNativeMode]
-  : ["zero", "dust", "large", "clock", "long", "warning"];
+  : ["zero", "dust", "large", "clock", "long", "warning", "review"];
 assert.ok(
-  nativeModes.every((mode) => ["zero", "dust", "large", "clock", "long", "warning"].includes(mode)),
-  "Expected zero, dust, large, clock, long or warning fixture",
+  nativeModes.every((mode) =>
+    ["zero", "dust", "large", "clock", "long", "warning", "review"].includes(mode),
+  ),
+  "Expected zero, dust, large, clock, long, warning or review fixture",
 );
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -93,19 +97,21 @@ try {
     await serial([chromium, webkit], async (engine) => {
       const browser = await engine.launch({ headless: true });
       try {
-        const widths = ["long", "warning"].includes(nativeMode)
-          ? [320, 390]
-          : nativeMode === "clock"
-            ? [390]
-            : [320, 390, 768, 1280];
+        const widths =
+          nativeMode === "review"
+            ? [320, 340, 390, 600, 620, 621]
+            : ["long", "warning"].includes(nativeMode)
+              ? [320, 390]
+              : nativeMode === "clock"
+                ? [390]
+                : [320, 390, 768, 1280];
         await serial(widths, async (width) => {
           const context = await browser.newContext({ viewport: { width, height: 900 } });
           const errors: string[] = [],
             reads: string[] = [];
-          const safeName =
-            nativeMode === "long"
-              ? "Treasury for Research, Operations and Community Grants"
-              : "Treasury";
+          const safeName = ["long", "review"].includes(nativeMode)
+            ? "Treasury for Research, Operations and Community Grants"
+            : "Treasury";
           await context.addInitScript(
             ({ safe: selectedSafe, tokens: selectedTokens, name, warning, hash }) => {
               localStorage.setItem(
@@ -217,6 +223,23 @@ try {
               });
             if (url.pathname === "/api/token-discovery")
               return route.fulfill({ status: 404, json: unsupportedTokenDiscoveryFixture(url) });
+            if (nativeMode === "review" && url.pathname === "/api/proposal/inspect") {
+              assert.equal(route.request().method(), "POST");
+              assert.deepEqual(parseProposal(route.request().postDataJSON()), proposal);
+              return route.fulfill({
+                json: {
+                  chainId: 1,
+                  safe,
+                  version: "1.5.0",
+                  nonce: "7",
+                  blockNumber: "123",
+                  owners: [safe],
+                  threshold: 1,
+                  contractHash: proposal.safeTxHash,
+                  nonceMatches: true,
+                },
+              });
+            }
             if (url.pathname === "/api/safe-import") {
               const page = unsupportedSafeImportFixture(url);
               const pending = page.kind === "pending";
@@ -340,6 +363,81 @@ try {
             ].sort(),
             "Initial reads retain the exact account, asset and import ledger",
           );
+          if (nativeMode === "review") {
+            const beforeReview = [...reads];
+            await openTransactionAction(page, "import-proposal-action");
+            await page.getByTestId("proposal-file").setInputFiles({
+              name: "review-overlap.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(JSON.stringify(proposal)),
+            });
+            await page.getByTestId("import-proposal").click();
+            await page.getByTestId("transaction-review").waitFor();
+            await page.evaluate(() => scrollTo(0, 0));
+            const picker = page.getByTestId("safe-picker-trigger");
+            const name = await picker.boundingBox();
+            const action = await page.getByTestId("new-transaction").boundingBox();
+            const chevron = await page.locator(".safe-picker-chevron").boundingBox();
+            assert(action && action.height >= 44 && action.x + action.width <= width);
+            const overlaps = Boolean(
+              name &&
+              name.x < action.x + action.width &&
+              name.x + name.width > action.x &&
+              name.y < action.y + action.height &&
+              name.y + name.height > action.y,
+            );
+            const hit = chevron
+              ? await page.evaluate(
+                  ({ x, y }) =>
+                    document.elementFromPoint(x, y)?.closest("button")?.getAttribute("data-testid"),
+                  { x: chevron.x + chevron.width / 2, y: chevron.y + chevron.height / 2 },
+                )
+              : null;
+            const geometry = { name, action, chevron, overlaps, hit };
+            await page.screenshot({
+              path: `${output}/${engine.name()}-${width}-review.png`,
+              fullPage: true,
+            });
+            evidence.push({
+              engine: engine.name(),
+              nativeMode,
+              width,
+              geometry,
+              reads: [...reads],
+            });
+            if (width <= 620) {
+              assert(name && chevron);
+              assert.equal(await picker.textContent(), safeName);
+              if (overlaps || hit !== "safe-picker-trigger") {
+                reviewFailures.push(`${engine.name()} ${width}: ${JSON.stringify(geometry)}`);
+              } else {
+                await page.mouse.click(
+                  chevron.x + chevron.width / 2,
+                  chevron.y + chevron.height / 2,
+                );
+                await page.getByRole("dialog").getByTitle(safe, { exact: true }).waitFor();
+                await page.keyboard.press("Escape");
+                assert.equal(
+                  await picker.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+              }
+            } else {
+              assert.equal(name, null, "621px preserves the existing desktop identity treatment");
+              assert.equal(chevron, null);
+            }
+            assert.deepEqual(
+              reads,
+              [...beforeReview, "/api/proposal/inspect"],
+              "Review and picker add only the explicit inspection read",
+            );
+            assert.deepEqual(errors, []);
+            assert(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+            );
+            await context.close();
+            return;
+          }
           if (width <= 620) {
             assert.equal(await page.getByTestId("safe-picker-trigger").textContent(), safeName);
             assert.equal(
@@ -560,6 +658,11 @@ try {
     });
   });
   await writeFile(resolve(output, "results.json"), JSON.stringify(evidence, null, 2) + "\n");
+  assert.deepEqual(
+    reviewFailures,
+    [],
+    "Review identity and New reserve disjoint hit targets at every width",
+  );
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
   server.close();

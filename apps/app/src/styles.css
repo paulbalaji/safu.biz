@@ -2547,6 +2547,7 @@ summary {
     font-size: 11px;
   }
   .account-workspace .new-transaction-trigger {
+    position: static;
     grid-column: 3;
     grid-row: 1;
     min-height: 44px;
