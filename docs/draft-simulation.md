@@ -60,7 +60,11 @@ The distinct `safu.draft-simulation.v1` result always says
 a returned Safe failure boolean, an EVM revert, and a provider failure. Merely
 receiving a successful outer RPC response does not count as successful Safe
 execution. Only canonical ABI boolean returns are accepted. Revert data is
-bounded; provider errors are not echoed to the user.
+bounded. Review interprets only exact canonical Solidity `Error(string)` and
+`Panic(uint256)` payloads; custom selectors, malformed encodings, invalid UTF-8
+and messages over 512 UTF-8 bytes remain unknown while the complete bounded bytes
+stay visible. Provider error strings are never treated as revert data or echoed
+to the user.
 
 Asset changes are explicitly `unavailable` in this adapter. No token or native
 balance effect is inferred from calldata or an absence of trace data.
@@ -117,7 +121,9 @@ exit, and an optional report must be written outside the repository.
 Unit tests exercise exact signed-field encoding, owner/contract-owner refusals,
 queued/stale nonce policy, true/false/revert/provider distinctions, malformed and
 oversized results, changed chain/block/runtime, canonical envelope refusals,
-arbitrary override/signature refusal and cancellation. Local evidence does not
+strict standard-revert decoding, arbitrary override/signature refusal and
+cancellation. The actual guard-revert fixture also proves that a payload without
+a standard encoding remains unknown. Local evidence does not
 establish public RPC support, a public-chain transaction, physical wallet
 acceptance, asset-effect completeness or every supported release's Anvil matrix.
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  interpretStandardRevert,
   validateDraftSimulationResult,
   type DraftSimulationResult,
   type SafeProposal,
@@ -33,6 +34,8 @@ export function DraftSimulation({
   const [result, setResult] = useState<DraftSimulationResult>();
   const [error, setError] = useState<string>();
   const active = useRef<AbortController | undefined>(undefined);
+  const revert =
+    result?.outcome === "reverted" ? interpretStandardRevert(result.returnData) : undefined;
 
   useEffect(() => {
     const cancel = () => {
@@ -182,6 +185,17 @@ export function DraftSimulation({
             <p>
               Installed guards remain active. This preview does not establish execution readiness.
             </p>
+            {revert?.kind === "error" && (
+              <p data-testid="draft-revert-interpretation">
+                Standard Error(string) <code dir="ltr">{JSON.stringify(revert.message)}</code>
+              </p>
+            )}
+            {revert?.kind === "panic" && (
+              <p data-testid="draft-revert-interpretation">
+                Solidity panic <code>0x{revert.code.toString(16)}</code>
+                {revert.description === undefined ? "" : ` · ${revert.description}`}
+              </p>
+            )}
             {result.returnData !== "0x" && result.outcome !== "success" && (
               <p>
                 Returned bytes <code>{result.returnData}</code>

@@ -91,6 +91,9 @@ the 24 browser cases now include zero, dust and large native balances.
       assets; a live EOA draft returned Safe success with hypothetical threshold
       and no authorization, while a deployed-code owner was refused. Personal
       Tenderly transport and asset effects follow separately.
+      Review also interprets strictly canonical bounded Solidity `Error(string)`
+      and `Panic(uint256)` return bytes while preserving the complete raw payload;
+      custom and malformed payloads remain unknown.
 
 - [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and
@@ -191,7 +194,8 @@ the 24 browser cases now include zero, dust and large native balances.
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
 - [ ] Add draft simulation before signatures: Tenderly integration through the
-      Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
+      Worker, explicit assumptions/block, trace/custom-error reasons, asset changes
+      and call tree.
       Invalidate on any changed input; separate simulated overrides from authorization.
 - [x] Release the mixed batch composer: two to eight native, token, raw and scalar
       ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact

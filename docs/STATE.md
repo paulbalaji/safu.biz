@@ -228,7 +228,11 @@ hotspot also remains held for optimization and additional coverage.
   balances and signed fields. Hypothetical threshold/queued-nonce assumptions are
   disclosed, insufficient maximum-gas funding is refused clearly, and stale or
   hidden browser work is cancelled. Outcomes distinguish Safe failure, revert
-  and provider failure; asset effects remain unavailable. The private Worker
+  and provider failure. Review derives display-only reasons for exact canonical
+  Solidity `Error(string)` and `Panic(uint256)` bytes while keeping the complete
+  bounded return bytes visible. Malformed, custom, invalid-UTF-8 and oversized
+  reasons stay unknown; provider error strings never become execution evidence.
+  Asset effects remain unavailable. The private Worker
   shares the existing simulation limits. PR #67 passed required PR and exact-main
   checks and deployed as Worker `484e095a-1fdf-4506-bcde-bf9e2f7f1f8f`; both
   HTTPS origins serve matching release assets. A live EOA-owner, zero-value draft
