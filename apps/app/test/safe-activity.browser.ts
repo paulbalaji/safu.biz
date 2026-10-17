@@ -205,6 +205,7 @@ const tokenSetupReads: { scenario: string; document: string; chainId: number; sa
 const tokenSetupKeys = new Set<string>();
 const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
 const expandedWindowReads = new Set<number>();
+const densityScenarios = new Set([390, 1280].map((width) => `review-density-${width}`));
 const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
 // Each additional context has its own predeclared bound; the original 230/41
 // budgets below exclude only these exact names and remain unchanged.
@@ -238,7 +239,7 @@ interface Scenario {
   name: string;
   mode: Mode;
   status: SafeImportPage["status"];
-  hold?: "source" | "inspect";
+  hold?: "source" | "inspect" | "draft";
   release?: () => void;
   entered?: boolean;
   discovery?: boolean;
@@ -246,6 +247,7 @@ interface Scenario {
   dateForegroundReturn?: boolean;
   inspected?: unknown[];
   inspectAborted?: boolean;
+  publications?: boolean;
 }
 const sourceReads = (scenario: Scenario) =>
   ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
@@ -396,6 +398,23 @@ async function start(
         url.pathname === "/api/proposal/inspect" ? "POST" : "GET",
       );
       if (url.pathname === "/api/token-discovery") unsupportedTokenDiscoveryFixture(url);
+    } else if (densityScenarios.has(scenario.name)) {
+      assert.ok(
+        [
+          "/api/chains",
+          "/api/safe",
+          "/api/balance",
+          "/api/token-discovery",
+          "/api/proposal/inspect",
+          "/api/proposal/simulate-draft",
+          "/api/publications/config",
+        ].includes(url.pathname),
+      );
+      assert.ok(
+        ledger.filter((entry) => entry.scenario === scenario.name).length <
+          (scenario.name === "review-density-390" ? 8 : 7),
+        "Bounded setup, one publisher config, one Review inspection and one explicit narrow-screen draft refusal",
+      );
     } else if (dateScenarios.has(scenario.name)) {
       assert.ok(
         ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname),
@@ -442,7 +461,8 @@ async function start(
           entry.path !== "/api/token-discovery" &&
           !expandedWindow(entry) &&
           !dateScenarios.has(entry.scenario) &&
-          !cancellationCaps.has(entry.scenario),
+          !cancellationCaps.has(entry.scenario) &&
+          !densityScenarios.has(entry.scenario),
       ).length;
       assert.ok(
         existingClassReads < 230,
@@ -452,6 +472,7 @@ async function start(
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
+        ...(scenario.publications ? { headers: { "X-Safu-Publications": "1" } } : {}),
         json: {
           chains: [
             {
@@ -463,6 +484,35 @@ async function start(
           ],
         },
       });
+    if (url.pathname === "/api/publications/config") {
+      assert.equal(scenario.publications, true);
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.publication-config.v1",
+          mode: "local-only",
+          deployment: {
+            schemaVersion: "safu.publishers.v1",
+            chainId: 31337,
+            proposalPublisher: {
+              address: "0x1111111111111111111111111111111111111111",
+              runtimeHash: numberToHex(101, { size: 32 }),
+              deploymentBlock: "101",
+              deploymentBlockHash: numberToHex(201, { size: 32 }),
+            },
+            approvalPublisher: {
+              address: "0x2222222222222222222222222222222222222222",
+              runtimeHash: numberToHex(102, { size: 32 }),
+              deploymentBlock: "102",
+              deploymentBlockHash: numberToHex(202, { size: 32 }),
+            },
+            policy: { confirmations: 2, maxBlocksPerJob: 100 },
+          },
+          archiveAvailable: false,
+          discoveryAvailable: false,
+        },
+      });
+    }
     const requestedSafe = url.searchParams.get("address") ?? safe;
     const state = {
       chainId: 31337,
@@ -541,6 +591,23 @@ async function start(
                 nextOffset: null,
                 hasMore: false,
               },
+      });
+    }
+    if (densityScenarios.has(scenario.name) && url.pathname === "/api/proposal/simulate-draft") {
+      assert.equal(scenario.name, "review-density-390");
+      assert.equal(scenario.hold, "draft");
+      assert.equal(
+        ledger.filter((entry) => entry.scenario === scenario.name && entry.path === url.pathname)
+          .length,
+        1,
+      );
+      scenario.entered = true;
+      await new Promise<void>((done) => {
+        scenario.release = done;
+      });
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "draft_rpc_failed", message: "Draft preview unavailable." } },
       });
     }
     if (url.pathname === "/api/proposal/inspect") {
@@ -972,6 +1039,172 @@ try {
         requests: ledger.filter((entry) => entry.scenario === name).length,
         inspectAborted: scenario.inspectAborted ?? false,
         cancellationHash: cancellation.safeTxHash,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+  await [390, 1280].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    const context = await activeBrowser.newContext({ viewport: { width, height: 900 } });
+    try {
+      const scenario: Scenario = {
+        name: `review-density-${width}`,
+        mode: "current",
+        status: "ok",
+        publications: true,
+      };
+      const page = await start(context, scenario);
+      const balance = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/balance",
+      );
+      const publicationConfig = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/publications/config",
+      );
+      await openSaved(page);
+      await Promise.all([(await balance).finished(), (await publicationConfig).finished()]);
+      await waitForQuiet(page);
+      await review(page);
+      const manage = page.getByTestId("collection-manage");
+      const draft = page.getByTestId("draft-preview-options");
+      assert.equal(await manage.getAttribute("open"), null);
+      assert.equal(await draft.getAttribute("open"), null);
+      assert.equal(
+        await page.getByTestId("transaction-data-disclosure").getAttribute("open"),
+        null,
+      );
+      assert.equal(
+        (await page.getByTestId("proposal-hash").textContent())?.trim(),
+        proposal.safeTxHash,
+      );
+      assert.equal(await page.locator(".collection-raw").getAttribute("open"), null);
+      assert.equal(await page.getByText(/Custom gas or refund settings/).isVisible(), true);
+      assert.equal(await page.getByTestId("submitted-transaction").count(), 0);
+      assert.equal(await page.getByTestId("export-signature").isVisible(), true);
+      const publicationControls = page.getByTestId("publication-controls");
+      await publicationControls.waitFor();
+      assert.equal(
+        await publicationControls.getByTestId("prepare-proposal-publication").isVisible(),
+        true,
+      );
+      assert.equal(
+        await publicationControls.getByTestId("prepare-approval-publication").isVisible(),
+        true,
+      );
+      const geometry = await page.evaluate(() => {
+        const status = document.querySelector("[data-testid=review-approval-status]");
+        const meaning = document.querySelector("[data-testid=transaction-explanation]");
+        const actions = document.querySelector("[data-testid=execution-actions]");
+        const timeline = document.querySelector("[data-testid=transaction-timeline]");
+        const publication = document.querySelector("[data-testid=publication-controls]");
+        if (!status || !meaning || !actions || !timeline || !publication)
+          throw new Error("Missing review regions");
+        return {
+          meaningY: meaning.getBoundingClientRect().top + scrollY,
+          actionY: actions.getBoundingClientRect().top + scrollY,
+          timelineY: timeline.getBoundingClientRect().top + scrollY,
+          publicationY: publication.getBoundingClientRect().top + scrollY,
+          statusBeforeAction: Boolean(
+            status.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+          actionBeforePublication: Boolean(
+            actions.compareDocumentPosition(publication) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+      assert.equal(geometry.overflow, false);
+      assert.equal(geometry.statusBeforeAction, true);
+      assert.equal(geometry.actionBeforePublication, true);
+      assert.ok(
+        geometry.actionY < geometry.publicationY,
+        "The primary Safe action precedes auxiliary onchain publication",
+      );
+      assert.ok(
+        geometry.actionY < geometry.timelineY,
+        "Next action precedes the detailed audit log",
+      );
+      if (width === 390)
+        assert.ok(
+          geometry.actionY < 1000,
+          "Default complete-quorum action is above the previous 1413px baseline",
+        );
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: resolve(output, `review-density-${width}.png`),
+        fullPage: true,
+      });
+      if (width === 390) {
+        scenario.hold = "draft";
+        await draft.locator(":scope > summary").click();
+        await page.getByRole("button", { name: "Simulate draft", exact: true }).click();
+        await page.getByText("Draft preview in progress…", { exact: true }).waitFor();
+        await draft.locator(":scope > summary").click();
+        assert.equal(await draft.getAttribute("open"), null);
+        assert.equal(
+          await page.getByText("Draft preview in progress…", { exact: true }).isVisible(),
+          true,
+        );
+        await assertEventually(() => scenario.entered === true);
+        scenario.release?.();
+        await page.getByTestId("draft-simulation").getByRole("alert").waitFor();
+        assert.equal(
+          await draft.getAttribute("open"),
+          null,
+          "A closed optional preview does not hide its failure",
+        );
+        assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+      }
+      const before = ledger.length;
+      await manage.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await page.getByTestId("approval-files").isVisible(), true);
+      await page.getByTestId("remove-approval").last().click();
+      await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+      assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
+      assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
+      assert.equal(
+        await page.getByRole("button", { name: "Simulate draft", exact: true }).isVisible(),
+        true,
+      );
+      await page.getByTestId("approval-files").setInputFiles({
+        name: "approvals.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(signatures)),
+      });
+      await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+      assert.equal(
+        await page.getByTestId("approval-files").isVisible(),
+        true,
+        "Quorum promotion preserves an already-open collection",
+      );
+      await manage.locator(":scope > summary").click();
+      assert.equal(await page.getByTestId("approval-files").isVisible(), false);
+      assert.equal(await page.getByTestId("export-signature").isVisible(), true);
+      await page.getByTestId("edit-transaction").click();
+      await page.getByTestId("review-exit-dialog").waitFor();
+      await page.getByRole("button", { name: "Stay", exact: true }).click();
+      assert.equal(
+        ledger.length,
+        before,
+        "Disclosures, local collection edits and the exit guard add no requests",
+      );
+      assert.equal(
+        ledger.filter(
+          (entry) => entry.scenario === scenario.name && entry.path === "/api/publications/config",
+        ).length,
+        1,
+        "Configured publication reads exactly one local config without discovery",
+      );
+      measurements.push({
+        scenario: scenario.name,
+        width,
+        ...geometry,
+        requests:
+          sourceReads(scenario).length +
+          ledger.filter(
+            (entry) => entry.scenario === scenario.name && entry.path !== "/api/safe-import",
+          ).length,
       });
     } finally {
       await context.close();

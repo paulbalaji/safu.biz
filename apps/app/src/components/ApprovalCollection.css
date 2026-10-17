@@ -33,6 +33,15 @@
   color: var(--muted);
   margin: 15px 0 0;
 }
+.collection-manage > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  font-size: 12px;
+}
+.collection-manage > summary[hidden] {
+  display: none;
+}
 .collection-stale {
   color: #775d37;
   border-left: 2px solid #c9b98f;

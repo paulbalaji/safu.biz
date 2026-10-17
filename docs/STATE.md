@@ -29,6 +29,17 @@ positions and simulated asset effects remain separate.
   See [cancellation](safe-cancellation.md). Protected CI and rollout remain;
   these are neither physical-wallet nor public-chain transaction proofs.
 
+- Review places current approval status and the relevant primary signing/execution
+  action before the audit log and auxiliary publication controls. Complete current
+  quorum makes optional collection and unsigned-preview controls secondary; errors,
+  results, excluded-owner warnings, exports and exact data stay accessible. The
+  default fee action moves from 1413 to 919px at 390px and 775 to 459px at 1280px;
+  this reduces scrolling without claiming a first-screen fit. Independent review
+  identified configured publisher controls ahead of the action; the correction
+  has an old-placement failure and passing controls in both browser engines.
+  Activity, quorum, draft-preview and Review-layout controls passed locally.
+  Protected CI and rollout remain.
+
 - A shared compact audit log is built for expanded Queue/History rows and the
   Review action sidebar. It shows retained creator/signature dates, recovered
   approvals and existing submission/checked-outcome state. Imported events remain
