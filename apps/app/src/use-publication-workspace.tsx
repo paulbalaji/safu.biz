@@ -16,6 +16,7 @@ import { downloadJson } from "./proposals.js";
 import { buildRoute, safeRoute } from "./account-routes.js";
 import type { WalletIdentity } from "./wallet.js";
 import { readPublicationJob } from "./publication-job-client.js";
+import { readPublicationReceipt } from "./publication-receipt-client.js";
 import { prepareBrowserPublication, submitBrowserPublication } from "./publication.js";
 import { createPublicationJournal, type PublicationSubmission } from "./publication-submission.js";
 import { parsePublicationRecord, type PublishedRecord } from "./publication-discovery.js";
@@ -50,14 +51,14 @@ const select = (reference: { transactionHash: string; logIndex: number }) => ({
   transactionHash: reference.transactionHash,
   logIndex: reference.logIndex,
 });
-function pause(signal: AbortSignal) {
+function pause(signal: AbortSignal, milliseconds = 2000) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const done = () => {
       signal.removeEventListener("abort", abort);
       resolve();
     };
-    const timer = setTimeout(done, 2000);
+    const timer = setTimeout(done, milliseconds);
     const abort = () => {
       clearTimeout(timer);
       reject(new AppError("Discovery paused."));
@@ -91,6 +92,8 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [receiptRevision, setReceiptRevision] = useState(0);
   const [lastReference, setLastReference] = useState<PublicationReference>();
+  const [verifiedMessage, setVerifiedMessage] = useState<string>();
+  const [recoveryNotice, setRecoveryNotice] = useState<{ hash: string; text: string }>();
   const submittedProposal = useRef<SafeProposal | undefined>(undefined);
   const knownReferences = useRef(
     new Map<string, { proposal: PublicationReference; approvals: PublicationReference[] }>(),
@@ -307,15 +310,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
       receiptBudget.current = { hash: submitted.transactionHash, remaining: 30 };
     const observedProposal = expected;
     async function check(): Promise<void> {
-      if (receiptBudget.current.remaining <= 0) {
-        setMessage(
-          "Publication receipt checking paused. Keep the hash and check again; nothing was resubmitted.",
-        );
-        return;
-      }
-      receiptBudget.current.remaining--;
-      control.signal.throwIfAborted();
-      const receipt = await api.publicationReceipt(
+      const receipt = await readPublicationReceipt(
         {
           kind: submitted.kind,
           proposal: observedProposal,
@@ -324,12 +319,11 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
           calldataHash: submitted.calldataHash,
         },
         control.signal,
+        { budget: receiptBudget.current },
       );
       control.signal.throwIfAborted();
-      if (receipt.status === "pending" || receipt.status === "included-not-confirmed") {
-        await pause(control.signal);
-        return check();
-      }
+      if (receipt.status === "pending" || receipt.status === "included-not-confirmed")
+        throw new AppError("Publication receipt checking did not reach an included outcome.");
       if (receipt.proposalHash !== submitted.safeTxHash || receipt.kind !== submitted.kind)
         throw new AppError("Publication receipt changed its proposal context.");
       if (receipt.status === "reverted") {
@@ -346,6 +340,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
       )
         throw new AppError("Publication receipt does not match its accepted reference.");
       setLastReference(reference);
+      setVerifiedMessage("Publication included. Preparing its recovery reference.");
       let refs = knownReferences.current.get(submitted.safeTxHash);
       if (submitted.kind === "proposal")
         refs = { proposal: reference, approvals: refs?.approvals ?? [] };
@@ -401,11 +396,11 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         journal.write(undefined);
         setAttempt(undefined);
         setPlan(undefined);
-        setMessage(
-          archived
-            ? "Publication included and mirrored. Other clients can discover it independently."
-            : "Publication included. Its receipt reference is available; bucket mirroring could not be confirmed.",
-        );
+        const outcomeMessage = archived
+          ? "Publication included and mirrored. Other clients can discover it independently."
+          : "Publication included. Its receipt reference is available; bucket mirroring could not be confirmed.";
+        setMessage(outcomeMessage);
+        setVerifiedMessage(outcomeMessage);
         setReload((value) => value + 1);
       }
     }
@@ -434,7 +429,6 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
     operation.current = control;
     const scope = options.account;
     const snapshotRevision = options.revision.current;
-    const admit = options.onOpenEvidence;
     setWorking(true);
     setDiscoveryError(undefined);
     try {
@@ -443,10 +437,6 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         deployment,
         control.signal,
       );
-      if (approved.state !== "complete")
-        throw new AppError(
-          "Approval discovery is incomplete. Retained files remain available; retry to finish this window.",
-        );
       const selected =
         approved.records.find(
           (candidate) => candidate.proposal.safeTxHash === record.proposal.safeTxHash,
@@ -495,7 +485,19 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         throw new AppError(
           "The selected account changed. Its recovered transaction was not opened.",
         );
-      await admit(
+      if (current.current.busy)
+        throw new AppError(
+          "Another operation is in progress. Open the recovered transaction again when it finishes.",
+        );
+      setRecoveryNotice(
+        approved.state === "complete"
+          ? undefined
+          : {
+              hash: recovered.safeTxHash,
+              text: "Approval discovery is incomplete. This review contains only the recovered references; missing approvals are not counted.",
+            },
+      );
+      await current.current.onOpenEvidence(
         JSON.stringify(
           packet.evidence.kind === "proposal-and-approvals" ? packet.evidence.value : recovered,
         ),
@@ -591,20 +593,27 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
     ) : null;
   return {
     controls: options.proposal ? (
-      <PublicationControls
-        proposal={options.proposal}
-        deployment={deployment}
-        signature={options.signature}
-        plan={plan}
-        attempt={attempt}
-        payer={options.wallet?.account}
-        busy={working || options.busy}
-        error={error ?? journalWarning}
-        message={message}
-        onPrepare={(kind) => void publish(kind)}
-        onConfirm={() => plan && void publish(plan.kind, true)}
-        onCancelPlan={() => setPlan(undefined)}
-      />
+      <>
+        {recoveryNotice?.hash === options.proposal.safeTxHash && (
+          <p className="field-note" role="status" data-testid="publication-recovery-notice">
+            {recoveryNotice.text}
+          </p>
+        )}
+        <PublicationControls
+          proposal={options.proposal}
+          deployment={deployment}
+          signature={options.signature}
+          plan={plan}
+          attempt={attempt}
+          payer={options.wallet?.account}
+          busy={working || options.busy}
+          error={error ?? journalWarning}
+          message={message}
+          onPrepare={(kind) => void publish(kind)}
+          onConfirm={() => plan && void publish(plan.kind, true)}
+          onCancelPlan={() => setPlan(undefined)}
+        />
+      </>
     ) : null,
     activity: (
       <PublishedActivity
@@ -635,7 +644,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         {attemptBanner}
         {lastReference && (
           <section className="message" role="status" data-testid="verified-publication">
-            <p>{message}</p>
+            <p>{verifiedMessage}</p>
             <code>{lastReference.transactionHash}</code>
             <button
               type="button"
@@ -646,11 +655,16 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
             </button>
           </section>
         )}
+        {attempt?.status === "submitted" && (!deployment || !receiptProposal) && (
+          <p className="field-note">
+            Open this transaction or import its proposal before checking its receipt.
+          </p>
+        )}
         {attempt?.status === "submitted" && (
           <button
             type="button"
             className="text-button"
-            disabled={working}
+            disabled={working || !deployment || !receiptProposal}
             onClick={() => {
               receiptBudget.current.remaining = 30;
               setReceiptRevision((value) => value + 1);

@@ -7,7 +7,8 @@ verification gates. It does not attest a deployed public-chain account.
 
 - [Local onchain coordination](local-coordination.md) connects explicit browser
   publication to the unchanged stateless V1 publishers, exact receipt recovery,
-  immutable R2 mirrors and finite SQLite-backed discovery jobs. The owned local
+  immutable R2 mirrors and finite SQLite-backed discovery jobs. Default scans cover the most recent
+  configured window; refreshed terminal jobs do not exhaust normal slot usage. The owned local
   acceptance run uses actual Anvil/workerd/R2/SQLite and three fresh browser
   contexts: two owners publish a proposal and approvals; an unrelated payer
   reconstructs the quorum after deleting the original file and restarting the
@@ -15,7 +16,10 @@ verification gates. It does not attest a deployed public-chain account.
   Accepted hashes persist before receipt work; automatic receipt checks clear
   successful hints. Runtime/anchor, altered calldata/payer/value, reorg, quota,
   cancellation, corrupt archive and paginated snapshot refusals have focused tests.
-  Only explicit loopback chain 31337 manifests enable this feature. Production
+  A fourth fresh browser recovered a second proposal after 33 valid nonowner
+  signatures were published, showed incomplete coverage and counted zero of them
+  toward quorum, without a wallet request or execution. Only explicit loopback
+  chain 31337 manifests enable this feature. Production
   publication remains disabled; no public publisher deployment, production bucket,
   physical wallet acceptance or public-network qualification is asserted.
 

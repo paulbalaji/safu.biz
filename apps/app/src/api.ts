@@ -167,6 +167,7 @@ async function request<T>(
       signal.aborted
         ? "The request stopped. Try again."
         : "Could not reach Safu. Check your connection and try again.",
+      signal.aborted ? "request_cancelled" : "network_unavailable",
     );
   }
   const data = await readBody(response);

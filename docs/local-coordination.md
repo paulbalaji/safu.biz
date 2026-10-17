@@ -65,11 +65,15 @@ The regular production entrypoint exports no publication actor and production ha
 no publication manifest or archive binding. Existing clients make no publication
 requests without the service capability header.
 
-Discovery captures its confirmed head when a finite job starts, scans ten blocks
+Discovery captures its confirmed head when a finite job starts. By default it selects
+the most recent configured window after deployment; an explicit start block selects
+a forward chunk. It scans ten blocks
 per page, and covers at most 2,000 blocks. A job lasts ten minutes; the local actor
-retains at most 16 scopes, 64 immutable object keys and 16 MiB of reserved archive
+retains at most 16 jobs, 64 immutable object keys and 16 MiB of reserved archive
 bytes. Reads contain at most two records. One source operation starts per second,
-with cancellation and a 30-second deadline. Browser discovery has a shared
+with cancellation and a 30-second deadline. Terminal jobs can be reclaimed without
+resetting archive quotas; complete snapshots at an unchanged head retain their
+handles and original expiry. Browser discovery has a shared
 150-request, five-minute budget, including retries. These are local development
 limits, not a production capacity claim. Quota reservation survives restarts and
 orphaned candidates remain charged.
@@ -78,6 +82,14 @@ Publication receipts bind the accepted transaction hash, original calldata hash,
 payer, configured publisher and zero native value. Normal included transactions
 are checked automatically and their recovery hints clear after receipt validation.
 Unknown wallet outcomes retain a separate hint and never cause automatic resend.
+Receipt reads retry named transient failures every five seconds within the same
+30-attempt budget and a five-minute operation deadline. Missing proposal context
+disables receipt checks and points back to the transaction.
+
+Incomplete approval discovery still permits exact-reference proposal recovery, with
+an explicit coverage warning. Recovered nonowner signatures never count toward
+current quorum. A busy permissionless block can still exceed a finite scanner
+budget; this is a reported gap, not a claim that every historical approval was found.
 Mirroring checks the recovered proposal, selected receipts and both content
 hashes before reporting success. Reorg checks run again after storage writes.
 
@@ -90,11 +102,14 @@ is separate. Full onchain payloads remain the chosen V1 availability model.
 
 ## Acceptance and gas observations
 
-The owned local three-browser run passed in about 38 seconds, including a held
+The owned local four-browser run passed in about 50 seconds, including a held
 3.5-second receipt request and a Worker restart. Original proposal files were
 removed before independent discovery. The final payer recovered both genuine EOA
 approvals, then the existing execution flow verified its Safe event, nonce and
-recipient effect. This is local integration evidence; synthetic wallet bridges
+recipient effect. A fourth clean browser then recovered a second proposal after
+33 genuine nonowner EOA records had been published. It showed an incomplete
+coverage warning, counted zero eligible approvals, disabled simulation/execution
+and made no wallet request. This is local integration evidence; synthetic wallet bridges
 cannot attest a physical device or production edge CPU.
 
 The existing publication demos also passed. The Osaka Anvil sample measured:
