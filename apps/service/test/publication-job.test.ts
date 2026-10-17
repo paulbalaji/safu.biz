@@ -741,6 +741,46 @@ describe("persisted publication jobs", () => {
     expect(f.rpc.calls).toHaveLength(reads);
   });
 
+  it("cancellation during persisted selection prevents all subsequent provider and archive work", async () => {
+    const f = fixture();
+    const handle = await start(f);
+    const read = f.storage.read;
+    let reads = 0;
+    let release = () => {};
+    let entered = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    f.storage.read = async () => {
+      const value = await read();
+      reads += 1;
+      if (reads === 2) {
+        entered();
+        await held;
+      }
+      return value;
+    };
+    const running = f.alarm();
+    await ready;
+    const calls = f.rpc.calls.length;
+    expect(
+      (await f.controller().fetch(request(`/cancel?id=${handle.jobId}`, "DELETE"))).status,
+    ).toBe(204);
+    release();
+    await running;
+    expect(f.rpc.calls).toHaveLength(calls);
+    expect(f.objects.size).toBe(0);
+    expect(f.state()?.jobs[0]).toMatchObject({
+      state: "cancelled",
+      records: [],
+      cursor: "1",
+      generation: 1,
+    });
+  });
+
   it("expired jobs disappear while durable quota remains after restart", async () => {
     const f = fixture();
     const handle = await start(f);

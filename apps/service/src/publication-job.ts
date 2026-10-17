@@ -643,11 +643,18 @@ export class PublicationJobController {
         if (this.active) this.active.id = job.id;
         await this.source();
         signal.throwIfAborted();
-        await this.update((current) => {
+        const runnable = await this.update((current) => {
           const fresh = current.jobs.find((entry) => entry.id === job.id);
-          if (fresh && fresh.generation === job.generation)
-            current.jobs = [...current.jobs.filter((entry) => entry.id !== job.id), fresh];
+          if (
+            !fresh ||
+            fresh.generation !== job.generation ||
+            (fresh.state !== "running" && fresh.state !== "reorg")
+          )
+            return false;
+          current.jobs = [...current.jobs.filter((entry) => entry.id !== job.id), fresh];
+          return true;
         });
+        if (!runnable) return;
         signal.throwIfAborted();
         await this.page(state, job, signal);
       });
