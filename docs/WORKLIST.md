@@ -156,6 +156,15 @@ the 24 browser cases now include zero, dust and large native balances.
       transaction analysis; preserve partial/unavailable states and full addresses.
       Add no background reads or approval authority. Verify zero-additional-read
       ledgers, stale-storage/navigation refusals and responsive browser behavior.
+      Implementation and local browser ledgers passed. Independent review caught
+      buried mobile navigation and contradictory continuation coverage; compact
+      Safe selectors and partial-coverage fixes passed independent corrective review
+      and combined checks. Protected CI and release remain.
+- [ ] Allow owner approvals for imported future-nonce proposals while refusing
+      consumed nonces. Share numeric policy between app and CLI; keep execution
+      strictly current, fresh owner checks, exact-hash isolation and visible queued
+      assumptions. Implementation and local signature/Anvil controls passed;
+      independent review, integration, protected CI and release remain.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,

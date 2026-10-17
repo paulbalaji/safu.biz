@@ -16,6 +16,14 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- Home has compact saved-Safe selectors and a cross-Safe inbox over existing local
+  snapshots, with exact transaction links, reference search, bounded summaries and
+  explicit source coverage. Fresh storage guards cover replacements/removal; large
+  calls defer to full analysis. Local units and two-engine browser ledgers pass
+  without additional passive Home requests. Independent review found navigation
+  hierarchy and contradictory-page coverage issues; both fixes passed independent
+  corrective review and regression checks. Protected CI and release remain.
+
 - Review, activity details and summaries share one immutable canonical transaction
   analysis, with lazily derived intents. Existing standalone decoder outputs,
   bounds and signing/execution checks remain. Independent accepted/refused output
