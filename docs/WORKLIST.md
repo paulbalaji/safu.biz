@@ -239,13 +239,15 @@ the 24 browser cases now include zero, dust and large native balances.
       and combined checks. PR #78 and exact-main checks passed, then Worker
       `fea689d9-4657-43bb-98a9-2ea19cc04b67` deployed. Both HTTPS origins serve
       matching assets; live Safe/draft/token and protected runtime checks passed.
-- [ ] Allow owner approvals for imported future-nonce proposals while refusing
+- [x] Allow owner approvals for imported future-nonce proposals while refusing
       consumed nonces. Share numeric policy between app and CLI; keep execution
       strictly current, fresh owner checks, exact-hash isolation and visible queued
       assumptions. Implementation, independent core/generalist and integration
       review, full local checks, signature/Anvil controls and Chromium/WebKit
-      quorum fixtures passed. PR #79 passed all seven checks and merged;
-      exact-main checks and deployment remain.
+      quorum fixtures passed. PR #79 passed all seven checks and merged; PR #80
+      passed PR and exact-main checks and deployed this behavior as Worker
+      `bc4eb7df-2597-41a7-b070-b7c3f6de1fca`. Matching assets on both HTTPS
+      origins, live Safe/draft/token reads and protected runtime checks passed.
 - [ ] Add guided owner add/replace/remove and threshold changes in Settings,
       producing a literal Safe self-call through the normal Review flow. Preserve
       linked-list owner order and refuse policy drift, including same-nonce module
@@ -317,7 +319,7 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] After durable cold-link retrieval, add optional transaction context,
       opt-in reminders and reusable payment/batch templates. Keep confidential notes
       out of public chain/bucket records.
-- [ ] Compact the mobile account shell before adding more Overview content.
+- [x] Compact the mobile account shell before adding more Overview content.
       Preserve account context, Your Safes/New actions, all warnings and fixed
       navigation; reduce repeated heading/status space so portfolio, pending work
       and the first asset are reachable earlier. Ordinary 320/390px fixtures now
@@ -326,21 +328,24 @@ the 24 browser cases now include zero, dust and large native balances.
       and read ledgers remain. Independent review reproduced a Review picker/New
       overlap; the grid correction passes red/green hit-target regressions.
       All 58 browser cases, local checks, tests and independent corrective review
-      passed. Final restack, protected CI and release remain.
-- [ ] Carry structured recipient/spender/target context into Overview transaction
+      passed. PR #80 and exact-main checks passed; the verified release below
+      includes this mobile shell.
+- [x] Carry structured recipient/spender/target context into Overview transaction
       previews, using existing chain-scoped contacts and exact addresses. Avoid
       parsing display strings, unbounded administrative arguments or new lookups.
       Implementation, independent review, 402 encoder/decoder address controls,
       full local checks and integrated Chromium/WebKit layout, contact and popup
-      ledgers passed. Labels retain Saved provenance and full addresses. Final
-      restack, protected CI and release remain.
-- [ ] Deliver compact nonce-ordering context for competing pending proposals and
+      ledgers passed. Labels retain Saved provenance and full addresses. PR #80
+      and exact-main checks passed; the verified release below includes this context.
+- [x] Deliver compact nonce-ordering context for competing pending proposals and
       the first gap in the imported queue. The implementation preserves numeric
       ordering, exact-hash links, three visible summaries and mobile density, with
       no new request or readiness claim. Independent review found and corrected
       wording when history contains a nonce absent from the pending queue. Full
       local checks and all 58 corrected-source Chromium/WebKit contexts passed.
-      Protected CI and release remain.
+      PR #80 and exact-main checks passed, then Worker
+      `bc4eb7df-2597-41a7-b070-b7c3f6de1fca` deployed. Both HTTPS origins serve
+      matching built assets; live Safe/draft/token and protected runtime checks passed.
 - [ ] Evaluate concise portfolio observation context from accepted balance blocks
       and price timestamps. Mixed observations need honest ranges; retain this
       only if responsive review confirms it improves clarity without excess copy.

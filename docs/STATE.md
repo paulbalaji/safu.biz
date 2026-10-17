@@ -3,16 +3,19 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #78](https://github.com/paulbalaji/safu.biz/pull/78),
-source `203bcabddb87b9982d12075e34a41807e76845c3`, Worker
-`fea689d9-4657-43bb-98a9-2ea19cc04b67`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #80](https://github.com/paulbalaji/safu.biz/pull/80),
+source `eb8ff1a87a6bf8116b0ac812ef3df0001d245d26`, Worker
+`bc4eb7df-2597-41a7-b070-b7c3f6de1fca`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. The shared canonical parser analysis and cross-Safe inbox are included,
-alongside Contacts, Overview source ages and foreground refresh deduplication. Retained imports and production publication remain disabled. This is
-read-only deployment evidence; physical-wallet and public transaction proof,
-positions and simulated asset effects remain separate.
+secret. This release includes queued owner approvals from PR #79, the compact
+mobile account shell, structured Overview counterparties and pending-queue
+conflict/gap context. The earlier shared parser analysis, cross-Safe inbox,
+Contacts, source ages and foreground refresh deduplication remain included.
+Retained imports and production publication remain disabled. This is read-only
+deployment evidence; physical-wallet and public transaction proof, positions and
+simulated asset effects remain separate.
 
 ## Held backend qualification
 
@@ -74,8 +77,8 @@ hotspot also remains held for optimization and additional coverage.
   the corrected pending-queue wording has a mixed-history regression. Full local
   checks and all 58 Chromium/WebKit contexts passed after the correction. Final
   source retains the reviewed product behavior; native fixture readiness and
-  launcher corrections have separate local evidence. Protected CI and release
-  remain.
+  launcher corrections have separate local evidence. PR #80 and exact-main
+  checks passed; the verified rollout above includes this queue context.
 
 - A bounded personal Cloudflare instrumentation trial now verifies original-URL
   recovery for redacted Tail records and proven-empty streamed cleanup bodies.
@@ -103,8 +106,8 @@ hotspot also remains held for optimization and additional coverage.
   calls retain the root target. No new lookup, wallet or authority path was added.
   Independent review, encoder/decoder controls, full local checks and 64 related
   browser contexts passed across supplied evidence; root reran the 52 Overview/Review
-  and eight account-workspace contexts on the integrated tree. Final restack,
-  protected CI and release remain.
+  and eight account-workspace contexts on the integrated tree. PR #80 and
+  exact-main checks passed; the verified rollout above includes these previews.
 
 - The mobile account shell uses a compact header and grid while retaining the
   full Safe name, network, address, owner/threshold snapshot, nonce and New action.
@@ -113,8 +116,8 @@ hotspot also remains held for optimization and additional coverage.
   Long names and storage-recovery warnings retain their content and may need more
   space. Independent review found a Review picker/New overlap; a one-declaration
   grid fix passes actual click-target regressions and independent corrective
-  review. Local checks and 58 browser cases passed; final restack, protected CI
-  and release remain.
+  review. Local checks and 58 browser cases passed. PR #80 and exact-main
+  checks passed; the verified rollout above includes this mobile shell.
 
 - App and CLI owner approval accept current or future nonces and refuse consumed
   nonces through one numeric policy. Queued assumptions stay visible; execution
@@ -122,8 +125,9 @@ hotspot also remains held for optimization and additional coverage.
   download marker survive refresh only while unconsumed and still owned.
   Independent core/generalist and integration reviews, full local checks, genuine
   signature/owned-Anvil controls and Chromium/WebKit quorum fixtures passed.
-  PR #79 passed all seven checks and merged. Exact-main checks, deployment and
-  physical-wallet proof remain.
+  PR #79 passed all seven checks and merged. PR #80 and exact-main checks
+  passed; the verified rollout above includes queued approvals. Physical-wallet
+  proof remains separate.
 
 - Home has compact saved-Safe selectors and a cross-Safe inbox over existing local
   snapshots, with exact transaction links, reference search, bounded summaries and
