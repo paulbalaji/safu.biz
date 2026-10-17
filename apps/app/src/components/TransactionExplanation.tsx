@@ -83,7 +83,7 @@ function ArgumentValue({
   chainId: number;
 }) {
   if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
-  if (Array.isArray(value))
+  if (typeof value !== "string")
     return (
       <details className="explanation-array">
         <summary>{value.length} values</summary>
