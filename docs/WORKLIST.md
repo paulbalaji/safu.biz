@@ -6,6 +6,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Rebuild Overview around estimated portfolio value, compact top assets and
+      decoded pending transactions, with Send/Receive beside the balance. Reuse
+      current observations and quotes without duplicate reads, mark partial
+      valuations, and keep nonce blockers separate from verified signing readiness.
+      Check dense desktop and responsive layouts in real browser fixtures.
+- [ ] Parallelize the measured serial Depot verification bottleneck without
+      dropping commands, assertions, comparison history or dependency pins. Keep
+      `ci / verify` as a fail-closed required aggregate of every verification job;
+      measure actual remote timing before claiming an improvement.
 - [ ] Ship [PR #63](https://github.com/paulbalaji/safu.biz/pull/63): summary-body
       expansion, compact decoded details and desktop approval sidebar, `#N` labels,
       collapsed batch calls, and concise source/storage information. Local app tests,
