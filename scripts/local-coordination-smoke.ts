@@ -156,13 +156,20 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   const checkpoints: { name: string; elapsedMs: number }[] = [];
   const checkpoint = (name: string) => checkpoints.push({ name, elapsedMs: Date.now() - started });
   const browser = await chromium.launch({ headless: true });
-  async function request(path: string, body?: unknown, expectedStatus = 200) {
+  async function request(
+    path: string,
+    body?: unknown,
+    expectedStatus = 200,
+    sourceRetries = 0,
+    deadline = Date.now() + 30_000,
+  ): Promise<unknown> {
     assert.ok(path.startsWith("/api/publications/"));
+    assert.ok(Date.now() < deadline, "The local publication API operation exceeded 30 seconds");
     const response = await fetch(origin + path, {
       method: body === undefined ? "GET" : "POST",
       headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.210" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
     });
     const text = await response.text();
     api.push({
@@ -171,12 +178,28 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       path: new URL(origin + path).pathname,
       status: response.status,
     });
+    const value: unknown = JSON.parse(text);
+    const refused = z
+      .object({ error: z.object({ code: z.literal("source_unavailable") }) })
+      .safeParse(value);
+    if (
+      path === "/api/publications/retain" &&
+      response.status === 429 &&
+      sourceRetries > 0 &&
+      refused.success
+    ) {
+      // Respect the DO's source admission window; retry only this idempotent,
+      // explicitly requested retention, never a wallet send or another failure.
+      assert.ok(Date.now() + 1100 < deadline, "No time remains for the bounded retention retry");
+      await delay(1100);
+      return request(path, body, expectedStatus, sourceRetries - 1, deadline);
+    }
     assert.equal(
       response.status,
       expectedStatus,
       `${path}: ${response.status} ${text.slice(0, 1000)}`,
     );
-    return JSON.parse(text) as unknown;
+    return value;
   }
   async function freshPage(index: number, cohort: string) {
     const account = accounts[index];
@@ -442,7 +465,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       z.object({ safeTxHash: digest }).parse(recovered.proposal).safeTxHash,
       proposal.safeTxHash,
     );
-    await request("/api/publications/retain", selectionRequest);
+    await request("/api/publications/retain", selectionRequest, 200, 1);
     await page
       .getByTestId("verified-publication")
       .locator("code")
