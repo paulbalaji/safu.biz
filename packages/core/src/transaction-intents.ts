@@ -21,6 +21,12 @@ export type TransactionIntentKind =
   | "safe_module_disable"
   | "safe_guard"
   | "safe_fallback"
+  | "ownable_transfer"
+  | "ownable_renounce"
+  | "ownable_accept"
+  | "access_role_grant"
+  | "access_role_revoke"
+  | "access_role_renounce"
   | "token_transfer"
   | "token_approval"
   | "operator_approval"
@@ -58,8 +64,8 @@ export interface TransactionIntents {
   actions: TransactionIntentAction[];
 }
 
-type SafeDefinition = { kind: TransactionIntentKind; title: string; abi: AbiFunction };
-const safeDefinitions: readonly SafeDefinition[] = [
+type AdministrativeDefinition = { kind: TransactionIntentKind; title: string; abi: AbiFunction };
+const safeDefinitions: readonly AdministrativeDefinition[] = [
   {
     kind: "safe_owner_add",
     title: "Add Safe owner",
@@ -101,7 +107,52 @@ const safeDefinitions: readonly SafeDefinition[] = [
     abi: parseAbiItem("function setFallbackHandler(address handler)"),
   },
 ];
-const safeCandidates = safeDefinitions.map((definition) => ({
+const administrativeDefinitions = [
+  ...safeDefinitions.map((definition) => ({ ...definition, standard: "Safe" })),
+  {
+    kind: "ownable_transfer",
+    title: "Request ownership transfer",
+    standard: "Ownable",
+    abi: parseAbiItem("function transferOwnership(address newOwner)"),
+  },
+  {
+    kind: "ownable_renounce",
+    title: "Request ownership renunciation",
+    standard: "Ownable",
+    abi: parseAbiItem("function renounceOwnership()"),
+  },
+  {
+    kind: "ownable_accept",
+    title: "Request ownership acceptance",
+    standard: "Ownable",
+    abi: parseAbiItem("function acceptOwnership()"),
+  },
+  {
+    kind: "access_role_grant",
+    title: "Request role grant",
+    standard: "AccessControl",
+    abi: parseAbiItem("function grantRole(bytes32 role, address account)"),
+  },
+  {
+    kind: "access_role_revoke",
+    title: "Request role revocation",
+    standard: "AccessControl",
+    abi: parseAbiItem("function revokeRole(bytes32 role, address account)"),
+  },
+  {
+    kind: "access_role_renounce",
+    title: "Request role renunciation",
+    standard: "AccessControl",
+    abi: parseAbiItem("function renounceRole(bytes32 role, address callerConfirmation)"),
+  },
+] satisfies readonly (AdministrativeDefinition & { standard: string })[];
+
+/** Known administrative encodings, not verified contract identities or permissions. */
+export function isAdministrativeIntentKind(kind: TransactionIntentKind | undefined): boolean {
+  return administrativeDefinitions.some((definition) => definition.kind === kind);
+}
+
+const administrativeCandidates = administrativeDefinitions.map((definition) => ({
   ...definition,
   selector: toFunctionSelector(definition.abi),
   signature: toFunctionSignature(definition.abi),
@@ -110,12 +161,14 @@ const safeCandidates = safeDefinitions.map((definition) => ({
 function adminArgument(value: unknown): string | boolean {
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "string" || typeof value === "boolean") return value;
-  throw new Error("Unsupported Safe administrative argument");
+  throw new Error("Unsupported administrative argument");
 }
 
-function safeIntent(call: CallExplanation) {
-  for (const definition of safeCandidates) {
+function administrativeIntent(call: CallExplanation) {
+  if (call.status === "incomplete") return undefined;
+  for (const definition of administrativeCandidates) {
     if (definition.selector !== call.selector) continue;
+    if (call.data.length !== 10 + definition.abi.inputs.length * 64) continue;
     try {
       const decoded = decodeFunctionData({ abi: [definition.abi], data: call.data });
       if (
@@ -130,7 +183,7 @@ function safeIntent(call: CallExplanation) {
       return {
         kind: definition.kind,
         title: definition.title,
-        interpretations: [{ standard: "Safe", signature: definition.signature }],
+        interpretations: [{ standard: definition.standard, signature: definition.signature }],
         arguments: definition.abi.inputs.map((input, index) => ({
           name: input.name || `argument${index}`,
           type: input.type,
@@ -138,7 +191,7 @@ function safeIntent(call: CallExplanation) {
         })),
       };
     } catch {
-      // A matching selector does not establish a valid encoding or a Safe call.
+      // A matching selector does not establish a valid encoding or contract behavior.
     }
   }
   return undefined;
@@ -182,11 +235,35 @@ function parameters(call: CallExplanation): DecodedArgument[] {
 }
 
 function action(call: CallExplanation): TransactionIntentAction {
-  const admin = safeIntent(call);
+  const admin = administrativeIntent(call);
   const interpreted = admin ?? candidateKind(call);
   const qualifiers: string[] = [];
-  if (admin)
-    qualifiers.push("Possible Safe administrative encoding; target identity is unverified.");
+  if (admin) {
+    const standard = admin.interpretations[0]?.standard;
+    qualifiers.push(
+      `Possible ${standard} administrative encoding; target identity is unverified. Selector collisions can encode unrelated behavior.`,
+    );
+    if (admin.kind === "ownable_transfer")
+      qualifiers.push(
+        "The target may transfer ownership immediately or start a pending two-step transfer. A zero new owner may revert or cancel a pending transfer; behavior is unverified.",
+      );
+    if (admin.kind === "ownable_renounce")
+      qualifiers.push(
+        "If accepted, owner-only access may be lost; current ownership is unverified.",
+      );
+    if (admin.kind === "ownable_accept")
+      qualifiers.push(
+        "No new owner is encoded; pending ownership and caller eligibility are unverified.",
+      );
+    if (standard === "AccessControl")
+      qualifiers.push(
+        "Role IDs are literal bytes; role privileges and current membership are unverified.",
+      );
+    if (admin.kind === "access_role_renounce")
+      qualifiers.push(
+        "The address is caller confirmation, not a replacement administrator; effective caller is unverified.",
+      );
+  }
   if (call.operation === 1)
     qualifiers.push("Delegatecall uses the caller's storage; raw value is not a native transfer.");
   if (call.path.length) qualifiers.push("Encoded child; parent wrapper behavior is unverified.");
@@ -196,15 +273,16 @@ function action(call: CallExplanation): TransactionIntentAction {
   )
     qualifiers.push("Maximum ERC-20 allowance or ERC-721 token ID; token standard is ambiguous.");
   const malformedAdmin =
-    !admin && safeCandidates.some((definition) => definition.selector === call.selector);
+    call.status !== "incomplete" &&
+    !admin &&
+    administrativeCandidates.some((definition) => definition.selector === call.selector);
   const issues = call.issues
     .filter((issue) => !admin || issue.code !== "unknown_selector")
     .map((issue) => ({ ...issue }));
   if (malformedAdmin)
     issues.push({
       code: "malformed_admin_calldata",
-      message:
-        "The complete calldata is not a canonical encoding of the Safe administrative candidate.",
+      message: "The complete calldata is not a canonical encoding of the administrative candidate.",
     });
   return {
     path: [...call.path],

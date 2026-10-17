@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { encodeFunctionData, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
+import { encodeFunctionData, getAddress, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
 import { createProposal, safeTypedData } from "./index.js";
-import { explainTransactionIntents } from "./transaction-intents.js";
+import { explainTransactionIntents, isAdministrativeIntentKind } from "./transaction-intents.js";
 
 const SAFE = "0x1111111111111111111111111111111111111111";
 const TARGET = "0x2222222222222222222222222222222222222222";
@@ -293,5 +295,251 @@ describe("canonical advisory transaction intents", () => {
     expect(JSON.stringify(input)).toBe(original);
     expect(safeTypedData(input)).toEqual(typedData);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+const administrativeVectors = z
+  .record(
+    z.string(),
+    z.strictObject({
+      kind: z.enum([
+        "ownable_transfer",
+        "ownable_renounce",
+        "ownable_accept",
+        "access_role_grant",
+        "access_role_revoke",
+        "access_role_renounce",
+      ]),
+      signature: z.string(),
+      selector: z.templateLiteral(["0x", z.string()]).transform((value): Hex => value),
+      data: z.templateLiteral(["0x", z.string()]).transform((value): Hex => value),
+      account: z.string().nullable(),
+      role: z.string().nullable(),
+    }),
+  )
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL("../test/fixtures/administrative-intents.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+  );
+
+describe("Ownable and AccessControl advisory encodings", () => {
+  it.each(Object.entries(administrativeVectors))(
+    "matches compiler-crosschecked fixture %s without authority claims",
+    (_key, vector) => {
+      expect(vector.data).toBe(
+        `${vector.selector}${vector.role?.slice(2) ?? ""}${vector.account === null ? "" : AW(vector.account).toLowerCase()}`,
+      );
+      const input = proposal(vector.data);
+      const original = JSON.stringify(input);
+      const typedData = safeTypedData(input);
+      const network = vi.fn(() => {
+        throw new Error("Unexpected provider or wallet access");
+      });
+      vi.stubGlobal("fetch", network);
+      vi.stubGlobal("ethereum", { request: network });
+      const result = explainTransactionIntents(input);
+      const action = result.actions[0];
+      expect(result).toMatchObject({
+        structuralComplete: true,
+        unknownCalls: 0,
+        safeTxHash: input.safeTxHash,
+      });
+      expect(action).toMatchObject({
+        kind: vector.kind,
+        data: vector.data,
+        target: TARGET,
+        operation: 0,
+        value: "0",
+        basis: "calldata_encoding",
+        interpretations: [
+          {
+            standard: vector.kind.startsWith("ownable_") ? "Ownable" : "AccessControl",
+            signature: vector.signature,
+          },
+        ],
+      });
+      expect(action?.title).toMatch(/^Request /);
+      expect(action?.qualifiers.join(" ")).toContain("target identity is unverified");
+      expect(action?.qualifiers.join(" ")).toContain("Selector collisions");
+      expect(action?.issues).toEqual([]);
+      expect(isAdministrativeIntentKind(vector.kind)).toBe(true);
+      if (vector.account !== null)
+        expect(action?.arguments).toContainEqual({
+          name:
+            vector.kind === "ownable_transfer"
+              ? "newOwner"
+              : vector.kind === "access_role_renounce"
+                ? "callerConfirmation"
+                : "account",
+          type: "address",
+          value: getAddress(vector.account),
+        });
+      if (vector.role !== null) {
+        expect(action?.arguments).toContainEqual({
+          name: "role",
+          type: "bytes32",
+          value: vector.role,
+        });
+        expect(action?.qualifiers.join(" ")).toContain(
+          "role privileges and current membership are unverified",
+        );
+      }
+      expect(action?.arguments).toHaveLength(
+        vector.account === null ? 0 : vector.role === null ? 1 : 2,
+      );
+      expect(JSON.stringify(input)).toBe(original);
+      expect(safeTypedData(input)).toEqual(typedData);
+      expect(explainTransactionIntents(input)).toEqual(result);
+      expect(network).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the finite catalog selectors distinct and excludes other intent kinds", () => {
+    const selectors = [
+      ...safeCalls.map(([selector]) => selector),
+      ...Object.values(administrativeVectors).map((vector) => vector.selector),
+    ];
+    expect(new Set(selectors).size).toBe(14);
+    for (const [, , kind] of safeCalls) expect(isAdministrativeIntentKind(kind)).toBe(true);
+    for (const kind of [
+      undefined,
+      "token_transfer",
+      "token_approval",
+      "operator_approval",
+      "batch",
+      "native_transfer",
+      "contract_call",
+    ] as const)
+      expect(isAdministrativeIntentKind(kind)).toBe(false);
+  });
+
+  it.each(Object.entries(administrativeVectors))(
+    "refuses every truncated prefix and trailing word of %s",
+    (_key, vector) => {
+      const invalid: Hex[] = [`${vector.data}00`, `${vector.data}${W(0)}`];
+      for (let length = 4; length < (vector.data.length - 2) / 2; length++)
+        invalid.push(`0x${vector.data.slice(2, 2 + length * 2)}`);
+      for (const data of invalid) {
+        const result = explainTransactionIntents(proposal(data));
+        expect(result.structuralComplete).toBe(false);
+        expect(result.unknownCalls).toBe(1);
+        expect(result.actions[0]).toMatchObject({
+          kind: "contract_call",
+          data,
+          arguments: [],
+          interpretations: [],
+        });
+        expect(result.actions[0]?.issues).toContainEqual(
+          expect.objectContaining({ code: "malformed_admin_calldata" }),
+        );
+      }
+      for (let length = 0; length < 4; length++) {
+        const data: Hex = `0x${vector.data.slice(2, 2 + length * 2)}`;
+        expect(
+          isAdministrativeIntentKind(explainTransactionIntents(proposal(data)).actions[0]?.kind),
+        ).toBe(false);
+      }
+    },
+  );
+
+  it.each(Object.entries(administrativeVectors).filter(([, vector]) => vector.account !== null))(
+    "refuses noncanonical address padding in %s",
+    (_key, vector) => {
+      const start = vector.role === null ? 10 : 74;
+      for (let index = 0; index < 12; index++) {
+        const at = start + index * 2;
+        const data: Hex = `0x${vector.data.slice(2, at)}01${vector.data.slice(at + 2)}`;
+        const result = explainTransactionIntents(proposal(data));
+        expect(result.structuralComplete).toBe(false);
+        expect(result.actions[0]).toMatchObject({ kind: "contract_call", data, arguments: [] });
+      }
+    },
+  );
+
+  it("keeps zero ownership transfer ambiguous and renunciation/caller confirmation qualified", () => {
+    const transferZero = administrativeVectors.transferZero;
+    const renounce = administrativeVectors.renounceOwnership;
+    const accept = administrativeVectors.accept;
+    const roleRenounce = administrativeVectors.renounceRole;
+    if (!transferZero || !renounce || !accept || !roleRenounce) throw new Error("Missing fixture");
+    const qualifiers = (data: Hex) =>
+      explainTransactionIntents(proposal(data)).actions[0]?.qualifiers.join(" ");
+    expect(qualifiers(transferZero.data)).toContain("pending two-step transfer");
+    expect(qualifiers(transferZero.data)).toContain("revert or cancel");
+    expect(qualifiers(renounce.data)).toContain("owner-only access may be lost");
+    expect(qualifiers(accept.data)).toContain("No new owner is encoded");
+    expect(qualifiers(roleRenounce.data)).toContain(
+      "caller confirmation, not a replacement administrator",
+    );
+  });
+
+  it("does not promote canonical administrative bytes after the structural byte budget is exhausted", () => {
+    const vector = administrativeVectors.transfer;
+    if (!vector) throw new Error("Missing fixture");
+    // The two wrappers and first child leave five bytes in the 256 KiB shared budget.
+    const unknown: Hex = `0xdeadbeef${"aa".repeat(87119)}`;
+    const data = batch(entry(batch(entry(unknown) + entry(vector.data)), 1));
+    const result = explainTransactionIntents(proposal(data, 1));
+    expect(result.structuralComplete).toBe(false);
+    const last = result.actions.at(-1);
+    expect(last).toMatchObject({
+      path: [0, 1],
+      kind: "contract_call",
+      data: vector.data,
+      arguments: [],
+    });
+    expect(last?.issues).toContainEqual(expect.objectContaining({ code: "byte_limit" }));
+    expect(last?.issues.some((issue) => issue.code === "malformed_admin_calldata")).toBe(false);
+  });
+
+  it("preserves all literal role bits and does not infer role labels or privileges", () => {
+    for (let bit = 0; bit < 256; bit++) {
+      const role = `0x${W(1n << BigInt(bit))}`;
+      const result = explainTransactionIntents(proposal(`0x2f2ff15d${role.slice(2)}${AW(OWNER)}`));
+      expect(result.actions[0]?.arguments[0]).toEqual({
+        name: "role",
+        type: "bytes32",
+        value: role,
+      });
+      expect(result.actions[0]?.title).toBe("Request role grant");
+    }
+  });
+
+  it("preserves ordering, delegatecall uncertainty, unknown neighbors and capped structural coverage", () => {
+    const calls = Object.values(administrativeVectors).slice(0, 6);
+    const packed = calls.map((vector) => entry(vector.data, 1)).join("") + entry("0xdeadbeef");
+    const result = explainTransactionIntents(proposal(batch(packed), 1, "19"));
+    expect(result.actions.map((action) => action.kind)).toEqual([
+      "batch",
+      ...calls.map((vector) => vector.kind),
+      "contract_call",
+    ]);
+    expect(result.unknownCalls).toBe(1);
+    for (const [index, vector] of calls.entries()) {
+      expect(result.actions[index + 1]).toMatchObject({ path: [index], data: vector.data });
+      expect(result.actions[index + 1]?.title).toMatch(/^Delegatecall:/);
+      expect(result.actions[index + 1]?.qualifiers.join(" ")).toContain(
+        "parent wrapper behavior is unverified",
+      );
+      expect(result.actions[index + 1]?.qualifiers.join(" ")).toContain(
+        "raw value is not a native transfer",
+      );
+    }
+    const first = calls[0];
+    if (!first) throw new Error("Missing fixture");
+    const limited = explainTransactionIntents(proposal(batch(entry(first.data).repeat(128)), 1));
+    expect(limited.structuralComplete).toBe(false);
+    expect(limited.actions).toHaveLength(128);
+    let nested: Hex = first.data;
+    for (let depth = 0; depth < 6; depth++) nested = batch(entry(nested, 1));
+    const depthCapped = explainTransactionIntents(proposal(nested, 1));
+    expect(depthCapped.structuralComplete).toBe(false);
+    expect(depthCapped.actions.some((action) => isAdministrativeIntentKind(action.kind))).toBe(
+      false,
+    );
   });
 });

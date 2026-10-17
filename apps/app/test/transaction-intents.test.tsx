@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createProposal, decodeFunctionCandidates, type FunctionCandidates } from "@safu/core";
+import {
+  createProposal,
+  decodeFunctionCandidates,
+  normalizeContractAbi,
+  contractAbiEvidenceSchema,
+  type FunctionCandidates,
+  type ContractAbiEvidence,
+} from "@safu/core";
 import { encodeFunctionData, parseAbi, zeroAddress, type Hex } from "viem";
 import { summarizeTransaction } from "../src/transaction-summary.js";
 import { TransactionIntentActions } from "../src/components/TransactionIntentActions.js";
@@ -155,4 +162,193 @@ describe("shared advisory transaction meanings", () => {
       }
     },
   );
+});
+
+const accessAbi = parseAbi([
+  "function transferOwnership(address newOwner)",
+  "function renounceOwnership()",
+  "function acceptOwnership()",
+  "function grantRole(bytes32 role,address account)",
+  "function revokeRole(bytes32 role,address account)",
+  "function renounceRole(bytes32 role,address callerConfirmation)",
+]);
+const role: Hex = `0x${"ab".repeat(32)}`;
+const accessCalls = [
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
+    "Request ownership transfer",
+    owner,
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "renounceOwnership" }),
+    "Request ownership renunciation",
+    "owner-only functionality may become unavailable",
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "acceptOwnership" }),
+    "Request ownership acceptance",
+    "execution caller",
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "grantRole", args: [role, owner] }),
+    "Request role grant",
+    role,
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "revokeRole", args: [role, owner] }),
+    "Request role revocation",
+    role,
+  ],
+  [
+    encodeFunctionData({ abi: accessAbi, functionName: "renounceRole", args: [role, owner] }),
+    "Request role renunciation",
+    "effective caller",
+  ],
+] as const;
+
+describe("ownership and role request presentation", () => {
+  it.each(accessCalls)("keeps queue and details consistent for %s", (data, title, detail) => {
+    const input = proposal(data);
+    expect(summarizeTransaction(input)).toMatchObject({ title, status: "candidate" });
+    const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
+    expect(html).toContain(title);
+    expect(html).toContain(detail);
+    expect(html).not.toContain("rather than this Safe");
+    expect(html).not.toContain('data-testid="transaction-explanation"');
+    expect(html).toContain("target identity is unverified");
+    expect(html).toContain(input.safeTxHash);
+    expect(html).toContain(input.transaction.data);
+    expect(html).not.toContain("DEFAULT_ADMIN_ROLE");
+  });
+  it("keeps zero-address transfer valid and makes cancellation/rejection ambiguity visible", () => {
+    const input = proposal(
+      encodeFunctionData({
+        abi: accessAbi,
+        functionName: "transferOwnership",
+        args: [zeroAddress],
+      }),
+    );
+    const html = renderToStaticMarkup(<TransactionIntentActions proposal={input} />);
+    expect(html).toContain('data-testid="zero-owner-warning"');
+    expect(html).toContain("cancel a pending two-step transfer or be rejected");
+    expect(html.indexOf('data-testid="zero-owner-warning"')).toBeLessThan(html.indexOf("<details"));
+  });
+  it.each(accessCalls)("preserves delegatecall and original bytes for %s", (data) => {
+    const input = proposal(data, 1, "19");
+    const before = JSON.stringify(input);
+    const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
+    expect(summarizeTransaction(input).title).toBe("Delegatecall");
+    expect(html).toContain("Delegatecall:");
+    expect(html).toContain("Delegatecall runs target code using the Safe");
+    expect(html).toContain("Raw value (not forwarded)");
+    expect(JSON.stringify(input)).toBe(before);
+  });
+  it("rejects trailing administrative bytes instead of promoting the request", () => {
+    const first = accessCalls[0];
+    if (!first) throw new Error("Fixture missing");
+    const input = proposal(`${first[0]}00`);
+    expect(summarizeTransaction(input).title).toBe("Contract call");
+    expect(renderToStaticMarkup(<TransactionIntentActions proposal={input} />)).toBe("");
+  });
+});
+
+it("retains rebound directory evidence secondarily for an administrative request", () => {
+  const input = proposal(
+    encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
+  );
+  const supplied = decodeFunctionCandidates(input.transaction.data, {
+    schemaVersion: "safu.function-signatures.v1",
+    source: "4byte.directory",
+    selector: input.transaction.data.slice(0, 10),
+    retrievedAt: "2026-10-17T00:00:00Z",
+    complete: true,
+    signatures: [{ signature: "transferOwnership(address)", sourceRecordId: "123" }],
+  });
+  const argument = supplied.candidates[0]?.arguments[0];
+  if (!argument) throw new Error("Missing candidate");
+  argument.value = zeroAddress;
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} functionEvidence={supplied} />,
+  );
+  expect(html).toContain("Request ownership transfer");
+  expect(html).toContain('data-testid="intent-directory-evidence"');
+  expect(html).toContain("transferOwnership(address)");
+  expect(html).toContain(owner);
+  expect(html).not.toContain(zeroAddress);
+  expect(html.indexOf('data-testid="intent-directory-evidence"')).toBeGreaterThan(
+    html.indexOf("<details"),
+  );
+  const refused = renderToStaticMarkup(
+    <TransactionIntentActions
+      proposal={input}
+      functionEvidence={{ ...supplied, calldataHash: `0x${"aa".repeat(32)}` }}
+    />,
+  );
+  expect(refused).not.toContain('data-testid="intent-directory-evidence"');
+  expect(refused).toContain("could not be rebound");
+});
+
+it("keeps multiple compatible directory interpretations available without selecting a meaning", () => {
+  const input = proposal(`0x42966c68${"00".repeat(32)}`);
+  const supplied = decodeFunctionCandidates(input.transaction.data, {
+    schemaVersion: "safu.function-signatures.v1",
+    source: "4byte.directory",
+    selector: "0x42966c68",
+    retrievedAt: "2026-10-17T00:00:00Z",
+    complete: true,
+    signatures: [
+      { signature: "burn(uint256)", sourceRecordId: "1" },
+      { signature: "collate_propagate_storage(bytes16)", sourceRecordId: "2" },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} functionEvidence={supplied} />,
+  );
+  expect(html).toContain("Compatible interpretations");
+  expect(html).toContain("burn(uint256)");
+  expect(html).toContain("collate_propagate_storage(bytes16)");
+  expect(summarizeTransaction(input, { functionEvidence: supplied }).title).toBe("Contract call");
+});
+
+it("preserves existing source-associated ABI arguments without treating association as dispatch", () => {
+  const input = proposal(
+    encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
+  );
+  const supplied = contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: input.chainId,
+    address: target,
+    blockNumber: "123",
+    blockHash: `0x${"11".repeat(32)}`,
+    runtimeCodeHash: `0x${"22".repeat(32)}`,
+    ...normalizeContractAbi(parseAbi(["function transferOwnership(address proposedOwner)"])),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: "2026-10-17T00:00:00Z",
+    },
+  });
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} frozenContractEvidence={supplied} />,
+  );
+  expect(html).toContain("Request ownership transfer");
+  expect(html).toContain('data-testid="intent-contract-evidence"');
+  expect(html).toContain("proposedOwner");
+  expect(html).toContain(owner);
+  expect(html).toContain("does not establish proxy dispatch or effects");
+  expect(html.indexOf('data-testid="intent-contract-evidence"')).toBeGreaterThan(
+    html.indexOf("<details"),
+  );
+  for (const invalid of [
+    { ...supplied, address: owner },
+    { ...supplied, chainId: 2 },
+    { ...supplied, abiDigest: `0x${"33".repeat(32)}` },
+  ] satisfies ContractAbiEvidence[]) {
+    const refused = renderToStaticMarkup(
+      <TransactionIntentActions proposal={input} frozenContractEvidence={invalid} />,
+    );
+    expect(refused).not.toContain('data-testid="intent-contract-evidence"');
+    expect(refused).toContain('data-testid="intent-contract-refusal"');
+  }
 });

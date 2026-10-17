@@ -1,13 +1,16 @@
-import { formatUnits } from "viem";
+import { formatUnits, zeroAddress } from "viem";
 import type { NativeCurrency } from "../proposals.js";
 import { useMemo } from "react";
 import {
   explainTransactionIntents,
+  isAdministrativeIntentKind,
+  decodeContractAbiCandidates,
+  type ContractAbiEvidence,
   type SafeProposal,
   type FunctionCandidates,
   type TransactionIntentAction,
 } from "@safu/core";
-import { activityFunctionCandidate } from "../activity-interpretation.js";
+import { activityFunctionCandidates } from "../activity-interpretation.js";
 import { functionArgumentText } from "../function-argument.js";
 import "./TransactionIntentActions.css";
 
@@ -30,6 +33,18 @@ function intentText(action: TransactionIntentAction) {
       return `Set the transaction guard to ${argument("guard")}.`;
     case "safe_fallback":
       return `Set the fallback handler to ${argument("handler")}.`;
+    case "ownable_transfer":
+      return `Request ownership transfer to ${argument("newOwner")}. The target may transfer immediately or start a pending two-step transfer.`;
+    case "ownable_renounce":
+      return "Request renunciation of contract ownership.";
+    case "ownable_accept":
+      return "Request acceptance of pending ownership by the execution caller.";
+    case "access_role_grant":
+      return `Request role ${argument("role")} for account ${argument("account")}.`;
+    case "access_role_revoke":
+      return `Request removal of role ${argument("role")} from account ${argument("account")}.`;
+    case "access_role_renounce":
+      return `Request renunciation of role ${argument("role")} by ${argument("callerConfirmation")}. This parameter confirms the effective caller in OpenZeppelin AccessControl.`;
     default:
       return undefined;
   }
@@ -40,20 +55,44 @@ export function TransactionIntentActions({
   proposal,
   functionEvidence,
   currency,
+  frozenContractEvidence,
 }: {
   proposal: SafeProposal;
   functionEvidence?: FunctionCandidates | undefined;
   currency?: NativeCurrency | undefined;
+  frozenContractEvidence?: ContractAbiEvidence | undefined;
 }) {
   const analysis = useMemo(() => explainTransactionIntents(proposal), [proposal]);
-  const candidate = useMemo(
-    () => activityFunctionCandidate(proposal, functionEvidence),
+  const directory = useMemo(
+    () => activityFunctionCandidates(proposal, functionEvidence),
     [proposal, functionEvidence],
   );
+  const candidate =
+    directory?.complete && directory.candidates.length === 1 ? directory.candidates[0] : undefined;
+  const contract = useMemo(() => {
+    if (!frozenContractEvidence) return { decoded: undefined, refused: false };
+    try {
+      return {
+        decoded: decodeContractAbiCandidates(
+          {
+            chainId: proposal.chainId,
+            address: proposal.transaction.to,
+            data: proposal.transaction.data,
+          },
+          frozenContractEvidence,
+        ),
+        refused: false,
+      };
+    } catch {
+      return { decoded: undefined, refused: true };
+    }
+  }, [proposal, frozenContractEvidence]);
   const root = analysis.actions[0];
-  const administrative = root?.kind.startsWith("safe_");
+  const administrative = isAdministrativeIntentKind(root?.kind);
+  const safeAdministrative = root?.kind.startsWith("safe_");
   const leaves = analysis.actions.filter((action) => action.kind !== "batch");
-  if (!root || (!administrative && !candidate && root.kind !== "batch")) return null;
+  const multiple = (directory?.candidates.length ?? 0) > 1;
+  if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
   return (
     <section
       className="transaction-intent-actions"
@@ -66,13 +105,30 @@ export function TransactionIntentActions({
             ? root.title
             : candidate
               ? `${root.operation === 1 ? "Delegatecall: " : ""}${candidate.signature.split("(")[0]}`
-              : "Encoded actions"}
+              : root.kind === "batch"
+                ? "Encoded actions"
+                : root.operation === 1
+                  ? "Delegatecall interpretations"
+                  : "Compatible interpretations"}
         </strong>
         <span className="intent-basis">
           {candidate && !administrative ? "Directory candidate" : "Calldata interpretation"}
         </span>
       </div>
       {administrative && <p className="intent-description">{intentText(root)}</p>}
+      {root.kind === "ownable_renounce" && (
+        <p className="intent-description" data-testid="ownership-renunciation-warning">
+          If this target implements Ownable, owner-only functionality may become unavailable.
+        </p>
+      )}
+      {root.kind === "ownable_transfer" &&
+        root.arguments.some(
+          (argument) => argument.name === "newOwner" && argument.value === zeroAddress,
+        ) && (
+          <p className="intent-description" data-testid="zero-owner-warning">
+            A zero new owner may cancel a pending two-step transfer or be rejected by the target.
+          </p>
+        )}
       {root.value !== "0" && (
         <p data-testid="intent-native-value" className="intent-native-value">
           <span>
@@ -85,7 +141,7 @@ export function TransactionIntentActions({
           </strong>
         </p>
       )}
-      {administrative && root.target !== proposal.safe && (
+      {safeAdministrative && root.target !== proposal.safe && (
         <p className="intent-target-note">
           Targets <code>{root.target}</code>, rather than this Safe. This encoding does not
           establish the target's behavior.
@@ -139,9 +195,69 @@ export function TransactionIntentActions({
         {root.qualifiers.map((qualifier) => (
           <p key={qualifier}>{qualifier}</p>
         ))}
-        {candidate && (
+        {candidate && !administrative && (
           <p>
             {functionEvidence?.source} · {candidate.signature} · {functionEvidence?.retrievedAt}
+          </p>
+        )}
+        {(administrative || multiple) && directory && (
+          <div data-testid="intent-directory-evidence">
+            <p>
+              {directory.complete ? "Available" : "Partial"} directory interpretations ·{" "}
+              {directory.source} · {directory.retrievedAt}. Other interpretations may exist.
+            </p>
+            {directory.candidates.map((alternative) => (
+              <div key={`${alternative.signature}:${alternative.sourceRecordId}`}>
+                <code>{alternative.signature}</code>
+                <dl className="intent-arguments">
+                  {alternative.arguments.map((argument, index) => (
+                    <div key={index}>
+                      <dt>
+                        Argument {index + 1} · {argument.type}
+                      </dt>
+                      <dd>
+                        <pre>{functionArgumentText(argument)}</pre>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+        )}
+        {administrative && functionEvidence && !directory && (
+          <p>Supplied directory evidence could not be rebound to this calldata.</p>
+        )}
+        {administrative && contract.decoded && (
+          <div data-testid="intent-contract-evidence">
+            <p>
+              Source-associated ABI interpretations · {contract.decoded.source.provider} · Block{" "}
+              {contract.decoded.blockNumber}
+              {contract.decoded.complete ? "" : " · Partial"}. ABI association does not establish
+              proxy dispatch or effects.
+            </p>
+            {contract.decoded.candidates.map((alternative, candidateIndex) => (
+              <div key={`${alternative.signature}:${candidateIndex}`}>
+                <code>{alternative.signature}</code>
+                <dl className="intent-arguments">
+                  {alternative.arguments.map((argument, index) => (
+                    <div key={index}>
+                      <dt>
+                        {argument.name || `Argument ${index + 1}`} · {argument.type}
+                      </dt>
+                      <dd>
+                        <pre>{functionArgumentText(argument)}</pre>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+        )}
+        {administrative && contract.refused && (
+          <p data-testid="intent-contract-refusal">
+            Supplied ABI evidence does not match this calldata or context.
           </p>
         )}
         {root.interpretations.map((item) => (

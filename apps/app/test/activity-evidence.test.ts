@@ -311,3 +311,37 @@ describe("finite activity selector evidence", () => {
     expect(lookup).toHaveBeenCalledTimes(7);
   });
 });
+
+it("does not spend external lookup attempts on recognized ownership or role requests", async () => {
+  const accessAbi = parseAbi([
+    "function transferOwnership(address newOwner)",
+    "function renounceOwnership()",
+    "function acceptOwnership()",
+    "function grantRole(bytes32 role,address account)",
+    "function revokeRole(bytes32 role,address account)",
+    "function renounceRole(bytes32 role,address callerConfirmation)",
+  ]);
+  const role: Hex = `0x${"ab".repeat(32)}`;
+  const proposals = [
+    proposal(
+      encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [target] }),
+    ),
+    proposal(encodeFunctionData({ abi: accessAbi, functionName: "renounceOwnership" })),
+    proposal(encodeFunctionData({ abi: accessAbi, functionName: "acceptOwnership" })),
+    ...(["grantRole", "revokeRole", "renounceRole"] as const).map((functionName) =>
+      proposal(encodeFunctionData({ abi: accessAbi, functionName, args: [role, target] })),
+    ),
+  ];
+  const lookup = vi.fn(async (selector: string) => {
+    throw new Error(`No lookup for built-in requests: ${selector}`);
+  });
+  const enrichment = new ActivityEvidence(lookup);
+  enrichment.update(input(proposals), vi.fn());
+  await turn();
+  expect(lookup).not.toHaveBeenCalled();
+  const unknown = proposal(data("unrecognizedRequest()"), "7");
+  enrichment.update(input([...proposals, unknown]), vi.fn());
+  await turn();
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(lookup.mock.calls[0]?.[0]).toBe(unknown.transaction.data);
+});

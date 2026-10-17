@@ -72,6 +72,7 @@ export {
 
 export {
   explainTransactionIntents,
+  isAdministrativeIntentKind,
   type TransactionIntents,
   type TransactionIntentAction,
   type TransactionIntentKind,

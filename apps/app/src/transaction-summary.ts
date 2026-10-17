@@ -1,6 +1,7 @@
 import {
   decodeProposal,
   explainTransactionIntents,
+  isAdministrativeIntentKind,
   type FunctionCandidates,
   parseProposal,
   safeTokenSnapshotSchema,
@@ -105,7 +106,7 @@ export function summarizeTransaction(
     return { ...base, title: root.value === "0" ? "Call address" : "Native transfer" };
   if (!candidate && root.status !== "incomplete") {
     const intent = explainTransactionIntents(proposal).actions[0];
-    if (intent?.kind.startsWith("safe_"))
+    if (intent && isAdministrativeIntentKind(intent.kind))
       return {
         ...base,
         title: intent.title,
