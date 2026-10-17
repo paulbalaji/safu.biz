@@ -124,7 +124,7 @@ the 24 browser cases now include zero, dust and large native balances.
       PR and exact-main checks and deployed as Worker
       `547344b4-3d76-48d1-b6bf-f916f187deaa`. Both HTTPS origins serve matching
       assets; live Safe and canonical draft checks passed.
-- [ ] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
+- [x] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
       contract used by an existing Safe has a source record with no direct ABI but
       an exact 45-byte clone runtime and a source-matched implementation. Preserve
       the signed target, same-block code association, bounded lookup and explicit
@@ -132,7 +132,11 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation, full local checks, independent substrate review, public
       finalized/source verification and native/Chromium/WebKit consumer fixtures
       passed. Independent automatic-consumer and integration review passed;
-      protected CI and release gates remain.
+      PR #74 passed all seven PR and exact-main checks and deployed as Worker
+      `d3ef9513-5f00-4556-815c-32cb7f758d02`. Both HTTPS origins serve matching
+      assets and returned complete synthetic rewards-call decoding through the
+      live implementation-ABI endpoint. Live Safe, draft and protected runtime
+      reads passed; retained imports and publication remain disabled.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
@@ -144,7 +148,15 @@ the 24 browser cases now include zero, dust and large native balances.
       pending ages and History date groups, with an explicit unknown-date state.
       Keep nonce ordering and source provenance; a reported date must not imply a
       verified receipt. Cover invalid/future dates, timezone boundaries and mobile
-      reflow without new API reads.
+      reflow without new API reads. Implementation, 69 focused tests, full local
+      checks, independent date/DST review and Chromium/WebKit activity fixtures
+      passed. The branch is integrated with PR #74; protected CI, release and
+      live verification remain.
+- [ ] Preserve user navigation and transaction-file/address inputs during slow
+      network-catalog startup. The shared navigation owner now claims explicit
+      transitions before bootstrap can replay them. Chromium/WebKit held-response
+      regressions reproduce the former loss and pass after the fix; protected CI
+      and rollout remain.
 - [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
       with origin/chain/method permissions and revocation.
 - [ ] After durable cold-link retrieval, add optional transaction context,
@@ -153,6 +165,19 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Continue visual passes over every route: density, typography, hover/focus,
       modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
       Safe workflows without importing upselling or irrelevant technical controls.
+- [ ] Deduplicate asset refresh after returning to a hidden tab. The unchanged
+      deployed release's controlled eight-token fixture made ten/twelve token
+      reads and two price requests, plus one native-balance read, across Chromium
+      and WebKit. Investigate foreground/revision ownership, retain cancellation
+      and fresh block contexts, then prove one intended refresh per target. This
+      predates the Overview age display and remains a tracked performance issue.
+- [ ] Remove repeated canonical parsing/decoding from Review, details and unknown
+      summaries through one shared, fully bound core analysis result. A synthetic
+      Chromium investigation found ordinary one/eight/32-action batches fast,
+      while a near-128-KiB node-capped Review took about 58 ms median on the local
+      M3 Pro. Preserve refusal/output semantics and authority boundaries, then
+      rerun the same benchmark before considering lazy rendering. This is local
+      decision evidence, not a production latency or heap-allocation claim.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.

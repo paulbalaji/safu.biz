@@ -11,7 +11,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, webkit, type BrowserContext, type Page } from "playwright";
 import { createProposal, parseProposal, safeTypedData } from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
@@ -28,6 +28,8 @@ import { privateKeyToAccount } from "viem/accounts";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
 const output = process.env.SAFU_ACTIVITY_SCREENSHOTS;
+const engine = process.env.SAFU_ACTIVITY_BROWSER ?? "chromium";
+if (engine !== "chromium" && engine !== "webkit") throw new Error("Choose chromium or webkit");
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error(
     "Set SAFU_ACTIVITY_SCREENSHOTS to an absolute scratch directory outside the repo",
@@ -172,6 +174,7 @@ const tokenSetupReads: { scenario: string; document: string; chainId: number; sa
 const tokenSetupKeys = new Set<string>();
 const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
 const expandedWindowReads = new Set<number>();
+const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
 function expandedWindow(entry: { scenario: string; path: string; query: string }) {
   const query = new URLSearchParams(entry.query);
   return (
@@ -195,6 +198,8 @@ interface Scenario {
   release?: () => void;
   entered?: boolean;
   discovery?: boolean;
+  clock?: number;
+  dateForegroundReturn?: boolean;
 }
 const sourceReads = (scenario: Scenario) =>
   ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
@@ -257,8 +262,10 @@ async function start(
   context: BrowserContext,
   scenario: Scenario,
   seed: "none" | "saved" | "corrupt" = "saved",
+  seedPages: SafeImportPage[] = initialPages,
 ) {
   const page = await context.newPage();
+  if (scenario.clock !== undefined) await page.clock.install({ time: scenario.clock });
   const fixturePageId = ++fixturePage;
   let documentRevision = 0;
   page.on("request", (request) => {
@@ -271,7 +278,9 @@ async function start(
       documentRevision += 1;
   });
   page.setDefaultTimeout(10_000);
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) =>
+    errors.push(`${scenario.name} (${new URL(page.url()).pathname}): ${error.message}`),
+  );
   await page.exposeFunction("unexpectedActivityWallet", (input: unknown) => {
     if (
       scenario.discovery &&
@@ -307,7 +316,24 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    if (url.pathname === "/api/token-discovery") {
+    if (dateScenarios.has(scenario.name)) {
+      assert.ok(
+        ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname),
+      );
+      const previous = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.ok(
+        previous.length < (scenario.dateForegroundReturn ? 6 : 5),
+        `Exactly bounded setup for each new dates scenario: ${JSON.stringify([...previous, { path: url.pathname, query: url.search }])}`,
+      );
+      assert.ok(
+        previous.filter((entry) => entry.path === url.pathname).length <
+          (url.pathname === "/api/chains" ||
+          (url.pathname === "/api/balance" && scenario.dateForegroundReturn)
+            ? 2
+            : 1),
+        "Dates add no requests; returning to foreground retains the existing one-balance refresh",
+      );
+    } else if (url.pathname === "/api/token-discovery") {
       unsupportedTokenDiscoveryFixture(url); // Exact first-page keys; no cursor or malformed query.
       assert.equal(url.searchParams.get("chainId"), "31337");
       const requested = url.searchParams.get("safe");
@@ -332,7 +358,10 @@ async function start(
       expandedWindowReads.add(offset);
     } else {
       const existingClassReads = ledger.filter(
-        (entry) => entry.path !== "/api/token-discovery" && !expandedWindow(entry),
+        (entry) =>
+          entry.path !== "/api/token-discovery" &&
+          !expandedWindow(entry) &&
+          !dateScenarios.has(entry.scenario),
       ).length;
       assert.ok(
         existingClassReads < 230,
@@ -461,7 +490,12 @@ async function start(
       json: { error: { code: "not_found", message: "Unexpected fixture request" } },
     });
   });
+  // Finish the first document's setup before seeding and replacing that document.
+  const initialChains = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/chains" && response.ok(),
+  );
   await page.goto(origin);
+  await (await initialChains).finished();
   if (seed !== "none") {
     await page.evaluate(
       (input) => {
@@ -488,7 +522,7 @@ async function start(
               }),
         );
       },
-      { bookmarkKey, activityKey, bookmark, initialPages, seed },
+      { bookmarkKey, activityKey, bookmark, initialPages: seedPages, seed },
     );
     await page.reload();
   }
@@ -601,8 +635,172 @@ async function activityReadFault(page: Page, enabled: boolean) {
 }
 
 try {
-  const activeBrowser = await chromium.launch();
+  const activeBrowser = await (engine === "webkit" ? webkit : chromium).launch();
   browser = activeBrowser;
+  await [320, 390, 1280].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    const context = await activeBrowser.newContext({
+      viewport: { width, height: 900 },
+      timezoneId: "Europe/London",
+    });
+    try {
+      const scenario: Scenario = {
+        name: `source-dates-${width}`,
+        mode: "current",
+        status: "ok",
+        clock: Date.parse("2026-10-17T12:00:00Z"),
+      };
+      const dated = (nonce: string, executionDate: string | null): SafeImportRow => ({
+        ...historyRow,
+        proposal: createProposal({
+          chainId: proposal.chainId,
+          safe,
+          transaction: { ...historyRow.proposal.transaction, nonce },
+        }),
+        source: { ...historyRow.source, executionDate },
+      });
+      const historicalRows = [
+        dated("2", null),
+        dated("3", "2027-01-01T00:00:00Z"),
+        dated("4", "2026-10-15T12:00:00Z"),
+        dated("5", "2026-10-16T20:00:00Z"),
+        dated("6", "2026-10-16T23:30:00Z"),
+      ];
+      const seeds = [
+        safeImportPageSchema.parse({
+          ...sourcePage("pending"),
+          nextOffset: null,
+          hasMore: false,
+          rows: [
+            { ...mainRow, source: { ...mainRow.source, submissionDate: "2026-10-17T11:59:00Z" } },
+            {
+              ...competingRow,
+              source: { ...competingRow.source, submissionDate: "2026-10-17T12:01:00Z" },
+            },
+          ],
+        }),
+        ...[0, 2, 4].map((offset) => {
+          const rows = historicalRows.slice(offset, offset + 2);
+          return safeImportPageSchema.parse({
+            ...sourcePage("history"),
+            offset,
+            rows,
+            examined: rows.length,
+          });
+        }),
+      ];
+      const page = await start(context, scenario, "saved", seeds);
+      // Overview deliberately cancels deferred discovery when it becomes inactive.
+      // Settle this fixture's existing asset setup before testing date-only reads.
+      const assetSetup = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/token-discovery" &&
+          url.searchParams.get("chainId") === "31337" &&
+          url.searchParams.get("safe") === safe
+        );
+      });
+      const nativeSetup = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/balance" &&
+          url.searchParams.get("chainId") === "31337" &&
+          url.searchParams.get("address") === safe
+        );
+      });
+      await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+      await Promise.all([assetSetup, nativeSetup]);
+      await openSaved(page);
+      const pending = page.getByTestId("safe-activity-pending");
+      const row = pending.locator(`[data-proposal-hash="${proposal.safeTxHash}"]`);
+      await row.getByText("Submitted 1m ago", { exact: true }).waitFor();
+      await pending.getByText("Future source date", { exact: true }).waitFor();
+      await waitForQuiet(page);
+      const reads = ledger.filter((entry) => entry.scenario === scenario.name).length;
+      assert.equal(
+        reads,
+        5,
+        `Two chain loads, Safe, native balance and one token-discovery setup: ${JSON.stringify(ledger.filter((entry) => entry.scenario === scenario.name))}`,
+      );
+      await page.clock.fastForward(60_000);
+      await row.getByText("Submitted 2m ago", { exact: true }).waitFor();
+      assert.equal(
+        ledger.filter((entry) => entry.scenario === scenario.name).length,
+        reads,
+        "Age refresh adds no API request",
+      );
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await page.clock.fastForward(120_000);
+      assert.match((await row.textContent()) ?? "", /Submitted 2m ago/);
+      scenario.dateForegroundReturn = true;
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          value: "visible",
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await row.getByText("Submitted 4m ago", { exact: true }).waitFor();
+      await waitForQuiet(page);
+      assert.equal(ledger.filter((entry) => entry.scenario === scenario.name).length, 6);
+      await page.screenshot({
+        path: resolve(output, `source-dates-queue-${width}.png`),
+        fullPage: true,
+      });
+      await openActivityCategory(page, "history");
+      const history = page.getByTestId("safe-activity-history");
+      assert.deepEqual(await history.locator(".safe-activity-date-divider h3").allTextContents(), [
+        "17 October 2026",
+        "16 October 2026",
+        "15 October 2026",
+        "Future source dates",
+        "Execution date unavailable",
+      ]);
+      assert.deepEqual(await history.locator(".safe-activity-nonce > span").allTextContents(), [
+        "#6",
+        "#5",
+        "#4",
+        "#3",
+        "#2",
+      ]);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await page.screenshot({
+        path: resolve(output, `source-dates-history-default-${width}.png`),
+        fullPage: true,
+      });
+      await history
+        .getByTestId("safe-activity-row")
+        .first()
+        .getByTestId("toggle-activity-summary")
+        .focus();
+      await page.keyboard.press("Enter");
+      const source = history
+        .getByTestId("safe-activity-row")
+        .first()
+        .locator(".safe-activity-row-details");
+      await source.locator("summary").click();
+      await source.getByText("2026-10-16T23:30:00Z", { exact: true }).waitFor();
+      assert.equal(sourceReads(scenario).length, 0);
+      assert.equal(inspectReads(scenario).length, 0);
+      await page.screenshot({
+        path: resolve(output, `source-dates-history-${width}.png`),
+        fullPage: true,
+      });
+      measurements.push({
+        scenario: scenario.name,
+        engine,
+        width,
+        reads,
+        sourceReads: 0,
+        inspectReads: 0,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
   await (["open", "more", "unknown-queue"] as const).reduce<Promise<void>>(
     async (previous, action) => {
       await previous;

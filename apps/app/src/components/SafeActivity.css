@@ -503,3 +503,27 @@
     grid-row: 4;
   }
 }
+
+.safe-activity-date-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+.safe-activity-transactions .safe-activity-candidates {
+  grid-column: 1 / -1;
+  line-height: 1.5;
+}
+.safe-activity-age {
+  white-space: nowrap;
+}
+.safe-activity-transactions .safe-activity-list > li.safe-activity-date-divider {
+  display: block;
+  border: 0;
+  padding: 8px 0 2px;
+  background: transparent;
+}
+.safe-activity-date-divider h3 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}

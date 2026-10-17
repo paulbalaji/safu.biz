@@ -13,6 +13,12 @@ import { downloadJson } from "../proposals.js";
 import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
 import { useActivityEvidence, activityEvidenceKey } from "../use-activity-evidence.js";
 import { summarizeTransaction } from "../transaction-summary.js";
+import {
+  historyDateRows,
+  sourceDate,
+  sourceDateDetails,
+  submissionAge,
+} from "../activity-dates.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
 import { Icon } from "../Icon.js";
 import "./SafeActivity.css";
@@ -115,6 +121,23 @@ function ScopedSafeActivity({
   const hasTabs = layout === "transactions" && selectedHash === undefined;
   const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
   const selectedKind = routedKind ?? localKind;
+  const [dateNow, setDateNow] = useState(Date.now);
+  useEffect(() => {
+    if (!active || layout !== "transactions") return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function synchronize() {
+      clearInterval(timer);
+      setDateNow(Date.now());
+      if (document.visibilityState === "visible" && selectedKind === "pending" && !selectedHash)
+        timer = setInterval(() => setDateNow(Date.now()), 60_000);
+    }
+    synchronize();
+    document.addEventListener("visibilitychange", synchronize);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", synchronize);
+    };
+  }, [active, layout, selectedKind, selectedHash]);
   const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
   const [downloadError, setDownloadError] = useState<string>();
   const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();
@@ -392,7 +415,7 @@ function ScopedSafeActivity({
             : lastAttempt?.status !== "ok"
               ? lastAttempt
               : undefined;
-        const rows = displayed
+        const orderedRows = displayed
           .filter(
             (item) =>
               item.page.kind === kind &&
@@ -409,6 +432,11 @@ function ScopedSafeActivity({
                   : left.row.proposal.safeTxHash.localeCompare(right.row.proposal.safeTxHash)
               : 0,
           );
+        const datedRows =
+          kind === "history" && layout === "transactions" && !selectedHash
+            ? historyDateRows(orderedRows, ({ row }) => row.source.executionDate, dateNow)
+            : orderedRows.map((row) => ({ row, group: "", heading: "" }));
+        const rows = datedRows.map((item) => item.row);
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
         const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
         const next = failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0);
@@ -461,8 +489,11 @@ function ScopedSafeActivity({
                 pages.
               </p>
             )}
+            {layout === "transactions" && rows.length > 0 && !selectedHash && (
+              <p className="safe-activity-date-note">Source dates · local time</p>
+            )}
             <ol className="safe-activity-list">
-              {rows.map(({ row, page }) => {
+              {rows.flatMap(({ row, page }, rowIndex) => {
                 const feedback =
                   reviewFeedback?.chainId === scope.chainId &&
                   reviewFeedback.safe === scope.safe &&
@@ -498,7 +529,9 @@ function ScopedSafeActivity({
                     selectedHash ? undefined : row.proposal.safeTxHash,
                   ),
                 );
-                return (
+                const group = datedRows[rowIndex];
+                const sourceTime = sourceDate(row.source.submissionDate, dateNow);
+                const element = (
                   <li
                     key={row.proposal.safeTxHash}
                     data-testid="safe-activity-row"
@@ -582,6 +615,25 @@ function ScopedSafeActivity({
                             <span className="safe-activity-candidates">
                               {row.approvalCandidates.length} approval{" "}
                               {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                              {kind === "pending" && (
+                                <>
+                                  <span aria-hidden="true"> · </span>
+                                  {sourceTime.kind === "unknown" ? (
+                                    <span className="safe-activity-age">
+                                      Submission date unavailable
+                                    </span>
+                                  ) : (
+                                    <time
+                                      className="safe-activity-age"
+                                      dateTime={sourceTime.iso}
+                                      title={`Source-reported submission: ${sourceDateDetails(sourceTime.iso, dateNow)} · ${sourceTime.iso}`}
+                                      aria-label={`Source-reported submission time: ${sourceTime.iso}`}
+                                    >
+                                      {submissionAge(sourceTime.iso, dateNow)}
+                                    </time>
+                                  )}
+                                </>
+                              )}
                             </span>
                             <span className="safe-activity-reported-status">
                               {kind === "pending"
@@ -735,6 +787,18 @@ function ScopedSafeActivity({
                       </p>
                       <p>Safe transaction hash</p>
                       <code>{row.proposal.safeTxHash}</code>
+                      {(["submissionDate", "executionDate"] as const).map((field) => {
+                        const date = sourceDate(row.source[field], dateNow);
+                        if (date.kind === "unknown") return null;
+                        return (
+                          <p key={field}>
+                            Source-reported{" "}
+                            {field === "submissionDate" ? "submission" : "execution"}:{" "}
+                            <time dateTime={date.iso}>{sourceDateDetails(date.iso, dateNow)}</time>
+                            <code>{date.iso}</code>
+                          </p>
+                        );
+                      })}
                       <p>
                         {row.approvalCandidates.length} compatible approval{" "}
                         {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}; not
@@ -768,6 +832,18 @@ function ScopedSafeActivity({
                     </details>
                   </li>
                 );
+                return group?.heading && group.group !== datedRows[rowIndex - 1]?.group
+                  ? [
+                      <li
+                        key={`date-${group.group}`}
+                        className="safe-activity-date-divider"
+                        role="presentation"
+                      >
+                        <h3>{group.heading}</h3>
+                      </li>,
+                      element,
+                    ]
+                  : [element];
               })}
             </ol>
             <div className="safe-activity-page-actions">

@@ -860,6 +860,8 @@ async function catalogScenarios(browser: Browser, engine: string) {
   await serial(
     [
       "held-home",
+      "held-open",
+      "held-import",
       "failure-home",
       "failure-account",
       "failure-import",
@@ -898,7 +900,7 @@ async function catalogScenarios(browser: Browser, engine: string) {
             "An unsettled or failed catalog cannot start account reads",
           );
           started?.();
-          if (scenario === "held-home") {
+          if (scenario.startsWith("held-")) {
             await delivery;
             return route.fulfill({
               json: {
@@ -929,12 +931,51 @@ async function catalogScenarios(browser: Browser, engine: string) {
         const initialPath =
           scenario === "held-home" || scenario === "failure-account"
             ? `${base}/assets`
-            : scenario === "failure-home"
+            : scenario === "failure-home" || scenario.startsWith("held-")
               ? "/"
               : `/${scenario.slice("failure-".length)}`;
         await page.goto(`${origin}${initialPath}`);
         await requested;
-        if (scenario === "held-home") {
+        if (scenario === "held-open") {
+          await page.getByTestId("open-transaction-home").click();
+          await page.getByTestId("proposal-file").setInputFiles({
+            name: "proposal.json",
+            mimeType: "application/json",
+            buffer: Buffer.from(JSON.stringify(proposal)),
+          });
+          await page.waitForFunction(() =>
+            Boolean(document.querySelector<HTMLTextAreaElement>("#proposal-import")?.value),
+          );
+          assert.equal(await page.getByTestId("import-proposal").isDisabled(), true);
+          release?.();
+          await page.waitForFunction(
+            () =>
+              document.querySelector<HTMLButtonElement>("[data-testid=import-proposal]")
+                ?.disabled === false,
+          );
+          await expectPath(page, "/open");
+          assert.equal(
+            await page.getByTestId("proposal-import").inputValue(),
+            JSON.stringify(proposal),
+          );
+          assert.equal(
+            await page
+              .getByTestId("proposal-file")
+              .evaluate((input) =>
+                input instanceof HTMLInputElement ? input.files?.length : undefined,
+              ),
+            1,
+          );
+        } else if (scenario === "held-import") {
+          await page.getByTestId("add-safe").click();
+          await page.getByTestId("safe-address").fill(safe);
+          release?.();
+          await page.waitForFunction(
+            () => document.querySelector<HTMLSelectElement>("#chain")?.disabled === false,
+          );
+          await expectPath(page, "/import");
+          assert.equal(await page.getByTestId("safe-address").inputValue(), safe);
+        } else if (scenario === "held-home") {
           await page.getByTestId("account-home").click();
           await expectPath(page, "/");
           release?.();
