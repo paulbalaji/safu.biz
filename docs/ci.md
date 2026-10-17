@@ -2,7 +2,7 @@
 
 The [Depot CI workflow](../.depot/workflows/ci.yml) verifies the monorepo on main
 pushes, pull requests, and manual runs. Workflow orchestration and compute belong
-to the personal `pbio` Depot organization. Both jobs use the
+to the personal `pbio` Depot organization. All jobs use the
 `depot-ubuntu-24.04` x86_64 sandbox. No executable workflow remains under
 `.github/workflows/`, and repository Actions execution must remain disabled.
 
@@ -13,7 +13,7 @@ workflow does not deploy, publish packages, or submit public-chain transactions.
 The repository currently has no runtime container consumer or container build.
 When one is introduced, its builds must also use personal Depot infrastructure.
 
-## Verification job
+## Parallel verification
 
 Node comes from `.nvmrc`; pnpm is pinned to 12.11.2, matching `packageManager`.
 Foundry is pinned to v1.5.0. Every action uses a complete commit revision. For
@@ -21,20 +21,33 @@ pnpm/action-setup v6, the action pin is the peeled commit
 `0977fd99725f1db4007ccb2928dbb4e90d06cc86`, rather than the annotated tag object.
 The Foundry action is independently pinned from the installed Foundry version.
 
-The job runs a frozen JavaScript dependency install, then:
+Four independent jobs run in parallel. Every existing behavior command runs once;
+the workflow is the complete command inventory, including explicit WebKit variants.
+Each browser command has its own step so failures and durations can be attributed
+without parsing one long shell log.
 
-```sh
-pnpm build
-pnpm check
-pnpm test
-pnpm demo
-pnpm safe:versions
-pnpm exec playwright install --with-deps chromium
-pnpm app:smoke
-SAFU_REVIEW_SCREENSHOTS=/tmp/safu-review-layout pnpm app:review-layout
-pnpm app:wallets
-SAFU_TOKEN_SCREENSHOTS=/tmp/safu-token-send pnpm app:tokens
-```
+| Job            | Work                                                                                                                                                                                 | Local build and tools                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `checks`       | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
+| `workspace`    | Ten route, account workspace, section-race, Safe-switch, dialog-focus, review-exit and picker commands                                                                               | App and core; Chromium and WebKit; no Foundry                              |
+| `composition`  | Fourteen app smoke, review layout, wallet, token, send, alias, ABI and native-batch commands, including their Worker fixtures                                                        | Service, app, core and contracts; pinned Foundry; Chromium                 |
+| `transactions` | Twelve recovery, quorum, activity, source-import and automation commands, including SQLite/Worker fixtures                                                                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
+
+Each job checks out the same workflow revision without persisted credentials and
+installs frozen JavaScript dependencies. Browser jobs build their prerequisites
+in their own sandbox; no artifacts or mutable caches are transferred between jobs.
+Only `checks` needs full history for the quality ratchet; the independent secret
+scan also retains full history. Every build job checks that manifests, locks and
+the quality baseline remained unchanged in its own checkout.
+
+The required `verify` job waits for all four jobs with `needs` and `always()`.
+It has no checkout, dependency install or browser work. Its shell gate succeeds
+only when every named dependency result is exactly `success`; failure, cancellation,
+skipping, a missing result or an unknown result fails the gate. Cancelling the gate
+itself also cannot produce a successful required check. Depot documents support for
+these [DAG, conditional and expression features](https://depot.dev/docs/ci/compatibility);
+the upstream [needs result context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context)
+defines the success/failure/cancelled/skipped values.
 
 The build installs the accepted Soldeer contract dependencies and produces the
 local execution artifacts. The demo uses an isolated Anvil chain and the CLI,
@@ -58,9 +71,9 @@ permission/signature refusal, late accepted references, event-hook failures,
 keyboard focus and four widths. Its APIs and submitted hashes are synthetic;
 actual chain effects remain the separate Worker/Anvil fixture's responsibility.
 
-The final step checks that dependency manifests, lockfiles, and the accepted
+Each build job's final step checks that dependency manifests, lockfiles, and the accepted
 quality baseline were not rewritten. CI never regenerates either lockfiles or
-the quality baseline. It fetches full Git history and sets `SAFU_QUALITY_BASE` to
+the quality baseline. The `checks` job fetches full Git history and sets `SAFU_QUALITY_BASE` to
 the PR base SHA or the previous push SHA. An all-zero previous SHA indicates a
 new branch, so that nonexistent comparison base is omitted. The quality script
 computes the merge base; an older base without a quality baseline is the initial
@@ -69,11 +82,29 @@ bootstrap case. See [the ratchet policy](quality.md) for ordinary policy changes
 Turborepo is restricted to `local:rw` cache sources, with remote credentials empty.
 A remote source omitted from `TURBO_CACHE` has no read or write activity, as
 specified by [Turborepo's cache options](https://turborepo.dev/docs/reference/run#--cache-options).
-The job starts in an isolated Depot sandbox and does not restore dependency or
+Each job starts in an isolated Depot sandbox and does not restore dependency or
 Foundry caches. Personal or company remote-cache credentials and stored RPC
 responses are unnecessary. Contract dependency cache inputs include the installer
 script as well as the manifest, lock, and Foundry version; changes to installation
 checks therefore invalidate that local task cache.
+
+### Runtime evidence
+
+The earlier serial `verify` job took **18 minutes 15 seconds** at
+`936c4aa6c3fd32a53ab5f1d6e58a4c067892c8ff`, from 03:58:52 to 04:17:07 UTC
+on 17 October 2026
+([Depot workflow](https://depot.dev/orgs/btnr1wk3ww/workflows/gd1kdp456t)).
+The unchanged browser command list occupied most of that path; route, focus and
+navigation checks alone took about six minutes in its log.
+
+The split is expected to bring the critical path to roughly **six to eight minutes**
+when four runners can start together, at the cost of repeated dependency/browser setup in separate
+sandboxes. This is an estimate from the previous serial run, not a measured result
+for the new workflow. The first Depot run must establish actual job durations,
+runner concurrency and final check conclusions. Fixture scope and required checks
+are unchanged. The `checks` job retains its 20-minute limit; each new browser job
+also has a 20-minute limit and the small aggregation job has a two-minute limit.
+The separate coordination and secrets jobs retain their ten- and five-minute limits.
 
 ## Secret-history scan
 
@@ -115,16 +146,18 @@ when the workflow reaches the default branch and the personal organization has
 repository Code Access. The migration preflight checks that access separately
 from executing the workflow. No production secrets need importing.
 
-The workflow YAML name is `ci`; its job keys and display names are `verify` and
-`secrets`. Expected required-check contexts are `ci / verify` and `ci / secrets`.
+The workflow YAML name is `ci`. Required-check contexts remain `ci / verify`,
+`ci / coordination` and `ci / secrets`. The four constituent verification jobs
+produce additional checks; `verify` depends directly on every one, so the branch
+gate does not rely on remembering to require each constituent check separately.
 Depot [reports job checks to GitHub](https://depot.dev/docs/ci/observability/github-checks);
 read back their actual names and producing app on a real run before configuring
-branch protection. Require both jobs and preserve other intentionally required
+branch protection. Require all three gates and preserve other intentionally required
 checks when updating repository protection. Do not bind protection to a guessed
 context or a local command result.
 
 Local checks, workflow syntax validation, remote Depot execution, and branch
-protection are separate gates. After pushing, inspect both jobs at the exact
+protection are separate gates. After pushing, inspect every job at the exact
 commit in Depot and read back their GitHub check conclusions. Repository Code
 Access, Actions disablement, automated-update settings, and branch protection are
 remote settings; these files do not provision them. Deployment remains a
@@ -148,7 +181,7 @@ this solo prototype. Squash merge is enabled and merged branches are deleted.
 
 ## Automatic work regression checks
 
-The browser job also runs `app:activity-automation`, `app:assets-automation`,
+The `transactions` browser job runs `app:activity-automation`, `app:assets-automation`,
 `app:automatic-lookup`, `app:automatic-execution` and `app:activity-preflight`.
 They exercise real browser storage/locks, bounded source reads, context cancellation,
 explicit wallet actions and receipt monitoring. Controlled source/provider replies
