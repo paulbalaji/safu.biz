@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** One display clock per visible surface; it never requests or authorizes data. */
-export function useActivityDateNow(active: boolean, ticking: boolean): number {
+export function useActivityDateNow(active: boolean, ticking: boolean, context: string): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!active) return;
@@ -18,6 +18,6 @@ export function useActivityDateNow(active: boolean, ticking: boolean): number {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", synchronize);
     };
-  }, [active, ticking]);
+  }, [active, ticking, context]);
   return now;
 }

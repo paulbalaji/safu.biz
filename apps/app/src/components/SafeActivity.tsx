@@ -125,6 +125,7 @@ function ScopedSafeActivity({
   const dateNow = useActivityDateNow(
     active && layout === "transactions",
     selectedKind === "pending" && selectedHash === undefined,
+    `${activityScope(scope)}:${selectedKind}:${selectedHash ?? ""}`,
   );
   const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
   const [downloadError, setDownloadError] = useState<string>();

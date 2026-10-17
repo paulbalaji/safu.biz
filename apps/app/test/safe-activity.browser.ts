@@ -789,6 +789,39 @@ try {
         path: resolve(output, `source-dates-history-${width}.png`),
         fullPage: true,
       });
+      await openActivityCategory(page, "pending");
+      await row.locator(".safe-activity-nonce").click();
+      await page.locator(".transaction-back").click();
+      const competitor = pending.locator(
+        `[data-proposal-hash="${competingRow.proposal.safeTxHash}"]`,
+      );
+      await competitor.locator(".safe-activity-nonce").click();
+      await page.evaluate(() => window.history.go(-2));
+      await page.waitForURL((url) => url.pathname.endsWith(proposal.safeTxHash));
+      await page.clock.fastForward(600_000);
+      await page.evaluate(() => window.history.go(2));
+      await page.waitForURL((url) => url.pathname.endsWith(competingRow.proposal.safeTxHash));
+      await frames(page);
+      assert.equal(
+        await competitor.locator(".safe-activity-age").textContent(),
+        "Submitted 12m ago",
+        "An exact-hash transition refreshes time without enabling a detail timer",
+      );
+      await openActivityCategory(page, "history");
+      await page.clock.fastForward(60_000);
+      await page.evaluate(() => window.history.go(-2));
+      await page.waitForURL((url) => url.pathname.endsWith(competingRow.proposal.safeTxHash));
+      await frames(page);
+      assert.equal(
+        await competitor.locator(".safe-activity-age").textContent(),
+        "Submitted 13m ago",
+        "History-to-exact-hash navigation refreshes the non-ticking clock",
+      );
+      assert.equal(
+        ledger.filter((entry) => entry.scenario === scenario.name).length,
+        6,
+        "Date context changes add no API requests",
+      );
       measurements.push({
         scenario: scenario.name,
         engine,

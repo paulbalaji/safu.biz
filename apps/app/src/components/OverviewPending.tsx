@@ -62,6 +62,7 @@ export function OverviewPending({
   const dateNow = useActivityDateNow(
     visibleRows.some(({ row }) => row.source.submissionDate !== null),
     true,
+    `${safe.chainId}:${safe.safe}`,
   );
   const evidence = useActivityEvidence({
     active: automaticEvidence,
