@@ -72,17 +72,16 @@ assert.ok(binding && typeof binding !== "string");
 const origin = `http://127.0.0.1:${binding.port}`;
 const evidence: unknown[] = [];
 const reviewFailures: string[] = [];
-const clockNow = Date.now();
-const submittedAt = new Date(clockNow - 120_000).toISOString();
+const fixtureNow = Date.now();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
 const nativeModes = requestedNativeMode
   ? [requestedNativeMode]
-  : ["zero", "dust", "large", "clock", "long", "warning", "review"];
+  : ["zero", "dust", "large", "clock", "long", "warning", "review", "counterparty"];
 assert.ok(
   nativeModes.every((mode) =>
-    ["zero", "dust", "large", "clock", "long", "warning", "review"].includes(mode),
+    ["zero", "dust", "large", "clock", "long", "warning", "review", "counterparty"].includes(mode),
   ),
-  "Expected zero, dust, large, clock, long, warning or review fixture",
+  "Expected zero, dust, large, clock, long, warning, review or counterparty fixture",
 );
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -98,14 +97,18 @@ try {
       const browser = await engine.launch({ headless: true });
       try {
         const widths =
-          nativeMode === "review"
-            ? [320, 340, 390, 600, 620, 621]
-            : ["long", "warning"].includes(nativeMode)
-              ? [320, 390]
-              : nativeMode === "clock"
-                ? [390]
-                : [320, 390, 768, 1280];
+          nativeMode === "counterparty"
+            ? [320, 390, 1280]
+            : nativeMode === "review"
+              ? [320, 340, 390, 600, 620, 621]
+              : ["long", "warning"].includes(nativeMode)
+                ? [320, 390]
+                : nativeMode === "clock"
+                  ? [390]
+                  : [320, 390, 768, 1280];
         await serial(widths, async (width) => {
+          const clockNow = nativeMode === "counterparty" ? Date.now() : fixtureNow;
+          const submittedAt = new Date(clockNow - 120_000).toISOString();
           const context = await browser.newContext({ viewport: { width, height: 900 } });
           const errors: string[] = [],
             reads: string[] = [];
@@ -113,7 +116,17 @@ try {
             ? "Treasury for Research, Operations and Community Grants"
             : "Treasury";
           await context.addInitScript(
-            ({ safe: selectedSafe, tokens: selectedTokens, name, warning, hash }) => {
+            ({ safe: selectedSafe, tokens: selectedTokens, name, warning, hash, walletProbe }) => {
+              if (walletProbe) {
+                const calls: string[] = [];
+                Reflect.set(window, "__safuOverviewWalletCalls", calls);
+                Reflect.set(window, "ethereum", {
+                  request({ method }: { method: string }) {
+                    calls.push(method);
+                    throw new Error("Unexpected wallet request in counterparty fixture");
+                  },
+                });
+              }
               localStorage.setItem(
                 "safu.saved-safes.v1",
                 JSON.stringify({
@@ -147,6 +160,7 @@ try {
               name: safeName,
               warning: nativeMode === "warning",
               hash: proposal.safeTxHash,
+              walletProbe: nativeMode === "counterparty",
             },
           );
           await context.route("**/*", async (route) => {
@@ -530,6 +544,114 @@ try {
               (geometry.bottom ?? Infinity) < 900,
               `Desktop overview fits viewport ${JSON.stringify(geometry)}`,
             );
+          if (nativeMode === "counterparty") {
+            const row = page.locator(".overview-pending-row");
+            const counterparty = row.getByTestId("overview-counterparty");
+            const identity = counterparty.locator(".overview-counterparty-identity");
+            const beforeContacts = [...reads];
+            const shortAddress = `${safe.slice(0, 6)}…${safe.slice(-4)}`;
+            await identity.filter({ hasText: shortAddress }).waitFor();
+            assert((await counterparty.getAttribute("title"))?.includes(`Decoded to: ${safe}`));
+            assert(
+              (await counterparty.getAttribute("title"))?.includes("contract behavior unverified"),
+            );
+            assert.equal(await counterparty.locator(".contact-provenance").count(), 0);
+            const longName = "Research Operations and Community Grants Treasury Recipients";
+            const wrong = [
+              { chainId: 10, address: safe, name: "Other chain" },
+              { chainId: 1, address: tokens[0], name: "Other address" },
+            ];
+            await page.evaluate((contacts) => {
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({ schemaVersion: "safu.contacts.v1", contacts }),
+              );
+              window.dispatchEvent(new StorageEvent("storage", { key: "safu.contacts.v1" }));
+            }, wrong);
+            assert.equal(await identity.textContent(), shortAddress);
+            assert.equal(await counterparty.locator(".contact-provenance").count(), 0);
+            await page.evaluate(
+              (contacts) => {
+                localStorage.setItem(
+                  "safu.contacts.v1",
+                  JSON.stringify({ schemaVersion: "safu.contacts.v1", contacts }),
+                );
+                window.dispatchEvent(new StorageEvent("storage", { key: "safu.contacts.v1" }));
+              },
+              [...wrong, { chainId: 1, address: safe, name: longName }],
+            );
+            await identity.filter({ hasText: longName }).waitFor();
+            assert.equal(await counterparty.locator(".contact-provenance").textContent(), "Saved");
+            assert(
+              (await counterparty.getAttribute("title"))?.includes(`Saved contact: ${longName}`),
+            );
+            const contextBox = await counterparty.boundingBox();
+            assert(contextBox && contextBox.height <= 20, "Long labels retain one context line");
+            assert((await row.textContent())?.includes("2 TOKEN1"));
+            assert.deepEqual(reads, beforeContacts, "Local contact resolution adds no API work");
+            await page.screenshot({
+              path: `${output}/${engine.name()}-${width}-counterparty-long.png`,
+              fullPage: true,
+            });
+            const path = `/safes/1/${safe}/transactions/${proposal.safeTxHash}`;
+            assert.equal(await row.getAttribute("href"), path);
+            const popupReady = context.waitForEvent("page");
+            const popupBalance = context.waitForEvent("response", {
+              predicate: (response) => new URL(response.url()).pathname === "/api/balance",
+            });
+            const popupToken = context.waitForEvent("response", {
+              predicate: (response) => {
+                const url = new URL(response.url());
+                return url.pathname === "/api/token" && url.searchParams.get("token") === first;
+              },
+            });
+            await row.click({ modifiers: ["ControlOrMeta"] });
+            const popup = await popupReady;
+            popup.on("pageerror", (error) => errors.push(error.message));
+            await popup.bringToFront();
+            await popup.getByTestId("activity-transaction-data").waitFor();
+            await Promise.all([popupBalance, popupToken]);
+            assert.equal(new URL(popup.url()).pathname, path);
+            assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
+            const popupReads = reads.slice(beforeContacts.length);
+            assert.deepEqual(
+              [...popupReads].sort(),
+              ["/api/chains", "/api/safe", "/api/balance", "/api/token"].sort(),
+              "Native popup retains the baseline account and selected-token read ledger",
+            );
+            assert.deepEqual(
+              await popup.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
+              [],
+            );
+            await popup.close();
+            await page.bringToFront();
+            await row.focus();
+            await page.keyboard.press("Enter");
+            await page.getByTestId("activity-transaction-data").waitFor();
+            assert.equal(new URL(page.url()).pathname, path);
+            assert.equal(
+              reads.length,
+              beforeContacts.length + popupReads.length,
+              "Same-tab transaction navigation reuses existing observations",
+            );
+            assert.deepEqual(errors, []);
+            assert.deepEqual(
+              await page.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
+              [],
+            );
+            evidence.push({
+              engine: engine.name(),
+              nativeMode,
+              width,
+              geometry,
+              contextHeight: contextBox.height,
+              contactReads: 0,
+              popupReads,
+              reads,
+            });
+            await context.close();
+            return;
+          }
           if (nativeMode === "clock") {
             const beforeAgeTick = reads.length;
             await page.clock.fastForward(60_000);

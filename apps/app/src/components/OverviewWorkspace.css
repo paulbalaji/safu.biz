@@ -115,6 +115,28 @@
 .overview-pending-meaning > span {
   font-size: 13px;
 }
+.overview-pending-headline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.overview-pending-meaning > .overview-pending-context {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+}
+.overview-counterparty-role,
+.overview-pending-context > .contact-provenance {
+  flex-shrink: 0;
+}
+.overview-counterparty-identity {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .overview-pending-row small {
   color: var(--muted);
   font-size: 11px;

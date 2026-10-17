@@ -7,6 +7,7 @@ import { activityEvidenceKey, useActivityEvidence } from "../use-activity-eviden
 import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
 import { useActivityDateNow } from "../use-activity-date-now.js";
 import { Icon } from "../Icon.js";
+import { useContacts } from "../contacts-context.js";
 
 export function OverviewPending({
   safe,
@@ -29,6 +30,7 @@ export function OverviewPending({
   onOpen(): void;
   onTransaction(hash: SafeProposal["safeTxHash"]): void;
 }) {
+  const contacts = useContacts();
   const scopedAccount =
     account?.chainId === safe.chainId && account.safe === safe.safe ? account : undefined;
   const rows = safeActivityRows(scopedAccount)
@@ -97,6 +99,25 @@ export function OverviewPending({
               });
               const nonce = BigInt(proposal.transaction.nonce);
               const amount = summary.amount?.includes("base units") ? undefined : summary.amount;
+              const context = summary.counterparty;
+              const contact = context
+                ? contacts.resolve(proposal.chainId, context.address)
+                : undefined;
+              const contextLabel =
+                context?.basis === "delegatecall"
+                  ? "Code at"
+                  : context?.role === "recipient"
+                    ? context.basis === "calldata"
+                      ? "Decoded to"
+                      : "To"
+                    : context?.role === "approval"
+                      ? "Approval to"
+                      : context?.role === "operator"
+                        ? "Decoded operator"
+                        : "Target";
+              const contextDescription = context
+                ? `${contextLabel}: ${context.address}${contact ? ` · Saved contact: ${contact.name}` : ""}${summary.qualifiers.length ? ` · ${summary.qualifiers.join(" · ")}` : ""}`
+                : undefined;
               return (
                 <a
                   className="overview-pending-row"
@@ -126,8 +147,24 @@ export function OverviewPending({
                     </small>
                   </span>
                   <span className="overview-pending-meaning">
-                    <strong>{summary.title}</strong>
-                    {amount && <span>{amount}</span>}
+                    <span className="overview-pending-headline">
+                      <strong>{summary.title}</strong> {amount && <span>{amount}</span>}
+                    </span>
+                    {context && (
+                      <span
+                        className="overview-pending-context"
+                        data-testid="overview-counterparty"
+                        title={contextDescription}
+                      >
+                        <span className="overview-counterparty-role">{contextLabel}</span>
+                        <span className="overview-counterparty-identity">
+                          {contact?.name ??
+                            `${context.address.slice(0, 6)}…${context.address.slice(-4)}`}
+                        </span>
+                        {contact && <small className="contact-provenance">Saved</small>}
+                        <span className="sr-only">{contextDescription}</span>
+                      </span>
+                    )}
                     <small>
                       {row.approvalCandidates.length} approval{" "}
                       {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}

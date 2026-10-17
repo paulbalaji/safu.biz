@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProposal, type SafeTokenSnapshot } from "@safu/core";
-import { encodeFunctionData, encodePacked, parseAbi, zeroAddress, type Hex } from "viem";
+import {
+  encodeFunctionData,
+  encodePacked,
+  getAddress,
+  numberToHex,
+  parseAbi,
+  zeroAddress,
+  type Hex,
+} from "viem";
 import { summarizeTransaction } from "../src/transaction-summary.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
@@ -66,6 +74,7 @@ describe("compact canonical transaction summaries", () => {
       amount: "≈1.2345 LOCAL",
       target: token,
       secondary: `To ${recipient}`,
+      counterparty: { address: recipient, role: "recipient", basis: "calldata" },
       status: "candidate",
     });
     expect(summarizeTransaction(input, { tokens: [metadata] }).qualifiers).toContain(
@@ -114,10 +123,12 @@ describe("compact canonical transaction summaries", () => {
     expect(summarizeTransaction(proposal(approve), { tokens: [metadata] })).toMatchObject({
       title: "Approval",
       secondary: `123 units or token ID · ${recipient}`,
+      counterparty: { address: recipient, role: "approval", basis: "calldata" },
     });
     expect(summarizeTransaction(proposal(from), { tokens: [metadata] })).toMatchObject({
       title: "Transfer",
       secondary: `123 units or token ID · To ${recipient}`,
+      counterparty: { address: recipient, role: "recipient", basis: "calldata" },
     });
   });
   it.each([true, false])(
@@ -131,6 +142,11 @@ describe("compact canonical transaction summaries", () => {
       const result = summarizeTransaction(proposal(data));
       expect(result.title).toBe(approved ? "Enable operator" : "Revoke operator");
       expect(result.qualifiers).toContain("ERC-721 or ERC-1155 interpretation");
+      expect(result.counterparty).toEqual({
+        address: recipient,
+        role: "operator",
+        basis: "calldata",
+      });
     },
   );
   it("shows ERC-721 token IDs and ERC-1155 quantities without decimal assumptions", () => {
@@ -147,10 +163,12 @@ describe("compact canonical transaction summaries", () => {
     expect(summarizeTransaction(proposal(nft), { tokens: [metadata] })).toMatchObject({
       title: "NFT transfer",
       secondary: `Token #9007199254740993 · To ${recipient}`,
+      counterparty: { address: recipient, role: "recipient", basis: "calldata" },
     });
     expect(summarizeTransaction(proposal(multi), { tokens: [metadata] })).toMatchObject({
       title: "NFT transfer",
       secondary: `9007199254740993 units of #7 · To ${recipient}`,
+      counterparty: { address: recipient, role: "recipient", basis: "calldata" },
     });
   });
   it("summarizes ERC-1155 batch count without summing heterogeneous token quantities", () => {
@@ -162,6 +180,7 @@ describe("compact canonical transaction summaries", () => {
     expect(summarizeTransaction(proposal(data))).toMatchObject({
       title: "NFT batch transfer",
       secondary: `2 token IDs · To ${recipient}`,
+      counterparty: { address: recipient, role: "recipient", basis: "calldata" },
     });
     const malformed = encodeFunctionData({
       abi: erc1155,
@@ -169,11 +188,25 @@ describe("compact canonical transaction summaries", () => {
       args: [safe, recipient, [7n, 8n], [9n], "0x"],
     });
     expect(summarizeTransaction(proposal(malformed)).title).toBe("Malformed token batch");
+    expect(summarizeTransaction(proposal(malformed)).counterparty).toEqual({
+      address: token,
+      role: "target",
+      basis: "transaction",
+    });
   });
   it("preserves native transfer amounts and attached native value on token calls", () => {
     expect(
       summarizeTransaction(proposal("0x", "1000000000000000001"), { nativeCurrency: currency }),
-    ).toMatchObject({ title: "Native transfer", amount: "≈1 ETH" });
+    ).toMatchObject({
+      title: "Native transfer",
+      amount: "≈1 ETH",
+      counterparty: { address: token, role: "recipient", basis: "transaction" },
+    });
+    expect(summarizeTransaction(proposal()).counterparty).toEqual({
+      address: token,
+      role: "target",
+      basis: "transaction",
+    });
     const result = summarizeTransaction(proposal(transfer(), "1000000000000000001"), {
       nativeCurrency: currency,
       tokens: [metadata],
@@ -190,6 +223,7 @@ describe("compact canonical transaction summaries", () => {
       title: "Delegatecall",
       amount: "Raw value: ≈1 ETH",
       secondary: "0xa9059cbb",
+      counterparty: { address: token, role: "target", basis: "delegatecall" },
     });
     expect(result.qualifiers).toContain("Raw value is not forwarded");
   });
@@ -206,10 +240,12 @@ describe("compact canonical transaction summaries", () => {
     expect(summarizeTransaction(proposal(data))).toMatchObject({
       title: "Possible batch",
       secondary: "1 decoded call",
+      counterparty: { address: token, role: "target", basis: "transaction" },
     });
     expect(summarizeTransaction(proposal(data, "0", 1))).toMatchObject({
       title: "Delegatecall",
       secondary: "Possible batch · 1 decoded call",
+      counterparty: { address: token, role: "target", basis: "delegatecall" },
     });
   });
   it("does not invent intent for unknown selectors, malformed known calldata or forged proposals", () => {
@@ -217,16 +253,81 @@ describe("compact canonical transaction summaries", () => {
       title: "Contract call",
       secondary: "0xdeadbeef",
       status: "raw",
+      counterparty: { address: token, role: "target", basis: "transaction" },
     });
     const incomplete = summarizeTransaction(proposal("0xa9059cbb"));
     expect(incomplete).toMatchObject({
       title: "Contract call",
       secondary: "0xa9059cbb",
       status: "raw",
+      counterparty: { address: token, role: "target", basis: "transaction" },
     });
     expect(incomplete.qualifiers).toContain("Incomplete or malformed calldata");
     expect(
       summarizeTransaction({ ...proposal(transfer()), safeTxHash: `0x${"ff".repeat(32)}` }),
     ).toEqual({ title: "Transaction", qualifiers: ["Invalid proposal"], status: "invalid" });
+  });
+  it("keeps administrative payload addresses out of the single root context", () => {
+    const data = encodeFunctionData({
+      abi: parseAbi(["function transferOwnership(address newOwner)"]),
+      functionName: "transferOwnership",
+      args: [recipient],
+    });
+    expect(summarizeTransaction(proposal(data))).toMatchObject({
+      counterparty: { address: token, role: "target", basis: "transaction" },
+      status: "candidate",
+    });
+  });
+  it("recovers independently ABI-encoded addresses across the address domain without changing proposals", () => {
+    const mask = (1n << 160n) - 1n;
+    let seed = 0x52908400098527886e0f7030069857d2e4169ee7n;
+    const addresses = [
+      zeroAddress,
+      getAddress(numberToHex(mask, { size: 20 })),
+      getAddress(numberToHex(seed, { size: 20 })),
+    ];
+    for (let n = 0; n < 64; n += 1) {
+      seed = (seed * 6364136223846793005n + 1442695040888963407n) & mask;
+      addresses.push(getAddress(numberToHex(seed, { size: 20 })));
+    }
+    for (const address of addresses) {
+      const cases = [
+        {
+          data: encodeFunctionData({ abi: erc20, functionName: "transfer", args: [address, mask] }),
+          role: "recipient",
+        },
+        {
+          data: encodeFunctionData({ abi: erc20, functionName: "approve", args: [address, 0n] }),
+          role: "approval",
+        },
+        {
+          data: encodeFunctionData({
+            abi: erc721,
+            functionName: "setApprovalForAll",
+            args: [address, false],
+          }),
+          role: "operator",
+        },
+      ];
+      for (const entry of cases) {
+        const input = proposal(entry.data);
+        const before = JSON.stringify(input);
+        expect(summarizeTransaction(input).counterparty).toEqual({
+          address,
+          role: entry.role,
+          basis: "calldata",
+        });
+        expect(
+          summarizeTransaction({
+            ...input,
+            transaction: {
+              ...input.transaction,
+              data: `0x${input.transaction.data.slice(2).toUpperCase()}`,
+            },
+          }).counterparty,
+        ).toEqual({ address, role: entry.role, basis: "calldata" });
+        expect(JSON.stringify(input)).toBe(before);
+      }
+    }
   });
 });
