@@ -640,9 +640,18 @@ try {
               stage = "popup-acquisition";
               popup = await popupPromise;
               popup.on("pageerror", (error) => failures.push(error.message));
-              stage = "popup-content";
+              const contentDeadline = Date.now() + 30_000;
+              stage = "popup-front";
               await popup.bringToFront();
-              await popup.getByTestId("activity-transaction-data").waitFor();
+              stage = "popup-document-ready";
+              // Let native document/module startup finish before injecting locator polling.
+              await popup.waitForLoadState("domcontentloaded", {
+                timeout: Math.max(1, contentDeadline - Date.now()),
+              });
+              stage = "popup-content";
+              await popup.getByTestId("activity-transaction-data").waitFor({
+                timeout: Math.max(1, contentDeadline - Date.now()),
+              });
               popupLifecycleActive = false;
             } catch (error) {
               let timer: ReturnType<typeof setTimeout> | undefined;
