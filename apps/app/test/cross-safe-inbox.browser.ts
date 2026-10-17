@@ -509,6 +509,7 @@ try {
             await link.click({ modifiers: ["ControlOrMeta"] });
             const popup = await popupPromise;
             popup.on("pageerror", (error) => failures.push(error.message));
+            await popup.bringToFront();
             await popup.getByTestId("activity-transaction-data").waitFor();
             assert.equal(new URL(popup.url()).pathname, exactPath);
             assert.equal(new URL(page.url()).pathname, "/");
