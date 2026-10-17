@@ -363,6 +363,17 @@ Safe 1.3.0 read returned its current nonce, owners and threshold. This establish
 deployed read access, not public-chain signing or execution. PR and exact-main
 verification included the isolated browser/Anvil fixture.
 
+The denser Overview shipped in [PR #66](https://github.com/paulbalaji/safu.biz/pull/66),
+source `daa58eb06102e87c1494e12e725acc5012466140`. All seven required checks passed
+on the reviewed head and exact merged main. The clean release deployed as Worker
+`3270771d-58ff-4e74-8d6d-dd1137d25d3a` on 17 October 2026. Both HTTPS origins
+served matching built JavaScript (`f849a80e84910d60c58c10faf346cd3f2c41468a9b6ed9e5d43ee4fdd21777aa`),
+31-chain metadata and the existing asset-price/background-import capabilities;
+publications and retained-import bindings remain disabled. Live Safe read access
+passed. Local acceptance included twenty-four Overview cases across Chromium and
+WebKit, scoped price observations, native/token ranking and navigation without
+duplicate reads. No physical-wallet or public-chain transaction proof is implied.
+
 ## Local Safe version matrix
 
 The expanded contract suite passes 144 tests: 16 against each of eight released
