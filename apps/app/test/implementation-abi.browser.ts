@@ -772,6 +772,9 @@ try {
   );
   await openActivityCategory(page);
   await offlineDetails(batch.safeTxHash).click();
+  const encodedCalls = page.getByTestId("explanation-encoded-calls");
+  assert.equal(await encodedCalls.getAttribute("open"), null);
+  await encodedCalls.locator(":scope > summary").click();
   await page.locator("[data-call-path='0'] > summary").click();
   assert.equal(
     await page.getByTestId("activity-calldata-details").locator("[data-testid^=lookup-]").count(),

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { formatUnits } from "viem";
 import type { ConfiguredChains, SafeTokenSnapshot } from "@safu/core";
 import {
@@ -459,6 +459,29 @@ function ScopedSafeActivity({
                 const summary = summaries.get(row.proposal.safeTxHash);
                 const detailsId = `activity-calldata-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 const feedbackId = `activity-review-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
+                const toggleDetails = (event: MouseEvent<HTMLAnchorElement>) => {
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return;
+                  event.preventDefault();
+                  if (selectedHash && onSelectTransaction) {
+                    setExpandedHash(undefined);
+                    onSelectTransaction(kind);
+                  } else setExpandedHash(expanded ? undefined : row.proposal.safeTxHash);
+                };
+                const detailsHref = buildRoute(
+                  safeRoute(
+                    scope,
+                    "transactions",
+                    kind,
+                    selectedHash ? undefined : row.proposal.safeTxHash,
+                  ),
+                );
                 return (
                   <li
                     key={row.proposal.safeTxHash}
@@ -487,7 +510,7 @@ function ScopedSafeActivity({
                           onSelectTransaction(kind, row.proposal.safeTxHash);
                         }}
                       >
-                        <span>Nonce {row.proposal.transaction.nonce}</span>
+                        <span>#{row.proposal.transaction.nonce}</span>
                         {kind === "pending" && currentNonce !== undefined && (
                           <small
                             title={`Compared with observed Safe nonce ${currentNonce}; Review checks fresh state.`}
@@ -501,43 +524,61 @@ function ScopedSafeActivity({
                           </small>
                         )}
                       </a>
-                      <span
-                        className="safe-activity-value"
-                        title={
-                          currency?.chainId === scope.chainId
-                            ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol} · ${row.proposal.transaction.value} base units`
-                            : `${row.proposal.transaction.value} base units`
-                        }
+                      <a
+                        className="safe-activity-summary-toggle"
+                        href={detailsHref}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? detailsId : undefined}
+                        aria-label={`${expanded ? "Hide" : "Show"} transaction #${row.proposal.transaction.nonce} details`}
+                        onClick={toggleDetails}
+                        data-testid="toggle-activity-summary"
                       >
-                        {summary?.amount ??
-                          (row.proposal.transaction.value === "0"
-                            ? ""
-                            : currency?.chainId === scope.chainId
-                              ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
-                              : `${row.proposal.transaction.value} base units`)}
-                      </span>
-                      <span className="safe-activity-kind">{summary?.title ?? "Transaction"}</span>
-                      <span className="safe-activity-target" title={row.proposal.transaction.to}>
-                        {summary?.secondary ??
-                          `${row.proposal.transaction.to.slice(0, 6)}…${row.proposal.transaction.to.slice(-4)}`}
-                      </span>
-                      {layout === "transactions" && (
-                        <>
-                          <span className="safe-activity-candidates">
-                            {row.approvalCandidates.length} approval{" "}
-                            {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
-                          </span>
-                          <span className="safe-activity-reported-status">
-                            {kind === "pending"
-                              ? "Pending when imported"
-                              : row.source.isSuccessful === true
-                                ? "Reported success"
-                                : row.source.isSuccessful === false
-                                  ? "Reported failure"
-                                  : "Reported execution"}
-                          </span>
-                        </>
-                      )}
+                        <span
+                          className="safe-activity-value"
+                          title={
+                            (summary?.amount ? `${summary.amount} · Native value: ` : "") +
+                            (currency?.chainId === scope.chainId
+                              ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol} · ${row.proposal.transaction.value} base units`
+                              : `${row.proposal.transaction.value} base units`)
+                          }
+                        >
+                          {(summary?.amount?.endsWith(" token base units")
+                            ? "Token amount unavailable"
+                            : summary?.amount) ??
+                            (row.proposal.transaction.value === "0"
+                              ? ""
+                              : currency?.chainId === scope.chainId
+                                ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+                                : `${row.proposal.transaction.value} base units`)}
+                        </span>
+                        <span className="safe-activity-kind">
+                          {summary?.title ?? "Transaction"}
+                        </span>
+                        <span
+                          className="safe-activity-target"
+                          title={summary?.secondary ?? row.proposal.transaction.to}
+                        >
+                          {summary?.secondary ??
+                            `${row.proposal.transaction.to.slice(0, 6)}…${row.proposal.transaction.to.slice(-4)}`}
+                        </span>
+                        {layout === "transactions" && (
+                          <>
+                            <span className="safe-activity-candidates">
+                              {row.approvalCandidates.length} approval{" "}
+                              {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                            </span>
+                            <span className="safe-activity-reported-status">
+                              {kind === "pending"
+                                ? "Pending when imported"
+                                : row.source.isSuccessful === true
+                                  ? "Reported success"
+                                  : row.source.isSuccessful === false
+                                    ? "Reported failure"
+                                    : "Reported execution"}
+                            </span>
+                          </>
+                        )}
+                      </a>
                     </div>
                     {kind === "pending" && (
                       <div className="safe-activity-review-action">
@@ -581,37 +622,92 @@ function ScopedSafeActivity({
                     )}
                     <a
                       className="text-button safe-activity-details-toggle"
-                      href={buildRoute(
-                        safeRoute(
-                          scope,
-                          "transactions",
-                          kind,
-                          selectedHash ? undefined : row.proposal.safeTxHash,
-                        ),
-                      )}
+                      href={detailsHref}
                       data-testid="toggle-activity-details"
                       aria-expanded={expanded}
                       aria-controls={expanded ? detailsId : undefined}
                       aria-label={`${expanded ? "Hide calldata details" : "Calldata details"} for nonce ${row.proposal.transaction.nonce}`}
-                      onClick={(event) => {
-                        if (
-                          event.button !== 0 ||
-                          event.metaKey ||
-                          event.ctrlKey ||
-                          event.shiftKey ||
-                          event.altKey
-                        )
-                          return;
-                        event.preventDefault();
-                        if (selectedHash && onSelectTransaction) {
-                          setExpandedHash(undefined);
-                          onSelectTransaction(kind);
-                        } else setExpandedHash(expanded ? undefined : row.proposal.safeTxHash);
-                      }}
+                      onClick={toggleDetails}
                     >
                       <span className="sr-only">{expanded ? "Close details" : "Details"}</span>
                       <Icon name="chevronDown" size={18} />
                     </a>
+                    {expanded && (
+                      <div
+                        className={`safe-activity-expanded${row.approvalCandidates.length ? " has-approvals" : ""}`}
+                      >
+                        <SafeActivityDetails
+                          id={detailsId}
+                          proposal={row.proposal}
+                          currency={currency?.chainId === scope.chainId ? currency : undefined}
+                        />
+                        {row.approvalCandidates.length > 0 && (
+                          <section className="transaction-approval-candidates">
+                            <h3>
+                              Approvals{" "}
+                              <span className="quiet-badge">
+                                {approvalGroups(row.approvalCandidates).size}
+                              </span>
+                            </h3>
+                            <p>Imported signatures. Verified in Review.</p>
+                            {[...approvalGroups(row.approvalCandidates)].map(
+                              ([owner, candidates]) => (
+                                <details
+                                  id={`approval-${owner}`}
+                                  tabIndex={-1}
+                                  key={owner}
+                                  open={selectedOwner === owner}
+                                  data-testid="activity-approval"
+                                >
+                                  <summary>
+                                    <a
+                                      href={buildRoute(
+                                        safeRoute(
+                                          scope,
+                                          "transactions",
+                                          kind,
+                                          row.proposal.safeTxHash,
+                                          owner,
+                                        ),
+                                      )}
+                                      onClick={(event) => {
+                                        if (
+                                          !onSelectTransaction ||
+                                          event.button !== 0 ||
+                                          event.metaKey ||
+                                          event.ctrlKey ||
+                                          event.shiftKey ||
+                                          event.altKey
+                                        )
+                                          return;
+                                        event.preventDefault();
+                                        onSelectTransaction(kind, row.proposal.safeTxHash, owner);
+                                      }}
+                                    >
+                                      <span title={owner}>
+                                        {owner.slice(0, 8)}…{owner.slice(-6)}
+                                      </span>
+                                    </a>
+                                    {candidates.length > 1 && (
+                                      <span> · {candidates.length} candidates</span>
+                                    )}
+                                  </summary>
+                                  <code>{owner}</code>
+                                  {candidates.map((candidate, index) => (
+                                    <code key={index}>{candidate.signature}</code>
+                                  ))}
+                                </details>
+                              ),
+                            )}
+                          </section>
+                        )}
+                        {expanded &&
+                          selectedOwner &&
+                          !row.approvalCandidates.some(
+                            (entry) => entry.owner === selectedOwner,
+                          ) && <p role="status">No retained approval candidate for this owner.</p>}
+                      </div>
+                    )}
                     <details className="safe-activity-row-details" hidden={!expanded}>
                       <summary>Source details</summary>
                       {summary?.qualifiers.map((qualifier, index) => (
@@ -653,71 +749,6 @@ function ScopedSafeActivity({
                         </>
                       )}
                     </details>
-                    {expanded && row.approvalCandidates.length > 0 && (
-                      <section className="transaction-approval-candidates">
-                        <h3>Imported approvals</h3>
-                        <p>
-                          Signature candidates from the source. Review verifies their bytes and
-                          current ownership.
-                        </p>
-                        {[...approvalGroups(row.approvalCandidates)].map(([owner, candidates]) => (
-                          <details
-                            id={`approval-${owner}`}
-                            tabIndex={-1}
-                            key={owner}
-                            open={selectedOwner === owner}
-                            data-testid="activity-approval"
-                          >
-                            <summary>
-                              <a
-                                href={buildRoute(
-                                  safeRoute(
-                                    scope,
-                                    "transactions",
-                                    kind,
-                                    row.proposal.safeTxHash,
-                                    owner,
-                                  ),
-                                )}
-                                onClick={(event) => {
-                                  if (
-                                    !onSelectTransaction ||
-                                    event.button !== 0 ||
-                                    event.metaKey ||
-                                    event.ctrlKey ||
-                                    event.shiftKey ||
-                                    event.altKey
-                                  )
-                                    return;
-                                  event.preventDefault();
-                                  onSelectTransaction(kind, row.proposal.safeTxHash, owner);
-                                }}
-                              >
-                                {owner}
-                              </a>
-                              {candidates.length > 1 && (
-                                <span> · {candidates.length} candidates</span>
-                              )}
-                            </summary>
-                            {candidates.map((candidate, index) => (
-                              <code key={index}>{candidate.signature}</code>
-                            ))}
-                          </details>
-                        ))}
-                      </section>
-                    )}
-                    {expanded &&
-                      selectedOwner &&
-                      !row.approvalCandidates.some((entry) => entry.owner === selectedOwner) && (
-                        <p role="status">No retained approval candidate for this owner.</p>
-                      )}
-                    {expanded && (
-                      <SafeActivityDetails
-                        id={detailsId}
-                        proposal={row.proposal}
-                        currency={currency?.chainId === scope.chainId ? currency : undefined}
-                      />
-                    )}
                   </li>
                 );
               })}
@@ -754,48 +785,50 @@ function ScopedSafeActivity({
       })}
       <details className="safe-activity-retention">
         <summary>Source and storage</summary>
-        <p className="safe-activity-note">
-          Recent Safe index pages, kept in this browser. Existing pages are not refreshed
-          automatically.
+        <p>
+          Imported multisig proposals and executions from Safe Transaction Service. Incoming
+          transfers and module activity are not included.
         </p>
-        {(current || localPage) && (
-          <button
-            className="text-button"
-            data-testid="clear-safe-activity"
-            disabled={busy}
-            onClick={onClear}
-          >
-            Clear snapshot
-          </button>
-        )}
-        {pages
-          .filter((page) => page.status === "ok")
-          .map((page) => (
-            <p
-              className="safe-activity-source"
-              data-testid="safe-activity-source"
-              key={`${page.kind}:${page.offset}`}
+        <p>
+          Snapshots may be stale or incomplete. Review checks signatures and fresh Safe state before
+          signing or execution.
+        </p>
+        <details className="safe-activity-import-records">
+          <summary>
+            Import records · {pages.filter((page) => page.status === "ok").length} pages
+          </summary>
+          <ul>
+            {pages
+              .filter((page) => page.status === "ok")
+              .map((page) => (
+                <li
+                  className="safe-activity-source"
+                  data-testid="safe-activity-source"
+                  key={`${page.kind}:${page.offset}`}
+                >
+                  {page.kind === "pending" ? "Queue" : "History"} · offset {page.offset} ·{" "}
+                  <time dateTime={page.retrievedAt}>
+                    {new Date(page.retrievedAt).toLocaleString()}
+                  </time>
+                </li>
+              ))}
+          </ul>
+        </details>
+        <div className="safe-activity-storage-actions">
+          <span>
+            Saved in this browser. Export checked transactions from Review to keep a copy.
+          </span>
+          {(current || localPage) && (
+            <button
+              className="text-button"
+              data-testid="clear-safe-activity"
+              disabled={busy}
+              onClick={onClear}
             >
-              Safe Transaction Service · imported{" "}
-              <time dateTime={page.retrievedAt}>{new Date(page.retrievedAt).toLocaleString()}</time>
-              . Partial source pages; not a complete account history.
-            </p>
-          ))}
-        <p>
-          Public proposals and compatible approval records remain in this browser until you clear
-          the snapshot or remove the Safe. Browser storage may be cleared independently. Download
-          checked proposals and approvals from Review before relying on this copy.
-        </p>
-        <p>
-          Review checks the full proposal and supported signatures locally, then reads fresh Safe
-          state. Source dates, execution labels and approval candidates do not establish current
-          owners, nonce, quorum, effects or finality. Incoming transfers and module activity are
-          outside these multisig pages.
-        </p>
-        <p>
-          A source snapshot download preserves index data for reference; it is not onchain receipt
-          evidence or an approval file.
-        </p>
+              Clear snapshot
+            </button>
+          )}
+        </div>
       </details>
     </section>
   );

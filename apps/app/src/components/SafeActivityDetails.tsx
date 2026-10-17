@@ -65,16 +65,14 @@ export function SafeActivityDetails({
   const loading = background && key !== undefined && settled !== key;
   return (
     <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
-      <p className="safe-activity-details-note">
-        Calldata interpretation only. Source execution reports, asset effects and current approvals
-        are unverified.
-      </p>
       {loading && <p role="status">Preparing transaction details…</p>}
       {explanation ? (
         <TransactionExplanation
           explanation={explanation}
           nativeCurrency={currency}
           allowLookups={false}
+          compact
+          variant="activity"
         />
       ) : !loading ? (
         <p
@@ -82,8 +80,8 @@ export function SafeActivityDetails({
           role="alert"
           data-testid="activity-details-refusal"
         >
-          Calldata interpretation unavailable. These stored fields do not form a valid canonical
-          proposal. Raw fields remain below; this does not verify the source record.
+          Cannot decode these stored fields as a canonical proposal. Raw transaction data is
+          available below.
         </p>
       ) : null}
       {proposal.transaction.operation === 1 && (

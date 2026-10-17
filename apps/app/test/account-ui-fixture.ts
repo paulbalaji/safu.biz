@@ -71,5 +71,6 @@ export async function openTransactionAction(
 /** Open secondary storage controls through their visible disclosure. */
 export async function openActivityStorage(page: Page) {
   const details = page.locator(".safe-activity-retention");
-  if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
+  if ((await details.getAttribute("open")) === null)
+    await details.locator(":scope > summary").click();
 }

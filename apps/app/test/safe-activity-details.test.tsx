@@ -54,10 +54,19 @@ describe("offline imported calldata details", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     const markup = render(proposal);
     expect(markup).toContain("Transfer call");
-    expect(markup).toContain("ERC-20 call. Token type and behavior are unverified.");
+    expect(markup).toContain("Possible ERC-20 encoding; contract behavior is unverified.");
     expect(markup).toContain("Quantity (base units)");
     expect(markup).toContain(recipient);
-    expect(markup).toContain("Source execution reports, asset effects and current");
+    expect(markup).toContain("Source reports, asset effects and current approvals are unverified.");
+    expect(markup).toContain(
+      '<details class="explanation-candidates explanation-decoding-information">',
+    );
+    expect(markup).toContain("<summary>Decoding information</summary>");
+    expect(markup).toContain(
+      '<details class="safe-activity-transaction-data" data-testid="activity-transaction-data">',
+    );
+    expect(markup).not.toContain('class="explanation-icon"');
+    expect(markup).not.toContain('class="explanation-footnote"');
     for (const [field, value] of Object.entries(proposal.transaction)) {
       expect(markup).toContain(`data-testid="review-${field}"`);
       expect(markup).toContain(String(value));
@@ -80,7 +89,9 @@ describe("offline imported calldata details", () => {
     };
     const markup = render(replaced);
     expect(markup).toContain('data-testid="activity-details-refusal"');
-    expect(markup).toContain("Raw fields remain below");
+    expect(markup).toContain("Cannot decode these stored fields as a canonical proposal.");
+    expect(markup).toContain("Raw transaction data is");
+    expect(markup).toContain("available below.");
     expect(markup).toContain("0xdeadbeef");
     expect(markup).toContain(original.safeTxHash);
     expect(markup).not.toContain('data-testid="transaction-explanation"');
@@ -100,7 +111,12 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain(title);
     expect(markup).toContain(quantity);
     expect(markup).toContain(standards);
-    expect(markup).toContain("2 compatible interpretations");
+    expect(markup).toContain(
+      '<details class="explanation-candidates explanation-decoding-information">',
+    );
+    expect(markup.match(/data-testid="explanation-candidate"/g)).toHaveLength(2);
+    expect(markup).toContain("ERC-20 candidate");
+    expect(markup).toContain("ERC-721 candidate");
     expect(markup).not.toContain("7 ETH");
   });
   it.each(["0xdeadbeef", "0x12"] as const)("keeps unknown or short %s bytes honest", (data) => {
@@ -130,8 +146,12 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain("Possible batch");
     expect(markup).toContain("127 expanded calls · interpretation incomplete");
     expect(markup).toContain("shared 128 call limit");
+    expect(markup).toContain(
+      '<details class="explanation-encoded-calls" data-testid="explanation-encoded-calls">',
+    );
+    expect(markup).toContain("Encoded calls · 127");
     expect(markup.match(/data-testid="explanation-call"/g)).toHaveLength(127);
-    expect(markup).toContain("implementation is unverified");
+    expect(markup).toContain("Possible Safe MultiSend encoding; contract behavior is unverified.");
     expect(markup).not.toContain('data-testid="function-lookup"');
   });
   it.each([true, false])("only decodes summaries for an active pane (%s)", (active) => {
@@ -199,7 +219,8 @@ describe("offline imported calldata details", () => {
       />,
     );
     expect(markup.match(/data-testid="toggle-activity-details"/g)).toHaveLength(2);
-    expect(markup.match(/aria-expanded="false"/g)).toHaveLength(2);
+    expect(markup.match(/data-testid="toggle-activity-summary"/g)).toHaveLength(2);
+    expect(markup.match(/aria-expanded="false"/g)).toHaveLength(4);
     expect(markup).not.toContain('data-testid="activity-calldata-details"');
     expect(markup).toContain("Source reports success");
     expect(markup).toContain("not a checked receipt, asset effect or finality proof");
