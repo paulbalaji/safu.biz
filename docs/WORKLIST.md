@@ -140,8 +140,8 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Carry compact source ages into Overview's pending preview, reusing the
       visible-only display clock from Transactions and keeping exact timestamps
       available. Local focused tests, all checks and the 24 existing responsive
-      browser cases plus two clock cases passed. Independent review, integration,
-      protected CI and release remain. Pre-existing foreground asset-refresh
+      browser cases plus two clock cases passed. Independent review and integration
+      passed; protected CI and release remain. Pre-existing foreground asset-refresh
       duplication is tracked separately and must not be credited to this change.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
@@ -160,19 +160,20 @@ the 24 browser cases now include zero, dust and large native balances.
       approval candidates and execution flags never establish readiness.
 - [ ] Add a concise transaction timeline with source-qualified creation/signature
       dates, publication records, checked receipts, failures and replacement conflicts.
-- [ ] Make imported activity easier to scan using existing source dates: compact
+- [x] Make imported activity easier to scan using existing source dates: compact
       pending ages and History date groups, with an explicit unknown-date state.
       Keep nonce ordering and source provenance; a reported date must not imply a
       verified receipt. Cover invalid/future dates, timezone boundaries and mobile
       reflow without new API reads. Implementation, 69 focused tests, full local
       checks, independent date/DST review and Chromium/WebKit activity fixtures
-      passed. The branch is integrated with PR #74; protected CI, release and
-      live verification remain.
-- [ ] Preserve user navigation and transaction-file/address inputs during slow
+      passed. PR #75 passed all seven PR and exact-main checks and deployed as
+      Worker `62770d38-5c44-4e91-9a85-ae7f7e681f58`; both origins served matching
+      built assets, with live Safe/draft/token and protected runtime readback.
+- [x] Preserve user navigation and transaction-file/address inputs during slow
       network-catalog startup. The shared navigation owner now claims explicit
       transitions before bootstrap can replay them. Chromium/WebKit held-response
-      regressions reproduce the former loss and pass after the fix; protected CI
-      and rollout remain.
+      regressions reproduce the former loss and pass after the fix. PR #75's seven
+      PR/exact-main checks and verified rollout passed.
 - [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
       with origin/chain/method permissions and revocation.
 - [ ] After durable cold-link retrieval, add optional transaction context,

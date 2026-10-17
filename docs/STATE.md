@@ -3,17 +3,16 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #74](https://github.com/paulbalaji/safu.biz/pull/74),
-source `a4add6a6214a7e4f88e5a1227741a3f7a80cb8a9`, Worker
-`d3ef9513-5f00-4556-815c-32cb7f758d02`. All seven PR and exact-main checks passed.
-Both HTTPS origins serve the matching built JavaScript and CSS; 31-chain metadata,
-a live Safe read, canonical draft preview and token snapshot passed. Both live
-implementation-ABI endpoints also returned canonical clone/source evidence and
-correctly decoded synthetic `claimRewards(address,address,bytes)` calldata. The
-protected readback confirmed 100% deployment, the 250 ms CPU limit and the private
-Alchemy secret. Retained imports and production publication remain disabled.
-This is deployment/read-only evidence; physical-wallet and public transaction
-proof, positions and simulated asset effects are separate.
+The latest app rollout is [PR #75](https://github.com/paulbalaji/safu.biz/pull/75),
+source `50ac12eeb77d63047afbdc58d03a351aad6cdadb`, Worker
+`62770d38-5c44-4e91-9a85-ae7f7e681f58`. All seven PR and exact-main checks passed.
+Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
+a live Safe read, canonical draft preview and token snapshot passed. The protected
+readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
+secret. Retained imports and production publication remain disabled. This is
+deployment/read-only evidence; physical-wallet and public transaction proof,
+positions and simulated asset effects are separate. PR #74's canonical clone ABI
+qualification remains recorded in the worklist.
 
 ## Implemented
 
@@ -43,7 +42,8 @@ proof, positions and simulated asset effects are separate.
   preserving uploaded transaction files and typed import addresses. Real held-
   response browser regressions cover both paths in Chromium and WebKit, alongside
   existing direct-link, Back/Forward and approval-exit checks. Local verification
-  passed; protected CI and release remain.
+  passed. All seven PR and exact-main checks passed, and PR #75 deployed with
+  the live asset/runtime checks recorded above.
 
 - Imported Queue rows show compact source-reported submission ages. History
   groups source-reported execution dates by browser-local day, newest first,
@@ -52,8 +52,8 @@ proof, positions and simulated asset effects are separate.
   foreground Queue timer pauses when hidden and adds no network reads. Sixty-nine
   focused tests, independent malformed-date/DST review and Chromium/WebKit activity
   fixtures passed at 320, 390 and 1280px, retaining prior request budgets. This is
-  locally verified source integrated with the implementation-ABI milestone;
-  protected CI, deployment and live verification remain. Reported dates do not
+  deployed through PR #75 after all seven PR and exact-main checks, with matching
+  live assets and protected runtime readback. Reported dates do not
   establish execution receipts or current approval authority.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
