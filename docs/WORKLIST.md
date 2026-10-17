@@ -147,9 +147,17 @@ the 24 browser cases now include zero, dust and large native balances.
       composition and review. Keep full addresses available and labels advisory.
       Implementation, independent storage/UI review and combined local checks/
       browser coverage passed; protected CI and rollout remain.
-- [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
-      earlier nonce, and submitted. Distinguish indexed candidates from checked
-      current-owner eligibility and execution receipts.
+- [ ] Add a compact cross-Safe inbox on Your Safes using existing local snapshots.
+      Show pending-when-imported rows, exact Safe/network links, same-nonce
+      alternatives and observation/coverage status. Reuse local contacts and shared
+      transaction analysis; preserve partial/unavailable states and full addresses.
+      Add no background reads or approval authority. Verify zero-additional-read
+      ledgers, stale-storage/navigation refusals and responsive browser behavior.
+- [ ] Add checked wallet-specific inbox statuses only after defining a bounded
+      current-state consumer. Revalidate exact proposal bytes, current owners,
+      quorum, nonce and supported signatures. Distinguish absent approval,
+      observed nonce blockers, broadcast references and checked receipts; source
+      approval candidates and execution flags never establish readiness.
 - [ ] Add a concise transaction timeline with source-qualified creation/signature
       dates, publication records, checked receipts, failures and replacement conflicts.
 - [ ] Make imported activity easier to scan using existing source dates: compact
