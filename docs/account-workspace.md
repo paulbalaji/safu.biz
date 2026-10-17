@@ -82,6 +82,11 @@ and full address and retain a visible Saved marker; full addresses, names and
 existing qualifications remain available through the compact identity. Delegatecall
 previews identify the root code target. Unresolved and administrative calls keep
 the root target; this context adds no provider request or execution claim.
+A conditional compact note distinguishes competing hashes at the same nonce
+from sequential work and identifies the first gap in the imported pending queue.
+History observations do not fill that queue; this is partial source context,
+not a claim about current execution readiness. Three visible summaries and the
+existing request budget remain unchanged.
 Overview and Queue also share a bounded source-evidence budget for unresolved
 root calls. Each interpretation is rebound to the full calldata; Review can reuse
 recent packets, and unique complete matches show named arguments immediately.

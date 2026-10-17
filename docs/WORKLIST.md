@@ -104,6 +104,14 @@ the 24 browser cases now include zero, dust and large native balances.
       keep its value separate from wallet totals. Select an actual consumer before
       adding adapters. Independent conversion and responsive/refusal evidence are
       release gates.
+- [ ] Qualify the public legacy Symbiotic stHYPER vault as a concrete position
+      consumer. Source/runtime association is verified, but account ownership and
+      balance remain unproven. This deployment is not standard ERC-4626: qualify
+      active collateral, slashing and withdrawal epochs/claimed flags separately.
+      Avoid receipt/underlying double counting and keep rewards/older withdrawals
+      explicitly outside this first bounded observation. Require contract oracles,
+      exact-block/code association, cancellation and responsive evidence before
+      adding an automatic position section.
 - [ ] Qualify broad protocol-position discovery separately. Alchemy's documented
       Portfolio API does not provide normalized DeFi positions; Zerion is the
       current documented candidate. Verify personal access, useful protocol/chain
@@ -157,7 +165,7 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation, independent storage/UI review and combined local checks/
       browser coverage passed. PR #76 passed all seven PR/exact-main checks and
       the verified rollout recorded above.
-- [ ] Add a compact cross-Safe inbox on Your Safes using existing local snapshots.
+- [x] Add a compact cross-Safe inbox on Your Safes using existing local snapshots.
       Show pending-when-imported rows, exact Safe/network links, same-nonce
       alternatives and observation/coverage status. Reuse local contacts and shared
       transaction analysis; preserve partial/unavailable states and full addresses.
@@ -166,13 +174,16 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation and local browser ledgers passed. Independent review caught
       buried mobile navigation and contradictory continuation coverage; compact
       Safe selectors and partial-coverage fixes passed independent corrective review
-      and combined checks. Protected CI and release remain.
+      and combined checks. PR #78 and exact-main checks passed, then Worker
+      `fea689d9-4657-43bb-98a9-2ea19cc04b67` deployed. Both HTTPS origins serve
+      matching assets; live Safe/draft/token and protected runtime checks passed.
 - [ ] Allow owner approvals for imported future-nonce proposals while refusing
       consumed nonces. Share numeric policy between app and CLI; keep execution
       strictly current, fresh owner checks, exact-hash isolation and visible queued
       assumptions. Implementation, independent core/generalist and integration
       review, full local checks, signature/Anvil controls and Chromium/WebKit
-      quorum fixtures passed. Final restack, protected CI and release remain.
+      quorum fixtures passed. PR #79 passed all seven checks and merged;
+      exact-main checks and deployment remain.
 - [ ] Add guided owner add/replace/remove and threshold changes in Settings,
       producing a literal Safe self-call through the normal Review flow. Preserve
       linked-list owner order and refuse policy drift, including same-nonce module
@@ -188,6 +199,11 @@ the 24 browser cases now include zero, dust and large native balances.
       reads, current-owner membership, executor-dependent signature semantics and
       all-release contract oracles. Do not count unsupported records as votes or
       infer an onchain approval from a source label.
+      Public pinned sources and owned-Anvil oracles across all eight supported
+      Safe/SafeL2 releases establish tuple encoding, membership, executor bypass,
+      mixed signatures and persistence semantics. Implement usable automatic
+      verification in selected Review/import only with explicit RPC budgets and
+      fresh mixed-quorum checks; avoid a manual status-only check button.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
@@ -231,11 +247,13 @@ the 24 browser cases now include zero, dust and large native balances.
       full local checks and integrated Chromium/WebKit layout, contact and popup
       ledgers passed. Labels retain Saved provenance and full addresses. Final
       restack, protected CI and release remain.
-- [ ] Assess compact nonce-ordering context for competing pending proposals and
-      gaps visible in existing Overview snapshots. Distinguish alternatives from
-      sequential work and qualify partial source coverage; do not infer execution
-      readiness or fetch extra state solely to decorate previews. Retain numeric
-      nonce ordering, exact-hash links and mobile density.
+- [ ] Deliver compact nonce-ordering context for competing pending proposals and
+      the first gap in the imported queue. The implementation preserves numeric
+      ordering, exact-hash links, three visible summaries and mobile density, with
+      no new request or readiness claim. Independent review found and corrected
+      wording when history contains a nonce absent from the pending queue. Full
+      local checks and all 58 corrected-source Chromium/WebKit contexts passed.
+      Protected CI and release remain.
 - [ ] Evaluate concise portfolio observation context from accepted balance blocks
       and price timestamps. Mixed observations need honest ranges; retain this
       only if responsive review confirms it improves clarity without excess copy.
@@ -252,7 +270,7 @@ the 24 browser cases now include zero, dust and large native balances.
       per target and one price query. Independent review and combined local
       checks/browser coverage passed. PR #76 passed all seven PR/exact-main checks
       and the verified rollout recorded above.
-- [ ] Remove repeated canonical parsing/decoding from Review, details and unknown
+- [x] Remove repeated canonical parsing/decoding from Review, details and unknown
       summaries through one shared, fully bound core analysis result. A synthetic
       Chromium investigation found ordinary one/eight/32-action batches fast,
       while a near-128-KiB node-capped Review took about 58 ms median on the local
@@ -260,7 +278,8 @@ the 24 browser cases now include zero, dust and large native balances.
       intents. Independent 220 accepted / 880 refused equivalence controls,
       full local checks and Chromium/WebKit Review/details/Contacts fixtures
       passed. The same large Review subset measured 23.8 ms median / 34.3 ms p95.
-      Protected CI and release remain. This is local development subset evidence,
+      PR #78 and exact-main checks passed; the verified rollout above includes
+      this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.

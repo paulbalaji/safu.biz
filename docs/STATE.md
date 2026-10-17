@@ -3,18 +3,27 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #76](https://github.com/paulbalaji/safu.biz/pull/76),
-source `fac89005134d046bb5016b20642097644d394b31`, Worker
-`a51091c1-6663-4ddc-a7a1-c40ea28948c4`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #78](https://github.com/paulbalaji/safu.biz/pull/78),
+source `203bcabddb87b9982d12075e34a41807e76845c3`, Worker
+`fea689d9-4657-43bb-98a9-2ea19cc04b67`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. Contacts, Overview source ages and foreground refresh deduplication are
-included. Retained imports and production publication remain disabled. This is
+secret. The shared canonical parser analysis and cross-Safe inbox are included,
+alongside Contacts, Overview source ages and foreground refresh deduplication. Retained imports and production publication remain disabled. This is
 read-only deployment evidence; physical-wallet and public transaction proof,
 positions and simulated asset effects remain separate.
 
 ## Implemented
+
+- Overview shows a compact conditional note for competing proposals at one nonce
+  and the first gap in the imported pending queue. It uses existing bounded
+  observations, preserves three visible summaries and adds no RPC or readiness
+  claim. Independent review caught wording that overclaimed absent history;
+  the corrected pending-queue wording has a mixed-history regression. Full local
+  checks and all 58 Chromium/WebKit contexts passed after the correction. Final
+  restack differs only by the already reviewed CLI publication fixture; protected
+  CI and release remain.
 
 - A bounded personal Cloudflare instrumentation trial now verifies original-URL
   recovery for redacted Tail records and proven-empty streamed cleanup bodies.
@@ -50,7 +59,8 @@ positions and simulated asset effects remain separate.
   download marker survive refresh only while unconsumed and still owned.
   Independent core/generalist and integration reviews, full local checks, genuine
   signature/owned-Anvil controls and Chromium/WebKit quorum fixtures passed.
-  Final restack, protected CI, release and physical-wallet proof remain.
+  PR #79 passed all seven checks and merged. Exact-main checks, deployment and
+  physical-wallet proof remain.
 
 - Home has compact saved-Safe selectors and a cross-Safe inbox over existing local
   snapshots, with exact transaction links, reference search, bounded summaries and
@@ -58,15 +68,17 @@ positions and simulated asset effects remain separate.
   calls defer to full analysis. Local units and two-engine browser ledgers pass
   without additional passive Home requests. Independent review found navigation
   hierarchy and contradictory-page coverage issues; both fixes passed independent
-  corrective review and regression checks. Protected CI and release remain.
+  corrective review and regression checks. PR #78 and exact-main checks passed;
+  the verified rollout above includes this inbox.
 
 - Review, activity details and summaries share one immutable canonical transaction
   analysis, with lazily derived intents. Existing standalone decoder outputs,
   bounds and signing/execution checks remain. Independent accepted/refused output
   equivalence and immutability controls, full local build/check/test and built
   Chromium/WebKit consumer fixtures passed. A large local Review subset improved
-  to 23.8 ms median / 34.3 ms p95, still exceeding a frame. Protected CI and release
-  remain; see [transaction explanations](transaction-decoding.md).
+  to 23.8 ms median / 34.3 ms p95, still exceeding a frame. PR #78 and exact-main
+  checks passed, and the verified rollout above includes this analysis; see
+  [transaction explanations](transaction-decoding.md).
 
 - Chain-scoped browser-local Contacts support bounded local search and address
   selection across current composers, plus visibly saved labels in owner and
