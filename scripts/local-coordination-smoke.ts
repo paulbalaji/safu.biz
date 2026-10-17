@@ -81,6 +81,17 @@ const transactionInput = z.strictObject({
   type: z.literal("0x0").optional(),
 });
 
+const rendererReceiptSchema = z.strictObject({
+  transactionHash: digest,
+  startedAtMs: z.number(),
+  hasSignal: z.boolean(),
+  signalAborted: z.boolean(),
+  abortedAtMs: z.number().optional(),
+  responseStatus: z.number().optional(),
+  responseAtMs: z.number().optional(),
+  rejectedAtMs: z.number().optional(),
+});
+
 /** Actual owned Anvil/Worker/R2/SQLite/browser proof. No source, API or RPC responses are mocked. */
 export async function runLocalCoordinationSmoke(input: SmokeContext) {
   const started = Date.now();
@@ -161,13 +172,20 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     response?: { status: number; atMs: number };
     contextClosingAtMs?: number;
     verificationObservedAtMs?: number;
-    snapshot?: { inspectedAtMs: number; journal: string | null; verifiedHashes: string[] };
+    snapshot?: {
+      inspectedAtMs: number;
+      journal: string | null;
+      verifiedHashes: string[];
+      fetchObservations: unknown;
+    };
     snapshotFailure?: string;
   }[] = [];
   const receiptResponses = new Map<Request, { status: number; atMs: number }>();
   const contextClosing = new Map<string, number>();
   const verifiedPublications = new Map<Hex, { cohort: string; atMs: number }>();
   const cohorts = new WeakMap<Page, string>();
+  const rendererReceipts = new Map<string, z.infer<typeof rendererReceiptSchema>[]>();
+  let rendererValidatedArtifacts: typeof failedReceiptRequests = [];
   const responseAudits: Promise<void>[] = [];
   const expectedContention: { cohort: string; path: string; status: number; code: string }[] = [];
   const errors: string[] = [],
@@ -262,14 +280,21 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       responseAudits.push(
         (async () => {
           try {
-            const snapshot = await page.evaluate(() => ({
-              journal: sessionStorage.getItem("safu.publication-submission.v1"),
-              verifiedHashes: Array.from(
-                document.querySelectorAll('[data-testid="verified-publication"] code'),
-              )
-                .filter((element) => element.getClientRects().length > 0)
-                .map((element) => element.textContent?.trim() ?? ""),
-            }));
+            const snapshot = await page.evaluate(() => {
+              const fetchObservations: unknown = Reflect.get(
+                globalThis,
+                "__safuReceiptFetchObservations",
+              );
+              return {
+                journal: sessionStorage.getItem("safu.publication-submission.v1"),
+                verifiedHashes: Array.from(
+                  document.querySelectorAll('[data-testid="verified-publication"] code'),
+                )
+                  .filter((element) => element.getClientRects().length > 0)
+                  .map((element) => element.textContent?.trim() ?? ""),
+                fetchObservations,
+              };
+            });
             failure.snapshot = { inspectedAtMs: Date.now() - started, ...snapshot };
           } catch (error) {
             failure.snapshotFailure = error instanceof Error ? error.message : String(error);
@@ -329,6 +354,77 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
         })(),
       );
     });
+    await page.addInitScript(
+      ({ runStartedAt }) => {
+        const originalFetch = window.fetch.bind(window);
+        const observations: {
+          transactionHash: string;
+          startedAtMs: number;
+          hasSignal: boolean;
+          signalAborted: boolean;
+          abortedAtMs?: number;
+          responseStatus?: number;
+          responseAtMs?: number;
+          rejectedAtMs?: number;
+        }[] = [];
+        Reflect.set(globalThis, "__safuReceiptFetchObservations", observations);
+        window.fetch = (resource, init) => {
+          const resourceUrl =
+            typeof resource === "string"
+              ? resource
+              : resource instanceof URL
+                ? resource.href
+                : resource.url;
+          if (new URL(resourceUrl, location.href).pathname !== "/api/publications/receipt")
+            return originalFetch(resource, init);
+          let transactionHash = "unreadable";
+          try {
+            const payload: unknown =
+              typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+            if (
+              payload !== null &&
+              typeof payload === "object" &&
+              "transactionHash" in payload &&
+              typeof payload.transactionHash === "string"
+            )
+              transactionHash = payload.transactionHash;
+          } catch {
+            /* Diagnostic metadata never changes the actual fetch input. */
+          }
+          const signal =
+            init?.signal ?? (resource instanceof Request ? resource.signal : undefined);
+          const observation: (typeof observations)[number] = {
+            transactionHash,
+            startedAtMs: Date.now() - runStartedAt,
+            hasSignal: Boolean(signal),
+            signalAborted: signal?.aborted ?? false,
+          };
+          if (signal?.aborted) observation.abortedAtMs = Date.now() - runStartedAt;
+          signal?.addEventListener(
+            "abort",
+            () => {
+              observation.signalAborted = true;
+              observation.abortedAtMs = Date.now() - runStartedAt;
+            },
+            { once: true },
+          );
+          observations.push(observation);
+          // Preserve the original request and Response. Do not consume or clone its body.
+          return originalFetch(resource, init).then(
+            (response) => {
+              observation.responseStatus = response.status;
+              observation.responseAtMs = Date.now() - runStartedAt;
+              return response;
+            },
+            (failure: unknown) => {
+              observation.rejectedAtMs = Date.now() - runStartedAt;
+              throw failure;
+            },
+          );
+        };
+      },
+      { runStartedAt: started },
+    );
     await page.route("**/*", async (route) => {
       if (new URL(route.request().url()).origin === origin) {
         if (new URL(route.request().url()).pathname === "/api/publications/receipt") {
@@ -372,6 +468,21 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
               "The accepted hash remains saved throughout a held receipt check",
             );
             assert.deepEqual(JSON.parse(currentText), JSON.parse(text));
+            const heldObservations: unknown = await page.evaluate(() =>
+              Reflect.get(globalThis, "__safuReceiptFetchObservations"),
+            );
+            const heldFetch = z
+              .array(rendererReceiptSchema)
+              .parse(heldObservations)
+              .filter((value) => value.transactionHash === retained.transactionHash);
+            assert.equal(heldFetch.length, 1);
+            assert.equal(heldFetch[0]?.hasSignal, true);
+            assert.equal(
+              heldFetch[0]?.signalAborted,
+              false,
+              "The renderer signal must remain un-aborted during the held request",
+            );
+            assert.equal(heldFetch[0]?.rejectedAtMs, undefined);
             assert.equal(
               receiptRequests.filter((hash) => hash === retained.transactionHash).length,
               1,
@@ -614,6 +725,10 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     const cohort = cohorts.get(page);
     assert.ok(cohort);
     verifiedPublications.set(accepted, { cohort, atMs: Date.now() - started });
+    const renderer: unknown = await page.evaluate(() =>
+      Reflect.get(globalThis, "__safuReceiptFetchObservations"),
+    );
+    rendererReceipts.set(cohort, z.array(rendererReceiptSchema).parse(renderer));
     return recovered;
   }
   try {
@@ -779,7 +894,69 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       heldReceipt && heldReceipt.elapsedMs >= 3500,
       "The first actual receipt request was held beyond the discovery interval",
     );
-    assert.deepEqual(failedReceiptRequests, [], "Receipt checks complete without repeated aborts");
+    const publicationHashes = sent
+      .filter((value) => value.kind !== "execution")
+      .map((value) => value.hash)
+      .sort();
+    assert.deepEqual(
+      [...receiptRequests].sort(),
+      publicationHashes,
+      "Every publication has exactly one actual browser receipt request",
+    );
+    assert.deepEqual(
+      [...verifiedPublications.keys()].sort(),
+      publicationHashes,
+      "Every publication is visibly verified and its journal automatically clears",
+    );
+    function rendererValidated(failure: (typeof failedReceiptRequests)[number]) {
+      const hash = failure.transactionHash;
+      const snapshot = failure.snapshot;
+      if (
+        !hash ||
+        hash === heldReceipt?.hash ||
+        failure.error !== "net::ERR_ABORTED" ||
+        failure.response?.status !== 200 ||
+        !snapshot?.verifiedHashes.includes(hash) ||
+        !verifiedPublications.has(hash)
+      )
+        return false;
+      const observations = z.array(rendererReceiptSchema).safeParse(snapshot.fetchObservations);
+      if (!observations.success) return false;
+      const matching = observations.data.filter((value) => value.transactionHash === hash);
+      const renderer = matching[0];
+      if (
+        matching.length !== 1 ||
+        !renderer?.hasSignal ||
+        renderer.signalAborted ||
+        renderer.responseStatus !== 200 ||
+        renderer.rejectedAtMs !== undefined
+      )
+        return false;
+      if (snapshot.journal !== null) {
+        const journal = z
+          .object({ status: z.literal("submitted"), transactionHash: digest })
+          .safeParse(JSON.parse(snapshot.journal));
+        if (!journal.success || journal.data.transactionHash !== hash) return false;
+      }
+      return true;
+    }
+    rendererValidatedArtifacts = failedReceiptRequests.filter(rendererValidated);
+    assert.deepEqual(
+      failedReceiptRequests.filter((value) => !rendererValidated(value)),
+      [],
+      "Actual renderer aborts, failed held checks and unqualified CDP failures remain refusals",
+    );
+    if (rendererValidatedArtifacts.length)
+      console.log(
+        JSON.stringify({
+          receiptDiagnostics: "Renderer-validated CDP stream-end artifacts only",
+          rendererValidatedArtifacts,
+          heldReceipt,
+          receiptRequests,
+          verifiedPublications: [...verifiedPublications],
+          rendererReceipts: [...rendererReceipts],
+        }),
+      );
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     assert.deepEqual(unexpectedResponses, []);
@@ -801,6 +978,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           heldReceipt,
           receiptRequests,
           failedReceiptRequests,
+          rendererValidatedArtifacts,
+          rendererReceipts: [...rendererReceipts],
           verifiedPublications: [...verifiedPublications],
           contextClosing: [...contextClosing],
           submissions: sent,
@@ -829,10 +1008,12 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       JSON.stringify({
         localCoordination: "failed",
         qualification:
-          "Actual owned local chain/Worker/browser proof; receipt diagnostics only, no failures ignored",
+          "Actual owned local chain/Worker/browser proof; renderer aborts and unqualified protocol failures remain refusals",
         error: error instanceof Error ? error.message : String(error),
         checkpoints,
         failedReceiptRequests,
+        rendererValidatedArtifacts,
+        rendererReceipts: [...rendererReceipts],
         heldReceipt,
         receiptRequests,
         verifiedPublications: [...verifiedPublications],
@@ -852,6 +1033,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           heldReceipt,
           receiptRequests,
           failedReceiptRequests,
+          rendererValidatedArtifacts,
+          rendererReceipts: [...rendererReceipts],
           verifiedPublications: [...verifiedPublications],
           contextClosing: [...contextClosing],
           submissions: sent,
