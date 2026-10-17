@@ -491,7 +491,13 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         );
       setRecoveryNotice(
         approved.state === "complete"
-          ? undefined
+          ? BigInt(approved.coverage.fromBlock) >
+            BigInt(deployment.approvalPublisher.deploymentBlock)
+            ? {
+                hash: recovered.safeTxHash,
+                text: "Only recent approval records were checked. Older approvals may be missing.",
+              }
+            : undefined
           : {
               hash: recovered.safeTxHash,
               text: "Approval discovery is incomplete. This review contains only the recovered references; missing approvals are not counted.",

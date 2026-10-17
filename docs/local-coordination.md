@@ -78,6 +78,12 @@ handles and original expiry. Browser discovery has a shared
 limits, not a production capacity claim. Quota reservation survives restarts and
 orphaned candidates remain charged.
 
+A recent-window review also identifies that older approvals may be missing, even
+when its selected window is complete. Reclaimed terminal handles are bounded cache
+entries: another tab still reading one can receive an unavailable response and
+must refresh discovery. Reclamation never removes onchain evidence or resets
+archive reservations.
+
 Publication receipts bind the accepted transaction hash, original calldata hash,
 payer, configured publisher and zero native value. Normal included transactions
 are checked automatically and their recovery hints clear after receipt validation.
