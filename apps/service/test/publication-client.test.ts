@@ -135,4 +135,13 @@ describe("publication operation deadline", () => {
       }, controller.signal),
     ).rejects.toThrow();
   });
+  it("does not admit a settled value after its phase synchronously cancelled the context", async () => {
+    const controller = new AbortController();
+    await expect(
+      withPublicationOperation(async () => {
+        controller.abort();
+        return 1;
+      }, controller.signal),
+    ).rejects.toThrow();
+  });
 });

@@ -63,7 +63,9 @@ export async function withPublicationOperation<T>(
       controller.signal.addEventListener("abort", fail, { once: true });
       timer = setTimeout(() => controller.abort(), PUBLICATION_OPERATION_MS);
     });
-    return await Promise.race([action(controller.signal), interrupted]);
+    const result = await Promise.race([action(controller.signal), interrupted]);
+    controller.signal.throwIfAborted();
+    return result;
   } finally {
     clearTimeout(timer);
     parent?.removeEventListener("abort", abort);
