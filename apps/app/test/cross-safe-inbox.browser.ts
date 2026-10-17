@@ -107,6 +107,35 @@ async function setup(
     (seed) => {
       localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
       localStorage.setItem(seed.activityKey, seed.raw);
+      document.addEventListener(
+        "click",
+        (event) => {
+          const element = event.target instanceof Element ? event.target : undefined;
+          const link = element?.closest('[data-testid="inbox-row"]');
+          if (!link) return;
+          const record = {
+            button: event.button,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            shiftKey: event.shiftKey,
+            altKey: event.altKey,
+            defaultPrevented: event.defaultPrevented,
+            afterDefaultPrevented: false,
+            isTrusted: event.isTrusted,
+            visibility: document.visibilityState,
+            focused: document.hasFocus(),
+            path: location.pathname,
+            href: link.getAttribute("href")?.slice(0, 300),
+            target: link.getAttribute("target")?.slice(0, 100),
+            rel: link.getAttribute("rel")?.slice(0, 100),
+          };
+          Reflect.set(window, "__safuInboxNativeClick", record);
+          queueMicrotask(() => {
+            record.afterDefaultPrevented = event.defaultPrevented;
+          });
+        },
+        true,
+      );
       Reflect.set(window, "ethereum", {
         on() {},
         removeListener() {},
@@ -505,9 +534,83 @@ try {
           try {
             await page.goto(origin);
             const link = page.locator(`[data-testid="inbox-row"][href="${exactPath}"]`);
+            const popupEvents: Array<{ kind: string; url: string; message?: string | undefined }> =
+              [];
+            const rememberPopupEvent = (kind: string, candidate: Page, message?: string) => {
+              if (popupEvents.length < 8)
+                popupEvents.push({ kind, url: candidate.url().slice(0, 300), message });
+            };
+            context.on("page", (candidate) => {
+              rememberPopupEvent("context-page", candidate);
+              candidate.on("domcontentloaded", () =>
+                rememberPopupEvent("domcontentloaded", candidate),
+              );
+              candidate.on("load", () => rememberPopupEvent("load", candidate));
+              candidate.on("close", () => rememberPopupEvent("close", candidate));
+              candidate.on("pageerror", (error) =>
+                rememberPopupEvent("pageerror", candidate, error.message.slice(0, 300)),
+              );
+            });
+            page.on("popup", (candidate) => rememberPopupEvent("opener-popup", candidate));
             const popupPromise = context.waitForEvent("page");
-            await link.click({ modifiers: ["ControlOrMeta"] });
-            const popup = await popupPromise;
+            let popup: Page;
+            try {
+              await link.click({ modifiers: ["ControlOrMeta"] });
+              if (popupEvents.length < 8)
+                popupEvents.push({ kind: "modifier-click-complete", url: page.url() });
+              popup = await popupPromise;
+            } catch (error) {
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              let diagnostic: unknown;
+              try {
+                diagnostic = await Promise.race([
+                  (async () => {
+                    const allPages = context.pages();
+                    const pages = await Promise.all(
+                      allPages.slice(0, 8).map(async (candidate) => {
+                        const opener = await candidate.opener();
+                        return {
+                          url: candidate.url().slice(0, 300),
+                          closed: candidate.isClosed(),
+                          openerUrl: opener?.url().slice(0, 300),
+                        };
+                      }),
+                    );
+                    return {
+                      engine: engine.name(),
+                      browserVersion: browser.version(),
+                      source: await page.evaluate(() => ({
+                        visibility: document.visibilityState,
+                        focused: document.hasFocus(),
+                        readyState: document.readyState,
+                        path: location.pathname,
+                        click: Reflect.get(window, "__safuInboxNativeClick"),
+                      })),
+                      popupEvents,
+                      pageCount: allPages.length,
+                      pages,
+                      ledger: ledger.slice(0, 128),
+                      failures: failures.slice(-8).map((value) => value.slice(0, 300)),
+                      external: external.slice(-8).map((value) => value.slice(0, 300)),
+                      walletCalls: wallet.length,
+                    };
+                  })(),
+                  new Promise<{ unavailable: true }>((done) => {
+                    timer = setTimeout(() => done({ unavailable: true }), 2_000);
+                  }),
+                ]);
+              } catch {
+                diagnostic = { unavailable: true };
+              } finally {
+                if (timer) clearTimeout(timer);
+              }
+              const serialized = JSON.stringify(diagnostic);
+              const bounded =
+                Buffer.byteLength(serialized) <= 16_384 ? serialized : '{"unavailable":true}';
+              await writeFile(resolve(output, `popup-timeout-${engine.name()}.json`), bounded);
+              process.stderr.write(`POPUP_TIMEOUT_DIAGNOSTIC ${bounded}\n`);
+              throw error;
+            }
             popup.on("pageerror", (error) => failures.push(error.message));
             await popup.bringToFront();
             await popup.getByTestId("activity-transaction-data").waitFor();
