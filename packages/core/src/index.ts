@@ -420,6 +420,7 @@ export {
   type SafeGovernanceChange,
   type SafeGovernancePlan,
 } from "./safe-governance.js";
+export { createSafeCancellationProposal, isSafeCancellationProposal } from "./safe-cancellation.js";
 export {
   draftSimulationRequestSchema,
   draftSimulationResultSchema,
