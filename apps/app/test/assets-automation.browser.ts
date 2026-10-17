@@ -51,7 +51,21 @@ const activity = JSON.stringify({
     ),
   ),
 });
-const ledger: { name: string; path: string; safe: string; token: string }[] = [];
+const ledger: {
+  name: string;
+  path: string;
+  safe: string;
+  token: string;
+  tokens: string[];
+  native: boolean;
+}[] = [];
+const foregroundBudgets: {
+  engine: string;
+  mode: string;
+  token: number;
+  balance: number;
+  prices: number;
+}[] = [];
 const errors: string[] = [],
   external: string[] = [],
   wallet: unknown[] = [],
@@ -110,12 +124,21 @@ async function start(
     | "hidden"
     | "visibility"
     | "prices"
-    | "prices-mismatch" = "normal",
+    | "prices-mismatch"
+    | "prices-foreground" = "normal",
 ) {
   const context = await browser.newContext({ viewport: { width, height: 1000 } });
   const expectedConsoleErrors: string[] = [];
   const held = gate(),
     twoStarted = gate();
+  let foregroundHold:
+    | {
+        held: ReturnType<typeof gate>;
+        started: ReturnType<typeof gate>;
+        token?: string;
+        count: number;
+      }
+    | undefined;
   let active = 0,
     maximum = 0,
     count = 0,
@@ -131,6 +154,7 @@ async function start(
       selected,
       hidden,
       activity: activitySnapshot,
+      synchronizedClock,
     }) => {
       localStorage.setItem("safu.safe-activity.v1", activitySnapshot);
       localStorage.setItem(
@@ -163,7 +187,7 @@ async function start(
           return Number(Reflect.get(window, "__assetsClock"));
         },
       };
-      Date.now = clock.now;
+      if (!synchronizedClock) Date.now = clock.now;
       Reflect.set(window, "ethereum", {
         on() {},
         removeListener() {},
@@ -179,8 +203,11 @@ async function start(
       other,
       activity,
       selected:
-        mode === "queue" || mode === "held" || mode === "visibility" ? tokens.slice(0, 8) : [first],
+        mode === "queue" || mode === "held" || mode === "visibility" || mode === "prices-foreground"
+          ? tokens.slice(0, 8)
+          : [first],
       hidden: mode === "hidden",
+      synchronizedClock: mode === "prices-foreground",
     },
   );
   await context.route("**/*", async (route) => {
@@ -196,6 +223,8 @@ async function start(
       path: url.pathname,
       safe: address,
       token: url.searchParams.get("token") ?? "",
+      tokens: url.searchParams.getAll("token"),
+      native: url.searchParams.get("native") === "true",
     });
     assert.ok(ledger.length <= 512);
     const chainId = Number(url.searchParams.get("chainId") ?? 1);
@@ -248,7 +277,7 @@ async function start(
     if (url.pathname === "/api/safe-import")
       return route.fulfill({ json: unsupportedSafeImportFixture(url) });
     if (url.pathname === "/api/token-discovery") {
-      if (mode === "unsupported")
+      if (mode === "unsupported" || mode === "prices-foreground")
         return route.fulfill({
           status: 404,
           json: {
@@ -286,9 +315,15 @@ async function start(
       if (count === 2) twoStarted.release();
       if ((mode === "queue" || mode === "held" || mode === "visibility") && address === safe)
         await held.promise;
+      const token = url.searchParams.get("token");
+      const pending = foregroundHold;
+      if (pending && address === safe && (pending.token === undefined || pending.token === token)) {
+        pending.count++;
+        if (pending.count === (pending.token === undefined ? 2 : 1)) pending.started.release();
+        await pending.held.promise;
+      }
       active--;
       observations++;
-      const token = url.searchParams.get("token");
       return route.fulfill({
         json: {
           chainId: mode === "mismatch" ? 8453 : chainId,
@@ -318,10 +353,14 @@ async function start(
   });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
+  if (mode === "prices-foreground") await page.clock.install({ time: Date.now() });
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (mode === "unsupported" && /Failed to load resource.*404/.test(message.text()))
+    if (
+      (mode === "unsupported" || mode === "prices-foreground") &&
+      /Failed to load resource.*404/.test(message.text())
+    )
       expectedConsoleErrors.push(message.text());
     else errors.push(message.text());
   });
@@ -332,7 +371,23 @@ async function start(
   return {
     context,
     page,
-    release: held.release,
+    release() {
+      held.release();
+      foregroundHold?.held.release();
+    },
+    holdTokenReads(token?: string) {
+      assert.equal(mode, "prices-foreground");
+      assert.equal(foregroundHold, undefined);
+      const pending = { held: gate(), started: gate(), ...(token ? { token } : {}), count: 0 };
+      foregroundHold = pending;
+      return {
+        started: pending.started.promise,
+        release: () => {
+          foregroundHold = undefined;
+          pending.held.release();
+        },
+      };
+    },
     twoStarted: twoStarted.promise,
     maximum: () => maximum,
     count: () => count,
@@ -340,6 +395,231 @@ async function start(
     name,
     expectedConsoleErrors,
   };
+}
+async function foregroundRefresh(browser: Browser, engine: string) {
+  await (["expired", "warm"] as const).reduce<Promise<void>>(async (previous, mode) => {
+    await previous;
+    const fixture = await start(
+      browser,
+      `${engine}-prices-foreground-${mode}`,
+      1280,
+      "prices-foreground",
+    );
+    try {
+      const { page } = fixture;
+      await page.getByTestId("token-discovery-error").waitFor();
+      await page.getByTestId("native-asset-row").getByTestId("asset-usd-value").waitFor();
+      await page.waitForFunction(() => {
+        const rows = [...document.querySelectorAll("[data-testid=token-row]")];
+        return (
+          rows.length === 8 && rows.every((row) => !row.textContent?.includes("Reading token"))
+        );
+      });
+      await frames(page);
+      assert.equal(
+        fixture.count(),
+        8,
+        "Eight tracked targets settle before the foreground campaign",
+      );
+      // Both clocks matter: cache TTL uses Date.now; parent refresh uses performance.now.
+      const beforeAge = fixture.reads().length;
+      await page.clock.fastForward(mode === "expired" ? 60_000 : 1_000);
+      await frames(page);
+      assert.equal(
+        fixture.reads().length,
+        beforeAge,
+        "Clock-only advancement performs no API work",
+      );
+      await page.evaluate(() => {
+        Reflect.set(window, "__assetsHidden", true);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await frames(page);
+      await page.clock.fastForward(mode === "expired" ? 120_000 : 1_000);
+      await frames(page);
+      assert.equal(fixture.reads().length, beforeAge, "Hidden time performs no API work");
+      const prices = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/asset-prices",
+      );
+      const reads =
+        mode === "expired"
+          ? tokens.slice(0, 8).map((token) =>
+              page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return url.pathname === "/api/token" && url.searchParams.get("token") === token;
+              }),
+            )
+          : [];
+      const balance =
+        mode === "expired"
+          ? page.waitForResponse((response) => new URL(response.url()).pathname === "/api/balance")
+          : Promise.resolve();
+      await page.evaluate(() => {
+        Reflect.set(window, "__assetsHidden", false);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await Promise.all([prices, balance, ...reads]);
+      await frames(page);
+      const requested = fixture.reads().slice(beforeAge);
+      const tokenReads = requested.filter((entry) => entry.path === "/api/token");
+      const priceReads = requested.filter((entry) => entry.path === "/api/asset-prices");
+      const balanceReads = requested.filter((entry) => entry.path === "/api/balance");
+      // Record both engines before asserting the red/green request budget below.
+      foregroundBudgets.push({
+        engine,
+        mode,
+        token: tokenReads.length,
+        balance: balanceReads.length,
+        prices: priceReads.length,
+      });
+      assert.deepEqual(
+        [...new Set(tokenReads.map((entry) => entry.token))].sort(),
+        mode === "expired" ? tokens.slice(0, 8).sort() : [],
+      );
+      for (const price of priceReads) {
+        assert.deepEqual(price.tokens, tokens.slice(0, 8).sort());
+        assert.equal(price.native, true);
+      }
+      assert.ok(fixture.maximum() <= 2, "Current asset reads retain the two-reader bound");
+      results.push({
+        engine,
+        mode: `foreground-${mode}`,
+        requests: requested,
+        maxTokenReads: fixture.maximum(),
+      });
+    } finally {
+      fixture.release();
+      await fixture.context.close();
+    }
+  }, Promise.resolve());
+}
+async function foregroundCancellation(browser: Browser, engine: string) {
+  assert.ok(first);
+  await (["hide", "untrack"] as const).reduce<Promise<void>>(async (previous, mode) => {
+    await previous;
+    const fixture = await start(
+      browser,
+      `${engine}-prices-foreground-${mode}`,
+      1280,
+      "prices-foreground",
+    );
+    try {
+      const { page } = fixture;
+      await page.getByTestId("token-discovery-error").waitFor();
+      await page.waitForFunction(() => {
+        const rows = [...document.querySelectorAll("[data-testid=token-row]")];
+        return (
+          rows.length === 8 && rows.every((row) => !row.textContent?.includes("Reading token"))
+        );
+      });
+      await frames(page);
+      const before = fixture.reads().length;
+      await page.evaluate(() => {
+        Reflect.set(window, "__assetsHidden", true);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await frames(page);
+      await page.clock.fastForward(120_000);
+      assert.equal(fixture.reads().length, before, "Hidden expiry starts no work");
+      const held = fixture.holdTokenReads(mode === "untrack" ? first : undefined);
+      const price = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/asset-prices",
+      );
+      const balance = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/balance",
+      );
+      await page.evaluate(() => {
+        Reflect.set(window, "__assetsHidden", false);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await Promise.all([held.started, price, balance]);
+      await frames(page);
+      if (mode === "hide") {
+        assert.equal(
+          fixture
+            .reads()
+            .slice(before)
+            .filter((entry) => entry.path === "/api/token").length,
+          2,
+          "Only the two current-generation readers start while held",
+        );
+        await page.evaluate(() => {
+          Reflect.set(window, "__assetsHidden", true);
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await frames(page);
+        held.release();
+        await frames(page);
+        assert.equal(fixture.count(), 10, "Hide cancels six avoidable queued reads");
+        const beforeResume = fixture.reads().length;
+        await page.evaluate(() => {
+          Reflect.set(window, "__assetsHidden", false);
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll("[data-testid=token-row]")].every(
+            (row) => !row.textContent?.includes("Reading token"),
+          ),
+        );
+        await frames(page);
+        const resumed = fixture.reads().slice(beforeResume);
+        assert.equal(
+          resumed.filter((entry) => entry.path === "/api/token").length,
+          8,
+          "Cancelled reads are retried once without cached cancellation failures",
+        );
+        assert.equal(
+          resumed.filter((entry) => entry.path === "/api/balance").length,
+          0,
+          "Warm resume preserves the current native refresh",
+        );
+        assert.equal(resumed.filter((entry) => entry.path === "/api/asset-prices").length, 1);
+      } else {
+        await page
+          .locator(`[data-testid="token-row"][data-token="${tokens[7]}"]`)
+          .getByTestId("token-balance")
+          .filter({ hasText: "2" })
+          .waitFor();
+        await page
+          .locator(`[data-testid="token-row"][data-token="${first}"]`)
+          .getByTestId("asset-details")
+          .click();
+        await details(page, first).getByTestId("remove-token").click();
+        held.release();
+        await frames(page);
+        assert.equal(
+          await page.locator(`[data-testid="token-row"][data-token="${first}"]`).count(),
+          0,
+          "Late untracked response never restores the removed token",
+        );
+        assert.equal(
+          fixture
+            .reads()
+            .slice(before)
+            .filter((entry) => entry.path === "/api/token").length,
+          8,
+          "Untracking does not restart completed siblings",
+        );
+        assert.equal(
+          fixture
+            .reads()
+            .slice(before)
+            .filter((entry) => entry.path === "/api/balance").length,
+          1,
+        );
+      }
+      assert.equal(fixture.maximum(), 2, "Held consumers prove the two-reader bound");
+      results.push({
+        engine,
+        mode: `foreground-${mode}`,
+        requests: fixture.reads().slice(before),
+        maxTokenReads: fixture.maximum(),
+      });
+    } finally {
+      fixture.release();
+      await fixture.context.close();
+    }
+  }, Promise.resolve());
 }
 const suggestion = (page: Page, token: string) =>
   page.locator(`[data-testid="token-suggestion"][data-token="${token}"]`);
@@ -846,11 +1126,25 @@ try {
           },
           Promise.resolve(),
         );
+        await foregroundRefresh(browser, engine);
+        await foregroundCancellation(browser, engine);
       } finally {
         await browser.close();
       }
     },
     Promise.resolve(),
+  );
+  await writeFile(
+    resolve(output, "foreground-budgets.json"),
+    JSON.stringify(foregroundBudgets, null, 2),
+  );
+  assert.deepEqual(
+    foregroundBudgets,
+    ["chromium", "webkit"].flatMap((engine) => [
+      { engine, mode: "expired", token: 8, balance: 1, prices: 1 },
+      { engine, mode: "warm", token: 0, balance: 0, prices: 1 },
+    ]),
+    "Foreground enables only the current asset revision, without old-revision starts",
   );
   assert.equal(
     ledger.filter((entry) => !entry.name.includes("-prices")).length,

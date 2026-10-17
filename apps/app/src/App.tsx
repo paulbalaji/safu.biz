@@ -378,6 +378,11 @@ export function App() {
   const [balanceRevision, setBalanceRevision] = useState(0);
   const [foreground, setForeground] = useState(() => document.visibilityState !== "hidden");
   const assetsObservedAt = useRef(performance.now());
+  const assetRefreshContext = useRef({
+    view,
+    scope: safe ? activityScope(safe) : undefined,
+  });
+  assetRefreshContext.current = { view, scope: safe ? activityScope(safe) : undefined };
   const automaticPreparationActive = useRef(false);
   const [monitorState, setMonitorState] = useState<SubmissionMonitorState>("idle");
   const executionAutomationCallbacks = useRef<
@@ -425,6 +430,18 @@ export function App() {
   useEffect(() => {
     const change = () => {
       const visible = document.visibilityState !== "hidden";
+      const context = assetRefreshContext.current;
+      // Choose the current asset revision before visibility enables child read effects.
+      // A later passive update would first start, then cancel, the old revision's reads.
+      if (
+        visible &&
+        context.view === "overview" &&
+        context.scope !== undefined &&
+        performance.now() - assetsObservedAt.current >= 60_000
+      ) {
+        assetsObservedAt.current = performance.now();
+        setBalanceRevision((value) => value + 1);
+      }
       if (!visible) {
         preparationAutomation.pause();
         submissionMonitor.pause();
