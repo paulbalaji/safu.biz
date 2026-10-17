@@ -748,6 +748,29 @@ async function main() {
       assert.deepEqual(finalOwners, [owners[0].address, owners[1].address]);
       assert.equal(finalThreshold, 2n);
       assert.equal(finalNonce, 1n);
+      const requestsBeforeResponseSettlement = {
+        api: apiLedger.length,
+        rpc: rpcLedger.length,
+        wallet: walletCalls.length,
+      };
+      await eventually(
+        async () => {
+          assert.ok(
+            apiLedger.every((entry) => entry.status !== undefined),
+            JSON.stringify({ apiLedger, apiFailures }),
+          );
+        },
+        Math.min(deadline, Date.now() + 5_000),
+      );
+      assert.deepEqual(
+        {
+          api: apiLedger.length,
+          rpc: rpcLedger.length,
+          wallet: walletCalls.length,
+        },
+        requestsBeforeResponseSettlement,
+        "Waiting for in-flight API responses adds no API, RPC, or wallet request",
+      );
       assert.deepEqual(browserErrors, []);
       assert.deepEqual(browserExternal, []);
       assert.ok(apiLedger.length <= 72, "Browser API request budget");
