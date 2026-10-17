@@ -95,6 +95,12 @@ function fixture(enabled = true) {
     },
   };
   const archiveStorage: RetainedImportStorage = {
+    nextExpiry: async () => {
+      const next = Math.min(
+        ...(archived?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
+      );
+      return Number.isFinite(next) ? next : undefined;
+    },
     ...archiveValues,
     atomic: (action) => action(archiveValues),
     alarm: async () => {},

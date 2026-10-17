@@ -97,6 +97,12 @@ function fixture() {
   const values = { read: async () => structuredClone(state), write };
   let serial = Promise.resolve();
   const storage: RetainedImportStorage = {
+    nextExpiry: async () => {
+      const next = Math.min(
+        ...(state?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
+      );
+      return Number.isFinite(next) ? next : undefined;
+    },
     ...values,
     atomic: async (action) => {
       const previous = serial;

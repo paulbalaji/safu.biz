@@ -47,6 +47,8 @@ interface Values {
 }
 export interface RetainedImportStorage extends Values {
   atomic<T>(action: (values: Values) => Promise<T>): Promise<T>;
+  /** Earliest validated capture expiry; no proposal or observation payload reads. */
+  nextExpiry(): Promise<number | undefined>;
   alarm(at: number | undefined): Promise<void>;
 }
 export interface RetainedImportAdmission {
@@ -342,7 +344,7 @@ export class RetainedImportController {
         const existingProposal = proposals.get(row.proposal.safeTxHash);
         if (existingProposal && JSON.stringify(existingProposal) !== JSON.stringify(row.proposal))
           throw new ArchiveFailure(409, "retained_proposal_conflict");
-        proposals.set(row.proposal.safeTxHash, row.proposal);
+        if (!existingProposal) proposals.set(row.proposal.safeTxHash, row.proposal);
       }
       const reference = retainedPageReferenceSchema.parse({
         ...page,
@@ -511,12 +513,7 @@ export class RetainedImportController {
   }
 
   private async schedule() {
-    const state = await this.storage.read();
-    const next = state?.captures.reduce(
-      (minimum, capture) => Math.min(minimum, Date.parse(capture.expiresAt)),
-      Infinity,
-    );
-    await this.storage.alarm(next !== undefined && Number.isFinite(next) ? next : undefined);
+    await this.storage.alarm(await this.storage.nextExpiry());
   }
 
   async alarm(): Promise<void> {

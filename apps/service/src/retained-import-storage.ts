@@ -139,19 +139,62 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
   if (encodedBytes(state) > LIMITS.storedBytes) throw new Error("Retained import storage limit");
   return state;
 }
-async function write(database: Database, state: RetainedImportArchive | undefined): Promise<void> {
-  const previous = await index(database);
-  const oldCaptures = previous ? await captures(database, previous.captures) : [];
-  const oldKeys = [
+function captureMetadata(capture: RetainedCapture) {
+  return captureSchema.parse({
+    ...capture,
+    pages: capture.pages.map(({ digest, bytes, page }) => ({
+      digest,
+      bytes,
+      kind: page.kind,
+      offset: page.offset,
+    })),
+  });
+}
+function archiveKeys(state: RetainedImportArchive) {
+  return [
     INDEX,
-    ...(previous?.proposals.map(proposalKey) ?? []),
-    ...oldCaptures.flatMap((capture) => [
+    ...state.proposals.map((proposal) => proposalKey(proposal.safeTxHash)),
+    ...state.captures.flatMap((capture) => [
       captureKey(capture.captureId),
-      ...capture.pages.map((page) => pageKey(capture.captureId, page)),
+      ...capture.pages.map(({ page }) => pageKey(capture.captureId, page)),
     ]),
   ];
+}
+// Only transaction-local validated objects may be skipped by identity. Freezing
+// their complete graph makes an in-place change fail rather than disappear from
+// the delta. Nothing is retained across storage transactions or requests.
+function freezeSnapshot<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeSnapshot(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+interface Snapshot {
+  state: RetainedImportArchive | undefined;
+}
+async function write(
+  database: Database,
+  state: RetainedImportArchive | undefined,
+  snapshot?: Snapshot,
+): Promise<void> {
+  const previous = snapshot ? undefined : await index(database);
+  const oldCaptures = previous ? await captures(database, previous.captures) : [];
+  const original = snapshot?.state;
+  const oldKeys = snapshot
+    ? original
+      ? archiveKeys(original)
+      : []
+    : [
+        INDEX,
+        ...(previous?.proposals.map(proposalKey) ?? []),
+        ...oldCaptures.flatMap((capture) => [
+          captureKey(capture.captureId),
+          ...capture.pages.map((page) => pageKey(capture.captureId, page)),
+        ]),
+      ];
   if (!state) {
-    await database.delete(oldKeys);
+    if (oldKeys.length) await database.delete(oldKeys);
     return;
   }
   if (encodedBytes(state) > LIMITS.storedBytes) throw new Error("Retained import storage limit");
@@ -161,29 +204,78 @@ async function write(database: Database, state: RetainedImportArchive | undefine
     captures: state.captures.map((capture) => capture.captureId),
     proposals: state.proposals.map((proposal) => proposal.safeTxHash),
   });
-  const entries: Record<string, unknown> = { [INDEX]: metadata };
+  const entries: Record<string, unknown> = {};
+  if (
+    !original ||
+    original.scope.chainId !== state.scope.chainId ||
+    original.scope.safe !== state.scope.safe ||
+    original.captures.length !== state.captures.length ||
+    original.proposals.length !== state.proposals.length ||
+    original.captures.some(
+      (capture, position) => capture.captureId !== state.captures[position]?.captureId,
+    ) ||
+    original.proposals.some(
+      (proposal, position) => proposal.safeTxHash !== state.proposals[position]?.safeTxHash,
+    )
+  )
+    entries[INDEX] = metadata;
+  const oldCaptureObjects = new Map(
+    original?.captures.map((capture) => [capture.captureId, capture]),
+  );
+  const oldPages = new Map(
+    original?.captures.flatMap((capture) =>
+      capture.pages.map(({ page }) => [pageKey(capture.captureId, page), page] as const),
+    ),
+  );
+  const oldProposals = new Map(
+    original?.proposals.map((proposal) => [proposal.safeTxHash, proposal]),
+  );
   for (const capture of state.captures) {
-    entries[captureKey(capture.captureId)] = captureSchema.parse({
-      ...capture,
-      pages: capture.pages.map(({ digest, bytes, page }) => ({
-        digest,
-        bytes,
-        kind: page.kind,
-        offset: page.offset,
-      })),
-    });
-    for (const { page } of capture.pages)
-      entries[pageKey(capture.captureId, page)] = storedPageSchema.parse(page);
+    if (oldCaptureObjects.get(capture.captureId) !== capture)
+      entries[captureKey(capture.captureId)] = captureMetadata(capture);
+    for (const { page } of capture.pages) {
+      const key = pageKey(capture.captureId, page);
+      if (oldPages.get(key) !== page) entries[key] = storedPageSchema.parse(page);
+    }
   }
   for (const proposal of state.proposals)
-    entries[proposalKey(proposal.safeTxHash)] = storedProposalSchema.parse(proposal);
+    if (oldProposals.get(proposal.safeTxHash) !== proposal)
+      entries[proposalKey(proposal.safeTxHash)] = storedProposalSchema.parse(proposal);
   // Never put the aggregate 8 MiB state into one SQLite KV value (provider limit: 2 MB).
   // Proposal, page-reference and capture-metadata records are each comfortably below 1 MiB.
   if (Object.values(entries).some((value) => encodedBytes(value) > LIMITS.requestBytes))
     throw new Error("Retained import storage record limit");
-  await database.put(entries);
-  const removed = oldKeys.filter((key) => !(key in entries));
+  if (Object.keys(entries).length) await database.put(entries);
+  const nextKeys = new Set(archiveKeys(state));
+  const removed = oldKeys.filter((key) => !nextKeys.has(key));
   if (removed.length) await database.delete(removed);
+}
+function transactionValues(database: Database) {
+  let snapshot: Snapshot | undefined;
+  return {
+    read: async () => {
+      const state = freezeSnapshot(await read(database));
+      snapshot = { state };
+      return state;
+    },
+    write: async (state: RetainedImportArchive | undefined) => {
+      await write(database, state, snapshot);
+      // A second operation must observe the database state after this write.
+      snapshot = undefined;
+    },
+  };
+}
+async function nextExpiry(database: Database): Promise<number | undefined> {
+  const saved = await index(database);
+  if (!saved) return undefined;
+  const metadata = await captures(database, saved.captures);
+  let next = Infinity;
+  for (const capture of metadata) {
+    if (capture.scope.chainId !== saved.scope.chainId || capture.scope.safe !== saved.scope.safe)
+      throw new Error("Retained capture storage scope disagrees");
+    next = Math.min(next, Date.parse(capture.expiresAt));
+  }
+  return Number.isFinite(next) ? next : undefined;
 }
 
 /** Atomic, bounded records in SQLite-backed DO KV; no production binding is activated here. */
@@ -194,12 +286,8 @@ export function retainedImportStorage(
     read: () => storage.transaction(read),
     write: (value) => storage.transaction((transaction) => write(transaction, value)),
     atomic: (action) =>
-      storage.transaction((transaction) =>
-        action({
-          read: () => read(transaction),
-          write: (value) => write(transaction, value),
-        }),
-      ),
+      storage.transaction((transaction) => action(transactionValues(transaction))),
+    nextExpiry: () => storage.transaction(nextExpiry),
     alarm: async (at) => {
       if (at === undefined) await storage.deleteAlarm();
       else await storage.setAlarm(at);

@@ -10,10 +10,13 @@ import { RetainedImportController } from "../src/retained-imports.js";
 // unknown so tests can exercise corrupt persisted data through the real adapter.
 class MemoryTransaction implements DurableObjectTransaction {
   readonly records = new Map<string, unknown>();
+  readonly reads: string[][] = [];
+  readonly writes: string[][] = [];
   alarm: number | null = null;
   get<T>(key: string): Promise<T | undefined>;
   get<T>(keys: string[]): Promise<Map<string, T>>;
   async get<T>(key: string | string[]): Promise<T | undefined | Map<string, T>> {
+    this.reads.push(typeof key === "string" ? [key] : [...key]);
     if (typeof key === "string") return structuredClone(this.records.get(key)) as T | undefined;
     return new Map(
       key
@@ -27,6 +30,7 @@ class MemoryTransaction implements DurableObjectTransaction {
   put<T>(key: string, value: T): Promise<void>;
   put<T>(entries: Record<string, T>): Promise<void>;
   async put(key: string | Record<string, unknown>, value?: unknown): Promise<void> {
+    this.writes.push(typeof key === "string" ? [key] : Object.keys(key));
     for (const [entry, stored] of typeof key === "string" ? [[key, value]] : Object.entries(key)) {
       if (typeof entry !== "string") throw new Error("Invalid fixture key");
       this.records.set(entry, structuredClone(stored));
@@ -139,7 +143,16 @@ function corruptCandidate(candidate: OwnerSignature, corruption: "signature" | "
 async function fixture(sourcePage = page) {
   const database = new MemoryTransaction();
   const storage = retainedImportStorage({
-    transaction: (action) => action(database),
+    transaction: async (action) => {
+      const before = structuredClone(database.records);
+      try {
+        return await action(database);
+      } catch (error) {
+        database.records.clear();
+        for (const [key, value] of before) database.records.set(key, value);
+        throw error;
+      }
+    },
     setAlarm: (at) => database.setAlarm(at),
     deleteAlarm: () => database.deleteAlarm(),
   });
@@ -179,6 +192,148 @@ async function fixture(sourcePage = page) {
 }
 
 describe("retained proposal storage validation boundaries", () => {
+  it("does not rewrite immutable page/proposal shards when sealing a capture", async () => {
+    const f = await fixture(pageWithApprovals);
+    f.database.writes.length = 0;
+    f.database.reads.length = 0;
+    expect((await f.post(`/internal/captures/${captureId}/seal`, { generation: 0 })).status).toBe(
+      200,
+    );
+    expect(f.database.writes.flat()).toEqual([`retained-imports:capture:${captureId}`]);
+    // Authorization loads the graph once; subsequent scheduling only reads metadata.
+    const shardReads = f.database.reads.flat().filter((key) => /:(page|proposal):/.test(key));
+    expect(shardReads).toHaveLength(3);
+    expect((await f.read(`/transactions/${selected.safeTxHash}`)).status).toBe(200);
+  });
+
+  it("appends only the new observation shard when proposals are already retained", async () => {
+    const f = await fixture();
+    f.database.writes.length = 0;
+    const history = {
+      ...page,
+      kind: "history",
+      rows: page.rows.map((row) => ({ ...row, source: { ...row.source, isExecuted: true } })),
+    };
+    expect(
+      (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page: history }))
+        .status,
+    ).toBe(200);
+    expect(f.database.writes.flat()).toEqual([
+      `retained-imports:capture:${captureId}`,
+      `retained-imports:page:${captureId}:history:0`,
+    ]);
+    f.database.writes.length = 0;
+    expect(
+      (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page: history }))
+        .status,
+    ).toBe(200);
+    expect(f.database.writes).toEqual([]);
+    expect((await f.read(`/transactions/${selected.safeTxHash}`)).status).toBe(200);
+  });
+
+  it("does not let in-place mutation bypass changed-shard validation", async () => {
+    const f = await fixture(pageWithApprovals),
+      before = structuredClone(f.database.records);
+    await expect(
+      f.storage.atomic(async (values) => {
+        const stored = await values.read();
+        const candidate = stored?.captures[0]?.pages[0]?.page.rows[0]?.approvalCandidates[0];
+        if (!stored || !candidate) throw new Error("Missing mutation fixture");
+        candidate.owner = neighbor.transaction.to;
+        await values.write(stored);
+      }),
+    ).rejects.toThrow();
+    expect(f.database.records).toEqual(before);
+  });
+
+  it("writes cloned changed shards even when their storage key is unchanged", async () => {
+    const f = await fixture(pageWithApprovals);
+    f.database.writes.length = 0;
+    await f.storage.atomic(async (values) => {
+      const state = await values.read();
+      if (!state) throw new Error("Missing state");
+      const next = structuredClone(state),
+        candidate = next.captures[0]?.pages[0]?.page.rows[0]?.approvalCandidates[0];
+      if (!candidate) throw new Error("Missing candidate");
+      candidate.owner = neighbor.transaction.to;
+      await values.write(next);
+    });
+    expect(f.database.writes.flat()).toContain(`retained-imports:page:${captureId}:pending:0`);
+    const result = await f.read(`/transactions/${selected.safeTxHash}`);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({
+      observations: [{ record: { approvalCandidates: [{ owner: neighbor.transaction.to }] } }],
+    });
+  });
+
+  it("reads only validated metadata to schedule expiry, without bypassing selected evidence checks", async () => {
+    const f = await fixture();
+    f.database.records.set(`retained-imports:proposal:${selected.safeTxHash}`, { broken: true });
+    f.database.reads.length = 0;
+    expect(await f.storage.nextExpiry()).toBe(Date.parse("2026-10-24T00:00:00Z"));
+    expect(f.database.reads.flat()).toEqual([
+      "retained-imports:index:v1",
+      `retained-imports:capture:${captureId}`,
+    ]);
+    expect((await f.read(`/transactions/${selected.safeTxHash}`)).ok).toBe(false);
+    const metadata = await f.database.get<Record<string, unknown>>(
+      `retained-imports:capture:${captureId}`,
+    );
+    f.database.records.set(`retained-imports:capture:${captureId}`, {
+      ...metadata,
+      scope: { ...scope, chainId: 2 },
+    });
+    await expect(f.storage.nextExpiry()).rejects.toThrow("scope disagrees");
+  });
+
+  it("does not reuse a previous transaction snapshot after persisted corruption", async () => {
+    const f = await fixture();
+    await f.storage.atomic(async (values) => {
+      expect(await values.read()).toBeDefined();
+    });
+    f.database.records.delete(`retained-imports:proposal:${selected.safeTxHash}`);
+    await expect(f.storage.atomic((values) => values.read())).rejects.toThrow("missing");
+  });
+
+  it("rolls back changed shard writes and removes every physical shard when cleared", async () => {
+    const f = await fixture(),
+      before = structuredClone(f.database.records);
+    await expect(
+      f.storage.atomic(async (values) => {
+        const state = await values.read();
+        if (!state) throw new Error("Missing state");
+        await values.write({
+          ...state,
+          captures: state.captures.map((capture) => ({ ...capture, state: "complete" })),
+        });
+        throw new Error("Synthetic transaction failure");
+      }),
+    ).rejects.toThrow("Synthetic transaction failure");
+    expect(f.database.records).toEqual(before);
+    await f.storage.atomic(async (values) => {
+      await values.read();
+      await values.write(undefined);
+    });
+    expect(f.database.records.size).toBe(0);
+    expect(await f.storage.nextExpiry()).toBeUndefined();
+  });
+
+  it("invalidates the original snapshot after a write in the same transaction", async () => {
+    const f = await fixture();
+    await f.storage.atomic(async (values) => {
+      const state = await values.read();
+      if (!state) throw new Error("Missing state");
+      await values.write({
+        ...state,
+        captures: state.captures.map((capture) => ({ ...capture, state: "complete" })),
+      });
+      const updated = await values.read();
+      expect(updated?.captures[0]?.state).toBe("complete");
+      await values.write(undefined);
+    });
+    expect(f.database.records.size).toBe(0);
+  });
+
   it("refuses corrupt selected signed bytes on exact and page reads while unrelated exact evidence remains readable", async () => {
     const f = await fixture();
     const pagePath = `/captures/${captureId}?kind=pending&offset=0`;

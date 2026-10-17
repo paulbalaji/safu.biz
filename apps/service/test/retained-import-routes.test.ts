@@ -72,7 +72,17 @@ async function fixture() {
   const values = { read: async () => stored, write };
   const alarm = vi.fn(async () => {});
   const archive = new RetainedImportController(
-    { ...values, atomic: (action) => action(values), alarm },
+    {
+      ...values,
+      atomic: (action) => action(values),
+      alarm,
+      nextExpiry: async () => {
+        const next = Math.min(
+          ...(stored?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
+        );
+        return Number.isFinite(next) ? next : undefined;
+      },
+    },
     { confirm: async () => true },
     () => started,
   );
