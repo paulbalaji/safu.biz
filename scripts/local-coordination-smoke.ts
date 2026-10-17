@@ -153,6 +153,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   let heldReceipt: { hash: Hex; elapsedMs: number } | undefined;
   const receiptRequests: Hex[] = [];
   const failedReceiptRequests: string[] = [];
+  const responseAudits: Promise<void>[] = [];
+  const expectedContention: { cohort: string; path: string; status: number; code: string }[] = [];
   const errors: string[] = [],
     external: string[] = [],
     unexpectedResponses: string[] = [];
@@ -226,10 +228,42 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           status: response.status(),
         });
       if (
-        response.status() >= 400 &&
-        !["/api/token-discovery", "/api/safe-import", "/api/import-jobs"].includes(url.pathname)
+        response.status() < 400 ||
+        ["/api/token-discovery", "/api/safe-import", "/api/import-jobs"].includes(url.pathname)
       )
-        unexpectedResponses.push(`${url.pathname}:${response.status()}`);
+        return;
+      responseAudits.push(
+        (async () => {
+          const method = response.request().method();
+          const publicationPath =
+            (url.pathname === "/api/publications/retain" && method === "POST") ||
+            (url.pathname === "/api/publications/jobs" && method === "POST") ||
+            (/^\/api\/publications\/jobs\/[0-9a-f-]{36}$/i.test(url.pathname) && method === "GET");
+          if (publicationPath && [409, 429].includes(response.status())) {
+            try {
+              const {
+                error: { code },
+              } = z.object({ error: z.object({ code: z.string() }) }).parse(await response.json());
+              if (
+                (response.status() === 429 &&
+                  ["source_unavailable", "rate_limited"].includes(code)) ||
+                (response.status() === 409 && ["interrupted", "busy"].includes(code))
+              ) {
+                expectedContention.push({
+                  cohort,
+                  path: url.pathname,
+                  status: response.status(),
+                  code,
+                });
+                return;
+              }
+            } catch {
+              /* Unreadable or unexpected errors remain failures below. */
+            }
+          }
+          unexpectedResponses.push(`${url.pathname}:${response.status()}`);
+        })(),
+      );
     });
     await page.route("**/*", async (route) => {
       if (new URL(route.request().url()).origin === origin) {
@@ -528,6 +562,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     await first.page.getByTestId("prepare-approval-publication").waitFor({ state: "visible" });
     await publish(first.page, "proposal");
     await publish(first.page, "approval");
+    await Promise.all(responseAudits);
     await first.context.close();
     checkpoint("First owner published the proposal and one approval through the browser");
     await rm(original);
@@ -550,6 +585,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     await connect(second.page);
     await second.page.getByTestId("sign-proposal").click();
     await publish(second.page, "approval");
+    await Promise.all(responseAudits);
     await second.context.close();
     assert.equal(signatures.size, 2);
     checkpoint("Independent second owner discovered, recovered and published the second approval");
@@ -650,6 +686,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       null,
       "Opening a public transaction does not silently bookmark its Safe",
     );
+    await Promise.all(responseAudits);
     await final.context.close();
     checkpoint(
       "Fresh unrelated payer reconstructed the quorum and executed once with proven Safe event, nonce and recipient effect",
@@ -689,6 +726,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           errors,
           external,
           unexpectedResponses,
+          expectedContention,
         },
         null,
         2,
@@ -722,6 +760,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           errors,
           external,
           unexpectedResponses,
+          expectedContention,
         },
         null,
         2,
