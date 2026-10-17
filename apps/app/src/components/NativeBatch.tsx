@@ -3,6 +3,7 @@ import {
   decodeContractAbiCandidates,
   type SafeProposal,
   type SafeTokenSnapshot,
+  type TransactionIntentAction,
 } from "@safu/core";
 import type { BatchAction } from "@safu/core/batch";
 import type { EncodedContractCall } from "@safu/core/contract-call";
@@ -27,9 +28,12 @@ export function NativeBatchReview({
   total: string;
   currency: NativeCurrency;
 }) {
-  const leaves = explainTransactionIntents(proposal).actions.filter(
-    (action) => action.kind !== "batch",
-  );
+  const analysis = explainTransactionIntents(proposal);
+  const direct = new Map<number, TransactionIntentAction>();
+  for (const action of analysis.actions) {
+    const position = action.path[0];
+    if (action.path.length === 1 && position !== undefined) direct.set(position, action);
+  }
   return (
     <section
       className="native-batch-review"
@@ -38,9 +42,21 @@ export function NativeBatchReview({
     >
       <p className="eyebrow">ORDERED CALL ACTIONS</p>
       <h2 id="batch-review-heading">{actions.length} actions in order</h2>
+      {!analysis.structuralComplete && (
+        <p className="field-note" data-testid="batch-incomplete-decoding">
+          Some nested calls could not be decoded. Inspect the exact calldata before approving.
+        </p>
+      )}
       <ol className="native-batch-review-list">
         {actions.map((payment, index) => {
-          const leaf = leaves[index];
+          const candidate = direct.get(index);
+          const leaf =
+            candidate?.target === payment.to &&
+            candidate.operation === payment.operation &&
+            candidate.value === payment.value &&
+            candidate.data === payment.data
+              ? candidate
+              : undefined;
           const meaning = actionSummary(
             payment,
             proposal,

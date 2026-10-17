@@ -1,8 +1,9 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { formatUnits, type Hex, type EIP1193Provider } from "viem";
+import { encodeFunctionData, formatUnits, parseAbi, type Hex, type EIP1193Provider } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { safeTypedData } from "@safu/core";
+import { explainTransactionIntents, safeTypedData } from "@safu/core";
+import { createBatchProposal, type BatchAction } from "@safu/core/batch";
 import {
   createNativeBatchProposal,
   NATIVE_BATCH_HELPER,
@@ -171,6 +172,89 @@ describe("native batch form boundaries", () => {
     expect(html).toContain(NATIVE_BATCH_HELPER.codeHash);
     expect(html).toContain("not a guarantee");
     expect(html).toContain("not Safe authority");
+  });
+  it.each([
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function removeOwner(address prevOwner,address owner,uint256 threshold)"]),
+        functionName: "removeOwner",
+        args: [recipient, safe, 1n],
+      }),
+      title: "Remove Safe owner",
+      warning: "Safe configuration request",
+    },
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function renounceOwnership()"]),
+        functionName: "renounceOwnership",
+      }),
+      title: "Request ownership renunciation",
+      warning: "Renunciation requested",
+    },
+  ])("binds $title to its outer row after a nested batch", (critical) => {
+    const nested = createBatchProposal({
+      chainId: 31337,
+      safe,
+      nonce: "7",
+      actions: [
+        { to: recipient, value: "0", data: "0x", operation: 0 },
+        { to: recipient, value: "1", data: "0x", operation: 0 },
+      ],
+    });
+    const actions: BatchAction[] = [
+      {
+        to: NATIVE_BATCH_HELPER.address,
+        value: "0",
+        data: nested.proposal.transaction.data,
+        operation: 0,
+      },
+      {
+        to: safe,
+        value: "0",
+        data: critical.data,
+        operation: 0,
+      },
+    ];
+    const outer = createBatchProposal({ chainId: 31337, safe, nonce: "7", actions });
+    const html = renderToStaticMarkup(<NativeBatchReview {...outer} currency={currency} />);
+    const second = /<li[^>]*data-payment-index="1"[^>]*>([\s\S]*?)<\/li>/.exec(html)?.[1];
+    expect(second).toBeDefined();
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(second ?? "")?.[1];
+    expect(summary).toContain(critical.title);
+    expect(summary).toContain(critical.warning);
+    expect(summary).not.toContain("Send native asset");
+  });
+  it("discloses bounded incomplete decoding while preserving every exact action", () => {
+    let nested = createBatchProposal({
+      chainId: 31337,
+      safe,
+      nonce: "7",
+      actions: [
+        { to: recipient, value: "1", data: "0x", operation: 0 },
+        { to: recipient, value: "2", data: "0x", operation: 0 },
+      ],
+    });
+    for (let depth = 0; depth < 5; depth++) {
+      nested = createBatchProposal({
+        chainId: 31337,
+        safe,
+        nonce: "7",
+        actions: [
+          {
+            to: NATIVE_BATCH_HELPER.address,
+            value: "0",
+            data: nested.proposal.transaction.data,
+            operation: 0,
+          },
+          { to: recipient, value: "1", data: "0x", operation: 0 },
+        ],
+      });
+    }
+    expect(explainTransactionIntents(nested.proposal).structuralComplete).toBe(false);
+    const html = renderToStaticMarkup(<NativeBatchReview {...nested} currency={currency} />);
+    expect(html).toContain('data-testid="batch-incomplete-decoding"');
+    expect(html).toContain(nested.actions[0]?.data);
+    expect(html.match(/data-testid="native-batch-payment"/g)).toHaveLength(2);
   });
   it.each([
     { nativeBatchRuntime: undefined, error: "batch helper code" },
