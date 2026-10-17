@@ -70,11 +70,15 @@ const binding = server.address();
 assert.ok(binding && typeof binding !== "string");
 const origin = `http://127.0.0.1:${binding.port}`;
 const evidence: unknown[] = [];
+const clockNow = Date.now();
+const submittedAt = new Date(clockNow - 120_000).toISOString();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
-const nativeModes = requestedNativeMode ? [requestedNativeMode] : ["zero", "dust", "large"];
+const nativeModes = requestedNativeMode
+  ? [requestedNativeMode]
+  : ["zero", "dust", "large", "clock"];
 assert.ok(
-  nativeModes.every((mode) => ["zero", "dust", "large"].includes(mode)),
-  "Expected zero, dust or large native fixture",
+  nativeModes.every((mode) => ["zero", "dust", "large", "clock"].includes(mode)),
+  "Expected zero, dust, large or clock fixture",
 );
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -89,7 +93,7 @@ try {
     await serial([chromium, webkit], async (engine) => {
       const browser = await engine.launch({ headless: true });
       try {
-        await serial([320, 390, 768, 1280], async (width) => {
+        await serial(nativeMode === "clock" ? [390] : [320, 390, 768, 1280], async (width) => {
           const context = await browser.newContext({ viewport: { width, height: 900 } });
           const errors: string[] = [],
             reads: string[] = [];
@@ -172,14 +176,14 @@ try {
                 json: {
                   chainId: 1,
                   source: "alchemy-prices-api",
-                  retrievedAt: new Date().toISOString(),
+                  retrievedAt: new Date(clockNow).toISOString(),
                   quotes: [
                     ...(url.searchParams.get("native") === "true" ? [null] : []),
                     ...url.searchParams.getAll("token"),
                   ].map((token) => ({
                     token,
                     usd: token === tokens[7] ? null : "10",
-                    observedAt: token === tokens[7] ? null : new Date().toISOString(),
+                    observedAt: token === tokens[7] ? null : new Date(clockNow).toISOString(),
                   })),
                 },
               });
@@ -205,7 +209,7 @@ try {
                             isSuccessful: null,
                             transactionHash: null,
                             blockNumber: null,
-                            submissionDate: null,
+                            submissionDate: submittedAt,
                             executionDate: null,
                           },
                         },
@@ -218,6 +222,7 @@ try {
             throw new Error(`Unexpected API ${url.pathname}`);
           });
           const page = await context.newPage();
+          await page.clock.install({ time: clockNow });
           page.on("pageerror", (error) => errors.push(error.message));
           await page.goto(`${origin}/safes/1/${safe}`);
           await page
@@ -228,6 +233,11 @@ try {
             .getByText("Partial value · 1 asset without a current price or balance")
             .waitFor();
           await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
+          await page.locator(".overview-pending-row time").filter({ hasText: "2m ago" }).waitFor();
+          assert.equal(
+            await page.locator(".overview-pending-row time").getAttribute("datetime"),
+            submittedAt,
+          );
           if (width <= 600) {
             const pending = await page.locator(".overview-pending-row").boundingBox();
             assert.ok(
@@ -287,6 +297,66 @@ try {
               (geometry.bottom ?? Infinity) < 900,
               `Desktop overview fits viewport ${JSON.stringify(geometry)}`,
             );
+          if (nativeMode === "clock") {
+            const beforeAgeTick = reads.length;
+            await page.clock.fastForward(60_000);
+            await page
+              .locator(".overview-pending-row time")
+              .filter({ hasText: "3m ago" })
+              .waitFor();
+            assert.equal(reads.length, beforeAgeTick, "Age ticks do not request data");
+            await page.evaluate(() => {
+              Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                value: "hidden",
+              });
+              document.dispatchEvent(new Event("visibilitychange"));
+            });
+            await page.clock.fastForward(120_000);
+            assert.equal(await page.locator(".overview-pending-row time").textContent(), "3m ago");
+            assert.equal(reads.length, beforeAgeTick, "Hidden age clock does not request data");
+            const foregroundBalance = page.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname === "/api/balance" && response.status() === 200,
+            );
+            const foregroundTokens = tokens.map((token) =>
+              page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return url.pathname === "/api/token" && url.searchParams.get("token") === token;
+              }),
+            );
+            const foregroundPrices = page.waitForResponse(
+              (response) => new URL(response.url()).pathname === "/api/asset-prices",
+            );
+            await page.evaluate(() => {
+              Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                value: "visible",
+              });
+              document.dispatchEvent(new Event("visibilitychange"));
+            });
+            await Promise.all([foregroundBalance, ...foregroundTokens, foregroundPrices]);
+            await page
+              .locator(".overview-pending-row time")
+              .filter({ hasText: "5m ago" })
+              .waitFor();
+            const foregroundReads = reads.slice(beforeAgeTick);
+            assert.ok(
+              foregroundReads.every((path) =>
+                ["/api/balance", "/api/token", "/api/asset-prices"].includes(path),
+              ),
+              "Foreground refresh stays within existing asset reads; no proposal or decoding lookup",
+            );
+            evidence.push({
+              engine: engine.name(),
+              scenario: "source-clock",
+              ageTickReads: 0,
+              hiddenReads: 0,
+              foregroundReads,
+            });
+            await context.close();
+            return;
+          }
           await page.getByRole("link", { name: "View all assets" }).focus();
           const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
           assert.ok(

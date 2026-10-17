@@ -137,6 +137,12 @@ the 24 browser cases now include zero, dust and large native balances.
       assets and returned complete synthetic rewards-call decoding through the
       live implementation-ABI endpoint. Live Safe, draft and protected runtime
       reads passed; retained imports and publication remain disabled.
+- [ ] Carry compact source ages into Overview's pending preview, reusing the
+      visible-only display clock from Transactions and keeping exact timestamps
+      available. Local focused tests, all checks and the 24 existing responsive
+      browser cases plus two clock cases passed. Independent review, integration,
+      protected CI and release remain. Pre-existing foreground asset-refresh
+      duplication is tracked separately and must not be credited to this change.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
       Implementation and independent storage/UI review passed; integrated checks,

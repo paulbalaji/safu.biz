@@ -37,6 +37,13 @@ Exact source timestamps and local timezones remain in Source details. Dates
 establish neither checked execution nor current pending status. Date grouping
 does not appear on an individual transaction route or the embedded list.
 
+Overview's pending preview also shows compact source ages beside imported
+approval candidates. Unknown dates are omitted from this small preview; future
+dates stay explicit, and the exact source timestamp is available on the time
+label and transaction page. Overview and Transactions share the same display
+clock, which pauses when hidden and performs no network reads. Existing asset
+refresh on foreground return is separate from that clock.
+
 Where Alchemy has a recent quote, holdings show an indicative USD value below
 the balance. Token prices match the chain and full contract address; native
 prices use a fixed mainnet currency mapping. Missing, ambiguous, future or stale

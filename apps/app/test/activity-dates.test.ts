@@ -10,6 +10,11 @@ const now = Date.parse("2026-10-17T12:00:00Z");
 const date = (age: number) => new Date(now - age).toISOString();
 
 describe("source-reported activity dates", () => {
+  it("provides a compact age while retaining future and unavailable qualifications", () => {
+    expect(submissionAge("2026-10-17T11:58:00Z", now, "compact")).toBe("2m ago");
+    expect(submissionAge("2026-10-18T12:00:00Z", now, "compact")).toBe("Future source date");
+    expect(submissionAge(null, now, "compact")).toBe("Submission date unavailable");
+  });
   it.each([
     [0, "Submitted <1m ago"],
     [59_999, "Submitted <1m ago"],
