@@ -1046,7 +1046,11 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     const original = join(input.directory, "original-proposal.json");
     await writeFile(original, JSON.stringify(proposal));
     const first = await freshPage(1, "198.51.100.211");
+    const firstCatalog = first.page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/chains" && response.ok(),
+    );
     await first.page.goto(origin);
+    await firstCatalog;
     await first.page.getByTestId("open-transaction-home").click();
     await first.page.getByTestId("proposal-file").setInputFiles(original);
     await first.page.getByTestId("import-proposal").click();

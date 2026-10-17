@@ -488,7 +488,11 @@ async function start(
       json: { error: { code: "not_found", message: "Unexpected fixture request" } },
     });
   });
+  const initialChains = dateScenarios.has(scenario.name)
+    ? page.waitForResponse((response) => new URL(response.url()).pathname === "/api/chains")
+    : undefined;
   await page.goto(origin);
+  if (initialChains) await initialChains;
   if (seed !== "none") {
     await page.evaluate(
       (input) => {
@@ -693,8 +697,16 @@ try {
           url.searchParams.get("safe") === safe
         );
       });
+      const nativeSetup = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/balance" &&
+          url.searchParams.get("chainId") === "31337" &&
+          url.searchParams.get("address") === safe
+        );
+      });
       await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
-      await assetSetup;
+      await Promise.all([assetSetup, nativeSetup]);
       await openSaved(page);
       const pending = page.getByTestId("safe-activity-pending");
       const row = pending.locator(`[data-proposal-hash="${proposal.safeTxHash}"]`);
@@ -702,7 +714,11 @@ try {
       await pending.getByText("Future source date", { exact: true }).waitFor();
       await waitForQuiet(page);
       const reads = ledger.filter((entry) => entry.scenario === scenario.name).length;
-      assert.equal(reads, 5, "Two chain loads, Safe, native balance and one token-discovery setup");
+      assert.equal(
+        reads,
+        5,
+        `Two chain loads, Safe, native balance and one token-discovery setup: ${JSON.stringify(ledger.filter((entry) => entry.scenario === scenario.name))}`,
+      );
       await page.clock.fastForward(60_000);
       await row.getByText("Submitted 2m ago", { exact: true }).waitFor();
       assert.equal(

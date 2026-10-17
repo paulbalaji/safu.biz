@@ -21,9 +21,10 @@ export function useAccountNavigation(
   onVisit: (route: ReturnType<typeof parseRoute>) => void,
   onBlocked: (route: ReturnType<typeof parseRoute>) => void,
   blocked: boolean,
+  onCommit: () => void,
 ) {
-  const live = useRef({ onVisit, onBlocked, blocked });
-  live.current = { onVisit, onBlocked, blocked };
+  const live = useRef({ onVisit, onBlocked, blocked, onCommit });
+  live.current = { onVisit, onBlocked, blocked, onCommit };
   const current = useRef<Entry & { url: string }>({
     ...(readEntry(window.history.state) ?? { session: crypto.randomUUID(), index: 0 }),
     url: currentUrl(),
@@ -102,6 +103,7 @@ export function useAccountNavigation(
   }, []);
   return {
     commit(route: AppRoute, replace = false) {
+      live.current.onCommit();
       const url = buildRoute(route);
       pending.current = undefined;
       if (url === current.current.url) return;

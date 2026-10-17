@@ -2636,6 +2636,9 @@ export function App() {
     visitRoute,
     (route) => requestReviewExit({ kind: "route", route }),
     hasUndownloadedApprovals,
+    () => {
+      routeStarted.current = true;
+    },
   );
   useEffect(() => {
     if (chainsLoading || routeStarted.current) return;
@@ -2645,6 +2648,7 @@ export function App() {
   }, [chainsLoading]);
 
   function visitRoute(route: ParsedRoute) {
+    routeStarted.current = true;
     setNewTransactionOpen(false);
     setReceiveOpen(false);
     setReviewExit(undefined);
