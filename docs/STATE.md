@@ -16,6 +16,14 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- A bounded personal Cloudflare instrumentation trial now verifies original-URL
+  recovery for redacted Tail records and proven-empty streamed cleanup bodies.
+  Its ten numeric observations peaked at 27 ms; independent deletion/routing and
+  production readbacks passed. This used the older frozen qualification producer,
+  establishes neither unique/lossless delivery nor the full optimized archive
+  workload, and activates no retained import or publication binding. Full
+  200-sample/21-critical-operation qualification remains.
+
 - Overview pending previews now show structured recipient, approval, operator or
   root-target context derived from canonical calldata analysis. Exact chain/address
   contact matches carry visible Saved provenance; full addresses and existing

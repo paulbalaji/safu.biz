@@ -60,7 +60,12 @@ the 24 browser cases now include zero, dust and large native balances.
       CPU exceeded its 250 ms gate. Current persistence/cleanup optimizations have
       local evidence; fresh full qualification is still required. Timing-record
       association and cleanup checks must also pass before activation; no public
-      archive is active.
+      archive is active. The bounded instrumentation trial now passes live original-
+      URL recovery and proven-empty cleanup framing: ten numeric observations
+      peaked at 27 ms, with no invalid records. Independent eight-read cleanup and
+      production readback passed. This older producer trial proves neither unique/
+      lossless delivery nor full optimized-source qualification; 200 distinct
+      samples and 21 successful critical operations remain required.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
