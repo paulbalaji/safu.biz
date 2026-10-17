@@ -82,6 +82,8 @@ bounded body reader, aborting RPC transport, shared simulation concurrency/rate
 limits and response limits. The browser discards late results after navigation,
 hidden visibility or context cancellation; changing the proposal, owner, observed
 account block or queued assumption clears the previous preview.
+An independent 25-second browser deadline also bounds a stalled request or response
+between the browser and Worker, releases the controls, and offers an explicit retry.
 
 ## Run the local acceptance proof
 

@@ -45,6 +45,8 @@ export function DraftSimulation({ proposal, owners, currentNonce, busy }: Props)
   async function run() {
     if (busy || active.current || !sender || stale || (queued && !allowQueued)) return;
     const controller = new AbortController();
+    const deadline = AbortSignal.timeout(25_000);
+    const signal = AbortSignal.any([controller.signal, deadline]);
     active.current = controller;
     setPending(true);
     setError(undefined);
@@ -52,9 +54,10 @@ export function DraftSimulation({ proposal, owners, currentNonce, busy }: Props)
     try {
       const preview = await api.simulateDraft(
         { proposal, sender, assumeQueuedNonce: queued && allowQueued },
-        controller.signal,
+        signal,
       );
       if (controller.signal.aborted || active.current !== controller) return;
+      signal.throwIfAborted();
       try {
         validateDraftSimulationResult(
           { proposal, sender, assumeQueuedNonce: queued && allowQueued },
@@ -67,7 +70,11 @@ export function DraftSimulation({ proposal, owners, currentNonce, busy }: Props)
     } catch (cause) {
       if (!controller.signal.aborted && active.current === controller)
         setError(
-          cause instanceof AppError ? cause.message : "Draft preview could not be completed.",
+          deadline.aborted
+            ? "Draft preview timed out. Try again."
+            : cause instanceof AppError
+              ? cause.message
+              : "Draft preview could not be completed.",
         );
     } finally {
       if (active.current === controller) {

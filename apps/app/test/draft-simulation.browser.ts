@@ -488,6 +488,35 @@ try {
         0,
         "Refreshing account context discards an old owner/block result",
       );
+      await beginHeld();
+      // The response is held while the page remains visible: a server deadline
+      // cannot release these browser controls when the network never responds.
+      await page.waitForTimeout(26_000);
+      const timeoutState = {
+        busy: await panel.getAttribute("aria-busy"),
+        retryEnabled: await simulate.isEnabled(),
+        ownerEnabled: await panel.getByLabel("Simulated owner").isEnabled(),
+        alert: await panel.getByRole("alert").allTextContents(),
+      };
+      await writeFile(
+        join(output, `${engine}-visible-timeout.json`),
+        JSON.stringify(timeoutState, null, 2) + "\n",
+      );
+      await panel.screenshot({ path: join(output, `${engine}-visible-timeout.png`) });
+      assert.equal(
+        timeoutState.busy,
+        "false",
+        "A visible draft request must stop after its 25-second browser deadline",
+      );
+      assert.equal(timeoutState.retryEnabled, true, "Timeout permits an explicit retry");
+      assert.equal(timeoutState.ownerEnabled, true, "Timeout releases owner selection");
+      assert.match(timeoutState.alert.join(" "), /timed out|timeout|took too long/i);
+      await finishHeld();
+      assert.equal(
+        await result.count(),
+        0,
+        "A response arriving after the browser deadline cannot restore preview or execution readiness",
+      );
       await noAuthority();
       assert.deepEqual(unexpected, []);
       assert.deepEqual(external, []);
@@ -509,6 +538,7 @@ try {
           "hidden-late",
           "unmount-late",
           "inspection-context-late",
+          "visible-browser-deadline",
         ],
         walletRequests: 0,
         externalRequests: 0,
