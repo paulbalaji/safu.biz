@@ -125,7 +125,13 @@ the 24 browser cases now include zero, dust and large native balances.
       log and preserve exact-data access, approval-loss guards and all refusals.
       Put meaning, current approval state and the next action before secondary
       panels on mobile; qualify current/queued/unsigned/complete/submitted states
-      and keyboard recovery before release.
+      and keyboard recovery before release. Built locally: status and the relevant
+      primary action now precede the audit log and auxiliary publication controls;
+      complete-quorum collection and unsigned-preview options collapse while
+      errors, results, excluded-owner warnings, exports and raw access remain.
+      Default action position improved from 1413 to 919px at 390px and from
+      775 to 459px at 1280px. Both native engines passed, including a configured
+      local publisher ordering regression; protected CI and rollout remain.
 - [ ] Add guided cancellation for an unconsumed transaction through a canonical
       same-nonce, zero-value self-call. Reuse normal Review, signatures, quorum,
       simulation and checked inclusion; explain competing proposals and the nonce

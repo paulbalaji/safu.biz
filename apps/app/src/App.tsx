@@ -3259,6 +3259,7 @@ export function App() {
       onMessage={setFeedback}
       onExport={recordApprovalExport}
       onError={setError}
+      compact={quorumCollected}
     />
   ) : null;
   const executionPanel = proposal ? (
@@ -4990,15 +4991,6 @@ export function App() {
                       </button>
                     </p>
                   )}
-                  {matchingInspection && (
-                    <DraftSimulation
-                      key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${matchingInspection.blockNumber}:${matchingInspection.threshold}:${matchingInspection.nonce}:${matchingInspection.owners.join(":")}`}
-                      proposal={proposal}
-                      owners={matchingInspection.owners}
-                      currentNonce={matchingInspection.nonce}
-                      busy={busy}
-                    />
-                  )}
                   <div className="proposal-hash">
                     <div className="proposal-hash-heading">
                       <span className="eyebrow">SAFE TRANSACTION HASH</span>
@@ -5061,6 +5053,21 @@ export function App() {
                   aria-label="Transaction approvals and execution"
                   data-testid="review-actions"
                 >
+                  <p className="review-approval-status" data-testid="review-approval-status">
+                    {matchingInspection
+                      ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
+                      : "Current owner approvals are not checked. Refresh the account check."}
+                    {matchingInspection &&
+                      !quorumCollected &&
+                      approvalNonceRelation === "queued" &&
+                      " This queued proposal cannot execute until its nonce is current."}
+                    {matchingInspection &&
+                      approvalNonceRelation === "stale" &&
+                      " This proposal's nonce has been consumed."}
+                  </p>
+                  {quorumCollected ? recoveryPanel : null}
+                  {quorumCollected ? executionPanel : ownerPanel}
+                  {!quorumCollected ? recoveryPanel : null}
                   <TransactionTimeline
                     input={{
                       proposal,
@@ -5079,25 +5086,24 @@ export function App() {
                           }
                         : undefined
                     }
-                  >
-                    <p className="review-approval-status" data-testid="review-approval-status">
-                      {matchingInspection
-                        ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
-                        : "Current owner approvals are not checked. Refresh the account check."}
-                      {matchingInspection &&
-                        !quorumCollected &&
-                        approvalNonceRelation === "queued" &&
-                        " This queued proposal cannot execute until its nonce is current."}
-                      {matchingInspection &&
-                        approvalNonceRelation === "stale" &&
-                        " This proposal's nonce has been consumed."}
-                    </p>
-                  </TransactionTimeline>
+                  />
+                  {quorumCollected ? ownerPanel : null}
+                  {collectionPanel}
+                  {!quorumCollected ? executionPanel : null}
                   {publications.controls}
-                  {quorumCollected
-                    ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
-                    : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}
                 </aside>
+                <div className="review-preview">
+                  {matchingInspection && (
+                    <DraftSimulation
+                      key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${matchingInspection.blockNumber}:${matchingInspection.threshold}:${matchingInspection.nonce}:${matchingInspection.owners.join(":")}`}
+                      proposal={proposal}
+                      owners={matchingInspection.owners}
+                      currentNonce={matchingInspection.nonce}
+                      busy={busy}
+                      secondary={quorumCollected}
+                    />
+                  )}
+                </div>
               </div>
             </section>
           ) : null}
