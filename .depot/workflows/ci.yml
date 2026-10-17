@@ -98,6 +98,10 @@ jobs:
         run: pnpm history:demo
       - name: Preview unsigned drafts without persistent state changes on an owned chain
         run: SAFU_DRAFT_REPORT="$RUNNER_TEMP/safu-draft-simulation.json" pnpm draft:demo
+      - name: Recover retained source evidence across SQLite Worker restarts
+        run: pnpm imports:retained-storage
+      - name: Enforce global archive quota and physical cleanup acknowledgments
+        run: SAFU_RETAINED_OBJECTS_REPORT="$RUNNER_TEMP/safu-retained-objects.json" pnpm imports:retained-objects
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   workspace:

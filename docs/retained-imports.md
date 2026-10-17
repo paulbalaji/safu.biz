@@ -1,8 +1,9 @@
 # Retained public imports
 
-This implementation adds an isolated archive controller, shared schemas and a
-SQLite-backed Durable Object storage adapter. It is not mounted by the production
-Worker, provisioned, connected to import jobs, or used by the browser yet.
+This implementation adds shared schemas, a SQLite-backed archive, fixed global
+admission and a read-only HTTP gateway. Production archive bindings are not
+provisioned or activated. Source-job ingress and browser recovery remain separate
+integration gates.
 
 The first consumer is restoring imported public Safe proposals and their source
 observations after browser loss or the ten-minute import job expires. An exact
@@ -65,13 +66,14 @@ until expiry. Clearing a browser view or cancelling its source job must therefor
 stop future work without pretending to globally erase another capture. Writer
 capabilities and reservation IDs never appear in public read responses.
 
-Capture creation also requires an injected global reservation confirmation. The
-default implementation denies it. The proposed ceiling is sixty-four Safes,
-reserving the full 8 MiB allowance per Safe, or 512 MiB total. This slice does not
-implement that coordinator or claim a global quota is provisioned. The coordinator
-must bind reservation ID, scope, byte allowance and expiry, fail closed, and avoid
-releasing reservations for data whose cleanup has not been confirmed. A lost
-cross-object acknowledgment must overcount rather than permit unaccounted data.
+Capture creation requires global reservation confirmation and the archive's
+deterministic object identity; a valid reservation cannot initialize a second
+object. Missing bindings deny creation. The coordinator admits sixty-four Safes,
+reserving the full 8 MiB allowance per Safe, or 512 MiB total. The coordinator
+binds reservation ID, scope, byte allowance and expiry, fails closed, and never
+releases reservations without confirmed physical cleanup. A lost cross-object
+acknowledgment overcounts until a later successful cleanup acknowledgment. See
+[global admission](retained-import-admission.md) for persisted backoff and bounds.
 
 ## Controller operations
 
@@ -88,16 +90,26 @@ These are internal controller paths; they are not production HTTP routes.
 | GET       | `/captures/:id?chainId=…&safe=…&kind=pending&offset=0` | Read exactly one immutable source page                                              |
 | GET       | `/transactions/:hash?chainId=…&safe=…&offset=0`        | Recover canonical bytes and capture-local source observations                       |
 
+The public gateway mounts only the GET paths, prefixed with
+`/api/retained-imports`. It selects the deterministic archive for a configured
+chain and canonical Safe address, rejects unknown/duplicate query keys, and
+validates the returned scope, capture, page, hash and observation offset. Canonical
+proposal hashes are rechecked before returning evidence. Responses and their
+streams are bounded at 1 MiB and cancelled on timeout. No upstream error body,
+writer capability or arbitrary path is forwarded. Reads do not start import,
+provider, ABI or cleanup work. `X-Safu-Retained-Imports: 1` on `/api/chains` is
+present only when the archive read binding exists; it is absent in production.
+
 A `complete` capture is sealed against further writes. It means the finite import
 finished, not that the Safe's history, pending proposals or chain coverage is
 complete. Cancelled captures can still contain useful committed public evidence.
 
 ## Integration still required
 
-1. Wire a personal SQLite Durable Object class, deterministic scope routing and
-   the fixed global storage admission coordinator. The class must delegate its
-   `alarm()` handler to the controller. Public gateway routes must whitelist only
-   the GET operations and configured chains; never forward internal writes.
+1. Provision personal archive/admission bindings only after the remaining local
+   consumer, security and resource-budget qualification gates pass. The actual
+   classes and deterministic routing are exercised locally, without provisioning
+   production resources.
 2. After the source job publishes its normal page and built-in explanation, send
    that canonical source page to its reserved archive capture. Archive failure
    must not remove or delay the normal source-page result. Fence cancellation
@@ -129,6 +141,15 @@ restarts the Worker twice, recovers exact small and 120 KiB calldata proposals
 after a virtual eleven-minute gap, checks cancellation fencing, refuses reads at
 the fixed seven-day expiry and runs expiry cleanup. Its admission and clock are
 synthetic; it makes no provider, source-index or wallet request.
+
+The object fixture separately uses both actual wrapper classes and real native
+namespace calls across four process restarts. It proves deterministic identity
+refusal, sixty-four fixed reservations, no quota release after interrupted cleanup
+or lost acknowledgment, persisted backoff, and release of exactly one slot after
+physical emptiness is acknowledged. Held-read controller regressions also prove
+that aborted seal/cancel operations leave committed pages and generation intact.
+These are local correctness checks; elapsed request time is not production CPU
+qualification.
 
 ```sh
 pnpm --filter @safu/core build
