@@ -316,6 +316,7 @@ function fixture(options: { bucketMissing?: boolean } = {}) {
   let failPut = 0;
   let failRead = false;
   let puts = 0;
+  let putHook: (() => Promise<void>) | undefined;
   const bucket: PublicationBucket = {
     get: async (key) => {
       if (failRead) throw new Error("Fixture bucket unavailable");
@@ -337,6 +338,7 @@ function fixture(options: { bucketMissing?: boolean } = {}) {
       expect(
         stored?.objects.some((entry) => entry.key === key && entry.bytes === value.byteLength),
       ).toBe(true);
+      await putHook?.();
       if (puts === failPut) throw new Error("Fixture put failed after reservation");
       if (!objects.has(key)) objects.set(key, value.slice());
     },
@@ -375,6 +377,10 @@ function fixture(options: { bucketMissing?: boolean } = {}) {
       failRead = value;
     },
     puts: () => puts,
+    putHook: (hook: typeof putHook) => {
+      putHook = hook;
+    },
+    alarmAt: () => alarm,
     start: (selectedScope: PublicationJobScope = scope, configured = deployment) =>
       controller.fetch(
         request("/start", "POST", { scope: selectedScope, deployment: configured, rpcUrl }),
@@ -411,6 +417,62 @@ async function page(f: ReturnType<typeof fixture>, id: string) {
 }
 
 describe("persisted publication jobs", () => {
+  it("paces alarms by at least one second while a source operation remains active", async () => {
+    const f = fixture();
+    await start(f);
+    let release = () => {};
+    let entered = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    f.rpc.hook((method) => {
+      if (method === "eth_getLogs") {
+        entered();
+        return held;
+      }
+    });
+    const running = f.alarm();
+    await ready;
+    try {
+      f.advance(1001);
+      await f.controller().alarm();
+      expect(f.alarmAt()).toBeGreaterThanOrEqual(f.time() + 1000);
+      f.due();
+      await f.controller().alarm();
+      expect(f.alarmAt()).toBeGreaterThanOrEqual(f.time() + 1000);
+    } finally {
+      release();
+      await running;
+    }
+  });
+
+  it("rechecks chain anchors after held archive writes before acknowledging retention", async () => {
+    const f = fixture();
+    let release = () => {};
+    let entered = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    f.putHook(async () => {
+      entered();
+      await held;
+    });
+    const pending = f.retain();
+    await ready;
+    f.rpc.changed.add(25n);
+    release();
+    const response = await pending;
+    expect(response.status).not.toBe(200);
+    expect(f.objects.size).toBe(2);
+    expect(f.state()?.objects).toHaveLength(2);
+    expect(f.state()?.reservedBytes).toBeGreaterThan(0);
+  });
   it("hydrates only two records per read and exposes the next offset", async () => {
     const f = fixture();
     f.rpc.proposal(1n, 5n);

@@ -27,7 +27,11 @@ import {
   readMirroredPublication,
   type PublicationBucket,
 } from "./publication-mirror.js";
-import { publicationRecoveryRequestSchema, recoverPublication } from "./publication-recovery.js";
+import {
+  checkPublicationAnchor,
+  publicationRecoveryRequestSchema,
+  recoverPublication,
+} from "./publication-recovery.js";
 
 type StoredRecord = Omit<PublicationJobRecord, "proposal" | "status">;
 interface StoredJob {
@@ -412,14 +416,15 @@ export class PublicationJobController {
     await this.configure(input);
     await this.source();
     signal.throwIfAborted();
-    const recovery = await recoverPublication(
-      input.request,
-      input.deployment,
-      this.clientFactory(input.rpcUrl, signal),
-      { signal, yield: yieldRecord },
-    );
+    const client = this.clientFactory(input.rpcUrl, signal);
+    const recovery = await recoverPublication(input.request, input.deployment, client, {
+      signal,
+      yield: yieldRecord,
+    });
     signal.throwIfAborted();
     const mirror = await mirrorPublication(recovery, bucket, this, { signal, yield: yieldRecord });
+    signal.throwIfAborted();
+    await checkPublicationAnchor(recovery.attestation, client, signal);
     signal.throwIfAborted();
     return { recovery, mirror };
   }
@@ -602,7 +607,7 @@ export class PublicationJobController {
   }
   async alarm(): Promise<void> {
     if (this.active) {
-      await this.schedule();
+      await this.storage.alarm(this.now() + LIMITS.intervalMs);
       return;
     }
     let selected: StoredJob | undefined;
