@@ -533,6 +533,12 @@
   border: 0;
   background: transparent;
 }
+.safe-activity-expanded .transaction-timeline > header {
+  margin-bottom: 8px;
+}
+.safe-activity-expanded .transaction-timeline .transaction-timeline-event:last-child {
+  padding-bottom: 8px;
+}
 .transaction-candidate-details > summary {
   cursor: pointer;
   color: var(--muted);

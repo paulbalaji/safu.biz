@@ -394,6 +394,12 @@ async function runViewport(width: number) {
       "Decoded details and approvals share a desktop row",
     );
   }
+  const importedDetails = transferRow.locator(".transaction-candidate-details");
+  const importedDetailsSummary = importedDetails.locator(":scope > summary");
+  assert.equal(await importedDetails.getAttribute("open"), null);
+  await importedDetailsSummary.focus();
+  await tab.keyboard.press("Enter");
+  assert.equal(await importedDetails.getAttribute("open"), "");
   const importedApproval = transferRow.getByTestId("activity-approval");
   await importedApproval.locator(":scope > summary").focus();
   await tab.keyboard.press("Space");
@@ -407,7 +413,14 @@ async function runViewport(width: number) {
     "true",
     "Opening approval bytes keeps the transaction open",
   );
+  assert.deepEqual(await importedApproval.locator("code").allTextContents(), [
+    owner,
+    `0x${"11".repeat(64)}1b`,
+  ]);
   await tab.keyboard.press("Space");
+  await importedDetailsSummary.focus();
+  await tab.keyboard.press("Enter");
+  assert.equal(await importedDetails.getAttribute("open"), null);
   await tab.screenshot({
     path: resolve(reportDirectory, `compact-transfer-${width}.png`),
     fullPage: true,
@@ -415,7 +428,7 @@ async function runViewport(width: number) {
   const expandedBox = await transferRow.locator(".safe-activity-expanded").boundingBox();
   assert.ok(
     expandedBox && expandedBox.height < (width > 900 ? 420 : 650),
-    "Default details stay compact before raw fields are opened",
+    `Default details stay compact before raw fields are opened (${width}px: ${expandedBox?.height}px)`,
   );
   await dataSummary.focus();
   await tab.keyboard.press("Enter");
