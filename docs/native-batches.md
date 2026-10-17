@@ -16,8 +16,9 @@ available in the complete transaction review.
 
 Preparation and helper-check failures appear beside Review and preserve the draft.
 Editing invalidates prior inspection, simulation and approvals. Safe changes and
-navigation discard unfinished results. Invalid input is refused before inspection;
-editing and reordering require no wallet or RPC work.
+navigation discard unfinished results. Invalid input is refused before inspection.
+Reordering and native/raw edits are local; token and ABI editors may start the
+bounded read-only lookups described above. No edit requests a wallet.
 
 ## Transaction Builder import
 
