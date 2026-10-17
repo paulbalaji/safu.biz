@@ -111,7 +111,27 @@ the 24 browser cases now include zero, dust and large native balances.
       receipt evidence without repeating verbose source disclaimers. Preserve
       original signatures/source details in disclosures and never invent missing
       actors, timestamps or execution outcomes. Reuse existing approval and
-      execution controls, with responsive and refusal coverage.
+      execution controls, with responsive and refusal coverage. Built locally:
+      the shared Queue/History and Review timeline retains source attribution and
+      dates keyed to exact owner/signature bytes, distinguishes checked signatures
+      and receipts, and keeps full identities/raw signatures in disclosures.
+      Independent core/UI corrective review, 17 focused timeline tests, genuine
+      signature controls and Chromium/WebKit activity and quorum fixtures passed.
+      Protected CI and rollout remain; this is not yet released.
+- [ ] Compact Review around its next action. The default screenshot audit still
+      exposes an unsigned draft preview after a complete quorum, plus a long
+      duplicate owner/import/download panel below execution. Make optional stages
+      secondary when their work is complete, keep checked identities in the audit
+      log and preserve exact-data access, approval-loss guards and all refusals.
+      Put meaning, current approval state and the next action before secondary
+      panels on mobile; qualify current/queued/unsigned/complete/submitted states
+      and keyboard recovery before release.
+- [ ] Add guided cancellation for an unconsumed transaction through a canonical
+      same-nonce, zero-value self-call. Reuse normal Review, signatures, quorum,
+      simulation and checked inclusion; explain competing proposals and the nonce
+      consumed by whichever executes first. Never call local removal rejection.
+      Require independent contract oracles, stale/changed-account refusals, exact
+      links and responsive end-to-end coverage before release.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
@@ -223,8 +243,10 @@ the 24 browser cases now include zero, dust and large native balances.
       quorum, nonce and supported signatures. Distinguish absent approval,
       observed nonce blockers, broadcast references and checked receipts; source
       approval candidates and execution flags never establish readiness.
-- [ ] Add a concise transaction timeline with source-qualified creation/signature
-      dates, publication records, checked receipts, failures and replacement conflicts.
+- [ ] Extend the compact transaction audit timeline with production publication
+      records and replacement conflicts after those workflows are activated.
+      Imported creation/signature metadata and checked execution events are built
+      in the timeline milestone above; activation remains separate.
 - [x] Make imported activity easier to scan using existing source dates: compact
       pending ages and History date groups, with an explicit unknown-date state.
       Keep nonce ordering and source provenance; a reported date must not imply a

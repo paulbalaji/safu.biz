@@ -20,7 +20,7 @@ import {
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { numberToHex, zeroAddress } from "viem";
+import { keccak256, numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 // Actual built app with controlled same-origin API responses and genuine local
@@ -79,6 +79,12 @@ const mainRow: SafeImportRow = {
     blockNumber: null,
     submissionDate: "2026-10-16T01:00:00Z",
     executionDate: null,
+    proposer: alice.address,
+    approvalMetadata: signatures.map((entry, index) => ({
+      owner: entry.owner,
+      signatureHash: keccak256(entry.signature),
+      submissionDate: `2026-10-16T01:00:0${index + 1}Z`,
+    })),
   },
 };
 const competingRow: SafeImportRow = {
@@ -540,6 +546,7 @@ async function openSaved(page: Page, name = "Treasury") {
   await page.getByTestId("safe-activity").waitFor();
   await frames(page);
 }
+const timelineScreenshots = new Set<number>();
 async function review(page: Page) {
   await page
     .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
@@ -549,6 +556,38 @@ async function review(page: Page) {
   await page.waitForFunction(
     () => document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "2 / 2",
   );
+  const timeline = page.getByTestId("transaction-timeline");
+  assert.equal(await timeline.getByRole("heading", { name: "Audit log", exact: true }).count(), 1);
+  assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), 2);
+  assert.deepEqual(
+    await timeline
+      .locator("time")
+      .evaluateAll((elements) => elements.map((element) => element.getAttribute("datetime"))),
+    ["2026-10-16T01:00:00Z", "2026-10-16T01:00:01.000Z", "2026-10-16T01:00:02.000Z"],
+  );
+  assert.equal(await timeline.getByText("Approval reported", { exact: true }).count(), 0);
+  assert.equal(
+    await timeline.getByTitle(alice.address, { exact: true }).count(),
+    2,
+    "Reported creator and checked signer remain separate events",
+  );
+  assert.equal(await timeline.getByTitle(bob.address, { exact: true }).count(), 1);
+  const actor = timeline.locator(".transaction-timeline-actor").first();
+  const trigger = actor.locator("summary");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await actor.locator(":scope > code").isVisible(), true);
+  assert.equal(await actor.locator(":scope > code").textContent(), alice.address);
+  await page.keyboard.press("Enter");
+  assert.equal(await actor.locator(":scope > code").isVisible(), false);
+  const width = page.viewportSize()?.width;
+  if (output && width !== undefined && !timelineScreenshots.has(width)) {
+    await page.screenshot({
+      path: resolve(output, `timeline-review-${width}.png`),
+      fullPage: true,
+    });
+    timelineScreenshots.add(width);
+  }
 }
 async function fields(page: Page) {
   await revealExactTransactionFields(page);

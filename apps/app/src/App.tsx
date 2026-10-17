@@ -109,6 +109,8 @@ import {
 import { recoverTransactionInput, type TransactionInputRecovery } from "./transaction-input.js";
 import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
 import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
+import { TransactionTimeline } from "./components/TransactionTimeline.js";
+import type { TimelineSource } from "./transaction-timeline.js";
 import {
   prepareBrowserExecution,
   submitBrowserExecution,
@@ -174,8 +176,7 @@ type ReviewExitIntent =
   | { kind: "home" }
   | { kind: "add" }
   | { kind: "manage" };
-interface ImportedActivityReview {
-  hash: string;
+interface ImportedActivityReview extends TimelineSource {
   retrievedAt: string;
   invalidApprovals: number;
   unsupportedApprovals: number;
@@ -1314,6 +1315,13 @@ export function App() {
       activityScope(row.proposal) !== activityScope(safe)
     )
       return;
+    const timelineSource: TimelineSource = {
+      chainId: row.proposal.chainId,
+      safe: row.proposal.safe,
+      hash: row.proposal.safeTxHash,
+      source: structuredClone(row.source),
+      candidates: row.approvalCandidates.map((entry) => ({ ...entry })),
+    };
     const feedbackScope = {
       chainId: safe.chainId,
       safe: safe.safe,
@@ -1381,6 +1389,7 @@ export function App() {
         signal,
         activityFence: fence,
         activity: {
+          ...timelineSource,
           hash: recovered.proposal.safeTxHash,
           retrievedAt: page.retrievedAt,
           signatures: recovered.signatures,
@@ -5052,32 +5061,38 @@ export function App() {
                   aria-label="Transaction approvals and execution"
                   data-testid="review-actions"
                 >
-                  <p className="review-approval-status" data-testid="review-approval-status">
-                    {matchingInspection
-                      ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
-                      : "Current owner approvals are not checked. Refresh the account check."}
-                    {matchingInspection &&
-                      !quorumCollected &&
-                      approvalNonceRelation === "queued" &&
-                      " This queued proposal cannot execute until its nonce is current."}
-                    {matchingInspection &&
-                      approvalNonceRelation === "stale" &&
-                      " This proposal's nonce has been consumed."}
-                  </p>
-                  {signature && (
-                    <div className="approval-success">
-                      <span className="success-icon" aria-hidden="true">
-                        <Icon name="check" />
-                      </span>
-                      <div>
-                        <h2>Owner signature verified for {short(signature.owner)}.</h2>
-                        <p>
-                          This is one of {safe?.threshold ?? "the required"} approvals. Submission
-                          and the Safe outcome are shown separately.
-                        </p>
-                      </div>
-                    </div>
-                  )}
+                  <TransactionTimeline
+                    input={{
+                      proposal,
+                      source: activityReview,
+                      checkedApprovals: retainedApprovals,
+                      ownApproval: signature,
+                      currentOwners: matchingInspection?.owners,
+                      submission,
+                      now: Date.now(),
+                    }}
+                    progress={
+                      matchingInspection
+                        ? {
+                            collected: executionSignatures.length,
+                            threshold: matchingInspection.threshold,
+                          }
+                        : undefined
+                    }
+                  >
+                    <p className="review-approval-status" data-testid="review-approval-status">
+                      {matchingInspection
+                        ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
+                        : "Current owner approvals are not checked. Refresh the account check."}
+                      {matchingInspection &&
+                        !quorumCollected &&
+                        approvalNonceRelation === "queued" &&
+                        " This queued proposal cannot execute until its nonce is current."}
+                      {matchingInspection &&
+                        approvalNonceRelation === "stale" &&
+                        " This proposal's nonce has been consumed."}
+                    </p>
+                  </TransactionTimeline>
                   {publications.controls}
                   {quorumCollected
                     ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]

@@ -21,6 +21,7 @@ import {
   submissionAge,
 } from "../activity-dates.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
+import { TransactionTimeline } from "./TransactionTimeline.js";
 import { Icon } from "../Icon.js";
 import "./SafeActivity.css";
 
@@ -690,75 +691,92 @@ function ScopedSafeActivity({
                       <Icon name="chevronDown" size={18} />
                     </a>
                     {expanded && (
-                      <div
-                        className={`safe-activity-expanded${row.approvalCandidates.length ? " has-approvals" : ""}`}
-                      >
+                      <div className="safe-activity-expanded has-approvals">
                         <SafeActivityDetails
                           id={detailsId}
                           proposal={row.proposal}
                           functionEvidence={functionEvidence.get(activityEvidenceKey(row.proposal))}
                           currency={currency?.chainId === scope.chainId ? currency : undefined}
                         />
-                        {row.approvalCandidates.length > 0 && (
-                          <section className="transaction-approval-candidates">
-                            <h3>
-                              Approvals{" "}
-                              <span className="quiet-badge">
-                                {approvalGroups(row.approvalCandidates).size}
-                              </span>
-                            </h3>
-                            <p>Imported signatures. Verified in Review.</p>
-                            {[...approvalGroups(row.approvalCandidates)].map(
-                              ([owner, candidates]) => (
-                                <details
-                                  id={`approval-${owner}`}
-                                  tabIndex={-1}
-                                  key={owner}
-                                  open={selectedOwner === owner}
-                                  data-testid="activity-approval"
-                                >
-                                  <summary>
-                                    <a
-                                      href={buildRoute(
-                                        safeRoute(
-                                          scope,
-                                          "transactions",
-                                          kind,
-                                          row.proposal.safeTxHash,
-                                          owner,
-                                        ),
+                        <section className="transaction-approval-candidates">
+                          <TransactionTimeline
+                            input={{
+                              proposal: row.proposal,
+                              source: {
+                                chainId: row.proposal.chainId,
+                                safe: row.proposal.safe,
+                                hash: row.proposal.safeTxHash,
+                                source: row.source,
+                                candidates: row.approvalCandidates,
+                              },
+                              now: dateNow,
+                            }}
+                          />
+                          {row.approvalCandidates.length > 0 && (
+                            <details
+                              className="transaction-candidate-details"
+                              open={selectedOwner !== undefined || undefined}
+                            >
+                              <summary>Imported signature details</summary>
+                              <h3>
+                                Approvals{" "}
+                                <span className="quiet-badge">
+                                  {approvalGroups(row.approvalCandidates).size}
+                                </span>
+                              </h3>
+                              <p>Imported signatures. Verified in Review.</p>
+                              {[...approvalGroups(row.approvalCandidates)].map(
+                                ([owner, candidates]) => (
+                                  <details
+                                    id={`approval-${owner}`}
+                                    tabIndex={-1}
+                                    key={owner}
+                                    open={selectedOwner === owner}
+                                    data-testid="activity-approval"
+                                  >
+                                    <summary>
+                                      <a
+                                        href={buildRoute(
+                                          safeRoute(
+                                            scope,
+                                            "transactions",
+                                            kind,
+                                            row.proposal.safeTxHash,
+                                            owner,
+                                          ),
+                                        )}
+                                        onClick={(event) => {
+                                          if (
+                                            !onSelectTransaction ||
+                                            event.button !== 0 ||
+                                            event.metaKey ||
+                                            event.ctrlKey ||
+                                            event.shiftKey ||
+                                            event.altKey
+                                          )
+                                            return;
+                                          event.preventDefault();
+                                          onSelectTransaction(kind, row.proposal.safeTxHash, owner);
+                                        }}
+                                      >
+                                        <span title={owner}>
+                                          {owner.slice(0, 8)}…{owner.slice(-6)}
+                                        </span>
+                                      </a>
+                                      {candidates.length > 1 && (
+                                        <span> · {candidates.length} candidates</span>
                                       )}
-                                      onClick={(event) => {
-                                        if (
-                                          !onSelectTransaction ||
-                                          event.button !== 0 ||
-                                          event.metaKey ||
-                                          event.ctrlKey ||
-                                          event.shiftKey ||
-                                          event.altKey
-                                        )
-                                          return;
-                                        event.preventDefault();
-                                        onSelectTransaction(kind, row.proposal.safeTxHash, owner);
-                                      }}
-                                    >
-                                      <span title={owner}>
-                                        {owner.slice(0, 8)}…{owner.slice(-6)}
-                                      </span>
-                                    </a>
-                                    {candidates.length > 1 && (
-                                      <span> · {candidates.length} candidates</span>
-                                    )}
-                                  </summary>
-                                  <code>{owner}</code>
-                                  {candidates.map((candidate, index) => (
-                                    <code key={index}>{candidate.signature}</code>
-                                  ))}
-                                </details>
-                              ),
-                            )}
-                          </section>
-                        )}
+                                    </summary>
+                                    <code>{owner}</code>
+                                    {candidates.map((candidate, index) => (
+                                      <code key={index}>{candidate.signature}</code>
+                                    ))}
+                                  </details>
+                                ),
+                              )}
+                            </details>
+                          )}
+                        </section>
                         {expanded &&
                           selectedOwner &&
                           !row.approvalCandidates.some(

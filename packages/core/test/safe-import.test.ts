@@ -8,6 +8,7 @@ import {
   safeImportPageSchema,
   safeImportQuerySchema,
   safeImportRowSchema,
+  SAFE_IMPORT_LIMITS,
   SafeImportError,
 } from "../src/safe-import.js";
 
@@ -64,8 +65,22 @@ async function approval(account = alice, proposal = base) {
     signatureType: "EOA",
   };
 }
+async function nativeApproval(account = alice, proposal = base) {
+  const signature = await account.signMessage({ message: { raw: proposal.safeTxHash } });
+  return {
+    owner: account.address,
+    signature: `0x${signature.slice(2, -2)}${(
+      Number.parseInt(signature.slice(-2), 16) + 4
+    ).toString(16)}`,
+    signatureType: "ETH_SIGN",
+  } as const;
+}
 const a = await approval();
 const b = await approval(bob);
+const nativeA = await nativeApproval();
+const aSignatureHash = "0x49e8d329aefc88138ec219e281024b48ec154d87efb1dc6b8dd45418f1695119";
+const bSignatureHash = "0xaa289921b7e6200383667876049fca510a08cb9c577940938ad64673c5f9b1c9";
+const nativeASignatureHash = "0xd7e57c3f98b2a4f4dae4e333959906b862c5094a5bea6d25a4f1e06fce4b0841";
 
 describe("source snapshot canonicalization", () => {
   it("retains every signed field and only whitelisted source claims, JSON-safe", () => {
@@ -81,6 +96,134 @@ describe("source snapshot canonicalization", () => {
     });
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     expect(JSON.stringify(result)).not.toContain("ignored");
+  });
+  it("binds optional source dates to exact accepted signatures using fixed Keccak fixtures", async () => {
+    expect(a.signature).toBe(
+      "0x29157ac6fb46516c096e77c34d008a3d9471f831b5ade937c2fd29cba26a8f8f67f881ec167460d65acb3ff2d561c25dd8110c2b1f580604cf3a734dee7197ec1b",
+    );
+    expect(a.signature).toHaveLength(132);
+    const bDate = "2026-10-16T12:01:00.000Z";
+    const nativeDate = "2026-10-16T12:02:00.000Z";
+    const typedDate = "2026-10-16T12:03:00.000Z";
+    const conflictingDate = "2026-10-16T12:04:00.000Z";
+    const input = [
+      { ...a, signatureType: "APPROVED_HASH", submissionDate: stamp },
+      { ...a, owner: "malformed", submissionDate: stamp },
+      { ...b, submissionDate: bDate },
+      { ...nativeA, submissionDate: nativeDate },
+      { ...a, submissionDate: typedDate },
+      { ...a, submissionDate: conflictingDate },
+    ];
+    const result = normalizeSafeImportPage(
+      page([{ ...rawRow(base, input), proposer: bob.address }]),
+      query,
+      stamp,
+    );
+    const row = result.rows[0];
+    expect(row?.source).toMatchObject({
+      proposer: bob.address,
+      approvalMetadata: [
+        { owner: bob.address, signatureHash: bSignatureHash, submissionDate: bDate },
+        {
+          owner: alice.address,
+          signatureHash: nativeASignatureHash,
+          submissionDate: nativeDate,
+        },
+        { owner: alice.address, signatureHash: aSignatureHash, submissionDate: typedDate },
+        { owner: alice.address, signatureHash: aSignatureHash, submissionDate: conflictingDate },
+      ],
+    });
+    expect(row).toMatchObject({
+      examinedApprovals: 6,
+      invalidApprovals: 1,
+      unsupportedApprovals: 1,
+    });
+    const recovered = await recoverSafeImportApprovals(row);
+    expect(recovered).toMatchObject({
+      examinedApprovals: 6,
+      invalidApprovals: 1,
+      unsupportedApprovals: 1,
+      duplicates: 2,
+    });
+    for (const signature of recovered.signatures) {
+      const signatureHash =
+        signature.signature === nativeA.signature ? nativeASignatureHash : bSignatureHash;
+      expect(row?.source.approvalMetadata).toContainEqual({
+        owner: signature.owner,
+        signatureHash,
+        submissionDate: signature.owner === alice.address ? nativeDate : bDate,
+      });
+    }
+  });
+  it("omits malformed optional attribution without rejecting or changing approval accounting", async () => {
+    await Promise.all(
+      [undefined, null, zeroAddress, "malformed"].map(async (proposer) => {
+        const result = normalizeSafeImportPage(
+          page([
+            {
+              ...rawRow(base, [
+                { ...a, submissionDate: undefined },
+                { ...b, submissionDate: null },
+                { ...nativeA, submissionDate: "not-a-date" },
+              ]),
+              proposer,
+            },
+          ]),
+          query,
+          stamp,
+        );
+        const row = result.rows[0];
+        expect(row?.source).not.toHaveProperty("proposer");
+        expect(row?.source).not.toHaveProperty("approvalMetadata");
+        expect(row).toMatchObject({
+          examinedApprovals: 3,
+          invalidApprovals: 0,
+          unsupportedApprovals: 0,
+        });
+        expect((await recoverSafeImportApprovals(row)).signatures).toHaveLength(2);
+      }),
+    );
+  });
+  it("hydrates legacy pages and bounds a maximum optional-metadata page", async () => {
+    const legacy = JSON.parse(JSON.stringify(normalizeSafeImportPage(page(), query, stamp)));
+    expect(legacy.rows[0].source).not.toHaveProperty("proposer");
+    expect(legacy.rows[0].source).not.toHaveProperty("approvalMetadata");
+    expect(safeImportPageSchema.parse(legacy)).toEqual(legacy);
+
+    const timestamped = Array.from({ length: 256 }, () => ({ ...a, submissionDate: stamp }));
+    const competing = createProposal({
+      chainId: base.chainId,
+      safe: base.safe,
+      transaction: { ...base.transaction, value: "8" },
+    });
+    const competingApproval = await approval(alice, competing);
+    const competingTimestamped = Array.from({ length: 256 }, () => ({
+      ...competingApproval,
+      submissionDate: stamp,
+    }));
+    const maximum = normalizeSafeImportPage(
+      page(
+        [
+          { ...rawRow(base, timestamped), proposer: bob.address },
+          { ...rawRow(competing, competingTimestamped), proposer: alice.address },
+        ],
+        2,
+      ),
+      query,
+      stamp,
+    );
+    expect(maximum.rows).toHaveLength(2);
+    expect(maximum.rows[0]?.approvalCandidates).toHaveLength(256);
+    expect(maximum.rows[0]?.source.approvalMetadata).toHaveLength(256);
+    expect(Buffer.byteLength(JSON.stringify(maximum))).toBeLessThan(
+      SAFE_IMPORT_LIMITS.responseBytes,
+    );
+    const maximumRow = maximum.rows[0];
+    const firstMetadata = maximumRow?.source.approvalMetadata?.[0];
+    if (!maximumRow || !firstMetadata) throw new Error("Missing maximum metadata fixture");
+    const oversized = structuredClone(maximumRow);
+    oversized.source.approvalMetadata?.push(firstMetadata);
+    expect(safeImportRowSchema.safeParse(oversized).success).toBe(false);
   });
   it("roundtrips generated uint256/byte/domain values through an independent typed hash oracle", () => {
     for (let i = 0; i < 40; i++) {
@@ -306,12 +449,7 @@ describe("explicit imported EOA approval recovery", () => {
     },
   );
   it("matches supported source labels to original wire bytes and hydrates native approvals", async () => {
-    const raw = await alice.signMessage({ message: { raw: base.safeTxHash } });
-    const native = {
-      owner: alice.address,
-      signature: `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`,
-      signatureType: "ETH_SIGN",
-    };
+    const native = nativeA;
     const row = normalized([native, b]);
     const roundtrip = safeImportRowSchema.parse(JSON.parse(JSON.stringify(row)));
     const recovered = await recoverSafeImportApprovals(roundtrip);
