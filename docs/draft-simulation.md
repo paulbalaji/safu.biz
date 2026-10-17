@@ -123,6 +123,14 @@ acceptance, asset-effect completeness or every supported release's Anvil matrix.
 
 ## Tenderly adapter followup
 
+Alchemy's legacy `alchemy_simulate*` methods retired on September 30, 2026.
+Its [replacement guidance](https://support.alchemy.com/articles/8324617353-what-to-use-instead-of-the-deprecated-alchemy-simulate-methods)
+provides no direct replacement: `eth_call` checks execution without asset changes,
+`eth_simulateV1` omits full traces, and `debug_traceCall` needs separate trace
+processing. Historical Transfers API results cannot establish hypothetical draft
+effects. Safu's existing ordinary-RPC preview is unaffected; any effects adapter
+needs its own current provider/capability and coverage qualification.
+
 A future Tenderly adapter should be Worker mediated with explicitly personal
 credentials. The project currently has no Tenderly configuration. Use a fixed
 server-configured API origin and project, bounded output, no browser access key,
