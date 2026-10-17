@@ -2,8 +2,8 @@
 
 Safu implements a pure, offline transaction reader in `@safu/core`, consumed by
 the browser review and `safu decode --proposal <file>`. Browser review uses bounded public selector and [code-associated ABI lookups](contract-abi.md) as display evidence. [Background import jobs](background-imports.md) run the same versioned decoder.
-Proxy implementation resolution remains future work. Guided token transfers
-have a separate [block-bound metadata read](token-transfers.md).
+Root calls can also use separately qualified [implementation evidence](contract-abi.md).
+Guided token transfers have a separate [block-bound metadata read](token-transfers.md).
 
 The goal is to explain the exact transaction owners are reviewing while keeping
 its raw fields available. An explanation does not authorize execution, establish
@@ -38,6 +38,24 @@ preserved. Signing and export do not depend on decoding success.
 
 The optional signature lookup below preserves this offline behavior. No proposal
 database or plugin framework is needed.
+
+## Shared local analysis
+
+`analyzeTransaction(unknown)` validates and hashes a canonical clone once, then
+returns its proposal and explanation as an immutable result. Its `intents` getter
+derives and freezes one projection only when needed. Review and expanded details
+share this result; familiar summary paths avoid computing unused intent trees.
+There is no global analysis cache or caller-supplied interpretation. The exported
+TypeScript shape is not an authenticity proof: authority-bearing operations still
+perform their existing independent validation and fresh account checks.
+
+The standalone `decodeProposal` and `explainTransactionIntents` APIs retain their
+existing output behavior. Independent old/new controls matched 220 accepted
+outputs and 880 malformed or stale-context refusals. A local Chromium development
+Review subset for a near-128-KiB batch improved from 57.4 ms median / 69.9 ms p95
+to 23.8 ms / 34.3 ms on an M3 Pro. The result still exceeds one 60 Hz frame for
+large inputs. These are local subset measurements, not production latency,
+cold-start, heap or whole-page guarantees.
 
 ## Optional function lookup
 

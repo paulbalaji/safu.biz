@@ -195,9 +195,12 @@ the 24 browser cases now include zero, dust and large native balances.
       summaries through one shared, fully bound core analysis result. A synthetic
       Chromium investigation found ordinary one/eight/32-action batches fast,
       while a near-128-KiB node-capped Review took about 58 ms median on the local
-      M3 Pro. Preserve refusal/output semantics and authority boundaries, then
-      rerun the same benchmark before considering lazy rendering. This is local
-      decision evidence, not a production latency or heap-allocation claim.
+      M3 Pro. One immutable bound analysis now shares decoding and defers unused
+      intents. Independent 220 accepted / 880 refused equivalence controls,
+      full local checks and Chromium/WebKit Review/details/Contacts fixtures
+      passed. The same large Review subset measured 23.8 ms median / 34.3 ms p95.
+      Protected CI and release remain. This is local development subset evidence,
+      not production latency, cold-start or heap-allocation proof.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.

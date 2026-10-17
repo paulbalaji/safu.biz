@@ -16,6 +16,14 @@ qualification remains recorded in the worklist.
 
 ## Implemented
 
+- Review, activity details and summaries share one immutable canonical transaction
+  analysis, with lazily derived intents. Existing standalone decoder outputs,
+  bounds and signing/execution checks remain. Independent accepted/refused output
+  equivalence and immutability controls, full local build/check/test and built
+  Chromium/WebKit consumer fixtures passed. A large local Review subset improved
+  to 23.8 ms median / 34.3 ms p95, still exceeding a frame. Protected CI and release
+  remain; see [transaction explanations](transaction-decoding.md).
+
 - Chain-scoped browser-local Contacts support bounded local search and address
   selection across current composers, plus visibly saved labels in owner and
   transaction review. Full addresses remain in direct/expanded review; names never
