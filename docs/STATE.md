@@ -62,8 +62,11 @@ verification gates. It does not attest a deployed public-chain account.
   existing bounded cache. Exact-scope, clear, generation and visibility fences
   discard stale work. Contract-reported symbols/decimals remain display evidence;
   source bytes and signing authority are unchanged. Local browser acceptance
-  passed 44 Chromium/WebKit cases at 320/390px; review, CI and release are separate
-  gates.
+  passed 44 Chromium/WebKit cases at 320/390px and independent review. PR #71 and
+  exact merged main passed all seven checks, then deployed as Worker
+  `bd2583ad-389f-4ee9-8e00-1bb5ecf51fc6`. Both HTTPS origins served matching
+  JavaScript and stylesheet bytes; live Safe, canonical draft and token snapshot
+  reads passed. Retained imports and publication remain disabled.
 
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;
