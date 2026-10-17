@@ -55,11 +55,63 @@ const storedCandidateSchema = z.strictObject({
     .transform((value): Address => `0x${value.slice(2)}`),
   signature: ownerSignatureSchema.shape.signature,
 });
+// SQLite returns plain data objects. Atomic snapshots can keep a candidate's
+// identity only when its exact own data fields already equal the strict parser's
+// output; the entire graph is frozen before the callback can observe it. Other
+// shapes still use that parser, including signature normalization and key checks.
+function canonicalStoredCandidate(value: unknown): value is z.infer<typeof storedCandidateSchema> {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  )
+    return false;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== 2 || keys[0] !== "owner" || keys[1] !== "signature") return false;
+  const owner = Object.getOwnPropertyDescriptor(value, "owner"),
+    signature = Object.getOwnPropertyDescriptor(value, "signature");
+  if (
+    !owner ||
+    !signature ||
+    !owner.enumerable ||
+    !signature.enumerable ||
+    !owner.configurable ||
+    !signature.configurable ||
+    !owner.writable ||
+    !signature.writable
+  )
+    return false;
+  const address: unknown = owner.value,
+    bytes: unknown = signature.value;
+  return (
+    typeof address === "string" &&
+    address.length === 42 &&
+    address !== zeroAddress &&
+    /^0x[0-9a-fA-F]{40}(?![\s\S])/.test(address) &&
+    typeof bytes === "string" &&
+    bytes.length === 132 &&
+    /^0x[0-9a-f]{130}(?![\s\S])/.test(bytes)
+  );
+}
 const storedRowSchema = retainedImportRowReferenceSchema.safeExtend({
   approvalCandidates: bounded(storedCandidateSchema, SAFE_IMPORT_LIMITS.confirmations),
 });
 const storedPageSchema = retainedPageReferenceSchema.safeExtend({
   rows: bounded(storedRowSchema, SAFE_IMPORT_LIMITS.pageSize),
+});
+const snapshotPageSchema = storedPageSchema.safeExtend({
+  rows: bounded(
+    storedRowSchema.safeExtend({
+      approvalCandidates: bounded(
+        z.union([
+          z.custom<z.infer<typeof storedCandidateSchema>>(canonicalStoredCandidate),
+          storedCandidateSchema,
+        ]),
+        SAFE_IMPORT_LIMITS.confirmations,
+      ),
+    }),
+    SAFE_IMPORT_LIMITS.pageSize,
+  ),
 });
 const indexSchema = z.strictObject({
   schemaVersion: z.literal("safu.retained-import-index.v1"),
@@ -109,7 +161,10 @@ async function captures(database: Database, ids: readonly string[]) {
     return capture;
   });
 }
-async function read(database: Database): Promise<RetainedImportArchive | undefined> {
+async function read(
+  database: Database,
+  immutableSnapshot = false,
+): Promise<RetainedImportArchive | undefined> {
   const saved = await index(database);
   if (!saved) return undefined;
   const metadata = await captures(database, saved.captures);
@@ -135,7 +190,7 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
     return {
       ...capture,
       pages: capture.pages.map(({ kind, offset, digest, bytes }) => {
-        const page = storedPageSchema.parse(
+        const page = (immutableSnapshot ? snapshotPageSchema : storedPageSchema).parse(
           required(values, pageKey(capture.captureId, { kind, offset })),
         );
         if (
@@ -275,7 +330,7 @@ function transactionValues(database: Database) {
   let snapshot: Snapshot | undefined;
   return {
     read: async () => {
-      const state = freezeSnapshot(await read(database));
+      const state = freezeSnapshot(await read(database, true));
       snapshot = { state };
       return state;
     },
