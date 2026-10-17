@@ -48,27 +48,38 @@ export function SafePicker(props: SafePickerProps) {
     }
     function position() {
       if (!element) return;
-      const bounds = previous instanceof HTMLElement ? previous.getBoundingClientRect() : undefined;
+      // Pointer activation need not focus a button in Safari. A removed row can
+      // also leave the document body focused, so its bounds are not an anchor.
+      const bounds =
+        previous instanceof HTMLElement &&
+        previous.isConnected &&
+        previous !== document.body &&
+        previous !== document.documentElement
+          ? previous.getBoundingClientRect()
+          : undefined;
       const margin = 12;
       const width = Math.min(360, window.innerWidth - margin * 2);
+      const availableHeight = Math.max(0, window.innerHeight - margin * 2);
+      const viewportBottom = window.innerHeight - margin;
+      const anchorTop = Math.max(margin, Math.min(bounds?.top ?? margin, viewportBottom));
+      const anchorBottom = Math.max(margin, Math.min(bounds?.bottom ?? margin, viewportBottom));
       const left = Math.max(
         margin,
         Math.min(bounds?.left ?? margin, window.innerWidth - width - margin),
       );
-      const below = Math.max(
-        margin,
-        Math.min((bounds?.bottom ?? margin) + 6, window.innerHeight - margin),
-      );
-      const above = Math.max(0, (bounds?.top ?? margin) - margin - 6);
-      const opensAbove =
-        window.innerHeight - below - margin < 220 && above > window.innerHeight - below - margin;
+      const below = Math.min(anchorBottom + 6, viewportBottom);
+      const belowRoom = Math.max(0, window.innerHeight - below - margin);
+      const aboveRoom = Math.max(0, anchorTop - margin - 6);
+      const opensAbove = belowRoom < 220 && aboveRoom > belowRoom;
+      // A large/offscreen focus target may span both viewport edges. Prefer a
+      // usable scrolling picker over an anchored panel with no visible content.
+      const useViewport = Math.max(aboveRoom, belowRoom) < Math.min(220, availableHeight);
       element.style.width = `${width}px`;
       element.style.left = `${left}px`;
-      element.style.top = opensAbove ? "auto" : `${below}px`;
-      element.style.bottom = opensAbove
-        ? `${window.innerHeight - (bounds?.top ?? margin) + 6}px`
-        : "auto";
-      element.style.maxHeight = `${opensAbove ? above : window.innerHeight - below - margin}px`;
+      element.style.top = useViewport ? `${margin}px` : opensAbove ? "auto" : `${below}px`;
+      element.style.bottom =
+        opensAbove && !useViewport ? `${window.innerHeight - anchorTop + 6}px` : "auto";
+      element.style.maxHeight = `${useViewport ? availableHeight : opensAbove ? aboveRoom : belowRoom}px`;
     }
     position();
     element.addEventListener("toggle", dismissed);
