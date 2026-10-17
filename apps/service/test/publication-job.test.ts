@@ -386,12 +386,12 @@ function fixture(options: { bucketMissing?: boolean } = {}) {
         request("/start", "POST", { scope: selectedScope, deployment: configured, rpcUrl }),
       ),
     read: (id: string, offset = 0) => controller.fetch(request(`/read?id=${id}&offset=${offset}`)),
-    retain: () =>
+    retain: (approvals: { transactionHash: Hex; logIndex: number }[] = []) =>
       controller.fetch(
         request("/retain", "POST", {
           deployment,
           rpcUrl,
-          request: { chainId: 31337, proposal: proposalSelection },
+          request: { chainId: 31337, proposal: proposalSelection, approvals },
         }),
       ),
     alarm: async () => {
@@ -449,30 +449,34 @@ describe("persisted publication jobs", () => {
     }
   });
 
-  it("rechecks chain anchors after held archive writes before acknowledging retention", async () => {
-    const f = fixture();
-    let release = () => {};
-    let entered = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const ready = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    f.putHook(async () => {
-      entered();
-      await held;
-    });
-    const pending = f.retain();
-    await ready;
-    f.rpc.changed.add(25n);
-    release();
-    const response = await pending;
-    expect(response.status).not.toBe(200);
-    expect(f.objects.size).toBe(2);
-    expect(f.state()?.objects).toHaveLength(2);
-    expect(f.state()?.reservedBytes).toBeGreaterThan(0);
-  });
+  it.each([4n, 5n, 25n])(
+    "rechecks source/head %s after held archive writes before acknowledging retention",
+    async (height) => {
+      const f = fixture();
+      if (height === 5n) await f.rpc.approval();
+      let release = () => {};
+      let entered = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const ready = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      f.putHook(async () => {
+        entered();
+        await held;
+      });
+      const pending = f.retain(height === 5n ? [{ transactionHash: hash(101n), logIndex: 0 }] : []);
+      await ready;
+      f.rpc.changed.add(height);
+      release();
+      const response = await pending;
+      expect(response.status).not.toBe(200);
+      expect(f.objects.size).toBe(2);
+      expect(f.state()?.objects).toHaveLength(2);
+      expect(f.state()?.reservedBytes).toBeGreaterThan(0);
+    },
+  );
   it("hydrates only two records per read and exposes the next offset", async () => {
     const f = fixture();
     f.rpc.proposal(1n, 5n);

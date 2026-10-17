@@ -424,6 +424,23 @@ export class PublicationJobController {
     signal.throwIfAborted();
     const mirror = await mirrorPublication(recovery, bucket, this, { signal, yield: yieldRecord });
     signal.throwIfAborted();
+    const sourceBlocks =
+      recovery.evidence.kind === "proposal"
+        ? [recovery.evidence.value.block]
+        : recovery.evidence.value.receipts.map((entry) => entry.block);
+    const sources = new Map<string, string>();
+    for (const block of sourceBlocks) {
+      const previous = sources.get(block.number);
+      if (previous !== undefined && previous !== block.hash) throw new JobFailure("reorg", 409);
+      sources.set(block.number, block.hash);
+    }
+    await inOrder([...sources], async ([number, expectedHash]) => {
+      signal.throwIfAborted();
+      const block = await client.getBlock({ blockNumber: BigInt(number) });
+      signal.throwIfAborted();
+      if (block.number !== BigInt(number) || block.hash?.toLowerCase() !== expectedHash)
+        throw new JobFailure("reorg", 409);
+    });
     await checkPublicationAnchor(recovery.attestation, client, signal);
     signal.throwIfAborted();
     return { recovery, mirror };
