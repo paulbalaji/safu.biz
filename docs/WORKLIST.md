@@ -64,6 +64,17 @@ the 24 browser cases now include zero, dust and large native balances.
       It proves neither unique/lossless delivery nor the full optimized workload.
       Keep every numeric CPU observation within 250 ms, at least 200 distinct
       samples and all 21 successful critical operations. No public archive is active.
+- [ ] Qualify distributed imported approval metadata separately from the retained
+      maximum-calldata case. A bounded native workerd/SQLite comparison on the
+      final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
+      but 10,640 metadata records distributed across all pages took 5.85 times
+      the median host wall time of 1,024 metadata records on the two late pages.
+      This is local elapsed time, not billed Worker CPU. Preserve the existing
+      20,400 distinct-owner candidate case and the 347-request/21-critical-operation
+      plan; review a bounded additional metadata case before making broader
+      qualification claims. Profile parsing, serialization and persistence before
+      deciding whether a runtime optimization is needed. Public activation stays
+      held until the supported cases pass the existing CPU and cleanup gates.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
