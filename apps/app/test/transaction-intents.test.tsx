@@ -10,7 +10,7 @@ import {
   type FunctionCandidates,
   type ContractAbiEvidence,
 } from "@safu/core";
-import { encodeFunctionData, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
+import { encodeFunctionData, encodePacked, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
 import { summarizeTransaction } from "../src/transaction-summary.js";
 import { TransactionIntentActions } from "../src/components/TransactionIntentActions.js";
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
@@ -495,5 +495,141 @@ describe("compact upgrade and timelock interpretations", () => {
         ),
       ).toContain('data-testid="intent-contract-refusal"');
     }
+  });
+});
+
+const timelockDisplayAbi = parseAbi([
+  "function schedule(address,uint256,bytes,bytes32,bytes32,uint256)",
+  "function execute(address,uint256,bytes,bytes32,bytes32)",
+]);
+function timelockDisplayProposal(delay: bigint, innerValue = 1000000000000000000n) {
+  return proposal(
+    encodeFunctionData({
+      abi: timelockDisplayAbi,
+      functionName: "schedule",
+      args: [
+        owner,
+        innerValue,
+        "0x12345678",
+        `0x${"00".repeat(32)}`,
+        `0x${"11".repeat(32)}`,
+        delay,
+      ],
+    }),
+    0,
+    "2000000000000000000",
+  );
+}
+
+describe("human-readable timelock request units", () => {
+  const ethCurrency = { nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 };
+  it("distinguishes one encoded ETH and a two-day delay from two attached ETH while preserving exact disclosures", () => {
+    const input = timelockDisplayProposal(172800n);
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={input} currency={ethCurrency} />,
+    );
+    const visible = html.slice(0, html.indexOf("<details"));
+    expect(visible).toContain("· 1 ETH ·");
+    expect(visible).toContain("delay 2 days");
+    expect(visible).toContain("Attached native value");
+    expect(visible).toContain("2 ETH");
+    expect(visible).not.toContain("1000000000000000000");
+    expect(visible).not.toContain("172800");
+    expect(visible).toContain("does not execute the encoded payload");
+    expect(html.slice(html.indexOf("<details"))).toContain("1000000000000000000");
+    expect(html.slice(html.indexOf("<details"))).toContain("172800");
+    expect(html).toContain(keccak256(input.transaction.data));
+  });
+  it.each([
+    [86400n, "1 day"],
+    [3600n, "1 hour"],
+    [7200n, "2 hours"],
+    [60n, "1 minute"],
+    [120n, "2 minutes"],
+    [61n, "61 seconds"],
+    [86400n * (1n << 200n), `${1n << 200n} days`],
+    [0n, "0 seconds"],
+    [1n, "1 second"],
+    [(1n << 256n) - 1n, `${(1n << 256n) - 1n} seconds`],
+  ] as const)("renders delay %s without approximating seconds", (delay, expected) => {
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={timelockDisplayProposal(delay)} currency={ethCurrency} />,
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain(`delay ${expected}`);
+    expect(html).toContain(delay.toString());
+  });
+  it("formats exact fractional units and another chain currency using the supplied decimals", () => {
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions
+        proposal={timelockDisplayProposal(90n, 1234567n)}
+        currency={{ nativeCurrencySymbol: "LOCAL", nativeCurrencyDecimals: 6 }}
+      />,
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain("· 1.234567 LOCAL ·");
+    expect(html.slice(0, html.indexOf("<details"))).toContain("delay 90 seconds");
+  });
+  it("falls back to exact base units when no currency metadata is available", () => {
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={timelockDisplayProposal(172800n)} />,
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain(
+      "1000000000000000000 native base units",
+    );
+    expect(html.slice(0, html.indexOf("<details"))).toContain("delay 2 days");
+    expect(html).not.toContain(" ETH");
+  });
+  it("formats the encoded execution value without inventing a delay or execution readiness", () => {
+    const input = proposal(
+      encodeFunctionData({
+        abi: timelockDisplayAbi,
+        functionName: "execute",
+        args: [owner, 1000000000000000001n, "0x", `0x${"00".repeat(32)}`, `0x${"11".repeat(32)}`],
+      }),
+      1,
+    );
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={input} currency={ethCurrency} />,
+    );
+    const visible = html.slice(0, html.indexOf("<details"));
+    expect(visible).toContain("1.000000000000000001 ETH");
+    expect(visible).not.toContain("delay ");
+    expect(visible).toContain("Readiness, predecessor completion");
+    expect(visible).toContain("Delegatecall uses the caller&#x27;s storage");
+  });
+  it("uses the same units for an opaque encoded timelock child in the action overview", () => {
+    const inner = timelockDisplayProposal(172800n).transaction.data;
+    const packed = encodePacked(
+      ["uint8", "address", "uint256", "uint256", "bytes"],
+      [0, target, 0n, BigInt((inner.length - 2) / 2), inner],
+    );
+    const batchData = encodeFunctionData({
+      abi: parseAbi(["function multiSend(bytes)"]),
+      functionName: "multiSend",
+      args: [packed],
+    });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions proposal={proposal(batchData, 1)} currency={ethCurrency} />,
+    );
+    expect(html).toContain("Action overview");
+    expect(html).toContain("· 1 ETH ·");
+    expect(html).toContain("delay 2 days");
+    expect(html).toContain("Encoded child; parent wrapper behavior is unverified");
+  });
+  it("does not format a malformed or forged request as a valid timelock intent", () => {
+    const input = timelockDisplayProposal(172800n);
+    const malformed = proposal(`${input.transaction.data}00`);
+    expect(
+      renderToStaticMarkup(
+        <TransactionIntentActions proposal={malformed} currency={ethCurrency} />,
+      ),
+    ).toBe("");
+    expect(() =>
+      renderToStaticMarkup(
+        <TransactionIntentActions
+          proposal={{ ...input, safeTxHash: `0x${"ff".repeat(32)}` }}
+          currency={ethCurrency}
+        />,
+      ),
+    ).toThrow();
   });
 });

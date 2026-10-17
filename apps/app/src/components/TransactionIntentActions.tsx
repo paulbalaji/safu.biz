@@ -21,7 +21,22 @@ function payloadText(action: TransactionIntentAction, name: string) {
   return `${bytes} encoded bytes${bytes >= 4 ? ` · selector ${value.slice(0, 10)}` : ""}`;
 }
 
-function intentText(action: TransactionIntentAction) {
+function delayText(value: string) {
+  const seconds = BigInt(value);
+  for (const [unit, duration] of [
+    ["day", 86400n],
+    ["hour", 3600n],
+    ["minute", 60n],
+  ] as const) {
+    if (seconds > 0n && seconds % duration === 0n) {
+      const count = seconds / duration;
+      return `${count} ${unit}${count === 1n ? "" : "s"}`;
+    }
+  }
+  return `${seconds} second${seconds === 1n ? "" : "s"}`;
+}
+
+function intentText(action: TransactionIntentAction, currency?: NativeCurrency) {
   const argument = (name: string) => action.arguments.find((entry) => entry.name === name)?.value;
   switch (action.kind) {
     case "safe_owner_add":
@@ -59,8 +74,15 @@ function intentText(action: TransactionIntentAction) {
     case "upgrade_proxy_setup":
       return `Request implementation ${argument("implementation")} for encoded proxy ${argument("proxy")}${action.kind === "upgrade_proxy_setup" ? ` · setup ${payloadText(action, "setup")}` : ""}.`;
     case "timelock_schedule":
-    case "timelock_execute":
-      return `Encoded target ${argument("target")} · ${argument("value")} native base units · payload ${payloadText(action, "payload")}${action.kind === "timelock_schedule" ? ` · delay ${argument("delay")} seconds` : ""}.`;
+    case "timelock_execute": {
+      const value = argument("value");
+      const delay = argument("delay");
+      if (typeof value !== "string") return undefined;
+      const amount = currency
+        ? `${formatUnits(BigInt(value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+        : `${value} native base units`;
+      return `Encoded target ${argument("target")} · ${amount} · payload ${payloadText(action, "payload")}${action.kind === "timelock_schedule" && typeof delay === "string" ? ` · delay ${delayText(delay)}` : ""}.`;
+    }
     case "timelock_cancel":
       return `Request cancellation of operation ${argument("operationId")}.`;
     default:
@@ -138,7 +160,7 @@ export function TransactionIntentActions({
           {candidate && !administrative ? "Directory candidate" : "Calldata interpretation"}
         </span>
       </div>
-      {administrative && <p className="intent-description">{intentText(root)}</p>}
+      {administrative && <p className="intent-description">{intentText(root, currency)}</p>}
       {visibleQualifications.map((qualifier) => (
         <p className="intent-description" data-testid="intent-critical-warning" key={qualifier}>
           {qualifier}
@@ -203,7 +225,8 @@ export function TransactionIntentActions({
                 <li key={action.path.join(".")}>
                   <strong>{action.title}</strong>
                   <p>
-                    {intentText(action) ?? `${action.target} · ${action.value} native base units`}
+                    {intentText(action, currency) ??
+                      `${action.target} · ${action.value} native base units`}
                   </p>
                   {action.qualifiers.map((qualifier) => (
                     <small key={qualifier}>{qualifier}</small>
