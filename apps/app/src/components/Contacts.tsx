@@ -58,19 +58,8 @@ export function Contacts({
   }
   return (
     <section className="contacts-page" data-testid="contacts-page">
-      <div className="contacts-intro">
-        <div>
-          <p className="eyebrow">SAVED IN THIS BROWSER</p>
-          <h2>Address book</h2>
-        </div>
-        <span className="chain-tag">
-          {networkName ?? `Chain ${chainId}`} · Chain {chainId}
-        </span>
-      </div>
       <p className="contacts-advisory">
-        Names are advisory. Safu keeps complete addresses available for review before approval and
-        uses fresh Safe state for owners and approval authority. These contacts are available to
-        every Safe on this chain.
+        Saved in this browser. Shared by your Safes on {networkName ?? `chain ${chainId}`}.
       </p>
       {book.warning && (
         <div className="contacts-warning" role="status" data-testid="contacts-storage-warning">
@@ -182,9 +171,6 @@ export function Contacts({
               <div>
                 <strong>{contact.name}</strong>
                 <code>{contact.address}</code>
-                <small>
-                  {networkName ?? `Chain ${chainId}`} · Chain {chainId}
-                </small>
               </div>
               <div className="contact-row-actions">
                 <button
