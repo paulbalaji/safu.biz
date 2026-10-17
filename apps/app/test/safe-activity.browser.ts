@@ -986,6 +986,9 @@ try {
     const controller = await orphanContext.newPage();
     await controller.goto(`${origin}/blank`);
     assert.equal(await controller.locator("script").count(), 0, "The controller runs no app");
+    // The controller only coordinates storage and locks. Keep the retained app
+    // foregrounded so it may schedule the intended automatic replacement.
+    await second.bringToFront();
     await controller.evaluate(() => {
       void navigator.locks.request(
         "safu.safe-activity",
