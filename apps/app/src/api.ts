@@ -290,7 +290,7 @@ export const api = {
     ),
   implementationAbi: async (chainId: number, address: string, signal: AbortSignal) => {
     const evidence = await request(
-      `/api/contract-abi?${new URLSearchParams({ chainId: String(chainId), address, mode: "eip1967-implementation" })}`,
+      `/api/contract-abi?${new URLSearchParams({ chainId: String(chainId), address, mode: "implementation" })}`,
       implementationAbiEvidenceSchema,
       signal,
     );

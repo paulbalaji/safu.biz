@@ -1,4 +1,5 @@
 import type { ContractAbiEvidence } from "@safu/core";
+import type { ImplementationAbiEvidence } from "@safu/core/implementation-abi";
 import { zeroAddress } from "viem";
 import { api, AppError } from "./api.js";
 import { safeAddress } from "./proposals.js";
@@ -11,6 +12,7 @@ type Entry<T> =
   | { state: "failed"; error: AppError; expires: number }
   | { state: "loading"; controller: AbortController; promise: Promise<T>; readers: number };
 const contracts = new Map<string, Entry<ContractAbiEvidence>>();
+const implementations = new Map<string, Entry<ImplementationAbiEvidence>>();
 const selectors = new Map<string, Entry<DirectoryEvidence>>();
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -155,6 +157,30 @@ export function readContractEvidence(
       const evidence = await api.contractAbi(chainId, target, requestSignal);
       if (evidence.chainId !== chainId || evidence.address !== target)
         throw new AppError("The returned ABI does not match this contract and network.");
+      return evidence;
+    },
+    signal,
+    refresh,
+  );
+}
+
+export function readImplementationEvidence(
+  chainId: number,
+  address: string,
+  signal: AbortSignal,
+  refresh = false,
+) {
+  const target = safeAddress(address);
+  if (!Number.isSafeInteger(chainId) || chainId <= 0 || target === zeroAddress)
+    return Promise.reject(new AppError("Choose a valid network and nonzero contract address."));
+  return read(
+    implementations,
+    8,
+    `${chainId}:${target}`,
+    async (requestSignal) => {
+      const evidence = await api.implementationAbi(chainId, target, requestSignal);
+      if (evidence.chainId !== chainId || evidence.target !== target)
+        throw new AppError("The implementation ABI evidence does not match this call.");
       return evidence;
     },
     signal,

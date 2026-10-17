@@ -10,8 +10,8 @@ import {
   type ImplementationAbiCandidates as ImplementationResult,
 } from "@safu/core/implementation-abi";
 import { keccak256, zeroAddress, type Address, type Hex } from "viem";
-import { api, AppError } from "../api.js";
-import { readContractEvidence } from "../evidence-lookup.js";
+import { AppError } from "../api.js";
+import { readContractEvidence, readImplementationEvidence } from "../evidence-lookup.js";
 import { useAutomaticLookup } from "../use-automatic-lookup.js";
 import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 import { functionArgumentText } from "../function-argument.js";
@@ -160,7 +160,12 @@ function ContractAbiLookup({
         if (controller.signal.aborted || token !== revision.current) return;
         setResult({ evidence, decoded });
       } else {
-        const evidence = await api.implementationAbi(chainId, address, controller.signal);
+        const evidence = await readImplementationEvidence(
+          chainId,
+          address,
+          controller.signal,
+          refresh,
+        );
         if (controller.signal.aborted || token !== revision.current) return;
         const decoded = decodeImplementationAbiCandidates({ chainId, address, data }, evidence);
         if (controller.signal.aborted || token !== revision.current) return;
@@ -234,8 +239,9 @@ function ContractAbiLookup({
           )}
           {implementationEligible && (
             <p className="contract-abi-note">
-              Implementation lookup checks the target’s recorded implementation and shares that
-              address with Sourcify. It does not verify which code this call will run.
+              Implementation lookup checks exact canonical minimal-clone code first, then the
+              target’s fixed ERC-1967 slot. It shares the observed implementation address with
+              Sourcify.
             </p>
           )}
           {!unavailable && (
@@ -300,8 +306,9 @@ function ContractAbiLookup({
               <strong>Implementation ABI candidates</strong>
             </p>
             <p className="contract-abi-caution" data-testid="implementation-dispatch">
-              Dispatch unverified. These interpretations apply only if the target forwards this call
-              to the recorded implementation. Routing may differ and the implementation can change.
+              {implementationResult.evidence.dispatch === "erc1167-canonical"
+                ? "Canonical ERC-1167 runtime observed at this block. It delegates in the signed target’s storage context; later code, behavior and effects remain unverified."
+                : "Dispatch unverified. These interpretations apply only if the target forwards this call to the recorded implementation. Routing may differ and the implementation can change."}
             </p>
             <dl>
               <div>
@@ -473,15 +480,23 @@ function AbiInterpretations({ decoded, prefix }: { decoded: DecodedCandidates; p
 
 function ImplementationProvenance({ result }: { result: ImplementationResult }) {
   const evidence = result.evidence,
-    source = evidence.implementationAbi.source;
+    source = evidence.implementationAbi.source,
+    clone = evidence.schemaVersion === "safu.erc1167-implementation-abi.v1";
   const fields = [
     ["Chain", evidence.chainId],
     ["Block number", evidence.blockNumber],
     ["Block hash", evidence.blockHash],
     ["Target runtime hash", evidence.targetRuntimeCodeHash],
     ["Implementation runtime hash", evidence.implementationAbi.runtimeCodeHash],
-    ["Implementation slot", evidence.slot],
-    ["Stored slot word", evidence.slotWord],
+    ...(clone
+      ? [
+          ["Association", "Canonical ERC-1167 runtime"],
+          ["Target runtime", evidence.targetRuntimeCode],
+        ]
+      : [
+          ["Implementation slot", evidence.slot],
+          ["Stored slot word", evidence.slotWord],
+        ]),
     ["ABI digest", evidence.implementationAbi.abiDigest],
     ["Sourcify match", source.matchId],
     ["Retrieved", new Date(source.retrievedAt).toLocaleString()],
@@ -497,7 +512,10 @@ function ImplementationProvenance({ result }: { result: ImplementationResult }) 
         {source.runtimeMatch === "exact_match"
           ? "exact runtime match"
           : "runtime match; metadata differs"}
-        . An observed slot and matching ABI do not verify the target’s routing or execution.
+        .{" "}
+        {clone
+          ? "The observed canonical runtime embeds this implementation and delegates in the signed target’s storage context. Later code, behavior and effects remain unverified."
+          : "An observed slot and matching ABI do not verify the target’s routing or execution."}
       </p>
       <dl>
         {fields.map(([label, value]) => (

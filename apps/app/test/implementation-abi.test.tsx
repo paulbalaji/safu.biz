@@ -6,6 +6,7 @@ import { TransactionExplanation } from "../src/components/TransactionExplanation
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
 import { api } from "../src/api.js";
 import {
+  cloneImplementationPacket,
   directPacket,
   implementationPacket,
   make,
@@ -81,17 +82,20 @@ describe("implementation HTTP evidence boundary", () => {
         }),
     );
   }
-  it("uses a separate strict GET with only chain, target and explicit mode", async () => {
-    const fetch = respond(implementationPacket());
-    vi.stubGlobal("fetch", fetch);
-    const signal = new AbortController().signal;
-    expect(await api.implementationAbi(1, target, signal)).toEqual(implementationPacket());
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(fetch).toHaveBeenCalledWith(
-      `/api/contract-abi?chainId=1&address=${target}&mode=eip1967-implementation`,
-      { signal },
-    );
-  });
+  it.each([implementationPacket(), cloneImplementationPacket()])(
+    "uses a separate strict GET and accepts tagged implementation evidence",
+    async (packet) => {
+      const fetch = respond(packet);
+      vi.stubGlobal("fetch", fetch);
+      const signal = new AbortController().signal;
+      expect(await api.implementationAbi(1, target, signal)).toEqual(packet);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/contract-abi?chainId=1&address=${target}&mode=implementation`,
+        { signal },
+      );
+    },
+  );
   it.each([implementationPacket(8453), implementationPacket(1, otherTarget)])(
     "binds parsed evidence to independently supplied chain and target",
     async (packet) => {
@@ -105,6 +109,7 @@ describe("implementation HTTP evidence boundary", () => {
     directPacket(),
     { ...implementationPacket(), slotWord: "0x" },
     { ...implementationPacket(), dispatch: "verified" },
+    { ...cloneImplementationPacket(), targetRuntimeCodeHash: `0x${"00".repeat(32)}` },
     { ...implementationPacket(), extra: true },
   ])("refuses direct/invalid wrappers without broadening the old API", async (packet) => {
     vi.stubGlobal("fetch", respond(packet));

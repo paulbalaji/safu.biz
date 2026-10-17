@@ -6,6 +6,7 @@ import {
   keccak256,
   toFunctionSelector,
   zeroAddress,
+  type Hex,
 } from "viem";
 import { contractAbiEvidenceSchema, decodeContractAbiCandidates } from "@safu/core";
 import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
@@ -182,6 +183,21 @@ describe("explicit code-associated ABI lookup", () => {
     expect(factory).not.toHaveBeenCalled();
     expect(ledger).toHaveLength(0);
     expect((await app.request(path, {}, env)).status).toBe(200);
+  });
+  it("distinguishes a verified record without a usable ABI before configured RPC", async () => {
+    const factory = vi.fn();
+    const response = await createApp({
+      contractAbiFetch: async () => Response.json(packet({ abi: null })),
+      contractAbiClientFactory: factory,
+    }).request(path, {}, env);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: "contract_abi_not_found",
+        message: "Sourcify has no usable ABI for this address. The call remains unknown.",
+      },
+    });
+    expect(factory).not.toHaveBeenCalled();
   });
   it("reports differing source/runtime bytes without returning ABI evidence or retrying", async () => {
     const ledger = mockRpc((rpc) =>
@@ -559,7 +575,7 @@ describe("explicit code-associated ABI lookup", () => {
     await entered.promise;
     expect((await app.request(path, ip("abi"), env)).status).toBe(429);
     expect(
-      (await app.request(`${path}&mode=eip1967-implementation`, ip("implementation"), env)).status,
+      (await app.request(`${path}&mode=implementation`, ip("implementation"), env)).status,
     ).toBe(429);
     expect(source).not.toHaveBeenCalled();
     held.release();
@@ -758,11 +774,12 @@ describe("explicit code-associated ABI lookup", () => {
   });
 });
 
-describe("explicit EIP-1967 implementation ABI observation", () => {
-  const implementationPath = `${path}&mode=eip1967-implementation`;
+describe("explicit implementation ABI observation", () => {
+  const implementationPath = `${path}&mode=implementation`;
   const slot = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
   const slotWord = `0x${"ca".repeat(12)}${other.slice(2)}`;
   const targetRuntime = "0x60006001";
+  const cloneTargetRuntime: Hex = `0x363d3d373d3d3d363d73${other.slice(2)}5af43d82803e903d91602b57fd5bf3`;
   function implementationReply(rpc: Rpc): unknown {
     if (rpc.method === "eth_getStorageAt") {
       expect(rpc.params).toEqual([address, slot, { blockHash: hash, requireCanonical: true }]);
@@ -779,6 +796,81 @@ describe("explicit EIP-1967 implementation ABI observation", () => {
   }
   const implementationPacket = (overrides: Record<string, unknown> = {}) =>
     packet({ address: other, ...overrides });
+
+  it("recognizes exact canonical ERC-1167 runtime before reading the implementation slot", async () => {
+    const order: string[] = [];
+    const ledger = mockRpc((rpc) => {
+      order.push(rpc.method);
+      if (rpc.method === "eth_getStorageAt") throw new Error("Clone lookup read storage");
+      const result =
+        rpc.method === "eth_getCode" && rpc.params?.[0] === address
+          ? cloneTargetRuntime
+          : implementationReply(rpc);
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result });
+    });
+    const source = vi.fn<typeof fetch>().mockImplementation(async () => {
+      order.push("source");
+      return Response.json(implementationPacket());
+    });
+    const response = await createApp({ contractAbiFetch: source, now: () => 0 }).request(
+      implementationPath,
+      {},
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(implementationAbiEvidenceSchema.parse(await response.json())).toMatchObject({
+      schemaVersion: "safu.erc1167-implementation-abi.v1",
+      target: address,
+      targetRuntimeCode: cloneTargetRuntime,
+      targetRuntimeCodeHash: keccak256(cloneTargetRuntime),
+      implementation: other,
+      dispatch: "erc1167-canonical",
+      implementationAbi: { address: other, runtimeCodeHash: keccak256(runtime) },
+    });
+    expect(order).toEqual([
+      "eth_chainId",
+      "eth_getBlockByNumber",
+      "eth_getCode",
+      "eth_getCode",
+      "source",
+      "eth_getBlockByNumber",
+    ]);
+    expect(ledger).toHaveLength(5);
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(String(source.mock.calls[0]?.[0])).toContain(`/${other}?`);
+  });
+
+  it("does not treat a canonical clone prefix with appended bytes as ERC-1167 evidence", async () => {
+    const appendedRuntime: Hex = `${cloneTargetRuntime}00`;
+    const ledger = mockRpc((rpc) => {
+      const result =
+        rpc.method === "eth_getCode" && rpc.params?.[0] === address
+          ? appendedRuntime
+          : implementationReply(rpc);
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result });
+    });
+    const source = vi.fn<typeof fetch>().mockResolvedValue(Response.json(implementationPacket()));
+    const response = await createApp({ contractAbiFetch: source, now: () => 0 }).request(
+      implementationPath,
+      {},
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(implementationAbiEvidenceSchema.parse(await response.json())).toMatchObject({
+      schemaVersion: "safu.implementation-abi.v1",
+      targetRuntimeCodeHash: keccak256(appendedRuntime),
+      slotWord,
+      dispatch: "unverified",
+    });
+    expect(ledger.map((rpc) => rpc.method)).toEqual([
+      "eth_chainId",
+      "eth_getBlockByNumber",
+      "eth_getCode",
+      "eth_getStorageAt",
+      "eth_getCode",
+      "eth_getBlockByNumber",
+    ]);
+  });
 
   it.each(["exact_match", "match"])(
     "observes %s at one block without asserting dispatch",
@@ -886,7 +978,8 @@ describe("explicit EIP-1967 implementation ABI observation", () => {
     "direct",
     "beacon",
     "eip1967",
-    "eip1967-implementation&mode=eip1967-implementation",
+    "eip1967-implementation",
+    "implementation&mode=implementation",
   ])("refuses invalid/duplicate mode before work (%s)", async (mode) => {
     const source = vi.fn<typeof fetch>();
     const factory = vi.fn();
@@ -900,6 +993,18 @@ describe("explicit EIP-1967 implementation ABI observation", () => {
   });
 
   it.each([
+    {
+      name: "zero clone implementation",
+      phase: 3,
+      result: `0x363d3d373d3d3d363d73${zeroAddress.slice(2)}5af43d82803e903d91602b57fd5bf3`,
+      status: 404,
+    },
+    {
+      name: "self clone implementation",
+      phase: 3,
+      result: `0x363d3d373d3d3d363d73${address.slice(2)}5af43d82803e903d91602b57fd5bf3`,
+      status: 404,
+    },
     { name: "zero", phase: 4, result: `0x${"00".repeat(32)}`, status: 404 },
     { name: "self", phase: 4, result: `0x${"00".repeat(12)}${address.slice(2)}`, status: 404 },
     { name: "short slot", phase: 4, result: "0x01", status: 502 },
