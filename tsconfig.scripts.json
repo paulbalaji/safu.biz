@@ -8,6 +8,8 @@
   },
   "include": [
     "scripts/demo.ts",
+    "scripts/local-coordination.ts",
+    "scripts/local-coordination-smoke.ts",
     "scripts/app-smoke.ts",
     "scripts/wallet-choice-smoke.ts",
     "apps/app/test/token-send.browser.ts",

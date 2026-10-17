@@ -11,8 +11,10 @@
   different signing method. Keep one wallet request open at a time.
 - Use chain metadata for native symbols and decimals. Refuse excess precision;
   never round amounts silently. Preserve advanced imported transaction fields.
-- Proposals are exchanged as files until onchain publication is implemented.
-  Do not invent a pending queue or describe an empty index as no pending work.
+- Files remain an independent handoff. Onchain publication requires explicitly
+  configured, runtime-checked publishers and a separate wallet transaction.
+  Discovery and bucket evidence grant no owner authority; incomplete coverage
+  must never be described as no pending work.
 - Keep public branding standalone. Reuse the site’s restrained green/off-white
   design, dense transaction review, visible focus, and responsive layouts.
 - Test refusal paths and lifecycle races. The local Anvil/browser fixture is not

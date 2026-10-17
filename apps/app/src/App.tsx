@@ -8,6 +8,7 @@ import {
   type MouseEvent,
 } from "react";
 import { Icon } from "./Icon.js";
+import { usePublicationWorkspace } from "./use-publication-workspace.js";
 import { useReviewFeedbackScroll } from "./use-review-feedback-scroll.js";
 import { useAccountNavigation } from "./account-navigation.js";
 import {
@@ -1965,12 +1966,16 @@ export function App() {
 
   async function importJson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await importTransactionText(importText);
+  }
+
+  async function importTransactionText(text: string) {
     if (busy || walletBusy || chainsLoading) return;
     const token = invalidate(true);
     const signal = requestSignal();
     setPending("inspection");
     try {
-      const next = await recoverTransactionInput(importText, { signal });
+      const next = await recoverTransactionInput(text, { signal });
       if (token !== revision.current || signal.aborted) return;
       if (!chains.some((chain) => chain.chainId === next.proposal.chainId))
         throw new AppError("This proposal's network is not configured in this app.");
@@ -3075,6 +3080,25 @@ export function App() {
       </section>
     </details>
   ) : null;
+  const publications = usePublicationWorkspace({
+    account:
+      safe && (view === "overview" || view === "review")
+        ? { chainId: safe.chainId, safe: safe.safe }
+        : undefined,
+    proposal,
+    signature,
+    wallet,
+    provider,
+    busy: busy || walletBusy,
+    active: view === "overview" && accountSection === "transactions" && foreground,
+    foreground,
+    transactionHash,
+    revision,
+    walletRequestOpen,
+    setWalletBusy,
+    onOpenEvidence: importTransactionText,
+  });
+
   const recoveryPanel = proposal ? (
     recoveredEvidence?.hash === proposal.safeTxHash ? (
       <RecoveryEvidence
@@ -3562,6 +3586,7 @@ export function App() {
               {submissionWarning}
             </p>
           )}
+          {publications.attemptBanner}
           {submission?.record.status === "wallet-pending" && (
             <section
               className="submission-panel submission-unverified"
@@ -4188,6 +4213,7 @@ export function App() {
                     />
                   </div>
                   <div className="account-pane" hidden={accountSection !== "transactions"}>
+                    {publications.activity}
                     <SafeActivity
                       layout="transactions"
                       active={accountSection === "transactions"}
@@ -4807,6 +4833,7 @@ export function App() {
                       they are kept only in this tab and cleared on navigation.
                     </p>
                   </details>
+                  {publications.controls}
                   {quorumCollected
                     ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
                     : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}
