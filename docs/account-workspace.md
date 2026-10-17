@@ -27,6 +27,15 @@ Nonce links open the transaction URL, and modified clicks on the chevron retain
 native link behavior. Exact asset units, precision and observation blocks sit in
 an additional Onchain details disclosure.
 
+Queue rows show source-reported submission ages without changing nonce order or
+merging competing proposals. One visible minute clock updates ages and pauses
+while hidden or inactive; returning catches up. History groups source-reported
+execution dates by local calendar day, newest first. Future and unavailable dates
+have separate groups; a missing execution date never uses the submission date.
+Exact source timestamps and local timezones remain in Source details. Dates
+establish neither checked execution nor current pending status. Date grouping
+does not appear on an individual transaction route or the embedded list.
+
 Where Alchemy has a recent quote, holdings show an indicative USD value below
 the balance. Token prices match the chain and full contract address; native
 prices use a fixed mainnet currency mapping. Missing, ambiguous, future or stale

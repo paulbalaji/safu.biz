@@ -153,6 +153,11 @@ depend on this source. No upstream service implementation is copied or vendored.
 `pnpm app:safe-activity` runs the built app with controlled same-origin source/API
 replies, genuine local EOA signatures and browser storage faults. Set
 `SAFU_ACTIVITY_SCREENSHOTS` to an absolute scratch directory outside the repository.
+Set `SAFU_ACTIVITY_BROWSER=webkit` to run the same checks in WebKit; Chromium is
+the default. Three additional widths exercise source-date ages, visibility
+pause/catch-up and local-day History groups. Those scenarios add no date requests;
+the existing native-balance refresh on foreground return remains separately
+accounted. Source dates remain advisory, with exact ISO values in Source details.
 It covers page limits, continuation, cancellation, local retention, corrupted
 records, fresh membership/nonce refusal and finite account-open imports without continuous polling.
 

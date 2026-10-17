@@ -617,6 +617,99 @@ describe("retained import snapshots", () => {
 });
 
 describe("source page boundary and presentation", () => {
+  it("shows submission ages without changing Queue nonce/competitor ordering or latest-observation selection", () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:00:00Z"));
+    const older = row({}, "1");
+    const competing = row({}, "2");
+    const later = {
+      ...row({}, "3"),
+      proposal: createProposal({
+        chainId: 1,
+        safe,
+        transaction: { ...row().proposal.transaction, nonce: "8" },
+      }),
+    };
+    const latest = {
+      ...older,
+      source: { ...older.source, submissionDate: "2026-10-17T11:59:00Z" },
+    };
+    const account = {
+      chainId: 1,
+      safe,
+      pages: [
+        page({ rows: [later, older] }),
+        page({ offset: 2, rows: [competing, latest], retrievedAt: "2026-10-17T12:00:00Z" }),
+      ],
+    };
+    const markup = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        account={account}
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    const hashes = [older, competing].map(({ proposal }) => proposal.safeTxHash).sort();
+    expect(markup.indexOf(`data-proposal-hash="${hashes[0]}"`)).toBeLessThan(
+      markup.indexOf(`data-proposal-hash="${hashes[1]}"`),
+    );
+    expect(markup.indexOf(`data-proposal-hash="${hashes[1]}"`)).toBeLessThan(
+      markup.indexOf(`data-proposal-hash="${later.proposal.safeTxHash}"`),
+    );
+    expect(markup).toContain("Submitted 1m ago");
+    expect(markup).toMatch(/datetime="2026-10-17T11:59:00Z"/i);
+    expect(markup).toContain("Source-reported submission time");
+    expect(markup).toContain("Submission date unavailable");
+  });
+
+  it("groups source History dates, keeping unknown dates separate without inventing an execution date", () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:00:00Z"));
+    const known = {
+      ...row({}, "1"),
+      source: { ...row().source, isExecuted: true, executionDate: "2026-10-16T12:00:00Z" },
+    };
+    const unknown = {
+      ...row({}, "2"),
+      source: { ...row().source, isExecuted: true, submissionDate: "2026-10-15T12:00:00Z" },
+    };
+    const account = {
+      chainId: 1,
+      safe,
+      pages: [page({ kind: "history", rows: [unknown, known] })],
+    };
+    const render = (detail: boolean, embedded: boolean) =>
+      renderToStaticMarkup(
+        <SafeActivity
+          layout={embedded ? "embedded" : "transactions"}
+          selectedKind="history"
+          selectedHash={detail ? known.proposal.safeTxHash : undefined}
+          scope={{ chainId: 1, safe }}
+          account={account}
+          busy={false}
+          paused={false}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+        />,
+      );
+    const markup = render(false, false);
+    expect(markup).toContain("Source dates · local time");
+    expect(markup).toContain("Execution date unavailable");
+    expect(markup.indexOf(`data-proposal-hash="${known.proposal.safeTxHash}"`)).toBeLessThan(
+      markup.indexOf(`data-proposal-hash="${unknown.proposal.safeTxHash}"`),
+    );
+    expect(markup).toContain("Source-reported execution");
+    expect(render(true, false)).not.toContain("safe-activity-date-divider");
+    expect(render(false, true)).not.toContain("safe-activity-date-divider");
+    expect(render(false, true)).not.toContain("Source dates · local time");
+  });
+
   it("retains failed category status across reload without fabricating an empty successful import", async () => {
     const { storage } = memory();
     bookmarks(storage);

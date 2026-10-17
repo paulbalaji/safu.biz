@@ -254,6 +254,8 @@ jobs:
         run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
       - name: Run app:safe-activity
         run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
+      - name: Run app:safe-activity (WebKit)
+        run: SAFU_ACTIVITY_BROWSER=webkit SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-webkit" pnpm app:safe-activity
       - name: Run app:safe-activity-details
         run: SAFU_ACTIVITY_DETAILS_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-details" pnpm app:safe-activity-details
       - name: Run app:safe-import-worker
