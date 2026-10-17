@@ -1,4 +1,4 @@
-import { revealExactTransactionFields } from "./account-ui-fixture.js";
+import { revealExactTransactionFields, openOnchainDetails } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -85,7 +85,9 @@ async function start(
     | "mismatch"
     | "unsupported"
     | "hidden"
-    | "visibility" = "normal",
+    | "visibility"
+    | "prices"
+    | "prices-mismatch" = "normal",
 ) {
   const context = await browser.newContext({ viewport: { width, height: 1000 } });
   const expectedConsoleErrors: string[] = [];
@@ -177,6 +179,7 @@ async function start(
     };
     if (url.pathname === "/api/chains")
       return route.fulfill({
+        ...(mode.startsWith("prices") ? { headers: { "X-Safu-Asset-Prices": "1" } } : {}),
         json: {
           chains: [1, 8453].map((publicChainId) => ({
             chainId: publicChainId,
@@ -186,6 +189,26 @@ async function start(
           })),
         },
       });
+    if (url.pathname === "/api/asset-prices") {
+      assert.ok(mode.startsWith("prices"), "Prices require the advertised service capability");
+      const requested = url.searchParams.getAll("token");
+      assert.ok(requested.length <= 16);
+      assert.equal(new Set(requested).size, requested.length);
+      const quoted = [...(url.searchParams.get("native") === "true" ? [null] : []), ...requested];
+      return route.fulfill({
+        json: {
+          chainId: mode === "prices-mismatch" ? 8453 : chainId,
+          source: "alchemy-prices-api",
+          retrievedAt: new Date().toISOString(),
+          quotes: quoted.map((token) => ({
+            token,
+            usd:
+              token === null ? (chainId === 1 ? "2000" : "3000") : token === second ? "2.5" : "10",
+            observedAt: new Date(Date.now() - (token === zero ? 16 * 60_000 : 5_000)).toISOString(),
+          })),
+        },
+      });
+    }
     if (url.pathname === "/api/safe") return route.fulfill({ json: state });
     if (url.pathname === "/api/balance")
       return route.fulfill({
@@ -379,6 +402,7 @@ try {
               (await details(page, second).getByTestId("token-exact-balance").innerText()).trim(),
               "1.234567890123456789",
             );
+            await openOnchainDetails(details(page, second));
             assert.equal(
               (await details(page, second).getByTestId("token-base-units").innerText()).trim(),
               "1234567890123456789 base units.",
@@ -722,6 +746,72 @@ try {
             await fixture.context.close();
           }
         }, Promise.resolve());
+        await (["prices", "prices-mismatch"] as const).reduce<Promise<void>>(
+          async (previous, mode) => {
+            await previous;
+            const fixture = await start(browser, `${engine}-${mode}`, 1280, mode);
+            try {
+              const { page } = fixture;
+              const native = page.getByTestId("native-asset-row");
+              await suggestion(page, second)
+                .getByTestId("suggested-token-balance")
+                .filter({ hasText: /^≈1\.2345$/ })
+                .waitFor();
+              if (mode === "prices") {
+                await native
+                  .getByTestId("asset-usd-value")
+                  .filter({ hasText: "≈$2,000.00" })
+                  .waitFor();
+                await suggestion(page, second)
+                  .getByTestId("asset-usd-value")
+                  .filter({ hasText: "≈$3.08" })
+                  .waitFor();
+                assert.equal(
+                  await suggestion(page, unavailable).getByTestId("asset-usd-value").count(),
+                  0,
+                  "A quote cannot replace unavailable token precision",
+                );
+                assert.equal(
+                  await suggestion(page, zero).getByTestId("asset-usd-value").count(),
+                  0,
+                  "A stale quote is absent, never shown as a zero-dollar value",
+                );
+                await page.screenshot({
+                  path: resolve(output, `${engine}-asset-prices.png`),
+                  fullPage: true,
+                });
+                await page.getByTestId("account-home").click();
+                await page.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
+                await native
+                  .getByTestId("asset-usd-value")
+                  .filter({ hasText: "≈$3,000.00" })
+                  .waitFor();
+                assert.equal(
+                  await page.getByTestId("asset-usd-value").count(),
+                  1,
+                  "Switching networks replaces the previous token and native prices",
+                );
+              } else {
+                await frames(page);
+                assert.equal(
+                  await page.getByTestId("asset-usd-value").count(),
+                  0,
+                  "A response for another chain is never rendered",
+                );
+              }
+              assert.ok(fixture.reads().some((entry) => entry.path === "/api/asset-prices"));
+              assert.ok(
+                fixture.reads().filter((entry) => entry.path === "/api/asset-prices").length <= 4,
+                "Native and token prices use bounded batched reads",
+              );
+              results.push({ engine, mode, requests: fixture.reads() });
+            } finally {
+              fixture.release();
+              await fixture.context.close();
+            }
+          },
+          Promise.resolve(),
+        );
       } finally {
         await browser.close();
       }
@@ -729,9 +819,15 @@ try {
     Promise.resolve(),
   );
   assert.equal(
-    ledger.length,
+    ledger.filter((entry) => !entry.name.includes("-prices")).length,
     242,
     "The bounded 20-case campaign includes one explicit native refresh per engine",
+  );
+  assert.equal(
+    ledger.filter((entry) => !entry.name.includes("-prices") && entry.path === "/api/asset-prices")
+      .length,
+    0,
+    "Older services without the price capability receive no optional price requests",
   );
   assert.deepEqual(wallet, []);
   assert.deepEqual(external, []);

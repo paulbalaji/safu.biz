@@ -172,7 +172,7 @@
   font: 11px/1.5 var(--mono);
 }
 .safe-activity-transactions .safe-activity-category {
-  margin-top: 18px;
+  margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }
@@ -215,52 +215,6 @@
   grid-row: 2;
   font-size: 11px;
 }
-.safe-activity-transactions .safe-activity-row-details {
-  grid-column: 2 / 4;
-  grid-row: 3;
-}
-.safe-activity-transactions .safe-activity-details-toggle {
-  grid-column: 4;
-  grid-row: 3;
-  margin: 0;
-}
-@container (max-width: 650px) {
-  .safe-activity-transactions .safe-activity-transaction {
-    grid-template-columns: 64px minmax(0, 1fr);
-    column-gap: 12px;
-  }
-  .safe-activity-transactions .safe-activity-nonce {
-    grid-row: 1 / 5;
-  }
-  .safe-activity-transactions .safe-activity-kind {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .safe-activity-transactions .safe-activity-target {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .safe-activity-transactions .safe-activity-value {
-    grid-column: 2;
-    grid-row: 3;
-  }
-  .safe-activity-transactions .safe-activity-candidates {
-    grid-column: 2;
-    grid-row: 4;
-  }
-  .safe-activity-transactions .safe-activity-reported-status {
-    grid-column: 2;
-    grid-row: 5;
-  }
-  .safe-activity-transactions .safe-activity-row-details {
-    grid-column: 1 / 3;
-    grid-row: 6;
-  }
-  .safe-activity-transactions .safe-activity-details-toggle {
-    grid-column: 1 / 3;
-    grid-row: 7;
-  }
-}
 
 /* A single transaction workspace, with supporting evidence inside Details. */
 .safe-activity-transactions {
@@ -281,7 +235,7 @@
   background: var(--paper);
 }
 .safe-activity-transactions .safe-activity-transaction {
-  grid-template-columns: 68px minmax(110px, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  grid-template-columns: 68px minmax(110px, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: center;
 }
 .safe-activity-nonce {
@@ -297,12 +251,6 @@
 }
 .safe-activity-transactions .safe-activity-value {
   font-variant-numeric: tabular-nums;
-}
-.safe-activity-transactions .safe-activity-details-toggle {
-  grid-column: 5;
-  grid-row: 1 / 3;
-  text-decoration: none;
-  padding: 8px 0;
 }
 .safe-activity-transactions .safe-activity-target {
   overflow-wrap: anywhere;
@@ -354,10 +302,10 @@
 }
 @container (max-width: 800px) {
   .safe-activity-transactions .safe-activity-transaction {
-    grid-template-columns: 58px minmax(0, 1fr) auto;
+    grid-template-columns: 58px minmax(0, 1fr);
   }
   .safe-activity-transactions .safe-activity-nonce {
-    grid-row: 1 / 4;
+    grid-row: 1 / 5;
   }
   .safe-activity-transactions .safe-activity-kind {
     grid-column: 2;
@@ -372,37 +320,8 @@
     grid-row: 3;
   }
   .safe-activity-transactions .safe-activity-candidates {
-    grid-column: 3;
-    grid-row: 2;
-  }
-  .safe-activity-transactions .safe-activity-details-toggle {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .safe-activity-transactions .safe-activity-row-details {
-    grid-column: 1 / -1;
-    grid-row: 4;
-  }
-}
-@container (max-width: 440px) {
-  .safe-activity-transactions .safe-activity-list > li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .safe-activity-transactions .safe-activity-transaction {
-    grid-template-columns: 48px minmax(0, 1fr);
-  }
-  .safe-activity-transactions .safe-activity-details-toggle {
-    grid-column: 2;
-    grid-row: 5;
-    justify-self: start;
-  }
-  .safe-activity-transactions .safe-activity-candidates {
     grid-column: 2;
     grid-row: 4;
-  }
-  .safe-activity-transactions .safe-activity-row-details {
-    grid-column: 1 / -1;
-    grid-row: 6;
   }
 }
 .safe-activity-nonce > span {
@@ -413,4 +332,90 @@
   color: var(--muted);
   font-size: 10px;
   margin-top: 5px;
+}
+
+/* Keep each transaction and its expanded evidence in one continuous row. */
+.safe-activity-transactions .safe-activity-list {
+  display: grid;
+  gap: 8px;
+}
+.safe-activity-transactions .safe-activity-list > li {
+  grid-template-columns: minmax(0, 1fr) auto 44px;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+}
+.safe-activity-transactions .safe-activity-list > li[data-kind="history"] {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+.safe-activity-transactions .safe-activity-list > li:focus-within,
+.safe-activity-transactions .safe-activity-list > li[data-expanded="true"] {
+  border-color: #a3b18e;
+}
+@media (hover: hover) {
+  .safe-activity-transactions .safe-activity-list > li:hover {
+    background: #f3f4eb;
+    border-color: #b8c2aa;
+  }
+}
+.safe-activity-transactions .safe-activity-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: stretch;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: none;
+}
+.safe-activity-transactions [data-kind="history"] > .safe-activity-details-toggle {
+  grid-column: 2;
+}
+.safe-activity-details-toggle:hover {
+  color: var(--ink);
+  background: #e9efdc;
+}
+.safe-activity-details-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.safe-activity-transactions .safe-activity-review-action {
+  grid-column: 2;
+  grid-row: 1;
+  gap: 6px;
+}
+.safe-activity-transactions .safe-activity-list > li > .safe-activity-row-details {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.safe-activity-transactions .safe-activity-list > li > .safe-activity-details {
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+.safe-activity-transactions .transaction-approval-candidates {
+  padding-top: 10px;
+}
+@container (max-width: 440px) {
+  .safe-activity-transactions .safe-activity-list > li {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .safe-activity-transactions .safe-activity-transaction {
+    grid-column: 1;
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .safe-activity-transactions .safe-activity-details-toggle {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+  .safe-activity-transactions .safe-activity-review-action {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }

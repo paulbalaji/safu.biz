@@ -1,4 +1,8 @@
-import { revealTokenReviewDetails, revealExactTransactionFields } from "./account-ui-fixture.js";
+import {
+  revealTokenReviewDetails,
+  revealExactTransactionFields,
+  openOnchainDetails,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -271,6 +275,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       (await details(primary).getByTestId("token-exact-balance").innerText()).trim(),
       "1.234567",
     );
+    await openOnchainDetails(details(primary));
     assert.equal(
       (await details(primary).getByTestId("token-base-units").innerText()).trim(),
       "1234567 base units.",

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { InstalledWallet, WalletDiscoverySnapshot } from "../wallet-providers.js";
+import { useDialogBackdrop } from "../use-dialog-backdrop.js";
+import { WalletLogo } from "./WalletLogo.js";
 import "./WalletChooser.css";
 
 export function WalletChooser({
@@ -18,6 +20,7 @@ export function WalletChooser({
   onRefresh(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdrop = useDialogBackdrop(onClose);
   useEffect(() => {
     const element = dialog.current;
     const previous = document.activeElement;
@@ -34,6 +37,7 @@ export function WalletChooser({
       aria-labelledby="wallet-choice-title"
       aria-describedby="wallet-choice-disclaimer"
       data-testid="wallet-chooser"
+      {...backdrop}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -55,7 +59,8 @@ export function WalletChooser({
         </button>
       </div>
       <p id="wallet-choice-disclaimer">
-        Wallet names are supplied by extensions and aren’t verified by Safu.
+        Wallet names and identities are supplied by extensions. Logos are visual hints, not
+        verification by Safu.
       </p>
       {busy && (
         <p className="wallet-choice-warning" role="status">
@@ -84,9 +89,7 @@ export function WalletChooser({
                 aria-pressed={selected === wallet.id}
                 onClick={() => onSelect(wallet)}
               >
-                <span className="wallet-choice-initial" aria-hidden="true">
-                  {Array.from(wallet.name)[0]}
-                </span>
+                <WalletLogo kind={wallet.kind} rdns={wallet.rdns} />
                 <span className="wallet-choice-description">
                   <strong>{wallet.name}</strong>
                   <small>

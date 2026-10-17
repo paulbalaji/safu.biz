@@ -87,3 +87,11 @@ Hyperlane private packages, contracts, or fixtures are included.
 For JavaScript dependency licenses, retain package license files in installation
 and distribution artifacts. Before distributing new vendored source or contract
 artifacts, update this inventory and include their upstream notices.
+
+## Wallet artwork
+
+The wallet chooser uses locally bundled artwork from pinned RainbowKit (MIT) and
+Cosmos Kit (BSD-3-Clause-Clear) revisions. Exact sources, file hashes and retained
+license copies are listed in [wallet artwork provenance](apps/app/public/wallets/README.md).
+Wallet names and logos identify extension announcements visually; they do not
+verify an extension's identity.

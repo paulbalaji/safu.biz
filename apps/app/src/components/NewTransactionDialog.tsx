@@ -1,3 +1,4 @@
+import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useRef } from "react";
 import { Icon } from "../Icon.js";
 
@@ -60,8 +61,10 @@ export function NewTransactionDialog({
       id: "import-proposal-action",
     },
   ] as const;
+  const backdrop = useDialogBackdrop(close);
   return (
     <dialog
+      {...backdrop}
       ref={dialog}
       className="new-transaction-dialog"
       data-testid="new-transaction-dialog"

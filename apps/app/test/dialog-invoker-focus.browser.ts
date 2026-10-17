@@ -322,21 +322,66 @@ async function retained(page: Page, acceptedSeed = true) {
   if (acceptedSeed) await acceptedRetained(page);
 }
 const focusResults: unknown[] = [];
-type Mode = "pointer-close" | "pointer-escape" | "keyboard-close" | "keyboard-escape";
+type Mode =
+  | "pointer-close"
+  | "pointer-escape"
+  | "keyboard-close"
+  | "keyboard-escape"
+  | "pointer-backdrop";
+const modes: readonly Mode[] = [
+  "pointer-close",
+  "pointer-escape",
+  "keyboard-close",
+  "keyboard-escape",
+  "pointer-backdrop",
+];
+async function clickBackdrop(page: Page, dialog: Locator) {
+  const bounds = await dialog.boundingBox();
+  assert.ok(bounds, "Open dialog has native bounds");
+  const inside = { x: bounds.x + 3, y: bounds.y + 3 };
+  const outside = { x: 2, y: 2 };
+  assert.ok(
+    outside.x < bounds.x || outside.y < bounds.y,
+    "Fixture has an actual backdrop point outside the dialog",
+  );
+  await page.mouse.click(inside.x, inside.y);
+  assert.equal(await dialog.isVisible(), true, "Clicking dialog padding does not dismiss it");
+  await dialog.locator("h2").click();
+  assert.equal(await dialog.isVisible(), true, "Clicking dialog content does not dismiss it");
+  await page.mouse.move(inside.x, inside.y);
+  await page.mouse.down();
+  await page.mouse.move(outside.x, outside.y);
+  await page.mouse.up();
+  assert.equal(await dialog.isVisible(), true, "Dragging out from the dialog does not dismiss it");
+  await page.mouse.move(outside.x, outside.y);
+  await page.mouse.down();
+  await page.mouse.move(inside.x, inside.y);
+  await page.mouse.up();
+  assert.equal(await dialog.isVisible(), true, "Dragging in from the backdrop does not dismiss it");
+  await page.mouse.click(outside.x, outside.y);
+}
 async function cancel(
   page: Page,
   invoker: Locator,
-  kind: "wallet" | "reset",
+  kind: "wallet" | "reset" | "picker",
   mode: Mode,
   name: string,
 ) {
   const before = requests.length,
     walletBefore = wallet.length;
+  const previousUrl = page.url();
+  const previousBookmarks = await page.evaluate((key) => localStorage.getItem(key), bookmarkKey);
   if (mode.startsWith("keyboard")) {
     await invoker.focus();
     await page.keyboard.press("Enter");
   } else await invoker.click();
-  const dialog = page.getByTestId(kind === "wallet" ? "wallet-chooser" : "activity-reset-dialog");
+  const dialog = page.getByTestId(
+    kind === "wallet"
+      ? "wallet-chooser"
+      : kind === "picker"
+        ? "safe-picker"
+        : "activity-reset-dialog",
+  );
   await dialog.waitFor();
   // Native modal inertness: focus cannot be moved to another surviving page control.
   await page.locator(".brand").focus();
@@ -354,10 +399,15 @@ async function cancel(
     true,
     "Tab cannot focus an inert page control outside the native dialog",
   );
-  if (mode.endsWith("escape")) await page.keyboard.press("Escape");
+  if (mode === "pointer-backdrop") await clickBackdrop(page, dialog);
+  else if (mode.endsWith("escape")) await page.keyboard.press("Escape");
   else {
     const button = page.getByTestId(
-      kind === "wallet" ? "close-wallet-chooser" : "cancel-activity-reset",
+      kind === "wallet"
+        ? "close-wallet-chooser"
+        : kind === "picker"
+          ? "close-safe-picker"
+          : "cancel-activity-reset",
     );
     if (mode.startsWith("keyboard")) {
       await button.focus();
@@ -389,6 +439,12 @@ async function cancel(
     `${engine} ${name} ${mode}: Dialog cancellation makes no HTTP reads ${JSON.stringify(requestDelta)}`,
   );
   assert.equal(wallet.length, walletBefore, "Dialog cancellation never requests wallet permission");
+  assert.equal(page.url(), previousUrl, "Dialog cancellation cannot change the account route");
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), bookmarkKey),
+    previousBookmarks,
+    "Dialog cancellation cannot change saved accounts",
+  );
   assert.equal(
     focused,
     true,
@@ -398,13 +454,11 @@ async function cancel(
 async function cancellations(
   page: Page,
   invoker: Locator,
-  kind: "wallet" | "reset",
+  kind: "wallet" | "reset" | "picker",
   name: string,
   check: () => Promise<void>,
 ) {
-  await (["pointer-close", "pointer-escape", "keyboard-close", "keyboard-escape"] as const).reduce<
-    Promise<void>
-  >(async (previous, mode) => {
+  await modes.reduce<Promise<void>>(async (previous, mode) => {
     await previous;
     await cancel(page, invoker, kind, mode, name);
     await check();
@@ -412,7 +466,7 @@ async function cancellations(
 }
 async function account(
   width: number,
-  kind: "header" | "owner" | "contextual" | "change" | "reset",
+  kind: "header" | "owner" | "contextual" | "change" | "reset" | "picker",
 ) {
   const acceptedSeed = kind !== "contextual",
     { page, context } = await start(
@@ -430,6 +484,8 @@ async function account(
         window.dispatchEvent(new StorageEvent("storage", { key: "safu.safe-activity.v1" }));
       });
       invoker = page.getByTestId("reset-unreadable-activity");
+    } else if (kind === "picker") {
+      invoker = page.getByTestId(width < 768 ? "safe-picker-trigger" : "account-switcher");
     } else if (kind === "owner") {
       const disclosure = page.getByTestId("owner-approval-disclosure");
       if ((await disclosure.getAttribute("open")) === null)
@@ -449,7 +505,7 @@ async function account(
     await cancellations(
       page,
       invoker,
-      kind === "reset" ? "reset" : "wallet",
+      kind === "reset" ? "reset" : kind === "picker" ? "picker" : "wallet",
       `${kind}-${width}`,
       async () => {
         await retained(page, acceptedSeed);
@@ -512,6 +568,7 @@ const cases = {
   contextual: (width: number) => account(width, "contextual"),
   change: (width: number) => account(width, "change"),
   reset: (width: number) => account(width, "reset"),
+  picker: (width: number) => account(width, "picker"),
   home: (width: number) => importer(width, "home"),
   import: (width: number) => importer(width, "import"),
   reconnect: (width: number) => importer(width, "reconnect"),
@@ -544,7 +601,7 @@ try {
     }, Promise.resolve());
   assert.equal(
     focusResults.length,
-    (requestedEngine ? 1 : 2) * (requestedCase ? 1 : Object.keys(cases).length) * 3 * 4,
+    (requestedEngine ? 1 : 2) * (requestedCase ? 1 : Object.keys(cases).length) * 3 * modes.length,
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);

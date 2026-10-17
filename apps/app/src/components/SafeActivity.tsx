@@ -13,6 +13,7 @@ import { downloadJson } from "../proposals.js";
 import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
 import { summarizeTransaction } from "../transaction-summary.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
+import { Icon } from "../Icon.js";
 import "./SafeActivity.css";
 
 export interface ActivityReviewFeedback {
@@ -463,6 +464,8 @@ function ScopedSafeActivity({
                     key={row.proposal.safeTxHash}
                     data-testid="safe-activity-row"
                     data-proposal-hash={row.proposal.safeTxHash}
+                    data-expanded={expanded}
+                    data-kind={kind}
                   >
                     <div className="safe-activity-transaction">
                       <a
@@ -535,83 +538,6 @@ function ScopedSafeActivity({
                           </span>
                         </>
                       )}
-                      <details className="safe-activity-row-details" hidden={!expanded}>
-                        <summary>Source details</summary>
-                        {summary?.qualifiers.map((qualifier, index) => (
-                          <p key={index}>{qualifier}</p>
-                        ))}
-                        <p>
-                          Signed target <code>{row.proposal.transaction.to}</code>
-                        </p>
-                        <p>Safe transaction hash</p>
-                        <code>{row.proposal.safeTxHash}</code>
-                        <p>
-                          {row.approvalCandidates.length} compatible approval{" "}
-                          {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}; not
-                          verified until Review.
-                        </p>
-                        {(row.invalidApprovals > 0 || row.unsupportedApprovals > 0) && (
-                          <p>
-                            {row.invalidApprovals} invalid and {row.unsupportedApprovals}{" "}
-                            unsupported approval records omitted. They do not count toward approval.
-                          </p>
-                        )}
-                        {kind === "history" && (
-                          <>
-                            <p>
-                              {row.source.isSuccessful === true
-                                ? "Source reports success."
-                                : row.source.isSuccessful === false
-                                  ? "Source reports failure."
-                                  : "Source reports execution without an outcome."}{" "}
-                              This is not a checked receipt, asset effect or finality proof.
-                            </p>
-                            {row.source.transactionHash && (
-                              <>
-                                <p>Reported transaction hash</p>
-                                <code>{row.source.transactionHash}</code>
-                              </>
-                            )}
-                            {row.source.blockNumber && (
-                              <p>Reported block {row.source.blockNumber}</p>
-                            )}
-                          </>
-                        )}
-                      </details>
-                      <a
-                        className="text-button safe-activity-details-toggle"
-                        href={buildRoute(
-                          safeRoute(
-                            scope,
-                            "transactions",
-                            kind,
-                            expanded ? undefined : row.proposal.safeTxHash,
-                          ),
-                        )}
-                        data-testid="toggle-activity-details"
-                        aria-expanded={expanded}
-                        aria-controls={expanded ? detailsId : undefined}
-                        aria-label={`${expanded ? "Hide calldata details" : "Calldata details"} for nonce ${row.proposal.transaction.nonce}`}
-                        onClick={(event) => {
-                          if (
-                            event.button !== 0 ||
-                            event.metaKey ||
-                            event.ctrlKey ||
-                            event.shiftKey ||
-                            event.altKey
-                          )
-                            return;
-                          event.preventDefault();
-                          if (onSelectTransaction)
-                            onSelectTransaction(
-                              kind,
-                              expanded ? undefined : row.proposal.safeTxHash,
-                            );
-                          else setExpandedHash(expanded ? undefined : row.proposal.safeTxHash);
-                        }}
-                      >
-                        {expanded ? "Close details" : "Details"}
-                      </a>
                     </div>
                     {kind === "pending" && (
                       <div className="safe-activity-review-action">
@@ -653,6 +579,80 @@ function ScopedSafeActivity({
                         )}
                       </div>
                     )}
+                    <a
+                      className="text-button safe-activity-details-toggle"
+                      href={buildRoute(
+                        safeRoute(
+                          scope,
+                          "transactions",
+                          kind,
+                          selectedHash ? undefined : row.proposal.safeTxHash,
+                        ),
+                      )}
+                      data-testid="toggle-activity-details"
+                      aria-expanded={expanded}
+                      aria-controls={expanded ? detailsId : undefined}
+                      aria-label={`${expanded ? "Hide calldata details" : "Calldata details"} for nonce ${row.proposal.transaction.nonce}`}
+                      onClick={(event) => {
+                        if (
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        )
+                          return;
+                        event.preventDefault();
+                        if (selectedHash && onSelectTransaction) {
+                          setExpandedHash(undefined);
+                          onSelectTransaction(kind);
+                        } else setExpandedHash(expanded ? undefined : row.proposal.safeTxHash);
+                      }}
+                    >
+                      <span className="sr-only">{expanded ? "Close details" : "Details"}</span>
+                      <Icon name="chevronDown" size={18} />
+                    </a>
+                    <details className="safe-activity-row-details" hidden={!expanded}>
+                      <summary>Source details</summary>
+                      {summary?.qualifiers.map((qualifier, index) => (
+                        <p key={index}>{qualifier}</p>
+                      ))}
+                      <p>
+                        Signed target <code>{row.proposal.transaction.to}</code>
+                      </p>
+                      <p>Safe transaction hash</p>
+                      <code>{row.proposal.safeTxHash}</code>
+                      <p>
+                        {row.approvalCandidates.length} compatible approval{" "}
+                        {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}; not
+                        verified until Review.
+                      </p>
+                      {(row.invalidApprovals > 0 || row.unsupportedApprovals > 0) && (
+                        <p>
+                          {row.invalidApprovals} invalid and {row.unsupportedApprovals} unsupported
+                          approval records omitted. They do not count toward approval.
+                        </p>
+                      )}
+                      {kind === "history" && (
+                        <>
+                          <p>
+                            {row.source.isSuccessful === true
+                              ? "Source reports success."
+                              : row.source.isSuccessful === false
+                                ? "Source reports failure."
+                                : "Source reports execution without an outcome."}{" "}
+                            This is not a checked receipt, asset effect or finality proof.
+                          </p>
+                          {row.source.transactionHash && (
+                            <>
+                              <p>Reported transaction hash</p>
+                              <code>{row.source.transactionHash}</code>
+                            </>
+                          )}
+                          {row.source.blockNumber && <p>Reported block {row.source.blockNumber}</p>}
+                        </>
+                      )}
+                    </details>
                     {expanded && row.approvalCandidates.length > 0 && (
                       <section className="transaction-approval-candidates">
                         <h3>Imported approvals</h3>

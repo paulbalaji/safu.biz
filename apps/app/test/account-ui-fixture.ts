@@ -6,6 +6,11 @@ async function revealDisclosure(disclosure: Locator) {
     await disclosure.locator(":scope > summary").click();
 }
 
+/** Inspect optional raw balances and read provenance inside one expanded asset row. */
+export async function openOnchainDetails(asset: Locator) {
+  await revealDisclosure(asset.locator(".asset-onchain-details"));
+}
+
 /** Inspect signed bytes through Review's visible secondary disclosure. */
 export async function revealExactTransactionFields(page: Page) {
   await revealDisclosure(page.getByTestId("transaction-data-disclosure"));

@@ -1,3 +1,4 @@
+import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useRef, useState } from "react";
 import type { ConfiguredChains } from "@safu/core";
 import type { SavedSafe } from "../saved-safes.js";
@@ -51,8 +52,10 @@ export function SafePicker(props: SafePickerProps) {
     restoreFocus.current = true;
     props.onClose();
   }
+  const backdrop = useDialogBackdrop(cancel);
   return (
     <dialog
+      {...backdrop}
       ref={dialog}
       className="safe-picker"
       aria-labelledby="safe-picker-title"
