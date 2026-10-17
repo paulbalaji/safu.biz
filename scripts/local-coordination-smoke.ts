@@ -187,7 +187,24 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   const rendererReceipts = new Map<string, z.infer<typeof rendererReceiptSchema>[]>();
   let rendererValidatedArtifacts: typeof failedReceiptRequests = [];
   const responseAudits: Promise<void>[] = [];
-  const expectedContention: { cohort: string; path: string; status: number; code: string }[] = [];
+  const expectedContention: {
+    cohort: string;
+    path: string;
+    status: number;
+    code: string;
+    source?: "cdp" | "renderer";
+    rendererId?: number;
+  }[] = [];
+  const bodyAuditDiagnostics: {
+    cohort: string;
+    url: string;
+    method: string;
+    status: number;
+    requestStartedAtMs: number;
+    cdpBodyError: string;
+    rendererWitness?: unknown;
+    rendererError?: string;
+  }[] = [];
   const errors: string[] = [],
     external: string[] = [],
     unexpectedResponses: string[] = [];
@@ -329,6 +346,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
             (url.pathname === "/api/publications/jobs" && method === "POST") ||
             (/^\/api\/publications\/jobs\/[0-9a-f-]{36}$/i.test(url.pathname) && method === "GET");
           if (publicationPath && [409, 429].includes(response.status())) {
+            let cdpBodyError: string | undefined;
             try {
               const {
                 error: { code },
@@ -343,11 +361,119 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
                   path: url.pathname,
                   status: response.status(),
                   code,
+                  source: "cdp",
                 });
                 return;
               }
-            } catch {
-              /* Unreadable or unexpected errors remain failures below. */
+            } catch (error) {
+              cdpBodyError = (error instanceof Error ? error.message : String(error)).slice(
+                0,
+                1000,
+              );
+            }
+            if (cdpBodyError) {
+              const requestStartedAtMs = response.request().timing().startTime - started;
+              const diagnostic: (typeof bodyAuditDiagnostics)[number] = {
+                cohort,
+                url: response.url(),
+                method,
+                status: response.status(),
+                requestStartedAtMs,
+                cdpBodyError,
+              };
+              bodyAuditDiagnostics.push(diagnostic);
+              try {
+                const identity = {
+                  url: response.url(),
+                  method,
+                  requestBody: response.request().postData() ?? "",
+                  status: response.status(),
+                  requestStartedAtMs,
+                };
+                await page.waitForFunction(
+                  (expected) => {
+                    const observations: unknown = Reflect.get(
+                      globalThis,
+                      "__safuPublicationFetchObservations",
+                    );
+                    return (
+                      Array.isArray(observations) &&
+                      observations.some(
+                        (value: unknown) =>
+                          value !== null &&
+                          typeof value === "object" &&
+                          "url" in value &&
+                          "method" in value &&
+                          "requestBody" in value &&
+                          "status" in value &&
+                          "startedAtMs" in value &&
+                          "completedAtMs" in value &&
+                          value.url === expected.url &&
+                          value.method === expected.method &&
+                          value.requestBody === expected.requestBody &&
+                          value.status === expected.status &&
+                          typeof value.startedAtMs === "number" &&
+                          Math.abs(value.startedAtMs - expected.requestStartedAtMs) < 500 &&
+                          value.completedAtMs !== undefined,
+                      )
+                    );
+                  },
+                  identity,
+                  { timeout: 3000 },
+                );
+                const values: unknown = await page.evaluate(() =>
+                  Reflect.get(globalThis, "__safuPublicationFetchObservations"),
+                );
+                const schema = z.object({
+                  id: z.number(),
+                  url: z.string(),
+                  method: z.string(),
+                  requestBody: z.string(),
+                  startedAtMs: z.number(),
+                  status: z.number().optional(),
+                  code: z.string().optional(),
+                  readError: z.string().optional(),
+                  completedAtMs: z.number().optional(),
+                });
+                const candidates = z
+                  .array(schema)
+                  .parse(values)
+                  .filter(
+                    (value) =>
+                      value.url === response.url() &&
+                      value.method === method &&
+                      value.requestBody === (response.request().postData() ?? "") &&
+                      value.status === response.status() &&
+                      Math.abs(value.startedAtMs - requestStartedAtMs) < 500,
+                  );
+                if (candidates.length !== 1)
+                  throw new Error(
+                    `Renderer request identity is ambiguous (${candidates.length} candidates)`,
+                  );
+                const witness = candidates[0];
+                assert.ok(witness);
+                diagnostic.rendererWitness = witness;
+                if (
+                  !witness.readError &&
+                  witness.completedAtMs !== undefined &&
+                  witness.code &&
+                  ((response.status() === 429 &&
+                    ["source_unavailable", "rate_limited"].includes(witness.code)) ||
+                    (response.status() === 409 && ["interrupted", "busy"].includes(witness.code)))
+                ) {
+                  expectedContention.push({
+                    cohort,
+                    path: url.pathname,
+                    status: response.status(),
+                    code: witness.code,
+                    source: "renderer",
+                    rendererId: witness.id,
+                  });
+                  return;
+                }
+              } catch (error) {
+                diagnostic.rendererError = error instanceof Error ? error.message : String(error);
+              }
             }
           }
           unexpectedResponses.push(`${url.pathname}:${response.status()}`);
@@ -368,6 +494,90 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           rejectedAtMs?: number;
         }[] = [];
         Reflect.set(globalThis, "__safuReceiptFetchObservations", observations);
+        const publicationObservations: {
+          id: number;
+          url: string;
+          method: string;
+          requestBody: string;
+          startedAtMs: number;
+          status?: number;
+          code?: string;
+          readError?: string;
+          completedAtMs?: number;
+        }[] = [];
+        Reflect.set(globalThis, "__safuPublicationFetchObservations", publicationObservations);
+        function inspectError(
+          response: Response,
+          observation: (typeof publicationObservations)[number],
+        ) {
+          const declared = response.headers.get("content-length");
+          if (declared !== null && (!/^[0-9]+$/.test(declared) || Number(declared) > 4096)) {
+            observation.readError = "Error body exceeds the declared diagnostic limit";
+            observation.completedAtMs = Date.now() - runStartedAt;
+            return;
+          }
+          let cloned: Response;
+          try {
+            cloned = response.clone();
+          } catch (error) {
+            observation.readError = error instanceof Error ? error.message : String(error);
+            observation.completedAtMs = Date.now() - runStartedAt;
+            return;
+          }
+          const body = cloned.body;
+          if (!body) {
+            observation.readError = "Error body is unavailable";
+            observation.completedAtMs = Date.now() - runStartedAt;
+            return;
+          }
+          const reader = body.getReader();
+          const bytes = new Uint8Array(4096);
+          let size = 0;
+          async function read(remaining: number): Promise<string> {
+            if (observation.readError || remaining <= 0)
+              throw new Error("Error body exceeds its diagnostic chunk/deadline limit");
+            const chunk = await reader.read();
+            if (chunk.done)
+              return new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(0, size));
+            if (chunk.value.byteLength > bytes.byteLength - size)
+              throw new Error("Error body exceeds its streamed diagnostic limit");
+            bytes.set(chunk.value, size);
+            size += chunk.value.byteLength;
+            return read(remaining - 1);
+          }
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          void Promise.race([
+            read(64),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error("Error body diagnostic timed out")), 2000);
+            }),
+          ])
+            .then((text) => {
+              const payload: unknown = JSON.parse(text);
+              if (
+                payload === null ||
+                typeof payload !== "object" ||
+                !("error" in payload) ||
+                payload.error === null ||
+                typeof payload.error !== "object" ||
+                !("code" in payload.error) ||
+                typeof payload.error.code !== "string" ||
+                payload.error.code.length > 128
+              )
+                throw new Error("Error body has no bounded code");
+              observation.code = payload.error.code;
+            })
+            .catch((error: unknown) => {
+              observation.readError = error instanceof Error ? error.message : String(error);
+              void reader.cancel().catch((cancelError: unknown) => {
+                observation.readError += `; cancellation: ${cancelError instanceof Error ? cancelError.message : String(cancelError)}`;
+              });
+            })
+            .finally(() => {
+              clearTimeout(timer);
+              observation.completedAtMs = Date.now() - runStartedAt;
+            });
+        }
         window.fetch = (resource, init) => {
           const resourceUrl =
             typeof resource === "string"
@@ -375,7 +585,32 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
               : resource instanceof URL
                 ? resource.href
                 : resource.url;
-          if (new URL(resourceUrl, location.href).pathname !== "/api/publications/receipt")
+          const fullUrl = new URL(resourceUrl, location.href);
+          const method = (
+            init?.method ?? (resource instanceof Request ? resource.method : "GET")
+          ).toUpperCase();
+          const publicationPath =
+            (fullUrl.pathname === "/api/publications/retain" && method === "POST") ||
+            (fullUrl.pathname === "/api/publications/jobs" && method === "POST") ||
+            (/^\/api\/publications\/jobs\/[0-9a-f-]{36}$/i.test(fullUrl.pathname) &&
+              method === "GET");
+          if (publicationPath) {
+            const observation: (typeof publicationObservations)[number] = {
+              id: publicationObservations.length,
+              url: fullUrl.href,
+              method,
+              requestBody: typeof init?.body === "string" ? init.body : "",
+              startedAtMs: Date.now() - runStartedAt,
+            };
+            publicationObservations.push(observation);
+            return originalFetch(resource, init).then((response) => {
+              observation.status = response.status;
+              // Clone only bounded contention errors. Receipt and successful bodies stay untouched.
+              if ([409, 429].includes(response.status)) inspectError(response, observation);
+              return response;
+            });
+          }
+          if (fullUrl.pathname !== "/api/publications/receipt")
             return originalFetch(resource, init);
           let transactionHash = "unreadable";
           try {
@@ -960,6 +1195,14 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     assert.deepEqual(unexpectedResponses, []);
+    if (bodyAuditDiagnostics.length)
+      console.log(
+        JSON.stringify({
+          publicationContentionDiagnostics:
+            "Named error codes read from uniquely matched actual renderer responses",
+          bodyAuditDiagnostics,
+        }),
+      );
     await writeFile(
       reportPath,
       JSON.stringify(
@@ -987,6 +1230,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           external,
           unexpectedResponses,
           expectedContention,
+          bodyAuditDiagnostics,
         },
         null,
         2,
@@ -1010,6 +1254,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
         qualification:
           "Actual owned local chain/Worker/browser proof; renderer aborts and unqualified protocol failures remain refusals",
         error: error instanceof Error ? error.message : String(error),
+        unexpectedResponses,
+        bodyAuditDiagnostics,
         checkpoints,
         failedReceiptRequests,
         rendererValidatedArtifacts,
@@ -1042,6 +1288,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           external,
           unexpectedResponses,
           expectedContention,
+          bodyAuditDiagnostics,
         },
         null,
         2,
