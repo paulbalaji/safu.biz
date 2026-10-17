@@ -52,29 +52,35 @@ nested calls and DELEGATECALL do not offer it. Direct and implementation results
 remain separate, with one active ABI action and cancellation for the open call.
 Neither interpretation wins, rewrites signed fields or supplies guided composition.
 
-The service checks chain ID and header H, reads target code and its fixed
-ERC-1967 implementation slot, derives the low160 address, reads that address's
-code, requests its Sourcify record, then checks H again. Success uses six RPCs
-and one source GET. All three state reads require H's block hash and canonicality.
-Zero/self/empty-code observations, observed7702 delegation indicators, source
-mismatches and unsupported or changed block context refuse without fallback.
-No admin, beacon, proxiableUUID, recursive target or eth_call probe is performed.
+The service checks chain ID and header H, then reads the signed target's code.
+An exact canonical 45-byte ERC-1167 runtime supplies the embedded implementation
+address directly. Other code follows the existing fixed ERC-1967 slot observation.
+The service reads implementation code, requests its Sourcify record and rechecks H.
+Every state read requires H's block hash and canonicality. Clone success uses five
+RPCs and one source GET; slot observation uses six RPCs and one source GET.
+Zero/self/empty-code observations, observed EIP-7702 delegation indicators, source
+mismatches and unsupported or changed block context refuse. Shortened vanity,
+truncated and appended runtimes never produce canonical clone evidence. There is
+no admin, beacon, proxiableUUID, recursive target or eth_call probe.
 
-A distinct strict `safu.implementation-abi.v1` wrapper records the original target
-and runtime hash, exact slot/full word including high bits, derived implementation,
-block number/hash and unchanged direct-v1 evidence for that code address. The
-core validates every association and binds decoding independently to the signed
-target. The visible result says **Dispatch unverified**. A nonproxy can populate
-this slot; transparent admin routing, selector interception and later upgrades
-can produce different execution. This observes code and storage, not a verified
-proxy family, dispatch path, effect, current authority or audit.
+The existing strict `safu.implementation-abi.v1` packet retains the original target,
+runtime hash, exact slot/full word including high bits and same-block implementation
+ABI evidence. It still says **Dispatch unverified**: a nonproxy can populate that
+slot, and routing or later upgrades can produce different execution.
+
+A separate strict `safu.erc1167-implementation-abi.v1` packet records the complete
+canonical target runtime, recomputed runtime hash and embedded implementation,
+bound to the same chain and block as its nested ABI evidence. It describes the
+observed forwarding mechanism and delegatecall storage context. Implementation
+behavior, later code/state, effects and authority remain unverified. Neither packet
+can seed guided composition or replace the signed target with the implementation.
 
 The implementation address and chain are shared with Sourcify; calldata, owner
-collection and wallet state are not added to that request. Existing direct lookup
-and its response schema are unchanged. The exact optional HTTP query mode is
-`mode=eip1967-implementation`; unknown or repeated modes refuse before work.
-Both modes share the same resource limits below. Errors leave the original review
-and the other mode's evidence available.
+collection and wallet state are not added to that request. Direct lookup and its
+response schema are unchanged. A source record with no usable ABI is a lookup
+miss. The optional query is `mode=implementation`; the old slot-specific mode was
+removed. Unknown or repeated modes refuse before work. Both modes share the limits
+below; errors retain the original review and other evidence.
 
 ## Resource bounds
 
@@ -89,7 +95,9 @@ per second, six attempts per minute per client IP and a bounded 512-entry rate
 map. ABI reads also occupy the existing eight-slot shared admission limit and
 30-read-per-minute IP budget. Source errors establish a bounded cooldown.
 There is no service contract-evidence cache; repeated refresh performs fresh reads.
-Component-local evidence belongs only to the matching open review/call.
+Browser implementation evidence uses an eight-entry context-bound cache with
+60-second success and 30-second failure lifetimes. Explicit refresh bypasses it.
+Decoding always rebinds the source packet to the complete current calldata.
 These limits bound an isolate, not the upstream service's global quota.
 
 Normalization accepts at most 128 ABI entries, 64 functions and 1,024 aggregate
@@ -116,8 +124,10 @@ record; it does not establish public Sourcify availability or deployed behavior.
 
 The Worker fixture also uses original synthetic storage-directed, caller-intercepting
 and fake-slot targets. All return conditional evidence, while actual local calls
-prove the same observed slot need not imply the same execution. These fixtures
-do not attest OpenZeppelin or any deployed proxy family.
+prove the same observed slot need not imply the same execution. A separate exact
+45-byte clone fixture checks embedded identity, storage context, fixed/dynamic
+returns and revert forwarding. These fixtures do not attest OpenZeppelin or any
+deployed proxy family.
 
 Run `pnpm app:contract-abi`, `pnpm app:implementation-abi` and
 `pnpm app:contract-abi-worker` after the workspace

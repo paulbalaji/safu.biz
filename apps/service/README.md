@@ -92,11 +92,13 @@ fall through to the browser application.
 ## Optional contract ABI evidence
 
 `GET /api/contract-abi?chainId=…&address=…` retains direct-target v1 evidence.
-An explicit `mode=eip1967-implementation` instead returns a separate strict
-wrapper with target code, fixed implementation-slot observation and same-block
-implementation ABI evidence. Dispatch is always unverified. It performs six
-sequential RPCs and one bounded source GET; the default remains source-first
-with zero RPCs for a source miss and four on success. Unknown/repeated query
+`mode=implementation` returns separate same-block implementation ABI evidence.
+Exact canonical ERC-1167 runtime is recognized first (five RPCs); other code uses
+an ERC-1967 slot observation (six RPCs, dispatch unverified). Both use one bounded
+implementation source GET. Clone evidence preserves the complete runtime and
+embedded address; it does not establish effects or authority. The old slot-specific
+mode is removed. Direct lookup remains source-first, with zero RPCs for a source
+miss and four on success. Unknown/repeated query
 fields refuse before work. Both modes share one ABI action, source/IP budgets,
 cooldown and the existing read admission/deadline. Neither calls, signs, writes,
 follows redirects or recursively resolves contracts. See

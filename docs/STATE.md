@@ -135,10 +135,14 @@ physical-wallet and public transaction proof are separate.
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no wallet action. Valid targets may load display ABI evidence automatically.
 - Online root CALL Review offers a separate explicit implementation ABI lookup.
-  A strict wrapper retains the signed target/runtime, fixed ERC-1967 slot/full word,
-  derived code address and same-block ABI evidence with dispatch unverified.
-  Direct candidates and raw fields remain separate; no guided composition,
-  automatic traversal, nested/delegatecall lookup or offline Details lookup is added.
+  Separate strict packets retain either exact canonical ERC-1167 runtime and its
+  embedded implementation or the fixed ERC-1967 slot/full word with dispatch
+  unverified. Same-block implementation source/runtime checks preserve the signed
+  target and distinguish mechanism from behavior. Direct candidates and raw fields
+  remain separate; no guided composition, recursive traversal, nested/delegatecall
+  lookup or offline Details lookup is added. The local substrate's owned Anvil
+  fixtures passed forwarding/storage/return/revert and exact RPC-ledger checks;
+  automatic Queue/Review consumption, final integration and rollout remain pending.
 - Wallet choice and unreadable-snapshot confirmation return focus to their actual
   invoking buttons after pointer or keyboard cancellation, including WebKit.
   Existing connection, approval, submission and reset gates are unchanged.
