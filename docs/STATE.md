@@ -149,7 +149,7 @@ physical-wallet and public transaction proof are separate.
   two ABI requests, preserved fields and no wallet request; the native fixture
   also checked exact raw return/revert forwarding. Independent substrate review
   and a bounded public finalized/source consumer check passed. Automatic-consumer
-  review, final integration, protected CI and rollout remain pending.
+  review and final integration passed. Protected CI and rollout remain pending.
 - Wallet choice and unreadable-snapshot confirmation return focus to their actual
   invoking buttons after pointer or keyboard cancellation, including WebKit.
   Existing connection, approval, submission and reset gates are unchanged.
