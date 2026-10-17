@@ -184,8 +184,13 @@ export function parseRetainedImportPage(input: unknown): SafeImportPage {
 }
 
 /** Versioned digest of the normalized public source page, including its source claims. */
+export function parseRetainedImportPageWithDigest(input: unknown) {
+  const page = parseRetainedImportPage(input);
+  return { page, digest: keccak256(stringToHex(JSON.stringify(page))) };
+}
+
 export function retainedImportPageDigest(input: unknown) {
-  return keccak256(stringToHex(JSON.stringify(parseRetainedImportPage(input))));
+  return parseRetainedImportPageWithDigest(input).digest;
 }
 
 export function retainedImportObjectName(input: unknown): string {

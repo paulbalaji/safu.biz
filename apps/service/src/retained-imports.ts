@@ -3,13 +3,13 @@ import { type SafeProposal } from "@safu/core";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
   parseRetainedImportPage,
+  parseRetainedImportPageWithDigest,
   retainedCaptureDescriptorSchema,
   retainedCaptureFenceSchema,
   retainedCaptureIdSchema,
   retainedCaptureListSchema,
   retainedCaptureReadSchema,
   retainedCaptureStartSchema,
-  retainedImportPageDigest,
   retainedImportScopeSchema,
   retainedPageQuerySchema,
   retainedPageReferenceSchema,
@@ -303,8 +303,7 @@ export class RetainedImportController {
 
   private async append(captureId: string, input: unknown, request: Request): Promise<Response> {
     const parsed = retainedPageWriteSchema.parse(input);
-    const page = parseRetainedImportPage(parsed.page);
-    const digest = retainedImportPageDigest(page);
+    const { page, digest } = parseRetainedImportPageWithDigest(parsed.page);
     const pageBytes = bytes(page);
     const retained = await this.storage.atomic(async (values) => {
       request.signal.throwIfAborted();

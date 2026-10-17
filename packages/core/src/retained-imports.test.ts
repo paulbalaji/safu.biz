@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { zeroAddress, numberToHex } from "viem";
+import { zeroAddress, numberToHex, getAddress } from "viem";
 import { createProposal } from "./index.js";
 import { safeImportPageSchema } from "./safe-import.js";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
   parseRetainedImportPage,
+  parseRetainedImportPageWithDigest,
   retainedCaptureDescriptorSchema,
   retainedCaptureListSchema,
   retainedImportObjectName,
@@ -69,6 +70,101 @@ const capture = {
 };
 
 describe("retained public import schemas", () => {
+  it("returns the canonical page and the existing digest, independently checked with Foundry cast", () => {
+    // `cast keccak` over the UTF-8 bytes of this normalized public fixture JSON.
+    const oracle = "0xe0c46f891dadaac4a0a73dc3f432614db7f1278dc50eea9e33b777f90a5965d2";
+    const { rows, ...metadata } = page;
+    const reordered = { rows, ...metadata };
+    const combined = parseRetainedImportPageWithDigest(reordered);
+    expect(combined).toEqual({ page, digest: oracle });
+    expect(combined.digest).toBe(retainedImportPageDigest(reordered));
+    expect(reordered).toEqual({ rows, ...metadata });
+    expect(
+      parseRetainedImportPageWithDigest({ ...page, retrievedAt: "2026-10-17T00:00:01Z" }).digest,
+    ).not.toBe(oracle);
+  });
+
+  it("normalizes maximum calldata and still binds both complete proposal hashes", () => {
+    const maximum = createProposal({
+      ...scope,
+      transaction: { ...proposal.transaction, data: `0x${"ab".repeat(128 * 1024)}` },
+    });
+    const second = createProposal({
+      ...scope,
+      transaction: { ...maximum.transaction, nonce: "8" },
+    });
+    const template = page.rows[0];
+    if (!template) throw new Error("Missing fixture row");
+    const input = {
+      ...page,
+      examined: 2,
+      rows: [maximum, second].map((item) => ({
+        ...template,
+        proposal: {
+          ...item,
+          transaction: {
+            ...item.transaction,
+            data: `0x${item.transaction.data.slice(2).toUpperCase()}`,
+          },
+        },
+      })),
+    };
+    const before = structuredClone(input);
+    const combined = parseRetainedImportPageWithDigest(input);
+    expect(combined.page.rows[0]?.proposal).toEqual(maximum);
+    expect(combined.page.rows[1]?.proposal).toEqual(second);
+    expect(combined.digest).toBe(retainedImportPageDigest(input));
+    expect(input).toEqual(before);
+    const row = input.rows[1];
+    if (!row) throw new Error("Missing fixture row");
+    row.proposal.transaction.value = "2";
+    expect(() => parseRetainedImportPageWithDigest(input)).toThrow(/hash does not match/);
+  });
+
+  it.each([
+    "signed-bytes",
+    "hash",
+    "signature",
+    "checksum",
+    "zero-owner",
+    "accounting",
+    "scope",
+    "extra",
+  ])("keeps combined parsing/digest refusal for %s", (corruption) => {
+    const input = {
+      ...structuredClone(page),
+      rows: page.rows.map((row) => ({
+        ...structuredClone(row),
+        examinedApprovals: 1,
+        approvalCandidates: [
+          {
+            owner: getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdef1234"),
+            signature: `0x${"0".repeat(63)}1${"0".repeat(63)}11b`,
+          },
+        ],
+      })),
+    };
+    const row = input.rows[0],
+      candidate = row?.approvalCandidates[0];
+    if (!row || !candidate) throw new Error("Missing fixture row");
+    expect(parseRetainedImportPageWithDigest(input).page.rows[0]?.approvalCandidates).toEqual(
+      row.approvalCandidates,
+    );
+    if (corruption === "signed-bytes") row.proposal.transaction.value = "2";
+    else if (corruption === "hash") row.proposal.safeTxHash = numberToHex(1, { size: 32 });
+    else if (corruption === "signature") candidate.signature = "0x00";
+    else if (corruption === "checksum") candidate.owner = `0xaB${candidate.owner.slice(4)}`;
+    else if (corruption === "zero-owner") candidate.owner = zeroAddress;
+    else if (corruption === "accounting") row.examinedApprovals = 0;
+    else if (corruption === "scope") input.chainId = 10;
+    if (corruption === "extra") {
+      expect(() => parseRetainedImportPageWithDigest({ ...input, aliases: [] })).toThrow();
+    } else {
+      expect(() => parseRetainedImportPageWithDigest(input)).toThrow();
+      expect(() => retainedImportPageDigest(input)).toThrow();
+    }
+  });
+
   it("roundtrips exact proposal bytes and source claims through JSON", () => {
     expect(parseRetainedImportPage(JSON.parse(JSON.stringify(page)))).toEqual(page);
     const { rows, ...metadata } = page;
