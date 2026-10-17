@@ -1,306 +1,265 @@
-import { useEffect, useRef, useState } from "react";
-import { formatUnits } from "viem";
 import {
-  NATIVE_BATCH_LIMITS,
-  type NativeBatchPayment,
-  type NativeBatchRuntimeProof,
-} from "@safu/core/native-batch";
-import { useReviewFeedbackScroll } from "../use-review-feedback-scroll.js";
-import { nativeAmount, type NativeCurrency } from "../proposals.js";
+  explainTransactionIntents,
+  decodeContractAbiCandidates,
+  type SafeProposal,
+  type SafeTokenSnapshot,
+} from "@safu/core";
+import type { BatchAction } from "@safu/core/batch";
+import type { EncodedContractCall } from "@safu/core/contract-call";
+import { functionArgumentText } from "../function-argument.js";
+import { decodeFunctionData, erc20Abi, formatUnits } from "viem";
+import { type NativeBatchRuntimeProof } from "@safu/core/native-batch";
+import { type NativeCurrency } from "../proposals.js";
 import "./NativeBatch.css";
 
-export interface NativePaymentDraft {
-  id: number;
-  recipient: string;
-  amount: string;
-}
-export function initialNativePayments(): NativePaymentDraft[] {
-  return [
-    { id: 1, recipient: "", amount: "" },
-    { id: 2, recipient: "", amount: "" },
-  ];
-}
-
-export function NativeBatchComposer({
-  payments,
-  currency,
-  disabled,
-  onChange,
-  onAdd,
-  onReview,
-  reviewError,
-}: {
-  payments: readonly NativePaymentDraft[];
-  currency: NativeCurrency;
-  disabled: boolean;
-  onChange(payments: NativePaymentDraft[]): void;
-  onAdd(): number;
-  onReview(): void;
-  reviewError?: string | undefined;
-}) {
-  const [error, setError] = useState<string>();
-  const reviewButton = useReviewFeedbackScroll(reviewError);
-  const [announcement, setAnnouncement] = useState("");
-  const rows = useRef(new Map<number, HTMLLIElement>());
-  const addButton = useRef<HTMLButtonElement>(null);
-  const added = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (added.current === undefined) return;
-    rows.current.get(added.current)?.querySelector("input")?.focus();
-    added.current = undefined;
-  }, [payments]);
-  let total: string | undefined;
-  try {
-    const values = payments.map((payment) => BigInt(nativeAmount(payment.amount, currency)));
-    if (values.every((value) => value > 0n))
-      total = formatUnits(
-        values.reduce((sum, value) => sum + value, 0n),
-        currency.nativeCurrencyDecimals,
-      );
-  } catch {
-    // Incomplete edits are not a valid amount and are not displayed as zero.
-    total = undefined;
-  }
-  function edit(id: number, field: "recipient" | "amount", value: string) {
-    if (value.length > (field === "recipient" ? 128 : 115)) {
-      setError(
-        field === "recipient"
-          ? "Enter only the recipient address. Your previous value was kept."
-          : "This amount is too long. Your previous value was kept.",
-      );
-      return;
-    }
-    setError(undefined);
-    onChange(
-      payments.map((payment) => (payment.id === id ? { ...payment, [field]: value } : payment)),
-    );
-  }
-  function move(index: number, offset: -1 | 1) {
-    const next = [...payments];
-    const payment = next[index];
-    const other = next[index + offset];
-    if (!payment || !other || disabled) return;
-    next[index] = other;
-    next[index + offset] = payment;
-    onChange(next);
-    rows.current.get(payment.id)?.focus();
-    setAnnouncement(`Payment ${index + 1} moved to position ${index + offset + 1}.`);
-  }
-  function remove(index: number) {
-    if (disabled || payments.length <= NATIVE_BATCH_LIMITS.minPayments) return;
-    const remaining = payments.filter((_, position) => position !== index);
-    onChange(remaining);
-    const target = remaining[Math.min(index, remaining.length - 1)];
-    if (target) rows.current.get(target.id)?.focus();
-    else addButton.current?.focus();
-    setAnnouncement(`Payment ${index + 1} removed.`);
-  }
-  return (
-    <form
-      className="native-batch-composer flow-surface"
-      data-testid="native-batch-composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!disabled) {
-          setError(undefined);
-          onReview();
-        }
-      }}
-    >
-      <p className="field-note native-batch-intro">
-        Send native currency to 2–8 addresses in one Safe transaction. Payments run in the order
-        shown. Recipient contracts can run receive or fallback code.
-      </p>
-      {error && (
-        <p className="inline-error" role="alert" data-testid="native-batch-error">
-          {error}
-        </p>
-      )}
-      <p className="field-note" role="status">
-        {announcement}
-      </p>
-      <ol className="native-payment-list">
-        {payments.map((payment, index) => (
-          <li
-            key={payment.id}
-            data-testid="native-payment-row"
-            data-payment-id={payment.id}
-            tabIndex={-1}
-            ref={(element) => {
-              if (element) rows.current.set(payment.id, element);
-              else rows.current.delete(payment.id);
-            }}
-          >
-            <div className="native-payment-heading">
-              <h2>Payment {index + 1}</h2>
-              <div className="native-payment-tools">
-                <button
-                  className="text-button"
-                  type="button"
-                  data-testid="move-native-payment-up"
-                  aria-label={`Move payment ${index + 1} up`}
-                  disabled={disabled || index === 0}
-                  onClick={() => move(index, -1)}
-                >
-                  Move up
-                </button>
-                <button
-                  className="text-button"
-                  type="button"
-                  data-testid="move-native-payment-down"
-                  aria-label={`Move payment ${index + 1} down`}
-                  disabled={disabled || index === payments.length - 1}
-                  onClick={() => move(index, 1)}
-                >
-                  Move down
-                </button>
-                <button
-                  className="text-button"
-                  type="button"
-                  data-testid="remove-native-payment"
-                  aria-label={`Remove payment ${index + 1}`}
-                  disabled={disabled || payments.length <= NATIVE_BATCH_LIMITS.minPayments}
-                  onClick={() => remove(index)}
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-            <div className="native-payment-fields">
-              <div>
-                <label htmlFor={`native-recipient-${payment.id}`}>Recipient</label>
-                <input
-                  id={`native-recipient-${payment.id}`}
-                  data-testid="native-payment-recipient"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={payment.recipient}
-                  placeholder="0x…"
-                  disabled={disabled}
-                  onChange={(event) => edit(payment.id, "recipient", event.target.value)}
-                  required
-                />
-              </div>
-              <div>
-                <label htmlFor={`native-amount-${payment.id}`}>
-                  Amount ({currency.nativeCurrencySymbol})
-                </label>
-                <input
-                  id={`native-amount-${payment.id}`}
-                  data-testid="native-payment-amount"
-                  autoComplete="off"
-                  inputMode="decimal"
-                  value={payment.amount}
-                  placeholder="0.0"
-                  disabled={disabled}
-                  onChange={(event) => edit(payment.id, "amount", event.target.value)}
-                  required
-                />
-              </div>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <button
-        ref={addButton}
-        type="button"
-        className="text-button"
-        data-testid="add-native-payment"
-        disabled={disabled || payments.length >= NATIVE_BATCH_LIMITS.maxPayments}
-        onClick={() => {
-          setError(undefined);
-          added.current = onAdd();
-        }}
-      >
-        Add payment
-      </button>
-      <div className="native-batch-total">
-        <span>Total requested</span>
-        <strong data-testid="native-batch-draft-total">
-          {total === undefined
-            ? "Complete the amounts"
-            : `${total} ${currency.nativeCurrencySymbol}`}
-        </strong>
-      </div>
-      <p className="field-note">
-        This draft stays in this tab. Review checks the Safe and batch helper before approval. The
-        wallet pays execution gas separately.
-      </p>
-      {reviewError && (
-        <p
-          className="inline-error"
-          role="alert"
-          id="native-batch-review-error"
-          data-testid="native-batch-review-error"
-        >
-          {reviewError}
-        </p>
-      )}
-      <button
-        className="button button-dark"
-        ref={reviewButton}
-        data-testid="review-native-batch"
-        aria-describedby={reviewError ? "native-batch-review-error" : undefined}
-        disabled={
-          disabled ||
-          payments.length < NATIVE_BATCH_LIMITS.minPayments ||
-          payments.length > NATIVE_BATCH_LIMITS.maxPayments
-        }
-      >
-        Review batch
-      </button>
-    </form>
-  );
-}
-
 export function NativeBatchReview({
-  payments,
+  actions,
+  tokens,
+  contractCalls,
+  proposal,
   total,
   currency,
 }: {
-  payments: readonly NativeBatchPayment[];
+  actions: readonly BatchAction[];
+  tokens?: readonly (SafeTokenSnapshot | undefined)[];
+  contractCalls?: readonly (EncodedContractCall | undefined)[];
+  proposal: SafeProposal;
   total: string;
   currency: NativeCurrency;
 }) {
+  const leaves = explainTransactionIntents(proposal).actions.filter(
+    (action) => action.kind !== "batch",
+  );
   return (
     <section
       className="native-batch-review"
       data-testid="native-batch-review"
       aria-labelledby="batch-review-heading"
     >
-      <p className="eyebrow">NATIVE PAYMENTS</p>
-      <h2 id="batch-review-heading">{payments.length} payments in order</h2>
+      <p className="eyebrow">ORDERED CALL ACTIONS</p>
+      <h2 id="batch-review-heading">{actions.length} actions in order</h2>
       <ol className="native-batch-review-list">
-        {payments.map((payment, index) => (
-          <li key={index} data-testid="native-batch-payment" data-payment-index={index}>
-            <span className="native-batch-position">{index + 1}</span>
-            <div>
-              <span className="native-batch-label">Recipient</span>
-              <code data-testid="batch-review-recipient">{payment.to}</code>
-              <strong>
-                {formatUnits(BigInt(payment.value), currency.nativeCurrencyDecimals)}{" "}
-                {currency.nativeCurrencySymbol}
-              </strong>
-              <span className="native-batch-label">
-                Base units: <code data-testid="batch-review-value">{payment.value}</code>
-              </span>
-            </div>
-          </li>
-        ))}
+        {actions.map((payment, index) => {
+          const leaf = leaves[index];
+          const meaning = actionSummary(
+            payment,
+            proposal,
+            tokens?.[index],
+            contractCalls?.[index],
+            currency,
+            leaf?.kind === "token_transfer",
+          );
+          return (
+            <li key={index} data-testid="native-batch-payment" data-payment-index={index}>
+              <details className="batch-action-raw batch-review-action">
+                <summary>
+                  <span className="native-batch-position">{index + 1}</span>
+                  <span className="batch-review-meaning">
+                    <strong>{meaning.title ?? leaf?.title ?? "Raw CALL"}</strong>
+                    {leaf?.kind.startsWith("safe_") && (
+                      <small className="batch-critical-warning">
+                        Safe configuration request · inspect arguments
+                      </small>
+                    )}
+                    {(leaf?.kind === "ownable_renounce" ||
+                      leaf?.kind === "access_role_renounce") && (
+                      <small className="batch-critical-warning">
+                        Renunciation requested · inspect arguments
+                      </small>
+                    )}
+                    <code>
+                      {meaning.recipient.slice(0, 6)}…{meaning.recipient.slice(-4)}
+                    </code>
+                  </span>
+                  <span className="batch-review-amount">{meaning.amount}</span>
+                </summary>
+                <div className="batch-review-action-details">
+                  <span className="native-batch-label">
+                    {payment.data === "0x" ? "Recipient" : "Target"}
+                  </span>
+                  <code data-testid="batch-review-recipient">{payment.to}</code>
+                  <span className="native-batch-label">
+                    Native base units: <code data-testid="batch-review-value">{payment.value}</code>
+                  </span>
+                  {leaf?.arguments.map((argument, argumentIndex) => (
+                    <p className="field-note" key={argumentIndex}>
+                      {argument.name}:{" "}
+                      <code>
+                        {typeof argument.value === "string"
+                          ? argument.value
+                          : JSON.stringify(argument.value)}
+                      </code>
+                    </p>
+                  ))}
+                  {leaf?.qualifiers.map((qualifier) => (
+                    <p className="field-note" key={qualifier}>
+                      {qualifier}
+                    </p>
+                  ))}
+                  <BatchActionNotes
+                    action={payment}
+                    proposal={proposal}
+                    token={tokens?.[index]}
+                    contractCall={contractCalls?.[index]}
+                  />
+                  <dl>
+                    <div>
+                      <dt>Operation</dt>
+                      <dd>0 · CALL</dd>
+                    </div>
+                  </dl>
+                  <label htmlFor={`batch-review-data-${index}`}>Exact calldata</label>
+                  <textarea
+                    id={`batch-review-data-${index}`}
+                    data-testid="batch-review-data"
+                    readOnly
+                    value={payment.data}
+                    rows={3}
+                  />
+                </div>
+              </details>
+            </li>
+          );
+        })}
       </ol>
       <div className="native-batch-total">
-        <span>Total requested</span>
+        <span>Total attached native value</span>
         <strong data-testid="native-batch-total">
           {formatUnits(BigInt(total), currency.nativeCurrencyDecimals)}{" "}
           {currency.nativeCurrencySymbol}
         </strong>
       </div>
       <p className="field-note">
-        The Safe pays these amounts. Recipient contracts can run receive or fallback code. These are
-        requested values, not a guarantee of net funds received.
+        The Safe requests these actions in order. Recipient contracts can run code. These are
+        requested values, not a guarantee of net funds received. Token fees, hooks and false returns
+        may prevent the intended movement even when the Safe reports success. Decoding establishes
+        neither behavior nor approval authority.
       </p>
     </section>
   );
+}
+
+function actionSummary(
+  action: BatchAction,
+  proposal: SafeProposal,
+  token: SafeTokenSnapshot | undefined,
+  contractCall: EncodedContractCall | undefined,
+  currency: NativeCurrency,
+  transfer: boolean,
+) {
+  let recipient = action.to;
+  const nativeValue =
+    action.value !== "0"
+      ? `${formatUnits(BigInt(action.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+      : "";
+  let amount = nativeValue;
+  if (transfer) {
+    try {
+      const decoded = decodeFunctionData({ abi: erc20Abi, data: action.data });
+      if (decoded.functionName === "transfer") {
+        recipient = decoded.args[0];
+        if (
+          token &&
+          token.chainId === proposal.chainId &&
+          token.safe === proposal.safe &&
+          token.token === action.to &&
+          token.decimals !== null
+        )
+          amount = `${formatUnits(decoded.args[1], token.decimals)} ${token.symbol ?? "token units"}`;
+        else amount = `${decoded.args[1]} token base units`;
+        if (nativeValue) amount += ` + ${nativeValue}`;
+      }
+    } catch {
+      /* The exact action remains available if an interpretation is unavailable. */
+    }
+  }
+  const title =
+    contractCall &&
+    contractCall.chainId === proposal.chainId &&
+    contractCall.address === action.to &&
+    contractCall.data === action.data
+      ? `${contractCall.signature.split("(")[0]} · ABI interpretation`
+      : undefined;
+  return { recipient, amount, title };
+}
+
+function BatchActionNotes({
+  action,
+  proposal,
+  token,
+  contractCall,
+}: {
+  action: BatchAction;
+  proposal: SafeProposal;
+  token: SafeTokenSnapshot | undefined;
+  contractCall: EncodedContractCall | undefined;
+}) {
+  if (
+    token &&
+    token.chainId === proposal.chainId &&
+    token.safe === proposal.safe &&
+    token.token === action.to &&
+    token.decimals !== null
+  ) {
+    try {
+      const decoded = decodeFunctionData({ abi: erc20Abi, data: action.data });
+      if (decoded.functionName === "transfer")
+        return (
+          <p className="field-note" data-testid="batch-review-token-units">
+            {formatUnits(decoded.args[1], token.decimals)} {token.symbol ?? "token units"} ·
+            observed decimals {token.decimals} at block {token.blockNumber}. Contract-reported
+            metadata is unverified.
+          </p>
+        );
+    } catch {
+      /* An observation never labels incompatible bytes. */
+    }
+  }
+  if (
+    contractCall &&
+    contractCall.chainId === proposal.chainId &&
+    contractCall.address === action.to &&
+    contractCall.data === action.data
+  ) {
+    try {
+      const decoded = decodeContractAbiCandidates(
+        { chainId: proposal.chainId, address: action.to, data: action.data },
+        contractCall.evidence,
+      );
+      return (
+        <div className="batch-abi-note" data-testid="batch-review-contract-arguments">
+          <p className="field-note">
+            Source-associated ABI interpretation · block {decoded.blockNumber}. Proxy dispatch and
+            effects are unverified.
+          </p>
+          {decoded.candidates.map((candidate, index) => (
+            <div key={index}>
+              <code>{candidate.signature}</code>
+              <dl>
+                {candidate.arguments.map((argument, argumentIndex) => (
+                  <div key={argumentIndex}>
+                    <dt>
+                      {argument.name || `Argument ${argumentIndex + 1}`} · {argument.type}
+                    </dt>
+                    <dd>
+                      <code>{functionArgumentText(argument)}</code>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      );
+    } catch {
+      return (
+        <p className="field-note">
+          The saved ABI could not be rebound to this action. Exact bytes remain authoritative.
+        </p>
+      );
+    }
+  }
+  return null;
 }
 
 export function NativeBatchProof({ proof }: { proof: NativeBatchRuntimeProof }) {

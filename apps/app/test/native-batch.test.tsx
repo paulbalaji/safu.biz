@@ -11,12 +11,9 @@ import {
 import { nativeAmount } from "../src/proposals.js";
 import { api } from "../src/api.js";
 import { signOwnerProposal } from "../src/wallet.js";
-import {
-  NativeBatchComposer,
-  NativeBatchReview,
-  NativeBatchProof,
-  initialNativePayments,
-} from "../src/components/NativeBatch.js";
+import { NativeBatchReview, NativeBatchProof } from "../src/components/NativeBatch.js";
+import { BatchComposer } from "../src/components/BatchComposer.js";
+import { initialBatchDraft } from "../src/batch-draft.js";
 const safe = "0x1111111111111111111111111111111111111111";
 const recipient = "0x2222222222222222222222222222222222222222";
 const hash: Hex = `0x${"12".repeat(32)}`;
@@ -133,15 +130,22 @@ describe("native batch form boundaries", () => {
       throw new Error("Unexpected action");
     };
     vi.stubGlobal("fetch", unexpected);
-    const initial = initialNativePayments();
-    expect(new Set(initial.map((row) => row.id)).size).toBe(2);
+    const initial = initialBatchDraft();
+    expect(new Set(initial.rows.map((row) => row.id)).size).toBe(2);
     const html = renderToStaticMarkup(
-      <NativeBatchComposer
-        payments={initial}
+      <BatchComposer
+        draft={initial}
+        safe={{
+          ...inspection,
+          safe: batch.proposal.safe,
+          owners: [batch.proposal.safe],
+          version: "1.5.0",
+        }}
+        cache={{ results: {} }}
+        tokenRevision="0:0"
         currency={currency}
         disabled={false}
         onChange={unexpected}
-        onAdd={unexpected}
         onReview={unexpected}
       />,
     );
@@ -152,7 +156,12 @@ describe("native batch form boundaries", () => {
   it("shows full ordered identities, requested totals and snapshot-qualified code evidence", () => {
     const html = renderToStaticMarkup(
       <>
-        <NativeBatchReview payments={batch.payments} total={batch.total} currency={currency} />
+        <NativeBatchReview
+          actions={batch.payments.map((payment) => ({ ...payment, data: "0x", operation: 0 }))}
+          proposal={batch.proposal}
+          total={batch.total}
+          currency={currency}
+        />
         <NativeBatchProof proof={proof} />
       </>,
     );
