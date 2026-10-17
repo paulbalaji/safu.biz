@@ -255,8 +255,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       )}
       {nonceRelation === "current" && !nonceCurrent && current && (
         <p className="collection-stale" data-testid="approval-stale">
-          The account check reports inconsistent nonce evidence. Refresh before approving or
-          executing.
+          The account check reports inconsistent nonce evidence. Refresh before executing.
         </p>
       )}
       {current && (

@@ -384,7 +384,7 @@ async function main() {
         if (futureNonce) {
           const owner = owners[index - 1];
           assert.ok(owner);
-          // Deliberate future-nonce fixture signature. Existing CLI sign intentionally refuses it.
+          // Construct future-nonce recovery evidence directly; execution must still refuse it.
           await writeFile(
             file,
             JSON.stringify([
