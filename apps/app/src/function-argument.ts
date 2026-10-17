@@ -1,8 +1,10 @@
-import type { FunctionCandidates } from "@safu/core";
+import type { FunctionCandidates, TransactionAnalysis } from "@safu/core";
 
 /** Display decoded data; never rewrite the encoded argument or signed payload. */
 export function functionArgumentText(
-  argument: FunctionCandidates["candidates"][number]["arguments"][number],
+  argument:
+    | FunctionCandidates["candidates"][number]["arguments"][number]
+    | TransactionAnalysis["intents"]["actions"][number]["arguments"][number],
 ) {
   const text =
     argument.type === "string" || typeof argument.value !== "string"

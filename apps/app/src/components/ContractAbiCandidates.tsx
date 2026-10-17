@@ -3,7 +3,7 @@ import {
   decodeContractAbiCandidates,
   type ContractAbiCandidates as DecodedCandidates,
   type ContractAbiEvidence,
-  type ProposalExplanation,
+  type TransactionAnalysis,
 } from "@safu/core";
 import {
   decodeImplementationAbiCandidates,
@@ -20,7 +20,7 @@ import "./ContractAbiCandidates.css";
 interface Props {
   chainId: number;
   proposalHash: Hex;
-  call: ProposalExplanation["root"];
+  call: TransactionAnalysis["explanation"]["root"];
   frozenEvidence?: ContractAbiEvidence | undefined;
   allowImplementationLookup?: boolean;
   automatic?: boolean;

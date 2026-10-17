@@ -29,8 +29,7 @@ import type { BatchAction } from "@safu/core/batch";
 import { ContractInteraction } from "./components/ContractInteraction.js";
 import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import {
-  decodeProposal,
-  explainTransactionIntents,
+  analyzeTransaction,
   isAdministrativeIntentKind,
   createTokenTransferProposal,
   type SafeTokenSnapshot,
@@ -3052,11 +3051,12 @@ export function App() {
       </button>
     </>
   );
-  const explanation = useMemo(() => (proposal ? decodeProposal(proposal) : undefined), [proposal]);
-  const intentAnalysis = useMemo(
-    () => (proposal ? explainTransactionIntents(proposal) : undefined),
+  const transactionAnalysis = useMemo(
+    () => (proposal ? analyzeTransaction(proposal) : undefined),
     [proposal],
   );
+  const explanation = transactionAnalysis?.explanation;
+  const intentAnalysis = transactionAnalysis?.intents;
   const administrativeIntent = isAdministrativeIntentKind(intentAnalysis?.actions[0]?.kind);
 
   const ownerPanel = proposal ? (
@@ -4801,13 +4801,17 @@ export function App() {
               </section>
               <div className="review-grid">
                 <div className="review-main">
-                  {intentAnalysis?.actions[0]?.kind === "batch" &&
+                  {transactionAnalysis &&
+                    intentAnalysis?.actions[0]?.kind === "batch" &&
                     nativeBatchReview?.hash !== proposal.safeTxHash && (
-                      <TransactionIntentActions proposal={proposal} currency={proposalChain} />
+                      <TransactionIntentActions
+                        analysis={transactionAnalysis}
+                        currency={proposalChain}
+                      />
                     )}
-                  {administrativeIntent ? (
+                  {administrativeIntent && transactionAnalysis ? (
                     <TransactionIntentActions
-                      proposal={proposal}
+                      analysis={transactionAnalysis}
                       currency={proposalChain}
                       frozenContractEvidence={
                         contractReview?.hash === proposal.safeTxHash &&

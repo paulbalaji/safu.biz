@@ -364,8 +364,13 @@ function expandBatch(node: CallExplanation, packed: string, budget: Budget) {
 
 /** Explain validated bytes without network access, mutation, or signing authority. */
 export function decodeProposal(input: unknown): ProposalExplanation {
+  return decodeCanonicalProposal(input).explanation;
+}
+
+/** Internal shared boundary: validate once and retain the exact canonical proposal. */
+export function decodeCanonicalProposal(input: unknown) {
   const proposal = parseProposal(input);
-  return {
+  const explanation: ProposalExplanation = {
     schemaVersion: "safu.explanation.v1",
     decoderVersion: "1",
     chainId: proposal.chainId,
@@ -375,4 +380,5 @@ export function decodeProposal(input: unknown): ProposalExplanation {
     transaction: proposal.transaction,
     root: readCall(proposal.transaction, [], { nodes: 0, bytes: 0 }),
   };
+  return { proposal, explanation };
 }

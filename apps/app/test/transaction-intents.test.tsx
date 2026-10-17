@@ -3,6 +3,7 @@ import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  analyzeTransaction,
   createProposal,
   decodeFunctionCandidates,
   normalizeContractAbi,
@@ -136,7 +137,10 @@ describe("shared advisory transaction meanings", () => {
       );
       expect(
         renderToStaticMarkup(
-          <TransactionIntentActions proposal={call} functionEvidence={evidence} />,
+          <TransactionIntentActions
+            analysis={analyzeTransaction(call)}
+            functionEvidence={evidence}
+          />,
         ),
       ).toBe("");
     },
@@ -162,7 +166,10 @@ describe("shared advisory transaction meanings", () => {
     expect(summarizeTransaction(input, { functionEvidence: directory }).title).toBe("Delegatecall");
     expect(
       renderToStaticMarkup(
-        <TransactionIntentActions proposal={input} functionEvidence={directory} />,
+        <TransactionIntentActions
+          analysis={analyzeTransaction(input)}
+          functionEvidence={directory}
+        />,
       ),
     ).toContain("Delegatecall: claimRewards");
   });
@@ -178,7 +185,7 @@ describe("shared advisory transaction meanings", () => {
       for (const input of [admin, generic]) {
         const html = renderToStaticMarkup(
           <TransactionIntentActions
-            proposal={input}
+            analysis={analyzeTransaction(input)}
             functionEvidence={directory}
             currency={{ nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
           />,
@@ -260,7 +267,9 @@ describe("ownership and role request presentation", () => {
         args: [zeroAddress],
       }),
     );
-    const html = renderToStaticMarkup(<TransactionIntentActions proposal={input} />);
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions analysis={analyzeTransaction(input)} />,
+    );
     expect(html).toContain('data-testid="zero-owner-warning"');
     expect(html).toContain("cancel a pending two-step transfer or be rejected");
     expect(html.indexOf('data-testid="zero-owner-warning"')).toBeLessThan(html.indexOf("<details"));
@@ -280,7 +289,9 @@ describe("ownership and role request presentation", () => {
     if (!first) throw new Error("Fixture missing");
     const input = proposal(`${first[0]}00`);
     expect(summarizeTransaction(input).title).toBe("Contract call");
-    expect(renderToStaticMarkup(<TransactionIntentActions proposal={input} />)).toBe("");
+    expect(
+      renderToStaticMarkup(<TransactionIntentActions analysis={analyzeTransaction(input)} />),
+    ).toBe("");
   });
 });
 
@@ -300,7 +311,7 @@ it("retains rebound directory evidence secondarily for an administrative request
   if (!argument) throw new Error("Missing candidate");
   argument.value = zeroAddress;
   const html = renderToStaticMarkup(
-    <TransactionIntentActions proposal={input} functionEvidence={supplied} />,
+    <TransactionIntentActions analysis={analyzeTransaction(input)} functionEvidence={supplied} />,
   );
   expect(html).toContain("Request ownership transfer");
   expect(html).toContain('data-testid="intent-directory-evidence"');
@@ -312,7 +323,7 @@ it("retains rebound directory evidence secondarily for an administrative request
   );
   const refused = renderToStaticMarkup(
     <TransactionIntentActions
-      proposal={input}
+      analysis={analyzeTransaction(input)}
       functionEvidence={{ ...supplied, calldataHash: `0x${"aa".repeat(32)}` }}
     />,
   );
@@ -334,7 +345,7 @@ it("keeps multiple compatible directory interpretations available without select
     ],
   });
   const html = renderToStaticMarkup(
-    <TransactionIntentActions proposal={input} functionEvidence={supplied} />,
+    <TransactionIntentActions analysis={analyzeTransaction(input)} functionEvidence={supplied} />,
   );
   expect(html).toContain("Compatible interpretations");
   expect(html).toContain("burn(uint256)");
@@ -362,7 +373,10 @@ it("preserves existing source-associated ABI arguments without treating associat
     },
   });
   const html = renderToStaticMarkup(
-    <TransactionIntentActions proposal={input} frozenContractEvidence={supplied} />,
+    <TransactionIntentActions
+      analysis={analyzeTransaction(input)}
+      frozenContractEvidence={supplied}
+    />,
   );
   expect(html).toContain("Request ownership transfer");
   expect(html).toContain('data-testid="intent-contract-evidence"');
@@ -378,7 +392,10 @@ it("preserves existing source-associated ABI arguments without treating associat
     { ...supplied, abiDigest: `0x${"33".repeat(32)}` },
   ] satisfies ContractAbiEvidence[]) {
     const refused = renderToStaticMarkup(
-      <TransactionIntentActions proposal={input} frozenContractEvidence={invalid} />,
+      <TransactionIntentActions
+        analysis={analyzeTransaction(input)}
+        frozenContractEvidence={invalid}
+      />,
     );
     expect(refused).not.toContain('data-testid="intent-contract-evidence"');
     expect(refused).toContain('data-testid="intent-contract-refusal"');
@@ -392,7 +409,7 @@ it("shows exact clone provenance with rebound implementation arguments", () => {
     evidence: cloneImplementationPacket(),
   };
   const html = renderToStaticMarkup(
-    <TransactionIntentActions proposal={input} functionEvidence={evidence} />,
+    <TransactionIntentActions analysis={analyzeTransaction(input)} functionEvidence={evidence} />,
   );
   expect(html).toContain("Implementation ABI candidate");
   expect(html).toContain('data-testid="intent-implementation-provenance"');
@@ -468,7 +485,9 @@ describe("compact upgrade and timelock interpretations", () => {
       functionName: "upgradeToAndCall",
       args: [owner, `0xa9059cbb${"ab".repeat(8192)}`],
     });
-    const html = renderToStaticMarkup(<TransactionIntentActions proposal={proposal(data)} />);
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions analysis={analyzeTransaction(proposal(data))} />,
+    );
     const preview = html.slice(0, html.indexOf("<details"));
     expect(preview).toContain("8196 encoded bytes");
     expect(preview).toContain("selector 0xa9059cbb");
@@ -477,7 +496,7 @@ describe("compact upgrade and timelock interpretations", () => {
     expect(preview).toContain("setup code may run in proxy storage");
     expect(html).toContain(`0xa9059cbb${"ab".repeat(8192)}`);
     const delegated = renderToStaticMarkup(
-      <TransactionIntentActions proposal={proposal(data, 1)} />,
+      <TransactionIntentActions analysis={analyzeTransaction(proposal(data, 1))} />,
     );
     expect(delegated.slice(0, delegated.indexOf("<details"))).toContain(
       "Delegatecall uses the caller&#x27;s storage",
@@ -559,7 +578,7 @@ describe("compact upgrade and timelock interpretations", () => {
     });
     const html = renderToStaticMarkup(
       <TransactionIntentActions
-        proposal={input}
+        analysis={analyzeTransaction(input)}
         functionEvidence={upgradeDirectory}
         frozenContractEvidence={frozen}
       />,
@@ -577,7 +596,10 @@ describe("compact upgrade and timelock interpretations", () => {
     ] satisfies ContractAbiEvidence[]) {
       expect(
         renderToStaticMarkup(
-          <TransactionIntentActions proposal={input} frozenContractEvidence={invalid} />,
+          <TransactionIntentActions
+            analysis={analyzeTransaction(input)}
+            frozenContractEvidence={invalid}
+          />,
         ),
       ).toContain('data-testid="intent-contract-refusal"');
     }
@@ -612,7 +634,7 @@ describe("human-readable timelock request units", () => {
   it("distinguishes one encoded ETH and a two-day delay from two attached ETH while preserving exact disclosures", () => {
     const input = timelockDisplayProposal(172800n);
     const html = renderToStaticMarkup(
-      <TransactionIntentActions proposal={input} currency={ethCurrency} />,
+      <TransactionIntentActions analysis={analyzeTransaction(input)} currency={ethCurrency} />,
     );
     const visible = html.slice(0, html.indexOf("<details"));
     expect(visible).toContain("· 1 ETH ·");
@@ -639,7 +661,10 @@ describe("human-readable timelock request units", () => {
     [(1n << 256n) - 1n, `${(1n << 256n) - 1n} seconds`],
   ] as const)("renders delay %s without approximating seconds", (delay, expected) => {
     const html = renderToStaticMarkup(
-      <TransactionIntentActions proposal={timelockDisplayProposal(delay)} currency={ethCurrency} />,
+      <TransactionIntentActions
+        analysis={analyzeTransaction(timelockDisplayProposal(delay))}
+        currency={ethCurrency}
+      />,
     );
     expect(html.slice(0, html.indexOf("<details"))).toContain(`delay ${expected}`);
     expect(html).toContain(delay.toString());
@@ -647,7 +672,7 @@ describe("human-readable timelock request units", () => {
   it("formats exact fractional units and another chain currency using the supplied decimals", () => {
     const html = renderToStaticMarkup(
       <TransactionIntentActions
-        proposal={timelockDisplayProposal(90n, 1234567n)}
+        analysis={analyzeTransaction(timelockDisplayProposal(90n, 1234567n))}
         currency={{ nativeCurrencySymbol: "LOCAL", nativeCurrencyDecimals: 6 }}
       />,
     );
@@ -656,7 +681,7 @@ describe("human-readable timelock request units", () => {
   });
   it("falls back to exact base units when no currency metadata is available", () => {
     const html = renderToStaticMarkup(
-      <TransactionIntentActions proposal={timelockDisplayProposal(172800n)} />,
+      <TransactionIntentActions analysis={analyzeTransaction(timelockDisplayProposal(172800n))} />,
     );
     expect(html.slice(0, html.indexOf("<details"))).toContain(
       "1000000000000000000 native base units",
@@ -674,7 +699,7 @@ describe("human-readable timelock request units", () => {
       1,
     );
     const html = renderToStaticMarkup(
-      <TransactionIntentActions proposal={input} currency={ethCurrency} />,
+      <TransactionIntentActions analysis={analyzeTransaction(input)} currency={ethCurrency} />,
     );
     const visible = html.slice(0, html.indexOf("<details"));
     expect(visible).toContain("1.000000000000000001 ETH");
@@ -694,7 +719,10 @@ describe("human-readable timelock request units", () => {
       args: [packed],
     });
     const html = renderToStaticMarkup(
-      <TransactionIntentActions proposal={proposal(batchData, 1)} currency={ethCurrency} />,
+      <TransactionIntentActions
+        analysis={analyzeTransaction(proposal(batchData, 1))}
+        currency={ethCurrency}
+      />,
     );
     expect(html).toContain("Action overview");
     expect(html).toContain("· 1 ETH ·");
@@ -706,13 +734,16 @@ describe("human-readable timelock request units", () => {
     const malformed = proposal(`${input.transaction.data}00`);
     expect(
       renderToStaticMarkup(
-        <TransactionIntentActions proposal={malformed} currency={ethCurrency} />,
+        <TransactionIntentActions
+          analysis={analyzeTransaction(malformed)}
+          currency={ethCurrency}
+        />,
       ),
     ).toBe("");
     expect(() =>
       renderToStaticMarkup(
         <TransactionIntentActions
-          proposal={{ ...input, safeTxHash: `0x${"ff".repeat(32)}` }}
+          analysis={analyzeTransaction({ ...input, safeTxHash: `0x${"ff".repeat(32)}` })}
           currency={ethCurrency}
         />,
       ),

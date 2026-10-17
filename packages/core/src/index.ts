@@ -71,6 +71,8 @@ export {
 } from "./discovery.js";
 
 export {
+  analyzeTransaction,
+  type TransactionAnalysis,
   explainTransactionIntents,
   isAdministrativeIntentKind,
   type TransactionIntents,

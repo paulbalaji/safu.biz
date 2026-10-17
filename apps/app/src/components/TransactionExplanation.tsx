@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProposalExplanation, ContractAbiEvidence } from "@safu/core";
+import type { ContractAbiEvidence, TransactionAnalysis } from "@safu/core";
 import { formatUnits } from "viem";
 import { Icon } from "../Icon.js";
 import type { NativeCurrency } from "../proposals.js";
@@ -8,12 +8,13 @@ import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 import { ContractAbiCandidates } from "./ContractAbiCandidates.js";
 import { AddressIdentity } from "./AddressIdentity.js";
 
-type Call = ProposalExplanation["root"];
+type Explanation = TransactionAnalysis["explanation"];
+type Call = Explanation["root"];
 type Candidate = Call["candidates"][number];
 type Argument = Candidate["arguments"][number];
 
 interface Props {
-  explanation: ProposalExplanation;
+  explanation: Explanation;
   nativeCurrency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
   allowLookups?: boolean;
@@ -138,7 +139,7 @@ function BatchCall({
   child: Call;
   index: number;
   currency: NativeCurrency | undefined;
-  explanation: ProposalExplanation;
+  explanation: Explanation;
   allowLookups: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -206,7 +207,7 @@ function CallDetails({
 }: {
   call: Call;
   currency: NativeCurrency | undefined;
-  explanation: ProposalExplanation;
+  explanation: Explanation;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
   allowLookups: boolean;
   compact?: boolean;

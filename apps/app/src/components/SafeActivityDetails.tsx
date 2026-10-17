@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  decodeProposal,
-  explainTransactionIntents,
+  analyzeTransaction,
   isAdministrativeIntentKind,
-  parseProposal,
   type SafeProposal,
   type ProposalExplanation,
+  type TransactionAnalysis,
 } from "@safu/core";
 import { api } from "../api.js";
 import type { NativeCurrency } from "../proposals.js";
@@ -30,17 +29,15 @@ export function SafeActivityDetails({
   functionEvidence?: ActivityCallEvidence | undefined;
 }) {
   // Shape-only snapshots are rebound to canonical bytes before any interpretation.
-  const canonical = useMemo(() => {
+  const analysis = useMemo(() => {
     try {
-      return parseProposal(proposal);
+      return analyzeTransaction(proposal);
     } catch {
       return undefined;
     }
   }, [proposal]);
-  const intent = useMemo(
-    () => (canonical ? explainTransactionIntents(canonical).actions[0] : undefined),
-    [canonical],
-  );
+  const canonical = analysis?.proposal;
+  const intent = analysis?.intents.actions[0];
   const semantic = Boolean(
     isAdministrativeIntentKind(intent?.kind) ||
     (canonical && activityFunctionCandidate(canonical, functionEvidence)),
@@ -49,21 +46,17 @@ export function SafeActivityDetails({
     ? `${canonical.chainId}:${canonical.safe}:${canonical.safeTxHash}`
     : undefined;
   const background = api.backgroundImportsAvailable();
-  const localExplanation = useMemo(() => {
-    if (!canonical || background) return undefined;
-    try {
-      return decodeProposal(canonical);
-    } catch {
-      return undefined;
-    }
-  }, [key, background]);
-  const [result, setResult] = useState<{ key: string; explanation: ProposalExplanation }>();
+  const localExplanation = background ? undefined : analysis?.explanation;
+  const [result, setResult] = useState<{
+    key: string;
+    explanation: ProposalExplanation | TransactionAnalysis["explanation"];
+  }>();
   const [settled, setSettled] = useState<string>();
   useEffect(() => {
-    if (!canonical || !key || !background) return;
+    if (!analysis || !canonical || !key || !background) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
-    const local = () => decodeProposal(canonical);
+    const local = () => analysis.explanation;
     void api
       .importedExplanation(canonical, signal)
       .catch(() => (signal.aborted ? undefined : local()))
@@ -83,9 +76,9 @@ export function SafeActivityDetails({
   return (
     <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
       {loading && <p role="status">Preparing transaction details…</p>}
-      {canonical && (semantic || intent?.kind === "batch") && (
+      {analysis && (semantic || intent?.kind === "batch") && (
         <TransactionIntentActions
-          proposal={canonical}
+          analysis={analysis}
           functionEvidence={functionEvidence}
           currency={currency}
         />
