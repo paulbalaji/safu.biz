@@ -9,8 +9,9 @@ import {
   editContact,
   loadContacts,
   removeContact,
-  repairContacts,
+  resetContacts,
   resolveContact,
+  retryContacts,
   updateContacts,
   validateContacts,
   type Contact,
@@ -93,11 +94,12 @@ describe("browser-local contacts", () => {
     const before = storage.value;
     const session = updateContacts(
       [],
+      [],
       false,
       (current) => addContact(current, contact(2)),
       storage,
     );
-    expect(session).toMatchObject({ contacts: [contact(2)], unreadable: true });
+    expect(session.state).toMatchObject({ contacts: [contact(2)], unreadable: true });
     expect(storage.value).toBe(before);
     expect(storage.writes).toBe(0);
 
@@ -108,9 +110,15 @@ describe("browser-local contacts", () => {
   it("keeps unavailable writes in the session without partial persistence", () => {
     const storage = new MemoryStorage();
     storage.failWrite = true;
-    const result = updateContacts([], false, (current) => addContact(current, contact(1)), storage);
-    expect(result.contacts).toEqual([contact(1)]);
-    expect(result.unavailable).toBe(true);
+    const result = updateContacts(
+      [],
+      [],
+      false,
+      (current) => addContact(current, contact(1)),
+      storage,
+    );
+    expect(result.state.contacts).toEqual([contact(1)]);
+    expect(result.state.unavailable).toBe(true);
     expect(storage.value).toBeNull();
     expect(storage.writes).toBe(0);
 
@@ -119,10 +127,10 @@ describe("browser-local contacts", () => {
     expect(loadContacts(storage)).toMatchObject({ contacts: [], unavailable: true });
   });
 
-  it("repairs only through the explicit repair operation", () => {
+  it("replaces unreadable bytes only through the explicit reset operation", () => {
     const storage = new MemoryStorage();
     storage.value = "not json";
-    const repaired = repairContacts([contact(1)], storage);
+    const repaired = resetContacts([contact(1)], storage);
     expect(repaired).toEqual({ contacts: [contact(1)] });
     expect(storage.writes).toBe(1);
     expect(loadContacts(storage)).toEqual({ contacts: [contact(1)] });
@@ -130,12 +138,13 @@ describe("browser-local contacts", () => {
 
   it("freshly merges other-chain writes and refuses stale edits and deletes", () => {
     const storage = new MemoryStorage();
-    repairContacts([contact(1)], storage);
+    resetContacts([contact(1)], storage);
     const stale = contact(1);
-    repairContacts([contact(1, 1, "Renamed elsewhere"), contact(2, 10)], storage);
+    resetContacts([contact(1, 1, "Renamed elsewhere"), contact(2, 10)], storage);
 
     expect(() =>
       updateContacts(
+        [stale],
         [stale],
         false,
         (current) => editContact(current, stale, { ...stale, name: "Mine" }),
@@ -143,20 +152,98 @@ describe("browser-local contacts", () => {
       ),
     ).toThrow(/changed in another tab/);
     expect(() =>
-      updateContacts([stale], false, (current) => removeContact(current, stale), storage),
+      updateContacts([stale], [stale], false, (current) => removeContact(current, stale), storage),
     ).toThrow(/changed in another tab/);
 
     const merged = updateContacts(
+      [stale],
       [stale],
       false,
       (current) => addContact(current, contact(3, 1)),
       storage,
     );
-    expect(merged.contacts).toEqual([
+    expect(merged.state.contacts).toEqual([
       contact(1, 1, "Renamed elsewhere"),
       contact(2, 10),
       contact(3, 1),
     ]);
+  });
+
+  it("retries session additions against a fresh store without dropping peer contacts", () => {
+    const storage = new MemoryStorage();
+    const baseline = [contact(1)];
+    resetContacts(baseline, storage);
+    storage.failWrite = true;
+    const session = updateContacts(
+      baseline,
+      baseline,
+      false,
+      (current) => addContact(current, contact(2)),
+      storage,
+    );
+    storage.failWrite = false;
+    resetContacts([contact(1), contact(3, 10)], storage);
+
+    const recovered = retryContacts(baseline, session.state.contacts, storage);
+    expect(recovered).toEqual({
+      state: { contacts: [contact(1), contact(3, 10), contact(2)] },
+      baseline: [contact(1), contact(3, 10), contact(2)],
+    });
+    expect(loadContacts(storage).contacts).toEqual([contact(1), contact(3, 10), contact(2)]);
+  });
+
+  it("keeps unreadable retry bytes intact until an explicit reset", () => {
+    const storage = new MemoryStorage();
+    const baseline = [contact(1)];
+    const session = [contact(1), contact(2)];
+    storage.value = "{peer-corruption";
+
+    const recovered = retryContacts(baseline, session, storage);
+    expect(recovered).toMatchObject({
+      state: { contacts: session, unreadable: true },
+      baseline,
+    });
+    expect(storage.value).toBe("{peer-corruption");
+    expect(storage.writes).toBe(0);
+
+    expect(resetContacts(session, storage)).toEqual({ contacts: session });
+    expect(loadContacts(storage).contacts).toEqual(session);
+  });
+
+  it("refuses conflicting peer edits without replacing valid saved bytes", () => {
+    const storage = new MemoryStorage();
+    const baseline = [contact(1)];
+    const session = [contact(1, 1, "My edit")];
+    const peer = [contact(1, 1, "Peer edit")];
+    resetContacts(peer, storage);
+    const before = storage.value;
+
+    const recovered = retryContacts(baseline, session, storage);
+    expect(recovered.state).toMatchObject({ contacts: session });
+    expect(recovered.state.warning).toMatch(/changed in another tab/);
+    expect(recovered.baseline).toEqual(baseline);
+    expect(storage.value).toBe(before);
+    expect(loadContacts(storage).contacts).toEqual(peer);
+  });
+
+  it("retains the fresh peer baseline across a failed retry write", () => {
+    const storage = new MemoryStorage();
+    const baseline = [contact(1)];
+    const session = [contact(1), contact(2)];
+    const peer = [contact(1), contact(3, 10)];
+    resetContacts(peer, storage);
+    storage.failWrite = true;
+
+    const failed = retryContacts(baseline, session, storage);
+    expect(failed.state).toMatchObject({
+      contacts: [contact(1), contact(3, 10), contact(2)],
+      unavailable: true,
+    });
+    expect(failed.baseline).toEqual(peer);
+
+    storage.failWrite = false;
+    const recovered = retryContacts(failed.baseline, failed.state.contacts, storage);
+    expect(recovered.state).toEqual({ contacts: [contact(1), contact(3, 10), contact(2)] });
   });
 
   it("edits identity safely, removes expected records, and orders local search inputs", () => {

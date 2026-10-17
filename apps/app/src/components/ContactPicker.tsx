@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useContacts } from "../contacts-context.js";
 import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import "./Contacts.css";
@@ -19,9 +19,11 @@ export function ContactPickerButton({
   testId: string;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
+        ref={trigger}
         type="button"
         className="button button-light contact-picker-button"
         data-testid={testId}
@@ -34,6 +36,7 @@ export function ContactPickerButton({
         <ContactPicker
           chainId={chainId}
           networkName={networkName}
+          trigger={trigger}
           onClose={() => setOpen(false)}
           onSelect={(address) => {
             onSelect(address);
@@ -48,15 +51,18 @@ export function ContactPickerButton({
 function ContactPicker({
   chainId,
   networkName,
+  trigger,
   onClose,
   onSelect,
 }: {
   chainId: number;
   networkName?: string | undefined;
+  trigger: RefObject<HTMLButtonElement | null>;
   onClose(): void;
   onSelect(address: string): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const contacts = useContacts().forChain(chainId);
   const term = query.trim().toLowerCase();
@@ -68,13 +74,13 @@ function ContactPicker({
     .slice(0, MAX_RESULTS);
   useEffect(() => {
     const element = dialog.current;
-    const previous = document.activeElement;
     element?.showModal();
+    search.current?.focus();
     return () => {
       element?.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      if (trigger.current?.isConnected) trigger.current.focus();
     };
-  }, []);
+  }, [trigger]);
   const backdrop = useDialogBackdrop(onClose);
   return (
     <dialog
@@ -101,6 +107,7 @@ function ContactPicker({
       </div>
       <label htmlFor="contact-picker-search">Search contacts</label>
       <input
+        ref={search}
         id="contact-picker-search"
         data-testid="contact-picker-search"
         type="search"
@@ -109,7 +116,6 @@ function ContactPicker({
         placeholder="Name or address"
         autoComplete="off"
         onChange={(event) => setQuery(event.target.value)}
-        autoFocus
       />
       {contacts.length === 0 ? (
         <p className="contact-picker-empty" data-testid="contact-picker-empty">

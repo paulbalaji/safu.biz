@@ -15,8 +15,9 @@ import {
   editContact,
   loadContacts,
   removeContact,
-  repairContacts,
+  resetContacts,
   resolveContact,
+  retryContacts,
   updateContacts,
   type Contact,
   type ContactStoreResult,
@@ -28,7 +29,8 @@ interface ContactsValue extends ContactStoreResult {
   add(input: unknown): void;
   edit(expected: Contact, input: unknown): void;
   remove(expected: Contact): void;
-  repair(): void;
+  retry(): void;
+  reset(): void;
 }
 
 const unavailable = () => {
@@ -41,7 +43,8 @@ const emptyValue: ContactsValue = {
   add: unavailable,
   edit: unavailable,
   remove: unavailable,
-  repair: unavailable,
+  retry: unavailable,
+  reset: unavailable,
 };
 const ContactsContext = createContext<ContactsValue>(emptyValue);
 
@@ -49,6 +52,7 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
   const initial = useMemo(() => loadContacts(), []);
   const [state, setState] = useState<ContactStoreResult>(initial);
   const stateRef = useRef(state);
+  const baseline = useRef(initial.warning ? [] : initial.contacts);
   const sessionOnly = useRef(initial.warning !== undefined);
   const sessionDirty = useRef(false);
   stateRef.current = state;
@@ -60,6 +64,7 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
       const current = loadContacts();
       sessionOnly.current = current.warning !== undefined;
       sessionDirty.current = false;
+      if (!current.warning) baseline.current = current.contacts;
       const next = current.warning ? { ...current, contacts: stateRef.current.contacts } : current;
       stateRef.current = next;
       setState(next);
@@ -69,11 +74,17 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const mutate = useCallback((operation: (contacts: readonly Contact[]) => Contact[]) => {
-    const result = updateContacts(stateRef.current.contacts, sessionOnly.current, operation);
-    sessionOnly.current = result.warning !== undefined;
-    sessionDirty.current = result.warning !== undefined;
-    stateRef.current = result;
-    setState(result);
+    const result = updateContacts(
+      stateRef.current.contacts,
+      baseline.current,
+      sessionOnly.current,
+      operation,
+    );
+    baseline.current = result.baseline;
+    sessionOnly.current = result.state.warning !== undefined;
+    sessionDirty.current = result.state.warning !== undefined;
+    stateRef.current = result.state;
+    setState(result.state);
   }, []);
   const add = useCallback(
     (input: unknown) => mutate((contacts) => addContact(contacts, input)),
@@ -88,8 +99,17 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
     (expected: Contact) => mutate((contacts) => removeContact(contacts, expected)),
     [mutate],
   );
-  const repair = useCallback(() => {
-    const result = repairContacts(stateRef.current.contacts);
+  const retry = useCallback(() => {
+    const result = retryContacts(baseline.current, stateRef.current.contacts);
+    baseline.current = result.baseline;
+    sessionOnly.current = result.state.warning !== undefined;
+    sessionDirty.current = result.state.warning !== undefined;
+    stateRef.current = result.state;
+    setState(result.state);
+  }, []);
+  const reset = useCallback(() => {
+    const result = resetContacts(stateRef.current.contacts);
+    if (!result.warning) baseline.current = result.contacts;
     sessionOnly.current = result.warning !== undefined;
     sessionDirty.current = result.warning !== undefined;
     stateRef.current = result;
@@ -103,9 +123,10 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
       add,
       edit,
       remove,
-      repair,
+      retry,
+      reset,
     }),
-    [state, add, edit, remove, repair],
+    [state, add, edit, remove, retry, reset],
   );
   return <ContactsContext.Provider value={value}>{children}</ContactsContext.Provider>;
 }

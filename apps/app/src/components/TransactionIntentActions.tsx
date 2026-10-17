@@ -147,9 +147,9 @@ export function TransactionIntentActions({
         ...new Set([
           root.target,
           ...root.arguments.flatMap((argument) =>
-            typeof argument.value === "string"
+            argument.type === "address" && typeof argument.value === "string"
               ? [argument.value]
-              : Array.isArray(argument.value)
+              : argument.type === "address[]" && Array.isArray(argument.value)
                 ? argument.value.filter((value): value is string => typeof value === "string")
                 : [],
           ),
@@ -199,6 +199,9 @@ export function TransactionIntentActions({
         <ul className="intent-contact-labels" data-testid="intent-contact-labels">
           {relatedContacts.map(({ address, contact }) => (
             <li key={address}>
+              <small className="contact-provenance" aria-label="Saved contact">
+                Saved
+              </small>{" "}
               <strong>{contact.name}</strong> <code>{address}</code>
             </li>
           ))}

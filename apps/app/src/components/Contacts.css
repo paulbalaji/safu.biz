@@ -132,6 +132,14 @@
   color: var(--muted);
 }
 
+.contact-provenance {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .contact-row-actions {
   display: flex;
   gap: 0.75rem;

@@ -15,6 +15,7 @@ import { summarizeTransaction } from "../src/transaction-summary.js";
 import { TransactionIntentActions } from "../src/components/TransactionIntentActions.js";
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
 import { activityFunctionCandidate } from "../src/activity-interpretation.js";
+import { ContactsProvider } from "../src/contacts-context.js";
 import {
   cloneImplementationPacket,
   implementation,
@@ -56,6 +57,28 @@ const directory = decodeFunctionCandidates(call.transaction.data, {
   complete: true,
   signatures: [{ signature: "claimRewards(uint256)", sourceRecordId: "1" }],
 });
+
+function withContact(address: string, run: () => string) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: () =>
+          JSON.stringify({
+            schemaVersion: "safu.contacts.v1",
+            contacts: [{ chainId: 1, address, name: "Saved contact" }],
+          }),
+      },
+    },
+  });
+  try {
+    return run();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
 
 describe("shared advisory transaction meanings", () => {
   it("gives Safe administrative encodings a consistent summary and named intent without asserting target identity", () => {
@@ -459,6 +482,43 @@ describe("compact upgrade and timelock interpretations", () => {
     expect(delegated.slice(0, delegated.indexOf("<details"))).toContain(
       "Delegatecall uses the caller&#x27;s storage",
     );
+  });
+
+  it("annotates declared addresses while keeping address-shaped bytes opaque and chain-scoped", () => {
+    const upgradeAbi = parseAbi(["function upgradeToAndCall(address implementation,bytes setup)"]);
+    const addressArgument = proposal(
+      encodeFunctionData({
+        abi: upgradeAbi,
+        functionName: "upgradeToAndCall",
+        args: [owner, "0x1234"],
+      }),
+    );
+    const payloadOnly = proposal(
+      encodeFunctionData({
+        abi: upgradeAbi,
+        functionName: "upgradeToAndCall",
+        args: ["0x4444444444444444444444444444444444444444", owner],
+      }),
+    );
+    const otherChain = createProposal({
+      chainId: 10,
+      safe: payloadOnly.safe,
+      transaction: payloadOnly.transaction,
+    });
+    const render = (input: ReturnType<typeof proposal>) =>
+      withContact(owner, () =>
+        renderToStaticMarkup(
+          <ContactsProvider>
+            <TransactionIntentActions proposal={input} />
+          </ContactsProvider>,
+        ),
+      );
+
+    const actualAddress = render(addressArgument);
+    expect(actualAddress).toContain("Saved contact");
+    expect(actualAddress).toContain(owner);
+    expect(render(payloadOnly)).not.toContain("Saved contact");
+    expect(render(otherChain)).not.toContain("Saved contact");
   });
 
   it("retains source ABI and directory alternatives secondarily, rederives args and refuses context substitution", () => {

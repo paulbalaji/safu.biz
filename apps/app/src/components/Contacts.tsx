@@ -68,8 +68,9 @@ export function Contacts({
         </span>
       </div>
       <p className="contacts-advisory">
-        Names are advisory. Safu always keeps the complete address visible and uses fresh Safe state
-        for owners and approval authority. These contacts are available to every Safe on this chain.
+        Names are advisory. Safu keeps complete addresses available for review before approval and
+        uses fresh Safe state for owners and approval authority. These contacts are available to
+        every Safe on this chain.
       </p>
       {book.warning && (
         <div className="contacts-warning" role="status" data-testid="contacts-storage-warning">
@@ -84,7 +85,8 @@ export function Contacts({
                 setEditing(undefined);
                 setDraft(emptyDraft);
               }
-              book.repair();
+              if (book.unreadable) book.reset();
+              else book.retry();
             }}
           >
             {book.unreadable ? "Reset saved contact data" : "Retry saving contacts"}
@@ -210,6 +212,7 @@ export function Contacts({
                         setEditing(undefined);
                         setDraft(emptyDraft);
                       }
+                      requestAnimationFrame(() => addName.current?.focus());
                     } catch (failure) {
                       message(failure);
                     }

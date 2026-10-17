@@ -25,6 +25,8 @@ const safe = getAddress(numberToHex(100, { size: 20 }));
 const owner = getAddress(numberToHex(101, { size: 20 }));
 const recipient = getAddress(numberToHex(102, { size: 20 }));
 const rawTarget = getAddress(numberToHex(103, { size: 20 }));
+const otherChainContact = getAddress(numberToHex(105, { size: 20 }));
+const dirtyContact = getAddress(numberToHex(106, { size: 20 }));
 const base = `/safes/31337/${safe}`;
 const server = createServer(async (request, response) => {
   const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
@@ -174,7 +176,7 @@ try {
             errors.push(`${engine.name()}/${width}: ${error.message}`),
           );
           await page.goto(origin);
-          await page.getByTestId("saved-safe-card").click();
+          await page.locator(`[data-testid=saved-safe-card][data-safe-address='${safe}']`).click();
           await settleAutomaticAccountReads(page);
           await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor();
 
@@ -188,6 +190,26 @@ try {
           await page.getByTestId("save-contact").click();
           await page.getByTestId("contacts-search").fill("recipient");
           await page.getByTestId("contact-row").filter({ hasText: recipient }).waitFor();
+          await page.getByTestId("contacts-search").fill("");
+          await page.getByTestId("contact-name").fill("Remove me");
+          await page.getByTestId("contact-address").fill(rawTarget);
+          await page.getByTestId("save-contact").click();
+          const removable = page.getByTestId("contact-row").filter({ hasText: rawTarget });
+          const removeButton = removable.getByTestId("remove-contact");
+          await removeButton.focus();
+          await removeButton.click();
+          await removable.waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () => document.querySelector("[data-testid=contact-name]") === document.activeElement,
+          );
+          assert.equal(
+            await page
+              .getByTestId("contact-name")
+              .evaluate((element) => element === document.activeElement),
+            true,
+            "Deleting the focused row restores focus to the add-contact name field",
+          );
+          await page.getByTestId("contacts-search").fill("recipient");
           assert.equal(calls.length, beforeContacts, "Contact CRUD and search perform no API work");
 
           await page.getByTestId("account-settings-nav").click();
@@ -198,7 +220,44 @@ try {
 
           await page.getByTestId("new-transaction").click();
           await page.getByTestId("interact-with-contract").click();
-          await page.getByTestId("choose-contract-contact").click();
+          const contractPicker = page.getByTestId("choose-contract-contact");
+          await contractPicker.focus();
+          await contractPicker.click();
+          assert.equal(
+            await page
+              .getByTestId("contact-picker-search")
+              .evaluate((element) => element === document.activeElement),
+            true,
+            "Opening the contact picker focuses local search",
+          );
+          await page.keyboard.press("Escape");
+          await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=choose-contract-contact]") ===
+              document.activeElement,
+          );
+          assert.equal(
+            await contractPicker.evaluate((element) => element === document.activeElement),
+            true,
+            "Escape restores the contact-picker trigger",
+          );
+          await contractPicker.click();
+          const pickerBounds = await page.getByTestId("contact-picker").boundingBox();
+          assert.ok(pickerBounds && (pickerBounds.x > 2 || pickerBounds.y > 2));
+          await page.mouse.click(2, 2);
+          await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=choose-contract-contact]") ===
+              document.activeElement,
+          );
+          assert.equal(
+            await contractPicker.evaluate((element) => element === document.activeElement),
+            true,
+            "Backdrop dismissal restores the contact-picker trigger",
+          );
+          await contractPicker.click();
           await page.getByTestId("contact-picker-search").fill("Recipient");
           await page.getByTestId("contact-picker-option").filter({ hasText: recipient }).click();
           assert.equal(await page.getByTestId("contract-target").inputValue(), recipient);
@@ -320,8 +379,76 @@ try {
             .filter({ hasText: "changed in another tab" })
             .waitFor();
 
+          await page.getByTestId("cancel-contact-edit").click();
+          await page.evaluate(() => {
+            const original = Storage.prototype.setItem;
+            Reflect.set(window, "restoreContactsStorage", () => {
+              Storage.prototype.setItem = original;
+              Reflect.deleteProperty(window, "restoreContactsStorage");
+            });
+            Storage.prototype.setItem = function (key: string, value: string) {
+              if (key === "safu.contacts.v1") throw new Error("Controlled storage refusal");
+              original.call(this, key, value);
+            };
+          });
+          await page.getByTestId("contact-name").fill("Session addition");
+          await page.getByTestId("contact-address").fill(rawTarget);
+          await page.getByTestId("save-contact").click();
+          await page.getByTestId("retry-save-contacts").waitFor();
+          await peer.evaluate(
+            ({ owner: currentOwner, recipient: currentRecipient, other: peerContact }) => {
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.contacts.v1",
+                  contacts: [
+                    { chainId: 31337, address: currentOwner, name: "Operations owner" },
+                    { chainId: 31337, address: currentRecipient, name: "Changed elsewhere" },
+                    { chainId: 10, address: peerContact, name: "Other-chain peer" },
+                  ],
+                }),
+              );
+            },
+            { owner, recipient, other: otherChainContact },
+          );
+          await page.evaluate(() => {
+            const restore: unknown = Reflect.get(window, "restoreContactsStorage");
+            if (typeof restore === "function") restore();
+          });
+          await page.getByTestId("retry-save-contacts").click();
+          await page.getByTestId("contacts-storage-warning").waitFor({ state: "hidden" });
+          const merged = await page.evaluate(() => localStorage.getItem("safu.contacts.v1"));
+          assert.ok(merged);
+          assert.ok(merged.includes(rawTarget), "Retry keeps the session addition");
+          assert.ok(merged.includes(otherChainContact), "Retry preserves an unrelated peer write");
+
+          await page.evaluate(() => {
+            const original = Storage.prototype.setItem;
+            Reflect.set(window, "restoreContactsStorage", () => {
+              Storage.prototype.setItem = original;
+              Reflect.deleteProperty(window, "restoreContactsStorage");
+            });
+            Storage.prototype.setItem = function (key: string, value: string) {
+              if (key === "safu.contacts.v1") throw new Error("Controlled storage refusal");
+              original.call(this, key, value);
+            };
+          });
+          await page.getByTestId("contact-name").fill("Dirty session addition");
+          await page.getByTestId("contact-address").fill(dirtyContact);
+          await page.getByTestId("save-contact").click();
+          await page.getByTestId("retry-save-contacts").waitFor();
           await peer.evaluate(() => localStorage.setItem("safu.contacts.v1", "{broken"));
-          await page.getByTestId("contacts-storage-warning").waitFor();
+          await page.evaluate(() => {
+            const restore: unknown = Reflect.get(window, "restoreContactsStorage");
+            if (typeof restore === "function") restore();
+          });
+          await page.getByTestId("retry-save-contacts").click();
+          await page.getByTestId("reset-contacts").waitFor();
+          assert.equal(
+            await page.evaluate(() => localStorage.getItem("safu.contacts.v1")),
+            "{broken",
+            "Retry leaves unreadable peer bytes untouched until explicit reset",
+          );
           await page.getByTestId("reset-contacts").click();
           const repaired = await page.evaluate(() => localStorage.getItem("safu.contacts.v1"));
           assert.ok(repaired);
@@ -332,6 +459,7 @@ try {
               : undefined,
             "safu.contacts.v1",
           );
+
           assert.equal(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,

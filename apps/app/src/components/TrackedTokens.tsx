@@ -734,11 +734,11 @@ export function TokenTransferReview({
       </h2>
       <dl>
         <div className="token-review-wide">
-          <dt>Token contract{tokenContact ? ` · ${tokenContact.name}` : ""}</dt>
+          <dt>Token contract{tokenContact ? ` · Saved: ${tokenContact.name}` : ""}</dt>
           <dd data-testid="token-review-contract">{snapshot.token}</dd>
         </div>
         <div className="token-review-wide">
-          <dt>Recipient{recipientContact ? ` · ${recipientContact.name}` : ""}</dt>
+          <dt>Recipient{recipientContact ? ` · Saved: ${recipientContact.name}` : ""}</dt>
           <dd data-testid="token-review-recipient">{recipient}</dd>
         </div>
       </dl>

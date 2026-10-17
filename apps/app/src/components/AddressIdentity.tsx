@@ -20,7 +20,12 @@ export function AddressIdentity({
       data-testid={testId}
     >
       {contact && (
-        <strong data-testid={testId ? `${testId}-name` : undefined}>{contact.name}</strong>
+        <>
+          <strong data-testid={testId ? `${testId}-name` : undefined}>{contact.name}</strong>
+          <small className="contact-provenance" aria-label="Saved contact">
+            Saved
+          </small>
+        </>
       )}
       <code>{compact ? `${address.slice(0, 6)}…${address.slice(-4)}` : address}</code>
     </span>

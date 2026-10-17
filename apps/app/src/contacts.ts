@@ -49,6 +49,11 @@ export interface ContactStoreResult {
   unavailable?: boolean;
 }
 
+export interface ContactSessionResult {
+  state: ContactStoreResult;
+  baseline: Contact[];
+}
+
 export const contactIdentity = (contact: Pick<Contact, "chainId" | "address">) =>
   `${contact.chainId}:${contact.address}`;
 
@@ -173,36 +178,133 @@ export function removeContact(contacts: readonly Contact[], expected: Contact): 
 
 export function updateContacts(
   session: readonly Contact[],
+  baseline: readonly Contact[],
   sessionOnly: boolean,
   operation: (contacts: readonly Contact[]) => Contact[],
   storage?: ContactStorage,
-): ContactStoreResult {
+): ContactSessionResult {
   const persisted = loadContacts(storage);
   const isolated = sessionOnly || persisted.warning !== undefined;
   const next = operation(isolated ? validateContacts(session) : persisted.contacts);
+  const acceptedBaseline = isolated ? validateContacts(baseline) : persisted.contacts;
   if (isolated)
     return {
-      contacts: next,
-      warning:
-        persisted.warning ??
-        "Contacts are available for this tab only. Browser storage could not save the list.",
-      ...(persisted.unreadable ? { unreadable: true } : {}),
-      ...(persisted.unavailable ? { unavailable: true } : {}),
+      state: {
+        contacts: next,
+        warning:
+          persisted.warning ??
+          "Contacts are available for this tab only. Browser storage could not save the list.",
+        ...(persisted.unreadable ? { unreadable: true } : {}),
+        ...(persisted.unavailable ? { unavailable: true } : {}),
+      },
+      baseline: acceptedBaseline,
     };
   try {
     const encoded = encodeContacts(next);
     storageOrBrowser(storage).setItem(CONTACTS_KEY, encoded.text);
-    return { contacts: encoded.contacts };
+    return { state: { contacts: encoded.contacts }, baseline: encoded.contacts };
   } catch {
     return {
-      contacts: next,
-      warning: "Contacts are available for this tab only. Browser storage could not save the list.",
-      unavailable: true,
+      state: {
+        contacts: next,
+        warning:
+          "Contacts are available for this tab only. Browser storage could not save the list.",
+        unavailable: true,
+      },
+      baseline: acceptedBaseline,
     };
   }
 }
 
-export function repairContacts(
+function mergeSessionChanges(
+  baseline: readonly Contact[],
+  session: readonly Contact[],
+  persisted: readonly Contact[],
+) {
+  const before = validateContacts(baseline);
+  const desired = validateContacts(session);
+  const merged = [...validateContacts(persisted)];
+  const desiredByIdentity = new Map(
+    desired.map((contact) => [contactIdentity(contact), contact] as const),
+  );
+  const beforeByIdentity = new Map(
+    before.map((contact) => [contactIdentity(contact), contact] as const),
+  );
+  const conflict = (): never => {
+    throw new AppError(
+      "Saved contacts changed in another tab. Your session contacts were kept and saved contacts were not replaced.",
+    );
+  };
+  for (const previous of before) {
+    const identity = contactIdentity(previous);
+    const next = desiredByIdentity.get(identity);
+    if (next && sameContact(previous, next)) continue;
+    const index = merged.findIndex((contact) => contactIdentity(contact) === identity);
+    const current = merged[index];
+    if (!next) {
+      if (!current) continue;
+      if (!sameContact(current, previous)) conflict();
+      merged.splice(index, 1);
+      continue;
+    }
+    if (!current) return conflict();
+    if (sameContact(current, next)) continue;
+    if (!sameContact(current, previous)) conflict();
+    merged[index] = next;
+  }
+  for (const next of desired) {
+    const identity = contactIdentity(next);
+    if (beforeByIdentity.has(identity)) continue;
+    const current = merged.find((contact) => contactIdentity(contact) === identity);
+    if (!current) merged.push(next);
+    else if (!sameContact(current, next)) conflict();
+  }
+  return validateContacts(merged);
+}
+
+export function retryContacts(
+  baseline: readonly Contact[],
+  session: readonly Contact[],
+  storage?: ContactStorage,
+): ContactSessionResult {
+  const acceptedBaseline = validateContacts(baseline);
+  const desired = validateContacts(session);
+  const persisted = loadContacts(storage);
+  if (persisted.warning)
+    return {
+      state: { ...persisted, contacts: desired },
+      baseline: acceptedBaseline,
+    };
+  let encoded: ReturnType<typeof encodeContacts>;
+  try {
+    encoded = encodeContacts(mergeSessionChanges(acceptedBaseline, desired, persisted.contacts));
+  } catch {
+    return {
+      state: {
+        contacts: desired,
+        warning:
+          "Saved contacts changed in another tab. Your session contacts were kept and saved contacts were not replaced.",
+      },
+      baseline: acceptedBaseline,
+    };
+  }
+  try {
+    storageOrBrowser(storage).setItem(CONTACTS_KEY, encoded.text);
+    return { state: { contacts: encoded.contacts }, baseline: encoded.contacts };
+  } catch {
+    return {
+      state: {
+        contacts: encoded.contacts,
+        warning:
+          "Contacts are available for this tab only. Browser storage could not save the list.",
+        unavailable: true,
+      },
+      baseline: persisted.contacts,
+    };
+  }
+}
+
+export function resetContacts(
   contacts: readonly Contact[],
   storage?: ContactStorage,
 ): ContactStoreResult {

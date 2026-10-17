@@ -88,7 +88,7 @@ export function NativeBatchReview({
                       </small>
                     )}
                     {meaningContact && (
-                      <small className="contact-label">{meaningContact.name}</small>
+                      <small className="contact-label">Saved · {meaningContact.name}</small>
                     )}
                     <code>
                       {meaning.recipient.slice(0, 6)}…{meaning.recipient.slice(-4)}
@@ -100,7 +100,9 @@ export function NativeBatchReview({
                   <span className="native-batch-label">
                     {payment.data === "0x" ? "Recipient" : "Target"}
                   </span>
-                  {targetContact && <strong className="contact-label">{targetContact.name}</strong>}
+                  {targetContact && (
+                    <strong className="contact-label">Saved · {targetContact.name}</strong>
+                  )}
                   <code data-testid="batch-review-recipient">{payment.to}</code>
                   <span className="native-batch-label">
                     Native base units: <code data-testid="batch-review-value">{payment.value}</code>
