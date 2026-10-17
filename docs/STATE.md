@@ -33,6 +33,17 @@ positions and simulated asset effects remain separate.
   workload, and activates no retained import or publication binding. Full
   200-sample/21-critical-operation qualification remains.
 
+- Settings prepares owner addition, replacement, removal and threshold changes
+  as canonical Safe self-calls. Exact ordered-owner/threshold/version/nonce drift
+  refuses guided signing or submission without rewriting the proposal. A checked
+  success refreshes policy only in the same selected account generation; the
+  verified submission outcome survives navigation separately. Independent review
+  reproduced a late-readback race, then cleared the fix and two regressions.
+  Local all-release contract tests, eight scenarios in each browser, full checks
+  and actual browser/Worker/owned-Anvil two-owner execution passed. See
+  [governance](safe-governance.md). Final restack, protected CI and release remain;
+  these tests establish neither a physical wallet nor public-chain activation.
+
 - Overview pending previews now show structured recipient, approval, operator or
   root-target context derived from canonical calldata analysis. Exact chain/address
   contact matches carry visible Saved provenance; full addresses and existing

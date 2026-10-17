@@ -190,8 +190,13 @@ the 24 browser cases now include zero, dust and large native balances.
       changes, before signing or submitting. Show requested threshold explicitly;
       never adapt signed calldata or promise an atomic owner-set snapshot. Require
       independent ABI/all-release contract oracles, held-response/browser controls
-      and an owned local execution with fresh policy readback. Research and design
-      are complete; implementation and all delivery gates remain.
+      and an owned local execution with fresh policy readback. Implementation,
+      all-release contract oracles, full local checks and eight scenarios in each
+      browser passed. Independent review reproduced a late manual policy-readback
+      race; the account-generation fix and regressions passed corrective review.
+      An actual browser/Worker/Anvil flow exchanged two EOA approval files,
+      simulated and executed once, checked ExecutionSuccess and read fresh policy.
+      Final restack, protected CI, release and physical-wallet proof remain.
 - [ ] Investigate native Safe `approveHash` confirmations separately from EOA
       signature files. Current imports explicitly count unsupported source types;
       source approval counts need not equal verified EOA quorum. First establish
