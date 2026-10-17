@@ -33,7 +33,8 @@ positions and simulated asset effects remain separate.
   action before the audit log and auxiliary publication controls. Complete current
   quorum makes optional collection and unsigned-preview controls secondary; errors,
   results, excluded-owner warnings, exports and exact data stay accessible. The
-  default fee action moves from 1413 to 919px at 390px and 775 to 459px at 1280px;
+  fee-payer panel starts at 919px instead of 1413px at 390px and 459px instead of
+  775px at 1280px; these are panel-top measurements, not button coordinates;
   this reduces scrolling without claiming a first-screen fit. Independent review
   identified configured publisher controls ahead of the action; the correction
   has an old-placement failure and passing controls in both browser engines.

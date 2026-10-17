@@ -138,8 +138,9 @@ the 24 browser cases now include zero, dust and large native balances.
       primary action now precede the audit log and auxiliary publication controls;
       complete-quorum collection and unsigned-preview options collapse while
       errors, results, excluded-owner warnings, exports and raw access remain.
-      Default action position improved from 1413 to 919px at 390px and from
-      775 to 459px at 1280px. Both native engines passed, including a configured
+      The fee-payer panel starts at 919px instead of 1413px at 390px and at
+      459px instead of 775px at 1280px. These are panel-top measurements, not
+      Execute-button coordinates. Both native engines passed, including a configured
       local publisher ordering regression; protected CI and rollout remain.
 - [ ] Add guided cancellation for an unconsumed transaction through a canonical
       same-nonce, zero-value self-call. Reuse normal Review, signatures, quorum,
