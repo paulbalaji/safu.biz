@@ -124,7 +124,7 @@ the 24 browser cases now include zero, dust and large native balances.
       PR and exact-main checks and deployed as Worker
       `547344b4-3d76-48d1-b6bf-f916f187deaa`. Both HTTPS origins serve matching
       assets; live Safe and canonical draft checks passed.
-- [ ] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
+- [x] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
       contract used by an existing Safe has a source record with no direct ABI but
       an exact 45-byte clone runtime and a source-matched implementation. Preserve
       the signed target, same-block code association, bounded lookup and explicit
@@ -132,8 +132,11 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation, full local checks, independent substrate review, public
       finalized/source verification and native/Chromium/WebKit consumer fixtures
       passed. Independent automatic-consumer and integration review passed;
-      PR #74 passed all seven checks and merged; exact-main checks, deployment
-      and live readback remain.
+      PR #74 passed all seven PR and exact-main checks and deployed as Worker
+      `d3ef9513-5f00-4556-815c-32cb7f758d02`. Both HTTPS origins serve matching
+      assets and returned complete synthetic rewards-call decoding through the
+      live implementation-ABI endpoint. Live Safe, draft and protected runtime
+      reads passed; retained imports and publication remain disabled.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
