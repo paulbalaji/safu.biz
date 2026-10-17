@@ -19,7 +19,8 @@ Safu keeps an imported account in view while moving between five destinations:
 - **Assets:** native, tracked and discovered tokens in one compact table, with contextual Send actions.
 - **Transactions:** Queue and History tabs, with offline Details and explicit Review.
 - **Contacts:** local names for recipients, owners and contracts, shared by Safes on the same chain.
-- **Settings:** local name, address, network, contract version, nonce and owners.
+- **Settings:** local name, address, network, contract version, nonce, owners and
+  [guided owner/threshold transactions](safe-governance.md).
 
 The account switcher, network, threshold snapshot and nonce remain visible. On
 small screens, the five destinations use bottom navigation. Compact account

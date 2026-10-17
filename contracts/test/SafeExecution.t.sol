@@ -27,7 +27,10 @@ abstract contract SafeExecutionTestBase is Test {
     uint256 private constant OWNER_ONE = 0xA11CE;
     uint256 private constant OWNER_TWO = 0xB0B;
     uint256 private constant OWNER_THREE = 0xCA701;
+    uint256 private constant OWNER_FOUR = 0xD00D;
+    uint256 private constant OWNER_FIVE = 0xE11E;
     address private constant RECIPIENT = address(0xBEEF);
+    address private constant SENTINEL_OWNER = address(1);
 
     Safe private safe;
     MultiSendCallOnly private multiSend;
@@ -149,6 +152,121 @@ abstract contract SafeExecutionTestBase is Test {
         _execute(transaction, signatures);
         assertEq(RECIPIENT.balance, 0);
         assertEq(safe.nonce(), 1);
+    }
+
+    function testGuidedOwnerGovernancePreservesLinkedListOrder() public {
+        address one = vm.addr(OWNER_ONE);
+        address two = vm.addr(OWNER_TWO);
+        address three = vm.addr(OWNER_THREE);
+        address four = vm.addr(OWNER_FOUR);
+        address five = vm.addr(OWNER_FIVE);
+
+        Transaction memory transaction =
+            _governance(abi.encodeCall(OwnerManager.addOwnerWithThreshold, (four, 2)), 0);
+        vm.recordLogs();
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_TWO)));
+        _assertOwnerEvent(vm.getRecordedLogs(), "AddedOwner(address)", four);
+        _assertOwners(four, one, two, three);
+        assertEq(safe.getThreshold(), 2);
+
+        transaction = _governance(abi.encodeCall(OwnerManager.swapOwner, (one, two, five)), 1);
+        vm.recordLogs();
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_THREE)));
+        Vm.Log[] memory swapLogs = vm.getRecordedLogs();
+        _assertOwnerEvent(swapLogs, "RemovedOwner(address)", two);
+        _assertOwnerEvent(swapLogs, "AddedOwner(address)", five);
+        _assertOwners(four, one, five, three);
+
+        transaction =
+            _governance(abi.encodeCall(OwnerManager.removeOwner, (SENTINEL_OWNER, four, 2)), 2);
+        vm.recordLogs();
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_THREE)));
+        _assertOwnerEvent(vm.getRecordedLogs(), "RemovedOwner(address)", four);
+        _assertOwners(one, five, three, address(0));
+
+        transaction = _governance(abi.encodeCall(OwnerManager.removeOwner, (one, five, 2)), 3);
+        vm.recordLogs();
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_THREE)));
+        _assertOwnerEvent(vm.getRecordedLogs(), "RemovedOwner(address)", five);
+        _assertOwners(one, three, address(0), address(0));
+
+        transaction = _governance(abi.encodeCall(OwnerManager.addOwnerWithThreshold, (two, 2)), 4);
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_THREE)));
+        _assertOwners(two, one, three, address(0));
+
+        transaction = _governance(abi.encodeCall(OwnerManager.removeOwner, (one, three, 2)), 5);
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_THREE)));
+        _assertOwners(two, one, address(0), address(0));
+
+        transaction = _governance(abi.encodeCall(OwnerManager.changeThreshold, (1)), 6);
+        vm.recordLogs();
+        assertTrue(_execute(transaction, _sign(_hash(transaction), OWNER_ONE, OWNER_TWO)));
+        _assertThresholdEvent(vm.getRecordedLogs(), 1);
+        assertEq(safe.getThreshold(), 1);
+        assertEq(safe.nonce(), 7);
+    }
+
+    function testGuidedGovernanceStalePredecessorHasNoEffect() public {
+        address[] memory beforeOwners = safe.getOwners();
+        vm.prank(address(safe));
+        vm.expectRevert(bytes("GS205"));
+        safe.removeOwner(SENTINEL_OWNER, beforeOwners[1], 2);
+        assertEq(safe.getOwners(), beforeOwners);
+        assertEq(safe.getThreshold(), 2);
+        assertEq(safe.nonce(), 0);
+    }
+
+    function testGuidedGovernanceRejectsReservedDuplicateAndInvalidThresholds() public {
+        address[] memory beforeOwners = safe.getOwners();
+        address[3] memory reserved = [address(0), SENTINEL_OWNER, address(safe)];
+        for (uint256 index; index < reserved.length; index++) {
+            vm.prank(address(safe));
+            vm.expectRevert(bytes("GS203"));
+            safe.addOwnerWithThreshold(reserved[index], 2);
+        }
+        vm.prank(address(safe));
+        vm.expectRevert(bytes("GS204"));
+        safe.addOwnerWithThreshold(beforeOwners[0], 2);
+        vm.prank(address(safe));
+        vm.expectRevert(bytes("GS201"));
+        safe.addOwnerWithThreshold(vm.addr(OWNER_FOUR), 5);
+        vm.prank(address(safe));
+        vm.expectRevert(bytes("GS202"));
+        safe.changeThreshold(0);
+        vm.prank(address(safe));
+        vm.expectRevert(bytes("GS201"));
+        safe.changeThreshold(4);
+        assertEq(safe.getOwners(), beforeOwners);
+        assertEq(safe.getThreshold(), 2);
+        assertEq(safe.nonce(), 0);
+    }
+
+    function testGuidedGovernanceRejectsInvalidReplacementWithoutEffect() public {
+        address[] memory beforeOwners = safe.getOwners();
+        address[4] memory invalid = [address(0), SENTINEL_OWNER, address(safe), beforeOwners[0]];
+        for (uint256 index; index < invalid.length; index++) {
+            vm.prank(address(safe));
+            vm.expectRevert(bytes(index == 3 ? "GS204" : "GS203"));
+            safe.swapOwner(beforeOwners[0], beforeOwners[1], invalid[index]);
+        }
+        assertEq(safe.getOwners(), beforeOwners);
+        assertEq(safe.getThreshold(), 2);
+        assertEq(safe.nonce(), 0);
+    }
+
+    function testGuidedGovernanceRejectsRemovingFinalOwner() public {
+        address[] memory owners = safe.getOwners();
+        vm.startPrank(address(safe));
+        safe.changeThreshold(1);
+        safe.removeOwner(owners[1], owners[2], 1);
+        safe.removeOwner(owners[0], owners[1], 1);
+        vm.expectRevert(bytes("GS202"));
+        safe.removeOwner(SENTINEL_OWNER, owners[0], 0);
+        vm.stopPrank();
+        assertEq(safe.getOwners().length, 1);
+        assertEq(safe.getOwners()[0], owners[0]);
+        assertEq(safe.getThreshold(), 1);
+        assertEq(safe.nonce(), 0);
     }
 
     function testInnerFailureCanConsumeNonceWithoutDestinationEffect() public {
@@ -307,6 +425,69 @@ abstract contract SafeExecutionTestBase is Test {
         }
         assertEq(outcomes, 1);
         assertEq(sawL2, _isL2());
+    }
+
+    function _assertOwnerEvent(Vm.Log[] memory logs, string memory signature, address owner)
+        private
+        view
+    {
+        bytes32 topic = keccak256(bytes(signature));
+        uint256 matches;
+        for (uint256 index; index < logs.length; index++) {
+            Vm.Log memory entry = logs[index];
+            if (
+                entry.emitter != address(safe) || entry.topics.length == 0
+                    || entry.topics[0] != topic
+            ) continue;
+            matches++;
+            if (entry.topics.length == 2) {
+                assertEq(address(uint160(uint256(entry.topics[1]))), owner);
+                assertEq(entry.data.length, 0);
+            } else {
+                assertEq(entry.topics.length, 1);
+                assertEq(abi.decode(entry.data, (address)), owner);
+            }
+        }
+        assertEq(matches, 1);
+    }
+
+    function _assertThresholdEvent(Vm.Log[] memory logs, uint256 expected) private view {
+        bytes32 topic = keccak256("ChangedThreshold(uint256)");
+        uint256 matches;
+        for (uint256 index; index < logs.length; index++) {
+            Vm.Log memory entry = logs[index];
+            if (
+                entry.emitter != address(safe) || entry.topics.length == 0
+                    || entry.topics[0] != topic
+            ) continue;
+            matches++;
+            assertEq(entry.topics.length, 1);
+            assertEq(abi.decode(entry.data, (uint256)), expected);
+        }
+        assertEq(matches, 1);
+    }
+
+    function _assertOwners(address first, address second, address third, address fourth)
+        private
+        view
+    {
+        address[] memory owners = safe.getOwners();
+        uint256 length = fourth != address(0) ? 4 : third != address(0) ? 3 : 2;
+        assertEq(owners.length, length);
+        assertEq(owners[0], first);
+        assertEq(owners[1], second);
+        if (length > 2) assertEq(owners[2], third);
+        if (length > 3) assertEq(owners[3], fourth);
+    }
+
+    function _governance(bytes memory data, uint256 nonce)
+        private
+        view
+        returns (Transaction memory transaction)
+    {
+        transaction.to = address(safe);
+        transaction.data = data;
+        transaction.nonce = nonce;
     }
 
     function _nativeTransfer() private pure returns (Transaction memory transaction) {

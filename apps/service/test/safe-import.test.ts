@@ -3,10 +3,12 @@ import {
   createPublicClient,
   custom,
   encodeAbiParameters,
+  keccak256,
   toFunctionSelector,
   zeroAddress,
 } from "viem";
-import { createProposal } from "@safu/core";
+import { privateKeyToAccount } from "viem/accounts";
+import { createProposal, safeTypedData } from "@safu/core";
 import { SAFE_IMPORT_LIMITS, safeImportPageSchema } from "@safu/core/safe-import";
 import { createApp } from "../src/index.js";
 import { readSafeImportPage } from "../src/safe-import.js";
@@ -118,6 +120,80 @@ describe("bounded optional Safe source activity", () => {
     expect(init?.redirect).toBe("manual");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic.key");
     expect(JSON.stringify(packet)).not.toContain("synthetic.key");
+  });
+  it("projects two maximum-confirmation rows through the handler without RPC or secret reflection", async () => {
+    const signer = privateKeyToAccount(
+      "0x1111111111111111111111111111111111111111111111111111111111111111",
+    );
+    const second = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, nonce: "1" },
+    });
+    const inputs = [proposal, second] as const;
+    const signatures = await Promise.all(
+      inputs.map((entry) => signer.signTypedData(safeTypedData(entry))),
+    );
+    const dates = inputs.map((_, rowIndex) =>
+      Array.from({ length: SAFE_IMPORT_LIMITS.confirmations }, (__, index) =>
+        new Date(
+          Date.parse(stamp) + (rowIndex * SAFE_IMPORT_LIMITS.confirmations + index) * 1000,
+        ).toISOString(),
+      ),
+    );
+    const rows = inputs.map((entry, rowIndex) => {
+      const signature = signatures[rowIndex];
+      const rowDates = dates[rowIndex];
+      if (!signature || !rowDates) throw new Error("Missing synthetic confirmation fixture");
+      return {
+        ...row(),
+        ...entry.transaction,
+        safeTxHash: entry.safeTxHash,
+        proposer: signer.address,
+        confirmations: rowDates.map((submissionDate) => ({
+          owner: signer.address,
+          signature,
+          signatureType: "EOA",
+          submissionDate,
+        })),
+      };
+    });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(source(rows)));
+    const { app, clientFactory } = fixture(fetcher);
+    const secret = "synthetic.private.header";
+    const result = await app.request(path, {}, { ...env, SAFE_API_KEY: secret });
+    expect(result.status).toBe(200);
+    const body = await result.text();
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThan(
+      SAFE_IMPORT_LIMITS.responseBytes,
+    );
+    expect(body).not.toContain(secret);
+    const packet = safeImportPageSchema.parse(JSON.parse(body));
+    expect(packet.rows).toHaveLength(2);
+    expect(packet.rows.flatMap((entry) => entry.source.approvalMetadata ?? [])).toHaveLength(
+      SAFE_IMPORT_LIMITS.confirmations * 2,
+    );
+    packet.rows.forEach((entry, rowIndex) => {
+      const signature = signatures[rowIndex];
+      const input = inputs[rowIndex];
+      const rowDates = dates[rowIndex];
+      if (!signature || !input || !rowDates)
+        throw new Error("Missing synthetic confirmation assertion fixture");
+      expect(entry.proposal).toEqual(input);
+      expect(entry.approvalCandidates).toHaveLength(SAFE_IMPORT_LIMITS.confirmations);
+      expect(entry.source.approvalMetadata).toEqual(
+        rowDates.map((submissionDate) => ({
+          owner: signer.address,
+          signatureHash: keccak256(signature),
+          submissionDate,
+        })),
+      );
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
+      `Bearer ${secret}`,
+    );
+    expect(clientFactory).not.toHaveBeenCalled();
   });
   it("uses history ordering and locally derived continuation; never follows returned URLs", async () => {
     const next = continuation();

@@ -2222,9 +2222,18 @@ async function main() {
       `Signed by ${signerLabel}`,
       "A preserved signature must name its signer, not the connected fee payer",
     );
+    const verifiedSignature = page.getByTestId("timeline-verified-signature");
+    await verifiedSignature
+      .getByRole("heading", {
+        name: `Owner signature verified for ${signerLabel}.`,
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(await verifiedSignature.getByTitle(first.owner, { exact: true }).count(), 1);
     assert.equal(
-      await page.locator(".approval-success h2").textContent(),
-      `Owner signature verified for ${signerLabel}.`,
+      await verifiedSignature.getByTitle(deployer.address, { exact: true }).count(),
+      0,
+      "The verified timeline event must retain its signer, not the connected fee payer",
     );
     await responsiveView(page, "review-signed-other-wallet");
     walletAccount = owners[0].address;

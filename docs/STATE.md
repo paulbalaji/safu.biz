@@ -3,18 +3,72 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #78](https://github.com/paulbalaji/safu.biz/pull/78),
-source `203bcabddb87b9982d12075e34a41807e76845c3`, Worker
-`fea689d9-4657-43bb-98a9-2ea19cc04b67`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #80](https://github.com/paulbalaji/safu.biz/pull/80),
+source `eb8ff1a87a6bf8116b0ac812ef3df0001d245d26`, Worker
+`bc4eb7df-2597-41a7-b070-b7c3f6de1fca`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. The shared canonical parser analysis and cross-Safe inbox are included,
-alongside Contacts, Overview source ages and foreground refresh deduplication. Retained imports and production publication remain disabled. This is
-read-only deployment evidence; physical-wallet and public transaction proof,
-positions and simulated asset effects remain separate.
+secret. This release includes queued owner approvals from PR #79, the compact
+mobile account shell, structured Overview counterparties and pending-queue
+conflict/gap context. The earlier shared parser analysis, cross-Safe inbox,
+Contacts, source ages and foreground refresh deduplication remain included.
+Retained imports and production publication remain disabled. This is read-only
+deployment evidence; physical-wallet and public transaction proof, positions and
+simulated asset effects remain separate.
+
+## Held backend qualification
+
+The integrated workflow runtime passed the complete local 347-request retained
+archive workload, including 21 critical operations and two persistent restarts.
+A fresh Cloudflare campaign passed seeding and restart verification but failed
+during the expiry/cleanup workload before complete evidence export. Resource
+teardown succeeded; eight independent authenticated GETs confirmed the collector,
+preview and all three namespaces were absent and the disabled parent routing
+matched its original fingerprint. Protected production readback remained on the
+release above with no archive or publisher bindings. This is a failed campaign,
+not complete CPU qualification. A separately measured distributed approval-metadata
+hotspot also remains held for optimization and additional coverage.
 
 ## Implemented
+
+- Guided on-chain rejection is built for unconsumed Queue proposals. It prepares a
+  separate canonical zero-value, empty-data Safe self-call at the same nonce;
+  target signatures never transfer. Normal Review, fresh owner/quorum/nonce
+  checks, explicit signing/submission and checked outcome monitoring remain in
+  place. The UI explains that only execution consumes the nonce and makes other
+  proposals stale. Nine additional native cases per browser pass, including held
+  cancellation/generation races and approval-loss recovery. Actual owned Anvil
+  execution passes across all eight pinned Safe/SafeL2 releases, including both
+  race orders, direct contract signature refusals and queued execution after a
+  predecessor. Independent core/UI/contract review and full local checks passed.
+  See [cancellation](safe-cancellation.md). Protected CI and rollout remain;
+  these are neither physical-wallet nor public-chain transaction proofs.
+
+- Review places current approval status and the relevant primary signing/execution
+  action before the audit log and auxiliary publication controls. Complete current
+  quorum makes optional collection and unsigned-preview controls secondary; errors,
+  results, excluded-owner warnings, exports and exact data stay accessible. The
+  fee-payer panel starts at 919px instead of 1413px at 390px and 459px instead of
+  775px at 1280px; these are panel-top measurements, not button coordinates;
+  this reduces scrolling without claiming a first-screen fit. Independent review
+  identified configured publisher controls ahead of the action; the correction
+  has an old-placement failure and passing controls in both browser engines.
+  Activity, quorum, draft-preview and Review-layout controls passed locally.
+  Protected CI and rollout remain.
+
+- A shared compact audit log is built for expanded Queue/History rows and the
+  Review action sidebar. It shows retained creator/signature dates, recovered
+  approvals and existing submission/checked-outcome state. Imported events remain
+  source-qualified; dates match exact owner/signature hashes, missing or conflicting
+  dates remain unknown, and unbound restored transaction references cannot become
+  checked execution events. The first four events are visible; additional events,
+  full addresses and raw signatures use disclosures. Existing signing, quorum and
+  receipt controls are unchanged and no new reads are added. Independent core/UI
+  corrective review, 17 focused timeline tests and Chromium/WebKit activity and
+  quorum fixtures passed locally. Protected CI and deployment remain. The changed
+  import metadata also requires a refreshed retained-archive qualification source
+  and maximum-size profiles before that separately held backend is activated.
 
 - Overview shows a compact conditional note for competing proposals at one nonce
   and the first gap in the imported pending queue. It uses existing bounded
@@ -23,8 +77,8 @@ positions and simulated asset effects remain separate.
   the corrected pending-queue wording has a mixed-history regression. Full local
   checks and all 58 Chromium/WebKit contexts passed after the correction. Final
   source retains the reviewed product behavior; native fixture readiness and
-  launcher corrections have separate local evidence. Protected CI and release
-  remain.
+  launcher corrections have separate local evidence. PR #80 and exact-main
+  checks passed; the verified rollout above includes this queue context.
 
 - A bounded personal Cloudflare instrumentation trial now verifies original-URL
   recovery for redacted Tail records and proven-empty streamed cleanup bodies.
@@ -34,6 +88,17 @@ positions and simulated asset effects remain separate.
   workload, and activates no retained import or publication binding. Full
   200-sample/21-critical-operation qualification remains.
 
+- Settings prepares owner addition, replacement, removal and threshold changes
+  as canonical Safe self-calls. Exact ordered-owner/threshold/version/nonce drift
+  refuses guided signing or submission without rewriting the proposal. A checked
+  success refreshes policy only in the same selected account generation; the
+  verified submission outcome survives navigation separately. Independent review
+  reproduced a late-readback race, then cleared the fix and two regressions.
+  Local all-release contract tests, eight scenarios in each browser, full checks
+  and actual browser/Worker/owned-Anvil two-owner execution passed. See
+  [governance](safe-governance.md). Final restack, protected CI and release remain;
+  these tests establish neither a physical wallet nor public-chain activation.
+
 - Overview pending previews now show structured recipient, approval, operator or
   root-target context derived from canonical calldata analysis. Exact chain/address
   contact matches carry visible Saved provenance; full addresses and existing
@@ -41,8 +106,8 @@ positions and simulated asset effects remain separate.
   calls retain the root target. No new lookup, wallet or authority path was added.
   Independent review, encoder/decoder controls, full local checks and 64 related
   browser contexts passed across supplied evidence; root reran the 52 Overview/Review
-  and eight account-workspace contexts on the integrated tree. Final restack,
-  protected CI and release remain.
+  and eight account-workspace contexts on the integrated tree. PR #80 and
+  exact-main checks passed; the verified rollout above includes these previews.
 
 - The mobile account shell uses a compact header and grid while retaining the
   full Safe name, network, address, owner/threshold snapshot, nonce and New action.
@@ -51,8 +116,8 @@ positions and simulated asset effects remain separate.
   Long names and storage-recovery warnings retain their content and may need more
   space. Independent review found a Review picker/New overlap; a one-declaration
   grid fix passes actual click-target regressions and independent corrective
-  review. Local checks and 58 browser cases passed; final restack, protected CI
-  and release remain.
+  review. Local checks and 58 browser cases passed. PR #80 and exact-main
+  checks passed; the verified rollout above includes this mobile shell.
 
 - App and CLI owner approval accept current or future nonces and refuse consumed
   nonces through one numeric policy. Queued assumptions stay visible; execution
@@ -60,8 +125,9 @@ positions and simulated asset effects remain separate.
   download marker survive refresh only while unconsumed and still owned.
   Independent core/generalist and integration reviews, full local checks, genuine
   signature/owned-Anvil controls and Chromium/WebKit quorum fixtures passed.
-  PR #79 passed all seven checks and merged. Exact-main checks, deployment and
-  physical-wallet proof remain.
+  PR #79 passed all seven checks and merged. PR #80 and exact-main checks
+  passed; the verified rollout above includes queued approvals. Physical-wallet
+  proof remains separate.
 
 - Home has compact saved-Safe selectors and a cross-Safe inbox over existing local
   snapshots, with exact transaction links, reference search, bounded summaries and

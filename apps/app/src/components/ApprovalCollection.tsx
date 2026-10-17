@@ -21,6 +21,7 @@ export interface ApprovalCollectionProps {
   entries: readonly OwnerSignature[];
   onEntriesChange: (entries: OwnerSignature[]) => void;
   disabled?: boolean | undefined;
+  compact?: boolean | undefined;
   onBusyChange?: (busy: boolean) => void;
   onMessage?: (message: string) => void;
   onExport?: (entries: readonly OwnerSignature[]) => void;
@@ -42,6 +43,11 @@ function snapshotIdentity(inspection: ProposalInspectionSnapshot | undefined) {
 
 export function ApprovalCollection(props: ApprovalCollectionProps) {
   const { proposal, inspection, ownSignature, disabled = false } = props;
+  const current = snapshotFor(proposal, inspection);
+  const [expanded, setExpanded] = useState(!props.compact);
+  const [rosterExpanded, setRosterExpanded] = useState(
+    () => !props.compact && (current?.owners.length ?? Number.POSITIVE_INFINITY) <= 8,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -53,7 +59,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   const entries = props.entries;
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
-  const current = snapshotFor(proposal, inspection);
   const snapshotKey = snapshotIdentity(current);
   const available = current !== undefined;
   const nonceRelation = current
@@ -91,7 +96,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     setBusy(false);
     live.current.onBusyChange?.(false);
   }, [proposal.safeTxHash, snapshotKey, disabled]);
-
   async function importFiles(files: readonly ApprovalFile[]) {
     if (files.length === 0 || disabled || !current) return;
     const token = ++revision.current;
@@ -235,11 +239,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           {available ? `${included.length} / ${current.threshold}` : `${combined.length} saved`}
         </span>
       </div>
-      <p className="collection-context" data-testid="approval-snapshot">
-        {current
-          ? `${included.length} current-owner ${included.length === 1 ? "approval" : "approvals"} checked against block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
-          : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
-      </p>
       {nonceRelation === "queued" && current && (
         <p className="collection-stale" data-testid="approval-queued">
           Queued nonce {proposal.transaction.nonce}; the Safe is currently at {current.nonce}.
@@ -257,30 +256,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         <p className="collection-stale" data-testid="approval-stale">
           The account check reports inconsistent nonce evidence. Refresh before executing.
         </p>
-      )}
-      {current && (
-        <details
-          className="collection-roster"
-          data-testid="owner-checklist"
-          open={current.owners.length <= 8}
-        >
-          <summary>Current owners ({current.owners.length})</summary>
-          <p className="collection-roster-note">
-            This checklist shows approvals collected in this tab, not signatures held elsewhere.
-          </p>
-          <ul
-            className="collection-owners"
-            aria-label="Current owners and approvals collected here"
-            tabIndex={0}
-          >
-            {current.owners.map((owner) =>
-              ownerRow(
-                owner,
-                combined.find((entry) => entry.owner === owner),
-              ),
-            )}
-          </ul>
-        </details>
       )}
       {props.connectedOwner && current && !current.owners.includes(props.connectedOwner) && (
         <p className="collection-connected-note" data-testid="connected-nonowner">
@@ -309,38 +284,76 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           </ul>
         </div>
       )}
-      <div
-        className={`collection-dropzone${dragging ? " dragging" : ""}`}
-        onDragOver={(event) => {
-          event.preventDefault();
-          if (!disabled && !busy && available) setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={drop}
+      <details
+        className="collection-manage"
+        data-testid="collection-manage"
+        open={!props.compact || expanded}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
       >
-        <p>Import approvals from other owners</p>
-        <span>
-          Choose or drop JSON approval files. Files are read locally; simulation shares the proposal
-          and approval quorum with Safu’s read service.
-        </span>
-        <input
-          id="approval-files"
-          data-testid="approval-files"
-          type="file"
-          multiple
-          accept=".json,application/json"
-          aria-label="Choose approval JSON files"
-          disabled={disabled || busy || !available}
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            void importFiles(files);
+        <summary hidden={!props.compact}>Manage owners and approval files</summary>
+        <p className="collection-context" data-testid="approval-snapshot">
+          {current
+            ? `${included.length} current-owner ${included.length === 1 ? "approval" : "approvals"} checked against block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
+            : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
+        </p>
+        {current && (
+          <details
+            className="collection-roster"
+            data-testid="owner-checklist"
+            open={rosterExpanded}
+            onToggle={(event) => setRosterExpanded(event.currentTarget.open)}
+          >
+            <summary>Current owners ({current.owners.length})</summary>
+            <p className="collection-roster-note">
+              This checklist shows approvals collected in this tab, not signatures held elsewhere.
+            </p>
+            <ul
+              className="collection-owners"
+              aria-label="Current owners and approvals collected here"
+              tabIndex={0}
+            >
+              {current.owners.map((owner) =>
+                ownerRow(
+                  owner,
+                  combined.find((entry) => entry.owner === owner),
+                ),
+              )}
+            </ul>
+          </details>
+        )}
+        <div
+          className={`collection-dropzone${dragging ? " dragging" : ""}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!disabled && !busy && available) setDragging(true);
           }}
-        />
-        <span className="collection-limits">
-          Up to 16 files, 1 MiB total and 256 entries per import.
-        </span>
-      </div>
+          onDragLeave={() => setDragging(false)}
+          onDrop={drop}
+        >
+          <p>Import approvals from other owners</p>
+          <span>
+            Choose or drop JSON approval files. Files are read locally; simulation shares the
+            proposal and approval quorum with Safu’s read service.
+          </span>
+          <input
+            id="approval-files"
+            data-testid="approval-files"
+            type="file"
+            multiple
+            accept=".json,application/json"
+            aria-label="Choose approval JSON files"
+            disabled={disabled || busy || !available}
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              void importFiles(files);
+            }}
+          />
+          <span className="collection-limits">
+            Up to 16 files, 1 MiB total and 256 entries per import.
+          </span>
+        </div>
+      </details>
       {error && (
         <p className="message error-message" role="alert" data-testid="approval-error">
           {error}
@@ -363,8 +376,8 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           <Icon name="arrowDown" />
         </button>
         <p>
-          This collection is kept in this tab. Download it before leaving or reloading. Only
-          current-owner approvals are exported; the account can change after this snapshot.
+          Kept in this tab—download before leaving or reloading. Exports include only owners in this
+          snapshot; ownership can change.
         </p>
       </div>
       {combined.length > 0 && (

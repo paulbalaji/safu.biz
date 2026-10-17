@@ -2,6 +2,7 @@ import {
   analyzeTransaction,
   type TransactionAnalysis,
   isAdministrativeIntentKind,
+  isSafeCancellationProposal,
   safeTokenSnapshotSchema,
   type SafeProposal,
   type SafeTokenSnapshot,
@@ -121,6 +122,13 @@ export function summarizeTransaction(
     status: candidate ? "candidate" : "raw",
     qualifiers,
   };
+  if (root.data === "0x" && root.to === proposal.safe && isSafeCancellationProposal(proposal))
+    return {
+      ...base,
+      title: "On-chain rejection",
+      secondary: `Replaces proposals at #${proposal.transaction.nonce}`,
+      qualifiers: ["Only one proposal at this nonce can execute"],
+    };
   if (root.operation === 1) {
     qualifiers.push("Runs target code in the Safe's context");
     if (root.value !== "0") qualifiers.push("Raw value is not forwarded");

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { zeroAddress, type Hex } from "viem";
+import { keccak256, zeroAddress, type Hex } from "viem";
 import {
   MAX_CALLDATA_BYTES,
   ownerSignatureSchema,
@@ -87,6 +87,11 @@ const candidate = z.unknown().transform((input, context) => {
   }
   return parsed.data;
 });
+const approvalMetadata = z.strictObject({
+  owner: nonzeroAddress,
+  signatureHash: hash,
+  submissionDate: date,
+});
 export const safeImportRowSchema = z
   .strictObject({
     proposal: proposalShape,
@@ -101,6 +106,8 @@ export const safeImportRowSchema = z
       blockNumber: uint.nullable(),
       submissionDate: date.nullable(),
       executionDate: date.nullable(),
+      proposer: nonzeroAddress.optional(),
+      approvalMetadata: array(approvalMetadata, SAFE_IMPORT_LIMITS.confirmations).optional(),
     }),
   })
   .superRefine((row, context) => {
@@ -182,6 +189,7 @@ const rawRowSchema = z.object({
   nonce: uint,
   safeTxHash: hash,
   confirmations: array(z.unknown(), SAFE_IMPORT_LIMITS.confirmations),
+  proposer: z.unknown().optional(),
   isExecuted: z.boolean(),
   isSuccessful: z.boolean().nullable(),
   transactionHash: hash.nullable(),
@@ -238,6 +246,7 @@ export function normalizeSafeImportPage(
           },
         });
         const approvalCandidates: OwnerSignature[] = [];
+        const importedApprovalMetadata: z.infer<typeof approvalMetadata>[] = [];
         let invalidApprovals = 0,
           unsupportedApprovals = 0;
         for (const confirmation of rawRow.confirmations) {
@@ -260,9 +269,16 @@ export function normalizeSafeImportPage(
             if (parsed.success) {
               const v = parsed.data.signature.slice(-2);
               const native = v === "1f" || v === "20";
-              if ((confirmation.signatureType === "ETH_SIGN") === native)
+              if ((confirmation.signatureType === "ETH_SIGN") === native) {
                 approvalCandidates.push(parsed.data);
-              else invalidApprovals++;
+                const submissionDate = date.safeParse(confirmation.submissionDate);
+                if (submissionDate.success)
+                  importedApprovalMetadata.push({
+                    owner: parsed.data.owner,
+                    signatureHash: keccak256(parsed.data.signature),
+                    submissionDate: submissionDate.data,
+                  });
+              } else invalidApprovals++;
             } else invalidApprovals++;
           }
         }
@@ -271,6 +287,7 @@ export function normalizeSafeImportPage(
           continue;
         }
         seen.add(proposal.safeTxHash);
+        const proposer = nonzeroAddress.safeParse(rawRow.proposer);
         rows.push({
           proposal,
           approvalCandidates,
@@ -284,6 +301,10 @@ export function normalizeSafeImportPage(
             blockNumber: rawRow.blockNumber?.toString() ?? null,
             submissionDate: rawRow.submissionDate,
             executionDate: rawRow.executionDate,
+            ...(proposer.success ? { proposer: proposer.data } : {}),
+            ...(importedApprovalMetadata.length > 0
+              ? { approvalMetadata: importedApprovalMetadata }
+              : {}),
           },
         });
       } catch {

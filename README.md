@@ -127,7 +127,10 @@ before clearing those approvals too. Ordinary links and browser unload remain
 outside this confirmation; download before leaving or reloading.
 Selecting the current account preserves its open review without additional reads.
 Its account overview reads the native balance, owners, and threshold. A guided
-Send → Review → Approval flow prepares a single call. Preparation and inspection
+Settings flow prepares [owner and threshold changes](docs/safe-governance.md)
+as normal reviewed Safe transactions, with explicit requested policy and drift
+checks before signing and execution. It does not update permissions directly.
+Send → Review → Approval prepares a single call. Preparation and inspection
 errors stay beside Review, retain inputs, and clear on editing or retry. Advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal

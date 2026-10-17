@@ -411,6 +411,17 @@ export function encodeExecuteTransaction(proposal: SafeProposal, packedSignature
   return encodeCanonicalExecuteTransaction(parseProposal(proposal), packedSignatures);
 }
 export {
+  SAFE_OWNER_SENTINEL,
+  SafeGovernanceBasisError,
+  safeGovernanceChangeSchema,
+  safeGovernancePlanSchema,
+  createSafeGovernancePlan,
+  assertSafeGovernanceBasis,
+  type SafeGovernanceChange,
+  type SafeGovernancePlan,
+} from "./safe-governance.js";
+export { createSafeCancellationProposal, isSafeCancellationProposal } from "./safe-cancellation.js";
+export {
   draftSimulationRequestSchema,
   draftSimulationResultSchema,
   simulateDraftSafeTransaction,

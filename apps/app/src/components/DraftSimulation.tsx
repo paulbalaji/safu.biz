@@ -13,10 +13,18 @@ interface Props {
   owners: readonly Address[];
   currentNonce: string;
   busy: boolean;
+  secondary?: boolean;
 }
 
 /** Advisory preview state is intentionally local and never passed to execution controls. */
-export function DraftSimulation({ proposal, owners, currentNonce, busy }: Props) {
+export function DraftSimulation({
+  proposal,
+  owners,
+  currentNonce,
+  busy,
+  secondary = false,
+}: Props) {
+  const [expanded, setExpanded] = useState(!secondary);
   const [sender, setSender] = useState(owners[0]);
   const queued = BigInt(proposal.transaction.nonce) > BigInt(currentNonce);
   const stale = BigInt(proposal.transaction.nonce) < BigInt(currentNonce);
@@ -86,53 +94,62 @@ export function DraftSimulation({ proposal, owners, currentNonce, busy }: Props)
 
   return (
     <section className="draft-simulation" data-testid="draft-simulation" aria-busy={pending}>
-      <div className="draft-simulation-heading">
-        <h2>Draft preview</h2>
-        <button
-          className="button secondary"
-          type="button"
-          onClick={() => void run()}
-          disabled={busy || pending || !sender || stale || (queued && !allowQueued)}
-        >
-          {pending ? "Simulating…" : result ? "Simulate again" : "Simulate draft"}
-        </button>
-      </div>
-      <p>Preview with hypothetical approval. Actual owner approvals are still required.</p>
-      <label className="draft-owner">
-        Simulated owner
-        <select
-          value={sender ?? ""}
-          disabled={busy || pending}
-          onChange={(event) => {
-            const selected = owners.find((owner) => owner === event.target.value);
-            if (selected) {
-              setSender(selected);
-              setResult(undefined);
-              setError(undefined);
-            }
-          }}
-        >
-          {owners.map((owner) => (
-            <option key={owner} value={owner}>
-              {owner.slice(0, 8)}…{owner.slice(-6)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {queued && (
-        <label className="draft-queued-assumption">
-          <input
-            type="checkbox"
-            checked={allowQueued}
-            disabled={pending || busy}
+      <details
+        className="draft-preview-options"
+        data-testid="draft-preview-options"
+        open={!secondary || expanded}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
+        <summary hidden={!secondary}>Draft preview (optional)</summary>
+        <div className="draft-simulation-heading">
+          <h2>Draft preview</h2>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => void run()}
+            disabled={busy || pending || !sender || stale || (queued && !allowQueued)}
+          >
+            {pending ? "Simulating…" : result ? "Simulate again" : "Simulate draft"}
+          </button>
+        </div>
+        <p>Preview with hypothetical approval. Actual owner approvals are still required.</p>
+        <label className="draft-owner">
+          Simulated owner
+          <select
+            value={sender ?? ""}
+            disabled={busy || pending}
             onChange={(event) => {
-              setAllowQueued(event.target.checked);
-              setResult(undefined);
+              const selected = owners.find((owner) => owner === event.target.value);
+              if (selected) {
+                setSender(selected);
+                setResult(undefined);
+                setError(undefined);
+              }
             }}
-          />
-          Assume queued nonce; earlier transactions are not applied
+          >
+            {owners.map((owner) => (
+              <option key={owner} value={owner}>
+                {owner.slice(0, 8)}…{owner.slice(-6)}
+              </option>
+            ))}
+          </select>
         </label>
-      )}
+        {queued && (
+          <label className="draft-queued-assumption">
+            <input
+              type="checkbox"
+              checked={allowQueued}
+              disabled={pending || busy}
+              onChange={(event) => {
+                setAllowQueued(event.target.checked);
+                setResult(undefined);
+              }}
+            />
+            Assume queued nonce; earlier transactions are not applied
+          </label>
+        )}
+      </details>
+      {pending && <p role="status">Draft preview in progress…</p>}
       {stale && <p>This transaction’s nonce has already been consumed.</p>}
       {error && (
         <p role="alert" className="message error">

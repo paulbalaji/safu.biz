@@ -12,7 +12,12 @@ import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit, type BrowserContext, type Page } from "playwright";
-import { createProposal, parseProposal, safeTypedData } from "@safu/core";
+import {
+  createProposal,
+  createSafeCancellationProposal,
+  parseProposal,
+  safeTypedData,
+} from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
   safeImportPageSchema,
@@ -20,7 +25,7 @@ import {
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { numberToHex, zeroAddress } from "viem";
+import { keccak256, numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 // Actual built app with controlled same-origin API responses and genuine local
@@ -66,6 +71,26 @@ const signatures = await Promise.all(
   })),
 );
 assert.ok(signatures[1]);
+const cancellation = createSafeCancellationProposal(proposal);
+const cancellationSignatures = await Promise.all(
+  [alice, bob].map(async (account) => ({
+    owner: account.address,
+    signature: await account.signTypedData(safeTypedData(cancellation)),
+  })),
+);
+assert.notEqual(cancellation.safeTxHash, proposal.safeTxHash);
+assert.deepEqual(cancellation.transaction, {
+  to: safe,
+  value: "0",
+  data: "0x",
+  operation: 0,
+  safeTxGas: "0",
+  baseGas: "0",
+  gasPrice: "0",
+  gasToken: zeroAddress,
+  refundReceiver: zeroAddress,
+  nonce: "7",
+});
 const mainRow: SafeImportRow = {
   proposal,
   approvalCandidates: [...signatures, { owner: alice.address, signature: signatures[1].signature }],
@@ -79,6 +104,12 @@ const mainRow: SafeImportRow = {
     blockNumber: null,
     submissionDate: "2026-10-16T01:00:00Z",
     executionDate: null,
+    proposer: alice.address,
+    approvalMetadata: signatures.map((entry, index) => ({
+      owner: entry.owner,
+      signatureHash: keccak256(entry.signature),
+      submissionDate: `2026-10-16T01:00:0${index + 1}Z`,
+    })),
   },
 };
 const competingRow: SafeImportRow = {
@@ -174,7 +205,21 @@ const tokenSetupReads: { scenario: string; document: string; chainId: number; sa
 const tokenSetupKeys = new Set<string>();
 const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
 const expandedWindowReads = new Set<number>();
+const densityScenarios = new Set([390, 1280].map((width) => `review-density-${width}`));
 const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
+// Each additional context has its own predeclared bound; the original 230/41
+// budgets below exclude only these exact names and remain unchanged.
+const cancellationCaps = new Map<string, number>([
+  ["rejection-current-390", 8],
+  ["rejection-current-1280", 6],
+  ["rejection-future", 6],
+  ["rejection-consumed", 6],
+  ["rejection-mismatch", 6],
+  ["rejection-held-cancel", 6],
+  ["rejection-held-home", 6],
+  ["rejection-held-generation", 6],
+  ["rejection-duplicate", 5],
+]);
 function expandedWindow(entry: { scenario: string; path: string; query: string }) {
   const query = new URLSearchParams(entry.query);
   return (
@@ -194,12 +239,15 @@ interface Scenario {
   name: string;
   mode: Mode;
   status: SafeImportPage["status"];
-  hold?: "source" | "inspect";
+  hold?: "source" | "inspect" | "draft";
   release?: () => void;
   entered?: boolean;
   discovery?: boolean;
   clock?: number;
   dateForegroundReturn?: boolean;
+  inspected?: unknown[];
+  inspectAborted?: boolean;
+  publications?: boolean;
 }
 const sourceReads = (scenario: Scenario) =>
   ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
@@ -278,6 +326,12 @@ async function start(
       documentRevision += 1;
   });
   page.setDefaultTimeout(10_000);
+  if (cancellationCaps.has(scenario.name)) {
+    page.on("requestfailed", (request) => {
+      if (new URL(request.url()).pathname === "/api/proposal/inspect")
+        scenario.inspectAborted = true;
+    });
+  }
   page.on("pageerror", (error) =>
     errors.push(`${scenario.name} (${new URL(page.url()).pathname}): ${error.message}`),
   );
@@ -316,7 +370,52 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    if (dateScenarios.has(scenario.name)) {
+    const cancellationCap = cancellationCaps.get(scenario.name);
+    if (cancellationCap !== undefined) {
+      const allowed = [
+        "/api/chains",
+        "/api/safe",
+        "/api/balance",
+        "/api/token-discovery",
+        "/api/proposal/inspect",
+      ];
+      assert.ok(
+        allowed.includes(url.pathname),
+        "Rejection never fetches indexed proposals or submits transactions",
+      );
+      const previous = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.ok(
+        previous.length < cancellationCap,
+        `Bounded rejection scenario ${scenario.name}: ${JSON.stringify(previous)}`,
+      );
+      assert.ok(
+        previous.filter((entry) => entry.path === url.pathname).length <
+          (url.pathname === "/api/chains" || url.pathname === "/api/balance" ? 2 : 1),
+        "No implicit rejection retry or duplicate account read",
+      );
+      assert.equal(
+        route.request().method(),
+        url.pathname === "/api/proposal/inspect" ? "POST" : "GET",
+      );
+      if (url.pathname === "/api/token-discovery") unsupportedTokenDiscoveryFixture(url);
+    } else if (densityScenarios.has(scenario.name)) {
+      assert.ok(
+        [
+          "/api/chains",
+          "/api/safe",
+          "/api/balance",
+          "/api/token-discovery",
+          "/api/proposal/inspect",
+          "/api/proposal/simulate-draft",
+          "/api/publications/config",
+        ].includes(url.pathname),
+      );
+      assert.ok(
+        ledger.filter((entry) => entry.scenario === scenario.name).length <
+          (scenario.name === "review-density-390" ? 8 : 7),
+        "Bounded setup, one publisher config, one Review inspection and one explicit narrow-screen draft refusal",
+      );
+    } else if (dateScenarios.has(scenario.name)) {
       assert.ok(
         ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname),
       );
@@ -361,7 +460,9 @@ async function start(
         (entry) =>
           entry.path !== "/api/token-discovery" &&
           !expandedWindow(entry) &&
-          !dateScenarios.has(entry.scenario),
+          !dateScenarios.has(entry.scenario) &&
+          !cancellationCaps.has(entry.scenario) &&
+          !densityScenarios.has(entry.scenario),
       ).length;
       assert.ok(
         existingClassReads < 230,
@@ -371,6 +472,7 @@ async function start(
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
+        ...(scenario.publications ? { headers: { "X-Safu-Publications": "1" } } : {}),
         json: {
           chains: [
             {
@@ -382,6 +484,35 @@ async function start(
           ],
         },
       });
+    if (url.pathname === "/api/publications/config") {
+      assert.equal(scenario.publications, true);
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.publication-config.v1",
+          mode: "local-only",
+          deployment: {
+            schemaVersion: "safu.publishers.v1",
+            chainId: 31337,
+            proposalPublisher: {
+              address: "0x1111111111111111111111111111111111111111",
+              runtimeHash: numberToHex(101, { size: 32 }),
+              deploymentBlock: "101",
+              deploymentBlockHash: numberToHex(201, { size: 32 }),
+            },
+            approvalPublisher: {
+              address: "0x2222222222222222222222222222222222222222",
+              runtimeHash: numberToHex(102, { size: 32 }),
+              deploymentBlock: "102",
+              deploymentBlockHash: numberToHex(202, { size: 32 }),
+            },
+            policy: { confirmations: 2, maxBlocksPerJob: 100 },
+          },
+          archiveAvailable: false,
+          discoveryAvailable: false,
+        },
+      });
+    }
     const requestedSafe = url.searchParams.get("address") ?? safe;
     const state = {
       chainId: 31337,
@@ -462,8 +593,33 @@ async function start(
               },
       });
     }
+    if (densityScenarios.has(scenario.name) && url.pathname === "/api/proposal/simulate-draft") {
+      assert.equal(scenario.name, "review-density-390");
+      assert.equal(scenario.hold, "draft");
+      assert.equal(
+        ledger.filter((entry) => entry.scenario === scenario.name && entry.path === url.pathname)
+          .length,
+        1,
+      );
+      scenario.entered = true;
+      await new Promise<void>((done) => {
+        scenario.release = done;
+      });
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "draft_rpc_failed", message: "Draft preview unavailable." } },
+      });
+    }
     if (url.pathname === "/api/proposal/inspect") {
       const next = parseProposal(route.request().postDataJSON());
+      if (cancellationCaps.has(scenario.name)) {
+        assert.deepEqual(
+          next,
+          cancellation,
+          "Actual POST must carry exactly the new canonical cancellation",
+        );
+        (scenario.inspected ??= []).push(next);
+      }
       if (scenario.hold === "inspect") {
         scenario.entered = true;
         await new Promise<void>((done) => {
@@ -540,6 +696,7 @@ async function openSaved(page: Page, name = "Treasury") {
   await page.getByTestId("safe-activity").waitFor();
   await frames(page);
 }
+const timelineScreenshots = new Set<number>();
 async function review(page: Page) {
   await page
     .locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`)
@@ -549,6 +706,38 @@ async function review(page: Page) {
   await page.waitForFunction(
     () => document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "2 / 2",
   );
+  const timeline = page.getByTestId("transaction-timeline");
+  assert.equal(await timeline.getByRole("heading", { name: "Audit log", exact: true }).count(), 1);
+  assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), 2);
+  assert.deepEqual(
+    await timeline
+      .locator("time")
+      .evaluateAll((elements) => elements.map((element) => element.getAttribute("datetime"))),
+    ["2026-10-16T01:00:00Z", "2026-10-16T01:00:01.000Z", "2026-10-16T01:00:02.000Z"],
+  );
+  assert.equal(await timeline.getByText("Approval reported", { exact: true }).count(), 0);
+  assert.equal(
+    await timeline.getByTitle(alice.address, { exact: true }).count(),
+    2,
+    "Reported creator and checked signer remain separate events",
+  );
+  assert.equal(await timeline.getByTitle(bob.address, { exact: true }).count(), 1);
+  const actor = timeline.locator(".transaction-timeline-actor").first();
+  const trigger = actor.locator("summary");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await actor.locator(":scope > code").isVisible(), true);
+  assert.equal(await actor.locator(":scope > code").textContent(), alice.address);
+  await page.keyboard.press("Enter");
+  assert.equal(await actor.locator(":scope > code").isVisible(), false);
+  const width = page.viewportSize()?.width;
+  if (output && width !== undefined && !timelineScreenshots.has(width)) {
+    await page.screenshot({
+      path: resolve(output, `timeline-review-${width}.png`),
+      fullPage: true,
+    });
+    timelineScreenshots.add(width);
+  }
 }
 async function fields(page: Page) {
   await revealExactTransactionFields(page);
@@ -637,6 +826,395 @@ async function activityReadFault(page: Page, enabled: boolean) {
 try {
   const activeBrowser = await (engine === "webkit" ? webkit : chromium).launch();
   browser = activeBrowser;
+  await [...cancellationCaps.keys()].reduce<Promise<void>>(async (previous, name) => {
+    await previous;
+    const width = name.endsWith("1280") ? 1280 : 390;
+    const context = await activeBrowser.newContext({
+      viewport: { width, height: 900 },
+      acceptDownloads: true,
+    });
+    try {
+      const scenario: Scenario = {
+        name,
+        mode: name === "rejection-future" ? "future" : "current",
+        status: "ok",
+      };
+      const duplicate = name === "rejection-duplicate";
+      const cancellationRow: SafeImportRow = {
+        ...competingRow,
+        proposal: cancellation,
+        source: {
+          isExecuted: false,
+          isSuccessful: null,
+          transactionHash: null,
+          blockNumber: null,
+          executionDate: null,
+          submissionDate: null,
+          approvalMetadata: [],
+        },
+      };
+      const pages = duplicate
+        ? [
+            sourcePage("pending"),
+            safeImportPageSchema.parse({
+              ...sourcePage("pending", 2),
+              rows: [cancellationRow],
+              examined: 1,
+              hasMore: false,
+              nextOffset: null,
+            }),
+            sourcePage("history"),
+          ]
+        : initialPages;
+      const page = await start(context, scenario, "saved", pages);
+      await openSaved(page);
+      const row = page.locator(
+        `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`,
+      );
+      await row.getByTestId("toggle-activity-summary").click();
+      const rejection = row.getByTestId("prepare-rejection");
+      if (duplicate) {
+        assert.equal(
+          await rejection.count(),
+          0,
+          "An existing exact rejection suppresses duplicate preparation for its competitors",
+        );
+        const existing = page.locator(
+          `[data-testid=safe-activity-row][data-proposal-hash="${cancellation.safeTxHash}"]`,
+        );
+        await existing.getByTestId("toggle-activity-summary").click();
+        assert.equal(await existing.getByTestId("prepare-rejection").count(), 0);
+        assert.match(await existing.innerText(), /On-chain rejection/);
+        assert.equal(
+          await page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row").count(),
+          3,
+          "Both original competitors remain beside the exact rejection",
+        );
+        assert.equal(inspectReads(scenario).length, 0);
+      } else {
+        await rejection.waitFor();
+        assert.equal(await rejection.isEnabled(), true);
+        if (name === "rejection-consumed") scenario.mode = "consumed";
+        if (name === "rejection-mismatch") scenario.mode = "mismatch";
+        if (name.startsWith("rejection-held-")) scenario.hold = "inspect";
+        await rejection.click();
+        if (scenario.hold) {
+          await assertEventually(() => scenario.entered === true);
+          await row.getByTestId("activity-review-pending").waitFor();
+          const release = scenario.release;
+          assert.ok(release);
+          if (name.endsWith("cancel")) await row.getByTestId("cancel-imported-proposal").click();
+          else if (name.endsWith("home")) await page.locator(".mobile-home").click();
+          else {
+            const peer = await context.newPage();
+            await peer.goto(`${origin}/blank`);
+            await peer.evaluate((key) => {
+              const stored = JSON.parse(localStorage.getItem(key) ?? "null");
+              localStorage.setItem(
+                key,
+                JSON.stringify({ ...stored, generation: "99999999-9999-4999-8999-999999999999" }),
+              );
+            }, activityKey);
+            await assertEventually(() => scenario.inspectAborted === true);
+            await peer.close();
+          }
+          await assertEventually(() => scenario.inspectAborted === true);
+          release();
+          await pause(100);
+          assert.equal(
+            await page.getByTestId("transaction-review").count(),
+            0,
+            "A late canceled inspection cannot admit a rejection",
+          );
+          assert.equal(await page.getByTestId("approval-count").count(), 0);
+          assert.equal(await page.getByTestId("activity-review-pending").count(), 0);
+        } else if (name === "rejection-consumed" || name === "rejection-mismatch") {
+          const failure = row.getByTestId("activity-review-error");
+          await failure.waitFor();
+          assert.match(
+            await failure.innerText(),
+            name === "rejection-consumed"
+              ? /already been consumed/
+              : /account check does not match this transaction/,
+          );
+          assert.equal(await page.getByTestId("transaction-review").count(), 0);
+        } else {
+          await page.getByTestId("transaction-review").waitFor();
+          assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "0 / 2");
+          const timeline = page.getByTestId("transaction-timeline");
+          assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), 0);
+          assert.equal(
+            await timeline.locator("time").count(),
+            0,
+            "Target source dates cannot be copied to the new proposal",
+          );
+          assert.equal(
+            (await page.getByTestId("proposal-hash").textContent())?.trim(),
+            cancellation.safeTxHash,
+          );
+          const notice = page.getByTestId("cancellation-review");
+          assert.match(await notice.innerText(), /On-chain rejection · #7/);
+          if (scenario.mode === "future") {
+            assert.match(
+              await notice.innerText(),
+              /Earlier transactions may change owners or the threshold/,
+            );
+            assert.equal(await page.getByTestId("approval-queued").count(), 1);
+          }
+          await revealExactTransactionFields(page);
+          await Object.entries(cancellation.transaction).reduce<Promise<void>>(
+            async (step, [field, value]) => {
+              await step;
+              const element = page.getByTestId(`review-${field}`);
+              assert.equal(
+                field === "data"
+                  ? await element.inputValue()
+                  : (await element.textContent())?.trim(),
+                field === "operation" ? "0 · CALL" : String(value),
+              );
+            },
+            Promise.resolve(),
+          );
+          if (name === "rejection-current-390") {
+            await page.getByTestId("approval-files").setInputFiles({
+              name: "wrong-target.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(JSON.stringify(signatures)),
+            });
+            await page.getByTestId("approval-error").waitFor();
+            assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "0 / 2");
+            assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), 0);
+            await page.getByTestId("approval-files").setInputFiles({
+              name: "rejection-approvals.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(JSON.stringify(cancellationSignatures)),
+            });
+            await page.waitForFunction(
+              () =>
+                document.querySelector("[data-testid=approval-count]")?.textContent?.trim() ===
+                "2 / 2",
+            );
+            assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), 2);
+            assert.equal(await timeline.locator("time").count(), 0);
+            const beforeExit = ledger.length;
+            await page.getByTestId("edit-transaction").click();
+            await page.getByTestId("review-exit-dialog").waitFor();
+            await page.getByTestId("stay-on-review").click();
+            assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "2 / 2");
+            const download = page.waitForEvent("download");
+            await page.getByTestId("export-signature").click();
+            const path = await (await download).path();
+            assert.ok(path);
+            assert.deepEqual(
+              JSON.parse(await readFile(path, "utf8")),
+              [...cancellationSignatures].sort((left, right) =>
+                left.owner.toLowerCase().localeCompare(right.owner.toLowerCase()),
+              ),
+            );
+            assert.equal(ledger.length, beforeExit, "Import, Stay and export add no requests");
+            await page.screenshot({
+              path: resolve(output, `rejection-review-${width}.png`),
+              fullPage: true,
+            });
+            await page.getByTestId("edit-transaction").click();
+            await page.getByTestId("safe-activity").waitFor();
+            assert.equal(
+              await page.getByTestId("review-exit-dialog").count(),
+              0,
+              "Downloaded approvals permit Back to transactions",
+            );
+          } else await page.screenshot({ path: resolve(output, `${name}.png`), fullPage: true });
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            true,
+          );
+        }
+        assert.deepEqual(scenario.inspected, [cancellation]);
+        assert.equal(inspectReads(scenario).length, 1);
+      }
+      assert.equal(sourceReads(scenario).length, 0);
+      measurements.push({
+        scenario: name,
+        width,
+        requests: ledger.filter((entry) => entry.scenario === name).length,
+        inspectAborted: scenario.inspectAborted ?? false,
+        cancellationHash: cancellation.safeTxHash,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+  await [390, 1280].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    const context = await activeBrowser.newContext({ viewport: { width, height: 900 } });
+    try {
+      const scenario: Scenario = {
+        name: `review-density-${width}`,
+        mode: "current",
+        status: "ok",
+        publications: true,
+      };
+      const page = await start(context, scenario);
+      const balance = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/balance",
+      );
+      const publicationConfig = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/publications/config",
+      );
+      await openSaved(page);
+      await Promise.all([(await balance).finished(), (await publicationConfig).finished()]);
+      await waitForQuiet(page);
+      await review(page);
+      const manage = page.getByTestId("collection-manage");
+      const draft = page.getByTestId("draft-preview-options");
+      assert.equal(await manage.getAttribute("open"), null);
+      assert.equal(await draft.getAttribute("open"), null);
+      assert.equal(
+        await page.getByTestId("transaction-data-disclosure").getAttribute("open"),
+        null,
+      );
+      assert.equal(
+        (await page.getByTestId("proposal-hash").textContent())?.trim(),
+        proposal.safeTxHash,
+      );
+      assert.equal(await page.locator(".collection-raw").getAttribute("open"), null);
+      assert.equal(await page.getByText(/Custom gas or refund settings/).isVisible(), true);
+      assert.equal(await page.getByTestId("submitted-transaction").count(), 0);
+      assert.equal(await page.getByTestId("export-signature").isVisible(), true);
+      const publicationControls = page.getByTestId("publication-controls");
+      await publicationControls.waitFor();
+      assert.equal(
+        await publicationControls.getByTestId("prepare-proposal-publication").isVisible(),
+        true,
+      );
+      assert.equal(
+        await publicationControls.getByTestId("prepare-approval-publication").isVisible(),
+        true,
+      );
+      const geometry = await page.evaluate(() => {
+        const status = document.querySelector("[data-testid=review-approval-status]");
+        const meaning = document.querySelector("[data-testid=transaction-explanation]");
+        const actions = document.querySelector("[data-testid=execution-actions]");
+        const timeline = document.querySelector("[data-testid=transaction-timeline]");
+        const publication = document.querySelector("[data-testid=publication-controls]");
+        if (!status || !meaning || !actions || !timeline || !publication)
+          throw new Error("Missing review regions");
+        return {
+          meaningY: meaning.getBoundingClientRect().top + scrollY,
+          actionY: actions.getBoundingClientRect().top + scrollY,
+          timelineY: timeline.getBoundingClientRect().top + scrollY,
+          publicationY: publication.getBoundingClientRect().top + scrollY,
+          statusBeforeAction: Boolean(
+            status.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+          actionBeforePublication: Boolean(
+            actions.compareDocumentPosition(publication) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+      assert.equal(geometry.overflow, false);
+      assert.equal(geometry.statusBeforeAction, true);
+      assert.equal(geometry.actionBeforePublication, true);
+      assert.ok(
+        geometry.actionY < geometry.publicationY,
+        "The primary Safe action precedes auxiliary onchain publication",
+      );
+      assert.ok(
+        geometry.actionY < geometry.timelineY,
+        "Next action precedes the detailed audit log",
+      );
+      if (width === 390)
+        assert.ok(
+          geometry.actionY < 1000,
+          "Default complete-quorum panel is above the previous 1413px baseline",
+        );
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: resolve(output, `review-density-${width}.png`),
+        fullPage: true,
+      });
+      if (width === 390) {
+        scenario.hold = "draft";
+        await draft.locator(":scope > summary").click();
+        await page.getByRole("button", { name: "Simulate draft", exact: true }).click();
+        await page.getByText("Draft preview in progress…", { exact: true }).waitFor();
+        await draft.locator(":scope > summary").click();
+        assert.equal(await draft.getAttribute("open"), null);
+        assert.equal(
+          await page.getByText("Draft preview in progress…", { exact: true }).isVisible(),
+          true,
+        );
+        await assertEventually(() => scenario.entered === true);
+        scenario.release?.();
+        await page.getByTestId("draft-simulation").getByRole("alert").waitFor();
+        assert.equal(
+          await draft.getAttribute("open"),
+          null,
+          "A closed optional preview does not hide its failure",
+        );
+        assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+      }
+      const before = ledger.length;
+      await manage.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await page.getByTestId("approval-files").isVisible(), true);
+      const roster = page.getByTestId("owner-checklist");
+      assert.equal(await roster.getAttribute("open"), null);
+      await roster.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await roster.getAttribute("open"), "");
+      await page.getByTestId("remove-approval").last().click();
+      await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+      assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
+      assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
+      assert.equal(
+        await page.getByRole("button", { name: "Simulate draft", exact: true }).isVisible(),
+        true,
+      );
+      await page.getByTestId("approval-files").setInputFiles({
+        name: "approvals.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(signatures)),
+      });
+      await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+      assert.equal(
+        await page.getByTestId("approval-files").isVisible(),
+        true,
+        "Quorum promotion preserves an already-open collection",
+      );
+      await manage.locator(":scope > summary").click();
+      assert.equal(await page.getByTestId("approval-files").isVisible(), false);
+      assert.equal(await page.getByTestId("export-signature").isVisible(), true);
+      await page.getByTestId("edit-transaction").click();
+      await page.getByTestId("review-exit-dialog").waitFor();
+      await page.getByRole("button", { name: "Stay", exact: true }).click();
+      assert.equal(
+        ledger.length,
+        before,
+        "Disclosures, local collection edits and the exit guard add no requests",
+      );
+      assert.equal(
+        ledger.filter(
+          (entry) => entry.scenario === scenario.name && entry.path === "/api/publications/config",
+        ).length,
+        1,
+        "Configured publication reads exactly one local config without discovery",
+      );
+      measurements.push({
+        scenario: scenario.name,
+        width,
+        ...geometry,
+        requests:
+          sourceReads(scenario).length +
+          ledger.filter(
+            (entry) => entry.scenario === scenario.name && entry.path !== "/api/safe-import",
+          ).length,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
   await [320, 390, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
     const context = await activeBrowser.newContext({

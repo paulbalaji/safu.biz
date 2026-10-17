@@ -54,18 +54,31 @@ native assets bypassing the preview limit and destination keyboard focus loss;
 the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
-      implement a bounded per-Safe SQLite Durable Object archive with capture-local
-      pages, exact-hash retrieval, fixed retention and late-write fencing. An earlier
-      source passed functional Cloudflare qualification, but 350 ms maximum
-      CPU exceeded its 250 ms gate. Current persistence/cleanup optimizations have
-      local evidence; fresh full qualification is still required. Timing-record
-      association and cleanup checks must also pass before activation; no public
-      archive is active. The bounded instrumentation trial now passes live original-
-      URL recovery and proven-empty cleanup framing: ten numeric observations
-      peaked at 27 ms, with no invalid records. Independent eight-read cleanup and
-      production readback passed. This older producer trial proves neither unique/
-      lossless delivery nor full optimized-source qualification; 200 distinct
-      samples and 21 successful critical operations remain required.
+      use bounded per-Safe SQLite captures, exact-hash retrieval, fixed retention
+      and late-write fencing. Earlier Cloudflare campaigns failed full qualification;
+      the integrated workflow runtime passed 347 native workerd/SQLite requests,
+      21 critical operations and two restarts. Its fresh Cloudflare campaign passed
+      232 seed and 10 restart requests but failed during expiry/cleanup, before
+      complete evidence export. Independent readback proved deletion of the
+      collector, preview and three namespaces, unchanged disabled parent routing
+      and unchanged production. Diagnose the safe failure code/partial ledger
+      before any rerun; no full CPU qualification or activation follows. The instrumentation-only trial passed original-URL
+      recovery and proven-empty cleanup framing (ten numeric observations, maximum
+      27 ms), independent resource deletion and unchanged production readback.
+      It proves neither unique/lossless delivery nor the full optimized workload.
+      Keep every numeric CPU observation within 250 ms, at least 200 distinct
+      samples and all 21 successful critical operations. No public archive is active.
+- [ ] Qualify distributed imported approval metadata separately from the retained
+      maximum-calldata case. A bounded native workerd/SQLite comparison on the
+      final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
+      but 10,640 metadata records distributed across all pages took 5.85 times
+      the median host wall time of 1,024 metadata records on the two late pages.
+      This is local elapsed time, not billed Worker CPU. Preserve the existing
+      20,400 distinct-owner candidate case and the 347-request/21-critical-operation
+      plan; review a bounded additional metadata case before making broader
+      qualification claims. Profile parsing, serialization and persistence before
+      deciding whether a runtime optimization is needed. Public activation stays
+      held until the supported cases pass the existing CPU and cleanup gates.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
@@ -111,7 +124,42 @@ the 24 browser cases now include zero, dust and large native balances.
       receipt evidence without repeating verbose source disclaimers. Preserve
       original signatures/source details in disclosures and never invent missing
       actors, timestamps or execution outcomes. Reuse existing approval and
-      execution controls, with responsive and refusal coverage.
+      execution controls, with responsive and refusal coverage. Built locally:
+      the shared Queue/History and Review timeline retains source attribution and
+      dates keyed to exact owner/signature bytes, distinguishes checked signatures
+      and receipts, and keeps full identities/raw signatures in disclosures.
+      Independent core/UI corrective review, 17 focused timeline tests, genuine
+      signature controls and Chromium/WebKit activity and quorum fixtures passed.
+      Protected CI and rollout remain; this is not yet released.
+- [ ] Compact Review around its next action. The default screenshot audit still
+      exposes an unsigned draft preview after a complete quorum, plus a long
+      duplicate owner/import/download panel below execution. Make optional stages
+      secondary when their work is complete, keep checked identities in the audit
+      log and preserve exact-data access, approval-loss guards and all refusals.
+      Put meaning, current approval state and the next action before secondary
+      panels on mobile; qualify current/queued/unsigned/complete/submitted states
+      and keyboard recovery before release. Built locally: status and the relevant
+      primary action now precede the audit log and auxiliary publication controls;
+      complete-quorum collection and unsigned-preview options collapse while
+      errors, results, excluded-owner warnings, exports and raw access remain.
+      The fee-payer panel starts at 919px instead of 1413px at 390px and at
+      459px instead of 775px at 1280px. These are panel-top measurements, not
+      Execute-button coordinates. Both native engines passed, including a configured
+      local publisher ordering regression; protected CI and rollout remain.
+- [ ] Add guided cancellation for an unconsumed transaction through a canonical
+      same-nonce, zero-value self-call. Reuse normal Review, signatures, quorum,
+      simulation and checked inclusion; explain competing proposals and the nonce
+      consumed by whichever executes first. Never call local removal rejection.
+      Require independent contract oracles, stale/changed-account refusals, exact
+      links and responsive end-to-end coverage before release. Built locally:
+      expanded Queue audit logs prepare the exact canonical replacement without
+      carrying target signatures. Nine native cases per browser cover current and
+      future nonces, consumed/mismatched inspections, duplicate suppression,
+      cancelled/obsolete reads and approval-loss guards. All eight pinned Safe and
+      SafeL2 releases passed actual local execution, both nonce race orders,
+      insufficient/wrong signatures and queued execution after a predecessor.
+      Independent core/UI/contract review and full local checks passed; protected
+      CI, deployment, physical-wallet and public-chain proof remain separate.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
@@ -191,21 +239,28 @@ the 24 browser cases now include zero, dust and large native balances.
       and combined checks. PR #78 and exact-main checks passed, then Worker
       `fea689d9-4657-43bb-98a9-2ea19cc04b67` deployed. Both HTTPS origins serve
       matching assets; live Safe/draft/token and protected runtime checks passed.
-- [ ] Allow owner approvals for imported future-nonce proposals while refusing
+- [x] Allow owner approvals for imported future-nonce proposals while refusing
       consumed nonces. Share numeric policy between app and CLI; keep execution
       strictly current, fresh owner checks, exact-hash isolation and visible queued
       assumptions. Implementation, independent core/generalist and integration
       review, full local checks, signature/Anvil controls and Chromium/WebKit
-      quorum fixtures passed. PR #79 passed all seven checks and merged;
-      exact-main checks and deployment remain.
+      quorum fixtures passed. PR #79 passed all seven checks and merged; PR #80
+      passed PR and exact-main checks and deployed this behavior as Worker
+      `bc4eb7df-2597-41a7-b070-b7c3f6de1fca`. Matching assets on both HTTPS
+      origins, live Safe/draft/token reads and protected runtime checks passed.
 - [ ] Add guided owner add/replace/remove and threshold changes in Settings,
       producing a literal Safe self-call through the normal Review flow. Preserve
       linked-list owner order and refuse policy drift, including same-nonce module
       changes, before signing or submitting. Show requested threshold explicitly;
       never adapt signed calldata or promise an atomic owner-set snapshot. Require
       independent ABI/all-release contract oracles, held-response/browser controls
-      and an owned local execution with fresh policy readback. Research and design
-      are complete; implementation and all delivery gates remain.
+      and an owned local execution with fresh policy readback. Implementation,
+      all-release contract oracles, full local checks and eight scenarios in each
+      browser passed. Independent review reproduced a late manual policy-readback
+      race; the account-generation fix and regressions passed corrective review.
+      An actual browser/Worker/Anvil flow exchanged two EOA approval files,
+      simulated and executed once, checked ExecutionSuccess and read fresh policy.
+      Final restack, protected CI, release and physical-wallet proof remain.
 - [ ] Investigate native Safe `approveHash` confirmations separately from EOA
       signature files. Current imports explicitly count unsupported source types;
       source approval counts need not equal verified EOA quorum. First establish
@@ -218,13 +273,33 @@ the 24 browser cases now include zero, dust and large native balances.
       mixed signatures and persistence semantics. Implement usable automatic
       verification in selected Review/import only with explicit RPC budgets and
       fresh mixed-quorum checks; avoid a manual status-only check button.
+- [ ] Refresh visible transaction queues automatically without clearing saved
+      snapshots. Source inspection confirms the current finite initial scheduler
+      skips a category whenever any page of that kind is retained, irrespective
+      of age. Initial import is automatic, but newly proposed transactions can
+      remain absent until explicit refresh/reset. Define a bounded freshness
+      window and refresh only the selected visible account's source window;
+      reuse private worker jobs, preserve historical evidence, peer approvals,
+      download/loss guards and generation fences. Keep fresh visits request-free,
+      stop hidden/obsolete work, deduplicate foreground/tab work and avoid retry
+      loops after unavailable/rate-limited responses. Missing or partial source
+      pages must not assert that a proposal was cancelled or no work exists.
+      Qualify fresh/stale/held/error/removal/reimport and activity-changing-during-
+      Review cases with fixed API budgets and no automatic wallet operation.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
       observed nonce blockers, broadcast references and checked receipts; source
       approval candidates and execution flags never establish readiness.
-- [ ] Add a concise transaction timeline with source-qualified creation/signature
-      dates, publication records, checked receipts, failures and replacement conflicts.
+- [ ] Carry retained cold-link source events into the audit timeline only after
+      defining conflict handling across multiple observations. Match exact proposal,
+      owner and signature bytes; inconsistent creator/signing dates remain unknown.
+      Existing raw retained provenance remains accessible. This must not create a
+      signing time from retrieval time or turn source outcomes into checked receipts.
+- [ ] Extend the compact transaction audit timeline with production publication
+      records and replacement conflicts after those workflows are activated.
+      Imported creation/signature metadata and checked execution events are built
+      in the timeline milestone above; activation remains separate.
 - [x] Make imported activity easier to scan using existing source dates: compact
       pending ages and History date groups, with an explicit unknown-date state.
       Keep nonce ordering and source provenance; a reported date must not imply a
@@ -244,7 +319,7 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] After durable cold-link retrieval, add optional transaction context,
       opt-in reminders and reusable payment/batch templates. Keep confidential notes
       out of public chain/bucket records.
-- [ ] Compact the mobile account shell before adding more Overview content.
+- [x] Compact the mobile account shell before adding more Overview content.
       Preserve account context, Your Safes/New actions, all warnings and fixed
       navigation; reduce repeated heading/status space so portfolio, pending work
       and the first asset are reachable earlier. Ordinary 320/390px fixtures now
@@ -253,21 +328,24 @@ the 24 browser cases now include zero, dust and large native balances.
       and read ledgers remain. Independent review reproduced a Review picker/New
       overlap; the grid correction passes red/green hit-target regressions.
       All 58 browser cases, local checks, tests and independent corrective review
-      passed. Final restack, protected CI and release remain.
-- [ ] Carry structured recipient/spender/target context into Overview transaction
+      passed. PR #80 and exact-main checks passed; the verified release below
+      includes this mobile shell.
+- [x] Carry structured recipient/spender/target context into Overview transaction
       previews, using existing chain-scoped contacts and exact addresses. Avoid
       parsing display strings, unbounded administrative arguments or new lookups.
       Implementation, independent review, 402 encoder/decoder address controls,
       full local checks and integrated Chromium/WebKit layout, contact and popup
-      ledgers passed. Labels retain Saved provenance and full addresses. Final
-      restack, protected CI and release remain.
-- [ ] Deliver compact nonce-ordering context for competing pending proposals and
+      ledgers passed. Labels retain Saved provenance and full addresses. PR #80
+      and exact-main checks passed; the verified release below includes this context.
+- [x] Deliver compact nonce-ordering context for competing pending proposals and
       the first gap in the imported queue. The implementation preserves numeric
       ordering, exact-hash links, three visible summaries and mobile density, with
       no new request or readiness claim. Independent review found and corrected
       wording when history contains a nonce absent from the pending queue. Full
       local checks and all 58 corrected-source Chromium/WebKit contexts passed.
-      Protected CI and release remain.
+      PR #80 and exact-main checks passed, then Worker
+      `bc4eb7df-2597-41a7-b070-b7c3f6de1fca` deployed. Both HTTPS origins serve
+      matching built assets; live Safe/draft/token and protected runtime checks passed.
 - [ ] Evaluate concise portfolio observation context from accepted balance blocks
       and price timestamps. Mixed observations need honest ranges; retain this
       only if responsive review confirms it improves clarity without excess copy.
@@ -300,7 +378,9 @@ the 24 browser cases now include zero, dust and large native balances.
       the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
       app asset responses still require revalidation. Preserve HTML revalidation,
       API no-store, security headers and missing-file/SPA fallback behavior; verify
-      real Worker responses and repeat navigation before rollout.
+      real Worker responses and repeat navigation before rollout. The minimal
+      middleware change is built and independently reviewed; actual local Worker
+      headers and Chromium/WebKit warm revisits pass. Protected release remains.
 - [ ] Measure transfer and startup costs alongside parser computation: record
       raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
       on both production origins, cold/warm route waterfalls and large import/
@@ -310,6 +390,14 @@ the 24 browser cases now include zero, dust and large native balances.
       request or archive must enforce decompressed byte/row limits and bounded
       CPU. Preserve progressive rendering, cancellation and validation. Compare
       before/after transfer size and latency on representative mobile connections.
+      A six-context local Chromium measurement at 390px now records useful Overview
+      at 87.9ms median normally and 330.5ms with CDP 4x CPU throttling. The latter
+      spends 219.2ms in script work; the 904,772-byte main script is 213,130 bytes
+      with fixture Brotli-11. A separate warm navigation with fixture immutable
+      caching transfers zero asset bytes. These are loopback/M3 Pro measurements,
+      not production or phone latency. Next, qualify one Review lazy-boundary A/B;
+      preserve direct routes, the eager authority path and existing request ledgers,
+      and retain it only for a measured cold improvement.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.

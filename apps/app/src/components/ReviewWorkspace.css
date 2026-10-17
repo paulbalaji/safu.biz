@@ -49,13 +49,21 @@
 }
 .review-page .review-grid {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-  grid-template-areas: none;
+  grid-template-areas: "meaning actions" "preview actions";
+  grid-template-rows: auto 1fr;
   gap: 16px;
 }
 .review-page .review-main {
-  grid-area: auto;
+  grid-area: meaning;
+}
+.review-page .review-preview {
+  grid-area: preview;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
 }
 .review-page .review-actions {
+  grid-area: actions;
   min-width: 0;
   display: grid;
   align-content: start;
@@ -131,6 +139,8 @@
 @media (max-width: 1049px) {
   .review-page .review-grid {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "meaning" "actions" "preview";
+    grid-template-rows: auto;
   }
 }
 @media (max-width: 600px) {

@@ -303,6 +303,14 @@ async function imports(page: Page, count: 1 | 2) {
     count,
   );
   await frames(page);
+  const timeline = page.getByTestId("transaction-timeline");
+  assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), count);
+  assert.equal(await timeline.locator("time").count(), 0, "Files do not invent signing dates");
+  await Promise.all(
+    signatures.slice(0, count).map(async (entry) => {
+      assert.equal(await timeline.getByTitle(entry.owner, { exact: true }).count(), 1);
+    }),
+  );
 }
 async function connect(page: Page, execution: boolean, expected = true) {
   const trigger = execution
@@ -448,6 +456,26 @@ try {
       "1 / 2",
       "Duplicate owner is one approval",
     );
+    const ownerChecklist = page.getByTestId("owner-checklist");
+    const ownerList = ownerChecklist.getByRole("list", {
+      name: "Current owners and approvals collected here",
+    });
+    assert.equal(await ownerChecklist.getAttribute("open"), "");
+    await ownerList.focus();
+    await imports(page, 2);
+    assert.equal(
+      await ownerChecklist.getAttribute("open"),
+      "",
+      "Completing quorum preserves an already-open owner roster",
+    );
+    assert.equal(await ownerList.isVisible(), true);
+    assert.equal(
+      await ownerList.evaluate((list) => list === document.activeElement),
+      true,
+      "Completing quorum retains focus in the open owner roster",
+    );
+    await page.getByTestId("remove-approval").last().click();
+    await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
     const signatureDetails = page.getByText("View collected signature data", { exact: true });
     await signatureDetails.click();
     await page.getByTestId("signature-output").focus();

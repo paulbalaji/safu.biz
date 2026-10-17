@@ -258,6 +258,12 @@ jobs:
         run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
       - name: Run app:quorum-actions (WebKit)
         run: SAFU_QUORUM_BROWSER=webkit SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions-webkit" pnpm app:quorum-actions
+      - name: Check guided owner and threshold changes, refusals and readback races
+        run: SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance" pnpm app:safe-governance
+      - name: Check guided governance in WebKit
+        run: SAFU_GOVERNANCE_BROWSER=webkit SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance-webkit" pnpm app:safe-governance
+      - name: Execute guided governance through the browser and Worker on an owned chain
+        run: SAFU_GOVERNANCE_WORKER_REPORT="$RUNNER_TEMP/safu-governance-worker.json" pnpm app:safe-governance-worker
       - name: Run app:safe-activity
         run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
       - name: Run app:safe-activity (WebKit)

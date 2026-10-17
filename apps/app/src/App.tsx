@@ -31,6 +31,11 @@ import { ContractInteraction } from "./components/ContractInteraction.js";
 import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import {
   analyzeTransaction,
+  assertSafeGovernanceBasis,
+  createSafeGovernancePlan,
+  createSafeCancellationProposal,
+  parseProposal,
+  isSafeCancellationProposal,
   isAdministrativeIntentKind,
   createTokenTransferProposal,
   proposalNonceRelation,
@@ -44,6 +49,9 @@ import {
   type SafeProposal,
   type SafeStateSnapshot,
   type SafeBalanceSnapshot,
+  SafeGovernanceBasisError,
+  type SafeGovernanceChange,
+  type SafeGovernancePlan,
 } from "@safu/core";
 import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
@@ -109,6 +117,8 @@ import {
 import { recoverTransactionInput, type TransactionInputRecovery } from "./transaction-input.js";
 import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
 import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
+import { TransactionTimeline } from "./components/TransactionTimeline.js";
+import type { TimelineSource } from "./transaction-timeline.js";
 import {
   prepareBrowserExecution,
   submitBrowserExecution,
@@ -135,9 +145,9 @@ import { WalletChooser } from "./components/WalletChooser.js";
 import { SafePicker } from "./components/SafePicker.js";
 import { Contacts } from "./components/Contacts.js";
 import { ContactPickerButton } from "./components/ContactPicker.js";
-import { AddressIdentity } from "./components/AddressIdentity.js";
 import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
+import { SafeGovernance, SafeGovernanceReview } from "./components/SafeGovernance.js";
 import {
   TrackedTokens,
   TokenTransferReview,
@@ -174,8 +184,7 @@ type ReviewExitIntent =
   | { kind: "home" }
   | { kind: "add" }
   | { kind: "manage" };
-interface ImportedActivityReview {
-  hash: string;
+interface ImportedActivityReview extends TimelineSource {
   retrievedAt: string;
   invalidApprovals: number;
   unsupportedApprovals: number;
@@ -262,6 +271,10 @@ export function App() {
   useEffect(() => setContractDraft(emptyContractDraft()), [safe?.chainId, safe?.safe]);
   const [proposal, setProposal] = useState<SafeProposal>();
   const [inspection, setInspection] = useState<ProposalInspectionSnapshot>();
+  const [governanceReview, setGovernanceReview] = useState<{
+    plan: SafeGovernancePlan;
+    invalid: boolean;
+  }>();
   const [wallet, setWallet] = useState<WalletIdentity>();
   const [walletDiscovery, setWalletDiscovery] = useState<WalletDiscoverySnapshot>({ wallets: [] });
   const discovery = useRef<WalletDiscovery | undefined>(undefined);
@@ -324,7 +337,7 @@ export function App() {
   const [newTransactionOpen, setNewTransactionOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [proposalSource, setProposalSource] = useState<
-    "compose" | "contract" | "batch" | "import" | "activity"
+    "compose" | "contract" | "batch" | "import" | "activity" | "settings" | "cancellation"
   >("compose");
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
   const [storageWarning, setStorageWarning] = useState<string>();
@@ -369,6 +382,10 @@ export function App() {
   const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
   const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
   const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
+  const [cancellationReview, setCancellationReview] = useState<{
+    hash: SafeProposal["safeTxHash"];
+    target: SafeProposal;
+  }>();
   const [activeId, setActiveId] = useState<string>();
   const [safeName, setSafeName] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -602,12 +619,14 @@ export function App() {
   );
 
   function clearProposal() {
+    setCancellationReview(undefined);
     setActivityReview(undefined);
     setRecoveredEvidence(undefined);
     setNativeBatchReview(undefined);
     setContractReview(undefined);
     setDownloadedApprovals(undefined);
     setTokenReview(undefined);
+    setGovernanceReview(undefined);
     setProposal(undefined);
     setPeerCollection(undefined);
   }
@@ -617,6 +636,65 @@ export function App() {
     const next = new AbortController();
     controller.current = next;
     return AbortSignal.any([next.signal, AbortSignal.timeout(25_000)]);
+  }
+
+  function governanceSnapshot(
+    snapshot: SafeStateSnapshot | ProposalInspectionSnapshot,
+  ): SafeStateSnapshot {
+    return {
+      chainId: snapshot.chainId,
+      safe: snapshot.safe,
+      blockNumber: snapshot.blockNumber,
+      version: snapshot.version,
+      nonce: snapshot.nonce,
+      owners: snapshot.owners,
+      threshold: snapshot.threshold,
+    };
+  }
+
+  function markGovernanceDrift(plan: SafeGovernancePlan) {
+    setGovernanceReview((current) =>
+      current?.plan.proposal.safeTxHash === plan.proposal.safeTxHash
+        ? { ...current, invalid: true }
+        : current,
+    );
+  }
+
+  function assertGovernanceSnapshot<T extends SafeStateSnapshot>(
+    plan: SafeGovernancePlan | undefined,
+    snapshot: T,
+  ): T {
+    if (!plan) return snapshot;
+    try {
+      assertSafeGovernanceBasis(plan, governanceSnapshot(snapshot));
+      return snapshot;
+    } catch (failure) {
+      if (failure instanceof SafeGovernanceBasisError) {
+        markGovernanceDrift(plan);
+        throw new AppError(
+          "Owner policy changed; return to Settings and prepare this request again.",
+        );
+      }
+      throw failure;
+    }
+  }
+
+  async function inspectGovernanceProposal(
+    next: SafeProposal,
+    signal: AbortSignal,
+    plan: SafeGovernancePlan | undefined,
+  ) {
+    return assertGovernanceSnapshot(plan, await api.inspect(next, signal));
+  }
+
+  async function simulateGovernanceProposal(
+    body: Parameters<typeof api.simulate>[0],
+    signal: AbortSignal,
+    plan: SafeGovernancePlan | undefined,
+  ) {
+    const result = await api.simulate(body, signal);
+    assertGovernanceSnapshot(plan, result.state);
+    return result;
   }
 
   useEffect(() => {
@@ -1305,7 +1383,11 @@ export function App() {
     }
     return result;
   }
-  async function openActivity(row: SafeImportRow, page: SafeImportPage) {
+  async function openActivity(
+    row: SafeImportRow,
+    page: SafeImportPage,
+    mode: "review" | "reject" = "review",
+  ) {
     if (!safe || busy || walletBusy) return;
     if (
       page.kind !== "pending" ||
@@ -1314,6 +1396,13 @@ export function App() {
       activityScope(row.proposal) !== activityScope(safe)
     )
       return;
+    const timelineSource: TimelineSource = {
+      chainId: row.proposal.chainId,
+      safe: row.proposal.safe,
+      hash: row.proposal.safeTxHash,
+      source: structuredClone(row.source),
+      candidates: row.approvalCandidates.map((entry) => ({ ...entry })),
+    };
     const feedbackScope = {
       chainId: safe.chainId,
       safe: safe.safe,
@@ -1338,10 +1427,21 @@ export function App() {
     setActivityReviewFeedback({
       ...feedbackScope,
       status: "pending",
-      message: "Checking this proposal against the Safe…",
+      message:
+        mode === "reject"
+          ? "Preparing an on-chain rejection…"
+          : "Checking this proposal against the Safe…",
     });
     setPending("inspection");
     try {
+      const target = parseProposal(row.proposal);
+      const selectedPage = { kind: page.kind, offset: page.offset, retrievedAt: page.retrievedAt };
+      const selectedRow = {
+        ...row,
+        proposal: target,
+        source: timelineSource.source,
+        approvalCandidates: [...timelineSource.candidates],
+      };
       const fence = await captureSafeActivityFence(safe, { signal });
       if (fence.generation !== activityGenerationRef.current) {
         discardObsoleteActivity();
@@ -1356,12 +1456,10 @@ export function App() {
             activityScope(account) === activityScope(safe) &&
             account.pages.some(
               (candidate) =>
-                candidate.kind === page.kind &&
-                candidate.offset === page.offset &&
-                candidate.retrievedAt === page.retrievedAt &&
-                candidate.rows.some(
-                  (entry) => entry.proposal.safeTxHash === row.proposal.safeTxHash,
-                ),
+                candidate.kind === selectedPage.kind &&
+                candidate.offset === selectedPage.offset &&
+                candidate.retrievedAt === selectedPage.retrievedAt &&
+                candidate.rows.some((entry) => entry.proposal.safeTxHash === target.safeTxHash),
             ),
         )
       )
@@ -1370,23 +1468,31 @@ export function App() {
         );
       await checkSafeActivityFence(safe, fence, { signal });
       if (token !== revision.current || signal.aborted) return;
-      const recovered = await recoverActivityInput(row, signal);
+      // Target approvals bind another hash and are unnecessary for a new rejection.
+      const recovered =
+        mode === "review" ? await recoverActivityInput(selectedRow, signal) : undefined;
       if (token !== revision.current || signal.aborted) return;
-      if (!chains.some((chain) => chain.chainId === recovered.proposal.chainId))
+      if (!chains.some((chain) => chain.chainId === target.chainId))
         throw new AppError("This proposal's network is not configured in this app.");
       await checkSafeActivityFence(safe, fence, { signal });
       if (token !== revision.current || signal.aborted) return;
-      await inspect(recovered.proposal, {
+      const cancellation = mode === "reject" ? createSafeCancellationProposal(target) : undefined;
+      await inspect(cancellation ?? target, {
         token,
         signal,
         activityFence: fence,
-        activity: {
-          hash: recovered.proposal.safeTxHash,
-          retrievedAt: page.retrievedAt,
-          signatures: recovered.signatures,
-          invalidApprovals: recovered.invalidApprovals,
-          unsupportedApprovals: recovered.unsupportedApprovals,
-        },
+        ...(recovered
+          ? {
+              activity: {
+                ...timelineSource,
+                hash: recovered.proposal.safeTxHash,
+                retrievedAt: selectedPage.retrievedAt,
+                signatures: recovered.signatures,
+                invalidApprovals: recovered.invalidApprovals,
+                unsupportedApprovals: recovered.unsupportedApprovals,
+              },
+            }
+          : { cancellationTarget: target }),
       });
       if (token === revision.current && !signal.aborted) setActivityReviewFeedback(undefined);
     } catch (failure) {
@@ -1587,6 +1693,10 @@ export function App() {
   }
   function leaveReview() {
     if (!proposal) return;
+    if (proposalSource === "cancellation") {
+      requestReviewExit({ kind: "account", section: "transactions" });
+      return;
+    }
     const destination =
       proposalSource === "activity"
         ? "overview"
@@ -1596,7 +1706,9 @@ export function App() {
             ? "batch"
             : proposalSource === "contract"
               ? "contract"
-              : "send";
+              : proposalSource === "settings"
+                ? "overview"
+                : "send";
     requestReviewExit({ kind: "back", destination });
   }
   function performReviewExit(intent: ReviewExitIntent) {
@@ -1843,9 +1955,20 @@ export function App() {
       recovery?: TransactionInputRecovery;
       activity?: ImportedActivityReview;
       activityFence?: ActivityFence;
+      cancellationTarget?: SafeProposal;
     },
     feedbackTarget: "global" | "batch" | "send" | "contract" = "global",
+    explicitGovernance?: SafeGovernancePlan,
   ) {
+    const governance =
+      explicitGovernance ??
+      (governanceReview?.plan.proposal.safeTxHash === next.safeTxHash
+        ? governanceReview.plan
+        : undefined);
+    const cancellationTarget =
+      imported?.cancellationTarget ??
+      (cancellationReview?.hash === next.safeTxHash ? cancellationReview.target : undefined);
+    const activityAdmission = imported?.activityFence !== undefined;
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
       previousSignature !== undefined &&
@@ -1860,6 +1983,8 @@ export function App() {
         setPeerCollection(undefined);
         setRecoveredEvidence(undefined);
         setActivityReview(undefined);
+        if (!cancellationTarget) setCancellationReview(undefined);
+        if (!governance) setGovernanceReview(undefined);
       }
       setInspection(undefined);
     }
@@ -1867,7 +1992,12 @@ export function App() {
     const signal = imported?.signal ?? requestSignal();
     try {
       signal.throwIfAborted();
-      const state = await api.inspect(next, signal);
+      if (
+        cancellationTarget &&
+        createSafeCancellationProposal(cancellationTarget).safeTxHash !== next.safeTxHash
+      )
+        throw new AppError("The rejection proposal does not match the selected transaction.");
+      const state = await inspectGovernanceProposal(next, signal, governance);
       signal.throwIfAborted();
       if (token !== revision.current) return;
       if (
@@ -1876,10 +2006,17 @@ export function App() {
         state.contractHash !== next.safeTxHash
       )
         throw new AppError("The account check does not match this transaction.");
+      if (
+        imported?.cancellationTarget &&
+        proposalNonceRelation(next.transaction.nonce, state.nonce) === "stale"
+      )
+        throw new AppError(
+          `Safe nonce ${next.transaction.nonce} has already been consumed. No rejection was prepared.`,
+        );
       const admit = () => {
         signal.throwIfAborted();
         if (token !== revision.current) return;
-        if (imported?.activity) {
+        if (activityAdmission) {
           const bookmarks = loadSavedSafes();
           if (
             bookmarks.warning ||
@@ -1893,7 +2030,13 @@ export function App() {
         // after the ordinary fresh account/hash/helper checks have succeeded.
         if (imported) {
           setProposal(next);
-          setProposalSource(imported.activity ? "activity" : "import");
+          setProposalSource(
+            imported.cancellationTarget
+              ? "cancellation"
+              : imported.activity
+                ? "activity"
+                : "import",
+          );
           setSendToken(undefined);
           setTokenReview(undefined);
           setContractReview(undefined);
@@ -1904,6 +2047,9 @@ export function App() {
             importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
           );
           setActivityReview(imported.activity);
+          setCancellationReview(
+            cancellationTarget ? { hash: next.safeTxHash, target: cancellationTarget } : undefined,
+          );
           setRecoveredEvidence(
             imported.recovery ? { hash: next.safeTxHash, recovery: imported.recovery } : undefined,
           );
@@ -1948,14 +2094,14 @@ export function App() {
               ? `Queued transaction checked: proposal nonce ${next.transaction.nonce}, current Safe ${state.nonce}. Review the queued assumptions before approval.`
               : `Nonce consumed: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Safu will not request another approval or execute it.`,
         );
-        if (imported?.activity) activityOpening.current = undefined;
+        if (activityAdmission) activityOpening.current = undefined;
       };
-      if (imported?.activity && imported.activityFence !== undefined)
+      if (activityAdmission && imported.activityFence !== undefined)
         await admitSafeActivityScope(next, imported.activityFence, admit, { signal });
       else admit();
     } catch (failure) {
       // Activity Open owns its feedback; other inspections use their explicit target.
-      if (imported?.activity) throw failure;
+      if (activityAdmission) throw failure;
       if (token === revision.current) {
         const message =
           imported && signal.aborted
@@ -1968,6 +2114,7 @@ export function App() {
         else if (feedbackTarget === "contract") setContractError(message);
         else setError(message);
       }
+      if (explicitGovernance) throw failure;
     } finally {
       if (token === revision.current) setPending(undefined);
     }
@@ -2015,6 +2162,42 @@ export function App() {
           : failure instanceof AppError
             ? failure.message
             : "Check the transaction fields.",
+      );
+    }
+  }
+
+  async function reviewGovernanceChange(change: SafeGovernanceChange) {
+    if (!safe || busy || walletBusy) throw new AppError("Finish the current action first.");
+    const target = { chainId: safe.chainId, safe: safe.safe };
+    const token = invalidate(true);
+    setPending("safe");
+    const signal = requestSignal();
+    try {
+      const current = await api.safe(target.chainId, target.safe, signal);
+      signal.throwIfAborted();
+      if (token !== revision.current) throw new AppError("The selected account changed.");
+      if (current.chainId !== target.chainId || current.safe !== target.safe)
+        throw new AppError("The account check does not match the selected Safe.");
+      let plan: SafeGovernancePlan;
+      try {
+        plan = createSafeGovernancePlan({ state: current, change });
+      } catch (failure) {
+        throw new AppError(
+          failure instanceof Error
+            ? failure.message
+            : "This owner-policy change is invalid for the current Safe.",
+        );
+      }
+      setGovernanceReview({ plan, invalid: false });
+      setProposalSource("settings");
+      await inspect(plan.proposal, undefined, "global", plan);
+    } catch (failure) {
+      if (token === revision.current) setPending(undefined);
+      if (failure instanceof AppError) throw failure;
+      throw new AppError(
+        signal.aborted
+          ? "The owner-policy refresh was cancelled or took too long. Your fields are unchanged."
+          : "Could not refresh this Safe. Your fields are unchanged.",
       );
     }
   }
@@ -2275,12 +2458,16 @@ export function App() {
     setPending("signature");
     walletRequestOpen.current = true;
     setWalletBusy(true);
+    const governance =
+      governanceReview?.plan.proposal.safeTxHash === proposal.safeTxHash
+        ? governanceReview.plan
+        : undefined;
     try {
       const result = await signOwnerProposal({
         provider,
         proposal,
         wallet,
-        inspect: () => api.inspect(proposal, requestSignal()),
+        inspect: () => inspectGovernanceProposal(proposal, requestSignal(), governance),
         isCurrent: () => token === revision.current,
       });
       if (token !== revision.current) return;
@@ -2343,14 +2530,18 @@ export function App() {
     walletRequestOpen.current = true;
     setWalletBusy(true);
     setExecutionPhase("checking");
+    const governance =
+      governanceReview?.plan.proposal.safeTxHash === proposal.safeTxHash
+        ? governanceReview.plan
+        : undefined;
     try {
       const plan = await prepareBrowserExecution({
         provider,
         proposal,
         signatures: executionSignatures,
         wallet,
-        inspect: () => api.inspect(proposal, signal),
-        simulate: (body) => api.simulate(body, signal),
+        inspect: () => inspectGovernanceProposal(proposal, signal, governance),
+        simulate: (body) => simulateGovernanceProposal(body, signal, governance),
         isCurrent: current,
       });
       if (!current()) return;
@@ -2404,6 +2595,10 @@ export function App() {
     walletRequestOpen.current = true;
     setWalletBusy(true);
     setExecutionPhase("checking");
+    const governance =
+      governanceReview?.plan.proposal.safeTxHash === proposal.safeTxHash
+        ? governanceReview.plan
+        : undefined;
     try {
       const result = await submitBrowserExecution(
         {
@@ -2411,8 +2606,8 @@ export function App() {
           proposal,
           signatures: executionSignatures,
           wallet,
-          inspect: () => api.inspect(proposal, signal),
-          simulate: (body) => api.simulate(body, signal),
+          inspect: () => inspectGovernanceProposal(proposal, signal, governance),
+          simulate: (body) => simulateGovernanceProposal(body, signal, governance),
           isCurrent: () => token === revision.current,
         },
         reviewed,
@@ -2512,6 +2707,12 @@ export function App() {
     if (automatic && automatic.key !== expectedKey)
       throw new AppError("Submission context changed.");
     const reference = tracked.record;
+    const policyScope = scopeRevision.current;
+    const governance =
+      tracked.plan &&
+      governanceReview?.plan.proposal.safeTxHash === tracked.plan.proposal.safeTxHash
+        ? governanceReview.plan
+        : undefined;
     const token = ++outcomeRevision.current;
     outcomeController.current?.abort();
     const control = new AbortController();
@@ -2528,17 +2729,18 @@ export function App() {
       setSubmission(next);
     };
     try {
+      const signal = AbortSignal.any([
+        control.signal,
+        ...(automatic ? [automatic.signal] : []),
+        AbortSignal.timeout(25_000),
+      ]);
       const result = await api.execution(
         {
           chainId: reference.chainId,
           safe: reference.safe,
           transactionHash: reference.transactionHash,
         },
-        AbortSignal.any([
-          control.signal,
-          ...(automatic ? [automatic.signal] : []),
-          AbortSignal.timeout(25_000),
-        ]),
+        signal,
       );
       if (!current()) throw new AppError("Submission context changed.");
       if (
@@ -2606,6 +2808,31 @@ export function App() {
       const feesChanged =
         transaction.gas !== plan.simulation.gas ||
         transaction.gasPrice !== plan.simulation.gasPrice;
+      let policyReadback = "";
+      if (outcome.status === "included" && governance) {
+        try {
+          const observed = await api.safe(reference.chainId, reference.safe, signal);
+          signal.throwIfAborted();
+          if (!current()) throw new AppError("Submission context changed.");
+          if (observed.chainId !== reference.chainId || observed.safe !== reference.safe)
+            throw new AppError("The owner-policy read returned a different Safe.");
+          policyReadback = ` Fresh policy observed at block ${observed.blockNumber}: threshold ${observed.threshold} of ${observed.owners.length}.`;
+          // Submission checks survive navigation; optional account updates belong
+          // only to the same selected account generation that started this check.
+          if (
+            policyScope === scopeRevision.current &&
+            safe?.chainId === observed.chainId &&
+            safe.safe === observed.safe
+          ) {
+            setSafe(observed);
+            setInspection(undefined);
+          }
+        } catch (failure) {
+          if (!current()) throw failure;
+          policyReadback =
+            " ExecutionSuccess was checked, but the current owner policy could not be refreshed.";
+        }
+      }
       update({
         ...tracked,
         status: outcome.status,
@@ -2614,8 +2841,8 @@ export function App() {
           outcome.status === "unverified"
             ? "The transaction matches the reviewed intent, but unique Safe outcome evidence is missing or inconsistent."
             : feesChanged
-              ? "The included gas limit or gas price differs from the simulation. The transaction intent and Safe outcome were checked independently."
-              : "The included transaction matches the reviewed sender, Safe, input and value.",
+              ? `The included gas limit or gas price differs from the simulation. The transaction intent and Safe outcome were checked independently.${policyReadback}`
+              : `The included transaction matches the reviewed sender, Safe, input and value.${policyReadback}`,
       });
       return outcome.status;
     } catch (failure) {
@@ -2655,6 +2882,11 @@ export function App() {
       ? formatUnits(BigInt(sendBalance.units), sendBalance.decimals)
       : undefined;
   const proposalChain = chains.find((chain) => chain.chainId === proposal?.chainId);
+  const activeGovernanceReview =
+    proposal && governanceReview?.plan.proposal.safeTxHash === proposal.safeTxHash
+      ? governanceReview
+      : undefined;
+  const governancePolicyChanged = activeGovernanceReview?.invalid === true;
   const nativeBatchProof =
     executionPlan?.proposal.safeTxHash === proposal?.safeTxHash
       ? executionPlan?.simulation.nativeBatchRuntime
@@ -2695,6 +2927,7 @@ export function App() {
     walletBusy ||
     collectingApprovals ||
     pending !== undefined ||
+    governancePolicyChanged ||
     approvalNonceRelation === undefined ||
     approvalNonceRelation === "stale";
   const busy = pending !== undefined || collectingApprovals;
@@ -2841,21 +3074,23 @@ export function App() {
   const executionBlocked = !proposal
     ? "Review a proposal first."
     : (browserExecutionPolicyReason(proposal) ??
-      (submission
-        ? "Resolve or acknowledge the previous submission reference before preparing another attempt."
-        : !provider || !wallet
-          ? "Connect a wallet to pay network fees. It does not need to be a Safe owner."
-          : wallet.chainId !== proposal.chainId
-            ? "Connect your wallet on the proposal network."
-            : executionNonceReason
-              ? executionNonceReason
-              : !matchingInspection
-                ? "Refresh the account check before simulating execution."
-                : executionSignatures.length < matchingInspection.threshold
-                  ? "Collect the current owner quorum before simulating execution."
-                  : collectingApprovals || pending !== undefined
-                    ? "Finish the current action first."
-                    : undefined));
+      (governancePolicyChanged
+        ? "Owner policy changed; return to Settings and prepare this request again."
+        : submission
+          ? "Resolve or acknowledge the previous submission reference before preparing another attempt."
+          : !provider || !wallet
+            ? "Connect a wallet to pay network fees. It does not need to be a Safe owner."
+            : wallet.chainId !== proposal.chainId
+              ? "Connect your wallet on the proposal network."
+              : executionNonceReason
+                ? executionNonceReason
+                : !matchingInspection
+                  ? "Refresh the account check before simulating execution."
+                  : executionSignatures.length < matchingInspection.threshold
+                    ? "Collect the current owner quorum before simulating execution."
+                    : collectingApprovals || pending !== undefined
+                      ? "Finish the current action first."
+                      : undefined));
 
   useEffect(() => {
     if (
@@ -3250,6 +3485,7 @@ export function App() {
       onMessage={setFeedback}
       onExport={recordApprovalExport}
       onError={setError}
+      compact={quorumCollected}
     />
   ) : null;
   const executionPanel = proposal ? (
@@ -4414,6 +4650,7 @@ export function App() {
                           );
                       }}
                       onReview={(row, page) => void openActivity(row, page)}
+                      onReject={(row, page) => void openActivity(row, page, "reject")}
                       onClear={() => void clearActivity(safe)}
                       onExportTransient={activityDownloadRequested}
                     />
@@ -4446,28 +4683,16 @@ export function App() {
                           <dd>{safe.nonce}</dd>
                         </div>
                       </dl>
-                      <div className="section-heading owners-heading">
-                        <h3>Owners</h3>
-                        <span className="muted">{safe.owners.length} accounts</span>
-                      </div>
-                      <ol className="owners-list">
-                        {safe.owners.map((owner, index) => (
-                          <li key={owner}>
-                            <span className="owner-avatar">{index + 1}</span>
-                            <AddressIdentity
-                              chainId={safe.chainId}
-                              address={owner}
-                              testId="owner-address"
-                            />
-                            {wallet?.account === owner && (
-                              <span className="quiet-badge">Connected</span>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
+                      <SafeGovernance
+                        state={safe}
+                        networkName={selectedChain?.name}
+                        connectedOwner={wallet?.account}
+                        disabled={busy || walletBusy}
+                        onReview={reviewGovernanceChange}
+                      />
                       <p className="field-note">
-                        Owners and nonce checked at block {safe.blockNumber}. Safu rechecks them
-                        before signing.
+                        Owners, threshold and nonce checked at block {safe.blockNumber}. Safu
+                        rechecks them before signing and execution.
                       </p>
                     </section>
                     {activeId && (
@@ -4838,11 +5063,15 @@ export function App() {
                 }}
               >
                 <Icon name="arrowLeft" />{" "}
-                {proposalSource === "activity"
-                  ? "Back to account"
-                  : proposalSource === "import"
-                    ? "Back to import"
-                    : "Edit transaction"}
+                {proposalSource === "cancellation"
+                  ? "Back to transactions"
+                  : proposalSource === "activity"
+                    ? "Back to account"
+                    : proposalSource === "import"
+                      ? "Back to import"
+                      : proposalSource === "settings"
+                        ? "Back to Settings"
+                        : "Edit transaction"}
               </button>
               <div className="review-heading">
                 <div>
@@ -4879,6 +5108,66 @@ export function App() {
               </section>
               <div className="review-grid">
                 <div className="review-main">
+                  {proposal.transaction.data === "0x" &&
+                    proposal.transaction.to === proposal.safe &&
+                    isSafeCancellationProposal(proposal) && (
+                      <section className="review-risk-note" data-testid="cancellation-review">
+                        <h2>On-chain rejection · #{proposal.transaction.nonce}</h2>
+                        <p>
+                          A separate zero-value Safe transaction. If it executes first, every other
+                          proposal at this nonce becomes stale. Preparing or approving it does not
+                          reject a transaction.
+                        </p>
+                        {approvalNonceRelation === "queued" && (
+                          <p>
+                            Earlier transactions may change owners or the threshold before this can
+                            execute.
+                          </p>
+                        )}
+                        {cancellationReview?.hash === proposal.safeTxHash && (
+                          <details>
+                            <summary>Original proposal</summary>
+                            <a
+                              href={buildRoute(
+                                safeRoute(
+                                  cancellationReview.target,
+                                  "transactions",
+                                  "pending",
+                                  cancellationReview.target.safeTxHash,
+                                ),
+                              )}
+                              onClick={(event) =>
+                                accountLink(event, () =>
+                                  requestReviewExit({
+                                    kind: "route",
+                                    route: safeRoute(
+                                      cancellationReview.target,
+                                      "transactions",
+                                      "pending",
+                                      cancellationReview.target.safeTxHash,
+                                    ),
+                                  }),
+                                )
+                              }
+                            >
+                              <code>{cancellationReview.target.safeTxHash}</code>
+                            </a>
+                          </details>
+                        )}
+                      </section>
+                    )}
+                  {activeGovernanceReview && (
+                    <SafeGovernanceReview plan={activeGovernanceReview.plan} />
+                  )}
+                  {governancePolicyChanged && (
+                    <p
+                      className="inline-error"
+                      role="alert"
+                      data-testid="governance-policy-changed"
+                    >
+                      Owner policy changed; return to Settings and prepare this request again.
+                    </p>
+                  )}
                   {transactionAnalysis &&
                     intentAnalysis?.actions[0]?.kind === "batch" &&
                     nativeBatchReview?.hash !== proposal.safeTxHash && (
@@ -4981,15 +5270,6 @@ export function App() {
                       </button>
                     </p>
                   )}
-                  {matchingInspection && (
-                    <DraftSimulation
-                      key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${matchingInspection.blockNumber}:${matchingInspection.threshold}:${matchingInspection.nonce}:${matchingInspection.owners.join(":")}`}
-                      proposal={proposal}
-                      owners={matchingInspection.owners}
-                      currentNonce={matchingInspection.nonce}
-                      busy={busy}
-                    />
-                  )}
                   <div className="proposal-hash">
                     <div className="proposal-hash-heading">
                       <span className="eyebrow">SAFE TRANSACTION HASH</span>
@@ -5064,25 +5344,45 @@ export function App() {
                       approvalNonceRelation === "stale" &&
                       " This proposal's nonce has been consumed."}
                   </p>
-                  {signature && (
-                    <div className="approval-success">
-                      <span className="success-icon" aria-hidden="true">
-                        <Icon name="check" />
-                      </span>
-                      <div>
-                        <h2>Owner signature verified for {short(signature.owner)}.</h2>
-                        <p>
-                          This is one of {safe?.threshold ?? "the required"} approvals. Submission
-                          and the Safe outcome are shown separately.
-                        </p>
-                      </div>
-                    </div>
-                  )}
+                  {quorumCollected ? recoveryPanel : null}
+                  {quorumCollected ? executionPanel : ownerPanel}
+                  {!quorumCollected ? recoveryPanel : null}
+                  <TransactionTimeline
+                    input={{
+                      proposal,
+                      source: activityReview,
+                      checkedApprovals: retainedApprovals,
+                      ownApproval: signature,
+                      currentOwners: matchingInspection?.owners,
+                      submission,
+                      now: Date.now(),
+                    }}
+                    progress={
+                      matchingInspection
+                        ? {
+                            collected: executionSignatures.length,
+                            threshold: matchingInspection.threshold,
+                          }
+                        : undefined
+                    }
+                  />
+                  {quorumCollected ? ownerPanel : null}
+                  {collectionPanel}
+                  {!quorumCollected ? executionPanel : null}
                   {publications.controls}
-                  {quorumCollected
-                    ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
-                    : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}
                 </aside>
+                <div className="review-preview">
+                  {matchingInspection && (
+                    <DraftSimulation
+                      key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${matchingInspection.blockNumber}:${matchingInspection.threshold}:${matchingInspection.nonce}:${matchingInspection.owners.join(":")}`}
+                      proposal={proposal}
+                      owners={matchingInspection.owners}
+                      currentNonce={matchingInspection.nonce}
+                      busy={busy}
+                      secondary={quorumCollected}
+                    />
+                  )}
+                </div>
               </div>
             </section>
           ) : null}
