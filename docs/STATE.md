@@ -13,8 +13,11 @@ verification gates. It does not attest a deployed public-chain account.
   terminal-job crash. Canonical bytes and candidate approvals remain separate
   from current Safe authority. Browser recovery preserves clear/removal and
   generation/epoch fences without creating bookmarks or wallet requests.
-  Production bindings remain disabled; remote CPU qualification, required CI,
-  deployment, activation and live recovery are separate pending gates.
+  The initial isolated Cloudflare run passed source writes and redeploy reads but
+  exceeded the 250 ms CPU budget (749 ms maximum). Changed-shard persistence,
+  metadata-only expiry scheduling and combined canonical parsing/digests reduce
+  duplicate work without changing limits or validation. Production bindings remain
+  disabled; requalification, final CI, deployment and live recovery are pending.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI

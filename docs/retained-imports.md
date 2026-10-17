@@ -60,6 +60,21 @@ value. Every individual value is below 1 MiB. The policy maximum is 123 records;
 reads and writes use storage transactions so readers cannot observe a partially
 updated index or capture. Expiry removes the index and all unreferenced records.
 
+Mutation transactions freeze their validated original graph and persist only
+changed shards. Identity reuse is confined to that transaction; no snapshot is
+cached across requests. Complete old/new key sets determine deletion, and a second
+write invalidates the original snapshot. Alarm scheduling reads only the validated
+index and capture metadata. Public page and exact-hash reads still validate their
+selected canonical proposals and approval evidence. Ingress computes the page
+digest from the same fully validated canonical parse, avoiding a second parse.
+
+The first isolated personal Cloudflare qualification completed source writes and
+redeploy reads, but actual archive CPU peaked at 749 ms against the 250 ms target.
+Its temporary preview and both namespaces were deleted. This failed performance
+gate prompted the changes above; local timing improvements do not qualify the
+production runtime. A new exact-source remote run must establish the CPU budget,
+fixed-expiry physical cleanup and deletion before activation.
+
 Internal writes require a capture-specific capability in the Authorization header
 and an expected generation. Seal and cancel advance that generation and stop
 further page writes. Previously committed public observations remain readable

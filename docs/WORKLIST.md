@@ -59,8 +59,11 @@ the 24 browser cases now include zero, dust and large native balances.
       actual objects, automatic source-job sink and cold-link browser recovery are
       implemented and independently reviewed. Local tests cover cancellation,
       quota, six process restarts, terminal-job crash recovery and mobile races.
-      Remote runtime qualification, CI/release and activation remain pending;
-      no public archive is activated.
+      Initial isolated Cloudflare qualification passed source writes and redeploy
+      reads but failed the CPU budget (749 ms maximum against 250 ms). Delta shard
+      writes, metadata-only expiry scheduling and a combined canonical parse/digest
+      address measured duplicate work; independent review passed. Requalification,
+      final CI/release and activation remain pending; no public archive is active.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
