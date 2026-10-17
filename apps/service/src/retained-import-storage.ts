@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { proposalSchema } from "@safu/core";
+import { ownerSignatureSchema, proposalSchema } from "@safu/core";
+import { SAFE_IMPORT_LIMITS } from "@safu/core/safe-import";
+import { zeroAddress, type Address } from "viem";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
   retainedCaptureIdSchema,
   retainedCaptureStartSchema,
   retainedImportScopeSchema,
+  retainedImportRowReferenceSchema,
   retainedPageQuerySchema,
   retainedPageReferenceSchema,
   retainedProposalHashSchema,
@@ -16,12 +19,34 @@ import type {
 } from "./retained-imports.js";
 
 type Database = Pick<DurableObjectStorage, "get" | "put" | "delete">;
+// Ingress admits canonical proposals, while public page/exact reads recheck the
+// selected proposal hashes. Structural storage validation avoids rehashing every
+// unrelated proposal on each transaction and alarm-scheduling read.
+const storedProposalSchema = z.strictObject(proposalSchema.shape);
 const INDEX = "retained-imports:index:v1";
 const bounded = <T extends z.ZodType>(schema: T, maximum: number) =>
   z
     .unknown()
     .refine((value) => Array.isArray(value) && value.length <= maximum, { abort: true })
     .pipe(z.array(schema));
+// Stored candidates were normalized at admission. Preserve their bounded field
+// grammar and casing without rebuilding address checksums or EOA checks for
+// unrelated observations. Selected public responses use the full core schemas.
+const storedCandidateSchema = z.strictObject({
+  owner: z
+    .string()
+    .length(42)
+    .regex(/^0x[0-9a-fA-F]{40}$/)
+    .refine((value) => value !== zeroAddress)
+    .transform((value): Address => `0x${value.slice(2)}`),
+  signature: ownerSignatureSchema.shape.signature,
+});
+const storedRowSchema = retainedImportRowReferenceSchema.safeExtend({
+  approvalCandidates: bounded(storedCandidateSchema, SAFE_IMPORT_LIMITS.confirmations),
+});
+const storedPageSchema = retainedPageReferenceSchema.safeExtend({
+  rows: bounded(storedRowSchema, SAFE_IMPORT_LIMITS.pageSize),
+});
 const indexSchema = z.strictObject({
   schemaVersion: z.literal("safu.retained-import-index.v1"),
   scope: retainedImportScopeSchema,
@@ -81,7 +106,7 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
   // At most 120 records; the index and two capture records were read separately.
   const values = keys.length ? await database.get<unknown>(keys) : new Map<string, unknown>();
   const proposals = saved.proposals.map((hash) => {
-    const proposal = proposalSchema.parse(required(values, proposalKey(hash)));
+    const proposal = storedProposalSchema.parse(required(values, proposalKey(hash)));
     if (
       proposal.safeTxHash !== hash ||
       proposal.chainId !== saved.scope.chainId ||
@@ -90,16 +115,26 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
       throw new Error("Retained proposal storage key disagrees");
     return proposal;
   });
-  const retained: RetainedCapture[] = metadata.map((capture) => ({
-    ...capture,
-    pages: capture.pages.map(({ kind, offset, digest, bytes }) => ({
-      digest,
-      bytes,
-      page: retainedPageReferenceSchema.parse(
-        required(values, pageKey(capture.captureId, { kind, offset })),
-      ),
-    })),
-  }));
+  const retained: RetainedCapture[] = metadata.map((capture) => {
+    if (capture.scope.chainId !== saved.scope.chainId || capture.scope.safe !== saved.scope.safe)
+      throw new Error("Retained capture storage scope disagrees");
+    return {
+      ...capture,
+      pages: capture.pages.map(({ kind, offset, digest, bytes }) => {
+        const page = storedPageSchema.parse(
+          required(values, pageKey(capture.captureId, { kind, offset })),
+        );
+        if (
+          page.kind !== kind ||
+          page.offset !== offset ||
+          page.chainId !== saved.scope.chainId ||
+          page.safe !== saved.scope.safe
+        )
+          throw new Error("Retained page storage key or scope disagrees");
+        return { digest, bytes, page };
+      }),
+    };
+  });
   const state = { scope: saved.scope, captures: retained, proposals };
   if (encodedBytes(state) > LIMITS.storedBytes) throw new Error("Retained import storage limit");
   return state;
@@ -138,10 +173,10 @@ async function write(database: Database, state: RetainedImportArchive | undefine
       })),
     });
     for (const { page } of capture.pages)
-      entries[pageKey(capture.captureId, page)] = retainedPageReferenceSchema.parse(page);
+      entries[pageKey(capture.captureId, page)] = storedPageSchema.parse(page);
   }
   for (const proposal of state.proposals)
-    entries[proposalKey(proposal.safeTxHash)] = proposalSchema.parse(proposal);
+    entries[proposalKey(proposal.safeTxHash)] = storedProposalSchema.parse(proposal);
   // Never put the aggregate 8 MiB state into one SQLite KV value (provider limit: 2 MB).
   // Proposal, page-reference and capture-metadata records are each comfortably below 1 MiB.
   if (Object.values(entries).some((value) => encodedBytes(value) > LIMITS.requestBytes))
@@ -152,7 +187,9 @@ async function write(database: Database, state: RetainedImportArchive | undefine
 }
 
 /** Atomic, bounded records in SQLite-backed DO KV; no production binding is activated here. */
-export function retainedImportStorage(storage: DurableObjectStorage): RetainedImportStorage {
+export function retainedImportStorage(
+  storage: Pick<DurableObjectStorage, "transaction" | "setAlarm" | "deleteAlarm">,
+): RetainedImportStorage {
   return {
     read: () => storage.transaction(read),
     write: (value) => storage.transaction((transaction) => write(transaction, value)),

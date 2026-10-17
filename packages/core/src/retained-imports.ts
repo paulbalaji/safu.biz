@@ -61,7 +61,7 @@ export const retainedTransactionQuerySchema = z.strictObject({
     .default(0),
 });
 export const retainedProposalHashSchema = hash;
-const reference = z
+export const retainedImportRowReferenceSchema = z
   .strictObject({
     ...safeImportRowSchema.shape,
     proposal: hash,
@@ -73,10 +73,10 @@ const reference = z
     )
       ctx.addIssue({ code: "custom", message: "Retained approval accounting disagrees" });
   });
-export type RetainedImportRowReference = z.infer<typeof reference>;
+export type RetainedImportRowReference = z.infer<typeof retainedImportRowReferenceSchema>;
 export const retainedPageReferenceSchema = z.strictObject({
   ...safeImportPageSchema.shape,
-  rows: bounded(reference, 2),
+  rows: bounded(retainedImportRowReferenceSchema, 2),
 });
 export type RetainedPageReference = z.infer<typeof retainedPageReferenceSchema>;
 export const retainedCaptureDescriptorSchema = z
@@ -153,7 +153,7 @@ export const retainedTransactionReadSchema = z
         kind: z.enum(["pending", "history"]),
         offset: safeImportQuerySchema.shape.offset,
         retrievedAt: date,
-        record: reference,
+        record: retainedImportRowReferenceSchema,
       }),
       RETAINED_IMPORT_LIMITS.observationsPerResponse,
     ),

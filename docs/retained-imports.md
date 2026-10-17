@@ -151,6 +151,23 @@ that aborted seal/cancel operations leave committed pages and generation intact.
 These are local correctness checks; elapsed request time is not production CPU
 qualification.
 
+The storage adapter validates bounded field grammar and storage key/scope
+consistency. Canonical proposal hashing and full candidate validation remain at
+source admission and selected public page/transaction responses. Revalidating all
+unrelated retained proposals and approval candidates on every operation caused
+measured checksum/hash work which grew with the entire archive.
+
+An owned local workerd/V8 profile with eighty distinct proposals, forty pages,
+two nearly full 2 MiB captures and 123 SQLite records measured the calldata-heavy
+final append at 331 ms before this change and 54 ms afterward. A separate fixture
+with 20,400 distinct source-claimed approval owners measured 960 ms and 135 ms.
+These are wall-clock measurements; sampled non-idle V8 time was similar. A final
+page with two 128 KiB calldata proposals and 256 candidates each completed in
+109 ms without profiling. Corruption tests still refuse selected altered signed
+bytes, invalid candidate signatures/checksums and storage key/scope mismatches;
+healthy neighboring exact evidence remains available. These local measurements
+do not establish Cloudflare billed CPU or production acceptance at 250 ms.
+
 ```sh
 pnpm --filter @safu/core build
 pnpm --filter @safu/core exec vitest run src/retained-imports.test.ts
