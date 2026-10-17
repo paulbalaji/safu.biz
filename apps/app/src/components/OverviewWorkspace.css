@@ -38,7 +38,7 @@
 .overview-portfolio-note,
 .overview-section-note,
 .overview-pending-empty p,
-.overview-attention p {
+.overview-queue-context {
   margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
@@ -141,18 +141,12 @@
   color: var(--muted);
   font-size: 11px;
 }
-.overview-attention {
-  margin-top: 12px;
-  padding: 12px;
-  background: #eef1e6;
-}
-.overview-attention strong,
 .overview-pending-empty strong {
   font-size: 13px;
   font-weight: 500;
 }
-.overview-attention p {
-  margin-top: 4px;
+.overview-queue-context {
+  overflow-wrap: anywhere;
 }
 .overview-pending-empty {
   padding: 26px 0;

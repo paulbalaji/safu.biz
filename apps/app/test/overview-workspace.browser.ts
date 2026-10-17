@@ -6,6 +6,7 @@ import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
+import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
 import {
   unsupportedSafeImportFixture,
@@ -25,7 +26,9 @@ const tokens = Array.from({ length: 8 }, (_, index) =>
   getAddress(numberToHex(index + 1, { size: 20 })),
 );
 const first = tokens[0];
-assert.ok(first);
+const second = tokens[1];
+const third = tokens[2];
+assert.ok(first && second && third);
 const proposal = createProposal({
   chainId: 1,
   safe,
@@ -46,6 +49,28 @@ const proposal = createProposal({
     refundReceiver: zeroAddress,
   },
 });
+const orderingProposals = [
+  proposal,
+  createProposal({
+    chainId: 1,
+    safe,
+    transaction: {
+      ...proposal.transaction,
+      to: second,
+      value: "1",
+      data: "0x",
+    },
+  }),
+  createProposal({
+    chainId: 1,
+    safe,
+    transaction: {
+      ...proposal.transaction,
+      to: third,
+      nonce: "9",
+    },
+  }),
+];
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -76,12 +101,22 @@ const fixtureNow = Date.now();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
 const nativeModes = requestedNativeMode
   ? [requestedNativeMode]
-  : ["zero", "dust", "large", "clock", "long", "warning", "review", "counterparty"];
+  : ["zero", "dust", "large", "clock", "long", "warning", "review", "counterparty", "ordering"];
 assert.ok(
   nativeModes.every((mode) =>
-    ["zero", "dust", "large", "clock", "long", "warning", "review", "counterparty"].includes(mode),
+    [
+      "zero",
+      "dust",
+      "large",
+      "clock",
+      "long",
+      "warning",
+      "review",
+      "counterparty",
+      "ordering",
+    ].includes(mode),
   ),
-  "Expected zero, dust, large, clock, long, warning, review or counterparty fixture",
+  "Expected zero, dust, large, clock, long, warning, review, counterparty or ordering fixture",
 );
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -96,19 +131,74 @@ try {
     await serial([chromium, webkit], async (engine) => {
       const browser = await engine.launch({ headless: true });
       try {
-        const widths =
-          nativeMode === "counterparty"
-            ? [320, 390, 1280]
-            : nativeMode === "review"
-              ? [320, 340, 390, 600, 620, 621]
-              : ["long", "warning"].includes(nativeMode)
-                ? [320, 390]
-                : nativeMode === "clock"
-                  ? [390]
-                  : [320, 390, 768, 1280];
+        const widths = ["counterparty", "ordering"].includes(nativeMode)
+          ? [320, 390, 1280]
+          : nativeMode === "review"
+            ? [320, 340, 390, 600, 620, 621]
+            : ["long", "warning"].includes(nativeMode)
+              ? [320, 390]
+              : nativeMode === "clock"
+                ? [390]
+                : [320, 390, 768, 1280];
         await serial(widths, async (width) => {
           const clockNow = nativeMode === "counterparty" ? Date.now() : fixtureNow;
           const submittedAt = new Date(clockNow - 120_000).toISOString();
+          const queuedProposal = orderingProposals[2];
+          assert.ok(queuedProposal);
+          const activityRow = (entry: (typeof orderingProposals)[number]) => ({
+            proposal: entry,
+            approvalCandidates: [],
+            examinedApprovals: 0,
+            invalidApprovals: 0,
+            unsupportedApprovals: 0,
+            source: {
+              isExecuted: false,
+              isSuccessful: null,
+              transactionHash: null,
+              blockNumber: null,
+              submissionDate: submittedAt,
+              executionDate: null,
+            },
+          });
+          const orderingActivity = JSON.stringify({
+            schemaVersion: "safu.safe-activity.v1",
+            pages: [
+              safeImportPageSchema.parse({
+                schemaVersion: "safu.safe-import.v1",
+                chainId: 1,
+                safe,
+                kind: "pending",
+                offset: 0,
+                source: "safe-transaction-service",
+                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                status: "ok",
+                coverage: "source-page",
+                examined: 2,
+                rejected: 0,
+                duplicates: 0,
+                hasMore: true,
+                nextOffset: 2,
+                rows: orderingProposals.slice(0, 2).map(activityRow),
+              }),
+              safeImportPageSchema.parse({
+                schemaVersion: "safu.safe-import.v1",
+                chainId: 1,
+                safe,
+                kind: "pending",
+                offset: 2,
+                source: "safe-transaction-service",
+                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                status: "ok",
+                coverage: "source-page",
+                examined: 1,
+                rejected: 0,
+                duplicates: 0,
+                hasMore: false,
+                nextOffset: null,
+                rows: [activityRow(queuedProposal)],
+              }),
+            ],
+          });
           const context = await browser.newContext({ viewport: { width, height: 900 } });
           const errors: string[] = [],
             reads: string[] = [];
@@ -116,14 +206,22 @@ try {
             ? "Treasury for Research, Operations and Community Grants"
             : "Treasury";
           await context.addInitScript(
-            ({ safe: selectedSafe, tokens: selectedTokens, name, warning, hash, walletProbe }) => {
+            ({
+              safe: selectedSafe,
+              tokens: selectedTokens,
+              name,
+              warning,
+              hash,
+              walletProbe,
+              activity,
+            }) => {
               if (walletProbe) {
                 const calls: string[] = [];
                 Reflect.set(window, "__safuOverviewWalletCalls", calls);
                 Reflect.set(window, "ethereum", {
                   request({ method }: { method: string }) {
                     calls.push(method);
-                    throw new Error("Unexpected wallet request in counterparty fixture");
+                    throw new Error("Unexpected wallet request in Overview fixture");
                   },
                 });
               }
@@ -145,6 +243,7 @@ try {
                   })),
                 }),
               );
+              if (activity) localStorage.setItem("safu.safe-activity.v1", activity);
               if (warning) {
                 const setItem = Storage.prototype.setItem;
                 Storage.prototype.setItem = function (key, value) {
@@ -160,7 +259,8 @@ try {
               name: safeName,
               warning: nativeMode === "warning",
               hash: proposal.safeTxHash,
-              walletProbe: nativeMode === "counterparty",
+              walletProbe: ["counterparty", "ordering"].includes(nativeMode),
+              activity: nativeMode === "ordering" ? orderingActivity : undefined,
             },
           );
           await context.route("**/*", async (route) => {
@@ -257,30 +357,36 @@ try {
             if (url.pathname === "/api/safe-import") {
               const page = unsupportedSafeImportFixture(url);
               const pending = page.kind === "pending";
+              const pendingRows =
+                nativeMode === "ordering"
+                  ? page.offset === 0
+                    ? orderingProposals.slice(0, 2)
+                    : []
+                  : [proposal];
               return route.fulfill({
                 json: {
                   ...page,
                   status: "ok",
                   rows: pending
-                    ? [
-                        {
-                          proposal,
-                          approvalCandidates: [],
-                          examinedApprovals: 0,
-                          invalidApprovals: 0,
-                          unsupportedApprovals: 0,
-                          source: {
-                            isExecuted: false,
-                            isSuccessful: null,
-                            transactionHash: null,
-                            blockNumber: null,
-                            submissionDate: submittedAt,
-                            executionDate: null,
-                          },
+                    ? pendingRows.map((pendingProposal) => ({
+                        proposal: pendingProposal,
+                        approvalCandidates: [],
+                        examinedApprovals: 0,
+                        invalidApprovals: 0,
+                        unsupportedApprovals: 0,
+                        source: {
+                          isExecuted: false,
+                          isSuccessful: null,
+                          transactionHash: null,
+                          blockNumber: null,
+                          submissionDate: submittedAt,
+                          executionDate: null,
                         },
-                      ]
+                      }))
                     : [],
-                  examined: pending ? 1 : 0,
+                  examined: pending ? pendingRows.length : 0,
+                  hasMore: false,
+                  nextOffset: null,
                 },
               });
             }
@@ -298,17 +404,16 @@ try {
             .getByText("Partial value · 1 asset without a current price or balance")
             .waitFor();
           if (nativeMode !== "warning") {
-            await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
-            await page
-              .locator(".overview-pending-row time")
-              .filter({ hasText: "2m ago" })
-              .waitFor();
-            assert.equal(
-              await page.locator(".overview-pending-row time").getAttribute("datetime"),
-              submittedAt,
-            );
+            const primaryRow = page
+              .locator(".overview-pending-row")
+              .filter({ hasText: "2 TOKEN1" });
+            await primaryRow.waitFor();
+            if (nativeMode === "ordering")
+              await page.locator(".overview-pending-row").nth(2).waitFor();
+            await primaryRow.locator("time").filter({ hasText: "2m ago" }).waitFor();
+            assert.equal(await primaryRow.locator("time").getAttribute("datetime"), submittedAt);
             if (width <= 600) {
-              const pending = await page.locator(".overview-pending-row").boundingBox();
+              const pending = await page.locator(".overview-pending-row").first().boundingBox();
               assert.ok(
                 pending && pending.y + pending.height < 830,
                 "Pending preview is visible above fixed navigation",
@@ -373,7 +478,10 @@ try {
               "/api/token-discovery",
               "/api/asset-prices",
               ...tokens.map(() => "/api/token"),
-              ...Array.from({ length: nativeMode === "warning" ? 1 : 2 }, () => "/api/safe-import"),
+              ...Array.from(
+                { length: nativeMode === "ordering" ? 0 : nativeMode === "warning" ? 1 : 2 },
+                () => "/api/safe-import",
+              ),
             ].sort(),
             "Initial reads retain the exact account, asset and import ledger",
           );
@@ -472,7 +580,7 @@ try {
               name && action && name.x + name.width <= action.x,
               "Identity and New do not overlap",
             );
-            if (!["long", "warning"].includes(nativeMode)) {
+            if (!["long", "warning", "ordering"].includes(nativeMode)) {
               assert(
                 portfolioBox.y <= 260,
                 `Portfolio starts within compact mobile budget: ${portfolioBox.y}`,
@@ -544,6 +652,94 @@ try {
               (geometry.bottom ?? Infinity) < 900,
               `Desktop overview fits viewport ${JSON.stringify(geometry)}`,
             );
+          if (nativeMode === "ordering") {
+            const contextLine = page.getByTestId("overview-queue-context");
+            const queueContextText = await contextLine.textContent();
+            assert.equal(queueContextText, "2 proposals at #7 · #8 not in imported snapshots.");
+            const contextBox = await contextLine.boundingBox();
+            assert(
+              contextBox && contextBox.x >= 0 && contextBox.x + contextBox.width <= width + 1,
+              `Queue context stays inside the viewport ${JSON.stringify(contextBox)}`,
+            );
+            const rows = page.locator(".overview-pending-row");
+            assert.equal(await rows.count(), 3, "Preview keeps its three-row limit");
+            const expectedProposals = [
+              ...orderingProposals
+                .slice(0, 2)
+                .sort((left, right) => left.safeTxHash.localeCompare(right.safeTxHash)),
+              queuedProposal,
+            ];
+            const expectedPaths = expectedProposals.map(
+              (entry) => `/safes/1/${safe}/transactions/${entry.safeTxHash}`,
+            );
+            assert.deepEqual(
+              await rows.evaluateAll((elements) =>
+                elements.map((element) => element.getAttribute("href")),
+              ),
+              expectedPaths,
+              "Every visible alternative keeps its exact canonical-hash route and numeric order",
+            );
+            assert.equal(new Set(expectedPaths).size, 3);
+            assert.equal(await rows.locator("time").count(), 3, "Every row keeps its source age");
+            assert.equal(
+              reads.filter((path) => path === "/api/safe-import").length,
+              0,
+              "Retained snapshot context adds no source request",
+            );
+            assert.deepEqual(
+              await page.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
+              [],
+              "Passive ordering context does not request a wallet",
+            );
+            const beforeNavigation = [...reads];
+            const popupReady = context.waitForEvent("page");
+            const popupBalance = context.waitForEvent("response", {
+              predicate: (response) => new URL(response.url()).pathname === "/api/balance",
+            });
+            const popupToken = context.waitForEvent("response", {
+              predicate: (response) => {
+                const url = new URL(response.url());
+                return url.pathname === "/api/token" && url.searchParams.get("token") === third;
+              },
+            });
+            await rows.nth(2).click({ modifiers: ["ControlOrMeta"] });
+            const popup = await popupReady;
+            popup.on("pageerror", (error) => errors.push(error.message));
+            await popup.bringToFront();
+            await popup.getByTestId("activity-transaction-data").waitFor();
+            await Promise.all([popupBalance, popupToken]);
+            assert.equal(new URL(popup.url()).pathname, expectedPaths[2]);
+            assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
+            const popupReads = reads.slice(beforeNavigation.length);
+            assert.deepEqual(
+              [...popupReads].sort(),
+              ["/api/chains", "/api/safe", "/api/balance", "/api/token"].sort(),
+              "Native alternative popup retains the existing explicit-navigation read ledger",
+            );
+            await popup.close();
+            await page.bringToFront();
+            await rows.first().focus();
+            await page.keyboard.press("Enter");
+            await page.getByTestId("activity-transaction-data").waitFor();
+            assert.equal(new URL(page.url()).pathname, expectedPaths[0]);
+            assert.equal(
+              reads.length,
+              beforeNavigation.length + popupReads.length,
+              "Keyboard navigation reuses retained observations",
+            );
+            assert.deepEqual(errors, []);
+            evidence.push({
+              engine: engine.name(),
+              nativeMode,
+              width,
+              geometry,
+              queueContext: queueContextText,
+              initialReads: beforeNavigation,
+              popupReads,
+            });
+            await context.close();
+            return;
+          }
           if (nativeMode === "counterparty") {
             const row = page.locator(".overview-pending-row");
             const counterparty = row.getByTestId("overview-counterparty");

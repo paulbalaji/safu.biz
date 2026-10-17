@@ -59,8 +59,50 @@ export function OverviewPending({
     .map(({ page }) => page.retrievedAt)
     .sort()
     .at(-1);
-  const next = rows.find(({ row }) => BigInt(row.proposal.transaction.nonce) >= BigInt(safe.nonce));
   const visibleRows = rows.slice(0, 3);
+  const observedNonce = BigInt(safe.nonce);
+  const visibleUpcomingNonces = [
+    ...new Set(
+      visibleRows
+        .map(({ row }) => row.proposal.transaction.nonce)
+        .filter((nonce) => BigInt(nonce) >= observedNonce),
+    ),
+  ].sort((left, right) => {
+    const difference = BigInt(left) - BigInt(right);
+    return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+  });
+  const proposalHashesByNonce = new Map<string, Set<SafeProposal["safeTxHash"]>>();
+  for (const { row } of rows) {
+    const nonce = row.proposal.transaction.nonce;
+    const hashes = proposalHashesByNonce.get(nonce) ?? new Set<SafeProposal["safeTxHash"]>();
+    hashes.add(row.proposal.safeTxHash);
+    proposalHashesByNonce.set(nonce, hashes);
+  }
+  const competingNonce = visibleUpcomingNonces.find(
+    (nonce) => (proposalHashesByNonce.get(nonce)?.size ?? 0) > 1,
+  );
+  const competingProposalCount = competingNonce
+    ? (proposalHashesByNonce.get(competingNonce)?.size ?? 0)
+    : 0;
+  let firstGap: { start: bigint; end: bigint } | undefined;
+  let expectedNonce = observedNonce;
+  for (const nonceText of visibleUpcomingNonces) {
+    const nonce = BigInt(nonceText);
+    if (nonce > expectedNonce) {
+      firstGap = { start: expectedNonce, end: nonce - 1n };
+      break;
+    }
+    if (nonce === expectedNonce) expectedNonce += 1n;
+  }
+  const queueContext = [
+    competingNonce && competingProposalCount > 1
+      ? `${competingProposalCount} proposals at #${competingNonce}`
+      : undefined,
+    firstGap
+      ? `#${firstGap.start}${firstGap.start === firstGap.end ? "" : `–${firstGap.end}`} not in imported snapshots`
+      : undefined,
+    firstGap?.start === observedNonce ? `observed nonce #${safe.nonce}` : undefined,
+  ].filter((part): part is string => part !== undefined);
   const dateNow = useActivityDateNow(
     visibleRows.some(({ row }) => row.source.submissionDate !== null),
     true,
@@ -187,14 +229,10 @@ export function OverviewPending({
               );
             })}
           </div>
-          {next && BigInt(next.row.proposal.transaction.nonce) > BigInt(safe.nonce) && (
-            <div className="overview-attention">
-              <strong>Earlier transaction required</strong>
-              <p>
-                The imported queue starts at #{next.row.proposal.transaction.nonce}. The Safe’s
-                observed nonce is {safe.nonce}.
-              </p>
-            </div>
+          {queueContext.length > 0 && (
+            <p className="overview-queue-context" data-testid="overview-queue-context">
+              {queueContext.join(" · ")}.
+            </p>
           )}
         </>
       ) : (
