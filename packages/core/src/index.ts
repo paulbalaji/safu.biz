@@ -405,3 +405,12 @@ export function safeTransactionArgs(input: SafeTransaction) {
 export function encodeExecuteTransaction(proposal: SafeProposal, packedSignatures: Hex): Hex {
   return encodeCanonicalExecuteTransaction(parseProposal(proposal), packedSignatures);
 }
+export {
+  draftSimulationRequestSchema,
+  draftSimulationResultSchema,
+  simulateDraftSafeTransaction,
+  validateDraftSimulationResult,
+  DraftSimulationError,
+  type DraftSimulationRequest,
+  type DraftSimulationResult,
+} from "./draft-simulation.js";

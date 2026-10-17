@@ -5,8 +5,11 @@ Safe proposal through read-only `eth_call`. It is separate from the existing
 current-quorum execution preparation. It never signs, submits, returns an
 execution plan, or establishes owner approval.
 
-This milestone has a local Anvil acceptance consumer. It does not add a public
-Worker route, browser control, Tenderly dependency, or public-chain activation.
+The Worker exposes this separate preview through `POST /api/proposal/simulate-draft`.
+Review offers an explicit Simulate draft action before approvals, with a current-owner
+selector and an opt-in queued-nonce assumption. It starts no wallet request and
+does not feed execution readiness. Deployment is a separate gate; no Tenderly
+dependency or public-chain activation is implied.
 
 ## Exact transaction, hypothetical authorization
 
@@ -39,6 +42,14 @@ pinned block's base fee; signed fields are never rewritten to make a draft pass.
 The returned gas limit is a hard ceiling, not measured gas consumption or a fee
 estimate.
 
+The selected owner must hold enough native currency at the pinned block to fund
+that **maximum simulation gas budget** (`gasLimit * gasPrice`). Even a balance
+sufficient for ordinary execution can fall below this conservative ceiling. Safu
+checks this before the call and reports a specific unsupported-funding reason;
+choose another current owner when appropriate. This does not require that owner
+to pay for eventual execution. This adapter does not manufacture a hypothetical
+sender balance or change `GASPRICE` to bypass the provider check.
+
 Both the initial account read and simulation use a fixed block. The canonical
 block hash, RPC chain and recognized runtime identity are checked again before a
 result is accepted. This is provider-backed snapshot evidence, not a state proof
@@ -66,11 +77,11 @@ cancellation before starting further work and after awaited responses.
 The caller must supply a cancellation/deadline signal **and bind it to the
 transport**, including in-flight requests. A duck-typed signal alone cannot stop
 a hanging external RPC. The local consumer uses a five-second overall simulation
-signal, three-second HTTP timeout and no retries. A future Worker route must
-reuse the service's bounded body reader, aborting RPC transport, simulation
-concurrency limits and response limits. A browser consumer must discard results
-after proposal, account, sender, network or request-generation changes. These
-Worker/browser consumers are not part of this milestone.
+signal, three-second HTTP timeout and no retries. The Worker reuses the service's
+bounded body reader, aborting RPC transport, shared simulation concurrency/rate
+limits and response limits. The browser discards late results after navigation,
+hidden visibility or context cancellation; changing the proposal, owner, observed
+account block or queued assumption clears the previous preview.
 
 ## Run the local acceptance proof
 
@@ -82,13 +93,15 @@ SAFU_DRAFT_REPORT=/tmp/safu-draft-proof.json pnpm exec tsx scripts/draft-simulat
 
 The script starts its own loopback Anvil, deploys the pinned official Safe 1.5.0
 singleton/proxy, sets up two public development owners with threshold two, funds
-the Safe, and runs four named scenarios:
+the Safe, and runs five named scenarios:
 
-1. An unsigned native-transfer draft succeeds using the disclosed threshold
+1. An unfunded existing owner is refused before simulation with the explicit
+   maximum-budget reason, leaving all observed state unchanged.
+2. An unsigned native-transfer draft succeeds using the disclosed threshold
    assumption.
-2. A queued-nonce draft succeeds only with the explicit hypothetical nonce.
-3. A reverting target yields Safe's returned failure boolean.
-4. A guard installed through a genuine two-owner setup transaction continues to
+3. A queued-nonce draft succeeds only with the explicit hypothetical nonce.
+4. A reverting target yields Safe's returned failure boolean.
+5. A guard installed through a genuine two-owner setup transaction continues to
    reject draft execution. The guard is an independent tiny EVM fixture that
    advertises ERC-165 support and reverts its guard hooks.
 

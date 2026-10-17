@@ -50,37 +50,44 @@ const override = z
     "Unsupported draft storage assumption",
   );
 /** Deliberately incompatible with browserSimulationResponseSchema and execution preparation. */
-export const draftSimulationResultSchema = z.strictObject({
-  schemaVersion: z.literal("safu.draft-simulation.v1"),
-  authorization: z.literal("not-established"),
-  chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  safe: address,
-  safeTxHash: word,
-  blockNumber: decimal,
-  blockHash: word,
-  sender: address,
-  gasLimit: decimal.refine((value) => BigInt(value) > 0n && BigInt(value) <= MAX_EXECUTION_GAS),
-  gasPrice: decimal,
-  data: executionDataSchema,
-  overrides: z
-    .array(override)
-    .max(2)
-    .refine(
-      (changes) => new Set(changes.map((change) => change.reason)).size === changes.length,
-      "Duplicate draft storage assumption",
-    ),
-  assumptions: z.array(z.string().max(256)).max(4),
-  outcome: z.enum(["success", "safe-failure", "reverted"]),
-  returnData: returned,
-  assetChanges: z.literal("unavailable"),
-  runtime: z.strictObject({
-    version: safeVersionSchema,
-    variant: z.enum(["Safe", "SafeL2"]),
-    proxyCodeHash: word,
-    singleton: address,
-    singletonCodeHash: word,
-  }),
-});
+export const draftSimulationResultSchema = z
+  .strictObject({
+    schemaVersion: z.literal("safu.draft-simulation.v1"),
+    authorization: z.literal("not-established"),
+    chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    safe: address,
+    safeTxHash: word,
+    blockNumber: decimal,
+    blockHash: word,
+    sender: address,
+    gasLimit: decimal.refine((value) => BigInt(value) > 0n && BigInt(value) <= MAX_EXECUTION_GAS),
+    gasPrice: decimal,
+    data: executionDataSchema,
+    overrides: z
+      .array(override)
+      .max(2)
+      .refine(
+        (changes) => new Set(changes.map((change) => change.reason)).size === changes.length,
+        "Duplicate draft storage assumption",
+      ),
+    assumptions: z.array(z.string().max(256)).max(4),
+    outcome: z.enum(["success", "safe-failure", "reverted"]),
+    returnData: returned,
+    assetChanges: z.literal("unavailable"),
+    runtime: z.strictObject({
+      version: safeVersionSchema,
+      variant: z.enum(["Safe", "SafeL2"]),
+      proxyCodeHash: word,
+      singleton: address,
+      singletonCodeHash: word,
+    }),
+  })
+  .refine(
+    (result) =>
+      result.outcome === "reverted" ||
+      result.returnData === numberToHex(result.outcome === "success" ? 1n : 0n, { size: 32 }),
+    "Draft outcome does not match returned Safe boolean",
+  );
 export type DraftSimulationRequest = z.infer<typeof draftSimulationRequestSchema>;
 export type DraftSimulationResult = z.infer<typeof draftSimulationResultSchema>;
 export interface DraftSimulationOptions {
@@ -99,6 +106,34 @@ export class DraftSimulationError extends Error {
 const THRESHOLD_SLOT = numberToHex(4, { size: 32 });
 const NONCE_SLOT = numberToHex(5, { size: 32 });
 const asWord = (value: bigint) => numberToHex(value, { size: 32 });
+const draftSignature = (sender: string): Hex =>
+  `0x${sender.slice(2).padStart(64, "0")}${"0".repeat(64)}01`;
+
+/** Bind advisory API evidence to its complete canonical request before rendering. */
+export function validateDraftSimulationResult(
+  input: unknown,
+  output: unknown,
+): DraftSimulationResult {
+  const request = draftSimulationRequestSchema.parse(input);
+  const result = draftSimulationResultSchema.parse(output);
+  const queued = result.overrides.find((change) => change.reason === "queued_nonce");
+  if (
+    result.chainId !== request.proposal.chainId ||
+    result.safe !== request.proposal.safe ||
+    result.safeTxHash !== request.proposal.safeTxHash ||
+    result.sender !== request.sender ||
+    result.data !==
+      encodeCanonicalExecuteTransaction(request.proposal, draftSignature(request.sender)) ||
+    (queued !== undefined &&
+      (!request.assumeQueuedNonce ||
+        BigInt(queued.simulated) !== BigInt(request.proposal.transaction.nonce)))
+  )
+    throw new DraftSimulationError(
+      "draft_context_changed",
+      "Draft preview did not match the canonical request.",
+    );
+  return result;
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -250,7 +285,7 @@ export async function simulateDraftSafeTransaction(
   const { overrides, assumptions } = assumptionsFor(request, state.threshold, state.nonce);
   // Safe's v=1 prevalidated signature requires msg.sender to equal this existing owner.
   // It is simulation-only and never passed to EOA approval parsing or quorum preparation.
-  const simulatedSignature: Hex = `0x${request.sender.slice(2).padStart(64, "0")}${"0".repeat(64)}01`;
+  const simulatedSignature = draftSignature(request.sender);
   const data = encodeCanonicalExecuteTransaction(proposal, simulatedSignature);
   const gasLimit = block.gasLimit < MAX_EXECUTION_GAS ? block.gasLimit : MAX_EXECUTION_GAS;
   const quote = await client.getGasPrice();
@@ -261,6 +296,26 @@ export async function simulateDraftSafeTransaction(
       "RPC returned an invalid gas price context.",
     );
   const gasPrice = quote > (block.baseFeePerGas ?? 0n) ? quote : (block.baseFeePerGas ?? 0n);
+  const rawBalance = await client.request(
+    {
+      method: "eth_getBalance",
+      params: [request.sender, numberToHex(state.blockNumber)],
+    },
+    { retryCount: 0 },
+  );
+  options.signal.throwIfAborted();
+  const senderBalance = z
+    .string()
+    .max(66)
+    .regex(/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/)
+    .safeParse(rawBalance);
+  if (!senderBalance.success)
+    throw new DraftSimulationError("draft_rpc_failed", "Missing valid pinned sender balance.");
+  if (BigInt(senderBalance.data) < gasLimit * gasPrice)
+    throw new DraftSimulationError(
+      "draft_unsupported",
+      "The selected owner cannot fund the maximum simulation gas budget. Choose another current owner; no balance is overridden.",
+    );
   const stateDiff: Record<Hex, Hex> = {};
   for (const change of overrides) stateDiff[change.slot] = change.simulated;
   let result: Hex;

@@ -39,6 +39,8 @@
     "publication:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication.ts",
     "approval:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/approval-publication.ts",
     "history:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication-history.ts",
+    "draft:demo": "pnpm --filter @safu/core build && pnpm --filter @safu/contracts build && tsx scripts/draft-simulation-smoke.ts",
+    "app:draft-simulation": "tsx apps/app/test/draft-simulation.browser.ts",
     "app:native-batch-worker": "tsx scripts/native-batch-worker-smoke.ts",
     "app:native-batch-feedback": "tsx apps/app/test/native-batch-feedback.browser.ts",
     "app:recovery-evidence": "tsx apps/app/test/recovery-evidence.browser.ts",

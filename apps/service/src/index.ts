@@ -27,6 +27,9 @@ import {
   type SafeExecutionClient,
   executionReferenceSchema,
   simulateBrowserSafeExecution,
+  draftSimulationRequestSchema,
+  simulateDraftSafeTransaction,
+  DraftSimulationError,
   UnsupportedSafeRuntimeError,
   SafeExecutionPreparationError,
 } from "@safu/core";
@@ -375,7 +378,7 @@ type ServiceContext = Context<{ Bindings: ServiceBindings }>;
 
 class ApiError extends Error {
   constructor(
-    readonly status: 400 | 404 | 413 | 415 | 422 | 429 | 502 | 503 | 504,
+    readonly status: 400 | 404 | 409 | 413 | 415 | 422 | 429 | 502 | 503 | 504,
     readonly code: string,
     message: string,
   ) {
@@ -1211,6 +1214,37 @@ export function createApp(options: AppOptions = {}) {
       }
       return context.json(serializeProposalInspection(state));
     }),
+  );
+  app.post("/api/proposal/simulate-draft", (context) =>
+    withRead(
+      context,
+      async (signal) => {
+        const input = draftSimulationRequestSchema.parse(await readJson(context.req.raw));
+        const client = clientFactory(selectedChain(context, input.proposal.chainId), signal);
+        try {
+          return context.json(await simulateDraftSafeTransaction(input, client, { signal }));
+        } catch (error) {
+          if (error instanceof DraftSimulationError) {
+            const status =
+              error.code === "draft_unsupported"
+                ? 422
+                : error.code === "draft_context_changed"
+                  ? 409
+                  : 502;
+            throw new ApiError(status, error.code, error.message);
+          }
+          if (
+            error instanceof UnsupportedSafeRuntimeError ||
+            error instanceof UnsupportedNativeBatchRuntimeError ||
+            error instanceof SafeReadError ||
+            error instanceof z.ZodError
+          )
+            throw error;
+          throw new ApiError(502, "draft_rpc_failed", "Draft simulation could not be completed.");
+        }
+      },
+      "simulation",
+    ),
   );
   app.post("/api/proposal/simulate", (context) =>
     withRead(

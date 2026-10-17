@@ -33,7 +33,7 @@ const mnemonic = "test test test test test test test test test test test junk";
 const payer = mnemonicToAccount(mnemonic, { addressIndex: 0 });
 const owners = [
   mnemonicToAccount(mnemonic, { addressIndex: 1 }),
-  mnemonicToAccount(mnemonic, { addressIndex: 2 }),
+  mnemonicToAccount(mnemonic, { addressIndex: 10 }),
 ] as const;
 const owner = owners[0];
 assert.ok(owner);
@@ -198,6 +198,11 @@ try {
       recipientBalance: recipientBalance.toString(),
       payerBalance: payerBalance.toString(),
       ownerBalance: ownerBalance.toString(),
+      ownerBalances: await Promise.all(
+        owners.map(async (account) =>
+          (await client.getBalance({ address: account.address })).toString(),
+        ),
+      ),
       guard: storedGuard,
       singleton: storedSingleton,
     };
@@ -234,6 +239,24 @@ try {
     });
     return result;
   }
+  const unfunded = owners[1];
+  const beforeUnfunded = await snapshot();
+  const blockBeforeUnfunded = await client.getBlockNumber({ cacheTime: 0 });
+  assert.equal(await client.getBalance({ address: unfunded.address }), 0n);
+  await assert.rejects(
+    simulateDraftSafeTransaction({ proposal: make(), sender: unfunded.address }, client, {
+      signal: AbortSignal.timeout(5000),
+    }),
+    (error: unknown) =>
+      error instanceof Error && error.message.includes("maximum simulation gas budget"),
+  );
+  assert.deepEqual(await snapshot(), beforeUnfunded);
+  assert.equal(await client.getBlockNumber({ cacheTime: 0 }), blockBeforeUnfunded);
+  report.push({
+    label: "unfunded existing owner refused before simulation",
+    before: beforeUnfunded,
+    after: await snapshot(),
+  });
   assert.equal((await simulate("native transfer without signatures", make())).outcome, "success");
   const queued = await simulate("future nonce with explicit hypothetical state", make("3"), true);
   assert.equal(queued.outcome, "success");

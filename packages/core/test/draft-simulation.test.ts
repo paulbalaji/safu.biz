@@ -17,6 +17,7 @@ import {
   simulateDraftSafeTransaction,
   draftSimulationRequestSchema,
   draftSimulationResultSchema,
+  validateDraftSimulationResult,
 } from "../src/draft-simulation.js";
 const SAFE = "0x1111111111111111111111111111111111111111";
 const OWNER = "0x2222222222222222222222222222222222222222";
@@ -83,6 +84,7 @@ function fixture(
     changedRuntime?: boolean;
     changedBlock?: boolean;
     threshold?: bigint;
+    senderBalance?: bigint;
     chain?: number;
     changedChain?: boolean;
     hash?: Hex;
@@ -124,6 +126,10 @@ function fixture(
           }
           if (method === "eth_getStorageAt") return `0x${SINGLETON.slice(2).padStart(64, "0")}`;
           if (method === "eth_gasPrice") return "0x1";
+          if (method === "eth_getBalance") {
+            expect(params).toEqual([OWNER, "0x7b"]);
+            return numberToHex(options.senderBalance ?? 10n ** 18n);
+          }
           if (method !== "eth_call") throw new Error(`Unexpected ${method}`);
           const [call] = z
             .tuple([z.object({ data: z.string() }), z.string(), z.unknown().optional()])
@@ -165,6 +171,71 @@ const run = (options: Parameters<typeof fixture>[1] = {}, input = make(), extra 
 };
 
 describe("separate advisory Safe draft simulation", () => {
+  it("binds preview results to the complete requested proposal and selected owner", async () => {
+    const result = await run().promise;
+    const input = { proposal: make(), sender: OWNER };
+    expect(validateDraftSimulationResult(input, result)).toEqual(result);
+    const mutations = [
+      { ...result, chainId: 1 },
+      { ...result, safe: OTHER },
+      { ...result, safeTxHash: word(1n) },
+      { ...result, sender: OTHER },
+      { ...result, data: `${result.data}00` },
+      { ...result, outcome: "safe-failure" },
+      {
+        ...result,
+        overrides: [
+          ...result.overrides,
+          { slot: word(5n), previous: word(7n), simulated: word(8n), reason: "queued_nonce" },
+        ],
+      },
+    ];
+    for (const mutation of mutations)
+      expect(() => validateDraftSimulationResult(input, mutation)).toThrow();
+    const queuedProposal = make("8");
+    const queued = await run({}, queuedProposal, { assumeQueuedNonce: true }).promise;
+    expect(
+      validateDraftSimulationResult(
+        { proposal: queuedProposal, sender: OWNER, assumeQueuedNonce: true },
+        queued,
+      ),
+    ).toEqual(queued);
+    expect(() =>
+      validateDraftSimulationResult(
+        { proposal: queuedProposal, sender: OWNER, assumeQueuedNonce: true },
+        {
+          ...queued,
+          overrides: queued.overrides.map((change) =>
+            change.reason === "queued_nonce" ? { ...change, simulated: word(9n) } : change,
+          ),
+        },
+      ),
+    ).toThrow();
+  });
+  it("accepts the exact maximum sender gas budget without changing sender balance", async () => {
+    const result = await run({ senderBalance: 33_554_432n }).promise;
+    expect(result.outcome).toBe("success");
+    expect(result.assumptions.some((assumption) => /balance.*overrid/i.test(assumption))).toBe(
+      false,
+    );
+  });
+  it.each([0n, 33_554_431n])(
+    "refuses an owner unable to fund the maximum simulation gas budget",
+    async (senderBalance) => {
+      const { promise, calls } = run({ senderBalance });
+      await expect(promise).rejects.toMatchObject({
+        code: "draft_unsupported",
+        message: expect.stringContaining("maximum simulation gas budget"),
+      });
+      expect(calls.some((call) => call.method === "eth_getBalance")).toBe(true);
+      expect(
+        calls.some(
+          (call) =>
+            call.method === "eth_call" && z.array(z.unknown()).parse(call.params).length === 3,
+        ),
+      ).toBe(false);
+    },
+  );
   it("preserves all signed fields in a real Safe frame with only threshold stateDiff and an existing-owner simulation signature", async () => {
     const input = make();
     const original = JSON.stringify(input);

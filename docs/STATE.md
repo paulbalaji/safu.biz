@@ -5,6 +5,16 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
+  separately from quorum execution. Review explicitly selects a current owner;
+  fixed-block reads attest the released Safe runtime and retain guards, refunds,
+  balances and signed fields. Hypothetical threshold/queued-nonce assumptions are
+  disclosed, insufficient maximum-gas funding is refused clearly, and stale or
+  hidden browser work is cancelled. Outcomes distinguish Safe failure, revert
+  and provider failure; asset effects remain unavailable. The private Worker
+  shares the existing simulation limits. Local Anvil and browser/Worker evidence,
+  CI, deployment and public-provider acceptance remain distinct gates.
+
 - [Local onchain coordination](local-coordination.md) connects explicit browser
   publication to the unchanged stateless V1 publishers, exact receipt recovery,
   immutable R2 mirrors and finite SQLite-backed discovery jobs. Default scans cover the most recent
