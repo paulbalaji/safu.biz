@@ -281,6 +281,12 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #78 and exact-main checks passed; the verified rollout above includes
       this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
+- [ ] Cache successful fingerprinted app JS/CSS immutably. Four bounded public
+      reads already confirm negotiated Brotli for HTML, JS, CSS and chain metadata;
+      the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
+      app asset responses still require revalidation. Preserve HTML revalidation,
+      API no-store, security headers and missing-file/SPA fallback behavior; verify
+      real Worker responses and repeat navigation before rollout.
 - [ ] Measure transfer and startup costs alongside parser computation: record
       raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
       on both production origins, cold/warm route waterfalls and large import/
