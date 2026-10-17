@@ -154,7 +154,7 @@ a warning. localStorage does not provide atomic cross-tab transactions.
 exercises real native URLs, reloads, new tabs, approval-loss Back/Forward guards,
 account-read cancellation, catalog failure, asset switching and exact token/native
 proposal fields. Set `SAFU_ACCOUNT_ROUTES_BROWSER=webkit` for WebKit. The fixture
-makes no wallet or external request. The regular Depot check runs both engines.
+makes no wallet or external request. The regular Depot check selects each engine explicitly, so both run once.
 
 `SAFU_ACCOUNT_SCREENSHOTS=/tmp/safu-account-workspace pnpm app:account-workspace`
 checks all five destinations at four widths in Chromium and WebKit, native dialog
