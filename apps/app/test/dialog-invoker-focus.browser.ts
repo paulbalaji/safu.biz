@@ -295,15 +295,37 @@ async function openReview(page: Page) {
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("transaction-review").waitFor();
 }
-async function collect(page: Page) {
+async function collect(page: Page, scenario: string) {
   await openReview(page);
-  await page.getByTestId("approval-files").setInputFiles({
-    name: "approvals.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(approvals)),
-  });
-  await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
-  await frames(page);
+  try {
+    // Use the native chooser so the same enabled/visible/stable checks apply
+    // as when an owner selects approvals; setInputFiles bypasses those checks.
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByTestId("approval-files").click(),
+    ]);
+    await chooser.setFiles({
+      name: "approvals.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(approvals)),
+    });
+    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await frames(page);
+  } catch (failure) {
+    const state = await page
+      .evaluate(() => ({
+        url: location.href,
+        disabled:
+          document.querySelector<HTMLInputElement>('[data-testid="approval-files"]')?.disabled ??
+          null,
+        count: document.querySelector('[data-testid="approval-count"]')?.textContent ?? null,
+        snapshot: document.querySelector('[data-testid="approval-snapshot"]')?.textContent ?? null,
+        error: document.querySelector('[data-testid="approval-error"]')?.textContent ?? null,
+      }))
+      .catch((diagnosticFailure: unknown) => ({ diagnosticError: String(diagnosticFailure) }));
+    console.error(JSON.stringify({ approvalCollectionFailure: { scenario, engine, state } }));
+    throw failure;
+  }
 }
 async function acceptedRetained(page: Page) {
   assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), submissionKey), accepted);
@@ -476,7 +498,7 @@ async function account(
       kind === "change" ? "reject" : "trap",
     );
   try {
-    await collect(page);
+    await collect(page, `${engine}-${kind}-${width}`);
     let invoker: Locator;
     if (kind === "reset") {
       await page.evaluate(() => {
