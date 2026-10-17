@@ -54,18 +54,16 @@ native assets bypassing the preview limit and destination keyboard focus loss;
 the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
-      implement a bounded per-Safe SQLite Durable Object archive with capture-local
-      pages, exact-hash retrieval, fixed retention and late-write fencing. An earlier
-      source passed functional Cloudflare qualification, but 350 ms maximum
-      CPU exceeded its 250 ms gate. Current persistence/cleanup optimizations have
-      local evidence; fresh full qualification is still required. Timing-record
-      association and cleanup checks must also pass before activation; no public
-      archive is active. The bounded instrumentation trial now passes live original-
-      URL recovery and proven-empty cleanup framing: ten numeric observations
-      peaked at 27 ms, with no invalid records. Independent eight-read cleanup and
-      production readback passed. This older producer trial proves neither unique/
-      lossless delivery nor full optimized-source qualification; 200 distinct
-      samples and 21 successful critical operations remain required.
+      use bounded per-Safe SQLite captures, exact-hash retrieval, fixed retention
+      and late-write fencing. Earlier Cloudflare campaigns failed full qualification;
+      the optimized source has local storage/restart evidence and is now being
+      integrated with current main. Combined consumer checks and fresh full
+      qualification remain. The instrumentation-only trial passed original-URL
+      recovery and proven-empty cleanup framing (ten numeric observations, maximum
+      27 ms), independent resource deletion and unchanged production readback.
+      It proves neither unique/lossless delivery nor the full optimized workload.
+      Keep every numeric CPU observation within 250 ms, at least 200 distinct
+      samples and all 21 successful critical operations. No public archive is active.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
@@ -262,6 +260,11 @@ the 24 browser cases now include zero, dust and large native balances.
       quorum, nonce and supported signatures. Distinguish absent approval,
       observed nonce blockers, broadcast references and checked receipts; source
       approval candidates and execution flags never establish readiness.
+- [ ] Carry retained cold-link source events into the audit timeline only after
+      defining conflict handling across multiple observations. Match exact proposal,
+      owner and signature bytes; inconsistent creator/signing dates remain unknown.
+      Existing raw retained provenance remains accessible. This must not create a
+      signing time from retrieval time or turn source outcomes into checked receipts.
 - [ ] Extend the compact transaction audit timeline with production publication
       records and replacement conflicts after those workflows are activated.
       Imported creation/signature metadata and checked execution events are built
@@ -341,7 +344,9 @@ the 24 browser cases now include zero, dust and large native balances.
       the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
       app asset responses still require revalidation. Preserve HTML revalidation,
       API no-store, security headers and missing-file/SPA fallback behavior; verify
-      real Worker responses and repeat navigation before rollout.
+      real Worker responses and repeat navigation before rollout. The minimal
+      middleware change is built and independently reviewed; actual local Worker
+      headers and Chromium/WebKit warm revisits pass. Protected release remains.
 - [ ] Measure transfer and startup costs alongside parser computation: record
       raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
       on both production origins, cold/warm route waterfalls and large import/
@@ -351,6 +356,14 @@ the 24 browser cases now include zero, dust and large native balances.
       request or archive must enforce decompressed byte/row limits and bounded
       CPU. Preserve progressive rendering, cancellation and validation. Compare
       before/after transfer size and latency on representative mobile connections.
+      A six-context local Chromium measurement at 390px now records useful Overview
+      at 87.9ms median normally and 330.5ms with CDP 4x CPU throttling. The latter
+      spends 219.2ms in script work; the 904,772-byte main script is 213,130 bytes
+      with fixture Brotli-11. A separate warm navigation with fixture immutable
+      caching transfers zero asset bytes. These are loopback/M3 Pro measurements,
+      not production or phone latency. Next, qualify one Review lazy-boundary A/B;
+      preserve direct routes, the eager authority path and existing request ledgers,
+      and retain it only for a measured cold improvement.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
