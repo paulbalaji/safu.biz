@@ -4614,7 +4614,9 @@ export function App() {
                                 Capture {observation.captureId} · Expires{" "}
                                 {new Date(observation.expiresAt).toLocaleString()}
                               </p>
-                              <pre>{JSON.stringify(observation.record.source, null, 2)}</pre>
+                              <pre className="retained-import-json">
+                                {JSON.stringify(observation.record.source, null, 2)}
+                              </pre>
                             </div>
                           ))}
                           <button
@@ -5279,7 +5281,9 @@ export function App() {
                           {retainedReview.unsupportedApprovals} unsupported records. Current owner
                           eligibility and nonce are checked separately.
                         </p>
-                        <pre>{JSON.stringify(retainedReview.evidence.observations, null, 2)}</pre>
+                        <pre className="retained-import-json">
+                          {JSON.stringify(retainedReview.evidence.observations, null, 2)}
+                        </pre>
                       </details>
                     )}
                     <TransactionFields proposal={proposal} showDelegateWarning={false} />

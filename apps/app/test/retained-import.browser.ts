@@ -7,7 +7,8 @@ import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit, type Browser } from "playwright";
 import { createProposal, parseProposal, safeTypedData } from "@safu/core";
-import { numberToHex, zeroAddress } from "viem";
+import type { SafeImportRow } from "@safu/core/safe-import";
+import { numberToHex, zeroAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   unsupportedSafeImportFixture,
@@ -57,7 +58,16 @@ const bookmarks = JSON.stringify({
   schemaVersion: "safu.saved-safes.v1",
   safes: [{ chainId: 31337, safe, name: "Treasury" }],
 });
+const sourceTransactionHash: Hex = `0x${"aa".repeat(32)}`;
 function evidence(selectedProposal = proposal, candidateApprovals = approvals) {
+  const source: SafeImportRow["source"] = {
+    isExecuted: false,
+    isSuccessful: null,
+    transactionHash: null,
+    blockNumber: null,
+    submissionDate: null,
+    executionDate: null,
+  };
   const observation = {
     captureId: "11111111-1111-4111-8111-111111111111",
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -70,20 +80,16 @@ function evidence(selectedProposal = proposal, candidateApprovals = approvals) {
       examinedApprovals: 2,
       invalidApprovals: 0,
       unsupportedApprovals: 0,
-      source: {
-        isExecuted: false,
-        isSuccessful: null,
-        transactionHash: null,
-        blockNumber: null,
-        submissionDate: null,
-        executionDate: null,
-      },
+      source,
     },
   };
   const history = structuredClone(observation);
   history.captureId = "22222222-2222-4222-8222-222222222222";
   history.kind = "history";
   history.record.source.isExecuted = true;
+  history.record.source.isSuccessful = true;
+  history.record.source.transactionHash = sourceTransactionHash;
+  history.record.source.blockNumber = "122";
   return {
     schemaVersion: "safu.retained-transaction.v1",
     scope: { chainId: 31337, safe },
@@ -175,6 +181,13 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
     { bookmarks, saved, origin },
   );
   const calls: string[] = [];
+  const provenanceWidths: {
+    disclosure: "source" | "review";
+    viewport: number;
+    document: number;
+    addedApiCalls: number;
+  }[] = [];
+  let deliveredEvidence: ReturnType<typeof evidence> | undefined;
   let release: (() => void) | undefined;
   const held = new Promise<void>((done) => {
     release = done;
@@ -271,6 +284,7 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
           json: { error: { code: "unavailable", message: "Unavailable" } },
         });
       const data = evidence(selectedProposal, selectedApprovals);
+      deliveredEvidence = data;
       if (scenario === "corrupt") data.proposal.transaction.value = "999";
       if (scenario === "expired")
         data.observations.forEach((entry) => {
@@ -475,8 +489,41 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
         );
         const observations = page.getByTestId("retained-observations");
         assert.equal(await observations.getAttribute("open"), null);
+        const beforeSourceDisclosure = calls.length;
         await observations.locator("summary").first().click();
         assert.match(await observations.innerText(), /2 observations.*Partial view/s);
+        assert.ok(deliveredEvidence);
+        assert.deepEqual(
+          await observations.locator("pre").allTextContents(),
+          deliveredEvidence.observations.map((observation) =>
+            JSON.stringify(observation.record.source, null, 2),
+          ),
+          "Source evidence bytes remain complete when wrapped",
+        );
+        assert.match(await observations.innerText(), new RegExp(sourceTransactionHash));
+        const sourceLayout = await page.evaluate(() => ({
+          viewport: innerWidth,
+          document: document.documentElement.scrollWidth,
+        }));
+        assert.ok(
+          sourceLayout.document <= sourceLayout.viewport + 1,
+          `Open source observations fit ${width}px: ${sourceLayout.document}px document`,
+        );
+        assert.equal(
+          calls.length,
+          beforeSourceDisclosure,
+          "Revealing source evidence makes no API request",
+        );
+        provenanceWidths.push({
+          disclosure: "source",
+          ...sourceLayout,
+          addedApiCalls: calls.length - beforeSourceDisclosure,
+        });
+        if (width <= 390)
+          await page.screenshot({
+            path: resolve(outputDirectory, `${engine}-${width}-open-source.png`),
+            fullPage: true,
+          });
         assert.equal(
           await observations.getByText("Pending when captured", { exact: true }).count(),
           1,
@@ -551,7 +598,42 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
               proposal.transaction.value,
             );
             assert.equal(await page.getByTestId("review-nonce").innerText(), "7");
-            assert.equal(await page.getByTestId("retained-review-evidence").count(), 1);
+            const retainedReview = page.getByTestId("retained-review-evidence");
+            assert.equal(await retainedReview.count(), 1);
+            assert.equal(await retainedReview.getAttribute("open"), null);
+            const beforeReviewDisclosure = calls.length;
+            await retainedReview.locator("summary").first().click();
+            assert.ok(deliveredEvidence);
+            const reviewEvidenceText = await retainedReview.locator("pre").textContent();
+            assert.ok(reviewEvidenceText);
+            assert.deepEqual(
+              JSON.parse(reviewEvidenceText),
+              deliveredEvidence.observations,
+              "Complete observations and genuine candidate signature bytes remain available in Review",
+            );
+            const reviewLayout = await page.evaluate(() => ({
+              viewport: innerWidth,
+              document: document.documentElement.scrollWidth,
+            }));
+            assert.ok(
+              reviewLayout.document <= reviewLayout.viewport + 1,
+              `Open review evidence fits ${width}px: ${reviewLayout.document}px document`,
+            );
+            assert.equal(
+              calls.length,
+              beforeReviewDisclosure,
+              "Revealing Review evidence makes no API request",
+            );
+            provenanceWidths.push({
+              disclosure: "review",
+              ...reviewLayout,
+              addedApiCalls: calls.length - beforeReviewDisclosure,
+            });
+            if (width <= 390)
+              await page.screenshot({
+                path: resolve(outputDirectory, `${engine}-${width}-open-review.png`),
+                fullPage: true,
+              });
             assert.equal(
               await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
               null,
@@ -575,7 +657,7 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
     const requests = await page.evaluate(() => Reflect.get(window, "safuFixtureWalletCalls"));
     assert.equal(requests, 0, JSON.stringify({ scenario, errors }));
     walletCalls += requests;
-    results.push({ engine, scenario, width, calls, requestAborted });
+    results.push({ engine, scenario, width, calls, requestAborted, provenanceWidths });
   } finally {
     release?.();
     releaseInspection?.();
@@ -596,6 +678,7 @@ try {
         [
           "preflight-clear",
           "unsaved",
+          "provenance-320",
           "delegate",
           "refund",
           "review-generation",
@@ -613,7 +696,13 @@ try {
           "navigate",
           "hidden",
         ],
-        (scenario) => run(browser, engine.name(), scenario, scenario === "unsaved" ? 390 : 1280),
+        (scenario) =>
+          run(
+            browser,
+            engine.name(),
+            scenario,
+            scenario === "unsaved" ? 390 : scenario === "provenance-320" ? 320 : 1280,
+          ),
       );
     } finally {
       await browser.close();
