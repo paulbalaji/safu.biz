@@ -986,6 +986,33 @@ try {
     const controller = await orphanContext.newPage();
     await controller.goto(`${origin}/blank`);
     assert.equal(await controller.locator("script").count(), 0, "The controller runs no app");
+    // Preserve the controller's original 30s readiness deadline, including a
+    // protocol evaluation that never settles. Only resolved true admits a phase.
+    async function waitForOrphanState(predicate: () => Promise<boolean>) {
+      let stopped = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      async function poll(): Promise<void> {
+        if (stopped) return;
+        if (await predicate()) return;
+        if (stopped) return;
+        await pause(10);
+        return poll();
+      }
+      try {
+        await Promise.race([
+          poll(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              stopped = true;
+              reject(new Error("Orphan storage/lock state did not settle within 30s"));
+            }, 30_000);
+          }),
+        ]);
+      } finally {
+        stopped = true;
+        if (timer) clearTimeout(timer);
+      }
+    }
     async function gatherOrphanDiagnostic(phase: string, oldRelease?: () => void) {
       const pageState = async (label: string, page: Page) => {
         try {
@@ -1148,11 +1175,15 @@ try {
       (key) => localStorage.setItem(key, JSON.stringify({ schemaVersion: key, safes: [] })),
       bookmarkKey,
     );
-    await controller.waitForFunction(
-      async () =>
-        ((await navigator.locks.query()).pending ?? []).filter(
-          (lock) => lock.name === "safu.safe-activity",
-        ).length >= 1,
+    // waitForFunction treats an async predicate's Promise as truthy, including
+    // one resolving false. Await each lock/state sample before deciding to poll.
+    await waitForOrphanState(() =>
+      controller.evaluate(
+        async () =>
+          ((await navigator.locks.query()).pending ?? []).filter(
+            (lock) => lock.name === "safu.safe-activity",
+          ).length >= 1,
+      ),
     );
     // The first tab has already selected both scopes for cleanup. Hold subsequent
     // notifications so only the callback's fresh membership read can preserve B.
@@ -1175,43 +1206,59 @@ try {
       const release: unknown = Reflect.get(window, "releaseOrphanLock");
       if (typeof release === "function") release();
     });
-    await controller.waitForFunction(
-      async (input) => {
-        const locks = await navigator.locks.query();
-        if (
-          [...(locks.pending ?? []), ...(locks.held ?? [])].some(
-            (lock) => lock.name === "safu.safe-activity",
-          )
-        )
-          return false;
-        try {
-          const stored: unknown = JSON.parse(localStorage.getItem(input.activityKey) ?? "null");
+    await waitForOrphanState(() =>
+      controller.evaluate(
+        async (input) => {
+          const locks = await navigator.locks.query();
           if (
-            !stored ||
-            typeof stored !== "object" ||
-            !("generation" in stored) ||
-            typeof stored.generation !== "string" ||
-            stored.generation === "legacy" ||
-            !("pages" in stored) ||
-            !Array.isArray(stored.pages)
+            [...(locks.pending ?? []), ...(locks.held ?? [])].some(
+              (lock) => lock.name === "safu.safe-activity",
+            )
           )
             return false;
-          const pages: unknown[] = stored.pages;
-          const pageSafe = (page: unknown) =>
-            page !== null && typeof page === "object" && "safe" in page ? page.safe : undefined;
-          const pageKind = (page: unknown) =>
-            page !== null && typeof page === "object" && "kind" in page ? page.kind : undefined;
-          const preserved = pages.filter((page) => pageSafe(page) === input.preservedSafe);
-          return (
-            pages.every((page) => pageSafe(page) !== input.removedSafe) &&
-            preserved.length === 1 &&
-            preserved.some((page) => pageKind(page) === "pending")
-          );
-        } catch {
-          return false;
-        }
-      },
-      { activityKey, removedSafe: safe, preservedSafe: otherSafe },
+          try {
+            const stored: unknown = JSON.parse(localStorage.getItem(input.activityKey) ?? "null");
+            if (
+              !stored ||
+              typeof stored !== "object" ||
+              !("generation" in stored) ||
+              typeof stored.generation !== "string" ||
+              stored.generation === "legacy" ||
+              !("pages" in stored) ||
+              !Array.isArray(stored.pages)
+            )
+              return false;
+            const pages: unknown[] = stored.pages;
+            const preserved = pages.filter(
+              (page) =>
+                page !== null &&
+                typeof page === "object" &&
+                "safe" in page &&
+                page.safe === input.preservedSafe,
+            );
+            return (
+              pages.every(
+                (page) =>
+                  page === null ||
+                  typeof page !== "object" ||
+                  !("safe" in page) ||
+                  page.safe !== input.removedSafe,
+              ) &&
+              preserved.length === 1 &&
+              preserved.some(
+                (page) =>
+                  page !== null &&
+                  typeof page === "object" &&
+                  "kind" in page &&
+                  page.kind === "pending",
+              )
+            );
+          } catch {
+            return false;
+          }
+        },
+        { activityKey, removedSafe: safe, preservedSafe: otherSafe },
+      ),
     );
     oldRelease();
     try {
@@ -1241,12 +1288,14 @@ try {
     delete scenario.hold;
     scenario.release?.();
     await waitForQuiet(second);
-    await controller.waitForFunction(async () => {
-      const state = await navigator.locks.query();
-      return [...(state.pending ?? []), ...(state.held ?? [])].every(
-        (lock) => lock.name !== "safu.safe-activity",
-      );
-    });
+    await waitForOrphanState(() =>
+      controller.evaluate(async () => {
+        const state = await navigator.locks.query();
+        return [...(state.pending ?? []), ...(state.held ?? [])].every(
+          (lock) => lock.name !== "safu.safe-activity",
+        );
+      }),
+    );
     const preserved: unknown = await controller.evaluate(
       (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
       activityKey,
