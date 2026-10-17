@@ -223,6 +223,7 @@ function fixture(enabled = true) {
     cancel,
     flush,
     tasks,
+    alarm: () => alarmAt,
     next: () => {
       now = alarmAt;
     },
@@ -430,6 +431,7 @@ describe("optional source-job retention ingress", () => {
     expect(f.job()?.reason).toBeUndefined();
     expect(f.job()?.pages).toHaveLength(2);
     expect(f.job()?.retention?.state).toBe("pending");
+    expect(f.alarm()).toBe(f.job()?.expires);
     expect(f.transport.reserve).not.toHaveBeenCalled();
     expect(f.transport.begin).not.toHaveBeenCalled();
     expect(f.archive()).toBeUndefined();
@@ -541,6 +543,7 @@ describe("optional source-job retention ingress", () => {
     expect(f.job()?.state).toBe("complete");
     expect(f.job()?.pages).toHaveLength(2);
     expect(f.transport.reserve).toHaveBeenCalledTimes(1);
+    expect(f.alarm()).toBe(f.job()?.expires);
     const publicPage = await (await f.page()).json();
     importJobPageResponseSchema.parse(publicPage);
     expect(JSON.stringify(publicPage)).not.toContain("private quota detail");
@@ -596,6 +599,7 @@ describe("optional source-job retention ingress", () => {
     expect(f.job()?.state).toBe("cancelled");
     expect(f.job()?.pages).toEqual([]);
     expect(f.job()?.explanations).toEqual([]);
+    expect(f.alarm()).toBe(f.job()?.expires);
   });
 
   it("never restores a cancelled job from a late begin acknowledgment", async () => {
@@ -640,6 +644,56 @@ describe("optional source-job retention ingress", () => {
     expect(f.transport.reserve).toHaveBeenCalledTimes(1);
     importJobPageResponseSchema.parse(await (await f.page()).json());
   });
+
+  it.each(["complete", "stopped"] as const)(
+    "recovers terminal %s retention after a crash without refetching source",
+    async (terminal) => {
+      const f = fixture();
+      await f.start();
+      await f.controller.alarm();
+      await f.flush();
+      if (terminal === "stopped")
+        f.fetcher.mockResolvedValueOnce(new Response(null, { status: 500 }));
+      const wait = held<void>();
+      const append = f.transport.page.getMockImplementation();
+      if (!append) throw new Error("Missing page implementation");
+      f.transport.page.mockImplementationOnce(async (...input) => {
+        await wait.promise;
+        return append(...input);
+      });
+      f.next();
+      const terminalAt = f.alarm();
+      await f.controller.alarm();
+      await vi.waitFor(() => expect(f.transport.page).toHaveBeenCalledTimes(2));
+      try {
+        expect(f.job()?.state).toBe(terminal);
+        expect(f.job()?.retention?.pages).toBe(1);
+        expect(f.alarm()).toBeGreaterThan(terminalAt);
+        expect(f.alarm()).toBeLessThanOrEqual(terminalAt + 5000);
+        expect(f.alarm()).toBeLessThan(f.job()?.expires ?? 0);
+        const persistedAlarm = f.alarm();
+        await f.page();
+        expect(f.alarm()).toBe(persistedAlarm);
+        f.next();
+        await f.make().alarm();
+        await vi.waitFor(() => expect(f.job()?.retention?.state).toBe("complete"));
+      } finally {
+        wait.finish();
+        await f.flush();
+      }
+      expect(f.job()?.state).toBe(terminal);
+      expect(f.job()?.reason).toBe(terminal === "stopped" ? "source_unavailable" : undefined);
+      expect(f.job()?.pages).toHaveLength(2);
+      expect(f.archive()?.captures[0]?.pages).toHaveLength(2);
+      expect(f.archive()?.captures[0]?.state).toBe("complete");
+      expect(f.fetcher).toHaveBeenCalledTimes(2);
+      f.next();
+      await f.make().alarm();
+      await f.flush();
+      expect(f.alarm()).toBe(f.job()?.expires);
+      expect(f.fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("replays the first unacknowledged immutable page after a controller restart", async () => {
     const f = fixture();

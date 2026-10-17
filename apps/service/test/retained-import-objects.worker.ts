@@ -3,7 +3,11 @@ import { createProposal } from "@safu/core";
 import { zeroAddress } from "viem";
 import { SafeImportJob, type ImportJobRecord, type ImportJobEnv } from "../src/import-job.js";
 import { createApp } from "../src/index.js";
-import { retainedImportObjectName, retainedImportScopeSchema } from "@safu/core/retained-imports";
+import {
+  retainedImportObjectName,
+  retainedImportScopeSchema,
+  retainedPageWriteSchema,
+} from "@safu/core/retained-imports";
 import {
   SafeImportArchive,
   SafeImportArchiveAdmission,
@@ -38,7 +42,9 @@ const gateway = createApp({
 export class RetainedArchiveObjectFixture extends SafeImportArchive {
   private heldRequests = 0;
   private readonly cancellationStatuses: number[] = [];
-  private held: { stage: "begin" | "page"; promise: Promise<void>; release(): void } | undefined;
+  private held:
+    | { stage: "begin" | "page" | "history-page"; promise: Promise<void>; release(): void }
+    | undefined;
   constructor(
     ctx: DurableObjectState,
     private readonly fixtureEnv: FixtureEnv,
@@ -48,7 +54,7 @@ export class RetainedArchiveObjectFixture extends SafeImportArchive {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/fixture/hold" && request.method === "POST") {
-      const stage = z.enum(["begin", "page"]).parse(url.searchParams.get("stage"));
+      const stage = z.enum(["begin", "page", "history-page"]).parse(url.searchParams.get("stage"));
       let release = () => {};
       const promise = new Promise<void>((resolve) => {
         release = resolve;
@@ -64,10 +70,15 @@ export class RetainedArchiveObjectFixture extends SafeImportArchive {
     if (url.pathname === "/fixture/holding") return Response.json({ requests: this.heldRequests });
     if (url.pathname === "/fixture/cancellations")
       return Response.json({ statuses: this.cancellationStatuses });
+    const historyPageHeld =
+      this.held?.stage === "history-page" &&
+      url.pathname.endsWith("/pages") &&
+      retainedPageWriteSchema.parse(await request.clone().json()).page.kind === "history";
     if (
       this.held &&
       ((this.held.stage === "begin" && url.pathname === "/internal/captures") ||
-        (this.held.stage === "page" && url.pathname.endsWith("/pages")))
+        (this.held.stage === "page" && url.pathname.endsWith("/pages")) ||
+        historyPageHeld)
     ) {
       const held = this.held;
       this.heldRequests++;
@@ -193,7 +204,11 @@ export class RetainedSourceJobFixture extends SafeImportJob {
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/fixture/status") {
       const record = await this.ctx.storage.get<ImportJobRecord>("job");
-      return Response.json({ record: record ?? null, sourceRequests: this.sourceLedger.requests });
+      return Response.json({
+        record: record ?? null,
+        sourceRequests: this.sourceLedger.requests,
+        alarm: await this.ctx.storage.getAlarm(),
+      });
     }
     return super.fetch(request);
   }

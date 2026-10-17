@@ -69,6 +69,15 @@ async function stop() {
     ]);
   }
 }
+async function crash() {
+  const current = child;
+  child = undefined;
+  if (!current?.pid || current.exitCode !== null || current.signalCode !== null)
+    throw new Error("Missing owned Worker to crash");
+  const closed = once(current, "exit");
+  process.kill(-current.pid, "SIGKILL");
+  await closed;
+}
 async function start() {
   const config = join(directory, "wrangler.json");
   await writeFile(
@@ -247,6 +256,7 @@ async function runAlarm() {
   assert.equal(response.status, 204, `${await response.text()} ${output}`);
 }
 const sourcePrivateSchema = z.strictObject({
+  alarm: z.number().nullable(),
   sourceRequests: z.number().int().nonnegative(),
   record: z
     .object({
@@ -362,6 +372,64 @@ async function sourceIngressProof() {
   assert.equal(retained.observations.length, 2);
   for (const hidden of [privateCursor.capability, privateCursor.reservationId, handle.capability])
     assert.equal(retainedText.includes(hidden), false);
+
+  assert.equal(
+    (await post(`/archive/fixture/hold?${query(103)}&stage=history-page`, {})).status,
+    204,
+  );
+  const crashStart = await post("/api/import-jobs", scope(103));
+  assert.equal(crashStart.status, 201, `${await crashStart.clone().text()} ${output}`);
+  const crashHandle = importJobHandleSchema.parse(await crashStart.json());
+  await eventually(
+    async () => {
+      const response = await fetch(`${origin}/archive/fixture/holding?${query(103)}`);
+      return z.strictObject({ requests: z.number().int() }).parse(await response.json());
+    },
+    (value) => value.requests === 1,
+    "Final history copy must be held before the crash",
+  );
+  const beforeCrash = await sourcePrivate(crashHandle.jobId);
+  assert.equal(beforeCrash.record?.state, "complete");
+  assert.equal(beforeCrash.record?.pages.length, 2);
+  assert.equal(beforeCrash.record?.retention?.pages, 1);
+  assert.equal(beforeCrash.sourceRequests, 2);
+  const crashedCursor = beforeCrash.record?.retention;
+  assert.ok(crashedCursor && beforeCrash.alarm);
+  const recoveryAlarmDelay = beforeCrash.alarm - Date.now();
+  assert.ok(
+    recoveryAlarmDelay > 0 && recoveryAlarmDelay <= 5000,
+    "Terminal recovery alarm must be persisted within five seconds",
+  );
+  assert.ok(beforeCrash.alarm < Date.parse(crashHandle.expiresAt));
+  await crash();
+  await start();
+  // Read only the archive while waiting: no job GET or manually triggered alarm
+  // can wake the source job. Its persisted native alarm must resume the sink.
+  const repairedCapture = await eventually(
+    async () => {
+      const response = await fetch(
+        `${origin}/archive/captures/${crashedCursor.captureId}?${query(103)}`,
+      );
+      assert.equal(response.status, 200);
+      return retainedCaptureReadSchema.parse(await response.json());
+    },
+    (value) => value.capture.state === "complete" && value.capture.pages.length === 2,
+    "Native terminal recovery alarm did not resume and seal the final copy",
+    8000,
+  );
+  assert.equal(repairedCapture.capture.captureId, crashedCursor.captureId);
+  const afterCrash = await sourcePrivate(crashHandle.jobId);
+  assert.equal(afterCrash.record?.state, "complete");
+  assert.equal(afterCrash.record?.retention?.state, "complete");
+  assert.equal(afterCrash.record?.retention?.pages, 2);
+  assert.equal(afterCrash.sourceRequests, 0, "Terminal recovery must not refetch the Safe index");
+  const recoveredCrashResponse = await fetch(
+    `${origin}/api/retained-imports/transactions/${sourceProposal(103).safeTxHash}?${query(103)}&offset=0`,
+  );
+  assert.equal(recoveredCrashResponse.status, 200);
+  const recoveredCrash = retainedTransactionReadSchema.parse(await recoveredCrashResponse.json());
+  assert.deepEqual(recoveredCrash.proposal, sourceProposal(103));
+  assert.equal(recoveredCrash.observations.length, 2);
 
   assert.equal((await post(`/archive/fixture/hold?${query(101)}&stage=page`, {})).status, 204);
   const cancelStart = await post("/api/import-jobs", scope(101));
@@ -503,10 +571,16 @@ async function sourceIngressProof() {
     nativeCancellationLateBeginFenced: true,
     nativeLateBeginArchiveRecords: lateBeginPhysical.records,
     nativeLateBeginCaptureState: lateCapture?.capture.state ?? "absent",
-    sourceIngressSqliteRestarts: 1,
-    totalSqliteRestarts: 5,
+    sourceIngressSqliteRestarts: 2,
+    terminalCrashRecoveryAlarmDelayMs: recoveryAlarmDelay,
+    terminalCrashSameCursorAutomaticallySealed: true,
+    terminalCrashSourceRefetches: afterCrash.sourceRequests,
+    totalSqliteRestarts: 6,
     syntheticSourceRequests:
-      beforeRelease.sourceRequests + beforeCancel.sourceRequests + beforeBeginCancel.sourceRequests,
+      beforeRelease.sourceRequests +
+      beforeCancel.sourceRequests +
+      beforeBeginCancel.sourceRequests +
+      beforeCrash.sourceRequests,
   };
 }
 

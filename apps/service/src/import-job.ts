@@ -145,6 +145,25 @@ export class ImportJobController {
       : undefined;
   }
 
+  private nextAlarm(job: ImportJobRecord): number {
+    const now = this.now();
+    if (job.state === "running")
+      return Math.min(job.expires, Math.max(now + 1, job.nextStart, job.lease?.until ?? 0));
+    const cursor = job.retention;
+    const unfinished = cursor?.state === "pending" || cursor?.state === "partial";
+    if (
+      this.retention &&
+      job.state !== "cancelled" &&
+      unfinished &&
+      Date.parse(cursor.expiresAt) > now &&
+      job.pages.some((page) => page.rows.length > 0)
+    )
+      // Persist recovery before starting the optional sink: a terminal source job
+      // must survive a crash between its final page commit and archive sealing.
+      return Math.min(now + 5000, job.expires);
+    return job.expires;
+  }
+
   async fetch(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -204,9 +223,7 @@ export class ImportJobController {
           return next;
         });
         if (!job) return json({ error: "Job scope disagrees" }, 409);
-        await this.storage.alarm(
-          job.state === "running" ? Math.max(this.now() + 1, job.nextStart) : job.expires,
-        );
+        await this.storage.alarm(this.nextAlarm(job));
         return json({
           jobId: this.jobId,
           capability: job.capability,
@@ -311,7 +328,7 @@ export class ImportJobController {
         return;
       }
       if (current.state !== "running") {
-        await this.storage.alarm(current.expires);
+        await this.storage.alarm(this.nextAlarm(current));
         await this.admission.release();
         if (current.state !== "cancelled") this.retention?.wake();
         return;
@@ -349,8 +366,8 @@ export class ImportJobController {
         return next;
       });
       if (!leased) {
-        await this.storage.alarm(current.expires);
         const stopped = await this.storage.read();
+        await this.storage.alarm(this.nextAlarm(stopped ?? current));
         if (!stopped || stopped.state !== "running") await this.admission.release();
         if (stopped && stopped.state !== "running" && stopped.state !== "cancelled")
           this.retention?.wake();
@@ -488,9 +505,7 @@ export class ImportJobController {
       });
       const saved = await this.storage.read();
       if (saved) {
-        await this.storage.alarm(
-          saved.state === "running" ? Math.max(this.now() + 1, saved.nextStart) : saved.expires,
-        );
+        await this.storage.alarm(this.nextAlarm(saved));
         if (saved.state !== "running") await this.admission.release();
         if (saved.state !== "cancelled") this.retention?.wake();
       }
@@ -509,7 +524,7 @@ export class ImportJobController {
       });
       const saved = await this.storage.read();
       if (saved) {
-        await this.storage.alarm(saved.expires);
+        await this.storage.alarm(this.nextAlarm(saved));
         await this.admission.release();
         if (saved.state !== "cancelled") this.retention?.wake();
       }
