@@ -101,6 +101,13 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
+- [ ] Load bounded token display metadata for visible transaction rows when a
+      user opens Queue directly. Current token reads mount only in Overview/Assets,
+      and cached results do not independently notify the parent summary consumer.
+      Reuse the existing selected-Safe cache and two-reader queue; avoid asset
+      discovery, hidden/background reads or repeated requests after tab changes.
+      Verify fresh direct links, metadata failure/conflicts, cancellation and exact
+      raw amounts. Symbol/decimals remain contract-reported display evidence.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
