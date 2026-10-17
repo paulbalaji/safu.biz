@@ -61,6 +61,11 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
+- [ ] Add a compact positions section to Overview once an independent provider
+      or protocol adapter can supply useful holdings (for example vault shares or
+      staking positions). Preserve contract/chain identity, observation dates and
+      partial valuation; avoid duplicate counting with wallet token balances.
+      Research actual coverage and personal-project access before selecting an API.
 - [ ] Persist versioned structural parsing and optional enrichment in finite
       backend work, with independent import/enrichment status, durable admission,
       caching and reanalysis. Source imports and signing must survive lookup outages.
