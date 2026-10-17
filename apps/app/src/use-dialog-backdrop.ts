@@ -24,7 +24,8 @@ export function useDialogBackdrop(onDismiss: () => void) {
     onClick(event: MouseEvent<HTMLDialogElement>) {
       const dismiss = startedOutside.current && outside(event);
       startedOutside.current = false;
-      if (dismiss) onDismiss();
+      // A second click on the opening control can land on the new backdrop.
+      if (dismiss && event.detail === 1) onDismiss();
     },
   };
 }

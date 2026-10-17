@@ -249,9 +249,8 @@
 }
 @media (max-width: 620px) {
   .asset-onchain-details > summary {
-    display: flex;
-    align-items: center;
     min-height: 44px;
+    padding-block: 13px;
   }
   .tracked-token-tools > button,
   .tracked-token-details-trigger,
