@@ -165,7 +165,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     path: string,
     body?: unknown,
     expectedStatus = 200,
-    sourceRetries = 0,
+    sourceRetries = 4,
     deadline = Date.now() + 30_000,
   ): Promise<unknown> {
     assert.ok(path.startsWith("/api/publications/"));
@@ -184,18 +184,27 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       status: response.status,
     });
     const value: unknown = JSON.parse(text);
-    const refused = z
-      .object({ error: z.object({ code: z.literal("source_unavailable") }) })
-      .safeParse(value);
-    if (
-      path === "/api/publications/retain" &&
-      response.status === 429 &&
-      sourceRetries > 0 &&
-      refused.success
-    ) {
-      // Respect the DO's source admission window; retry only this idempotent,
-      // explicitly requested retention, never a wallet send or another failure.
-      assert.ok(Date.now() + 1100 < deadline, "No time remains for the bounded retention retry");
+    const refused = z.object({ error: z.object({ code: z.string() }) }).safeParse(value);
+    const pathname = new URL(origin + path).pathname;
+    const eligible =
+      (pathname === "/api/publications/retain" && body !== undefined) ||
+      (pathname === "/api/publications/jobs" && body !== undefined) ||
+      (/^\/api\/publications\/jobs\/[0-9a-f-]{36}$/i.test(pathname) && body === undefined);
+    const transient =
+      refused.success &&
+      ((response.status === 429 &&
+        ["source_unavailable", "rate_limited"].includes(refused.data.error.code)) ||
+        (response.status === 409 && ["interrupted", "busy"].includes(refused.data.error.code)));
+    if (eligible && transient && sourceRetries > 0) {
+      expectedContention.push({
+        cohort: "node",
+        path: pathname,
+        status: response.status,
+        code: refused.data.error.code,
+      });
+      // Respect the DO source window for finite job reads/starts and explicit
+      // idempotent retention. Wallet sends and unrelated failures never retry.
+      assert.ok(Date.now() + 1100 < deadline, "No time remains for the bounded publication retry");
       await delay(1100);
       return request(path, body, expectedStatus, sourceRetries - 1, deadline);
     }
