@@ -134,6 +134,68 @@ afterEach(() => {
 });
 
 describe("finite publication snapshot client", () => {
+  it("accepts the backend's bounded recent window when no explicit start was requested", async () => {
+    const f = fixture();
+    f.read.mockResolvedValueOnce(
+      page([], {
+        coverage: {
+          status: "rpc-reported-range",
+          fromBlock: "2021",
+          toBlock: "2120",
+          nextFromBlock: "2121",
+          anchor: { blockNumber: "2120", blockHash: hash(2120) },
+          complete: true,
+        },
+      }),
+    );
+    expect((await f.run()).coverage.fromBlock).toBe("2021");
+  });
+  it("refuses a recent window that moves during the same job", async () => {
+    const f = fixture();
+    f.read.mockResolvedValueOnce(running([])).mockResolvedValueOnce(
+      page([], {
+        coverage: {
+          status: "rpc-reported-range",
+          fromBlock: "2",
+          toBlock: "21",
+          nextFromBlock: "22",
+          anchor: { blockNumber: "21", blockHash: hash(21) },
+          complete: true,
+        },
+      }),
+    );
+    await expect(f.run()).rejects.toThrow(/range/);
+    expect(f.updates).toHaveLength(1);
+  });
+  it.each([
+    { fromBlock: "0", toBlock: "20" },
+    { fromBlock: "1", toBlock: "101" },
+  ])("refuses a window outside the deployment or configured budget: %j", async (range) => {
+    const f = fixture();
+    f.read.mockResolvedValueOnce(
+      page([], {
+        coverage: {
+          status: "rpc-reported-range",
+          ...range,
+          nextFromBlock: String(BigInt(range.toBlock) + 1n),
+          anchor: { blockNumber: range.toBlock, blockHash: hash(Number(range.toBlock)) },
+          complete: true,
+        },
+      }),
+    );
+    await expect(f.run()).rejects.toThrow(/range/);
+    expect(f.updates).toHaveLength(0);
+  });
+  it("requires an explicit fromBlock exactly even when a different window is otherwise valid", async () => {
+    const f = fixture();
+    const explicit = { ...handle, scope: { ...handle.scope, fromBlock: "2" } };
+    f.start.mockResolvedValueOnce(explicit);
+    f.read.mockResolvedValueOnce({ ...page([]), ...explicit });
+    await expect(
+      readPublicationJob(explicit.scope, configured, f.control.signal, { wait: f.wait }),
+    ).rejects.toThrow(/range/);
+    expect(f.updates).toHaveLength(0);
+  });
   it("retries throttled later pages and returns all three canonical records", async () => {
     const f = fixture();
     f.read

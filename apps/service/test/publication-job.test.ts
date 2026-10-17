@@ -537,8 +537,117 @@ describe("persisted publication jobs", () => {
     const fresh = await start(f);
     expect(fresh.jobId).not.toBe(old.jobId);
     expect(f.state()?.jobs.find((job) => job.id === fresh.jobId)?.to).toBe("34");
-    expect(f.state()?.jobs.find((job) => job.id === old.jobId)?.to).toBe("24");
+    expect(f.state()?.jobs.find((job) => job.id === old.jobId)).toBeUndefined();
+    expect((await f.read(old.jobId)).status).toBe(404);
   });
+
+  it("reclaims completed same-scope slots across more than sixteen fresh heads without resetting archive quotas", async () => {
+    const f = fixture();
+    const ids = new Set<string>();
+    let initialObjects: PublicationJobState["objects"] | undefined;
+    let initialBytes: number | undefined;
+    async function complete(id: string, remaining = 3): Promise<void> {
+      if (f.state()?.jobs.find((entry) => entry.id === id)?.state === "complete") return;
+      expect(remaining).toBeGreaterThan(0);
+      await f.alarm();
+      return complete(id, remaining - 1);
+    }
+    async function cycle(index: number): Promise<void> {
+      if (index === 20) return;
+      f.rpc.head(BigInt(6 + index));
+      f.advance();
+      const fresh = await start(f);
+      expect(ids.has(fresh.jobId)).toBe(false);
+      ids.add(fresh.jobId);
+      expect(f.state()?.jobs).toHaveLength(1);
+      expect(f.state()?.jobs[0]?.to).toBe(String(5 + index));
+      await complete(fresh.jobId);
+      initialObjects ??= f.state()?.objects;
+      initialBytes ??= f.state()?.reservedBytes;
+      expect(f.state()?.objects).toEqual(initialObjects);
+      expect(f.state()?.reservedBytes).toBe(initialBytes);
+      return cycle(index + 1);
+    }
+    const started = f.time();
+    await cycle(0);
+    expect(ids.size).toBe(20);
+    expect(initialObjects).toHaveLength(2);
+    expect(f.time() - started).toBeLessThan(PUBLICATION_JOB_LIMITS.ttlMs);
+  });
+
+  it("evicts only the oldest terminal slot at capacity while preserving active handles and archive reservations", async () => {
+    const f = fixture();
+    await start(f);
+    await f.alarm();
+    const state = f.state();
+    if (!state?.jobs[0]) throw new Error("Missing job");
+    const template = state.jobs[0];
+    state.jobs = Array.from({ length: 16 }, (_, index) => ({
+      ...template,
+      id: `00000000-0000-4000-8000-${String(index + 100).padStart(12, "0")}`,
+      scope: { ...scope, fromBlock: String(index + 2) },
+      expires: f.time() + 100_000 + (16 - index) * 1000,
+      state: index < 14 ? (index % 2 === 0 ? "running" : "reorg") : "stopped",
+    }));
+    await f.storage.write(state);
+    f.advance();
+    const handle = await start(f);
+    const current = f.state();
+    expect(current?.jobs).toHaveLength(16);
+    expect(current?.jobs.find((job) => job.id === handle.jobId)?.to).toBe("24");
+    expect(current?.jobs.map((job) => job.id)).toEqual([
+      ...state.jobs.slice(0, 15).map((job) => job.id),
+      handle.jobId,
+    ]);
+    expect(current?.objects).toEqual(state.objects);
+    expect(current?.reservedBytes).toBe(state.reservedBytes);
+    expect((await f.read(state.jobs[15]?.id ?? "")).status).toBe(404);
+  });
+
+  it("retains terminal handles when refreshing cannot attest the new head", async () => {
+    const f = fixture();
+    const handle = await start(f);
+    await f.alarm();
+    await f.alarm();
+    await f.alarm();
+    f.rpc.changed.add(1n);
+    f.advance();
+    expect((await f.start()).status).not.toBe(200);
+    expect(f.state()?.jobs.map((job) => job.id)).toEqual([handle.jobId]);
+  });
+
+  it.each([false, true])(
+    "uses a recent bounded window at a head beyond 2000 blocks, selected proposal: %s",
+    async (selected) => {
+      const f = fixture();
+      f.rpc.head(2025n);
+      f.rpc.proposal(1n, 2018n);
+      await f.rpc.approval(owner, 2022n, hash(900n));
+      const configured = { ...deployment, policy: { ...deployment.policy, maxBlocksPerJob: 10 } };
+      const handle = await start(
+        f,
+        { ...scope, ...(selected ? { proposal: proposalSelection } : {}) },
+        configured,
+      );
+      expect(f.state()?.jobs[0]).toMatchObject({ from: "2015", to: "2024", limited: false });
+      await f.alarm();
+      const result = await page(f, handle.jobId);
+      expect(result.state).toBe("complete");
+      expect(result.coverage).toMatchObject({ fromBlock: "2015", toBlock: "2024", complete: true });
+      expect(result.records).toHaveLength(1);
+      if (selected) {
+        expect(result.records[0]?.proposal).toEqual(proposal);
+        expect(result.records[0]?.inclusion.blockNumber).toBe("4");
+        expect(result.records[0]?.approvals).toHaveLength(1);
+      } else {
+        expect(result.records[0]?.proposal.transaction.nonce).toBe("1");
+        expect(result.records[0]?.inclusion.blockNumber).toBe("2018");
+      }
+      const scans = f.rpc.calls.filter((call) => call.method === "eth_getLogs");
+      expect(scans).toHaveLength(1);
+      expect(scans[0]?.params).toMatchObject([{ fromBlock: toHex(2015n), toBlock: toHex(2024n) }]);
+    },
+  );
 
   it("reuses an identical running scope without additional source requests", async () => {
     const f = fixture();
@@ -549,10 +658,42 @@ describe("persisted publication jobs", () => {
     expect(f.rpc.calls).toHaveLength(count);
   });
 
+  it("preserves and reuses an identical reorg scope without source requests", async () => {
+    const f = fixture();
+    const first = await start(f);
+    const state = f.state();
+    if (!state?.jobs[0]) throw new Error("Missing job");
+    state.jobs[0].state = "reorg";
+    await f.storage.write(state);
+    const count = f.rpc.calls.length;
+    const second = await start(f);
+    expect(second.jobId).toBe(first.jobId);
+    expect(f.rpc.calls).toHaveLength(count);
+    expect(f.state()?.jobs).toHaveLength(1);
+  });
+
+  it.each(["stopped", "cancelled"] as const)(
+    "replaces an unexpired %s job of the same scope",
+    async (stateName) => {
+      const f = fixture();
+      const previous = await start(f);
+      const state = f.state();
+      if (!state?.jobs[0]) throw new Error("Missing job");
+      state.jobs[0].state = stateName;
+      await f.storage.write(state);
+      f.rpc.head(35n);
+      f.advance();
+      const fresh = await start(f);
+      expect(fresh.jobId).not.toBe(previous.jobId);
+      expect(f.state()?.jobs).toHaveLength(1);
+      expect(f.state()?.jobs[0]?.to).toBe("34");
+    },
+  );
+
   it("marks a bounded window incomplete and accepts explicit continuation", async () => {
     const f = fixture();
     const configured = { ...deployment, policy: { ...deployment.policy, maxBlocksPerJob: 10 } };
-    const handle = await start(f, scope, configured);
+    const handle = await start(f, { ...scope, fromBlock: "1" }, configured);
     await f.alarm();
     const result = await page(f, handle.jobId);
     expect(result).toMatchObject({
@@ -849,7 +990,8 @@ describe("persisted publication jobs", () => {
     state.jobs = Array.from({ length: 16 }, (_, index) => ({
       ...template,
       id: `00000000-0000-4000-8000-${String(index + 100).padStart(12, "0")}`,
-      state: "complete",
+      scope: { ...scope, fromBlock: String(index + 2) },
+      state: index % 2 === 0 ? "running" : "reorg",
     }));
     await f.storage.write(state);
     f.advance();

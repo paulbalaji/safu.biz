@@ -139,11 +139,10 @@ export async function readPublicationJob(
     );
     if (JSON.stringify(handle.scope) !== JSON.stringify(scope))
       throw new AppError("The discovery job does not match the requested scope.");
-    const fromBlock =
-      scope.fromBlock ??
-      (scope.proposal
-        ? configured.approvalPublisher.deploymentBlock
-        : configured.proposalPublisher.deploymentBlock);
+    const deploymentBlock = scope.proposal
+      ? configured.approvalPublisher.deploymentBlock
+      : configured.proposalPublisher.deploymentBlock;
+    let range: { fromBlock: string; toBlock: string } | undefined;
     async function read(offset: number) {
       const page = publicationJobResponseSchema.parse(
         await attempt(() => api.publicationPage(handle, offset, control.signal)),
@@ -160,13 +159,18 @@ export async function readPublicationJob(
         JSON.stringify(page.scope) !== JSON.stringify(handle.scope) ||
         (!reset && page.offset !== offset) ||
         page.offset + page.records.length > 64 ||
-        page.coverage.fromBlock !== fromBlock ||
+        (scope.fromBlock !== undefined && page.coverage.fromBlock !== scope.fromBlock) ||
+        BigInt(page.coverage.fromBlock) < BigInt(deploymentBlock) ||
+        (range !== undefined &&
+          (page.coverage.fromBlock !== range.fromBlock ||
+            page.coverage.toBlock !== range.toBlock)) ||
         BigInt(page.coverage.toBlock) - BigInt(page.coverage.fromBlock) + 1n >
           BigInt(configured.policy.maxBlocksPerJob) ||
         (page.nextOffset !== null &&
           (page.nextOffset <= offset || page.nextOffset !== offset + page.records.length))
       )
         throw new AppError("Discovery returned an inconsistent scope, range or pagination cursor.");
+      range ??= { fromBlock: page.coverage.fromBlock, toBlock: page.coverage.toBlock };
       return page;
     }
     async function snapshot(): Promise<PublishedActivityResult> {

@@ -259,9 +259,14 @@ export class PublicationJobController {
       state.jobs = state.jobs.filter((entry) => entry.expires > this.now());
       const running = state.jobs.find(
         (entry) =>
-          entry.state === "running" && JSON.stringify(entry.scope) === JSON.stringify(input.scope),
+          (entry.state === "running" || entry.state === "reorg") &&
+          JSON.stringify(entry.scope) === JSON.stringify(input.scope),
       );
-      if (!running && state.jobs.length >= LIMITS.scopes)
+      if (
+        !running &&
+        state.jobs.length >= LIMITS.scopes &&
+        !state.jobs.some((entry) => entry.state !== "running" && entry.state !== "reorg")
+      )
         throw new JobFailure("storage_limit", 429);
       return running;
     });
@@ -276,8 +281,14 @@ export class PublicationJobController {
     const deploymentStart = input.scope.proposal
       ? input.deployment.approvalPublisher.deploymentBlock
       : input.deployment.proposalPublisher.deploymentBlock;
-    const from = BigInt(input.scope.fromBlock ?? deploymentStart);
-    if (from < BigInt(deploymentStart) || from > confirmed)
+    const earliest = BigInt(deploymentStart);
+    const recent = confirmed - BigInt(input.deployment.policy.maxBlocksPerJob - 1);
+    const from = input.scope.fromBlock
+      ? BigInt(input.scope.fromBlock)
+      : recent > earliest
+        ? recent
+        : earliest;
+    if (from < earliest || from > confirmed)
       throw new Error("Publication start is outside the confirmed deployment range");
     const limit = from + BigInt(input.deployment.policy.maxBlocksPerJob - 1);
     const to = confirmed < limit ? confirmed : limit;
@@ -296,8 +307,24 @@ export class PublicationJobController {
     };
     signal.throwIfAborted();
     await this.update((state) => {
-      state.jobs = state.jobs.filter((entry) => entry.expires > this.now());
-      if (state.jobs.length >= LIMITS.scopes) throw new JobFailure("storage_limit", 429);
+      signal.throwIfAborted();
+      state.jobs = state.jobs.filter(
+        (entry) =>
+          entry.expires > this.now() &&
+          (entry.state === "running" ||
+            entry.state === "reorg" ||
+            JSON.stringify(entry.scope) !== JSON.stringify(input.scope)),
+      );
+      if (state.jobs.length >= LIMITS.scopes) {
+        const oldest = state.jobs
+          .filter((entry) => entry.state !== "running" && entry.state !== "reorg")
+          .reduce<StoredJob | undefined>(
+            (previous, entry) => (!previous || entry.expires < previous.expires ? entry : previous),
+            undefined,
+          );
+        if (!oldest) throw new JobFailure("storage_limit", 429);
+        state.jobs = state.jobs.filter((entry) => entry.id !== oldest.id);
+      }
       state.jobs.push(job);
     });
     await this.schedule();
