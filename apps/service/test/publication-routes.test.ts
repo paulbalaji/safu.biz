@@ -129,7 +129,11 @@ function fixture(
           if (method === "eth_call") return proposal.safeTxHash;
           if (method === "eth_getTransactionReceipt") {
             const published = options.wrongReceiptChain
-              ? createProposal({ ...proposal, chainId: 1 })
+              ? createProposal({
+                  chainId: 1,
+                  safe: proposal.safe,
+                  transaction: proposal.transaction,
+                })
               : proposal;
             const envelope = encodeProposalEnvelope(published);
             return {

@@ -10,6 +10,7 @@ export type PublicationBackendClient = Pick<
   | "getCode"
   | "readContract"
   | "getTransactionReceipt"
+  | "getTransaction"
   | "request"
   | "estimateGas"
 >;
@@ -38,6 +39,7 @@ export function createPublicationClient(rpcUrl: string, signal: AbortSignal) {
           "eth_getCode",
           "eth_call",
           "eth_getTransactionReceipt",
+          "eth_getTransactionByHash",
           "eth_getLogs",
           "eth_estimateGas",
         ],
