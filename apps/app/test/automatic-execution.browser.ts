@@ -418,7 +418,7 @@ async function start(browser: Browser, name: string, width = 1280) {
   await page.getByTestId("account-overview").waitFor();
   await page
     .getByTestId("native-balance")
-    .filter({ hasText: /^1ETH$/ })
+    .filter({ hasText: /^1\s+ETH$/ })
     .waitFor();
   await page
     .locator(`[data-testid="token-row"][data-token="${token}"]`)

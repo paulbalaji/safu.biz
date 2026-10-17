@@ -23,28 +23,30 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       checks passed. Required checks, merge and exact-main checks passed; Worker
       version `69d5f921-f806-40e5-9c25-e69db97d4f53` serves matching built assets on
       both production origins. HTTPS, 31-chain metadata and a live Safe read passed.
-- [ ] Consolidate the navbar into one connect/change-wallet control. Preserve
+- [x] Consolidate the navbar into one connect/change-wallet control. Preserve
       held-request cancellation, provider identity and wallet-request exclusion.
-- [ ] Replace the centered Safe switcher modal with an anchored searchable
+- [x] Replace the centered Safe switcher modal with an anchored searchable
       dropdown. Verify outside click, Escape, keyboard selection, focus return,
       viewport placement and approval-loss guards in Chromium and WebKit.
-- [ ] Rebalance Review: compact account identity, transaction meaning on the
+- [x] Rebalance Review: compact account identity, transaction meaning on the
       left, approvals/signing/execution controls on the right; stack on mobile.
       Preserve exact fields, warnings, quorum ordering and one signing control.
-- [ ] Deliver generic actions and intent explanations from canonical bytes:
+- [x] Deliver generic actions and intent explanations from canonical bytes:
       Safe owners/threshold/modules/guard/fallback, tokens, native value and bounded
       MultiSend. Preserve unknown calls, ordering, delegatecall context and incomplete
       coverage. Use synthetic fixtures and independent ABI/contract oracles.
-- [ ] Automatically enrich unknown queue calls using bounded, deduplicated
+- [x] Automatically enrich unknown queue calls using bounded, deduplicated
       selector evidence. Bind every result to full calldata; retain collisions,
       provenance and limits. Cancel stale work and keep lookups outside authority.
-- [ ] Unify queue summaries, expanded actions and Review around the same core
+- [x] Unify queue summaries, expanded actions and Review around the same core
       interpretation. Show useful amounts and human labels with exact data accessible.
 
-The wallet, picker, Review and shared-intent items above merged in
+The wallet, picker, Review and shared-intent items above shipped in
 [PR #64](https://github.com/paulbalaji/safu.biz/pull/64), including a reproduced
-WebKit picker-clipping fix. They remain unchecked until exact-main rollout and
-live readback complete. Overview's independent review also reproduced and fixed
+WebKit picker-clipping fix. Required PR and exact-main checks passed; Worker
+`dc918d36-5d82-498c-8830-762e8318d307` serves the matching built assets on both
+production origins, with HTTPS, 31-chain metadata and a live Safe read verified.
+Overview's independent review also reproduced and fixed
 native assets bypassing the preview limit and destination keyboard focus loss;
 the 24 browser cases now include zero, dust and large native balances.
 

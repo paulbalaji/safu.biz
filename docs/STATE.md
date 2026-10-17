@@ -343,9 +343,9 @@ this establishes RPC access, not Safe bytecode compatibility on every network.
 Only the Node API product is configured; no webhook or WebSocket consumer is
 part of this slice. The production API key belongs in a Cloudflare secret.
 
-On 17 October 2026, source `a3e58b78efd59c46c5d7043b28c85f2b3d835ce9`
+On 17 October 2026, source `2d07bb6a23f39e01b4834e9ad8af4c68adc3ef35`
 passed all required app-bound Depot checks on main and deployed as personal
-Cloudflare Worker `safu-app`, version `69d5f921-f806-40e5-9c25-e69db97d4f53`.
+Cloudflare Worker `safu-app`, version `dc918d36-5d82-498c-8830-762e8318d307`.
 Strict HTTPS on `app.safu.biz` and `safu-app.pbio.workers.dev` served JavaScript
 matching the exact local build hash. Both APIs returned 31 chains, asset-price
 and background-import capabilities, with production publication disabled. A live

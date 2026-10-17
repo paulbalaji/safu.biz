@@ -208,8 +208,10 @@ try {
     await target.getByTestId("safe-address").fill(address);
     await target.getByTestId("load-safe").click();
     await target.getByTestId("account-overview").waitFor();
+    await target.getByTestId("account-assets-nav").click();
   }
   async function track(address: string) {
+    await page.getByTestId("account-assets-nav").click();
     await page.getByTestId("add-token-address").click();
     await page.getByTestId("token-address").fill(address);
     await page.getByTestId("track-token").click();
@@ -373,13 +375,13 @@ try {
     .waitFor();
   assert.equal(await row(unavailableToken).getByTestId("send-token").isDisabled(), true);
   // Native and imported proposal paths must not acquire token metadata/units.
-  await page.getByTestId("send-transaction").click();
+  await page.getByTestId("send-native-asset").click();
   assert.equal(await page.getByTestId("send-token-context").count(), 0);
   assert.equal(await page.getByTestId("transaction-value").inputValue(), "");
   assert.equal(await page.getByText("Add contract calldata", { exact: true }).count(), 1);
   await page.getByTestId("transaction-value").fill("0.5");
   await page.getByTestId("cancel-transaction").click();
-  await page.getByTestId("send-transaction").click();
+  await page.getByTestId("send-native-asset").click();
   assert.equal(
     await page.getByTestId("transaction-value").inputValue(),
     "0.5",
@@ -501,6 +503,7 @@ try {
   heldRelease = () => oldSafeGate.release();
   await page.getByTestId("refresh-tokens").click();
   await row(token).getByText("Reading token…", { exact: true }).waitFor();
+  await page.getByTestId("account-assets-nav").click();
   await page.getByTestId("add-token-address").click();
   await page.getByTestId("token-address").fill(unavailableToken);
   await page.getByTestId("account-home").click();
@@ -569,6 +572,7 @@ try {
   );
   const readStart = requests.length;
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await page.getByTestId("account-assets-nav").click();
   await page.waitForFunction(
     () => document.querySelectorAll('[data-testid="token-row"]').length === 8,
   );
@@ -641,6 +645,7 @@ try {
   await sessionPage.goto(origin);
   await sessionPage.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
   await sessionPage.getByTestId("account-overview").waitFor();
+  await sessionPage.getByTestId("account-assets-nav").click();
   await sessionPage.getByTestId("add-token-address").click();
   assert.equal(
     await sessionPage

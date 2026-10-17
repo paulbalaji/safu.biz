@@ -1706,7 +1706,7 @@ async function main() {
       "1ETH",
     );
     await responsiveView(page, "overview");
-    const refreshBounds = await page.getByRole("button", { name: "Refresh balance" }).boundingBox();
+    const refreshBounds = await page.getByRole("button", { name: "Refresh assets" }).boundingBox();
     assert.ok(
       refreshBounds && refreshBounds.width >= 24 && refreshBounds.height >= 24,
       "The balance refresh control retains a usable pointer target",
@@ -3417,6 +3417,7 @@ async function main() {
     await finishOptionalReadWindow(page);
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.30" });
     await addBookmark(page, "Token treasury", tokenSafe.address);
+    await openAccountSection(page, "assets");
     const tokenRequests: string[] = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/token") tokenRequests.push(request.url());

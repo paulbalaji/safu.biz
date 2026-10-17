@@ -191,8 +191,9 @@ const origin = `http://127.0.0.1:${address.port}`;
 const urlPath = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).hash;
 async function settleBalance(page: Page) {
   await page
-    .locator("[data-testid=native-balance]:not(.unavailable)")
-    .filter({ hasText: "1" })
+    .locator("[data-testid=native-balance], [data-testid=native-asset-balance]")
+    .filter({ hasText: /^1\s+ETH$/ })
+    .first()
     .waitFor({ state: "attached" });
 }
 async function expectPath(page: Page, path: string) {
