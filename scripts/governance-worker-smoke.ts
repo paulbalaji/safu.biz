@@ -395,6 +395,7 @@ async function main() {
     const simulationRequests: ReturnType<typeof browserSimulationRequestSchema.parse>[] = [];
     const submitted: Hex[] = [];
     const walletCalls: { client: string; method: string }[] = [];
+    let sendFailure: { stage: string; kind: "assertion" | "exception" } | undefined;
 
     async function instrument(context: BrowserContext, label: string, ownerIndex: 0 | 1) {
       const owner = owners[ownerIndex];
@@ -415,40 +416,53 @@ async function main() {
           return JSON.stringify(await owner.signTypedData(safeTypedData(bound.proposal)));
         }
         if (input.method === "eth_sendTransaction") {
-          assert.equal(label, "proposer", "Only the explicit proposer execution may send");
-          assert.ok(bound.proposal && Array.isArray(input.params));
-          assert.ok(simulations.length >= 2, "Execution requires a second fresh simulation");
-          const simulation = await simulations.at(-1);
-          assert.ok(simulation);
-          assert.deepEqual(input.params, [
-            {
-              from: owner.address,
+          let stage = "preconditions";
+          try {
+            assert.equal(label, "proposer", "Only the explicit proposer execution may send");
+            assert.ok(bound.proposal && Array.isArray(input.params));
+            assert.ok(simulations.length >= 2, "Execution requires a second fresh simulation");
+            const simulation = await simulations.at(-1);
+            assert.ok(simulation);
+            stage = "request-fields";
+            assert.deepEqual(input.params, [
+              {
+                from: owner.address,
+                to: safe,
+                data: simulation.data,
+                value: "0x0",
+                gas: toHex(BigInt(simulation.gas)),
+                gasPrice: toHex(BigInt(simulation.gasPrice)),
+                chainId: "0x7a69",
+                type: "0x0",
+              },
+            ]);
+            stage = "canonical-data";
+            const latestRequest = simulationRequests.at(-1);
+            assert.ok(latestRequest);
+            assert.equal(
+              simulation.data,
+              encodeExecuteTransaction(bound.proposal, latestRequest.packedSignatures),
+            );
+            stage = "once-only";
+            assert.equal(submitted.length, 0, "The browser may submit exactly once");
+            stage = "local-send";
+            const hash = await ownerWallet.sendTransaction({
               to: safe,
               data: simulation.data,
-              value: "0x0",
-              gas: toHex(BigInt(simulation.gas)),
-              gasPrice: toHex(BigInt(simulation.gasPrice)),
-              chainId: "0x7a69",
-              type: "0x0",
-            },
-          ]);
-          const latestRequest = simulationRequests.at(-1);
-          assert.ok(latestRequest);
-          assert.equal(
-            simulation.data,
-            encodeExecuteTransaction(bound.proposal, latestRequest.packedSignatures),
-          );
-          assert.equal(submitted.length, 0, "The browser may submit exactly once");
-          const hash = await ownerWallet.sendTransaction({
-            to: safe,
-            data: simulation.data,
-            value: 0n,
-            gas: BigInt(simulation.gas),
-            gasPrice: BigInt(simulation.gasPrice),
-            type: "legacy",
-          });
-          submitted.push(hash);
-          return JSON.stringify(hash);
+              value: 0n,
+              gas: BigInt(simulation.gas),
+              gasPrice: BigInt(simulation.gasPrice),
+              type: "legacy",
+            });
+            submitted.push(hash);
+            return JSON.stringify(hash);
+          } catch (error) {
+            sendFailure = {
+              stage,
+              kind: error instanceof assert.AssertionError ? "assertion" : "exception",
+            };
+            throw error;
+          }
         }
         throw new Error(`Unexpected wallet method ${input.method}`);
       });
@@ -683,6 +697,7 @@ async function main() {
             executionError: await proposer.getByTestId("execution-error").allTextContents(),
             appError: await proposer.getByTestId("app-error").allTextContents(),
             walletCalls,
+            sendFailure,
             simulationRequests: simulationRequests.length,
             simulationResponses: simulations.length,
             apiTail: apiLedger.slice(-12),
