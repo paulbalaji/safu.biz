@@ -1,13 +1,10 @@
 import {
-  decodeProposal,
-  explainTransactionIntents,
+  analyzeTransaction,
+  type TransactionAnalysis,
   isAdministrativeIntentKind,
-  parseProposal,
   safeTokenSnapshotSchema,
-  type CallCandidate,
   type SafeProposal,
   type SafeTokenSnapshot,
-  type TransactionIntentAction,
 } from "@safu/core";
 import type { Address } from "viem";
 import { activityFunctionCandidate, type ActivityCallEvidence } from "./activity-interpretation.js";
@@ -55,14 +52,19 @@ function tokenMetadata(proposal: SafeProposal, tokens: readonly SafeTokenSnapsho
   return first;
 }
 
-function stringArgument(candidate: CallCandidate, index: number) {
+function stringArgument(
+  candidate: TransactionAnalysis["explanation"]["root"]["candidates"][number],
+  index: number,
+) {
   const value = candidate.arguments[index]?.value;
   return typeof value === "string" ? value : undefined;
 }
 
 const callCount = (count: number) => `${count} decoded ${count === 1 ? "call" : "calls"}`;
 
-function administrativeSecondary(intent: TransactionIntentAction): string {
+function administrativeSecondary(
+  intent: TransactionAnalysis["intents"]["actions"][number],
+): string {
   if (intent.kind.startsWith("upgrade_") || intent.kind.startsWith("timelock_"))
     return intent.arguments
       .filter((argument) =>
@@ -84,13 +86,14 @@ export function summarizeTransaction(
   input: unknown,
   options: TransactionSummaryOptions = {},
 ): TransactionSummary {
-  let proposal: SafeProposal;
+  let analysis: TransactionAnalysis;
   try {
-    proposal = parseProposal(input);
+    analysis = analyzeTransaction(input);
   } catch {
     return { title: "Transaction", qualifiers: ["Invalid proposal"], status: "invalid" };
   }
-  const root = decodeProposal(proposal).root;
+  const { proposal, explanation } = analysis;
+  const root = explanation.root;
   const candidate = root.candidates[0];
   const qualifiers = candidate ? ["Calldata interpretation; contract behavior unverified"] : [];
   const base: TransactionSummary = {
@@ -122,7 +125,7 @@ export function summarizeTransaction(
   if (root.data === "0x")
     return { ...base, title: root.value === "0" ? "Call address" : "Native transfer" };
   if (!candidate && root.status !== "incomplete") {
-    const intent = explainTransactionIntents(proposal).actions[0];
+    const intent = analysis.intents.actions[0];
     if (intent && isAdministrativeIntentKind(intent.kind))
       return {
         ...base,

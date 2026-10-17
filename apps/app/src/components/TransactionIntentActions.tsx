@@ -2,12 +2,10 @@ import { formatUnits, zeroAddress } from "viem";
 import type { NativeCurrency } from "../proposals.js";
 import { useMemo } from "react";
 import {
-  explainTransactionIntents,
   isAdministrativeIntentKind,
   decodeContractAbiCandidates,
   type ContractAbiEvidence,
-  type SafeProposal,
-  type TransactionIntentAction,
+  type TransactionAnalysis,
 } from "@safu/core";
 import {
   activityFunctionCandidates,
@@ -17,7 +15,9 @@ import { functionArgumentText } from "../function-argument.js";
 import "./TransactionIntentActions.css";
 import { useContacts } from "../contacts-context.js";
 
-function payloadText(action: TransactionIntentAction, name: string) {
+type IntentAction = TransactionAnalysis["intents"]["actions"][number];
+
+function payloadText(action: IntentAction, name: string) {
   const value = action.arguments.find((entry) => entry.name === name)?.value;
   if (typeof value !== "string") return "";
   const bytes = (value.length - 2) / 2;
@@ -39,7 +39,7 @@ function delayText(value: string) {
   return `${seconds} second${seconds === 1n ? "" : "s"}`;
 }
 
-function intentText(action: TransactionIntentAction, currency?: NativeCurrency) {
+function intentText(action: IntentAction, currency?: NativeCurrency) {
   const argument = (name: string) => action.arguments.find((entry) => entry.name === name)?.value;
   switch (action.kind) {
     case "safe_owner_add":
@@ -95,18 +95,18 @@ function intentText(action: TransactionIntentAction, currency?: NativeCurrency) 
 
 /** Advisory action overlay derived locally from canonical bytes, separate from approval authority. */
 export function TransactionIntentActions({
-  proposal,
+  analysis: transaction,
   functionEvidence,
   currency,
   frozenContractEvidence,
 }: {
-  proposal: SafeProposal;
+  analysis: TransactionAnalysis;
   functionEvidence?: ActivityCallEvidence | undefined;
   currency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
 }) {
   const contacts = useContacts();
-  const analysis = useMemo(() => explainTransactionIntents(proposal), [proposal]);
+  const { proposal, intents: analysis } = transaction;
   const activity = useMemo(
     () => activityFunctionCandidates(proposal, functionEvidence),
     [proposal, functionEvidence],

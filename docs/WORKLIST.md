@@ -137,16 +137,19 @@ the 24 browser cases now include zero, dust and large native balances.
       assets and returned complete synthetic rewards-call decoding through the
       live implementation-ABI endpoint. Live Safe, draft and protected runtime
       reads passed; retained imports and publication remain disabled.
-- [ ] Carry compact source ages into Overview's pending preview, reusing the
+- [x] Carry compact source ages into Overview's pending preview, reusing the
       visible-only display clock from Transactions and keeping exact timestamps
       available. Local focused tests, all checks and the 24 existing responsive
       browser cases plus two clock cases passed. Independent review and integration
-      passed; protected CI and release remain. Pre-existing foreground asset-refresh
-      duplication is tracked separately and must not be credited to this change.
-- [ ] Add chain-scoped local contacts for recipients, owners and contracts across
+      passed. PR #76 passed all seven PR/exact-main checks and deployed as Worker
+      `a51091c1-6663-4ddc-a7a1-c40ea28948c4`, with matching assets on both HTTPS
+      origins and live Safe/draft/token/protected-runtime checks. Foreground
+      refresh deduplication was independently qualified.
+- [x] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
       Implementation, independent storage/UI review and combined local checks/
-      browser coverage passed; protected CI and rollout remain.
+      browser coverage passed. PR #76 passed all seven PR/exact-main checks and
+      the verified rollout recorded above.
 - [ ] Add a compact cross-Safe inbox on Your Safes using existing local snapshots.
       Show pending-when-imported rows, exact Safe/network links, same-nonce
       alternatives and observation/coverage status. Reuse local contacts and shared
@@ -182,7 +185,7 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Continue visual passes over every route: density, typography, hover/focus,
       modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
       Safe workflows without importing upselling or irrelevant technical controls.
-- [ ] Deduplicate asset refresh after returning to a hidden tab. The unchanged
+- [x] Deduplicate asset refresh after returning to a hidden tab. The unchanged
       deployed release's controlled eight-token fixture made ten/twelve token
       reads and two price requests, plus one native-balance read, across Chromium
       and WebKit. Investigate foreground/revision ownership, retain cancellation
@@ -190,14 +193,18 @@ the 24 browser cases now include zero, dust and large native balances.
       predates the Overview age display. The minimal fix passes local two-engine
       eight-token, warm-cache and held-cancellation controls with exactly one read
       per target and one price query. Independent review and combined local
-      checks/browser coverage passed; protected CI and release remain.
+      checks/browser coverage passed. PR #76 passed all seven PR/exact-main checks
+      and the verified rollout recorded above.
 - [ ] Remove repeated canonical parsing/decoding from Review, details and unknown
       summaries through one shared, fully bound core analysis result. A synthetic
       Chromium investigation found ordinary one/eight/32-action batches fast,
       while a near-128-KiB node-capped Review took about 58 ms median on the local
-      M3 Pro. Preserve refusal/output semantics and authority boundaries, then
-      rerun the same benchmark before considering lazy rendering. This is local
-      decision evidence, not a production latency or heap-allocation claim.
+      M3 Pro. One immutable bound analysis now shares decoding and defers unused
+      intents. Independent 220 accepted / 880 refused equivalence controls,
+      full local checks and Chromium/WebKit Review/details/Contacts fixtures
+      passed. The same large Review subset measured 23.8 ms median / 34.3 ms p95.
+      Protected CI and release remain. This is local development subset evidence,
+      not production latency, cold-start or heap-allocation proof.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createProposal, decodeProposal, type SafeProposal } from "@safu/core";
+import { createProposal, decodeProposal, analyzeTransaction, type SafeProposal } from "@safu/core";
 import type { SafeImportRow } from "@safu/core/safe-import";
 import { zeroAddress, type Hex } from "viem";
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
@@ -9,7 +9,7 @@ import { TransactionExplanation } from "../src/components/TransactionExplanation
 
 vi.mock("@safu/core", async (original) => {
   const actual = await original<typeof import("@safu/core")>();
-  return { ...actual, decodeProposal: vi.fn(actual.decodeProposal) };
+  return { ...actual, analyzeTransaction: vi.fn(actual.analyzeTransaction) };
 });
 const safe = "0x1111111111111111111111111111111111111111";
 const target = "0x2222222222222222222222222222222222222222";
@@ -44,7 +44,7 @@ function batch(entries: number): Hex {
 }
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.mocked(decodeProposal).mockClear();
+  vi.mocked(analyzeTransaction).mockClear();
 });
 
 describe("offline imported calldata details", () => {
@@ -96,8 +96,10 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain(original.safeTxHash);
     expect(markup).not.toContain('data-testid="transaction-explanation"');
     expect(markup).not.toContain("Transfer call");
-    expect(vi.mocked(decodeProposal)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(decodeProposal)).toHaveBeenLastCalledWith(original);
+    expect(vi.mocked(analyzeTransaction)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(analyzeTransaction)).toHaveBeenNthCalledWith(1, original);
+    expect(vi.mocked(analyzeTransaction)).toHaveBeenLastCalledWith(replaced);
+    expect(vi.mocked(analyzeTransaction).mock.results[1]?.type).toBe("throw");
   });
   it.each([
     ["0x095ea7b3", "Approval call", "Amount or token ID", "ERC-20 / ERC-721"],
@@ -151,6 +153,7 @@ describe("offline imported calldata details", () => {
     );
     expect(markup).toContain("Encoded calls · 127");
     expect(markup.match(/data-testid="explanation-call"/g)).toHaveLength(127);
+    expect(analyzeTransaction).toHaveBeenCalledTimes(1);
     expect(markup).toContain("Possible Safe MultiSend encoding; contract behavior is unverified.");
     expect(markup).not.toContain('data-testid="function-lookup"');
   });
@@ -224,7 +227,7 @@ describe("offline imported calldata details", () => {
     expect(markup).not.toContain('data-testid="activity-calldata-details"');
     expect(markup).toContain("Source reports success");
     expect(markup).toContain("not a checked receipt, asset effect or finality proof");
-    expect(decodeProposal).toHaveBeenCalledTimes(active ? 2 : 0);
+    expect(analyzeTransaction).toHaveBeenCalledTimes(active ? 2 : 0);
     if (active) {
       expect(markup).toContain("Token transfer");
       expect(markup).toContain("Native transfer");

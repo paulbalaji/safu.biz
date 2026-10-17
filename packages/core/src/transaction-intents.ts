@@ -9,9 +9,10 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { parseProposal } from "./index.js";
+import type { SafeProposal } from "./index.js";
 import {
-  decodeProposal,
+  decodeCanonicalProposal,
+  type ProposalExplanation,
   type CallExplanation,
   type DecodedArgument,
   DECODING_LIMITS,
@@ -415,10 +416,49 @@ function action(call: CallExplanation): TransactionIntentAction {
   };
 }
 
+type Immutable<T> = T extends object ? { readonly [K in keyof T]: Immutable<T[K]> } : T;
+
+/** One immutable local interpretation; never execution or signing authority. */
+export interface TransactionAnalysis {
+  readonly proposal: Immutable<SafeProposal>;
+  readonly explanation: Immutable<ProposalExplanation>;
+  readonly intents: Immutable<TransactionIntents>;
+}
+
+function freezeAnalysisValue(value: unknown): void {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeAnalysisValue(child);
+    Object.freeze(value);
+  }
+}
+
+/** Validate/hash and decode once. No supplied explanation or intent evidence is accepted. */
+export function analyzeTransaction(input: unknown): TransactionAnalysis {
+  const { proposal, explanation } = decodeCanonicalProposal(input);
+  // Summary fast paths need no intents; other consumers share one immutable projection.
+  // Freeze before exposure so later caller mutation cannot alter the deferred interpretation.
+  freezeAnalysisValue(proposal);
+  freezeAnalysisValue(explanation);
+  let intents: TransactionIntents | undefined;
+  return Object.freeze({
+    proposal,
+    explanation,
+    get intents() {
+      if (!intents) {
+        intents = deriveTransactionIntents(explanation);
+        freezeAnalysisValue(intents);
+      }
+      return intents;
+    },
+  });
+}
+
 /** Derive advisory actions from canonical bytes, never from supplied labels or decoded evidence. */
 export function explainTransactionIntents(input: unknown): TransactionIntents {
-  const proposal = parseProposal(input);
-  const explanation = decodeProposal(proposal);
+  return deriveTransactionIntents(decodeCanonicalProposal(input).explanation);
+}
+
+function deriveTransactionIntents(explanation: ProposalExplanation): TransactionIntents {
   const actions: TransactionIntentAction[] = [];
   let structuralComplete = true;
   function visit(call: CallExplanation) {
@@ -429,9 +469,9 @@ export function explainTransactionIntents(input: unknown): TransactionIntents {
   visit(explanation.root);
   return {
     schemaVersion: "safu.transaction-intents.v1",
-    chainId: proposal.chainId,
-    safe: proposal.safe,
-    safeTxHash: proposal.safeTxHash,
+    chainId: explanation.chainId,
+    safe: explanation.safe,
+    safeTxHash: explanation.safeTxHash,
     calldataHash: explanation.calldataHash,
     structuralComplete:
       structuralComplete &&
