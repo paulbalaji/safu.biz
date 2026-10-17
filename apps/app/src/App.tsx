@@ -2639,6 +2639,7 @@ export function App() {
     if (automatic && automatic.key !== expectedKey)
       throw new AppError("Submission context changed.");
     const reference = tracked.record;
+    const policyScope = scopeRevision.current;
     const governance =
       tracked.plan &&
       governanceReview?.plan.proposal.safeTxHash === tracked.plan.proposal.safeTxHash
@@ -2748,7 +2749,13 @@ export function App() {
           if (observed.chainId !== reference.chainId || observed.safe !== reference.safe)
             throw new AppError("The owner-policy read returned a different Safe.");
           policyReadback = ` Fresh policy observed at block ${observed.blockNumber}: threshold ${observed.threshold} of ${observed.owners.length}.`;
-          if (safe?.chainId === observed.chainId && safe.safe === observed.safe) {
+          // Submission checks survive navigation; optional account updates belong
+          // only to the same selected account generation that started this check.
+          if (
+            policyScope === scopeRevision.current &&
+            safe?.chainId === observed.chainId &&
+            safe.safe === observed.safe
+          ) {
             setSafe(observed);
             setInspection(undefined);
           }

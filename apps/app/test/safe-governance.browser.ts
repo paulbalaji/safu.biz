@@ -35,6 +35,7 @@ if (engineName !== "chromium" && engineName !== "webkit")
 const engine = engineName === "webkit" ? webkit : chromium;
 
 const safe = "0x4444444444444444444444444444444444444444";
+const secondSafe = "0x6666666666666666666666666666666666666666";
 const alice = privateKeyToAccount(numberToHex(1, { size: 32 }));
 const bob = privateKeyToAccount(numberToHex(2, { size: 32 }));
 const carol = privateKeyToAccount(numberToHex(3, { size: 32 }));
@@ -111,6 +112,7 @@ interface Control {
   allowSend: boolean;
   executed: boolean;
   gate?: Gate;
+  safePolicy?: SafeStateSnapshot;
   counts: Record<string, number>;
   calls: { path: string; mode: Mode }[];
   walletCalls: string[];
@@ -196,6 +198,16 @@ async function start(context: BrowserContext, walletAccount: string) {
       control.counts[path] = (control.counts[path] ?? 0) + 1;
       control.calls.push({ path, mode: control.mode });
       assert.ok(control.calls.length <= 24, "Scenario API budget");
+      // A held response keeps the state observed when its read started.
+      const safeReply =
+        path === "/api/safe"
+          ? url.searchParams.get("address") === secondSafe
+            ? { ...basis, safe: secondSafe, owners: [dora.address], threshold: 1 }
+            : (control.safePolicy ??
+              (control.executed
+                ? { ...basis, blockNumber: "125", nonce: "8", owners: [alice.address, bob.address] }
+                : snapshot(control.mode)))
+          : undefined;
       const gate = control.gate as (Gate & { wait?(): Promise<void> }) | undefined;
       if (gate?.path === path && gate.occurrence === control.counts[path]) await gate.wait?.();
       if (path === "/api/chains")
@@ -212,19 +224,16 @@ async function start(context: BrowserContext, walletAccount: string) {
           },
         });
       if (path === "/api/discovery/chains") return route.fulfill({ json: { chainIds: [] } });
-      if (path === "/api/safe")
-        return route.fulfill({
-          json: control.executed
-            ? {
-                ...basis,
-                blockNumber: "125",
-                nonce: "8",
-                owners: [alice.address, bob.address],
-              }
-            : snapshot(control.mode),
-        });
+      if (path === "/api/safe") return route.fulfill({ json: safeReply });
       if (path === "/api/balance")
-        return route.fulfill({ json: { chainId: 31337, safe, blockNumber: "123", balance: "0" } });
+        return route.fulfill({
+          json: {
+            chainId: 31337,
+            safe: url.searchParams.get("address") ?? safe,
+            blockNumber: "123",
+            balance: "0",
+          },
+        });
       if (path === "/api/safe-import")
         return route.fulfill({ json: unsupportedSafeImportFixture(url) });
       if (path === "/api/token-discovery")
@@ -538,6 +547,85 @@ try {
       await context.close();
     }
   }
+  const checkReadbackNavigation = async (returnToOriginal: boolean) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      const { page, control } = await start(context, payer.address);
+      await reviewCurrent(page);
+      await importApprovals(page);
+      await connect(page);
+      await page.getByTestId("simulation-summary").waitFor();
+      control.allowSend = true;
+      await page.getByTestId("execute-transaction").click();
+      await page
+        .locator(".submission-message")
+        .filter({ hasText: "Fresh policy observed at block 125" })
+        .waitFor();
+      const gate = deferredGate("/api/safe", (control.counts["/api/safe"] ?? 0) + 1);
+      control.gate = gate;
+      await page.getByTestId("check-submission").click();
+      await gate.started;
+      await page.evaluate((targetAddress) => {
+        history.pushState({}, "", `/safes/31337/${targetAddress}/settings`);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      }, secondSafe);
+      if (await page.getByTestId("leave-review").isVisible())
+        await page.getByTestId("leave-review").click();
+      await page.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
+      const owners = page.getByTestId("safe-governance");
+      await owners.filter({ hasText: dora.address }).waitFor();
+      if (returnToOriginal) {
+        control.safePolicy = {
+          ...basis,
+          blockNumber: "126",
+          nonce: "8",
+          owners: [dora.address],
+          threshold: 1,
+        };
+        await page.evaluate((targetAddress) => {
+          history.pushState({}, "", `/safes/31337/${targetAddress}/settings`);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        }, safe);
+        await page.waitForURL(`${origin}/safes/31337/${safe}/settings`);
+        await page.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
+        await owners.filter({ hasText: dora.address }).waitFor();
+        await page.getByText(/Owners, threshold and nonce checked at block 126\./).waitFor();
+      }
+      const before = { path: new URL(page.url()).pathname, owners: await owners.innerText() };
+      assert.ok(before.owners.includes("Threshold 1 of 1"));
+      gate.release();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=check-submission]")?.getAttribute("disabled") ===
+          null,
+      );
+      assert.equal(new URL(page.url()).pathname, before.path);
+      assert.equal(
+        await owners.innerText(),
+        before.owners,
+        "Late readback must preserve the current account generation",
+      );
+      assert.equal(await page.getByTestId("submission-hash").inputValue(), sentHash);
+      assert.match(
+        await page.getByTestId("submission-status").innerText(),
+        /Safe execution verified/,
+      );
+      assert.equal(
+        control.walletCalls.filter((method) => method === "eth_sendTransaction").length,
+        1,
+      );
+      results.push({
+        scenario: returnToOriginal
+          ? "readback-after-account-reopen"
+          : "readback-after-account-navigation",
+        calls: control.calls.length,
+      });
+    } finally {
+      await context.close();
+    }
+  };
+  await checkReadbackNavigation(true);
+  await checkReadbackNavigation(false);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   const report = { engine: engineName, results, errors, external };
