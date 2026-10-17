@@ -26,8 +26,8 @@ import {
   type Hex,
 } from "viem";
 
-// Built application and native browser events, synthetic stored observations.
-// No source/provider requests, wallet acceptance, EVM effect or finality proof.
+// Built application and native browser events, synthetic stored observations and
+// controlled unavailable ABI/source responses. No wallet acceptance, EVM effect or finality proof.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_ACTIVITY_DETAILS_DIST ?? resolve(project, "apps/app/dist"));
 const output = process.env.SAFU_ACTIVITY_DETAILS_SCREENSHOTS;
@@ -653,6 +653,7 @@ async function runViewport(width: number) {
   await context.close();
 }
 async function runEnrichmentViewport(width: number) {
+  const requestStart = ledger.length;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const claimSignature = "claimRewards(uint256)";
   const claim = make(
@@ -688,6 +689,7 @@ async function runEnrichmentViewport(width: number) {
     scopes: [{ chainId: 31337, safe, epoch: "legacy", automatic: false }],
   });
   const directoryRequests: string[] = [];
+  const abiRequests: { address: string; mode: "direct" | "implementation" }[] = [];
   const inspections: SafeProposal[] = [];
   const state = {
     chainId: 31337,
@@ -720,7 +722,12 @@ async function runEnrichmentViewport(width: number) {
       return route.abort();
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    assert.ok(ledger.length < 64, "Bounded controlled API work including enrichment");
+    assert.ok(
+      ledger.length - requestStart < 10,
+      `Each enrichment viewport has at most eight initial reads and two explicit inspections: ${JSON.stringify(
+        [...ledger.slice(requestStart), { width, path: url.pathname }],
+      )}`,
+    );
     ledger.push({ width, path: url.pathname });
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -748,6 +755,27 @@ async function runEnrichmentViewport(width: number) {
       });
     if (url.pathname === "/api/token-discovery")
       return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/contract-abi") {
+      assert.equal(route.request().method(), "GET");
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("address"), target);
+      const mode = url.searchParams.get("mode");
+      assert.ok(mode === null || mode === "implementation");
+      assert.deepEqual(
+        [...url.searchParams.keys()],
+        mode === null ? ["chainId", "address"] : ["chainId", "address", "mode"],
+      );
+      abiRequests.push({ address: target, mode: mode ?? "direct" });
+      return route.fulfill({
+        status: 404,
+        json: {
+          error: {
+            code: mode === null ? "contract_abi_unavailable" : "implementation_abi_unavailable",
+            message: "No source-associated ABI is available for this synthetic target.",
+          },
+        },
+      });
+    }
     if (url.pathname === "/api/function-signatures") {
       assert.deepEqual([...url.searchParams.keys()], ["selector"]);
       const selector = url.searchParams.get("selector");
@@ -766,7 +794,11 @@ async function runEnrichmentViewport(width: number) {
     }
     if (url.pathname === "/api/proposal/inspect") {
       const inspected = parseProposal(route.request().postDataJSON());
-      assert.deepEqual(inspected, ownerChange);
+      assert.ok(
+        inspected.safeTxHash === claim.safeTxHash ||
+          inspected.safeTxHash === ownerChange.safeTxHash,
+        "Only the two explicitly opened proposals may be inspected",
+      );
       inspections.push(inspected);
       return route.fulfill({
         json: {
@@ -814,6 +846,14 @@ async function runEnrichmentViewport(width: number) {
     [toFunctionSelector(claimSignature)],
     "Known Safe intent spends no directory request",
   );
+  assert.deepEqual(
+    abiRequests,
+    [
+      { address: target, mode: "direct" },
+      { address: target, mode: "implementation" },
+    ],
+    "Unknown CALL tries the target and implementation source paths once before directory fallback",
+  );
   const before = await storage(tab);
   const requestsBefore = ledger.length;
   await claimRow.getByTestId("toggle-activity-summary").click();
@@ -839,6 +879,31 @@ async function runEnrichmentViewport(width: number) {
   await openActivityCategory(tab, "history");
   await openActivityCategory(tab);
   await claimRow.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
+  assert.equal(
+    ledger.length,
+    requestsBefore,
+    "Expansion, tabs and rerenders issue no extra evidence or import requests",
+  );
+  await claimRow.getByTestId("open-imported-proposal").click();
+  const claimReview = tab.getByTestId("transaction-review");
+  await claimReview.waitFor();
+  const claimReviewEvidence = claimReview.getByTestId("function-lookup-result");
+  await claimReviewEvidence.waitFor();
+  assert.match(await claimReviewEvidence.innerText(), /claimRewards/);
+  assert.match(await claimReviewEvidence.innerText(), /Unverified function candidates/);
+  assert.equal(
+    await claimReview.getByRole("button", { name: /Cancel/ }).count(),
+    0,
+    "Cached Review evidence leaves no stale lookup to cancel",
+  );
+  assert.deepEqual(inspections, [claim]);
+  assert.equal(abiRequests.length, 2, "Review reuses both unavailable source responses");
+  assert.equal(directoryRequests.length, 1, "Review reuses the directory evidence");
+  assert.equal(ledger.length, requestsBefore + 1, "Review adds only its explicit inspection");
+  assert.deepEqual(wallet, [], "Review enrichment has no signing authority");
+  await tab.getByRole("button", { name: "Back to account", exact: true }).click();
+  await openActivityCategory(tab);
+  const requestsAfterClaimReview = ledger.length;
   await ownerRow.getByTestId("toggle-activity-summary").click();
   const ownerIntent = ownerRow.getByTestId("transaction-intents");
   await ownerIntent.waitFor();
@@ -856,7 +921,7 @@ async function runEnrichmentViewport(width: number) {
   await frames(tab);
   assert.equal(
     ledger.length,
-    requestsBefore,
+    requestsAfterClaimReview,
     "Expansion, tabs and rerenders issue no extra evidence or import requests",
   );
   assert.deepEqual(
@@ -889,15 +954,25 @@ async function runEnrichmentViewport(width: number) {
   assert.equal(await tab.getByTestId("proposal-hash").innerText(), ownerChange.safeTxHash);
   assert.deepEqual(
     inspections,
-    [ownerChange],
-    "Opening Review performs the ordinary fresh hash check",
+    [claim, ownerChange],
+    "Each opened Review performs its ordinary fresh hash check",
   );
   assert.deepEqual(directoryRequests, [toFunctionSelector(claimSignature)]);
+  assert.deepEqual(abiRequests, [
+    { address: target, mode: "direct" },
+    { address: target, mode: "implementation" },
+  ]);
   assert.equal(
     ledger.length,
-    requestsBefore + 1,
-    "Review adds only its explicit account/hash inspection",
+    requestsBefore + 2,
+    "Two Reviews add only their explicit account/hash inspections",
   );
+  assert.equal(
+    ledger.length - requestStart,
+    10,
+    "Enrichment remains exactly bounded to eight initial reads and two inspections",
+  );
+  assert.deepEqual(wallet, []);
   assert.deepEqual(await storage(tab), before);
   await tab.screenshot({
     path: resolve(reportDirectory, `enriched-review-${width}.png`),
@@ -906,6 +981,7 @@ async function runEnrichmentViewport(width: number) {
   enrichmentResults.push({
     width,
     automaticSelectorRequests: directoryRequests.length,
+    automaticAbiRequests: abiRequests,
     safeOwnerIntent: "local calldata interpretation",
     interpretationAuthority: "unverified",
     inspectionRequests: inspections.length,
