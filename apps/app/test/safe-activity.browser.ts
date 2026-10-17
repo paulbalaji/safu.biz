@@ -1019,21 +1019,55 @@ try {
         ),
       { key: bookmarkKey, bookmark: otherBookmark },
     );
-    // Cleanup A rotates the global generation. Release the old B response, but
-    // hold its replacement so the obsolete page's refusal can be observed.
+    // Cleanup A rotates the global generation. Finish that semantic phase before
+    // releasing the old B response: cross-context lock grant order is not a test
+    // control. The replacement remains held so the obsolete page's refusal can
+    // still be observed independently.
     const oldRelease = scenario.release;
     assert.ok(oldRelease);
-    oldRelease();
-    await controller.waitForFunction(
-      async () =>
-        ((await navigator.locks.query()).pending ?? []).filter(
-          (lock) => lock.name === "safu.safe-activity",
-        ).length >= 2,
-    );
     await controller.evaluate(() => {
       const release: unknown = Reflect.get(window, "releaseOrphanLock");
       if (typeof release === "function") release();
     });
+    await controller.waitForFunction(
+      async (input) => {
+        const locks = await navigator.locks.query();
+        if (
+          [...(locks.pending ?? []), ...(locks.held ?? [])].some(
+            (lock) => lock.name === "safu.safe-activity",
+          )
+        )
+          return false;
+        try {
+          const stored: unknown = JSON.parse(localStorage.getItem(input.activityKey) ?? "null");
+          if (
+            !stored ||
+            typeof stored !== "object" ||
+            !("generation" in stored) ||
+            typeof stored.generation !== "string" ||
+            stored.generation === "legacy" ||
+            !("pages" in stored) ||
+            !Array.isArray(stored.pages)
+          )
+            return false;
+          const pages: unknown[] = stored.pages;
+          const pageSafe = (page: unknown) =>
+            page !== null && typeof page === "object" && "safe" in page ? page.safe : undefined;
+          const pageKind = (page: unknown) =>
+            page !== null && typeof page === "object" && "kind" in page ? page.kind : undefined;
+          const preserved = pages.filter((page) => pageSafe(page) === input.preservedSafe);
+          return (
+            pages.every((page) => pageSafe(page) !== input.removedSafe) &&
+            preserved.length === 1 &&
+            preserved.some((page) => pageKind(page) === "pending")
+          );
+        } catch {
+          return false;
+        }
+      },
+      { activityKey, removedSafe: safe, preservedSafe: otherSafe },
+    );
+    oldRelease();
     await assertEventually(
       () => sourceReads(scenario).length === 2 && scenario.release !== oldRelease,
     );
