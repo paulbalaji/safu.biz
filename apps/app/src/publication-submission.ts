@@ -9,6 +9,7 @@ const identity = {
   chainId: proposalSchema.shape.chainId,
   safe: safeStateSchema.shape.safe,
   safeTxHash: proposalSchema.shape.safeTxHash,
+  calldataHash: proposalSchema.shape.safeTxHash,
   payer: safeStateSchema.shape.safe,
   publisher: safeStateSchema.shape.safe,
 };

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createProposal } from "@safu/core";
 import { encodeProposalPublication } from "@safu/core";
 import type { PublicationPlan, PublisherDeployment } from "@safu/core/publication-coordination";
-import { zeroAddress, type EIP1193Provider, type Hex } from "viem";
+import { keccak256, zeroAddress, type EIP1193Provider, type Hex } from "viem";
 import { z } from "zod";
 import {
   prepareBrowserPublication,
@@ -61,6 +61,7 @@ function fixture() {
     if (method === "eth_chainId") return "0x7a69";
     if (method === "eth_sendTransaction") {
       expect(attempt?.status).toBe("wallet-pending");
+      expect(attempt?.calldataHash).toBe(keccak256(encodeProposalPublication(proposal)));
       expect(params).toEqual([
         {
           from: payer,
@@ -189,7 +190,11 @@ describe("browser publication", () => {
     expect(accepted).toHaveBeenCalledWith(
       expect.objectContaining({ status: "submitted", transactionHash: hash }),
     );
-    expect(f.attempt()).toMatchObject({ status: "submitted", transactionHash: hash });
+    expect(f.attempt()).toMatchObject({
+      status: "submitted",
+      transactionHash: hash,
+      calldataHash: keccak256(f.plan.data),
+    });
     expect(
       f.request.mock.calls.every(
         ([input]) => !z.object({ method: z.string() }).parse(input).method.includes("sign"),

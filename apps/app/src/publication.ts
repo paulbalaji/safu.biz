@@ -5,7 +5,7 @@ import {
   type PublicationRequest,
   type PublisherDeployment,
 } from "@safu/core/publication-coordination";
-import { numberToHex, type EIP1193Provider, type Hex } from "viem";
+import { keccak256, numberToHex, type EIP1193Provider, type Hex } from "viem";
 import { z } from "zod";
 import { AppError } from "./api.js";
 import { walletIdentity, type WalletIdentity } from "./wallet.js";
@@ -134,6 +134,7 @@ export async function submitBrowserPublication(
     chainId: plan.proposal.chainId,
     safe: plan.proposal.safe,
     safeTxHash: plan.proposal.safeTxHash,
+    calldataHash: keccak256(plan.data),
     payer: plan.payer,
     publisher: plan.to,
   };

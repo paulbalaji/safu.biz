@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SUBMISSION_KEY } from "../src/submission.js";
 import {
   PUBLICATION_SUBMISSION_KEY,
   createPublicationJournal,
@@ -11,6 +12,7 @@ const record: PublicationSubmission = {
   chainId: 31337,
   safe: "0x1111111111111111111111111111111111111111",
   safeTxHash: `0x${"ab".repeat(32)}`,
+  calldataHash: `0x${"ef".repeat(32)}`,
   payer: "0x2222222222222222222222222222222222222222",
   publisher: "0x3333333333333333333333333333333333333333",
 };
@@ -41,6 +43,7 @@ describe("publication submission journal", () => {
     } as const;
     journal.write(accepted);
     expect(journal.read()).toEqual(accepted);
+    expect(createPublicationJournal(target).read()).toEqual(accepted);
     expect([...target.data.keys()]).toEqual([PUBLICATION_SUBMISSION_KEY]);
     journal.write(undefined);
     expect(journal.read()).toBeUndefined();
@@ -48,11 +51,36 @@ describe("publication submission journal", () => {
   it("refuses corrupted, oversized and mixed-kind records without deleting recovery hints", () => {
     const target = storage();
     const journal = createPublicationJournal(target);
-    for (const text of ["{}", JSON.stringify({ ...record, kind: "execution" }), " ".repeat(8193)]) {
+    for (const text of [
+      "{}",
+      JSON.stringify({ ...record, kind: "execution" }),
+      JSON.stringify({ ...record, calldataHash: undefined }),
+      JSON.stringify({ ...record, calldataHash: "0x1234" }),
+      JSON.stringify({ ...record, calldataHash: `0x${"gg".repeat(32)}` }),
+      " ".repeat(8193),
+    ]) {
       target.setItem(PUBLICATION_SUBMISSION_KEY, text);
       expect(() => journal.read()).toThrow("could not be read");
       expect(target.getItem(PUBLICATION_SUBMISSION_KEY)).toBe(text);
     }
+  });
+  it("never overwrites or clears the separate execution submission reference", () => {
+    const target = storage();
+    const execution = JSON.stringify({
+      schemaVersion: "safu.submission.v1",
+      status: "submitted",
+      chainId: 31337,
+      safe: record.safe,
+      transactionHash: record.safeTxHash,
+    });
+    target.setItem(SUBMISSION_KEY, execution);
+    const journal = createPublicationJournal(target);
+    journal.write(record);
+    journal.write({ ...record, status: "submitted", transactionHash: record.safeTxHash });
+    expect(createPublicationJournal(target).read()?.calldataHash).toBe(record.calldataHash);
+    journal.write(undefined);
+    expect(target.getItem(SUBMISSION_KEY)).toBe(execution);
+    expect([...target.data.keys()]).toEqual([SUBMISSION_KEY]);
   });
   it("reports unavailable storage for both persistence and acknowledgement", () => {
     const fail = () => {
