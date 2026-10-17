@@ -1,4 +1,9 @@
-import { concatHex, decodeAbiParameters, encodeAbiParameters, stringToBytes, type Hex } from "viem";
+import { concatHex, decodeAbiParameters, encodeAbiParameters, hexToBytes, type Hex } from "viem";
+
+declare const TextDecoder: new (
+  label?: string,
+  options?: { fatal?: boolean; ignoreBOM?: boolean },
+) => { decode(input: Uint8Array): string };
 
 export const MAX_STANDARD_REVERT_DATA_BYTES = 8192;
 export const MAX_STANDARD_REVERT_REASON_BYTES = 512;
@@ -6,7 +11,9 @@ export const MAX_STANDARD_REVERT_REASON_BYTES = 512;
 const ERROR_SELECTOR = "0x08c379a0";
 const PANIC_SELECTOR = "0x4e487b71";
 const stringParameter = [{ type: "string" }] as const;
+const bytesParameter = [{ type: "bytes" }] as const;
 const uint256Parameter = [{ type: "uint256" }] as const;
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const panicDescriptions = new Map<bigint, string>([
   [0x00n, "Generic compiler panic"],
   [0x01n, "Failed assertion"],
@@ -44,11 +51,14 @@ export function interpretStandardRevert(input: unknown): StandardRevertReason {
   const payload = `0x${data.slice(10)}` as Hex;
   try {
     if (selector === ERROR_SELECTOR) {
-      const [message] = decodeAbiParameters(stringParameter, payload);
-      if (
-        stringToBytes(message).length > MAX_STANDARD_REVERT_REASON_BYTES ||
-        concatHex([ERROR_SELECTOR, encodeAbiParameters(stringParameter, [message])]) !== data
-      )
+      // bytes and string have the same ABI wire shape. Decode bytes first so
+      // TextDecoder can preserve a legitimate leading U+FEFF instead of treating
+      // it as a transport BOM.
+      const [encodedMessage] = decodeAbiParameters(bytesParameter, payload);
+      const messageBytes = hexToBytes(encodedMessage);
+      if (messageBytes.length > MAX_STANDARD_REVERT_REASON_BYTES) return unknown();
+      const message = utf8Decoder.decode(messageBytes);
+      if (concatHex([ERROR_SELECTOR, encodeAbiParameters(stringParameter, [message])]) !== data)
         return unknown();
       return { kind: "error", message };
     }

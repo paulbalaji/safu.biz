@@ -19,16 +19,24 @@ const error = (message: string) =>
   encodeErrorResult({ abi: errorAbi, errorName: "Error", args: [message] });
 const panic = (code: bigint) =>
   encodeErrorResult({ abi: panicAbi, errorName: "Panic", args: [code] });
-const replaceWord = (value: Hex, index: number, word: string): Hex =>
-  `0x${value.slice(2, 10 + index * 64)}${word.padStart(64, "0")}${value.slice(10 + (index + 1) * 64)}`;
+const word = (value: number): string => value.toString(16).padStart(64, "0");
+const manualErrorBytes = (bytes: Uint8Array): Hex =>
+  `0x08c379a0${word(32)}${word(bytes.length)}${Buffer.from(bytes)
+    .toString("hex")
+    .padEnd(Math.ceil(bytes.length / 32) * 64, "0")}`;
+const manualError = (message: string): Hex => manualErrorBytes(new TextEncoder().encode(message));
+const replaceWord = (value: Hex, index: number, replacement: string): Hex =>
+  `0x${value.slice(2, 10 + index * 64)}${replacement.padStart(64, "0")}${value.slice(10 + (index + 1) * 64)}`;
 
 describe("standard revert interpretation", () => {
   it("decodes independently ABI-encoded Error strings at the UTF-8 boundary", () => {
-    expect(interpretStandardRevert(error("Transfer blocked"))).toEqual({
+    expect(interpretStandardRevert(manualError("Transfer blocked"))).toEqual({
       kind: "error",
       message: "Transfer blocked",
     });
-    expect(interpretStandardRevert(error(""))).toEqual({ kind: "error", message: "" });
+    expect(interpretStandardRevert(manualError(""))).toEqual({ kind: "error", message: "" });
+    for (const message of ["\uFEFF", "\uFEFFreason", "reason\uFEFFinside"])
+      expect(interpretStandardRevert(manualError(message))).toEqual({ kind: "error", message });
     expect(
       interpretStandardRevert(error("uppercase bytes").toUpperCase().replace("0X", "0x")),
     ).toEqual({
@@ -36,8 +44,11 @@ describe("standard revert interpretation", () => {
       message: "uppercase bytes",
     });
     const boundary = "é".repeat(MAX_STANDARD_REVERT_REASON_BYTES / 2);
-    expect(interpretStandardRevert(error(boundary))).toEqual({ kind: "error", message: boundary });
-    expect(interpretStandardRevert(error(`${boundary}a`))).toEqual({ kind: "unknown" });
+    expect(interpretStandardRevert(manualError(boundary))).toEqual({
+      kind: "error",
+      message: boundary,
+    });
+    expect(interpretStandardRevert(manualError(`${boundary}a`))).toEqual({ kind: "unknown" });
   });
 
   it("decodes exact panic codes without inventing an unknown description", () => {
@@ -76,8 +87,11 @@ describe("standard revert interpretation", () => {
   });
 
   it("rejects invalid UTF-8 instead of replacement-decoding it", () => {
-    const canonical = error("a");
-    const invalid = `${canonical.slice(0, 138)}ff${canonical.slice(140)}` as Hex;
-    expect(interpretStandardRevert(invalid)).toEqual({ kind: "unknown" });
+    for (const invalid of [
+      Uint8Array.of(0xff),
+      Uint8Array.of(0xc0, 0xaf),
+      Uint8Array.of(0xed, 0xa0, 0x80),
+    ])
+      expect(interpretStandardRevert(manualErrorBytes(invalid))).toEqual({ kind: "unknown" });
   });
 });
