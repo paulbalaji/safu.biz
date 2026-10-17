@@ -11,6 +11,7 @@ import {
 import { activityScope, safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
 import { downloadJson } from "../proposals.js";
 import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
+import { useActivityEvidence, activityEvidenceKey } from "../use-activity-evidence.js";
 import { summarizeTransaction } from "../transaction-summary.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
 import { Icon } from "../Icon.js";
@@ -207,6 +208,20 @@ function ScopedSafeActivity({
     () => safeActivityRows({ ...scope, pages }),
     [scope.chainId, scope.safe, pages],
   );
+  const evidenceProposals = useMemo(
+    () =>
+      displayed
+        .filter(({ page }) => page.kind === "pending")
+        .slice(0, 40)
+        .map(({ row }) => row.proposal),
+    [displayed],
+  );
+  const functionEvidence = useActivityEvidence({
+    active: active && layout === "transactions" && selectedKind === "pending",
+    scope,
+    generation: automationEpoch ?? "initial",
+    proposals: evidenceProposals,
+  });
   const summaries = useMemo(
     () =>
       new Map(
@@ -215,10 +230,11 @@ function ScopedSafeActivity({
           summarizeTransaction(row.proposal, {
             ...(currency?.chainId === scope.chainId ? { nativeCurrency: currency } : {}),
             ...(tokenSnapshots ? { tokens: tokenSnapshots } : {}),
+            functionEvidence: functionEvidence.get(activityEvidenceKey(row.proposal)),
           }),
         ]),
       ),
-    [active, displayed, currency, scope.chainId, tokenSnapshots],
+    [active, displayed, currency, scope.chainId, tokenSnapshots, functionEvidence],
   );
   const detailKind = selectedHash
     ? (displayed.find((item) => item.row.proposal.safeTxHash === selectedHash)?.page.kind ??
@@ -639,6 +655,7 @@ function ScopedSafeActivity({
                         <SafeActivityDetails
                           id={detailsId}
                           proposal={row.proposal}
+                          functionEvidence={functionEvidence.get(activityEvidenceKey(row.proposal))}
                           currency={currency?.chainId === scope.chainId ? currency : undefined}
                         />
                         {row.approvalCandidates.length > 0 && (

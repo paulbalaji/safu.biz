@@ -31,6 +31,7 @@ import { ContractInteraction } from "./components/ContractInteraction.js";
 import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import {
   decodeProposal,
+  explainTransactionIntents,
   createTokenTransferProposal,
   type SafeTokenSnapshot,
   type ContractAbiEvidence,
@@ -66,7 +67,9 @@ import {
   type SavedSafeInput,
 } from "./saved-safes.js";
 import { TransactionFields } from "./components/TransactionFields.js";
+import { TransactionIntentActions } from "./components/TransactionIntentActions.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
+import "./components/ReviewWorkspace.css";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
 import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
@@ -2994,6 +2997,11 @@ export function App() {
     </>
   );
   const explanation = useMemo(() => (proposal ? decodeProposal(proposal) : undefined), [proposal]);
+  const intentAnalysis = useMemo(
+    () => (proposal ? explainTransactionIntents(proposal) : undefined),
+    [proposal],
+  );
+  const administrativeIntent = intentAnalysis?.actions[0]?.kind.startsWith("safe_");
 
   const ownerPanel = proposal ? (
     <details
@@ -3178,17 +3186,22 @@ export function App() {
           className="wallet-button"
           type="button"
           data-testid={safe ? "connect-wallet" : "discover-wallet"}
+          aria-haspopup="dialog"
+          aria-expanded={walletChoice !== undefined}
           aria-label={
-            !safe && importOwner
-              ? `${displayWallet?.name ?? "Wallet"} ${short(importOwner.account)}, connected for finding Safes: ${importOwner.account}`
-              : undefined
+            wallet
+              ? `Change wallet: ${displayWallet?.name ?? "Wallet"} ${short(wallet.account)}, ${wallet.account}`
+              : !safe && importOwner
+                ? `${displayWallet?.name ?? "Wallet"} ${short(importOwner.account)}, connected for finding Safes: ${importOwner.account}`
+                : undefined
           }
           onClick={(event) => {
             event.currentTarget.focus();
-            if (safe) connectWallet();
-            else connectForImport();
+            openWalletChooser(safe ? "safe" : "import");
           }}
-          disabled={walletBusy || busy || (!safe && chainsLoading)}
+          disabled={
+            selectedWallet ? walletChoiceBlocked : walletBusy || busy || (!safe && chainsLoading)
+          }
         >
           {safe && <span className={`connection-dot${wallet ? " connected" : ""}`} />}
           {displayWallet ? (
@@ -3211,21 +3224,8 @@ export function App() {
           ) : (
             "Connect wallet"
           )}
+          {selectedWallet && <Icon name="chevronDown" size={14} />}
         </button>
-        {selectedWallet && (
-          <button
-            className="text-button wallet-choice-change"
-            type="button"
-            data-testid="change-wallet"
-            disabled={walletChoiceBlocked}
-            onClick={(event) => {
-              event.currentTarget.focus();
-              openWalletChooser(safe ? "safe" : "import");
-            }}
-          >
-            Change wallet
-          </button>
-        )}
       </header>
       {walletChoice && (
         <WalletChooser
@@ -4665,49 +4665,30 @@ export function App() {
                   </span>
                 )}
               </div>
-              <p className="review-approval-status" data-testid="review-approval-status">
-                {matchingInspection
-                  ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
-                  : "Current owner approvals are not checked. Refresh the account check."}
-                {matchingInspection &&
-                  !quorumCollected &&
-                  (!matchingInspection.nonceMatches ||
-                    matchingInspection.nonce !== proposal.transaction.nonce) &&
-                  " This proposal's nonce is not current."}
-              </p>
-              {signature && (
-                <div className="approval-success">
-                  <span className="success-icon" aria-hidden="true">
-                    <Icon name="check" />
+              <section
+                className="review-account-summary review-identity"
+                aria-labelledby="review-account-heading"
+                data-testid="review-account-summary"
+              >
+                <p className="eyebrow">FROM ACCOUNT</p>
+                <h2 id="review-account-heading">{accountName}</h2>
+                <span className="chain-tag">{proposalChain?.name}</span>
+                <code className="review-safe-address">{proposal.safe}</code>
+                <div className="approval-rule">
+                  <span>
+                    {safe?.threshold ?? "?"} of {safe?.owners.length ?? "?"}
                   </span>
-                  <div>
-                    <h2>Owner signature verified for {short(signature.owner)}.</h2>
-                    <p>
-                      This is one of {safe?.threshold ?? "the required"} approvals. Submission and
-                      the Safe outcome are shown separately.
-                    </p>
-                  </div>
+                  <p>owner approvals required</p>
                 </div>
-              )}
+              </section>
               <div className="review-grid">
-                <aside
-                  className="review-account-summary"
-                  aria-labelledby="review-account-heading"
-                  data-testid="review-account-summary"
-                >
-                  <p className="eyebrow">FROM ACCOUNT</p>
-                  <h2 id="review-account-heading">{accountName}</h2>
-                  <span className="chain-tag">{proposalChain?.name}</span>
-                  <code className="review-safe-address">{proposal.safe}</code>
-                  <div className="approval-rule">
-                    <span>
-                      {safe?.threshold ?? "?"} of {safe?.owners.length ?? "?"}
-                    </span>
-                    <p>owner approvals required</p>
-                  </div>
-                </aside>
                 <div className="review-main">
-                  {nativeBatchReview?.hash === proposal.safeTxHash && proposalChain ? (
+                  {intentAnalysis?.actions[0]?.kind === "batch" && (
+                    <TransactionIntentActions proposal={proposal} />
+                  )}
+                  {administrativeIntent ? (
+                    <TransactionIntentActions proposal={proposal} />
+                  ) : nativeBatchReview?.hash === proposal.safeTxHash && proposalChain ? (
                     <NativeBatchReview
                       payments={nativeBatchReview.payments}
                       total={nativeBatchReview.total}
@@ -4833,11 +4814,41 @@ export function App() {
                       they are kept only in this tab and cleared on navigation.
                     </p>
                   </details>
+                </div>
+                <aside
+                  className="review-actions"
+                  aria-label="Transaction approvals and execution"
+                  data-testid="review-actions"
+                >
+                  <p className="review-approval-status" data-testid="review-approval-status">
+                    {matchingInspection
+                      ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
+                      : "Current owner approvals are not checked. Refresh the account check."}
+                    {matchingInspection &&
+                      !quorumCollected &&
+                      (!matchingInspection.nonceMatches ||
+                        matchingInspection.nonce !== proposal.transaction.nonce) &&
+                      " This proposal's nonce is not current."}
+                  </p>
+                  {signature && (
+                    <div className="approval-success">
+                      <span className="success-icon" aria-hidden="true">
+                        <Icon name="check" />
+                      </span>
+                      <div>
+                        <h2>Owner signature verified for {short(signature.owner)}.</h2>
+                        <p>
+                          This is one of {safe?.threshold ?? "the required"} approvals. Submission
+                          and the Safe outcome are shown separately.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   {publications.controls}
                   {quorumCollected
                     ? [recoveryPanel, executionPanel, ownerPanel, collectionPanel]
                     : [ownerPanel, recoveryPanel, collectionPanel, executionPanel]}
-                </div>
+                </aside>
               </div>
             </section>
           ) : null}

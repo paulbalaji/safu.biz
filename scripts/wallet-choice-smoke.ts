@@ -513,7 +513,7 @@ async function requested(provider: string, method: string, count: number) {
 try {
   const page = await newPage();
   await addSafe(page);
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await page.getByTestId("wallet-option").first().waitFor();
   assert.equal(methods.length, 0, "Discovery must not ask for permissions or query every wallet");
   assert.equal(await page.getByTestId("wallet-option").count(), 3);
@@ -533,11 +533,11 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(
     await page
-      .getByTestId("connect-wallet")
+      .locator("header .wallet-button")
       .evaluate((element) => document.activeElement === element),
     true,
   );
-  await page.getByTestId("connect-wallet").press("Enter");
+  await page.locator("header .wallet-button").press("Enter");
   await page.keyboard.press("Tab");
   assert.equal(
     await page
@@ -550,6 +550,12 @@ try {
   await page.keyboard.press("Enter");
   await connected(page);
   assert.equal(await page.getByTestId("selected-wallet").textContent(), "Wallet B");
+  assert.equal(await page.locator("header .wallet-button").count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Change wallet", exact: true }).count(), 0);
+  assert.match(
+    (await page.locator("header .wallet-button").getAttribute("aria-label")) ?? "",
+    /Change wallet: Wallet B/,
+  );
   assert.ok(
     methods.every((entry) => entry.provider === "B"),
     "Only explicitly selected B may receive provider requests",
@@ -558,7 +564,7 @@ try {
   await viewport(390, "selected");
   await viewport(768, "selected");
   await viewport(1280, "selected");
-  await page.getByTestId("change-wallet").click();
+  await page.locator("header .wallet-button").click();
   await announceWallet(page, "late", "00000000-0000-4000-8000-000000000003", "Late wallet");
   await announceWallet(page, "collision", walletDeclarations[1]?.uuid ?? "", "Collision wallet");
   await page.getByTestId("wallet-option").filter({ hasText: "Late wallet" }).waitFor();
@@ -577,14 +583,14 @@ try {
   // Account/network events clear the connection without any method or wallet fallback.
   chain = "0x1";
   await emitWalletEvent(page, "B", "chainChanged");
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await page
     .getByTestId("app-error")
     .filter({ hasText: /Switch your wallet to chain 31337/ })
     .waitFor();
   chain = "0x7a69";
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await connected(page);
   const beforeEvent = methods.length;
@@ -594,7 +600,7 @@ try {
     .filter({ hasText: /Wallet changed/ })
     .waitFor();
   assert.equal(methods.length, beforeEvent, "Account changes must not poll or reconnect providers");
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   reject = "eth_requestAccounts";
   await select(page, "Wallet B");
   await page
@@ -602,14 +608,14 @@ try {
     .filter({ hasText: /Wallet connection was declined/ })
     .waitFor();
   disconnected = true;
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await page
     .getByTestId("app-error")
     .filter({ hasText: /wallet is disconnected/ })
     .waitFor();
   disconnected = false;
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await connected(page);
   reject = "eth_signTypedData_v4";
@@ -639,7 +645,7 @@ try {
     beforeHeldEvent,
     "A notification never polls or queues another wallet action",
   );
-  assert.equal(await page.getByTestId("connect-wallet").isDisabled(), true);
+  assert.equal(await page.locator("header .wallet-button").isDisabled(), false);
   eventSignatureGate.release();
   held = undefined;
   await page.waitForFunction(
@@ -650,7 +656,7 @@ try {
     0,
     "A same-account event discards the pending signature result",
   );
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await connected(page);
 
@@ -660,13 +666,13 @@ try {
   const signatureCount = methods.filter((entry) => entry.method === "eth_signTypedData_v4").length;
   await page.getByTestId("sign-proposal").click();
   await requested("B", "eth_signTypedData_v4", signatureCount + 1);
-  await page.getByTestId("change-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet A");
-  assert.equal(await page.getByTestId("connect-wallet").isDisabled(), true);
+  assert.equal(await page.locator("header .wallet-button").isDisabled(), false);
   assert.equal(methods.filter((entry) => entry.provider === "A").length, 0);
   signatureGate.release();
   held = undefined;
-  await page.getByTestId("connect-wallet").waitFor();
+  await page.locator("header .wallet-button").waitFor();
   await page.waitForFunction(
     () => !document.querySelector<HTMLButtonElement>('[data-testid="connect-wallet"]')?.disabled,
   );
@@ -679,12 +685,12 @@ try {
     JSON.parse(listeners).find(([id]: [string, number]) => id === "B"),
     ["B", 0],
   );
-  await page.getByTestId("connect-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await connected(page);
   await page.getByTestId("sign-proposal").click();
   await page.getByTestId("signature-output").waitFor({ state: "attached" });
-  await page.getByTestId("change-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet B");
   await connected(page);
   await page.getByTestId("signature-output").waitFor({ state: "attached" });
@@ -710,11 +716,11 @@ try {
   await requested("B", "eth_sendTransaction", 1);
   await emitWalletEvent(page, "B", "chainChanged", "0x7a69");
   assert.equal(
-    await page.getByTestId("connect-wallet").isDisabled(),
-    true,
-    "A same-chain event never releases the open submission mutex",
+    await page.locator("header .wallet-button").isDisabled(),
+    false,
+    "The unified control can change provider while submission remains open",
   );
-  await page.getByTestId("change-wallet").click();
+  await page.locator("header .wallet-button").click();
   await select(page, "Wallet A");
   async function collectedReview() {
     const fields = await page.locator('[data-testid^="review-"]').evaluateAll((elements) =>
@@ -781,25 +787,30 @@ try {
       (entry) => entry.provider === "B" && entry.method === "eth_requestAccounts",
     ).length;
     if (claim === "reject") reject = "eth_requestAccounts";
-    await target.getByTestId("connect-wallet").press("Enter");
+    await target.locator("header .wallet-button").press("Enter");
     await target.getByTestId("wallet-option").filter({ hasText: "Wallet B" }).press("Enter");
     await requested("B", "eth_requestAccounts", before + 1);
     await target.getByTestId("wallet-chooser").waitFor({ state: "detached" });
-    assert.equal(await target.evaluate(() => document.activeElement === document.body), true);
+    assert.equal(
+      await target
+        .locator("header .wallet-button")
+        .evaluate((element) => document.activeElement === element),
+      true,
+    );
     if (claim === "pointer")
       await target
         .getByTestId("account-overview")
         .getByRole("heading", { name: "Overview", exact: true })
         .click();
     if (claim === "focus") {
-      await target.getByTestId("change-wallet").focus();
-      await target.getByTestId("change-wallet").evaluate((element) => {
+      await target.locator(".header-about").focus();
+      await target.locator(".header-about").evaluate((element) => {
         if (element instanceof HTMLElement) element.blur();
       });
     }
     if (claim === "navigate") await target.getByTestId("account-home").click();
     if (claim === "provider") {
-      await target.getByTestId("change-wallet").click();
+      await target.locator("header .wallet-button").click();
       await select(target, "Wallet A");
     }
     permission.release();
@@ -816,9 +827,16 @@ try {
       await target.keyboard.press("Tab");
       assert.equal(
         await target
-          .getByTestId("change-wallet")
+          .getByTestId("account-home")
           .evaluate((element) => document.activeElement === element),
         true,
+      );
+    } else if (claim === "provider") {
+      assert.equal(await target.getByTestId("selected-wallet").textContent(), "Wallet A");
+      assert.equal(
+        await target.getByTestId(trigger).evaluate((element) => document.activeElement === element),
+        true,
+        "The chooser returns focus to the same unified wallet control",
       );
     } else {
       assert.equal(
@@ -844,7 +862,7 @@ try {
   const permissionCount = methods.filter(
     (entry) => entry.provider === "B" && entry.method === "eth_requestAccounts",
   ).length;
-  await permissionPage.getByTestId("connect-wallet").click();
+  await permissionPage.locator("header .wallet-button").click();
   await select(permissionPage, "Wallet B");
   await requested("B", "eth_requestAccounts", permissionCount + 1);
   await emitWalletEvent(permissionPage, "B", "accountsChanged", [ownerB.address]);
@@ -852,8 +870,8 @@ try {
     .getByTestId("status-message")
     .filter({ hasText: /Try the current action again/ })
     .waitFor();
-  assert.equal(await permissionPage.getByTestId("connect-wallet").isDisabled(), true);
-  await permissionPage.getByTestId("change-wallet").click();
+  assert.equal(await permissionPage.locator("header .wallet-button").isDisabled(), false);
+  await permissionPage.locator("header .wallet-button").click();
   await select(permissionPage, "Wallet A");
   await permissionPage.getByTestId("account-home").click();
   permissionGate.release();
@@ -868,7 +886,7 @@ try {
   // Changing wallets must not abort account reads, inspection or approval-file validation.
   const blocked = await newPage();
   await addSafe(blocked);
-  await blocked.getByTestId("connect-wallet").click();
+  await blocked.locator("header .wallet-button").click();
   await select(blocked, "Wallet B");
   await connected(blocked);
   await blocked.getByTestId("account-home").click();
@@ -879,7 +897,7 @@ try {
     .filter({ hasText: /Reading the Safe/ })
     .waitFor();
   assert.equal(
-    await blocked.getByTestId("change-wallet").isDisabled(),
+    await blocked.locator("header .wallet-button").isDisabled(),
     true,
     "Change wallet must remain blocked during a Safe read",
   );
@@ -894,14 +912,14 @@ try {
     .filter({ hasText: /Checking the transaction/ })
     .waitFor();
   assert.equal(
-    await blocked.getByTestId("change-wallet").isDisabled(),
+    await blocked.locator("header .wallet-button").isDisabled(),
     true,
     "Change wallet must remain blocked during proposal inspection",
   );
   inspectReadGate.release();
   inspectReadGate = undefined;
   await blocked.waitForFunction(
-    () => !document.querySelector<HTMLButtonElement>('[data-testid="change-wallet"]')?.disabled,
+    () => !document.querySelector<HTMLButtonElement>('[data-testid="connect-wallet"]')?.disabled,
   );
   await blocked.evaluate(() => {
     const original = File.prototype.text;
@@ -930,14 +948,14 @@ try {
     () => document.querySelector<HTMLInputElement>('[data-testid="approval-files"]')?.disabled,
   );
   assert.equal(
-    await blocked.getByTestId("change-wallet").isDisabled(),
+    await blocked.locator("header .wallet-button").isDisabled(),
     true,
     "Change wallet must remain blocked while validating approval files",
   );
   approvalReadGate.release();
   approvalReadGate = undefined;
   await blocked.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
-  assert.equal(await blocked.getByTestId("change-wallet").isDisabled(), false);
+  assert.equal(await blocked.locator("header .wallet-button").isDisabled(), false);
   await blocked.context().close();
 
   const empty = await newPage("none");
@@ -1156,7 +1174,7 @@ try {
   );
   assert.equal(methods.length, beforeManual);
   assert.ok(
-    !(await importing.getByTestId("connect-wallet").innerText()).includes(
+    !(await importing.locator("header .wallet-button").innerText()).includes(
       ownerA.address.slice(0, 6),
     ),
     "An import identity does not authorize an active Safe wallet",
@@ -1170,17 +1188,17 @@ try {
   async function brokenHooks(hooks: "getter" | "registration" | "cleanup") {
     const target = await newPage("multi", hooks);
     await addSafe(target);
-    await target.getByTestId("connect-wallet").click();
+    await target.locator("header .wallet-button").click();
     await select(target, "Wallet B");
     if (hooks === "cleanup") {
       await connected(target);
-      await target.getByTestId("change-wallet").click();
+      await target.locator("header .wallet-button").click();
       await select(target, "Wallet A");
       await connected(target);
       await emitWalletEvent(target, "B", "accountsChanged");
       assert.equal(await target.getByTestId("selected-wallet").textContent(), "Wallet A");
       assert.ok(
-        (await target.getByTestId("connect-wallet").textContent())?.includes(
+        (await target.locator("header .wallet-button").textContent())?.includes(
           ownerA.address.slice(0, 6),
         ),
       );
@@ -1195,7 +1213,7 @@ try {
         () =>
           !document.querySelector<HTMLButtonElement>('[data-testid="connect-wallet"]')?.disabled,
       );
-      await target.getByTestId("connect-wallet").click();
+      await target.locator("header .wallet-button").click();
       await select(target, "Wallet B");
       await connected(target);
     }
@@ -1206,7 +1224,7 @@ try {
   await brokenHooks("cleanup");
   const noHooks = await newPage("multi", "missing");
   await addSafe(noHooks);
-  await noHooks.getByTestId("connect-wallet").click();
+  await noHooks.locator("header .wallet-button").click();
   await select(noHooks, "Wallet B");
   await connected(noHooks);
   await review(noHooks);

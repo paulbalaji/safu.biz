@@ -70,6 +70,13 @@ export {
   type ImportVerifyResponse,
 } from "./discovery.js";
 
+export {
+  explainTransactionIntents,
+  type TransactionIntents,
+  type TransactionIntentAction,
+  type TransactionIntentKind,
+} from "./transaction-intents.js";
+
 export { SUPPORTED_SAFE_VERSIONS, safeVersionSchema, type SafeVersion } from "./versions.js";
 export {
   assertSafeExecutionReceipt,

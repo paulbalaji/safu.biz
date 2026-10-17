@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   decodeProposal,
+  explainTransactionIntents,
   parseProposal,
   type SafeProposal,
   type ProposalExplanation,
+  type FunctionCandidates,
 } from "@safu/core";
 import { api } from "../api.js";
 import type { NativeCurrency } from "../proposals.js";
+import { activityFunctionCandidate } from "../activity-interpretation.js";
+import { TransactionIntentActions } from "./TransactionIntentActions.js";
 import { TransactionExplanation } from "./TransactionExplanation.js";
 import { TransactionFields } from "./TransactionFields.js";
 import "./SafeActivityDetails.css";
@@ -15,10 +19,12 @@ export function SafeActivityDetails({
   id,
   proposal,
   currency,
+  functionEvidence,
 }: {
   id: string;
   proposal: SafeProposal;
   currency?: NativeCurrency | undefined;
+  functionEvidence?: FunctionCandidates | undefined;
 }) {
   // Shape-only snapshots are rebound to canonical bytes before any interpretation.
   const canonical = useMemo(() => {
@@ -28,6 +34,14 @@ export function SafeActivityDetails({
       return undefined;
     }
   }, [proposal]);
+  const intent = useMemo(
+    () => (canonical ? explainTransactionIntents(canonical).actions[0] : undefined),
+    [canonical],
+  );
+  const semantic = Boolean(
+    intent?.kind.startsWith("safe_") ||
+    (canonical && activityFunctionCandidate(canonical, functionEvidence)),
+  );
   const key = canonical
     ? `${canonical.chainId}:${canonical.safe}:${canonical.safeTxHash}`
     : undefined;
@@ -66,7 +80,10 @@ export function SafeActivityDetails({
   return (
     <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
       {loading && <p role="status">Preparing transaction details…</p>}
-      {explanation ? (
+      {canonical && (semantic || intent?.kind === "batch") && (
+        <TransactionIntentActions proposal={canonical} functionEvidence={functionEvidence} />
+      )}
+      {explanation && !semantic ? (
         <TransactionExplanation
           explanation={explanation}
           nativeCurrency={currency}
@@ -74,7 +91,7 @@ export function SafeActivityDetails({
           compact
           variant="activity"
         />
-      ) : !loading ? (
+      ) : !loading && !semantic ? (
         <p
           className="safe-activity-details-refusal"
           role="alert"

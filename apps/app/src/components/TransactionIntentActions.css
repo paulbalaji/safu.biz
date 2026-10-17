@@ -1,0 +1,80 @@
+.transaction-intent-actions {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.intent-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.intent-title strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.intent-basis {
+  color: var(--muted);
+  font-size: 10px;
+}
+.transaction-intent-actions p {
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.transaction-intent-actions summary {
+  font-size: 12px;
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--muted);
+}
+.intent-arguments {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  margin: 12px 0;
+}
+.intent-arguments > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+}
+.intent-arguments dt,
+.intent-action-list small {
+  color: var(--muted);
+}
+.intent-arguments dd {
+  margin: 0;
+  min-width: 0;
+}
+.intent-arguments pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.6 var(--mono);
+  margin: 0;
+}
+.intent-action-list ol {
+  padding-left: 20px;
+}
+.intent-action-list li {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.intent-action-list small {
+  display: block;
+  line-height: 1.6;
+}
+.intent-evidence code {
+  overflow-wrap: anywhere;
+  font: 11px/1.6 var(--mono);
+}
+@media (max-width: 600px) {
+  .intent-arguments > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

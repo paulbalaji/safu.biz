@@ -1,4 +1,4 @@
-import { openActivityCategory } from "./account-ui-fixture.js";
+import { openActivityCategory, revealExactTransactionFields } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -11,13 +11,20 @@ import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
-import { createProposal, type SafeProposal } from "@safu/core";
+import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import {
   safeImportPageSchema,
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { numberToHex, zeroAddress, type Hex } from "viem";
+import {
+  encodeFunctionData,
+  numberToHex,
+  parseAbi,
+  toFunctionSelector,
+  zeroAddress,
+  type Hex,
+} from "viem";
 
 // Built application and native browser events, synthetic stored observations.
 // No source/provider requests, wallet acceptance, EVM effect or finality proof.
@@ -151,6 +158,7 @@ const errors: string[] = [],
   wallet: unknown[] = [];
 const ledger: { width: number; path: string }[] = [];
 const results: unknown[] = [];
+const enrichmentResults: unknown[] = [];
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -620,18 +628,286 @@ async function runViewport(width: number) {
   });
   await context.close();
 }
+async function runEnrichmentViewport(width: number) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const claimSignature = "claimRewards(uint256)";
+  const claim = make(
+    encodeFunctionData({
+      abi: parseAbi(["function claimRewards(uint256 amount)"]),
+      functionName: "claimRewards",
+      args: [123456789n],
+    }),
+    7,
+    0,
+    "0",
+  );
+  const encodedOwnerChange = make(
+    encodeFunctionData({
+      abi: parseAbi(["function swapOwner(address prevOwner,address oldOwner,address newOwner)"]),
+      functionName: "swapOwner",
+      args: [numberToHex(1, { size: 20 }), owner, recipient],
+    }),
+    8,
+    0,
+    "0",
+  );
+  const ownerChange = createProposal({
+    chainId: encodedOwnerChange.chainId,
+    safe: encodedOwnerChange.safe,
+    transaction: { ...encodedOwnerChange.transaction, to: safe },
+  });
+  const enrichedPages = [page("pending", [claim, ownerChange], 0), page("history", [native], 0)];
+  const seededActivity = JSON.stringify({
+    schemaVersion: "safu.safe-activity.v3",
+    generation: "legacy",
+    pages: enrichedPages,
+    scopes: [{ chainId: 31337, safe, epoch: "legacy", automatic: false }],
+  });
+  const directoryRequests: string[] = [];
+  const inspections: SafeProposal[] = [];
+  const state = {
+    chainId: 31337,
+    safe,
+    version: "1.5.0",
+    blockNumber: "123",
+    nonce: "7",
+    owners: [owner],
+    threshold: 1,
+  };
+  await context.exposeFunction("unexpectedEnrichmentWallet", (input: unknown) => {
+    wallet.push(input);
+    throw new Error("Read-only enrichment must not access a wallet");
+  });
+  await context.addInitScript(() => {
+    Reflect.set(window, "ethereum", {
+      on() {},
+      removeListener() {},
+      request(input: unknown) {
+        const bridge: unknown = Reflect.get(window, "unexpectedEnrichmentWallet");
+        if (typeof bridge !== "function") throw new Error("Missing wallet ledger");
+        return bridge(input);
+      },
+    });
+  });
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      external.push(url.origin);
+      return route.abort();
+    }
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    assert.ok(ledger.length < 64, "Bounded controlled API work including enrichment");
+    ledger.push({ width, path: url.pathname });
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        headers: { "X-Safu-Background-Imports": "1" },
+        json: {
+          chains: [
+            {
+              chainId: 31337,
+              name: "Local fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+    if (url.pathname === "/api/balance")
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe,
+          blockNumber: "123",
+          balance: "1000000000000000000",
+        },
+      });
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/function-signatures") {
+      assert.deepEqual([...url.searchParams.keys()], ["selector"]);
+      const selector = url.searchParams.get("selector");
+      assert.equal(selector, toFunctionSelector(claimSignature));
+      directoryRequests.push(selector);
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.function-signatures.v1",
+          selector,
+          source: "4byte.directory",
+          retrievedAt: "2026-10-17T00:00:00Z",
+          complete: true,
+          signatures: [{ signature: claimSignature, sourceRecordId: "1" }],
+        },
+      });
+    }
+    if (url.pathname === "/api/proposal/inspect") {
+      const inspected = parseProposal(route.request().postDataJSON());
+      assert.deepEqual(inspected, ownerChange);
+      inspections.push(inspected);
+      return route.fulfill({
+        json: {
+          ...state,
+          contractHash: inspected.safeTxHash,
+          nonceMatches: inspected.transaction.nonce === state.nonce,
+        },
+      });
+    }
+    errors.push(`Unexpected enrichment API ${url.pathname}`);
+    return route.fulfill({
+      status: 404,
+      json: {
+        error: { code: "not_found", message: "Unexpected enrichment fixture request" },
+      },
+    });
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10_000);
+  tab.on("pageerror", (error) => errors.push(error.message));
+  await tab.goto(origin);
+  await tab.evaluate(
+    (seed) => {
+      localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
+      localStorage.setItem(seed.activityKey, seed.seededActivity);
+      sessionStorage.setItem(seed.submissionKey, seed.submission);
+      localStorage.setItem("safu.details-sentinel", "preserve me");
+    },
+    { bookmarkKey, activityKey, submissionKey, bookmarks, seededActivity, submission },
+  );
+  await tab.reload();
+  await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await settleAutomaticAccountReads(tab);
+  await openActivityCategory(tab);
+  const claimRow = tab.locator(
+    `[data-testid=safe-activity-row][data-proposal-hash="${claim.safeTxHash}"]`,
+  );
+  const ownerRow = tab.locator(
+    `[data-testid=safe-activity-row][data-proposal-hash="${ownerChange.safeTxHash}"]`,
+  );
+  await claimRow.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
+  assert.equal(await ownerRow.locator(".safe-activity-kind").innerText(), "Replace Safe owner");
+  assert.deepEqual(
+    directoryRequests,
+    [toFunctionSelector(claimSignature)],
+    "Known Safe intent spends no directory request",
+  );
+  const before = await storage(tab);
+  const requestsBefore = ledger.length;
+  await claimRow.getByTestId("toggle-activity-summary").click();
+  const claimIntent = claimRow.getByTestId("transaction-intents");
+  await claimIntent.waitFor();
+  assert.match(await claimIntent.innerText(), /claimRewards/);
+  assert.match(await claimIntent.innerText(), /Directory candidate/);
+  assert.equal(await claimIntent.locator(".intent-arguments pre").innerText(), "123456789");
+  await claimIntent.locator(".intent-evidence > summary").click();
+  assert.match(await claimIntent.innerText(), /4byte\.directory/);
+  assert.match(
+    await claimIntent.innerText(),
+    /Contract identity, execution effects and current authority are unverified/,
+  );
+  await revealActivityData(tab);
+  assert.equal(await tab.getByTestId("review-data").inputValue(), claim.transaction.data);
+  await claimRow.getByTestId("toggle-activity-details").click();
+  await claimRow.getByTestId("toggle-activity-details").click();
+  await openActivityCategory(tab, "history");
+  await openActivityCategory(tab);
+  await claimRow.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
+  await ownerRow.getByTestId("toggle-activity-summary").click();
+  const ownerIntent = ownerRow.getByTestId("transaction-intents");
+  await ownerIntent.waitFor();
+  assert.match(await ownerIntent.innerText(), new RegExp(`Replace ${owner} with ${recipient}`));
+  assert.match(await ownerIntent.innerText(), /Calldata interpretation/);
+  await ownerIntent.locator(".intent-evidence > summary").click();
+  assert.match(await ownerIntent.innerText(), /unverified/);
+  await revealActivityData(tab);
+  assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
+  assert.equal(await tab.getByTestId("review-to").innerText(), safe);
+  await frames(tab);
+  assert.equal(
+    ledger.length,
+    requestsBefore,
+    "Expansion, tabs and rerenders issue no extra evidence or import requests",
+  );
+  assert.deepEqual(
+    await storage(tab),
+    before,
+    "Read-only enrichment leaves stored proposal bytes and hashes untouched",
+  );
+  const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(overflow <= 1, `No enriched activity overflow at ${width}: ${overflow}`);
+  await tab.screenshot({
+    path: resolve(reportDirectory, `enriched-owner-${width}.png`),
+    fullPage: true,
+  });
+  await ownerRow.getByTestId("open-imported-proposal").click();
+  const review = tab.getByTestId("transaction-review");
+  await review.waitFor();
+  const reviewIntent = review.getByTestId("transaction-intents");
+  assert.match(await reviewIntent.innerText(), new RegExp(`Replace ${owner} with ${recipient}`));
+  assert.match(
+    await review.locator(".review-source-note").innerText(),
+    /Source history is unverified/,
+  );
+  await revealExactTransactionFields(tab);
+  assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
+  assert.equal(await tab.getByTestId("review-to").innerText(), safe);
+  assert.equal(await tab.getByTestId("proposal-hash").innerText(), ownerChange.safeTxHash);
+  assert.deepEqual(
+    inspections,
+    [ownerChange],
+    "Opening Review performs the ordinary fresh hash check",
+  );
+  assert.deepEqual(directoryRequests, [toFunctionSelector(claimSignature)]);
+  assert.equal(
+    ledger.length,
+    requestsBefore + 1,
+    "Review adds only its explicit account/hash inspection",
+  );
+  assert.deepEqual(await storage(tab), before);
+  await tab.screenshot({
+    path: resolve(reportDirectory, `enriched-review-${width}.png`),
+    fullPage: true,
+  });
+  enrichmentResults.push({
+    width,
+    automaticSelectorRequests: directoryRequests.length,
+    safeOwnerIntent: "local calldata interpretation",
+    interpretationAuthority: "unverified",
+    inspectionRequests: inspections.length,
+    repeatedInteractionRequests: 0,
+    unchangedStoredEvidence: true,
+    walletCalls: 0,
+    overflow,
+  });
+  await context.close();
+}
+
 try {
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
     await runViewport(width);
   }, Promise.resolve());
+  if (!expectAbsent) {
+    await [390, 1280].reduce<Promise<void>>(async (previous, width) => {
+      await previous;
+      await runEnrichmentViewport(width);
+    }, Promise.resolve());
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   assert.deepEqual(wallet, []);
   await writeFile(
     resolve(reportDirectory, "results.json"),
     JSON.stringify(
-      { expectAbsent, dist, results, ledger, errors, external, walletCalls: wallet.length },
+      {
+        expectAbsent,
+        dist,
+        results,
+        enrichmentResults,
+        ledger,
+        errors,
+        external,
+        walletCalls: wallet.length,
+      },
       null,
       2,
     ) + "\n",
@@ -639,6 +915,9 @@ try {
   console.log(
     JSON.stringify({
       widths: results.length,
+      enrichmentWidths: enrichmentResults.length,
+      selectorApiCalls: ledger.filter((request) => request.path === "/api/function-signatures")
+        .length,
       expectAbsent,
       apiCalls: ledger.length,
       detailApiCalls: 0,
