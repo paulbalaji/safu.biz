@@ -528,7 +528,7 @@ describe("compact upgrade and timelock interpretations", () => {
       withContact(owner, () =>
         renderToStaticMarkup(
           <ContactsProvider>
-            <TransactionIntentActions proposal={input} />
+            <TransactionIntentActions analysis={analyzeTransaction(input)} />
           </ContactsProvider>,
         ),
       );
