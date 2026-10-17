@@ -3792,7 +3792,6 @@ export function App() {
                 <div>
                   <p className="eyebrow">ACCOUNTS</p>
                   <h1 tabIndex={-1}>Your Safes</h1>
-                  <p className="subtitle">A place for the accounts you manage together.</p>
                 </div>
                 <div className="page-actions">
                   <button
@@ -3851,6 +3850,35 @@ export function App() {
                 </div>
               ) : (
                 <>
+                  <div className="saved-grid">
+                    {savedSafes.map((saved) => (
+                      <button
+                        className="saved-safe-card"
+                        data-testid="saved-safe-card"
+                        data-safe-address={saved.safe}
+                        data-chain-id={saved.chainId}
+                        key={saved.id}
+                        type="button"
+                        onClick={() => openSaved(saved)}
+                        disabled={chainsLoading}
+                      >
+                        <span className="safe-icon" aria-hidden="true">
+                          {saved.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="saved-safe-details">
+                          <strong>{saved.name}</strong>
+                          <span className="saved-safe-network">
+                            {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
+                              `Chain ${saved.chainId}`}
+                          </span>
+                          <code title={saved.safe}>{saved.safe}</code>
+                        </span>
+                        <span aria-hidden="true">
+                          <Icon name="arrowUpRight" />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                   <CrossSafeInbox
                     bookmarks={savedSafes}
                     accounts={activityAccounts}
@@ -3864,39 +3892,6 @@ export function App() {
                     )}
                     onOpen={openInbox}
                   />
-                  <div className="saved-grid">
-                    {savedSafes.map((saved) => (
-                      <button
-                        className="saved-safe-card"
-                        data-testid="saved-safe-card"
-                        data-safe-address={saved.safe}
-                        data-chain-id={saved.chainId}
-                        key={saved.id}
-                        type="button"
-                        onClick={() => openSaved(saved)}
-                        disabled={chainsLoading}
-                      >
-                        <span className="card-top">
-                          <span className="safe-icon">{saved.name.slice(0, 1).toUpperCase()}</span>
-                          <span className="chain-tag">
-                            {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
-                              `Chain ${saved.chainId}`}
-                          </span>
-                          <span className="card-arrow" aria-hidden="true">
-                            <Icon name="arrowUpRight" />
-                          </span>
-                        </span>
-                        <strong>{saved.name}</strong>
-                        <code>{saved.safe}</code>
-                        <span className="card-bottom">
-                          Open account{" "}
-                          <span aria-hidden="true">
-                            <Icon name="arrowRight" />
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
                   <p className="local-note">
                     Saved here, on this device. Account balances and owners are read fresh when you
                     open a Safe.

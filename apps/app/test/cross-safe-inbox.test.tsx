@@ -75,6 +75,28 @@ describe("local cross-Safe observations", () => {
       expect(crossSafeInbox([a], failed.store.accounts).coverage[0]?.status).toBe("unavailable");
     }
   });
+  it("marks contradictory retained continuation pages as partial", () => {
+    const safe = inboxBookmark(0);
+    const first = inboxPage(safe, [inboxRow(safe, 0)], {
+      retrievedAt: "2026-10-17T12:00:00Z",
+    });
+    const olderContinuation = inboxPage(safe, [inboxRow(safe, 2)], {
+      offset: 2,
+      retrievedAt: "2026-10-16T12:00:00Z",
+    });
+    const { store } = inboxStore([first, olderContinuation]);
+    const result = crossSafeInbox([safe], store.accounts);
+    expect(result.rows.map(({ row }) => row.proposal.transaction.nonce)).toEqual(["0", "2"]);
+    expect(result.coverage[0]?.status).toBe("partial");
+    const consistent = inboxStore([
+      inboxPage(safe, [inboxRow(safe, 0), inboxRow(safe, 1)], {
+        hasMore: true,
+        nextOffset: 2,
+      }),
+      olderContinuation,
+    ]);
+    expect(crossSafeInbox([safe], consistent.store.accounts).coverage[0]?.status).toBe("saved");
+  });
   it("searches references without changing source rows or nonce ordering", () => {
     const fixture = inboxFixture();
     const before = JSON.stringify(fixture.store);

@@ -216,6 +216,26 @@ try {
               ),
             );
             assert.ok((await firstRow.innerText()).includes(fixture.first.safe));
+            const homeGeometry = await page.evaluate(() => ({
+              height: innerHeight,
+              saved: [...document.querySelectorAll("[data-testid=saved-safe-card]")].map((node) => {
+                const box = node.getBoundingClientRect();
+                return { top: box.top, bottom: box.bottom, height: box.height };
+              }),
+              inboxTop: document
+                .querySelector("[data-testid=cross-safe-inbox]")
+                ?.getBoundingClientRect().top,
+            }));
+            assert.equal(homeGeometry.saved.length, 3);
+            assert.ok(
+              homeGeometry.saved.every(
+                (box) => box.top >= 0 && box.bottom <= homeGeometry.height && box.height <= 112,
+              ),
+              `Saved Safe selection must remain in the initial viewport: ${JSON.stringify(homeGeometry)}`,
+            );
+            assert.ok(
+              homeGeometry.inboxTop !== undefined && homeGeometry.inboxTop < homeGeometry.height,
+            );
             await firstRow.focus();
             assert.equal(await firstRow.evaluate((node) => node === document.activeElement), true);
             await page.screenshot({

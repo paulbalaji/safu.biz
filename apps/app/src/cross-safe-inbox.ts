@@ -77,9 +77,14 @@ export function crossSafeInbox(
       (a, b) => Date.parse(b.retrievedAt) - Date.parse(a.retrievedAt),
     )[0];
     const partial =
-      pages.some(
-        (page, index) => page.offset !== index * SAFE_IMPORT_LIMITS.pageSize || page.rejected > 0,
-      ) || pages.at(-1)?.hasMore === true;
+      pages.some((page, index) => {
+        const next = pages[index + 1];
+        return (
+          page.offset !== index * SAFE_IMPORT_LIMITS.pageSize ||
+          page.rejected > 0 ||
+          (next !== undefined && (!page.hasMore || page.nextOffset !== next.offset))
+        );
+      }) || pages.at(-1)?.hasMore === true;
     coverage.push({
       bookmark,
       count: pending.length,

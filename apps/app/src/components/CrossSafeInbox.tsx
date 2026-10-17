@@ -101,8 +101,7 @@ export function CrossSafeInbox({
         )}
       </div>
       <p className="inbox-note">
-        Pending when imported · Stored on this device. Calldata summaries are interpretations; open
-        a transaction to check its current state.
+        Pending when imported. Summaries interpret calldata, not execution results.
       </p>
       {unavailable ? (
         <p role="status" data-testid="inbox-unavailable">
