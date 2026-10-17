@@ -145,8 +145,8 @@ the 24 browser cases now include zero, dust and large native balances.
       duplication is tracked separately and must not be credited to this change.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
-      Implementation and independent storage/UI review passed; integrated checks,
-      protected CI and rollout remain.
+      Implementation, independent storage/UI review and combined local checks/
+      browser coverage passed; protected CI and rollout remain.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
       earlier nonce, and submitted. Distinguish indexed candidates from checked
       current-owner eligibility and execution receipts.
@@ -180,7 +180,8 @@ the 24 browser cases now include zero, dust and large native balances.
       and fresh block contexts, then prove one intended refresh per target. This
       predates the Overview age display. The minimal fix passes local two-engine
       eight-token, warm-cache and held-cancellation controls with exactly one read
-      per target and one price query; independent review and release remain.
+      per target and one price query. Independent review and combined local
+      checks/browser coverage passed; protected CI and release remain.
 - [ ] Remove repeated canonical parsing/decoding from Review, details and unknown
       summaries through one shared, fully bound core analysis result. A synthetic
       Chromium investigation found ordinary one/eight/32-action batches fast,

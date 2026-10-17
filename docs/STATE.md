@@ -22,15 +22,22 @@ proof, positions and simulated asset effects are separate.
   transaction review. Full addresses remain in direct/expanded review; names never
   authorize an action. Retry preserves unrelated peer edits and refuses conflicts
   or unreadable storage; Reset is separate. Independent storage and UI reviews,
-  local unit tests and six Chromium/WebKit cases passed. Integration, protected CI,
-  deployment and live readback remain separate gates.
+  local unit tests and six Chromium/WebKit cases passed. Combined local checks
+  and browser navigation/layout coverage also passed; protected CI, deployment
+  and live readback remain separate gates.
 
 - Expired foreground asset refresh chooses its revision in the visibility event
   before child reads start. A controlled eight-token case now issues exactly eight
   token reads, one native-balance read and one price query in both browsers, with
   warm-cache and held-response hide/untrack controls. Existing cancellation and
-  request ceilings remain. This is locally verified synthetic behavior; independent
-  review, integrated checks and deployment remain.
+  request ceilings remain. Independent review and combined local checks/browser
+  coverage passed; protected CI, deployment and live verification remain.
+
+- Overview pending rows show compact source-reported ages with exact source
+  timestamps available, using the same visible clock as Transactions. Changing
+  account, category or exact transaction resynchronizes a paused clock. Ticks add
+  no API reads. Independent review, context-transition regressions and combined
+  local Chromium/WebKit layout checks passed; protected CI and release remain.
 
 - Explicit navigation now owns the initial route while network metadata loads,
   preserving uploaded transaction files and typed import addresses. Real held-
