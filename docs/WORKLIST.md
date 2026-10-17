@@ -160,6 +160,19 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Continue visual passes over every route: density, typography, hover/focus,
       modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
       Safe workflows without importing upselling or irrelevant technical controls.
+- [ ] Deduplicate asset refresh after returning to a hidden tab. The unchanged
+      deployed release's controlled eight-token fixture made ten/twelve token
+      reads and two price requests, plus one native-balance read, across Chromium
+      and WebKit. Investigate foreground/revision ownership, retain cancellation
+      and fresh block contexts, then prove one intended refresh per target. This
+      predates the Overview age display and remains a tracked performance issue.
+- [ ] Remove repeated canonical parsing/decoding from Review, details and unknown
+      summaries through one shared, fully bound core analysis result. A synthetic
+      Chromium investigation found ordinary one/eight/32-action batches fast,
+      while a near-128-KiB node-capped Review took about 58 ms median on the local
+      M3 Pro. Preserve refusal/output semantics and authority boundaries, then
+      rerun the same benchmark before considering lazy rendering. This is local
+      decision evidence, not a production latency or heap-allocation claim.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
