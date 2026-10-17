@@ -5,6 +5,10 @@ wallet submission and receipt verification. The service never signs or submits.
 A complete current-owner EOA quorum can be executed by a connected payer, including
 typed (`v=27/28`), Safe personal-sign (`v=31/32`) or mixed approvals;
 the payer does not need to be an owner. Owner signing retains its membership check.
+Owner approval accepts current or future nonces and refuses consumed nonces.
+Queued approval checks current owners; earlier transactions are not applied and
+can change ownership or threshold. It does not make the proposal executable.
+Ordinary execution simulation and submission still require the exact current nonce.
 
 ## Review actions
 

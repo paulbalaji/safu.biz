@@ -163,8 +163,9 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Allow owner approvals for imported future-nonce proposals while refusing
       consumed nonces. Share numeric policy between app and CLI; keep execution
       strictly current, fresh owner checks, exact-hash isolation and visible queued
-      assumptions. Implementation and local signature/Anvil controls passed;
-      independent review, integration, protected CI and release remain.
+      assumptions. Implementation, independent core/generalist and integration
+      review, full local checks, signature/Anvil controls and Chromium/WebKit
+      quorum fixtures passed. Final restack, protected CI and release remain.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
