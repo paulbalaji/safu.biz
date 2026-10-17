@@ -53,6 +53,9 @@ physical-wallet and public transaction proof are separate.
   append work 17–19% and seal/cleanup 34%; mixed seal increased 8.55% (about 1.1 ms).
   Physical SQLite bytes matched in every run. This does not establish Cloudflare
   headroom; actual functional, cleanup and complete CPU qualification remain held.
+  Integration with the shipped mixed-batch app passed fresh builds and full checks,
+  1,459 core, 811 app, 1,129 service, 139 CLI and 161 Foundry tests, plus 38 cold-link,
+  44 Queue and six mixed-batch Chromium/WebKit cases. No activation is inferred.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI
