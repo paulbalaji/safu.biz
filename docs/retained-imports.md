@@ -91,7 +91,15 @@ namespaces were deleted and read back as absent. The measured cleanup path read
 the full archive twice; reservation validation and deletion now share one atomic
 read, preserving cancellation, exact reservation/expiry fences and the separate
 physical-empty acknowledgment. Independent review, 66 focused tests and actual
-namespace/restart acceptance passed. Fresh full CPU qualification remains required.
+namespace/restart acceptance passed. Exact byte accounting now avoids rebuilding
+validated stored calldata, with independent UTF-8/native-JSON equivalence checks.
+The next Cloudflare run again passed all 232/10/41 functional requests and physical
+cleanup. Its 571 numeric CPU samples peaked at 279 ms, with two over-budget archive
+invocations; three successful critical-operation samples were also missing.
+Named coverage requires the actual successful HTTP 200 invocation, so a stale-write
+409 cannot stand in for a successful append. The isolated preview and both namespaces
+were deleted and verified absent. Activation remains held for measured optimization
+and complete fresh CPU qualification; the 250 ms limit is unchanged.
 Product clocks remain platform time; native three-process
 restart evidence is distinct from hot-object persistence across Cloudflare deploys.
 

@@ -67,8 +67,13 @@ the 24 browser cases now include zero, dust and large native balances.
       hashes. Independent review passed; mixed-version preview routing exposed a
       fixture-clock regression. The corrected campaign passed 232/10/41 functional
       requests but peaked at 350 ms. Single-read atomic reservation cleanup passed
-      independent review and native namespace/restart checks. New CPU qualification,
-      final CI/release and activation remain pending; no public archive is active.
+      independent review and native namespace/restart checks. Reviewed byte
+      accounting changes passed local equivalence checks; the latest Cloudflare
+      campaign passed 232/10/41 functional requests but peaked at 279 ms, with two
+      over-budget samples and three missing successful critical-operation samples.
+      Its preview and both namespaces are verified deleted. Optimization, complete
+      CPU qualification, final CI/release and activation remain pending; no public
+      archive is active.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent

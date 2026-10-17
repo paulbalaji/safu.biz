@@ -25,7 +25,11 @@ verification gates. It does not attest a deployed public-chain account.
   and deletes an expired matching reservation atomically with one archive read;
   physical-empty acknowledgment is unchanged. Independent review, 66 focused tests
   and actual namespace/restart acceptance passed. Canonical Safe validation and
-  limits are unchanged; fresh CPU qualification, final CI, deployment and live
+  limits are unchanged. Independently reviewed byte accounting avoids rebuilding
+  stored calldata; the latest Cloudflare run passed 232/10/41 functional checks,
+  but two of 571 CPU samples exceeded budget (279 ms maximum), and three successful
+  critical-operation samples were missing. Its preview and both namespaces were
+  verified deleted. Fresh complete CPU qualification, final CI, deployment and live
   recovery remain pending. Production bindings are not activated.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
