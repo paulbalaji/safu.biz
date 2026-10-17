@@ -93,7 +93,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     setBusy(false);
     live.current.onBusyChange?.(false);
   }, [proposal.safeTxHash, snapshotKey, disabled]);
-
   async function importFiles(files: readonly ApprovalFile[]) {
     if (files.length === 0 || disabled || !current) return;
     const token = ++revision.current;
@@ -298,7 +297,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           <details
             className="collection-roster"
             data-testid="owner-checklist"
-            open={current.owners.length <= 8}
+            open={!props.compact && current.owners.length <= 8}
           >
             <summary>Current owners ({current.owners.length})</summary>
             <p className="collection-roster-note">
@@ -373,8 +372,8 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           <Icon name="arrowDown" />
         </button>
         <p>
-          This collection is kept in this tab. Download it before leaving or reloading. Only
-          current-owner approvals are exported; the account can change after this snapshot.
+          Kept in this tab—download before leaving or reloading. Exports include only owners in this
+          snapshot; ownership can change.
         </p>
       </div>
       {combined.length > 0 && (

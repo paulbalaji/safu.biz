@@ -60,11 +60,12 @@ export function ExecutionActions({
           {automatic ? "Automatic checks" : "Check, then submit"}
         </span>
       </div>
-      <p className="execution-description">
-        {automatic
-          ? "Safu checks execution when the approvals and fee-paying wallet are ready. Review the result before asking your wallet to submit."
-          : "Check the exact transaction before asking your wallet to submit it. Owner approvals and transaction submission are separate actions."}
-      </p>
+      {!automatic && (
+        <p className="execution-description">
+          Check the exact transaction before asking your wallet to submit it. Owner approvals and
+          transaction submission are separate actions.
+        </p>
+      )}
       {sender && (
         <dl className="execution-sender">
           <div>
@@ -177,10 +178,9 @@ export function ExecutionActions({
         </button>
       </div>
       <p className="execution-network-note">
-        Importing approval files stays in this browser. Simulation sends this proposal and its
-        packed approvals to Safu’s read service and configured RPC. The outer wallet transaction
-        sends zero native value to the Safe; the account’s signed transfer value is shown in the
-        transaction fields above.
+        Approval files stay in this browser. Simulation shares the proposal and approvals with
+        Safu’s read service and RPC. Your wallet submits zero native value to the Safe; the signed
+        transfer value remains in the transaction fields above.
       </p>
     </section>
   );
