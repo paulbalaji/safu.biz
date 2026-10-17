@@ -407,14 +407,14 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #78 and exact-main checks passed; the verified rollout above includes
       this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
-- [ ] Cache successful fingerprinted app JS/CSS immutably. Four bounded public
-      reads already confirm negotiated Brotli for HTML, JS, CSS and chain metadata;
-      the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
-      app asset responses still require revalidation. Preserve HTML revalidation,
-      API no-store, security headers and missing-file/SPA fallback behavior; verify
-      real Worker responses and repeat navigation before rollout. The minimal
-      middleware change is built and independently reviewed; actual local Worker
-      headers and Chromium/WebKit warm revisits pass. Protected release remains.
+- [x] Cache successful fingerprinted app JS/CSS immutably. PR #82 delivered the
+      reviewed middleware, preserved through the protected PR #81 rollout on
+      source `5f6b60d9f1da657c311bbf89908e27ae9d48e491`, Worker
+      `110d013b-38ca-4f40-8dc1-855d589e7d3c`. Actual Chromium/WebKit warm revisits
+      transferred zero JS/CSS bytes on both production origins. HTML revalidates;
+      API no-store, security headers and missing-file/SPA fallbacks are preserved.
+      Public reads also confirmed platform Brotli. Worker invocation savings were
+      not measured; this does not close the broader startup-cost work below.
 - [ ] Measure transfer and startup costs alongside parser computation: record
       raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
       on both production origins, cold/warm route waterfalls and large import/
