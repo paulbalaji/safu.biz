@@ -297,6 +297,7 @@ async function start(
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
+  await page.getByTestId("account-assets-nav").click();
   return {
     context,
     page,
@@ -660,6 +661,7 @@ try {
               const before = fixture
                 .reads()
                 .filter((entry) => entry.path === "/api/token-discovery").length;
+              await page.getByTestId("account-overview-nav").click();
               await page.getByTestId("send-transaction").click();
               await page.getByTestId("cancel-transaction").click();
               await page.getByTestId("token-discovery-error").waitFor();
@@ -693,6 +695,7 @@ try {
                 .filter({ hasText: /^≈1\.2345$/ })
                 .waitFor();
               const before = fixture.count();
+              await page.getByTestId("account-overview-nav").click();
               await page.getByTestId("send-transaction").click();
               await page.getByTestId("cancel-transaction").click();
               await suggestion(page, second).getByTestId("suggested-token-balance").waitFor();

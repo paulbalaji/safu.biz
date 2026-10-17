@@ -1,0 +1,256 @@
+.overview-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.overview-workspace .overview-holdings,
+.overview-pending {
+  margin: 0;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.overview-portfolio {
+  margin: 0;
+  grid-column: 1;
+  grid-row: 1;
+  border: 1px solid var(--line);
+  padding: 16px 20px;
+  background: #eaf0dc;
+}
+.overview-workspace .overview-holdings {
+  grid-column: 1;
+  grid-row: 2;
+}
+.overview-pending {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.overview-portfolio-value {
+  margin-top: 8px;
+  font-size: clamp(30px, 3.2vw, 46px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.overview-portfolio-note,
+.overview-section-note,
+.overview-pending-empty p,
+.overview-attention p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.overview-portfolio-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.overview-portfolio-actions .button {
+  min-height: 38px;
+  padding: 9px 14px;
+  gap: 6px;
+  font-size: 13px;
+}
+.overview-native-balance {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.overview-workspace .tracked-token-heading h2,
+.overview-section-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.overview-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.overview-count {
+  margin-left: 6px;
+  font-size: 12px;
+  padding: 3px 6px;
+  background: #eaf0dc;
+  vertical-align: middle;
+}
+.overview-pending-list {
+  margin-top: 12px;
+}
+.overview-pending-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 4px;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+  color: inherit;
+  transition: background 120ms ease;
+}
+.overview-pending-row:hover,
+.overview-pending-row:focus-visible {
+  background: #eef1e6;
+}
+.overview-pending-nonce,
+.overview-pending-meaning {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.overview-pending-row strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.overview-pending-row span {
+  overflow-wrap: anywhere;
+}
+.overview-pending-meaning > span {
+  font-size: 13px;
+}
+.overview-pending-row small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.overview-attention {
+  margin-top: 12px;
+  padding: 12px;
+  background: #eef1e6;
+}
+.overview-attention strong,
+.overview-pending-empty strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.overview-attention p {
+  margin-top: 4px;
+}
+.overview-pending-empty {
+  padding: 26px 0;
+}
+.overview-queue-link {
+  margin-top: 18px;
+  font-size: 13px;
+}
+.overview-all-assets {
+  margin-top: 14px;
+  font-size: 12px;
+}
+.overview-all-assets a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+}
+.overview-workspace .tracked-token-table {
+  margin-top: 10px;
+}
+.overview-workspace .tracked-token-table td {
+  padding-block: 5px;
+}
+.overview-workspace .tracked-token-table .button {
+  min-height: 32px;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+.overview-workspace .tracked-token-details-trigger {
+  font-size: 11px;
+}
+.overview-workspace .tracked-token-identity {
+  gap: 3px;
+}
+@media (max-width: 1100px) {
+  .overview-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .overview-portfolio {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .overview-pending {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .overview-workspace .overview-holdings {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .overview-pending-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .overview-pending-row {
+    grid-template-columns: 1fr 16px;
+  }
+  .overview-pending-nonce {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+@media (max-width: 600px) {
+  .overview-workspace .overview-holdings,
+  .overview-pending {
+    padding: 14px;
+  }
+  .overview-portfolio {
+    padding: 16px 14px;
+  }
+  .overview-native-balance {
+    margin-left: 0;
+    width: 100%;
+  }
+  .overview-pending-list {
+    display: block;
+  }
+  .overview-pending-row {
+    grid-template-columns: 48px minmax(0, 1fr) 16px;
+  }
+  .overview-pending-nonce {
+    grid-column: auto;
+    flex-direction: column;
+    align-items: start;
+  }
+}
+
+.overview-workspace .tracked-token-balance {
+  font-size: 13px;
+}
+.overview-workspace .tracked-token-fiat {
+  font-size: 10px;
+}
+
+@media (max-width: 480px) {
+  .overview-workspace .tracked-token-balance {
+    font-size: 11px;
+  }
+}
+
+.overview-import-complete {
+  margin-block: 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.overview-import-complete p {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .overview-workspace .tracked-token-table tbody > tr:nth-child(n + 7) {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .overview-workspace a,
+  .overview-workspace button {
+    scroll-margin-block: 88px;
+  }
+}
