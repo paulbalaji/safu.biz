@@ -17,6 +17,7 @@ interface Props {
   frozenContractEvidence?: ContractAbiEvidence | undefined;
   allowLookups?: boolean;
   compact?: boolean;
+  variant?: "review" | "activity";
 }
 
 function nativeValue(value: string, currency: NativeCurrency | undefined) {
@@ -184,6 +185,7 @@ function CallDetails({
   frozenContractEvidence,
   allowLookups,
   compact = false,
+  activity = false,
 }: {
   call: Call;
   currency: NativeCurrency | undefined;
@@ -191,6 +193,7 @@ function CallDetails({
   frozenContractEvidence?: ContractAbiEvidence | undefined;
   allowLookups: boolean;
   compact?: boolean;
+  activity?: boolean;
 }) {
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
@@ -203,6 +206,20 @@ function CallDetails({
     call.operation === 0 &&
     call.candidates.length === 0 &&
     !frozenContractEvidence;
+  const children = call.children !== undefined && (
+    <ol className="explanation-calls" aria-label="Possible batch calls in order">
+      {call.children.map((child, index) => (
+        <BatchCall
+          key={child.path.join(".")}
+          child={child}
+          index={index}
+          currency={currency}
+          explanation={explanation}
+          allowLookups={allowLookups}
+        />
+      ))}
+    </ol>
+  );
   return (
     <>
       <dl className="explanation-call-fields">
@@ -219,7 +236,7 @@ function CallDetails({
           </div>
         )}
       </dl>
-      {standards.length > 0 && (
+      {!activity && standards.length > 0 && (
         <p className="explanation-evidence">
           {call.candidates.some((candidate) => candidate.kind === "batch_candidate")
             ? "Matches a Safe MultiSend encoding. The target implementation is unverified."
@@ -239,13 +256,31 @@ function CallDetails({
             For ERC-20, this is the maximum allowance. For ERC-721, it is a token ID.
           </p>
         )}
-      {call.candidates.length > 0 && (
-        <details className="explanation-candidates">
+      {(call.candidates.length > 0 || activity) && (
+        <details
+          className={`explanation-candidates${activity ? " explanation-decoding-information" : ""}`}
+        >
           <summary>
-            {call.candidates.length > 1
-              ? `${call.candidates.length} compatible interpretations`
-              : "Calldata interpretation"}
+            {activity
+              ? "Decoding information"
+              : call.candidates.length > 1
+                ? `${call.candidates.length} compatible interpretations`
+                : "Calldata interpretation"}
           </summary>
+          {activity && (
+            <>
+              <p className="explanation-evidence">
+                {call.selector && `${call.selector} · `}
+                {(call.data.length - 2) / 2} calldata bytes.
+                {standards.length > 0 &&
+                  ` Possible ${standards.join(" / ")} encoding; contract behavior is unverified.`}
+              </p>
+              <p className="explanation-evidence">
+                Calldata interpretation is not an execution result. Source reports, asset effects
+                and current approvals are unverified. Exact signed fields are in Transaction data.
+              </p>
+            </>
+          )}
           <ul>
             {call.candidates.map((candidate) => (
               <li
@@ -282,19 +317,13 @@ function CallDetails({
           automatic={automatic}
         />
       )}
-      {call.children !== undefined && (
-        <ol className="explanation-calls" aria-label="Possible batch calls in order">
-          {call.children.map((child, index) => (
-            <BatchCall
-              key={child.path.join(".")}
-              child={child}
-              index={index}
-              currency={currency}
-              explanation={explanation}
-              allowLookups={allowLookups}
-            />
-          ))}
-        </ol>
+      {activity && call.children !== undefined ? (
+        <details className="explanation-encoded-calls" data-testid="explanation-encoded-calls">
+          <summary>Encoded calls · {call.children.length}</summary>
+          {children}
+        </details>
+      ) : (
+        children
       )}
     </>
   );
@@ -306,23 +335,27 @@ export function TransactionExplanation({
   frozenContractEvidence,
   allowLookups = true,
   compact = false,
+  variant = "review",
 }: Props) {
   const call = explanation.root;
+  const activity = variant === "activity";
   return (
     <section
-      className={`transaction-explanation${compact ? " compact-explanation" : ""}`}
+      className={`transaction-explanation${compact ? " compact-explanation" : ""}${activity ? " activity-explanation" : ""}`}
       aria-labelledby="transaction-explanation-heading"
       data-testid="transaction-explanation"
     >
       <div className="explanation-heading">
-        <span className="explanation-icon" aria-hidden="true">
-          <Icon name={call.children ? "grid" : "arrowUpRight"} />
-        </span>
+        {!activity && (
+          <span className="explanation-icon" aria-hidden="true">
+            <Icon name={call.children ? "grid" : "arrowUpRight"} />
+          </span>
+        )}
         <div>
           <h2 id="transaction-explanation-heading" data-testid="explanation-action">
             {title(call, nativeCurrency)}
           </h2>
-          {(!compact || call.data !== "0x") && (
+          {(!activity || call.children !== undefined) && (!compact || call.data !== "0x") && (
             <p>
               {call.children !== undefined
                 ? call.status === "incomplete"
@@ -334,11 +367,12 @@ export function TransactionExplanation({
             </p>
           )}
         </div>
-        {(!compact || call.operation === 1 || call.data !== "0x") && (
-          <span className="explanation-operation">
-            {call.operation === 1 ? "DELEGATECALL" : "CALL"}
-          </span>
-        )}
+        {(!activity || call.operation === 1) &&
+          (!compact || call.operation === 1 || call.data !== "0x") && (
+            <span className="explanation-operation">
+              {call.operation === 1 ? "DELEGATECALL" : "CALL"}
+            </span>
+          )}
       </div>
       <CallDetails
         call={call}
@@ -347,10 +381,13 @@ export function TransactionExplanation({
         frozenContractEvidence={frozenContractEvidence}
         allowLookups={allowLookups}
         compact={compact}
+        activity={activity}
       />
-      <p className="explanation-footnote">
-        This explains the calldata, not an execution result. The exact signed fields follow below.
-      </p>
+      {!activity && (
+        <p className="explanation-footnote">
+          This explains the calldata, not an execution result. The exact signed fields follow below.
+        </p>
+      )}
     </section>
   );
 }

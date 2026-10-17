@@ -287,8 +287,80 @@
 .compact-explanation .explanation-heading {
   margin-bottom: 14px;
 }
+.activity-explanation {
+  padding: 12px;
+  background: transparent;
+  border-bottom: 0;
+}
+.activity-explanation .explanation-heading {
+  margin-bottom: 10px;
+  gap: 8px;
+}
+.activity-explanation .explanation-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.activity-explanation .explanation-call-fields,
+.activity-explanation .explanation-arguments {
+  gap: 6px;
+}
+.activity-explanation .explanation-call-fields > div,
+.activity-explanation .explanation-arguments > div {
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+}
+.activity-explanation .explanation-arguments {
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.activity-explanation .explanation-decoding-information {
+  margin-top: 8px;
+}
+.activity-explanation .explanation-decoding-information > summary,
+.activity-explanation .explanation-encoded-calls > summary {
+  min-height: 44px;
+  padding-block: 12px;
+  color: var(--muted);
+}
+.activity-explanation .explanation-encoded-calls > .explanation-calls {
+  margin-top: 0;
+}
+.activity-explanation .explanation-evidence,
+.activity-explanation .explanation-issues {
+  margin: 8px 0;
+}
+@container (min-width: 620px) {
+  .activity-explanation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: 0 24px;
+  }
+  .activity-explanation > .explanation-arguments {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  .activity-explanation > :not(.explanation-call-fields, .explanation-arguments) {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 600px) {
   .compact-explanation {
     padding: 16px;
+  }
+  .activity-explanation {
+    padding: 12px;
+  }
+  .activity-explanation .explanation-heading {
+    display: flex;
+  }
+}
+@container (max-width: 360px) {
+  .activity-explanation .explanation-call-fields > div,
+  .activity-explanation .explanation-arguments > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }

@@ -75,8 +75,11 @@ const forged = { ...make("0xdeadbeef", 6), safeTxHash: numberToHex(42, { size: 3
 function row(proposal: SafeProposal, history: boolean): SafeImportRow {
   return {
     proposal,
-    approvalCandidates: [],
-    examinedApprovals: 0,
+    approvalCandidates:
+      proposal.safeTxHash === transfer.safeTxHash
+        ? [{ owner, signature: `0x${"11".repeat(64)}1b` }]
+        : [],
+    examinedApprovals: proposal.safeTxHash === transfer.safeTxHash ? 1 : 0,
     invalidApprovals: 0,
     unsupportedApprovals: 0,
     source: {
@@ -315,6 +318,29 @@ async function runViewport(width: number) {
   const transferRow = rowFor(transfer),
     transferButton = transferRow.getByTestId("toggle-activity-details");
   const queueUrl = tab.url();
+  const transferSummary = transferRow.getByTestId("toggle-activity-summary");
+  assert.equal(await transferRow.locator(".safe-activity-nonce > span").innerText(), "#7");
+  await transferSummary.locator(".safe-activity-kind").click();
+  assert.equal(
+    await transferButton.getAttribute("aria-expanded"),
+    "true",
+    "The summary body expands the row",
+  );
+  assert.equal(tab.url(), queueUrl, "Summary clicks preserve the queue URL");
+  await transferSummary.locator(".safe-activity-target").click();
+  assert.equal(
+    await transferButton.getAttribute("aria-expanded"),
+    "false",
+    "The summary body collapses the row",
+  );
+  await transferSummary.focus();
+  await tab.keyboard.press("Enter");
+  assert.equal(
+    await transferButton.getAttribute("aria-expanded"),
+    "true",
+    "The summary is keyboard accessible",
+  );
+  await transferButton.click();
   await transferButton.focus();
   await tab.keyboard.press("Enter");
   await tab.getByTestId("activity-calldata-details").waitFor();
@@ -334,8 +360,49 @@ async function runViewport(width: number) {
   const dataSummary = tab.getByTestId("activity-transaction-data").locator(":scope > summary");
   const summaryBox = await dataSummary.boundingBox();
   assert.ok(summaryBox && summaryBox.height >= 44, "Transaction data has a readable touch target");
+  if (width >= 1280) {
+    const decodedBox = await transferRow.getByTestId("activity-calldata-details").boundingBox();
+    const approvalsBox = await transferRow
+      .locator(".transaction-approval-candidates")
+      .boundingBox();
+    assert.ok(
+      decodedBox &&
+        approvalsBox &&
+        approvalsBox.x >= decodedBox.x + decodedBox.width - 1 &&
+        Math.abs(approvalsBox.y - decodedBox.y) <= 1,
+      "Decoded details and approvals share a desktop row",
+    );
+  }
+  const importedApproval = transferRow.getByTestId("activity-approval");
+  await importedApproval.locator(":scope > summary").focus();
+  await tab.keyboard.press("Space");
+  assert.equal(
+    await importedApproval.getAttribute("open"),
+    "",
+    "Approval bytes remain available through a nested disclosure",
+  );
+  assert.equal(
+    await transferButton.getAttribute("aria-expanded"),
+    "true",
+    "Opening approval bytes keeps the transaction open",
+  );
+  await tab.keyboard.press("Space");
+  await tab.screenshot({
+    path: resolve(reportDirectory, `compact-transfer-${width}.png`),
+    fullPage: true,
+  });
+  const expandedBox = await transferRow.locator(".safe-activity-expanded").boundingBox();
+  assert.ok(
+    expandedBox && expandedBox.height < (width > 900 ? 420 : 650),
+    "Default details stay compact before raw fields are opened",
+  );
   await dataSummary.focus();
   await tab.keyboard.press("Enter");
+  assert.equal(
+    await transferButton.getAttribute("aria-expanded"),
+    "true",
+    "Nested disclosure does not collapse the transaction",
+  );
   assert.equal(await tab.getByTestId("review-to").isVisible(), true);
   await Promise.all(
     Object.entries(transfer.transaction).map(async ([field, value]) => {
@@ -367,6 +434,13 @@ async function runViewport(width: number) {
   await rowFor(nested).getByTestId("toggle-activity-details").click();
   assert.equal(await tab.getByTestId("explanation-action").textContent(), "Possible batch");
   assert.match(await rowFor(nested).innerText(), /Raw value field/);
+  const callsDisclosure = tab.getByTestId("explanation-encoded-calls");
+  assert.equal(
+    await callsDisclosure.getAttribute("open"),
+    null,
+    "Batch calls stay collapsed initially",
+  );
+  await callsDisclosure.locator(":scope > summary").click();
   const outerChild = tab.locator('[data-testid=explanation-call][data-call-path="1"]');
   await outerChild.locator(":scope > summary").click();
   const innerChild = tab.locator('[data-testid=explanation-call][data-call-path="1.0"]');
