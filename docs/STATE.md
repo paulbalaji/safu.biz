@@ -17,6 +17,21 @@ proof, positions and simulated asset effects are separate.
 
 ## Implemented
 
+- Chain-scoped browser-local Contacts support bounded local search and address
+  selection across current composers, plus visibly saved labels in owner and
+  transaction review. Full addresses remain in direct/expanded review; names never
+  authorize an action. Retry preserves unrelated peer edits and refuses conflicts
+  or unreadable storage; Reset is separate. Independent storage and UI reviews,
+  local unit tests and six Chromium/WebKit cases passed. Integration, protected CI,
+  deployment and live readback remain separate gates.
+
+- Expired foreground asset refresh chooses its revision in the visibility event
+  before child reads start. A controlled eight-token case now issues exactly eight
+  token reads, one native-balance read and one price query in both browsers, with
+  warm-cache and held-response hide/untrack controls. Existing cancellation and
+  request ceilings remain. This is locally verified synthetic behavior; independent
+  review, integrated checks and deployment remain.
+
 - Explicit navigation now owns the initial route while network metadata loads,
   preserving uploaded transaction files and typed import addresses. Real held-
   response browser regressions cover both paths in Chromium and WebKit, alongside
@@ -102,7 +117,7 @@ proof, positions and simulated asset effects are separate.
   physical wallet acceptance or public-network qualification is asserted.
 
 - The [account workspace](account-workspace.md) separates Overview, Assets,
-  Transactions (Queue/History), and Settings around persistent account context.
+  Transactions (Queue/History), Contacts and Settings around persistent account context.
   New transaction groups existing composition/import paths; Receive uses a local
   chain-aware QR. Account navigation keeps approval-loss guards and cancels stale
   imported-row checks. Hidden token/pagination panels stop their read observers.

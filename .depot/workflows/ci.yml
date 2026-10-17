@@ -132,6 +132,8 @@ jobs:
         run: SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes-webkit.json" pnpm app:account-routes
       - name: Run app:account-workspace
         run: SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
+      - name: Run app:contacts
+        run: SAFU_CONTACTS_REPORT="$RUNNER_TEMP/safu-contacts" pnpm app:contacts
       - name: Run app:overview
         run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
       - name: Run app:draft-simulation
