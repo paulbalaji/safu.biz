@@ -394,15 +394,21 @@ try {
     "Implementation evidence preserves direct evidence",
   );
   assert.match(await implementationResult().innerText(), /Dispatch unverified/);
-  assert.match(await implementationResult().innerText(), /Signed target/);
-  assert.ok((await implementationResult().innerText()).includes(target));
-  assert.ok((await implementationResult().innerText()).includes(implementation));
-  await implementationResult()
-    .getByTestId("implementation-abi-candidate")
-    .locator("summary")
-    .click();
+  assert.equal((await implementationResult().innerText()).includes(target), false);
+  assert.equal((await implementationResult().innerText()).includes(implementation), false);
+  assert.equal(
+    await implementationResult()
+      .getByTestId("implementation-abi-candidate")
+      .locator("summary")
+      .count(),
+    0,
+  );
   assert.ok((await implementationResult().innerText()).includes(hostileLabel));
   assert.equal(await implementationResult().locator("img").count(), 0);
+  await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
+  assert.ok((await implementationResult().innerText()).includes(target));
+  assert.ok((await implementationResult().innerText()).includes(implementation));
+  await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
   assert.equal(
     await page.getByTestId("lookup-function").count(),
     0,
@@ -616,10 +622,13 @@ try {
   await revealDecodingOptions(implementationLookup());
   await implementationLookup().click();
   await implementationResult().waitFor();
-  await implementationResult()
-    .getByTestId("implementation-abi-candidate")
-    .locator("summary")
-    .click();
+  assert.equal(
+    await implementationResult()
+      .getByTestId("implementation-abi-candidate")
+      .locator("summary")
+      .count(),
+    0,
+  );
   await implementationResult().getByTestId("implementation-abi-source").locator("summary").click();
   const expectedProvenance = implementationPacket(1, target, "long");
   const provenanceText = await implementationResult().innerText();
@@ -673,10 +682,13 @@ try {
     await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationResult().waitFor();
-    await implementationResult()
-      .getByTestId("implementation-abi-candidate")
-      .locator("summary")
-      .click();
+    assert.equal(
+      await implementationResult()
+        .getByTestId("implementation-abi-candidate")
+        .locator("summary")
+        .count(),
+      0,
+    );
     await implementationResult()
       .getByTestId("implementation-abi-source")
       .locator("summary")

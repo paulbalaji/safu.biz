@@ -7,10 +7,12 @@ import {
   decodeContractAbiCandidates,
   type ContractAbiEvidence,
   type SafeProposal,
-  type FunctionCandidates,
   type TransactionIntentAction,
 } from "@safu/core";
-import { activityFunctionCandidates } from "../activity-interpretation.js";
+import {
+  activityFunctionCandidates,
+  type ActivityCallEvidence,
+} from "../activity-interpretation.js";
 import { functionArgumentText } from "../function-argument.js";
 import "./TransactionIntentActions.css";
 
@@ -98,17 +100,19 @@ export function TransactionIntentActions({
   frozenContractEvidence,
 }: {
   proposal: SafeProposal;
-  functionEvidence?: FunctionCandidates | undefined;
+  functionEvidence?: ActivityCallEvidence | undefined;
   currency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
 }) {
   const analysis = useMemo(() => explainTransactionIntents(proposal), [proposal]);
-  const directory = useMemo(
+  const activity = useMemo(
     () => activityFunctionCandidates(proposal, functionEvidence),
     [proposal, functionEvidence],
   );
   const candidate =
-    directory?.complete && directory.candidates.length === 1 ? directory.candidates[0] : undefined;
+    activity?.decoded.complete && activity.decoded.candidates.length === 1
+      ? activity.decoded.candidates[0]
+      : undefined;
   const contract = useMemo(() => {
     if (!frozenContractEvidence) return { decoded: undefined, refused: false };
     try {
@@ -136,7 +140,12 @@ export function TransactionIntentActions({
       ? root.qualifiers.filter((qualifier) => !qualifier.startsWith("Possible "))
       : [];
   const leaves = analysis.actions.filter((action) => action.kind !== "batch");
-  const multiple = (directory?.candidates.length ?? 0) > 1;
+  const multiple = (activity?.decoded.candidates.length ?? 0) > 1;
+  const activitySource = activity
+    ? activity.kind === "directory"
+      ? `${activity.decoded.source} · ${activity.decoded.retrievedAt}`
+      : `${activity.decoded.source.provider} · Block ${activity.decoded.blockNumber}`
+    : undefined;
   if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
   return (
     <section
@@ -157,7 +166,13 @@ export function TransactionIntentActions({
                   : "Compatible interpretations"}
         </strong>
         <span className="intent-basis">
-          {candidate && !administrative ? "Directory candidate" : "Calldata interpretation"}
+          {candidate && !administrative
+            ? activity?.kind === "contract"
+              ? "Target ABI candidate"
+              : activity?.kind === "implementation"
+                ? "Implementation ABI candidate"
+                : "Directory candidate"
+            : "Calldata interpretation"}
         </span>
       </div>
       {administrative && <p className="intent-description">{intentText(root, currency)}</p>}
@@ -269,23 +284,41 @@ export function TransactionIntentActions({
           ))}
         {candidate && !administrative && (
           <p>
-            {functionEvidence?.source} · {candidate.signature} · {functionEvidence?.retrievedAt}
+            {activitySource} · {candidate.signature}
           </p>
         )}
-        {(administrative || multiple) && directory && (
-          <div data-testid="intent-directory-evidence">
+        {activity &&
+          functionEvidence &&
+          "kind" in functionEvidence &&
+          functionEvidence.kind !== "directory" && (
+            <ActivitySourceProvenance evidence={functionEvidence} />
+          )}
+        {(administrative || multiple) && activity && (
+          <div
+            data-testid={
+              activity.kind === "directory" ? "intent-directory-evidence" : "intent-source-evidence"
+            }
+          >
             <p>
-              {directory.complete ? "Available" : "Partial"} directory interpretations ·{" "}
-              {directory.source} · {directory.retrievedAt}. Other interpretations may exist.
+              {activity.decoded.complete ? "Available" : "Partial"}{" "}
+              {activity.kind === "contract"
+                ? "target ABI"
+                : activity.kind === "implementation"
+                  ? "implementation ABI"
+                  : "directory"}{" "}
+              interpretations · {activitySource}. Other interpretations may exist.
             </p>
-            {directory.candidates.map((alternative) => (
-              <div key={`${alternative.signature}:${alternative.sourceRecordId}`}>
+            {activity.decoded.candidates.map((alternative, candidateIndex) => (
+              <div key={`${alternative.signature}:${candidateIndex}`}>
                 <code>{alternative.signature}</code>
                 <dl className="intent-arguments">
                   {alternative.arguments.map((argument, index) => (
                     <div key={index}>
                       <dt>
-                        Argument {index + 1} · {argument.type}
+                        {"name" in argument && argument.name
+                          ? argument.name
+                          : `Argument ${index + 1}`}{" "}
+                        · {argument.type}
                       </dt>
                       <dd>
                         <pre>{functionArgumentText(argument)}</pre>
@@ -297,8 +330,8 @@ export function TransactionIntentActions({
             ))}
           </div>
         )}
-        {administrative && functionEvidence && !directory && (
-          <p>Supplied directory evidence could not be rebound to this calldata.</p>
+        {administrative && functionEvidence && !activity && (
+          <p>Supplied function evidence could not be rebound to this calldata.</p>
         )}
         {administrative && contract.decoded && (
           <div data-testid="intent-contract-evidence">
@@ -337,5 +370,100 @@ export function TransactionIntentActions({
         ))}
       </details>
     </section>
+  );
+}
+
+function ActivitySourceProvenance({
+  evidence,
+}: {
+  evidence: Extract<ActivityCallEvidence, { kind: "contract" | "implementation" }>;
+}) {
+  if (evidence.kind === "contract")
+    return (
+      <dl className="intent-arguments" data-testid="intent-source-provenance">
+        <div>
+          <dt>Source-associated target</dt>
+          <dd>
+            <code>{evidence.evidence.address}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Observed block</dt>
+          <dd>
+            {evidence.evidence.blockNumber} · <code>{evidence.evidence.blockHash}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Target runtime hash</dt>
+          <dd>
+            <code>{evidence.evidence.runtimeCodeHash}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>ABI digest</dt>
+          <dd>
+            <code>{evidence.evidence.abiDigest}</code>
+          </dd>
+        </div>
+      </dl>
+    );
+  const packet = evidence.evidence;
+  return (
+    <div data-testid="intent-implementation-provenance">
+      <p>
+        {packet.dispatch === "erc1167-canonical"
+          ? "Canonical ERC-1167 runtime observed at this block. It embeds the recorded implementation and delegates in the signed target’s storage context."
+          : "The fixed ERC-1967 slot contained the recorded implementation at this block; target dispatch remains unverified."}{" "}
+        Later code, behavior, effects and authority remain unverified.
+      </p>
+      <dl className="intent-arguments">
+        <div>
+          <dt>Signed target</dt>
+          <dd>
+            <code>{packet.target}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Recorded implementation</dt>
+          <dd>
+            <code>{packet.implementation}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Observed block</dt>
+          <dd>
+            {packet.blockNumber} · <code>{packet.blockHash}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Target runtime hash</dt>
+          <dd>
+            <code>{packet.targetRuntimeCodeHash}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Implementation runtime hash</dt>
+          <dd>
+            <code>{packet.implementationAbi.runtimeCodeHash}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>ABI digest</dt>
+          <dd>
+            <code>{packet.implementationAbi.abiDigest}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Sourcify match</dt>
+          <dd>{packet.implementationAbi.source.matchId}</dd>
+        </div>
+      </dl>
+      {packet.schemaVersion === "safu.erc1167-implementation-abi.v1" && (
+        <details>
+          <summary>Observed canonical runtime</summary>
+          <code>{packet.targetRuntimeCode}</code>
+        </details>
+      )}
+    </div>
   );
 }

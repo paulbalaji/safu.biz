@@ -97,6 +97,7 @@ function ContractAbiLookup({
   const [error, setError] = useState<string>();
   const [implementationResult, setImplementationResult] = useState<ImplementationResult>();
   const [implementationError, setImplementationError] = useState<string>();
+  const [directoryFallback, setDirectoryFallback] = useState(false);
   const [pending, setPending] = useState<"direct" | "implementation">();
   const request = useRef<AbortController | undefined>(undefined);
   const revision = useRef(0);
@@ -108,7 +109,7 @@ function ContractAbiLookup({
   const unavailable = address === zeroAddress || data.length < 10;
   const markLookupAttempted = useAutomaticLookup(
     automatic && !unavailable ? `${chainId}:${address}:${data}` : undefined,
-    () => void lookup("direct", false),
+    () => void automaticLookup(),
     pending !== undefined,
   );
 
@@ -144,6 +145,7 @@ function ContractAbiLookup({
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    setDirectoryFallback(false);
     setPending(mode);
     if (mode === "direct") {
       setResult(undefined);
@@ -159,6 +161,7 @@ function ContractAbiLookup({
         const decoded = decodeContractAbiCandidates({ chainId, address, data }, evidence);
         if (controller.signal.aborted || token !== revision.current) return;
         setResult({ evidence, decoded });
+        if (decoded.candidates.length === 0) setDirectoryFallback(true);
       } else {
         const evidence = await readImplementationEvidence(
           chainId,
@@ -186,6 +189,64 @@ function ContractAbiLookup({
     }
   }
 
+  async function automaticLookup() {
+    if (unavailable || pending) return;
+    markLookupAttempted();
+    const token = ++revision.current;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setResult(undefined);
+    setImplementationResult(undefined);
+    setError(undefined);
+    setImplementationError(undefined);
+    setDirectoryFallback(false);
+    setPending("direct");
+    try {
+      const evidence = await readContractEvidence(chainId, address, controller.signal, false);
+      if (controller.signal.aborted || token !== revision.current) return;
+      const decoded = decodeContractAbiCandidates({ chainId, address, data }, evidence);
+      if (controller.signal.aborted || token !== revision.current) return;
+      setResult({ evidence, decoded });
+      if (decoded.candidates.length > 0) {
+        finish("direct");
+        return;
+      }
+    } catch (cause) {
+      if (controller.signal.aborted || token !== revision.current) return;
+      setError(
+        cause instanceof AppError
+          ? cause.message.slice(0, 240)
+          : "This contract ABI could not be interpreted. You can still review the original transaction.",
+      );
+    }
+    if (!implementationEligible) {
+      setDirectoryFallback(true);
+      finish("direct");
+      return;
+    }
+    setPending("implementation");
+    try {
+      const evidence = await readImplementationEvidence(chainId, address, controller.signal, false);
+      if (controller.signal.aborted || token !== revision.current) return;
+      const decoded = decodeImplementationAbiCandidates({ chainId, address, data }, evidence);
+      if (controller.signal.aborted || token !== revision.current) return;
+      setError(undefined);
+      setImplementationResult(decoded);
+      if (decoded.decoded.candidates.length === 0) setDirectoryFallback(true);
+    } catch (cause) {
+      if (controller.signal.aborted || token !== revision.current) return;
+      setImplementationError(
+        cause instanceof AppError
+          ? cause.message.slice(0, 240)
+          : "This implementation ABI could not be interpreted. You can still review the original transaction.",
+      );
+      setDirectoryFallback(true);
+    } finally {
+      if (token === revision.current) finish("implementation");
+    }
+  }
+
   function cancel() {
     if (!pending) return;
     revision.current += 1;
@@ -195,7 +256,7 @@ function ContractAbiLookup({
 
   return (
     <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
-      {automatic && (error || (result && result.decoded.candidates.length === 0)) && (
+      {automatic && directoryFallback && (
         <FunctionSignatureCandidates key={data} data={data} automatic />
       )}
       <details className="explanation-decode-options" data-testid="abi-decode-options">
@@ -303,31 +364,22 @@ function ContractAbiLookup({
         {implementationResult && (
           <div className="implementation-abi-result" data-testid="implementation-abi-result">
             <p className="contract-abi-heading">
-              <strong>Implementation ABI candidates</strong>
+              <strong>
+                {implementationResult.decoded.complete &&
+                implementationResult.decoded.candidates.length === 1
+                  ? "Implementation ABI match"
+                  : "Implementation ABI candidates"}
+              </strong>
             </p>
+            <AbiInterpretations
+              decoded={implementationResult.decoded}
+              prefix="implementation-abi"
+            />
             <p className="contract-abi-caution" data-testid="implementation-dispatch">
               {implementationResult.evidence.dispatch === "erc1167-canonical"
                 ? "Canonical ERC-1167 runtime observed at this block. It delegates in the signed target’s storage context; later code, behavior and effects remain unverified."
                 : "Dispatch unverified. These interpretations apply only if the target forwards this call to the recorded implementation. Routing may differ and the implementation can change."}
             </p>
-            <dl>
-              <div>
-                <dt>Signed target</dt>
-                <dd>
-                  <code>{implementationResult.evidence.target}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>Recorded implementation</dt>
-                <dd>
-                  <code>{implementationResult.evidence.implementation}</code>
-                </dd>
-              </div>
-            </dl>
-            <AbiInterpretations
-              decoded={implementationResult.decoded}
-              prefix="implementation-abi"
-            />
             <ImplementationProvenance result={implementationResult} />
             {implementationResult.decoded.issues.length > 0 && (
               <details className="contract-abi-source">
@@ -346,6 +398,7 @@ function ContractAbiLookup({
             <p className="contract-abi-heading">
               <strong>Direct ABI matches code read at block {result.evidence.blockNumber}</strong>
             </p>
+            <AbiInterpretations decoded={result.decoded} prefix="contract-abi" />
             <p className="contract-abi-note">
               Sourcify ·{" "}
               {result.evidence.source.runtimeMatch === "exact_match"
@@ -357,7 +410,6 @@ function ContractAbiLookup({
             <p className="contract-abi-note">
               Proxy implementations are unresolved. The ABI may describe only proxy administration.
             </p>
-            <AbiInterpretations decoded={result.decoded} prefix="contract-abi" />
             <details className="contract-abi-source" data-testid="contract-abi-source">
               <summary>Source and inspected code</summary>
               <dl>
@@ -427,6 +479,7 @@ function ContractAbiLookup({
 }
 
 function AbiInterpretations({ decoded, prefix }: { decoded: DecodedCandidates; prefix: string }) {
+  const inline = decoded.complete && decoded.candidates.length === 1;
   return (
     <>
       {!decoded.complete && (
@@ -446,35 +499,54 @@ function AbiInterpretations({ decoded, prefix }: { decoded: DecodedCandidates; p
         </p>
       ) : (
         <ol className="contract-abi-candidates">
-          {decoded.candidates.map((candidate, index) => (
-            <li key={`${index}:${candidate.signature}`}>
-              <details data-testid={`${prefix}-candidate`}>
-                <summary>
-                  <code>{candidate.signature}</code>
-                </summary>
-                {candidate.arguments.length === 0 ? (
-                  <p className="contract-abi-note">No arguments</p>
-                ) : (
-                  <dl>
-                    {candidate.arguments.map((argument, argumentIndex) => (
-                      <div key={argumentIndex}>
-                        <dt>
-                          {argument.name || `Argument ${argumentIndex + 1}`}{" "}
-                          <code>{argument.type}</code>
-                        </dt>
-                        <dd>
-                          <pre>{functionArgumentText(argument)}</pre>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
+          {decoded.candidates.map((candidate, index) => {
+            const body = (
+              <>
+                {inline && (
+                  <p className="contract-abi-signature">
+                    <code>{candidate.signature}</code>
+                  </p>
                 )}
-              </details>
-            </li>
-          ))}
+                <CandidateArguments candidate={candidate} />
+              </>
+            );
+            return (
+              <li key={`${index}:${candidate.signature}`}>
+                {inline ? (
+                  <div data-testid={`${prefix}-candidate`}>{body}</div>
+                ) : (
+                  <details data-testid={`${prefix}-candidate`}>
+                    <summary>
+                      <code>{candidate.signature}</code>
+                    </summary>
+                    {body}
+                  </details>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
     </>
+  );
+}
+
+function CandidateArguments({ candidate }: { candidate: DecodedCandidates["candidates"][number] }) {
+  return candidate.arguments.length === 0 ? (
+    <p className="contract-abi-note">No arguments</p>
+  ) : (
+    <dl>
+      {candidate.arguments.map((argument, argumentIndex) => (
+        <div key={argumentIndex}>
+          <dt>
+            {argument.name || `Argument ${argumentIndex + 1}`} <code>{argument.type}</code>
+          </dt>
+          <dd>
+            <pre>{functionArgumentText(argument)}</pre>
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -484,6 +556,8 @@ function ImplementationProvenance({ result }: { result: ImplementationResult }) 
     clone = evidence.schemaVersion === "safu.erc1167-implementation-abi.v1";
   const fields = [
     ["Chain", evidence.chainId],
+    ["Signed target", evidence.target],
+    ["Recorded implementation", evidence.implementation],
     ["Block number", evidence.blockNumber],
     ["Block hash", evidence.blockHash],
     ["Target runtime hash", evidence.targetRuntimeCodeHash],

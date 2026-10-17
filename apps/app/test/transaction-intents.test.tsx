@@ -15,6 +15,13 @@ import { summarizeTransaction } from "../src/transaction-summary.js";
 import { TransactionIntentActions } from "../src/components/TransactionIntentActions.js";
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
 import { activityFunctionCandidate } from "../src/activity-interpretation.js";
+import {
+  cloneImplementationPacket,
+  implementation,
+  make as implementationProposal,
+  owner as implementationOwner,
+  target as implementationTarget,
+} from "./implementation-abi-fixture.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const target = "0x2222222222222222222222222222222222222222";
@@ -353,6 +360,25 @@ it("preserves existing source-associated ABI arguments without treating associat
     expect(refused).not.toContain('data-testid="intent-contract-evidence"');
     expect(refused).toContain('data-testid="intent-contract-refusal"');
   }
+});
+
+it("shows exact clone provenance with rebound implementation arguments", () => {
+  const input = implementationProposal();
+  const evidence = {
+    kind: "implementation" as const,
+    evidence: cloneImplementationPacket(),
+  };
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions proposal={input} functionEvidence={evidence} />,
+  );
+  expect(html).toContain("Implementation ABI candidate");
+  expect(html).toContain('data-testid="intent-implementation-provenance"');
+  expect(html).toContain("Canonical ERC-1167 runtime observed at this block");
+  expect(html).toContain(implementationTarget);
+  expect(html).toContain(implementation);
+  expect(html).toContain(implementationOwner);
+  expect(html).toContain(evidence.evidence.targetRuntimeCode);
+  expect(html).toContain("Later code, behavior, effects and authority remain unverified");
 });
 
 const upgradeFixtures = z

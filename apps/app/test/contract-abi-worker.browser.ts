@@ -233,7 +233,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       .getByTestId("contract-abi-candidate")
       .filter({ hasText: "changeMetadata" });
     await frozenCandidate.waitFor();
-    await frozenCandidate.locator("summary").click();
+    assert.equal(await frozenCandidate.locator("summary").count(), 0);
     assert.deepEqual(
       await frozenCandidate.locator("dl > div").evaluateAll((elements) =>
         elements.map((element) => ({
@@ -702,7 +702,7 @@ export async function runContractAbiWorkerBrowser(
     const candidates = result.getByTestId("contract-abi-candidate");
     assert.equal(await candidates.count(), 1);
     assert.match(await candidates.innerText(), /changeMetadata\(uint8,string\)/);
-    await candidates.locator("summary").click();
+    assert.equal(await candidates.locator("summary").count(), 0);
     const argumentsShown = await candidates.locator("dl > div").evaluateAll((elements) =>
       elements.map((element) => ({
         label: element.querySelector("dt")?.textContent?.trim().replace(/\s+/g, " "),

@@ -2,7 +2,6 @@ import {
   decodeProposal,
   explainTransactionIntents,
   isAdministrativeIntentKind,
-  type FunctionCandidates,
   parseProposal,
   safeTokenSnapshotSchema,
   type CallCandidate,
@@ -11,7 +10,7 @@ import {
   type TransactionIntentAction,
 } from "@safu/core";
 import type { Address } from "viem";
-import { activityFunctionCandidate } from "./activity-interpretation.js";
+import { activityFunctionCandidate, type ActivityCallEvidence } from "./activity-interpretation.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import type { NativeCurrency } from "./proposals.js";
 
@@ -26,7 +25,7 @@ export interface TransactionSummary {
 export interface TransactionSummaryOptions {
   nativeCurrency?: NativeCurrency | undefined;
   tokens?: readonly SafeTokenSnapshot[] | undefined;
-  functionEvidence?: FunctionCandidates | undefined;
+  functionEvidence?: ActivityCallEvidence | undefined;
 }
 
 function nativeAmount(value: string, currency: NativeCurrency | undefined) {
@@ -141,7 +140,15 @@ export function summarizeTransaction(
         status: "candidate",
         qualifiers: [
           ...qualifiers,
-          "4byte.directory encoding candidate; target and effects unverified",
+          options.functionEvidence &&
+          "kind" in options.functionEvidence &&
+          options.functionEvidence.kind === "contract"
+            ? "Source-associated target ABI; behavior and effects unverified"
+            : options.functionEvidence &&
+                "kind" in options.functionEvidence &&
+                options.functionEvidence.kind === "implementation"
+              ? "Source-associated implementation ABI; execution effects unverified"
+              : "4byte.directory encoding candidate; target and effects unverified",
         ],
       };
   }

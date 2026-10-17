@@ -1,27 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProposal, type FunctionSignatures, type SafeProposal } from "@safu/core";
-import { encodeFunctionData, parseAbi, toFunctionSelector, zeroAddress, type Hex } from "viem";
+import {
+  contractAbiEvidenceSchema,
+  createProposal,
+  normalizeContractAbi,
+  type ContractAbiEvidence,
+  type FunctionSignatures,
+  type SafeProposal,
+} from "@safu/core";
+import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
+import {
+  encodeFunctionData,
+  keccak256,
+  parseAbi,
+  toFunctionSelector,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
+import { activityFunctionCandidate } from "../src/activity-interpretation.js";
 import {
   ActivityEvidence,
   activityEvidenceKey,
   type ActivityEvidenceInput,
+  type ActivityEvidenceLookups,
 } from "../src/use-activity-evidence.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const target = "0x2222222222222222222222222222222222222222";
+const implementation = "0x3333333333333333333333333333333333333333";
+const another = "0x4444444444444444444444444444444444444444";
+const third = "0x5555555555555555555555555555555555555555";
 const scope = { chainId: 1, safe } as const;
+const blockHash: Hex = `0x${"ab".repeat(32)}`;
+const runtime: Hex = "0x60006000";
+
 function proposal(
   data: Hex,
   nonce = "0",
+  address: Address = target,
+  operation: 0 | 1 = 0,
   input: ActivityEvidenceInput["scope"] = scope,
 ): SafeProposal {
   return createProposal({
     ...input,
     transaction: {
-      to: target,
+      to: address,
       data,
       value: "0",
-      operation: 0,
+      operation,
       nonce,
       safeTxGas: "0",
       baseGas: "0",
@@ -31,24 +57,84 @@ function proposal(
     },
   });
 }
-const data = (signature: string) => toFunctionSelector(signature);
-function evidence(selector: string, signatures: string[], complete = true): FunctionSignatures {
+
+function contractEvidence(address: Address, signatures: string[]): ContractAbiEvidence {
+  return contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: 1,
+    address,
+    blockNumber: "123",
+    blockHash,
+    runtimeCodeHash: keccak256(runtime),
+    ...normalizeContractAbi(parseAbi(signatures.map((signature) => `function ${signature}`))),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: "2026-10-17T00:00:00Z",
+    },
+  });
+}
+
+function implementationEvidence(address: Address, signatures = ["claimRewards(uint256 epoch)"]) {
+  const targetRuntime: Hex = `0x363d3d373d3d3d363d73${implementation.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`;
+  return implementationAbiEvidenceSchema.parse({
+    schemaVersion: "safu.erc1167-implementation-abi.v1",
+    chainId: 1,
+    target: address,
+    targetRuntimeCode: targetRuntime,
+    targetRuntimeCodeHash: keccak256(targetRuntime),
+    blockNumber: "123",
+    blockHash,
+    implementation,
+    dispatch: "erc1167-canonical",
+    implementationAbi: contractEvidence(implementation, signatures),
+  });
+}
+
+function directory(selector: string, signatures: string[], complete = true): FunctionSignatures {
   return {
     schemaVersion: "safu.function-signatures.v1",
     selector,
     source: "4byte.directory",
     retrievedAt: "2026-10-17T00:00:00Z",
+    complete,
     signatures: signatures.map((signature, index) => ({
       signature,
-      sourceRecordId: String(index),
+      sourceRecordId: String(index + 1),
     })),
-    complete,
   };
 }
-function gate<T>() {
+
+function lookups(overrides: Partial<ActivityEvidenceLookups> = {}) {
+  return {
+    contract: vi.fn(
+      overrides.contract ??
+        (async () => {
+          throw new Error("Direct source unavailable");
+        }),
+    ),
+    implementation: vi.fn(
+      overrides.implementation ??
+        (async () => {
+          throw new Error("Implementation source unavailable");
+        }),
+    ),
+    directory: vi.fn(
+      overrides.directory ??
+        (async () => {
+          throw new Error("Directory unavailable");
+        }),
+    ),
+  } satisfies ActivityEvidenceLookups;
+}
+
+function deferred<T>() {
   let resolve: ((value: T) => void) | undefined;
-  const promise = new Promise<T>((finish) => {
-    resolve = finish;
+  let reject: ((reason?: unknown) => void) | undefined;
+  const promise = new Promise<T>((complete, fail) => {
+    resolve = complete;
+    reject = fail;
   });
   return {
     promise,
@@ -56,13 +142,18 @@ function gate<T>() {
       if (!resolve) throw new Error("Missing resolver");
       resolve(value);
     },
+    reject(reason?: unknown) {
+      if (!reject) throw new Error("Missing rejecter");
+      reject(reason);
+    },
   };
 }
+
 beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
 afterEach(() => vi.useRealTimers());
-const turn = async () => {
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  await vi.advanceTimersByTimeAsync(3000);
+const advance = async (milliseconds = 5000) => {
+  await vi.advanceTimersByTimeAsync(milliseconds);
+  await Promise.resolve();
 };
 const input = (proposals: SafeProposal[], extra: Partial<ActivityEvidenceInput> = {}) => ({
   active: true,
@@ -72,276 +163,276 @@ const input = (proposals: SafeProposal[], extra: Partial<ActivityEvidenceInput> 
   ...extra,
 });
 
-describe("finite activity selector evidence", () => {
-  it("fetches distinct unknown selectors sequentially and spends failed attempts toward the four-selector cap", async () => {
-    const first = gate<FunctionSignatures>();
-    const proposals = Array.from({ length: 7 }, (_, index) =>
-      proposal(data(`action${index}()`), String(index)),
+describe("bounded activity ABI evidence", () => {
+  it("reuses one direct target packet while rebinding each exact calldata", async () => {
+    const abi = parseAbi(["function claimRewards(uint256 epoch)"]);
+    const first = proposal(encodeFunctionData({ abi, functionName: "claimRewards", args: [1n] }));
+    const second = proposal(
+      encodeFunctionData({ abi, functionName: "claimRewards", args: [2n] }),
+      "1",
     );
-    const lookup = vi.fn(async (selector: string) => {
-      if (selector === proposals[0]?.transaction.data) return first.promise;
-      throw new Error("Directory unavailable");
+    const calls = lookups({
+      contract: async () => contractEvidence(target, ["claimRewards(uint256 epoch)"]),
     });
     const publish = vi.fn();
-    const enrichment = new ActivityEvidence(lookup);
-    enrichment.update(input(proposals), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(1);
-    const firstProposal = proposals[0];
-    if (!firstProposal) throw new Error("Missing proposal");
-    const selector = firstProposal.transaction.data;
-    first.resolve(evidence(selector, ["action0()"]));
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(4);
-    enrichment.update(input([...proposals]), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(4);
-    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(firstProposal))?.candidates).toEqual([
-      { signature: "action0()", sourceRecordId: "0", arguments: [] },
-    ]);
-  });
-
-  it("deduplicates a selector while decoding each exact calldata independently", async () => {
-    const abi = parseAbi(["function action(uint256 amount)"]);
-    const first = proposal(encodeFunctionData({ abi, functionName: "action", args: [1n] }));
-    const second = proposal(encodeFunctionData({ abi, functionName: "action", args: [2n] }), "1");
-    const truncated = proposal(data("action(uint256)"), "2");
-    const selector = first.transaction.data.slice(0, 10);
-    const lookup = vi.fn(async () => evidence(selector, ["action(uint256)"]));
-    const publish = vi.fn();
-    const enrichment = new ActivityEvidence(lookup);
-    const before = JSON.stringify([first, second, truncated]);
-    enrichment.update(input([first, second, truncated]), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(1);
+    new ActivityEvidence(calls).update(input([first, second]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).not.toHaveBeenCalled();
+    expect(calls.directory).not.toHaveBeenCalled();
     const result = publish.mock.lastCall?.[0];
-    expect(result.get(activityEvidenceKey(first)).candidates[0]?.arguments[0]?.value).toBe("1");
-    expect(result.get(activityEvidenceKey(second)).candidates[0]?.arguments[0]?.value).toBe("2");
-    expect(result.get(activityEvidenceKey(truncated)).candidates).toEqual([]);
-    expect(JSON.stringify([first, second, truncated])).toBe(before);
+    const firstEvidence = result.get(activityEvidenceKey(first));
+    const secondEvidence = result.get(activityEvidenceKey(second));
+    expect(firstEvidence.kind).toBe("contract");
+    expect(activityFunctionCandidate(first, firstEvidence)?.arguments[0]?.value).toBe("1");
+    expect(activityFunctionCandidate(second, secondEvidence)?.arguments[0]?.value).toBe("2");
   });
 
-  it("preserves collisions and incomplete evidence instead of electing a function", async () => {
-    // Publicly known selector collision, with both uint256 and bytes16 accepting the same zero word.
-    const payload: Hex = `0x42966c68${"0".repeat(64)}`;
-    expect(toFunctionSelector("burn(uint256)")).toBe("0x42966c68");
-    expect(toFunctionSelector("collate_propagate_storage(bytes16)")).toBe("0x42966c68");
-    const proposalInput = proposal(payload);
-    const enrichment = new ActivityEvidence(async () =>
-      evidence("0x42966c68", ["burn(uint256)", "collate_propagate_storage(bytes16)"], false),
-    );
-    const publish = vi.fn();
-    enrichment.update(input([proposalInput]), publish);
-    await turn();
-    const result = publish.mock.lastCall?.[0].get(activityEvidenceKey(proposalInput));
-    expect(result.complete).toBe(false);
-    expect(result.candidates.map((entry: { signature: string }) => entry.signature)).toEqual([
-      "burn(uint256)",
-      "collate_propagate_storage(bytes16)",
-    ]);
-  });
-
-  it("aborts queued work on inactivity and discards late results even when a lookup ignores cancellation", async () => {
-    const held = gate<FunctionSignatures>();
-    const rows = [proposal(data("first()")), proposal(data("second()"), "1")];
-    const lookup = vi.fn((_selector: string, _signal: AbortSignal) => held.promise);
-    const enrichment = new ActivityEvidence(lookup);
-    const publish = vi.fn();
-    enrichment.update(input(rows), publish);
-    await turn();
-    enrichment.update(input(rows, { active: false }), publish);
-    expect(lookup.mock.calls[0]?.[1].aborted).toBe(true);
-    const published = publish.mock.calls.length;
-    held.resolve(evidence(data("first()"), ["first()"]));
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(1);
-    expect(publish).toHaveBeenCalledTimes(published);
-    enrichment.update(input(rows), publish);
-    await turn();
-    expect(lookup.mock.calls.map(([selector]) => selector)).toEqual([
-      data("first()"),
-      data("second()"),
-    ]);
-  });
-
-  it("isolates account changes and starts fresh only for a new import generation", async () => {
-    const held = gate<FunctionSignatures>();
-    const first = proposal(data("first()"));
-    const otherScope = { chainId: 1, safe: target } as const;
-    const second = proposal(data("second()"), "1", otherScope);
-    const lookup = vi.fn(async (selector: string) => {
-      if (selector === data("first()")) return held.promise;
-      return evidence(selector, ["second()"]);
+  it("retains a target ABI that misses the first calldata but matches a later row", async () => {
+    const first = proposal(toFunctionSelector("first()"));
+    const second = proposal(toFunctionSelector("second()"), "1");
+    const calls = lookups({
+      contract: async () => contractEvidence(target, ["second()"]),
+      directory: async (selector) => directory(selector, ["first()"]),
     });
-    const enrichment = new ActivityEvidence(lookup);
     const publish = vi.fn();
-    enrichment.update(input([first]), publish);
-    await turn();
-    enrichment.update(input([second], { scope: otherScope }), publish);
-    await turn();
-    held.resolve(evidence(data("first()"), ["first()"]));
-    await turn();
+    new ActivityEvidence(calls).update(input([first, second]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
     const result = publish.mock.lastCall?.[0];
-    expect([...result.keys()]).toEqual([activityEvidenceKey(second)]);
-    enrichment.update(input([first]), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(2);
-    enrichment.update(input([first], { generation: "next-import" }), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(result.get(activityEvidenceKey(first))?.kind).toBe("directory");
+    expect(result.get(activityEvidenceKey(second))?.kind).toBe("contract");
   });
 
-  it("adds newly imported rows without cancelling the current request or retrying existing selectors", async () => {
-    const held = gate<FunctionSignatures>();
-    const first = proposal(data("first()"));
-    const second = proposal(data("second()"), "1");
-    const lookup = vi.fn(async (selector: string, _signal: AbortSignal) =>
-      selector === data("first()") ? held.promise : evidence(selector, ["second()"]),
-    );
-    const enrichment = new ActivityEvidence(lookup);
+  it("retains an implementation ABI that misses the first calldata but matches a later row", async () => {
+    const first = proposal(toFunctionSelector("first()"));
+    const second = proposal(toFunctionSelector("second()"), "1");
+    const calls = lookups({
+      implementation: async () => implementationEvidence(target, ["second()"]),
+      directory: async (selector) => directory(selector, ["first()"]),
+    });
     const publish = vi.fn();
-    enrichment.update(input([first]), publish);
-    await turn();
-    enrichment.update(input([first, second]), publish);
-    expect(lookup.mock.calls[0]?.[1].aborted).toBe(false);
-    held.resolve(evidence(data("first()"), ["first()"]));
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(2);
-    expect(publish.mock.lastCall?.[0].size).toBe(2);
+    new ActivityEvidence(calls).update(input([first, second]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    const result = publish.mock.lastCall?.[0];
+    expect(result.get(activityEvidenceKey(first))?.kind).toBe("directory");
+    expect(result.get(activityEvidenceKey(second))?.kind).toBe("implementation");
   });
 
-  it("interprets Safe administrative calls locally without spending a directory attempt", async () => {
+  it("runs direct then implementation sequentially and keeps clone evidence", async () => {
+    const held = deferred<ContractAbiEvidence>();
+    const row = proposal(
+      encodeFunctionData({
+        abi: parseAbi(["function claimRewards(uint256 epoch)"]),
+        functionName: "claimRewards",
+        args: [7n],
+      }),
+    );
+    const calls = lookups({
+      contract: () => held.promise,
+      implementation: async () => implementationEvidence(target),
+    });
+    const publish = vi.fn();
+    new ActivityEvidence(calls).update(input([row]), publish);
+    await advance(0);
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).not.toHaveBeenCalled();
+    held.reject(new Error("No direct source"));
+    await advance(599);
+    expect(calls.implementation).not.toHaveBeenCalled();
+    await advance(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).not.toHaveBeenCalled();
+    const evidence = publish.mock.lastCall?.[0].get(activityEvidenceKey(row));
+    expect(evidence.kind).toBe("implementation");
+    expect(activityFunctionCandidate(row, evidence)?.signature).toBe("claimRewards(uint256)");
+  });
+
+  it("continues from a source ABI with no compatible function to implementation", async () => {
+    const row = proposal(
+      encodeFunctionData({
+        abi: parseAbi(["function claimRewards(uint256 epoch)"]),
+        functionName: "claimRewards",
+        args: [7n],
+      }),
+    );
+    const calls = lookups({
+      contract: async () => contractEvidence(target, ["unrelated(address account)"]),
+      implementation: async () => implementationEvidence(target),
+    });
+    const publish = vi.fn();
+    new ActivityEvidence(calls).update(input([row]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).not.toHaveBeenCalled();
+    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(row))?.kind).toBe("implementation");
+  });
+
+  it("uses directory evidence only after both source paths miss", async () => {
+    const row = proposal(toFunctionSelector("unknown(uint256)"));
+    const calls = lookups({
+      directory: async (selector) => directory(selector, ["unknown(uint256)"]),
+    });
+    const publish = vi.fn();
+    new ActivityEvidence(calls).update(input([row]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(row))?.kind).toBe("directory");
+  });
+
+  it("uses directory evidence after both valid source ABIs have no compatible function", async () => {
+    const row = proposal(toFunctionSelector("unknown(uint256)"));
+    const calls = lookups({
+      contract: async () => contractEvidence(target, ["directOnly()"]),
+      implementation: async () =>
+        implementationAbiEvidenceSchema.parse({
+          ...implementationEvidence(target),
+          implementationAbi: contractEvidence(implementation, ["implementationOnly()"]),
+        }),
+      directory: async (selector) => directory(selector, ["unknown(uint256)"]),
+    });
+    const publish = vi.fn();
+    new ActivityEvidence(calls).update(input([row]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(row))?.kind).toBe("directory");
+  });
+
+  it("does not replace valid ambiguous source evidence with directory guesses", async () => {
+    const payload: Hex = `0x42966c68${"00".repeat(32)}`;
+    const row = proposal(payload);
+    const calls = lookups({
+      contract: async () =>
+        contractEvidence(target, [
+          "burn(uint256 amount)",
+          "collate_propagate_storage(bytes16 value)",
+        ]),
+    });
+    const publish = vi.fn();
+    new ActivityEvidence(calls).update(input([row]), publish);
+    await advance();
+    expect(calls.implementation).not.toHaveBeenCalled();
+    expect(calls.directory).not.toHaveBeenCalled();
+    const supplied = publish.mock.lastCall?.[0].get(activityEvidenceKey(row));
+    expect(supplied.kind).toBe("contract");
+    expect(activityFunctionCandidate(row, supplied)).toBeUndefined();
+  });
+
+  it("caps each generation at two targets, four ABI starts and two directory starts", async () => {
+    const rows = ([target, another, third] as const).map((address, index) =>
+      proposal(toFunctionSelector(`unknown${index}()`), String(index), address),
+    );
+    const calls = lookups({
+      directory: async (selector) => directory(selector, []),
+    });
+    new ActivityEvidence(calls).update(input(rows), vi.fn());
+    await advance(10_000);
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    expect(new Set(calls.contract.mock.calls.map(([, address]) => address))).toEqual(
+      new Set([target, another]),
+    );
+  });
+
+  it("admits only pending root CALLs that remain unknown locally", async () => {
+    const unknown = proposal(toFunctionSelector("unknown()"));
+    const zero = proposal(toFunctionSelector("zero()"), "4", zeroAddress);
+    const delegated = proposal(toFunctionSelector("delegated()"), "1", target, 1);
     const administrative = proposal(
       encodeFunctionData({
         abi: parseAbi(["function changeThreshold(uint256 threshold)"]),
         functionName: "changeThreshold",
         args: [2n],
       }),
+      "2",
     );
-    const lookup = vi.fn(async (selector: string) => evidence(selector, []));
-    const enrichment = new ActivityEvidence(lookup);
-    const publish = vi.fn();
-    enrichment.update(input([administrative]), publish);
-    await turn();
-    expect(lookup).not.toHaveBeenCalled();
-    expect(publish.mock.lastCall?.[0].size).toBe(0);
-  });
-
-  it("skips built-ins, invalid proposals, wrong scopes and malformed evidence", async () => {
-    const transfer = proposal(
+    const known = proposal(
       encodeFunctionData({
         abi: parseAbi(["function transfer(address,uint256)"]),
         functionName: "transfer",
-        args: [target, 1n],
+        args: [another, 1n],
       }),
+      "3",
     );
-    const forged = { ...proposal(data("forged()")), safeTxHash: transfer.safeTxHash };
-    const differentScope = proposal(data("another()"), "1", { chainId: 1, safe: target });
-    const unknown = proposal(data("unknown()"), "2");
-    const lookup = vi.fn(async (_selector: string) =>
-      evidence(data("different()"), ["different()"]),
+    const calls = lookups({ contract: async () => contractEvidence(target, ["unknown()"]) });
+    new ActivityEvidence(calls).update(
+      input([delegated, administrative, known, zero, unknown]),
+      vi.fn(),
     );
-    const enrichment = new ActivityEvidence(lookup);
-    const publish = vi.fn();
-    enrichment.update(input([transfer, forged, differentScope, unknown]), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(1);
-    expect(lookup.mock.calls[0]?.[0]).toBe(data("unknown()"));
-    expect(publish.mock.lastCall?.[0].size).toBe(0);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.contract.mock.calls[0]?.[1]).toBe(target);
   });
 
-  it("spaces requests under the service start limit and cancels a scheduled start", async () => {
-    const lookup = vi.fn(async (selector: string) => evidence(selector, []));
-    const enrichment = new ActivityEvidence(lookup);
-    const rows = [proposal(data("first()")), proposal(data("second()"), "1")];
+  it("cancels old account and generation contexts and discards late evidence", async () => {
+    const held = deferred<ContractAbiEvidence>();
+    const first = proposal(toFunctionSelector("first()"));
+    const second = proposal(toFunctionSelector("second()"), "1", another);
+    const calls = lookups({
+      contract: async (_chainId, address) =>
+        address === target ? held.promise : contractEvidence(another, ["second()"]),
+    });
+    const controller = new ActivityEvidence(calls);
     const publish = vi.fn();
-    enrichment.update(input(rows), publish);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lookup).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(599);
-    expect(lookup).toHaveBeenCalledTimes(1);
-    enrichment.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(lookup).toHaveBeenCalledTimes(1);
-    enrichment.update(input(rows), publish);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lookup).toHaveBeenCalledTimes(2);
+    controller.update(input([first]), publish);
+    await advance(0);
+    const firstSignal = calls.contract.mock.calls[0]?.[2];
+    controller.update(input([second], { generation: "next-import" }), publish);
+    expect(firstSignal?.aborted).toBe(true);
+    await advance();
+    const count = publish.mock.calls.length;
+    held.resolve(contractEvidence(target, ["first()"]));
+    await advance();
+    expect(publish).toHaveBeenCalledTimes(count);
+    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(second))?.kind).toBe("contract");
   });
 
-  it("refuses oversized row sets before starting work and cancels unmounted work before its first attempt", async () => {
-    const rows = Array.from({ length: 41 }, (_, index) => proposal(data("first()"), String(index)));
-    const lookup = vi.fn(async () => evidence(data("first()"), ["first()"]));
-    const enrichment = new ActivityEvidence(lookup);
-    const publish = vi.fn();
-    enrichment.update(input(rows), publish);
+  it("aborts a held lookup at the finite session deadline and starts no queued work", async () => {
+    const held = deferred<ContractAbiEvidence>();
+    const rows = [
+      proposal(toFunctionSelector("first()")),
+      proposal(toFunctionSelector("second()"), "1"),
+    ];
+    const calls = lookups({ contract: () => held.promise });
+    new ActivityEvidence(calls).update(input(rows), vi.fn());
+    await advance(0);
+    const signal = calls.contract.mock.calls[0]?.[2];
+    await advance(25_000);
+    expect(signal?.aborted).toBe(true);
+    held.resolve(contractEvidence(target, ["first()"]));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).not.toHaveBeenCalled();
+  });
+
+  it("refuses oversized sets before work and does not retry exhausted evidence on rerender", async () => {
+    const rows = Array.from({ length: 41 }, (_, index) =>
+      proposal(toFunctionSelector("unknown()"), String(index)),
+    );
+    const calls = lookups();
+    const controller = new ActivityEvidence(calls);
+    controller.update(input(rows), vi.fn());
+    await advance();
+    expect(calls.contract).not.toHaveBeenCalled();
     const row = rows[0];
     if (!row) throw new Error("Missing row");
-    enrichment.update(input([row]), publish);
-    enrichment.stop();
-    await turn();
-    expect(lookup).not.toHaveBeenCalled();
-    enrichment.update(input([row]), publish);
-    await turn();
-    expect(lookup).toHaveBeenCalledTimes(1);
+    controller.update(input([row]), vi.fn());
+    await advance();
+    controller.update(input([row]), vi.fn());
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
   });
-  it("shares second and minute admission across remounted account controllers", async () => {
-    const admission = { starts: [] as number[] };
-    const lookup = vi.fn(async (selector: string) => evidence(selector, []));
-    const controllers = Array.from({ length: 8 }, (_, index) => {
-      const account: ActivityEvidenceInput["scope"] = { chainId: index + 1, safe };
-      const controller = new ActivityEvidence(lookup, new Map(), admission);
-      controller.update(
-        input([proposal(data(`account${index}()`), "0", account)], { scope: account }),
-        vi.fn(),
-      );
-      return controller;
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lookup).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(599);
-    expect(lookup).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(2401);
-    expect(lookup).toHaveBeenCalledTimes(6);
-    await vi.advanceTimersByTimeAsync(56_999);
-    expect(lookup).toHaveBeenCalledTimes(6);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lookup).toHaveBeenCalledTimes(7);
-    controllers.forEach((controller) => controller.stop());
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(lookup).toHaveBeenCalledTimes(7);
-  });
-});
-
-it("does not spend external lookup attempts on recognized ownership or role requests", async () => {
-  const accessAbi = parseAbi([
-    "function transferOwnership(address newOwner)",
-    "function renounceOwnership()",
-    "function acceptOwnership()",
-    "function grantRole(bytes32 role,address account)",
-    "function revokeRole(bytes32 role,address account)",
-    "function renounceRole(bytes32 role,address callerConfirmation)",
-  ]);
-  const role: Hex = `0x${"ab".repeat(32)}`;
-  const proposals = [
-    proposal(
-      encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [target] }),
-    ),
-    proposal(encodeFunctionData({ abi: accessAbi, functionName: "renounceOwnership" })),
-    proposal(encodeFunctionData({ abi: accessAbi, functionName: "acceptOwnership" })),
-    ...(["grantRole", "revokeRole", "renounceRole"] as const).map((functionName) =>
-      proposal(encodeFunctionData({ abi: accessAbi, functionName, args: [role, target] })),
-    ),
-  ];
-  const lookup = vi.fn(async (selector: string) => {
-    throw new Error(`No lookup for built-in requests: ${selector}`);
-  });
-  const enrichment = new ActivityEvidence(lookup);
-  enrichment.update(input(proposals), vi.fn());
-  await turn();
-  expect(lookup).not.toHaveBeenCalled();
-  const unknown = proposal(data("unrecognizedRequest()"), "7");
-  enrichment.update(input([...proposals, unknown]), vi.fn());
-  await turn();
-  expect(lookup).toHaveBeenCalledTimes(1);
-  expect(lookup.mock.calls[0]?.[0]).toBe(unknown.transaction.data);
 });

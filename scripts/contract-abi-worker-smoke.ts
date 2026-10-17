@@ -1,7 +1,4 @@
-import {
-  revealDecodingOptions,
-  revealExactTransactionFields,
-} from "../apps/app/test/account-ui-fixture.js";
+import { revealExactTransactionFields } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -14,6 +11,7 @@ import { chromium } from "playwright";
 import {
   createPublicClient,
   createWalletClient,
+  encodeErrorResult,
   encodeFunctionData,
   getAddress,
   http,
@@ -23,6 +21,7 @@ import {
   type Address,
   type Hex,
 } from "viem";
+import { BaseError, ContractFunctionRevertedError } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import {
@@ -76,6 +75,12 @@ const cloneAbi = parseAbi([
 ]);
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function rawRevertData(error: unknown): Hex {
+  if (!(error instanceof BaseError)) throw error;
+  const reverted = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
+  if (!(reverted instanceof ContractFunctionRevertedError) || !reverted.raw) throw error;
+  return reverted.raw;
 }
 async function freePort() {
   const server = createServer();
@@ -421,15 +426,26 @@ async function main() {
       }),
       echoValue,
     );
-    await assert.rejects(
-      client.readContract({
-        address: clone,
-        abi: cloneAbi,
-        functionName: "fail",
-        args: [73n],
-      }),
-      /CloneFailure\(uint256\)|CloneFailure|73/,
-    );
+    async function failureData(address: Address) {
+      try {
+        await client.readContract({
+          address,
+          abi: cloneAbi,
+          functionName: "fail",
+          args: [73n],
+        });
+      } catch (error) {
+        return rawRevertData(error);
+      }
+      throw new Error("Clone failure fixture unexpectedly returned");
+    }
+    const expectedFailure = encodeErrorResult({
+      abi: cloneAbi,
+      errorName: "CloneFailure",
+      args: [73n],
+    });
+    assert.equal(await failureData(cloneImplementation), expectedFailure);
+    assert.equal(await failureData(clone), expectedFailure);
     const implementationFixtures = await Promise.all(
       [
         { address: implementation, abi: logicArtifact.abi },
@@ -983,7 +999,6 @@ async function main() {
       }),
       implementationProposal.safeTxHash,
     );
-    const sourcesBeforeBrowser = sourceRequests.length;
     await implementationPage.goto(origin);
     await implementationPage.getByTestId("open-transaction-home").click();
     await implementationPage.getByTestId("proposal-file").setInputFiles({
@@ -991,11 +1006,15 @@ async function main() {
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(implementationProposal)),
     });
+    const rpcStart = ledger.length;
+    const sourceStart = sourceRequests.length;
+    const upstreamStart = upstreamMethods.length;
     await implementationPage.getByTestId("import-proposal").click();
     await implementationPage.getByTestId("transaction-review").waitFor();
     await implementationPage.waitForLoadState("networkidle");
-    await implementationPage.getByTestId("contract-abi-error").waitFor();
-    await implementationPage.getByTestId("function-lookup-result").waitFor();
+    const captured = await capturedResponse;
+    const displayedImplementation = implementationPage.getByTestId("implementation-abi-result");
+    await displayedImplementation.waitFor();
     assert.deepEqual(
       implementationBrowserRequests,
       [
@@ -1004,10 +1023,18 @@ async function main() {
           method: "GET",
           body: null,
         },
+        {
+          url: implementationUrl,
+          method: "GET",
+          body: null,
+        },
       ],
-      "Root CALL automatically looks up its signed target once; implementation traversal stays explicit",
+      "Root CALL automatically tries its signed target and then implementation evidence once",
     );
-    assert.deepEqual(sourceRequests.slice(sourcesBeforeBrowser), [clone.toLowerCase()]);
+    assert.deepEqual(sourceRequests.slice(sourceStart), [
+      clone.toLowerCase(),
+      cloneImplementation.toLowerCase(),
+    ]);
     async function exactImplementationFields() {
       await revealExactTransactionFields(implementationPage);
       assert.equal(Object.keys(implementationProposal.transaction).length, 10);
@@ -1026,22 +1053,6 @@ async function main() {
       );
     }
     await exactImplementationFields();
-    const rpcStart = ledger.length;
-    const sourceStart = sourceRequests.length;
-    const upstreamStart = upstreamMethods.length;
-    const implementationResponse = implementationPage.waitForResponse((candidateResponse) => {
-      const url = new URL(candidateResponse.url());
-      return (
-        url.pathname === "/api/contract-abi" && url.searchParams.get("mode") === "implementation"
-      );
-    });
-    await revealDecodingOptions(implementationPage.getByTestId("lookup-implementation-abi"));
-    const [observedResponse, captured] = await Promise.all([
-      implementationResponse,
-      capturedResponse,
-      implementationPage.getByTestId("lookup-implementation-abi").click(),
-    ]);
-    assert.equal(observedResponse.status(), 200);
     assert.equal(captured.status, 200);
     assert.equal(capturedCount, 1);
     const observedBrowserEvidence = implementationAbiEvidenceSchema.parse(
@@ -1049,30 +1060,18 @@ async function main() {
     );
     if (observedBrowserEvidence.schemaVersion !== "safu.erc1167-implementation-abi.v1")
       throw new Error("Expected canonical ERC-1167 implementation evidence");
-    const displayedImplementation = implementationPage.getByTestId("implementation-abi-result");
-    await displayedImplementation.waitFor();
     assert.match(
       await implementationPage.getByTestId("implementation-dispatch").innerText(),
       /Canonical ERC-1167 runtime/,
     );
-    await Promise.all(
-      [
-        { label: "Signed target", value: clone },
-        { label: "Recorded implementation", value: cloneImplementation },
-      ].map(async ({ label, value }) => {
-        const row = displayedImplementation
-          .locator("dl")
-          .first()
-          .getByText(label, { exact: true })
-          .locator("..");
-        assert.equal((await row.locator("dd code").textContent())?.trim(), value);
-      }),
-    );
     assert.notEqual(clone, cloneImplementation);
-    await displayedImplementation
-      .getByTestId("implementation-abi-candidate")
-      .locator("summary")
-      .click();
+    assert.equal(
+      await displayedImplementation
+        .getByTestId("implementation-abi-candidate")
+        .locator("summary")
+        .count(),
+      0,
+    );
     assert.match(
       await displayedImplementation.getByTestId("implementation-abi-candidate").innerText(),
       /setAndReturn\(uint256\)/,
@@ -1083,6 +1082,8 @@ async function main() {
     await Promise.all(
       [
         { label: "Chain", value: String(observedBrowserEvidence.chainId) },
+        { label: "Signed target", value: clone },
+        { label: "Recorded implementation", value: cloneImplementation },
         { label: "Block number", value: observedBrowserEvidence.blockNumber },
         { label: "Block hash", value: observedBrowserEvidence.blockHash },
         { label: "Target runtime hash", value: observedBrowserEvidence.targetRuntimeCodeHash },
@@ -1110,13 +1111,22 @@ async function main() {
     assert.ok(downloadPath);
     assert.deepEqual(JSON.parse(await readFile(downloadPath, "utf8")), implementationProposal);
     await implementationPage.waitForLoadState("networkidle");
-    const implementationBrowserRpc = ledger.slice(rpcStart);
+    const implementationBrowserWindow = ledger.slice(rpcStart);
+    const implementationBrowserRpc = implementationBrowserWindow.slice(-5);
     assert.deepEqual(
       implementationBrowserRpc.map((packet) => packet.method),
       ["eth_chainId", "eth_getBlockByNumber", "eth_getCode", "eth_getCode", "eth_getBlockByNumber"],
     );
-    assert.deepEqual(sourceRequests.slice(sourceStart), [cloneImplementation.toLowerCase()]);
-    assert.deepEqual(upstreamMethods.slice(upstreamStart), [
+    assert.deepEqual(sourceRequests.slice(sourceStart), [
+      clone.toLowerCase(),
+      cloneImplementation.toLowerCase(),
+    ]);
+    assert.equal(
+      implementationBrowserWindow.some((packet) => packet.method === "eth_getStorageAt"),
+      false,
+    );
+    assert.deepEqual(upstreamMethods.slice(upstreamStart).slice(-7), [
+      "sourceGET",
       "eth_chainId",
       "eth_getBlockByNumber",
       "eth_getCode",

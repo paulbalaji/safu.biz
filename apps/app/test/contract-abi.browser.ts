@@ -438,7 +438,7 @@ try {
   assert.equal(requests.length, 1);
   assert.deepEqual(requests[0], { chainId: 1, address: target, mode: "exact" });
   assert.match(await result().innerText(), /exact runtime match/);
-  await result().getByTestId("contract-abi-candidate").locator("summary").click();
+  assert.equal(await result().getByTestId("contract-abi-candidate").locator("summary").count(), 0);
   assert.ok((await result().innerText()).includes(hostileLabel));
   assert.equal(await result().locator("img").count(), 0);
   assert.equal(

@@ -71,6 +71,8 @@ function render(pages = [page([7, 8])], importing = false, selected = state) {
       tokens={[]}
       currency={{ nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
       importing={importing}
+      automaticEvidence={false}
+      evidenceGeneration="test"
       onOpen={() => {}}
       onTransaction={() => {}}
     />,
