@@ -134,15 +134,22 @@ physical-wallet and public transaction proof are separate.
   current Safe. Changing Safe or returning Home clears them. Each Review rebuilds
   the proposal from current account state; retained inputs restore no approvals,
   wallet readiness or execution material and cause no wallet action. Valid targets may load display ABI evidence automatically.
-- Online root CALL Review offers a separate explicit implementation ABI lookup.
+- Online Overview and Queue enrich unresolved root CALLs using shared, bounded
+  source packets; Review automatically tries direct ABI, implementation ABI and
+  then directory candidates. It also offers an explicit implementation lookup.
   Separate strict packets retain either exact canonical ERC-1167 runtime and its
   embedded implementation or the fixed ERC-1967 slot/full word with dispatch
   unverified. Same-block implementation source/runtime checks preserve the signed
   target and distinguish mechanism from behavior. Direct candidates and raw fields
   remain separate; no guided composition, recursive traversal, nested/delegatecall
   lookup or offline Details lookup is added. The local substrate's owned Anvil
-  fixtures passed forwarding/storage/return/revert and exact RPC-ledger checks;
-  automatic Queue/Review consumption, final integration and rollout remain pending.
+  fixtures passed forwarding/storage/return/revert and exact RPC-ledger checks.
+  Full local checks passed (1,360 core, 800 app, 654 service, 139 CLI and 161
+  Foundry tests). Chromium/WebKit followed Overview → Queue → Review with exactly
+  two ABI requests, preserved fields and no wallet request; the native fixture
+  also checked exact raw return/revert forwarding. Independent substrate review
+  and a bounded public finalized/source consumer check passed. Automatic-consumer
+  review, final integration, protected CI and rollout remain pending.
 - Wallet choice and unreadable-snapshot confirmation return focus to their actual
   invoking buttons after pointer or keyboard cancellation, including WebKit.
   Existing connection, approval, submission and reset gates are unchanged.
@@ -343,12 +350,12 @@ offline in the browser and CLI, with conditional token interpretations and bound
 MultiSend expansion. Raw signed fields remain available and unchanged. Optional
 [contract ABI lookup](contract-abi.md) associates Sourcify function definitions
 with the target's own runtime at a named block, retaining ambiguity and unknown
-calls. A separate explicit root-CALL implementation-slot lookup adds conditional
-evidence while dispatch remains unverified; beacons, custom slots, nested
+calls. Separate root-CALL implementation evidence describes an exact canonical
+clone or qualifies an unverified slot association; beacons, custom slots, nested
 resolution and delegated execution remain unresolved. An optional
 per-call selector lookup now displays bounded, unverified public function
 candidates separately from the proposal. It sends only a selector and preserves
-ambiguity, source time, incomplete coverage and raw fields; settled valid root CALLs may load target evidence and then selector candidates
+ambiguity, source time, incomplete coverage and raw fields; settled valid root CALLs may load target/implementation evidence and then selector candidates
 automatically. Neither lookup is part of signing authority. Local tests and rollout evidence remain separate.
 
 1. Browser ES256/WebAuthn contract-owner signing using released pinned contracts,

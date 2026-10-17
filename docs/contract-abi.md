@@ -1,10 +1,15 @@
 # Optional contract ABI lookup
 
-Online Review automatically looks up a direct ABI for an unresolved root CALL. Other calls keep explicit lookup controls. A valid composition target also loads its ABI after a short debounce.
+Online Overview and Queue enrich a bounded set of unresolved root CALLs. Review
+automatically tries direct source evidence, implementation evidence and then
+directory candidates when earlier evidence has no matching interpretation. Other
+calls keep explicit lookup controls. A valid composition target also loads its ABI
+after a short debounce.
 Safu requests a Sourcify v2 contract record using only the chain and encoded
 target address. Calldata, Safe address, proposal, wallet and signatures are not
-sent to Sourcify. Importing, opening a review, signing and exporting do not start
-lookups. The browser uses the same-origin read-only Safu service.
+sent to Sourcify. Online lookup can start while viewing pending work or Review;
+signing and exporting do not start it. The browser uses the same-origin read-only
+Safu service. Offline Details and History do not start this automatic chain.
 
 The service checks the record's chain/address and runtime match status, then
 uses the configured RPC for four sequential reads: chain ID, latest header,
@@ -32,7 +37,7 @@ transaction intent, source-provider honesty, chain finality or signing authority
 stored deployed runtime and the current inspected runtime.
 
 The direct lookup does not follow proxy implementations, facets or beacons.
-The separate optional implementation observation below does not verify dispatch.
+The separate optional implementation observation below qualifies observed dispatch.
 A proxy ABI may describe only administration. A batch's encoded target is not
 proof of the code it dispatches; a zero target is not rewritten or looked up.
 Delegatecall's storage and execution context remain explicit. Directory guesses
@@ -46,11 +51,16 @@ No source text, NatSpec, external links or ABI-supplied HTML is rendered.
 ## Optional implementation observation
 
 Online Review offers **Look up implementation ABI** only for a nonzero,
-selector-bearing root CALL. It is explicit and independent of direct lookup,
-including when direct evidence was captured during preparation. Offline Details,
+selector-bearing root CALL. It also tries this observation automatically when
+direct source evidence cannot interpret an otherwise unknown call. The explicit
+action remains available, including when direct evidence was captured during preparation. Offline Details,
 nested calls and DELEGATECALL do not offer it. Direct and implementation results
 remain separate, with one active ABI action and cancellation for the open call.
-Neither interpretation wins, rewrites signed fields or supplies guided composition.
+Direct matching evidence takes display precedence; ambiguous or incomplete matches
+remain explicit and never give way to a more convenient directory guess. A unique
+complete match shows the function and named arguments immediately, with exact
+source/implementation observations in a disclosure. Neither interpretation rewrites
+signed fields or supplies guided composition.
 
 The service checks chain ID and header H, then reads the signed target's code.
 An exact canonical 45-byte ERC-1167 runtime supplies the embedded implementation
@@ -84,6 +94,17 @@ below; errors retain the original review and other evidence.
 
 ## Resource bounds
 
+The pending reader examines at most 40 proposals, admitting two distinct targets,
+four direct/implementation starts and two directory starts per Safe/import
+generation. It shares that budget between Overview and Queue, uses one request
+at a time, spaces starts by at least 600 ms and stops after 25 seconds. A bounded
+32-scope ledger preserves spent attempts across tab changes, row expansion and
+navigation; hiding, deactivation, account changes and unmount stop queued work.
+Failures consume their attempt. A source packet is retained independently of the
+first selector and rebound to each call's complete bytes; changing calldata cannot
+reuse another call's decoded arguments. Standard/admin calls, zero targets,
+DELEGATECALL and incomplete structural decodes are excluded.
+
 The source request has a three-second aborting deadline, no redirect or retry,
 and a 256 KiB declared/actual UTF-8 JSON limit. Runtime code is capped at 64 KiB.
 Each RPC response is capped at 1 MiB with a five-second transport timeout; the
@@ -97,7 +118,11 @@ map. ABI reads also occupy the existing eight-slot shared admission limit and
 There is no service contract-evidence cache; repeated refresh performs fresh reads.
 Browser implementation evidence uses an eight-entry context-bound cache with
 60-second success and 30-second failure lifetimes. Explicit refresh bypasses it.
-Decoding always rebinds the source packet to the complete current calldata.
+The pending reader separately keeps its bounded generation observations and spent
+attempts; it does not turn packet expiry into automatic retries. Review uses the
+short-lived shared cache and can refresh explicitly. Decoding always rebinds the
+source packet to the complete current calldata. Cached observations retain their
+original block and do not claim current code or state.
 These limits bound an isolate, not the upstream service's global quota.
 
 Normalization accepts at most 128 ABI entries, 64 functions and 1,024 aggregate
@@ -129,7 +154,8 @@ prove the same observed slot need not imply the same execution. A separate exact
 returns and revert forwarding. These fixtures do not attest OpenZeppelin or any
 deployed proxy family.
 
-Run `pnpm app:contract-abi`, `pnpm app:implementation-abi` and
+Run `pnpm app:contract-abi`, `pnpm app:implementation-abi`,
+`SAFU_CLONE_AUTO_REPORT=/tmp/safu-clone-auto pnpm app:clone-abi-automatic` and
 `pnpm app:contract-abi-worker` after the workspace
 build and pinned Chromium installation. Neither fixture deploys publicly or
 uses production credentials.

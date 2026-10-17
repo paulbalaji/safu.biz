@@ -129,6 +129,9 @@ the 24 browser cases now include zero, dust and large native balances.
       an exact 45-byte clone runtime and a source-matched implementation. Preserve
       the signed target, same-block code association, bounded lookup and explicit
       dispatch qualifications; use synthetic fixtures and public upstream evidence.
+      Implementation, full local checks, independent substrate review, public
+      finalized/source verification and native/Chromium/WebKit consumer fixtures
+      passed. Independent automatic-consumer review and release gates remain.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by

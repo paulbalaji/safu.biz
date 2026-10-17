@@ -186,7 +186,9 @@ for coverage, paging and resource limits.
 
 Review explains standard-shaped token transfers and approvals, preserves ambiguous
 interpretations, and expands possible MultiSend batches within fixed bounds. Raw
-signed fields remain visible. Root CALL review can explicitly look up the ABI at
+signed fields remain visible. Online Overview, Queue and Review automatically try
+bounded source-associated evidence for unresolved root calls. Root CALL review can
+also explicitly look up the ABI at
 an implementation observed through exact canonical ERC-1167 runtime or the fixed
 ERC-1967 slot. Separate evidence preserves the signed target and distinguishes the
 observed mechanism from unverified behavior; it cannot seed guided composition.
