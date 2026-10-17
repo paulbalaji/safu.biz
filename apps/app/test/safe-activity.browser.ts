@@ -1127,7 +1127,7 @@ try {
       if (width === 390)
         assert.ok(
           geometry.actionY < 1000,
-          "Default complete-quorum action is above the previous 1413px baseline",
+          "Default complete-quorum panel is above the previous 1413px baseline",
         );
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
@@ -1159,6 +1159,11 @@ try {
       await manage.locator(":scope > summary").focus();
       await page.keyboard.press("Enter");
       assert.equal(await page.getByTestId("approval-files").isVisible(), true);
+      const roster = page.getByTestId("owner-checklist");
+      assert.equal(await roster.getAttribute("open"), null);
+      await roster.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await roster.getAttribute("open"), "");
       await page.getByTestId("remove-approval").last().click();
       await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
       assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
