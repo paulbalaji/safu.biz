@@ -3,6 +3,14 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+The latest app rollout is [PR #73](https://github.com/paulbalaji/safu.biz/pull/73),
+source `22cbc6b8176cb16a1819d15410f301569ee5c85b`, Worker
+`547344b4-3d76-48d1-b6bf-f916f187deaa`. All seven PR and exact-main checks passed.
+Both HTTPS origins serve the matching built JavaScript and CSS; 31-chain metadata,
+a live Safe read, canonical draft preview and token snapshot passed. Retained imports
+and production publication remain disabled. This is deployment/read-only evidence;
+physical-wallet and public transaction proof are separate.
+
 ## Implemented
 
 - [Retained public imports](retained-imports.md) add bounded per-Safe SQLite
@@ -38,6 +46,13 @@ verification gates. It does not attest a deployed public-chain account.
   retained one reservation after 32 alarms, and two successful critical samples
   were missing. The preview and both namespaces were verified deleted; the parent
   endpoints are disabled. These failures remain under investigation, not activation.
+  The private atomic-snapshot candidate reader now reuses only exact canonical
+  plain records and freezes the full graph; other inputs retain strict parsing.
+  Independent review, full local checks, native byte/quota/corruption oracles and
+  restart proofs passed. One paired native campaign reduced signature-heavy
+  append work 17–19% and seal/cleanup 34%; mixed seal increased 8.55% (about 1.1 ms).
+  Physical SQLite bytes matched in every run. This does not establish Cloudflare
+  headroom; actual functional, cleanup and complete CPU qualification remain held.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI
@@ -280,8 +295,9 @@ verification gates. It does not attest a deployed public-chain account.
   path-bound intent warnings and frozen observations. Runtime checks before
   approval and fresh execution preparation remain mandatory; chain deployment is
   not inferred from a registry. Local browser, independent contract-hash, mixed
-  effects, rollback and false-return fixtures passed. Protected CI, production
-  rollout and live readback for the mixed composer remain separate release gates.
+  effects, rollback and false-return fixtures passed. Independent core, contract
+  and generalist review, required PR/exact-main checks and the verified rollout
+  above passed. No public transaction or physical-wallet proof is asserted.
 - [Token suggestions](token-discovery.md) automatically query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;
