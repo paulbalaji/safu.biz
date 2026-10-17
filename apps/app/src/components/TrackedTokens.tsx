@@ -243,16 +243,28 @@ export function TrackedTokens({
     prices: { chainId: safe.chainId, quotes: prices },
   });
   const preview = previewLimit !== undefined;
-  const displayedTokens = preview
-    ? [...observedTokens]
+  const allAssets: (SafeTokenReference | null)[] = [
+    ...(nativeAsset ? [null] : []),
+    ...observedTokens,
+  ];
+  const previewAssets =
+    nativeSnapshot?.balance === "0" && observedTokens.length
+      ? allAssets.filter((entry) => entry !== null)
+      : allAssets;
+  const displayedAssets = preview
+    ? [...previewAssets]
         .sort((left, right) => {
-          const value = (token: string) =>
+          const value = (token: string | null) =>
             BigInt(portfolio.assetValues.find((entry) => entry.token === token)?.cents ?? "0");
-          const difference = value(right.token) - value(left.token);
-          return difference > 0n ? 1 : difference < 0n ? -1 : left.token.localeCompare(right.token);
+          const difference = value(right?.token ?? null) - value(left?.token ?? null);
+          return difference > 0n
+            ? 1
+            : difference < 0n
+              ? -1
+              : (left?.token ?? "").localeCompare(right?.token ?? "");
         })
         .slice(0, Math.max(1, Math.min(5, previewLimit)))
-    : observedTokens;
+    : allAssets;
 
   function refreshAssets() {
     nativeAsset?.onRefresh?.();
@@ -288,6 +300,85 @@ export function TrackedTokens({
       setError("Could not remove this token. Refresh the account and try again.");
     }
   }
+  const nativeRows = nativeAsset ? (
+    <>
+      <tr data-testid="native-asset-row">
+        <td>
+          <div className="tracked-token-identity">
+            <strong>{nativeAsset.currency.nativeCurrencySymbol}</strong>
+            <button
+              className="text-button tracked-token-details-trigger"
+              type="button"
+              data-testid="asset-details"
+              aria-label={`Details for ${nativeAsset.currency.nativeCurrencySymbol}`}
+              aria-expanded={expanded === "native"}
+              aria-controls={`asset-details-${safe.chainId}-${safe.safe}-native`}
+              onClick={() => setExpanded(expanded === "native" ? undefined : "native")}
+            >
+              Native asset <Icon name="chevronDown" size={12} />
+            </button>
+          </div>
+        </td>
+        <td>
+          <div className="tracked-token-balance" data-testid="native-asset-balance">
+            {nativeSnapshot
+              ? `${assetBalanceLabel(nativeSnapshot.balance, nativeAsset.currency.nativeCurrencyDecimals)} ${nativeAsset.currency.nativeCurrencySymbol}`
+              : nativeAsset.status === "loading"
+                ? "Loading…"
+                : "Unavailable"}
+          </div>
+          {nativeSnapshot && (
+            <AssetFiat
+              balance={nativeSnapshot.balance}
+              decimals={nativeAsset.currency.nativeCurrencyDecimals}
+              quote={prices.find((quote) => quote.token === null)}
+            />
+          )}
+        </td>
+        <td>
+          <div className="tracked-token-actions">
+            <button
+              className="button button-light"
+              type="button"
+              data-testid="send-native-asset"
+              aria-label={`Send ${nativeAsset.currency.nativeCurrencySymbol}`}
+              disabled={disabled || !visible}
+              onClick={nativeAsset.onSend}
+            >
+              Send <Icon name="arrowUpRight" />
+            </button>
+          </div>
+        </td>
+      </tr>
+      <tr data-testid="asset-details-row" data-token="native" hidden={expanded !== "native"}>
+        <td colSpan={3} className="tracked-token-details-cell">
+          <div
+            className="tracked-token-contract"
+            id={`asset-details-${safe.chainId}-${safe.safe}-native`}
+          >
+            {nativeSnapshot ? (
+              <>
+                <p data-testid="native-exact-balance">
+                  {formatUnits(
+                    BigInt(nativeSnapshot.balance),
+                    nativeAsset.currency.nativeCurrencyDecimals,
+                  )}{" "}
+                  {nativeAsset.currency.nativeCurrencySymbol}
+                </p>
+                <details className="asset-onchain-details">
+                  <summary>Onchain details</summary>
+                  <p data-testid="native-base-units">{nativeSnapshot.balance} base units</p>
+                  <p>Observed at block {nativeSnapshot.blockNumber}</p>
+                </details>
+              </>
+            ) : (
+              <p>{nativeAsset.status === "loading" ? "Reading balance…" : "Balance unavailable"}</p>
+            )}
+          </div>
+        </td>
+      </tr>
+    </>
+  ) : null;
   const holdings = (
     <section
       className={`tracked-tokens${preview ? " overview-holdings" : ""}`}
@@ -397,100 +488,9 @@ export function TrackedTokens({
             </tr>
           </thead>
           <tbody>
-            {nativeAsset &&
-              (!preview ||
-                !nativeSnapshot ||
-                nativeSnapshot.balance !== "0" ||
-                !observedTokens.length) && (
-                <>
-                  <tr data-testid="native-asset-row">
-                    <td>
-                      <div className="tracked-token-identity">
-                        <strong>{nativeAsset.currency.nativeCurrencySymbol}</strong>
-                        <button
-                          className="text-button tracked-token-details-trigger"
-                          type="button"
-                          data-testid="asset-details"
-                          aria-label={`Details for ${nativeAsset.currency.nativeCurrencySymbol}`}
-                          aria-expanded={expanded === "native"}
-                          aria-controls={`asset-details-${safe.chainId}-${safe.safe}-native`}
-                          onClick={() => setExpanded(expanded === "native" ? undefined : "native")}
-                        >
-                          Native asset <Icon name="chevronDown" size={12} />
-                        </button>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="tracked-token-balance" data-testid="native-asset-balance">
-                        {nativeSnapshot
-                          ? `${assetBalanceLabel(nativeSnapshot.balance, nativeAsset.currency.nativeCurrencyDecimals)} ${nativeAsset.currency.nativeCurrencySymbol}`
-                          : nativeAsset.status === "loading"
-                            ? "Loading…"
-                            : "Unavailable"}
-                      </div>
-                      {nativeSnapshot && (
-                        <AssetFiat
-                          balance={nativeSnapshot.balance}
-                          decimals={nativeAsset.currency.nativeCurrencyDecimals}
-                          quote={prices.find((quote) => quote.token === null)}
-                        />
-                      )}
-                    </td>
-                    <td>
-                      <div className="tracked-token-actions">
-                        <button
-                          className="button button-light"
-                          type="button"
-                          data-testid="send-native-asset"
-                          aria-label={`Send ${nativeAsset.currency.nativeCurrencySymbol}`}
-                          disabled={disabled || !visible}
-                          onClick={nativeAsset.onSend}
-                        >
-                          Send <Icon name="arrowUpRight" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr
-                    data-testid="asset-details-row"
-                    data-token="native"
-                    hidden={expanded !== "native"}
-                  >
-                    <td colSpan={3} className="tracked-token-details-cell">
-                      <div
-                        className="tracked-token-contract"
-                        id={`asset-details-${safe.chainId}-${safe.safe}-native`}
-                      >
-                        {nativeSnapshot ? (
-                          <>
-                            <p data-testid="native-exact-balance">
-                              {formatUnits(
-                                BigInt(nativeSnapshot.balance),
-                                nativeAsset.currency.nativeCurrencyDecimals,
-                              )}{" "}
-                              {nativeAsset.currency.nativeCurrencySymbol}
-                            </p>
-                            <details className="asset-onchain-details">
-                              <summary>Onchain details</summary>
-                              <p data-testid="native-base-units">
-                                {nativeSnapshot.balance} base units
-                              </p>
-                              <p>Observed at block {nativeSnapshot.blockNumber}</p>
-                            </details>
-                          </>
-                        ) : (
-                          <p>
-                            {nativeAsset.status === "loading"
-                              ? "Reading balance…"
-                              : "Balance unavailable"}
-                          </p>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                </>
-              )}
-            {displayedTokens.map((entry) => {
+            {displayedAssets.map((entry) => {
+              if (entry === null) return <Fragment key="native">{nativeRows}</Fragment>;
+
               const result = results[entry.token];
               const snapshot = result && "snapshot" in result ? result.snapshot : undefined;
               const usable =

@@ -66,6 +66,12 @@ const binding = server.address();
 assert.ok(binding && typeof binding !== "string");
 const origin = `http://127.0.0.1:${binding.port}`;
 const evidence: unknown[] = [];
+const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
+const nativeModes = requestedNativeMode ? [requestedNativeMode] : ["zero", "dust", "large"];
+assert.ok(
+  nativeModes.every((mode) => ["zero", "dust", "large"].includes(mode)),
+  "Expected zero, dust or large native fixture",
+);
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
     await previous;
@@ -73,211 +79,260 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
   }, Promise.resolve());
 }
 try {
-  await serial([chromium, webkit], async (engine) => {
-    const browser = await engine.launch({ headless: true });
-    try {
-      await serial([320, 390, 768, 1280], async (width) => {
-        const context = await browser.newContext({ viewport: { width, height: 900 } });
-        const errors: string[] = [],
-          reads: string[] = [];
-        await context.addInitScript(
-          ({ safe: selectedSafe, tokens: selectedTokens }) => {
-            localStorage.setItem(
-              "safu.saved-safes.v1",
-              JSON.stringify({
-                schemaVersion: "safu.saved-safes.v1",
-                safes: [{ chainId: 1, safe: selectedSafe, name: "Treasury" }],
-              }),
-            );
-            localStorage.setItem(
-              "safu.tracked-tokens.v1",
-              JSON.stringify({
-                schemaVersion: "safu.tracked-tokens.v1",
-                tokens: selectedTokens.map((token) => ({ chainId: 1, safe: selectedSafe, token })),
-              }),
-            );
-          },
-          { safe, tokens },
-        );
-        await context.route("**/*", async (route) => {
-          const url = new URL(route.request().url());
-          assert.equal(url.origin, origin, "No external fetches or wallets");
-          if (!url.pathname.startsWith("/api/")) return route.continue();
-          reads.push(url.pathname);
-          if (url.pathname === "/api/chains")
-            return route.fulfill({
-              headers: { "X-Safu-Asset-Prices": "1" },
-              json: {
-                chains: [
-                  {
+  await serial(nativeModes, async (nativeMode) => {
+    const nativeBalance =
+      nativeMode === "dust" ? "1" : nativeMode === "large" ? "1000000000000000000000" : "0";
+    await serial([chromium, webkit], async (engine) => {
+      const browser = await engine.launch({ headless: true });
+      try {
+        await serial([320, 390, 768, 1280], async (width) => {
+          const context = await browser.newContext({ viewport: { width, height: 900 } });
+          const errors: string[] = [],
+            reads: string[] = [];
+          await context.addInitScript(
+            ({ safe: selectedSafe, tokens: selectedTokens }) => {
+              localStorage.setItem(
+                "safu.saved-safes.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.saved-safes.v1",
+                  safes: [{ chainId: 1, safe: selectedSafe, name: "Treasury" }],
+                }),
+              );
+              localStorage.setItem(
+                "safu.tracked-tokens.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.tracked-tokens.v1",
+                  tokens: selectedTokens.map((token) => ({
                     chainId: 1,
-                    name: "Ethereum",
-                    nativeCurrencySymbol: "ETH",
-                    nativeCurrencyDecimals: 18,
-                  },
-                ],
-              },
-            });
-          if (url.pathname === "/api/safe")
-            return route.fulfill({
-              json: {
-                chainId: 1,
-                safe,
-                version: "1.5.0",
-                nonce: "7",
-                blockNumber: "123",
-                owners: [safe],
-                threshold: 1,
-              },
-            });
-          if (url.pathname === "/api/balance")
-            return route.fulfill({ json: { chainId: 1, safe, balance: "0", blockNumber: "123" } });
-          if (url.pathname === "/api/token") {
-            const token = url.searchParams.get("token");
-            const index = tokens.findIndex((entry) => entry === token);
-            return route.fulfill({
-              json: {
-                chainId: 1,
-                safe,
-                token,
-                blockNumber: "123",
-                blockHash: `0x${"ab".repeat(32)}`,
-                balance: String((index + 1) * 1000000),
-                decimals: 6,
-                symbol: `TOKEN${index + 1}`,
-              },
-            });
-          }
-          if (url.pathname === "/api/asset-prices")
-            return route.fulfill({
-              json: {
-                chainId: 1,
-                source: "alchemy-prices-api",
-                retrievedAt: new Date().toISOString(),
-                quotes: [
-                  ...(url.searchParams.get("native") === "true" ? [null] : []),
-                  ...url.searchParams.getAll("token"),
-                ].map((token) => ({
+                    safe: selectedSafe,
+                    token,
+                  })),
+                }),
+              );
+            },
+            { safe, tokens },
+          );
+          await context.route("**/*", async (route) => {
+            const url = new URL(route.request().url());
+            assert.equal(url.origin, origin, "No external fetches or wallets");
+            if (!url.pathname.startsWith("/api/")) return route.continue();
+            reads.push(url.pathname);
+            if (url.pathname === "/api/chains")
+              return route.fulfill({
+                headers: { "X-Safu-Asset-Prices": "1" },
+                json: {
+                  chains: [
+                    {
+                      chainId: 1,
+                      name: "Ethereum",
+                      nativeCurrencySymbol: "ETH",
+                      nativeCurrencyDecimals: 18,
+                    },
+                  ],
+                },
+              });
+            if (url.pathname === "/api/safe")
+              return route.fulfill({
+                json: {
+                  chainId: 1,
+                  safe,
+                  version: "1.5.0",
+                  nonce: "7",
+                  blockNumber: "123",
+                  owners: [safe],
+                  threshold: 1,
+                },
+              });
+            if (url.pathname === "/api/balance")
+              return route.fulfill({
+                json: { chainId: 1, safe, balance: nativeBalance, blockNumber: "123" },
+              });
+            if (url.pathname === "/api/token") {
+              const token = url.searchParams.get("token");
+              const index = tokens.findIndex((entry) => entry === token);
+              return route.fulfill({
+                json: {
+                  chainId: 1,
+                  safe,
                   token,
-                  usd: token === tokens[7] ? null : "10",
-                  observedAt: token === tokens[7] ? null : new Date().toISOString(),
-                })),
-              },
-            });
-          if (url.pathname === "/api/token-discovery")
-            return route.fulfill({ status: 404, json: unsupportedTokenDiscoveryFixture(url) });
-          if (url.pathname === "/api/safe-import") {
-            const page = unsupportedSafeImportFixture(url);
-            const pending = page.kind === "pending";
-            return route.fulfill({
-              json: {
-                ...page,
-                status: "ok",
-                rows: pending
-                  ? [
-                      {
-                        proposal,
-                        approvalCandidates: [],
-                        examinedApprovals: 0,
-                        invalidApprovals: 0,
-                        unsupportedApprovals: 0,
-                        source: {
-                          isExecuted: false,
-                          isSuccessful: null,
-                          transactionHash: null,
-                          blockNumber: null,
-                          submissionDate: null,
-                          executionDate: null,
+                  blockNumber: "123",
+                  blockHash: `0x${"ab".repeat(32)}`,
+                  balance: String((index + 1) * 1000000),
+                  decimals: 6,
+                  symbol: `TOKEN${index + 1}`,
+                },
+              });
+            }
+            if (url.pathname === "/api/asset-prices")
+              return route.fulfill({
+                json: {
+                  chainId: 1,
+                  source: "alchemy-prices-api",
+                  retrievedAt: new Date().toISOString(),
+                  quotes: [
+                    ...(url.searchParams.get("native") === "true" ? [null] : []),
+                    ...url.searchParams.getAll("token"),
+                  ].map((token) => ({
+                    token,
+                    usd: token === tokens[7] ? null : "10",
+                    observedAt: token === tokens[7] ? null : new Date().toISOString(),
+                  })),
+                },
+              });
+            if (url.pathname === "/api/token-discovery")
+              return route.fulfill({ status: 404, json: unsupportedTokenDiscoveryFixture(url) });
+            if (url.pathname === "/api/safe-import") {
+              const page = unsupportedSafeImportFixture(url);
+              const pending = page.kind === "pending";
+              return route.fulfill({
+                json: {
+                  ...page,
+                  status: "ok",
+                  rows: pending
+                    ? [
+                        {
+                          proposal,
+                          approvalCandidates: [],
+                          examinedApprovals: 0,
+                          invalidApprovals: 0,
+                          unsupportedApprovals: 0,
+                          source: {
+                            isExecuted: false,
+                            isSuccessful: null,
+                            transactionHash: null,
+                            blockNumber: null,
+                            submissionDate: null,
+                            executionDate: null,
+                          },
                         },
-                      },
-                    ]
-                  : [],
-                examined: pending ? 1 : 0,
-              },
-            });
+                      ]
+                    : [],
+                  examined: pending ? 1 : 0,
+                },
+              });
+            }
+            throw new Error(`Unexpected API ${url.pathname}`);
+          });
+          const page = await context.newPage();
+          page.on("pageerror", (error) => errors.push(error.message));
+          await page.goto(`${origin}/safes/1/${safe}`);
+          await page
+            .getByTestId("portfolio-usd-value")
+            .filter({ hasText: nativeMode === "large" ? "≈$10,280.00" : "≈$280.00" })
+            .waitFor();
+          await page
+            .getByText("Partial value · 1 asset without a current price or balance")
+            .waitFor();
+          await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
+          if (width <= 600) {
+            const pending = await page.locator(".overview-pending-row").boundingBox();
+            assert.ok(
+              pending && pending.y + pending.height < 830,
+              "Pending preview is visible above fixed navigation",
+            );
           }
-          throw new Error(`Unexpected API ${url.pathname}`);
+          const assetRows = page.locator(
+            '[data-testid="token-row"], [data-testid="native-asset-row"]',
+          );
+          assert.equal(
+            await assetRows.count(),
+            5,
+            "Native and token holdings share the desktop limit",
+          );
+          assert.equal(
+            await page
+              .locator(
+                '[data-testid="token-row"]:visible, [data-testid="native-asset-row"]:visible',
+              )
+              .count(),
+            width <= 600 ? 3 : 5,
+            "Native and tokens share the mobile limit",
+          );
+          assert.equal(
+            await assetRows.first().getAttribute("data-testid"),
+            nativeMode === "large" ? "native-asset-row" : "token-row",
+          );
+          assert.equal(
+            await page.getByTestId("native-asset-row").count(),
+            nativeMode === "large" ? 1 : 0,
+            "Dust never displaces higher-value tokens; a large native holding ranks first",
+          );
+          assert.equal(
+            await page.getByTestId("token-row").first().getAttribute("data-token"),
+            tokens[6],
+          );
+          await page.waitForFunction(
+            () => !document.body.textContent?.includes("Importing transaction pages:"),
+          );
+          const geometry = await page.evaluate(() => ({
+            viewport: innerWidth,
+            width: document.documentElement.scrollWidth,
+            height: document.documentElement.scrollHeight,
+            bottom: document.querySelector(".overview-workspace")?.getBoundingClientRect().bottom,
+          }));
+          assert.ok(
+            geometry.width <= geometry.viewport + 1,
+            `${width}: horizontal overflow ${JSON.stringify(geometry)}`,
+          );
+          await page.screenshot({
+            path: `${output}/${engine.name()}-${width}${nativeMode === "zero" ? "" : `-${nativeMode}`}.png`,
+            fullPage: true,
+          });
+          if (width === 1280)
+            assert.ok(
+              (geometry.bottom ?? Infinity) < 900,
+              `Desktop overview fits viewport ${JSON.stringify(geometry)}`,
+            );
+          await page.getByRole("link", { name: "View all assets" }).focus();
+          const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
+          assert.ok(
+            focused && (width > 600 || focused.y + focused.height < 830),
+            `Focused last asset action clears fixed navigation ${width}: ${JSON.stringify(focused)}`,
+          );
+          const before = reads.filter((path) => path === "/api/token").length;
+          const pricesBeforeNavigation = reads.filter(
+            (path) => path === "/api/asset-prices",
+          ).length;
+          await page.getByRole("link", { name: "View all assets" }).click();
+          await page.waitForURL(/\/assets$/);
+          await page.waitForFunction(() => document.activeElement?.id === "tracked-token-heading");
+          assert.equal(
+            await page.evaluate(
+              () =>
+                document.activeElement?.id === "tracked-token-heading" ||
+                document.activeElement?.getAttribute("data-testid") === "account-assets-nav",
+            ),
+            true,
+            `Assets navigation focuses its destination, not ${await page.evaluate(() => document.activeElement?.tagName)}`,
+          );
+          assert.equal(await page.getByTestId("token-row").count(), 8);
+          await page.getByTestId("asset-details").first().click();
+          await page.getByTestId("native-exact-balance").waitFor();
+          await page.getByTestId("asset-details").first().click();
+          assert.equal(
+            reads.filter((path) => path === "/api/token").length,
+            before,
+            "Navigation reuses observations",
+          );
+          await page.getByRole("link", { name: "Overview", exact: true }).click();
+          assert.equal(
+            reads.filter((path) => path === "/api/asset-prices").length,
+            pricesBeforeNavigation,
+            "Navigation preserves the source and quote owner",
+          );
+          await page.getByTestId("receive-transaction").click();
+          await page.getByRole("dialog").waitFor();
+          await page.keyboard.press("Escape");
+          await page.locator(".overview-pending-row").click();
+          await page.waitForURL(new RegExp(proposal.safeTxHash));
+          assert.deepEqual(errors, []);
+          evidence.push({ engine: engine.name(), nativeMode, width, geometry, tokenReads: before });
+          await context.close();
         });
-        const page = await context.newPage();
-        page.on("pageerror", (error) => errors.push(error.message));
-        await page.goto(`${origin}/safes/1/${safe}`);
-        await page.getByTestId("portfolio-usd-value").filter({ hasText: "≈$280.00" }).waitFor();
-        await page
-          .getByText("Partial value · 1 asset without a current price or balance")
-          .waitFor();
-        await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
-        if (width <= 600) {
-          const pending = await page.locator(".overview-pending-row").boundingBox();
-          assert.ok(
-            pending && pending.y + pending.height < 830,
-            "Pending preview is visible above fixed navigation",
-          );
-        }
-        assert.equal(await page.getByTestId("token-row").count(), 5);
-        assert.equal(
-          await page.locator('[data-testid="token-row"]:visible').count(),
-          width <= 600 ? 3 : 5,
-        );
-        assert.equal(
-          await page.getByTestId("token-row").first().getAttribute("data-token"),
-          tokens[6],
-        );
-        await page.waitForFunction(
-          () => !document.body.textContent?.includes("Importing transaction pages:"),
-        );
-        const geometry = await page.evaluate(() => ({
-          viewport: innerWidth,
-          width: document.documentElement.scrollWidth,
-          height: document.documentElement.scrollHeight,
-          bottom: document.querySelector(".overview-workspace")?.getBoundingClientRect().bottom,
-        }));
-        assert.ok(
-          geometry.width <= geometry.viewport + 1,
-          `${width}: horizontal overflow ${JSON.stringify(geometry)}`,
-        );
-        await page.screenshot({ path: `${output}/${engine.name()}-${width}.png`, fullPage: true });
-        if (width === 1280)
-          assert.ok(
-            (geometry.bottom ?? Infinity) < 900,
-            `Desktop overview fits viewport ${JSON.stringify(geometry)}`,
-          );
-        await page.getByRole("link", { name: "View all assets" }).focus();
-        const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
-        assert.ok(
-          focused && (width > 600 || focused.y + focused.height < 830),
-          `Focused last asset action clears fixed navigation ${width}: ${JSON.stringify(focused)}`,
-        );
-        const before = reads.filter((path) => path === "/api/token").length;
-        const pricesBeforeNavigation = reads.filter((path) => path === "/api/asset-prices").length;
-        await page.getByRole("link", { name: "View all assets" }).click();
-        await page.waitForURL(/\/assets$/);
-        assert.equal(await page.getByTestId("token-row").count(), 8);
-        await page.getByTestId("asset-details").first().click();
-        await page.getByTestId("native-exact-balance").waitFor();
-        await page.getByTestId("asset-details").first().click();
-        assert.equal(
-          reads.filter((path) => path === "/api/token").length,
-          before,
-          "Navigation reuses observations",
-        );
-        await page.getByRole("link", { name: "Overview", exact: true }).click();
-        assert.equal(
-          reads.filter((path) => path === "/api/asset-prices").length,
-          pricesBeforeNavigation,
-          "Navigation preserves the source and quote owner",
-        );
-        await page.getByTestId("receive-transaction").click();
-        await page.getByRole("dialog").waitFor();
-        await page.keyboard.press("Escape");
-        await page.locator(".overview-pending-row").click();
-        await page.waitForURL(new RegExp(proposal.safeTxHash));
-        assert.deepEqual(errors, []);
-        evidence.push({ engine: engine.name(), width, geometry, tokenReads: before });
-        await context.close();
-      });
-    } finally {
-      await browser.close();
-    }
+      } finally {
+        await browser.close();
+      }
+    });
   });
   console.log(JSON.stringify(evidence, null, 2));
 } finally {

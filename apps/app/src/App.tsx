@@ -4134,7 +4134,16 @@ export function App() {
                             )
                               return;
                             event.preventDefault();
+                            const destination = event.currentTarget.pathname;
                             showAccountSection("assets");
+                            requestAnimationFrame(() => {
+                              const heading = document.getElementById("tracked-token-heading");
+                              if (
+                                window.location.pathname === destination &&
+                                heading?.getClientRects().length
+                              )
+                                heading.focus();
+                            });
                           }}
                         >
                           View all assets <Icon name="arrowRight" size={14} />
