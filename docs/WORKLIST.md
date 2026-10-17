@@ -136,6 +136,11 @@ the 24 browser cases now include zero, dust and large native balances.
       current-owner eligibility and execution receipts.
 - [ ] Add a concise transaction timeline with source-qualified creation/signature
       dates, publication records, checked receipts, failures and replacement conflicts.
+- [ ] Make imported activity easier to scan using existing source dates: compact
+      pending ages and History date groups, with an explicit unknown-date state.
+      Keep nonce ordering and source provenance; a reported date must not imply a
+      verified receipt. Cover invalid/future dates, timezone boundaries and mobile
+      reflow without new API reads.
 - [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
       with origin/chain/method permissions and revocation.
 - [ ] After durable cold-link retrieval, add optional transaction context,
