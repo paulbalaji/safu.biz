@@ -294,6 +294,7 @@ try {
             await page.getByTestId("inbox-search").fill("");
             const before = await page.locator(".inbox-row time").first().textContent();
             await page.clock.fastForward(60_000);
+            await frames(page);
             assert.notEqual(await page.locator(".inbox-row time").first().textContent(), before);
             const aged = await page.locator(".inbox-row time").first().textContent();
             await page.evaluate(() => {
@@ -553,6 +554,8 @@ try {
             });
             page.on("popup", (candidate) => rememberPopupEvent("opener-popup", candidate));
             const popupPromise = context.waitForEvent("page");
+            // Observe rejection while click is pending; await the original promise below.
+            void popupPromise.catch(() => undefined);
             let popup: Page;
             try {
               await link.click({ modifiers: ["ControlOrMeta"] });
