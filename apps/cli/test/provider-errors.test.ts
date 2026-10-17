@@ -138,6 +138,7 @@ async function provider(
     | "invalid-hash"
     | "invalid-receipt"
     | "invalid-receipt-gas",
+  safeState: { nonce?: bigint; hash?: `0x${string}` } = {},
 ) {
   await writeFile(
     preload,
@@ -161,7 +162,7 @@ globalThis.fetch=async (_input,init)=>{
  else if(method==='eth_call') {
   if(mode==='contract-check') return failure();
   const {functionName}=decodeFunctionData({abi:safeAbi,data:params[0].data});
-  const values={VERSION:'1.5.0',nonce:0n,getOwners:[${JSON.stringify(account.address)}],getThreshold:1n,getTransactionHash:${JSON.stringify(proposal.safeTxHash)},execTransaction:true};
+  const values={VERSION:'1.5.0',nonce:${safeState.nonce ?? 0n}n,getOwners:[${JSON.stringify(account.address)}],getThreshold:1n,getTransactionHash:${JSON.stringify(safeState.hash ?? proposal.safeTxHash)},execTransaction:true};
   result=encodeFunctionResult({abi:safeAbi,functionName,result:values[functionName]});
  }
  else if(method==='eth_getTransactionReceipt') {
@@ -214,6 +215,41 @@ function expectNoProviderText(stdout: string, stderr: string) {
 }
 
 describe("provider errors at real CLI process boundaries", () => {
+  it("signs an imported queued proposal against the current owner snapshot", async () => {
+    const queued = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, nonce: "1" },
+    });
+    await writeFile(proposalFile, JSON.stringify(queued));
+    await provider("after-submit", { nonce: 0n, hash: queued.safeTxHash });
+    const result = run(argsFor("sign"));
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(`Signed ${queued.safeTxHash} as ${account.address}`);
+    expect(JSON.parse(await readFile(outputFile, "utf8"))).toEqual([
+      {
+        owner: account.address,
+        signature: await account.signTypedData(safeTypedData(queued)),
+      },
+    ]);
+    const calls = await methods();
+    expect(calls.filter((method) => method === "eth_call")).toHaveLength(5);
+    expect(calls.some((method) => method.startsWith("eth_send"))).toBe(false);
+  });
+
+  it("refuses a consumed proposal without writing an approval", async () => {
+    await provider("after-submit", { nonce: 1n });
+    const result = run(argsFor("sign"));
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Proposal nonce 0 has been consumed");
+    await expect(access(outputFile)).rejects.toThrow();
+    const calls = await methods();
+    expect(calls.filter((method) => method === "eth_call")).toHaveLength(5);
+    expect(calls.some((method) => method.startsWith("eth_send"))).toBe(false);
+  });
+
   it.each(["execute", "publication-publish"] as const)(
     "%s refuses a malformed submitted hash without displaying it or sending again",
     async (command) => {

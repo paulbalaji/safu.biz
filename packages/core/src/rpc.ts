@@ -63,11 +63,22 @@ export const apiErrorSchema = z.strictObject({
 export type SafeStateSnapshot = z.infer<typeof safeStateSchema>;
 export type ProposalInspectionSnapshot = z.infer<typeof proposalInspectionSchema>;
 export type ConfiguredChains = z.infer<typeof configuredChainsSchema>;
+export type ProposalNonceRelation = "stale" | "current" | "queued";
 export type SafeRpcClient = Pick<PublicClient, "getChainId" | "getBlockNumber" | "readContract">;
 export type SafeState = Omit<SafeStateSnapshot, "blockNumber" | "nonce"> & {
   blockNumber: bigint;
   nonce: bigint;
 };
+
+/** Classify a canonical proposal nonce against a freshly observed Safe nonce. */
+export function proposalNonceRelation(
+  proposalNonce: SafeProposal["transaction"]["nonce"],
+  currentSafeNonce: SafeStateSnapshot["nonce"],
+): ProposalNonceRelation {
+  const proposed = BigInt(decimalSchema.parse(proposalNonce));
+  const current = BigInt(decimalSchema.parse(currentSafeNonce));
+  return proposed < current ? "stale" : proposed === current ? "current" : "queued";
+}
 
 export class SafeReadError extends Error {
   constructor(

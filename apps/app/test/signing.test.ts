@@ -97,6 +97,23 @@ describe("wallet approval context", () => {
       "eth_chainId",
     ]);
   });
+  it("signs a queued proposal and accepts it becoming current during the wallet prompt", async () => {
+    const mocked = await approvalProvider();
+    const inspect = vi
+      .fn(async () => inspection)
+      .mockResolvedValueOnce({ ...inspection, nonce: "6", nonceMatches: false })
+      .mockResolvedValueOnce(inspection);
+    const result = await signOwnerProposal({
+      provider: mocked.injected,
+      proposal,
+      wallet,
+      inspect,
+      isCurrent: () => true,
+    });
+    expect(result.signature.owner).toBe(owner.address);
+    expect(result.inspection.nonce).toBe("7");
+    expect(inspect).toHaveBeenCalledTimes(2);
+  });
   it("refuses a native prefixed-hash approval returned from typed signing without another method", async () => {
     const mocked = provider();
     const raw = await owner.signMessage({ message: { raw: proposal.safeTxHash } });
@@ -160,7 +177,7 @@ describe("wallet approval context", () => {
     const mocked = await approvalProvider();
     const inspect = vi
       .fn(async () => inspection)
-      .mockResolvedValueOnce(inspection)
+      .mockResolvedValueOnce({ ...inspection, nonce: "6", nonceMatches: false })
       .mockResolvedValueOnce({ ...inspection, nonce: "8", nonceMatches: false });
     await expect(
       signOwnerProposal({

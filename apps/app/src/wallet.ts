@@ -10,7 +10,7 @@ import { createClient, custom, getAddress, type Address, type EIP1193Provider } 
 import { signTypedData } from "viem/actions";
 import { z } from "zod";
 import { AppError } from "./api.js";
-import { assertInspection } from "./proposals.js";
+import { assertApprovalInspection } from "./proposals.js";
 
 export interface WalletIdentity {
   account: Address;
@@ -71,7 +71,7 @@ export async function signOwnerProposal(context: SignContext) {
   ensureCurrent();
   const before = await context.inspect();
   ensureCurrent();
-  assertInspection(context.proposal, before);
+  assertApprovalInspection(context.proposal, before);
   assertWallet(context.wallet, await walletIdentity(context.provider), context.proposal, before);
   ensureCurrent();
   const wallet = createClient({ transport: custom(context.provider, { retryCount: 0 }) });
@@ -83,7 +83,7 @@ export async function signOwnerProposal(context: SignContext) {
   // Owner state can change while the wallet prompt is open. Recheck it before exporting approval.
   const after = await context.inspect();
   ensureCurrent();
-  assertInspection(context.proposal, after);
+  assertApprovalInspection(context.proposal, after);
   assertWallet(context.wallet, await walletIdentity(context.provider), context.proposal, after);
   const signature = ownerSignatureSchema.parse({ owner: context.wallet.account, signature: raw });
   // A typed-data request must return its own scheme, even though imported approvals

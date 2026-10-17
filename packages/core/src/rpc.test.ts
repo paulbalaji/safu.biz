@@ -15,6 +15,7 @@ import {
   inspectProposal,
   MAX_SAFE_OWNERS,
   proposalInspectionSchema,
+  proposalNonceRelation,
   readSafeState,
   safeStateSchema,
   serializeProposalInspection,
@@ -80,6 +81,16 @@ function fixture(
 }
 
 describe("shared Safe RPC reads", () => {
+  it("classifies canonical proposal nonces without relying on inspection flags", () => {
+    const maximum = ((1n << 256n) - 1n).toString();
+    expect(proposalNonceRelation("0", "1")).toBe("stale");
+    expect(proposalNonceRelation("7", "7")).toBe("current");
+    expect(proposalNonceRelation("8", "7")).toBe("queued");
+    expect(proposalNonceRelation(maximum, maximum)).toBe("current");
+    expect(proposalNonceRelation(maximum, (BigInt(maximum) - 1n).toString())).toBe("queued");
+    expect(() => proposalNonceRelation("01", "1")).toThrow(/canonical/);
+    expect(() => proposalNonceRelation((1n << 256n).toString(), "1")).toThrow(/uint256/);
+  });
   it("requires bounded native currency metadata in public chain responses", () => {
     const chain = {
       chainId: 137,

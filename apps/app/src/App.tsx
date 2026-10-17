@@ -33,6 +33,7 @@ import {
   analyzeTransaction,
   isAdministrativeIntentKind,
   createTokenTransferProposal,
+  proposalNonceRelation,
   type SafeTokenSnapshot,
   type ContractAbiEvidence,
   browserExecutionPolicyReason,
@@ -1916,11 +1917,12 @@ export function App() {
         setView("review");
         navigation.commit(safeRoute(next, "transactions", "pending", next.safeTxHash));
         setInspection(state);
+        const nonceRelation = proposalNonceRelation(next.transaction.nonce, state.nonce);
         // An already verified EOA approval still binds the same canonical hash.
-        // Retain it only when the fresh account snapshot still admits that owner/nonce.
+        // Retain it only while the nonce is not consumed and the snapshot still admits its owner.
         if (
           previousSignature &&
-          state.nonceMatches &&
+          nonceRelation !== "stale" &&
           state.owners.includes(previousSignature.owner)
         ) {
           setSignature(previousSignature);
@@ -1940,9 +1942,11 @@ export function App() {
         setChainId(String(next.chainId));
         setAddress(next.safe);
         setFeedback(
-          state.nonceMatches
+          nonceRelation === "current"
             ? "Transaction checked against the Safe. Review all fields before approval."
-            : `Nonce conflict: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Prepare a new proposal.`,
+            : nonceRelation === "queued"
+              ? `Queued transaction checked: proposal nonce ${next.transaction.nonce}, current Safe ${state.nonce}. Review the queued assumptions before approval.`
+              : `Nonce consumed: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Safu will not request another approval or execute it.`,
         );
         if (imported?.activity) activityOpening.current = undefined;
       };
@@ -2655,6 +2659,29 @@ export function App() {
     executionPlan?.proposal.safeTxHash === proposal?.safeTxHash
       ? executionPlan?.simulation.nativeBatchRuntime
       : inspection?.nativeBatchRuntime;
+  const matchingInspection =
+    proposal &&
+    inspection?.safe === proposal.safe &&
+    inspection.chainId === proposal.chainId &&
+    inspection.contractHash === proposal.safeTxHash
+      ? inspection
+      : undefined;
+  const approvalNonceRelation =
+    proposal && matchingInspection
+      ? proposalNonceRelation(proposal.transaction.nonce, matchingInspection.nonce)
+      : undefined;
+  const executionNonceReason = proposal
+    ? !matchingInspection
+      ? "Refresh the account check before simulating execution."
+      : approvalNonceRelation === "queued"
+        ? `This queued proposal cannot execute until Safe nonce ${proposal.transaction.nonce} is current.`
+        : approvalNonceRelation === "stale"
+          ? `Safe nonce ${proposal.transaction.nonce} has been consumed. This proposal cannot execute.`
+          : !matchingInspection.nonceMatches ||
+              matchingInspection.nonce !== proposal.transaction.nonce
+            ? "Refresh the inconsistent nonce check before simulating execution."
+            : undefined
+    : undefined;
   const walletWrongChain =
     wallet !== undefined && proposal !== undefined && wallet.chainId !== proposal.chainId;
   const walletNotOwner =
@@ -2668,7 +2695,8 @@ export function App() {
     walletBusy ||
     collectingApprovals ||
     pending !== undefined ||
-    inspection?.nonceMatches === false;
+    approvalNonceRelation === undefined ||
+    approvalNonceRelation === "stale";
   const busy = pending !== undefined || collectingApprovals;
 
   const peerEntries =
@@ -2790,13 +2818,6 @@ export function App() {
     setApprovalOwner(owner);
     navigation.commit(safeRoute(safe, "transactions", kind, hash, owner));
   }
-  const matchingInspection =
-    proposal &&
-    inspection?.safe === proposal.safe &&
-    inspection.chainId === proposal.chainId &&
-    inspection.contractHash === proposal.safeTxHash
-      ? inspection
-      : undefined;
   const quorumCollected =
     matchingInspection !== undefined &&
     proposal !== undefined &&
@@ -2826,18 +2847,15 @@ export function App() {
           ? "Connect a wallet to pay network fees. It does not need to be a Safe owner."
           : wallet.chainId !== proposal.chainId
             ? "Connect your wallet on the proposal network."
-            : !inspection ||
-                inspection.safe !== proposal.safe ||
-                inspection.chainId !== proposal.chainId ||
-                inspection.contractHash !== proposal.safeTxHash ||
-                inspection.nonce !== proposal.transaction.nonce ||
-                !inspection.nonceMatches
-              ? "Refresh the account check and resolve any nonce conflict."
-              : executionSignatures.length < inspection.threshold
-                ? "Collect the current owner quorum before simulating execution."
-                : collectingApprovals || pending !== undefined
-                  ? "Finish the current action first."
-                  : undefined));
+            : executionNonceReason
+              ? executionNonceReason
+              : !matchingInspection
+                ? "Refresh the account check before simulating execution."
+                : executionSignatures.length < matchingInspection.threshold
+                  ? "Collect the current owner quorum before simulating execution."
+                  : collectingApprovals || pending !== undefined
+                    ? "Finish the current action first."
+                    : undefined));
 
   useEffect(() => {
     if (
@@ -3145,6 +3163,13 @@ export function App() {
             An approval from this wallet is already in the collection.
           </p>
         )}
+        {matchingInspection && approvalNonceRelation === "queued" && (
+          <p className="field-note" data-testid="queued-approval-assumption">
+            Queued transaction: proposal nonce {proposal.transaction.nonce}; Safe currently{" "}
+            {matchingInspection.nonce}. Earlier transactions are not applied to this review and may
+            change owners or threshold.
+          </p>
+        )}
         <div className="owner-approval-buttons">
           {!wallet && (
             <button
@@ -3167,7 +3192,9 @@ export function App() {
               disabled={signBlocked || walletApprovalCollected}
               onClick={() => void sign()}
             >
-              Approve in wallet{" "}
+              {approvalNonceRelation === "queued"
+                ? "Approve queued transaction"
+                : "Approve in wallet"}{" "}
               <span>
                 <Icon name="arrowUpRight" />
               </span>
@@ -4822,9 +4849,15 @@ export function App() {
                   <p className="eyebrow">TRANSACTION REVIEW</p>
                   <h1 tabIndex={-1}>Review transaction</h1>
                 </div>
-                {inspection && (
-                  <span className={`quiet-badge${inspection.nonceMatches ? "" : " conflict"}`}>
-                    {inspection.nonceMatches ? "Hash checked" : "Nonce conflict"}
+                {matchingInspection && approvalNonceRelation && (
+                  <span
+                    className={`quiet-badge${approvalNonceRelation === "stale" ? " conflict" : ""}`}
+                  >
+                    {approvalNonceRelation === "current"
+                      ? "Hash checked"
+                      : approvalNonceRelation === "queued"
+                        ? "Queued transaction"
+                        : "Nonce consumed"}
                   </span>
                 )}
               </div>
@@ -5025,9 +5058,11 @@ export function App() {
                       : "Current owner approvals are not checked. Refresh the account check."}
                     {matchingInspection &&
                       !quorumCollected &&
-                      (!matchingInspection.nonceMatches ||
-                        matchingInspection.nonce !== proposal.transaction.nonce) &&
-                      " This proposal's nonce is not current."}
+                      approvalNonceRelation === "queued" &&
+                      " This queued proposal cannot execute until its nonce is current."}
+                    {matchingInspection &&
+                      approvalNonceRelation === "stale" &&
+                      " This proposal's nonce has been consumed."}
                   </p>
                   {signature && (
                     <div className="approval-success">

@@ -55,10 +55,12 @@ the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
       implement a bounded per-Safe SQLite Durable Object archive with capture-local
-      pages, exact-hash retrieval, fixed retention and late-write fencing. The isolated
-      implementation passed full functional Cloudflare qualification, but 350 ms
-      maximum CPU exceeded its 250 ms gate. Further persistence/cleanup work and
-      renewed qualification are required before activation; no public archive is active.
+      pages, exact-hash retrieval, fixed retention and late-write fencing. An earlier
+      source passed functional Cloudflare qualification, but 350 ms maximum
+      CPU exceeded its 250 ms gate. Current persistence/cleanup optimizations have
+      local evidence; fresh full qualification is still required. Timing-record
+      association and cleanup checks must also pass before activation; no public
+      archive is active.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
@@ -163,8 +165,17 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Allow owner approvals for imported future-nonce proposals while refusing
       consumed nonces. Share numeric policy between app and CLI; keep execution
       strictly current, fresh owner checks, exact-hash isolation and visible queued
-      assumptions. Implementation and local signature/Anvil controls passed;
-      independent review, integration, protected CI and release remain.
+      assumptions. Implementation, independent core/generalist and integration
+      review, full local checks, signature/Anvil controls and Chromium/WebKit
+      quorum fixtures passed. Final restack, protected CI and release remain.
+- [ ] Add guided owner add/replace/remove and threshold changes in Settings,
+      producing a literal Safe self-call through the normal Review flow. Preserve
+      linked-list owner order and refuse policy drift, including same-nonce module
+      changes, before signing or submitting. Show requested threshold explicitly;
+      never adapt signed calldata or promise an atomic owner-set snapshot. Require
+      independent ABI/all-release contract oracles, held-response/browser controls
+      and an owned local execution with fresh policy readback. Research and design
+      are complete; implementation and all delivery gates remain.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
@@ -191,6 +202,18 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] After durable cold-link retrieval, add optional transaction context,
       opt-in reminders and reusable payment/batch templates. Keep confidential notes
       out of public chain/bucket records.
+- [ ] Compact the mobile account shell before adding more Overview content.
+      Preserve account context, Your Safes/New actions, all warnings and fixed
+      navigation; reduce repeated heading/status space so portfolio, pending work
+      and the first asset are reachable earlier. The current 390px fixture starts
+      portfolio at 336px and leaves its first asset below navigation. Require
+      two-engine geometry, long-name/warning variants and unchanged read ledgers.
+- [ ] Carry structured recipient/spender/target context into Overview transaction
+      previews, using existing chain-scoped contacts and exact addresses. Avoid
+      parsing display strings, unbounded administrative arguments or new lookups.
+- [ ] Evaluate concise portfolio observation context from accepted balance blocks
+      and price timestamps. Mixed observations need honest ranges; retain this
+      only if responsive review confirms it improves clarity without excess copy.
 - [ ] Continue visual passes over every route: density, typography, hover/focus,
       modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
       Safe workflows without importing upselling or irrelevant technical controls.

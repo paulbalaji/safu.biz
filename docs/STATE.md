@@ -16,6 +16,14 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- App and CLI owner approval accept current or future nonces and refuse consumed
+  nonces through one numeric policy. Queued assumptions stay visible; execution
+  and ordinary simulation remain strictly current. A matching own signature and
+  download marker survive refresh only while unconsumed and still owned.
+  Independent core/generalist and integration reviews, full local checks, genuine
+  signature/owned-Anvil controls and Chromium/WebKit quorum fixtures passed.
+  Final restack, protected CI, release and physical-wallet proof remain.
+
 - Home has compact saved-Safe selectors and a cross-Safe inbox over existing local
   snapshots, with exact transaction links, reference search, bounded summaries and
   explicit source coverage. Fresh storage guards cover replacements/removal; large

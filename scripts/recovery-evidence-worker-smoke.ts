@@ -384,7 +384,7 @@ async function main() {
         if (futureNonce) {
           const owner = owners[index - 1];
           assert.ok(owner);
-          // Deliberate future-nonce fixture signature. Existing CLI sign intentionally refuses it.
+          // Construct future-nonce recovery evidence directly; execution must still refuse it.
           await writeFile(
             file,
             JSON.stringify([
@@ -633,7 +633,7 @@ async function main() {
     assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
     const report = {
       qualification:
-        "Owned local Osaka Anvil, actual CLI publications and signing, official Safe1.5 singleton/proxy, original MIT stateless publishers, actual Worker/default RPC/browser, unrelated public-dev payer and genuine2of3EOA quorum. Future signatures deliberately signed using owned devEOAs because the ordinary CLI refuses future nonce signing. Original producer inputs deleted before browser import. Offline evidence history remains unverified despite fresh authority. No public deployment/transaction, provider mocks, edge CPU or physical wallet proof.",
+        "Owned local Osaka Anvil, actual CLI publications and signing, official Safe1.5 singleton/proxy, original MIT stateless publishers, actual Worker/default RPC/browser, unrelated public-dev payer and genuine2of3EOA quorum. Future signatures are produced directly by owned dev EOAs so retained-evidence recovery remains independent of CLI queued-signing behavior. Original producer inputs deleted before browser import. Offline evidence history remains unverified despite fresh authority. No public deployment/transaction, provider mocks, edge CPU or physical wallet proof.",
       browser: result,
       main: { proposal: primary, evidenceBytes: mainEvidence.evidenceBytes },
       future: { proposal: future, evidenceBytes: futureEvidence.evidenceBytes },

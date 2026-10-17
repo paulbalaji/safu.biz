@@ -1,6 +1,7 @@
 import {
   safeStateSchema,
   createProposal,
+  proposalNonceRelation,
   type SafeProposal,
   type SafeStateSnapshot,
   type ProposalInspectionSnapshot,
@@ -65,7 +66,7 @@ export function callProposal(
   }
 }
 
-export function assertInspection(proposal: SafeProposal, inspection: ProposalInspectionSnapshot) {
+function assertInspectionIdentity(proposal: SafeProposal, inspection: ProposalInspectionSnapshot) {
   if (
     inspection.chainId !== proposal.chainId ||
     getAddress(inspection.safe) !== proposal.safe ||
@@ -75,11 +76,29 @@ export function assertInspection(proposal: SafeProposal, inspection: ProposalIns
       "The account check does not match this proposal. Inspect the transaction again.",
     );
   }
+}
+
+export function assertInspection(proposal: SafeProposal, inspection: ProposalInspectionSnapshot) {
+  assertInspectionIdentity(proposal, inspection);
   if (!inspection.nonceMatches || inspection.nonce !== proposal.transaction.nonce) {
     throw new AppError(
       `This proposal uses nonce ${proposal.transaction.nonce}, but the Safe is now at nonce ${inspection.nonce}. Prepare a new proposal.`,
     );
   }
+}
+
+export function assertApprovalInspection(
+  proposal: SafeProposal,
+  inspection: ProposalInspectionSnapshot,
+) {
+  assertInspectionIdentity(proposal, inspection);
+  const relation = proposalNonceRelation(proposal.transaction.nonce, inspection.nonce);
+  if (relation === "stale") {
+    throw new AppError(
+      `This proposal uses nonce ${proposal.transaction.nonce}, but the Safe has advanced to nonce ${inspection.nonce}. This proposal can no longer be approved.`,
+    );
+  }
+  return relation;
 }
 
 export function downloadJson(filename: string, value: unknown, space: 0 | 2 = 2) {

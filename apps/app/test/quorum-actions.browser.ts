@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, webkit, type Browser, type BrowserContext, type Page } from "playwright";
 import {
   browserSimulationRequestSchema,
   createProposal,
@@ -22,6 +22,13 @@ import { privateKeyToAccount } from "viem/accounts";
 // controlled API/wallet responses. This does not prove EVM execution or inclusion.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
+const engineName = process.env.SAFU_QUORUM_BROWSER ?? "chromium";
+if (engineName !== "chromium" && engineName !== "webkit")
+  throw new Error("SAFU_QUORUM_BROWSER must be chromium or webkit");
+const engine = engineName === "webkit" ? webkit : chromium;
+// macOS WebKit uses Option-Tab to visit all clickable controls; plain Tab skips buttons.
+// https://support.apple.com/guide/safari/cpsh003/mac
+const forwardTab = engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 const output = process.env.SAFU_QUORUM_SCREENSHOTS;
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error("Set SAFU_QUORUM_SCREENSHOTS to an absolute scratch directory outside the repo");
@@ -68,17 +75,17 @@ const walletCalls: string[] = [];
 let account = payer.address;
 let chain = 31337;
 let rejectSignature = false;
-let mode: "current" | "stale" | "unknown" | "removed" | "inconsistent" = "current";
+let mode: "current" | "future" | "stale" | "unknown" | "removed" | "inconsistent" = "current";
 const snapshot = (next: SafeProposal) => ({
   chainId: next.chainId,
   safe: next.safe,
   version: "1.5.0",
   blockNumber: "123",
-  nonce: mode === "stale" || mode === "inconsistent" ? "8" : "7",
+  nonce: mode === "future" ? "6" : mode === "stale" || mode === "inconsistent" ? "8" : "7",
   owners: mode === "removed" ? [alice.address, payer.address] : [alice.address, bob.address],
   threshold: 2,
   contractHash: next.safeTxHash,
-  nonceMatches: mode !== "stale",
+  nonceMatches: mode === "current" || mode === "removed" || mode === "inconsistent",
 });
 const server = createServer(async (request, response) => {
   try {
@@ -106,7 +113,7 @@ await once(server, "listening");
 const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let browser: Browser | undefined;
 const measurements: unknown[] = [];
 
 async function frames(page: Page) {
@@ -409,7 +416,7 @@ async function geometry(page: Page, complete: boolean) {
 }
 
 try {
-  browser = await chromium.launch();
+  browser = await engine.launch();
   const context = await browser.newContext({
     viewport: { width: 390, height: 900 },
     acceptDownloads: true,
@@ -518,7 +525,7 @@ try {
     const keyboard: (string | null)[] = [];
     await [0, 1].reduce<Promise<void>>(async (previous) => {
       await previous;
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(forwardTab);
       keyboard.push(
         await page.evaluate(
           () =>
@@ -688,6 +695,93 @@ try {
   } finally {
     await ownerContext.close();
   }
+  mode = "future";
+  const queuedExportContext = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  try {
+    const page = await start(queuedExportContext);
+    await page.getByText("Queued transaction", { exact: true }).waitFor();
+    assert.match(
+      await page.getByTestId("queued-approval-assumption").innerText(),
+      /proposal nonce 7; Safe currently 6.*Earlier transactions are not applied.*owners or threshold/s,
+    );
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    await connect(page, false);
+    assert.match(
+      await page.getByTestId("execution-actions").innerText(),
+      /queued proposal cannot execute until Safe nonce 7 is current/,
+    );
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+      false,
+      "Queued approval copy does not overflow the narrow review",
+    );
+    await page.screenshot({ path: resolve(output, "queued-approval-390.png"), fullPage: true });
+    const walletStart = walletCalls.length;
+    await page.getByTestId("sign-proposal").click();
+    await page.getByRole("heading", { name: /Owner signature verified/ }).waitFor();
+    assert.deepEqual(
+      walletCalls.slice(walletStart).filter((method) => /sign/i.test(method)),
+      ["eth_signTypedData_v4"],
+      "Queued approval uses one typed-data request",
+    );
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "1 / 2");
+    const downloaded = page.waitForEvent("download");
+    await page.getByTestId("export-signature").click();
+    const downloadedPath = await (await downloaded).path();
+    assert.ok(downloadedPath);
+    assert.deepEqual(JSON.parse(await readFile(downloadedPath, "utf8")), signatures.slice(0, 1));
+    await page
+      .getByTestId("approval-message")
+      .filter({ hasText: "Approval file downloaded" })
+      .waitFor();
+    await refresh(page);
+    await page.getByRole("heading", { name: /Owner signature verified/ }).waitFor();
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+    assert.equal(
+      await page.getByTestId("review-exit-dialog").count(),
+      0,
+      "A downloaded same-hash queued approval retains its exit marker after refresh",
+    );
+    await page.close();
+  } finally {
+    await queuedExportContext.close();
+  }
+  const queuedLifecycleContext = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+  });
+  try {
+    const page = await start(queuedLifecycleContext);
+    await connect(page, false);
+    await page.getByTestId("sign-proposal").click();
+    await page.getByRole("heading", { name: /Owner signature verified/ }).waitFor();
+    await refresh(page);
+    await page.getByRole("heading", { name: /Owner signature verified/ }).waitFor();
+    assert.equal(await page.getByTestId("queued-approval-assumption").count(), 1);
+    mode = "current";
+    await refresh(page);
+    await page.getByText("Hash checked", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: /Owner signature verified/ }).waitFor();
+    assert.equal(await page.getByTestId("queued-approval-assumption").count(), 0);
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    mode = "stale";
+    await refresh(page);
+    await page.getByTestId("approval-stale").waitFor();
+    assert.equal(await page.getByRole("heading", { name: /Owner signature verified/ }).count(), 0);
+    assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
+    assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    assert.match(
+      await page.getByTestId("execution-actions").innerText(),
+      /nonce 7 has been consumed/,
+    );
+    await page.close();
+  } finally {
+    mode = "current";
+    await queuedLifecycleContext.close();
+  }
   const rejectedContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
   try {
     rejectSignature = true;
@@ -722,7 +816,7 @@ try {
     );
     await frames(page);
     await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(forwardTab);
     assert.equal(
       await page
         .getByTestId("transaction-data-disclosure")
@@ -732,7 +826,7 @@ try {
       "Keyboard can inspect transaction data before retrying approval",
     );
     assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(forwardTab);
     assert.equal(
       await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
       "sign-proposal",
@@ -763,6 +857,16 @@ try {
   }
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
+  assert.equal(
+    walletCalls.filter((method) => method === "eth_signTypedData_v4").length,
+    3,
+    "Two queued approvals and one rejected current approval each use one typed-data request",
+  );
+  assert.equal(
+    walletCalls.filter((method) => method === "eth_sendTransaction").length,
+    1,
+    "Only the existing explicit current-nonce execution is submitted",
+  );
   console.log(
     "Quorum actions browser checks passed (controlled API/wallet, genuine local EOA signatures; no EVM execution claim).",
   );
@@ -776,6 +880,10 @@ try {
   }
   await writeFile(
     resolve(output, "results.json"),
-    JSON.stringify({ measurements, ledger, walletCalls, errors, unexpected }, null, 2) + "\n",
+    JSON.stringify(
+      { engine: engineName, measurements, ledger, walletCalls, errors, unexpected },
+      null,
+      2,
+    ) + "\n",
   );
 }

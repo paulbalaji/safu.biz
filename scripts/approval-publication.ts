@@ -20,7 +20,6 @@ import {
   publicationReferenceSchema,
   safeAbi,
   safeTransactionArgs,
-  safeTypedData,
   type OwnerSignature,
   type PublicationReference,
   type SafeProposal,
@@ -358,7 +357,7 @@ async function main() {
         ),
       };
     }
-    async function publish(label: string, input: SafeProposal, signatureKeys?: number[]) {
+    async function publish(label: string, input: SafeProposal) {
       const originalDirectory = join(directory, `${label}-original`);
       await mkdir(originalDirectory);
       const proposalFile = join(originalDirectory, "proposal.json");
@@ -387,36 +386,9 @@ async function main() {
       const references: PublicationReference[] = [];
       async function publishRecord(index: number) {
         const signatureFile = join(originalDirectory, `owner-${index}.json`);
-        if (signatureKeys) {
-          if (index === 1) {
-            cli(
-              [
-                "sign",
-                "--proposal",
-                proposalFile,
-                "--rpc-url",
-                rpcUrl,
-                "--out",
-                join(originalDirectory, "refused-future-signature.json"),
-              ],
-              { key: devKey(1), failure: /nonce does not match/ },
-            );
-            assert.equal(
-              (await readdir(originalDirectory)).includes("refused-future-signature.json"),
-              false,
-            );
-          }
-          const key = signatureKeys[index - 1];
-          assert.ok(key !== undefined);
-          const owner = mnemonicToAccount(mnemonic, { addressIndex: key });
-          // Deliberate future-nonce witness: existing CLI sign correctly refuses future nonces.
-          await writeJson(signatureFile, [
-            { owner: owner.address, signature: await owner.signTypedData(safeTypedData(input)) },
-          ]);
-        } else
-          cli(["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", signatureFile], {
-            key: devKey(index),
-          });
+        cli(["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", signatureFile], {
+          key: devKey(index),
+        });
         const entries = signaturesSchema.parse(JSON.parse(await readFile(signatureFile, "utf8")));
         assert.equal(entries.length, 1);
         records.push(...entries);
@@ -559,7 +531,15 @@ async function main() {
 
     const removalSafe = await newSafe("removed-owner");
     const future = proposal(removalSafe, "1");
-    const futurePublished = await publish("future", future, [1, 2]);
+    const futureOracle = await client.readContract({
+      address: removalSafe,
+      abi: safeAbi,
+      functionName: "getTransactionHash",
+      args: [...safeTransactionArgs(future.transaction), 1n],
+    });
+    assert.equal(future.safeTxHash, futureOracle);
+    const futurePublished = await publish("future", future);
+    assert.equal(futurePublished.before.nonce, 0n, "Queued CLI approvals precede nonce advance");
     const removal = createProposal({
       chainId: 31337,
       safe: removalSafe,

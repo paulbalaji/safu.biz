@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
+  proposalNonceRelation,
   validateOwnerSignatures,
   type OwnerSignature,
   type ProposalInspectionSnapshot,
@@ -55,8 +56,10 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   const current = snapshotFor(proposal, inspection);
   const snapshotKey = snapshotIdentity(current);
   const available = current !== undefined;
-  const nonceCurrent =
-    current?.nonceMatches === true && current.nonce === proposal.transaction.nonce;
+  const nonceRelation = current
+    ? proposalNonceRelation(proposal.transaction.nonce, current.nonce)
+    : undefined;
+  const nonceCurrent = nonceRelation === "current" && current?.nonceMatches === true;
   const combined = ownSignature
     ? [ownSignature, ...entries.filter((entry) => entry.owner !== ownSignature.owner)]
     : entries;
@@ -237,10 +240,22 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           ? `${included.length} current-owner ${included.length === 1 ? "approval" : "approvals"} checked against block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
           : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
       </p>
-      {!nonceCurrent && current && (
+      {nonceRelation === "queued" && current && (
+        <p className="collection-stale" data-testid="approval-queued">
+          Queued nonce {proposal.transaction.nonce}; the Safe is currently at {current.nonce}.
+          Collected approvals do not establish executability.
+        </p>
+      )}
+      {nonceRelation === "stale" && current && (
         <p className="collection-stale" data-testid="approval-stale">
-          This proposal uses nonce {proposal.transaction.nonce}; the account snapshot uses{" "}
-          {current.nonce}. It is not current. Downloaded approvals do not establish executability.
+          This proposal uses consumed nonce {proposal.transaction.nonce}; the Safe is currently at{" "}
+          {current.nonce}. Safu will not request another approval or execute it. Existing approval
+          files remain available here.
+        </p>
+      )}
+      {nonceRelation === "current" && !nonceCurrent && current && (
+        <p className="collection-stale" data-testid="approval-stale">
+          The account check reports inconsistent nonce evidence. Refresh before executing.
         </p>
       )}
       {current && (

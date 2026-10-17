@@ -491,7 +491,7 @@ export async function runRecoveryEvidenceWorkerBrowser(
     await execute.close();
     const future = await freshPage("198.51.100.153");
     await reviewed(future, input.futureEvidence);
-    await future.getByTestId("approval-stale").waitFor();
+    await future.getByTestId("approval-queued").waitFor();
     assert.equal(await future.getByTestId("sign-proposal").isDisabled(), true);
     assert.equal(await future.getByTestId("simulate-execution").isDisabled(), true);
     assert.equal(

@@ -131,7 +131,10 @@ Send → Review → Approval flow prepares a single call. Preparation and inspec
 errors stay beside Review, retain inputs, and clear on editing or retry. Advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
-and signature JSON used by the CLI. Import other owners’ approval files to verify,
+and signature JSON used by the CLI. Owners can approve imported current or future
+nonces; consumed nonces are refused. Queued approvals use current ownership and
+do not apply earlier transactions, which can change owners or threshold. Simulation
+and execution still require the current nonce. Import other owners’ approval files to verify,
 deduplicate, remove and download a combined collection. Counts reflect the displayed
 account snapshot, not a promise of execution; refresh before continuing. Collection
 is local to the open review and is lost on leaving or reloading, so download first.
