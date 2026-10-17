@@ -63,9 +63,10 @@ the 24 browser cases now include zero, dust and large native balances.
       reads but failed the CPU budget (749 ms maximum against 250 ms). Delta shard
       writes and metadata-only scheduling reduced the next maximum to 492 ms;
       persistence and expiry/physical cleanup passed. A native SHA-256 private
-      replay digest removes measured remaining work without changing Safe hashes;
-      independent review passed. Requalification,
-      final CI/release and activation remain pending; no public archive is active.
+      replay digest reduced the actual maximum to 211 ms without changing Safe
+      hashes. Independent review passed; mixed-version preview routing exposed a
+      fixture-clock regression. Complete requalification, final CI/release and
+      activation remain pending; no public archive is active.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent

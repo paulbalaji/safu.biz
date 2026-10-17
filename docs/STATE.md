@@ -17,9 +17,12 @@ verification gates. It does not attest a deployed public-chain account.
   exceeded the 250 ms CPU budget (749 ms maximum). Changed-shard persistence,
   metadata-only expiry scheduling reduced the next maximum to 492 ms, while
   persistence and expiry/physical cleanup passed. Native SHA-256 private replay
-  digests remove remaining measured work; canonical Safe EIP-712/Keccak validation
-  and limits remain unchanged. Production bindings are disabled; requalification,
-  final CI, deployment and live recovery are pending.
+  digests reduced the next actual maximum to 211 ms, with every named critical
+  operation observed and no CPU-budget failure. A fixture-clock regression during
+  mixed-version preview routing prevented the complete redeploy/cleanup campaign;
+  that gate remains pending. Canonical Safe EIP-712/Keccak validation and limits are
+  unchanged. Production bindings are disabled; final CI, deployment and live recovery
+  also remain pending.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI

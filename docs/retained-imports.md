@@ -79,9 +79,15 @@ gate prompted the persistence changes above. A second run passed 232 seed, ten
 redeploy and 41 expiry/physical-cleanup requests, but maximum-calldata appends still
 peaked at 492 ms. Its preview and both namespaces were also deleted and read back
 as absent. Native replay digests address that measured remaining work; local
-timing improvements do not qualify the production runtime. A new exact-source
-remote run must establish the CPU budget, fixed-expiry physical cleanup and
-deletion before activation.
+timing improvements alone do not qualify the production runtime. The next actual
+run observed every named critical operation, peaked at 211 ms and had no CPU-budget
+failure. Its redeploy read campaign stopped on a fixture-clock regression: preview
+routing served an older top-level version after a newer one had advanced the test
+clock, correctly triggering the object's monotonic-clock refusal. Its preview and
+both namespaces were deleted and read back as absent. Fixing fixture phase
+coordination and completing the exact-source redeploy/physical-cleanup campaign
+remain activation gates. Product clocks remain platform time; native three-process
+restart evidence is distinct from hot-object persistence across Cloudflare deploys.
 
 Internal writes require a capture-specific capability in the Authorization header
 and an expected generation. Seal and cancel advance that generation and stop
