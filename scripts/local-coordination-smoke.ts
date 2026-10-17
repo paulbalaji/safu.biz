@@ -188,6 +188,16 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     };
     snapshotFailure?: string;
   }[] = [];
+  const routeFailures: {
+    cohort: string;
+    url: string;
+    atMs: number;
+    error: string;
+    receiptObservations?: unknown;
+    publicationObservations?: unknown;
+    pageErrors: string[];
+    abortError?: string;
+  }[] = [];
   const receiptResponses = new Map<Request, { status: number; atMs: number }>();
   const contextClosing = new Map<string, number>();
   const verifiedPublications = new Map<Hex, { cohort: string; atMs: number }>();
@@ -514,78 +524,84 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           completedAtMs?: number;
         }[] = [];
         Reflect.set(globalThis, "__safuPublicationFetchObservations", publicationObservations);
-        function inspectError(
-          response: Response,
-          observation: (typeof publicationObservations)[number],
-        ) {
-          const declared = response.headers.get("content-length");
-          if (declared !== null && (!/^[0-9]+$/.test(declared) || Number(declared) > 4096)) {
-            observation.readError = "Error body exceeds the declared diagnostic limit";
-            observation.completedAtMs = Date.now() - runStartedAt;
-            return;
-          }
-          let cloned: Response;
-          try {
-            cloned = response.clone();
-          } catch (error) {
-            observation.readError = error instanceof Error ? error.message : String(error);
-            observation.completedAtMs = Date.now() - runStartedAt;
-            return;
-          }
-          const body = cloned.body;
-          if (!body) {
-            observation.readError = "Error body is unavailable";
-            observation.completedAtMs = Date.now() - runStartedAt;
-            return;
-          }
-          const reader = body.getReader();
-          const bytes = new Uint8Array(4096);
-          let size = 0;
-          async function read(remaining: number): Promise<string> {
-            if (observation.readError || remaining <= 0)
-              throw new Error("Error body exceeds its diagnostic chunk/deadline limit");
-            const chunk = await reader.read();
-            if (chunk.done)
-              return new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(0, size));
-            if (chunk.value.byteLength > bytes.byteLength - size)
-              throw new Error("Error body exceeds its streamed diagnostic limit");
-            bytes.set(chunk.value, size);
-            size += chunk.value.byteLength;
-            return read(remaining - 1);
-          }
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          void Promise.race([
-            read(64),
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error("Error body diagnostic timed out")), 2000);
-            }),
-          ])
-            .then((text) => {
-              const payload: unknown = JSON.parse(text);
-              if (
-                payload === null ||
-                typeof payload !== "object" ||
-                !("error" in payload) ||
-                payload.error === null ||
-                typeof payload.error !== "object" ||
-                !("code" in payload.error) ||
-                typeof payload.error.code !== "string" ||
-                payload.error.code.length > 128
-              )
-                throw new Error("Error body has no bounded code");
-              observation.code = payload.error.code;
-            })
-            .catch((error: unknown) => {
-              observation.readError = error instanceof Error ? error.message : String(error);
-              void reader.cancel().catch((cancelError: unknown) => {
-                observation.readError += `; cancellation: ${cancelError instanceof Error ? cancelError.message : String(cancelError)}`;
-              });
-            })
-            .finally(() => {
-              clearTimeout(timer);
+        // Object methods stay self-contained when tsx serializes this browser script.
+        // Named nested functions acquire an out-of-scope esbuild __name helper.
+        const observer = {
+          inspectError(response: Response, observation: (typeof publicationObservations)[number]) {
+            const declared = response.headers.get("content-length");
+            if (declared !== null && (!/^[0-9]+$/.test(declared) || Number(declared) > 4096)) {
+              observation.readError = "Error body exceeds the declared diagnostic limit";
               observation.completedAtMs = Date.now() - runStartedAt;
-            });
-        }
+              return;
+            }
+            let cloned: Response;
+            try {
+              cloned = response.clone();
+            } catch (error) {
+              observation.readError = error instanceof Error ? error.message : String(error);
+              observation.completedAtMs = Date.now() - runStartedAt;
+              return;
+            }
+            const body = cloned.body;
+            if (!body) {
+              observation.readError = "Error body is unavailable";
+              observation.completedAtMs = Date.now() - runStartedAt;
+              return;
+            }
+            const reader = body.getReader();
+            const bytes = new Uint8Array(4096);
+            let size = 0;
+            const stream = {
+              async read(remaining: number): Promise<string> {
+                if (observation.readError || remaining <= 0)
+                  throw new Error("Error body exceeds its diagnostic chunk/deadline limit");
+                const chunk = await reader.read();
+                if (chunk.done)
+                  return new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(0, size));
+                if (chunk.value.byteLength > bytes.byteLength - size)
+                  throw new Error("Error body exceeds its streamed diagnostic limit");
+                bytes.set(chunk.value, size);
+                size += chunk.value.byteLength;
+                return stream.read(remaining - 1);
+              },
+            };
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            void Promise.race([
+              stream.read(64),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                  () => reject(new Error("Error body diagnostic timed out")),
+                  2000,
+                );
+              }),
+            ])
+              .then((text) => {
+                const payload: unknown = JSON.parse(text);
+                if (
+                  payload === null ||
+                  typeof payload !== "object" ||
+                  !("error" in payload) ||
+                  payload.error === null ||
+                  typeof payload.error !== "object" ||
+                  !("code" in payload.error) ||
+                  typeof payload.error.code !== "string" ||
+                  payload.error.code.length > 128
+                )
+                  throw new Error("Error body has no bounded code");
+                observation.code = payload.error.code;
+              })
+              .catch((error: unknown) => {
+                observation.readError = error instanceof Error ? error.message : String(error);
+                void reader.cancel().catch((cancelError: unknown) => {
+                  observation.readError += `; cancellation: ${cancelError instanceof Error ? cancelError.message : String(cancelError)}`;
+                });
+              })
+              .finally(() => {
+                clearTimeout(timer);
+                observation.completedAtMs = Date.now() - runStartedAt;
+              });
+          },
+        };
         window.fetch = (resource, init) => {
           const resourceUrl =
             typeof resource === "string"
@@ -614,7 +630,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
             return originalFetch(resource, init).then((response) => {
               observation.status = response.status;
               // Clone only bounded contention errors. Receipt and successful bodies stay untouched.
-              if ([409, 429].includes(response.status)) inspectError(response, observation);
+              if ([409, 429].includes(response.status))
+                observer.inspectError(response, observation);
               return response;
             });
           }
@@ -669,74 +686,110 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       { runStartedAt: started },
     );
     await page.route("**/*", async (route) => {
-      if (new URL(route.request().url()).origin === origin) {
-        if (new URL(route.request().url()).pathname === "/api/publications/receipt") {
-          const expected = z
-            .object({ transactionHash: digest, calldataHash: digest })
-            .parse(route.request().postDataJSON());
-          const text = await page.evaluate(() =>
-            sessionStorage.getItem("safu.publication-submission.v1"),
-          );
-          assert.ok(text, "The accepted hash is persisted before receipt work starts");
-          const retained = z
-            .object({
-              status: z.literal("submitted"),
-              transactionHash: digest,
-              calldataHash: digest,
-            })
-            .parse(JSON.parse(text));
-          assert.equal(retained.transactionHash, expected.transactionHash);
-          assert.equal(retained.calldataHash, expected.calldataHash);
-          const visibleVerifiedHashes = await page
-            .locator('[data-testid="verified-publication"] code:visible')
-            .allTextContents();
-          assert.ok(
-            visibleVerifiedHashes.every((value) => value.trim() === retained.transactionHash),
-            "A new pending publication must not reuse another transaction's verified banner",
-          );
-          acceptedBeforeReceipt.push(retained.transactionHash);
-          receiptRequests.push(retained.transactionHash);
-          if (!heldReceipt) {
-            heldReceipt = { hash: retained.transactionHash, elapsedMs: 0 };
-            const holdStarted = Date.now();
-            // Passive delay only: the actual Worker handles the original request.
-            // A discovery render must not abort/restart this accepted transaction's check.
-            await delay(3500);
-            heldReceipt.elapsedMs = Date.now() - holdStarted;
-            const currentText = await page.evaluate(() =>
+      try {
+        if (new URL(route.request().url()).origin === origin) {
+          if (new URL(route.request().url()).pathname === "/api/publications/receipt") {
+            const expected = z
+              .object({ transactionHash: digest, calldataHash: digest })
+              .parse(route.request().postDataJSON());
+            const text = await page.evaluate(() =>
               sessionStorage.getItem("safu.publication-submission.v1"),
             );
+            assert.ok(text, "The accepted hash is persisted before receipt work starts");
+            const retained = z
+              .object({
+                status: z.literal("submitted"),
+                transactionHash: digest,
+                calldataHash: digest,
+              })
+              .parse(JSON.parse(text));
+            assert.equal(retained.transactionHash, expected.transactionHash);
+            assert.equal(retained.calldataHash, expected.calldataHash);
+            const visibleVerifiedHashes = await page
+              .locator('[data-testid="verified-publication"] code:visible')
+              .allTextContents();
             assert.ok(
-              currentText,
-              "The accepted hash remains saved throughout a held receipt check",
+              visibleVerifiedHashes.every((value) => value.trim() === retained.transactionHash),
+              "A new pending publication must not reuse another transaction's verified banner",
             );
-            assert.deepEqual(JSON.parse(currentText), JSON.parse(text));
-            const heldObservations: unknown = await page.evaluate(() =>
-              Reflect.get(globalThis, "__safuReceiptFetchObservations"),
-            );
-            const heldFetch = z
-              .array(rendererReceiptSchema)
-              .parse(heldObservations)
-              .filter((value) => value.transactionHash === retained.transactionHash);
-            assert.equal(heldFetch.length, 1);
-            assert.equal(heldFetch[0]?.hasSignal, true);
-            assert.equal(
-              heldFetch[0]?.signalAborted,
-              false,
-              "The renderer signal must remain un-aborted during the held request",
-            );
-            assert.equal(heldFetch[0]?.rejectedAtMs, undefined);
-            assert.equal(
-              receiptRequests.filter((hash) => hash === retained.transactionHash).length,
-              1,
-              "A background update must not restart the held receipt request",
-            );
+            acceptedBeforeReceipt.push(retained.transactionHash);
+            receiptRequests.push(retained.transactionHash);
+            if (!heldReceipt) {
+              heldReceipt = { hash: retained.transactionHash, elapsedMs: 0 };
+              const holdStarted = Date.now();
+              // Passive delay only: the actual Worker handles the original request.
+              // A discovery render must not abort/restart this accepted transaction's check.
+              await delay(3500);
+              heldReceipt.elapsedMs = Date.now() - holdStarted;
+              const currentText = await page.evaluate(() =>
+                sessionStorage.getItem("safu.publication-submission.v1"),
+              );
+              assert.ok(
+                currentText,
+                "The accepted hash remains saved throughout a held receipt check",
+              );
+              assert.deepEqual(JSON.parse(currentText), JSON.parse(text));
+              const heldObservations: unknown = await page.evaluate(() =>
+                Reflect.get(globalThis, "__safuReceiptFetchObservations"),
+              );
+              const heldFetch = z
+                .array(rendererReceiptSchema)
+                .parse(heldObservations)
+                .filter((value) => value.transactionHash === retained.transactionHash);
+              assert.equal(
+                heldFetch.length,
+                1,
+                `Exactly one renderer signal must track held receipt ${retained.transactionHash}; raw observations: ${JSON.stringify(heldObservations)}; page errors: ${JSON.stringify(errors)}`,
+              );
+              assert.equal(heldFetch[0]?.hasSignal, true);
+              assert.equal(
+                heldFetch[0]?.signalAborted,
+                false,
+                "The renderer signal must remain un-aborted during the held request",
+              );
+              assert.equal(heldFetch[0]?.rejectedAtMs, undefined);
+              assert.equal(
+                receiptRequests.filter((hash) => hash === retained.transactionHash).length,
+                1,
+                "A background update must not restart the held receipt request",
+              );
+            }
           }
+          await route.continue();
+        } else {
+          external.push(route.request().url());
+          await route.abort();
         }
-        await route.continue();
-      } else {
-        external.push(route.request().url());
-        await route.abort();
+      } catch (error) {
+        // Playwright does not propagate rejected async route handlers to the main flow.
+        // Retain evidence and abort the request so the awaited UI operation fails normally.
+        const failure: (typeof routeFailures)[number] = {
+          cohort,
+          url: route.request().url(),
+          atMs: Date.now() - started,
+          error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+          pageErrors: [...errors],
+        };
+        routeFailures.push(failure);
+        errors.push(`Route assertion failed: ${failure.error}`);
+        try {
+          const observations = await page.evaluate(() => ({
+            receipt: Reflect.get(globalThis, "__safuReceiptFetchObservations"),
+            publication: Reflect.get(globalThis, "__safuPublicationFetchObservations"),
+          }));
+          failure.receiptObservations = observations.receipt;
+          failure.publicationObservations = observations.publication;
+        } catch (observationError) {
+          errors.push(
+            `Route diagnostics unavailable: ${observationError instanceof Error ? observationError.message : String(observationError)}`,
+          );
+        }
+        try {
+          await route.abort();
+        } catch (abortError) {
+          failure.abortError =
+            abortError instanceof Error ? abortError.message : String(abortError);
+        }
       }
     });
     let authorityRequests = 0;
@@ -1321,6 +1374,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           heldReceipt,
           receiptRequests,
           failedReceiptRequests,
+          routeFailures,
           rendererValidatedArtifacts,
           rendererReceipts: [...rendererReceipts],
           verifiedPublications: [...verifiedPublications],
@@ -1360,6 +1414,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
         checkpoints,
         spamCase,
         failedReceiptRequests,
+        routeFailures,
         rendererValidatedArtifacts,
         rendererReceipts: [...rendererReceipts],
         heldReceipt,
@@ -1382,6 +1437,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           heldReceipt,
           receiptRequests,
           failedReceiptRequests,
+          routeFailures,
           rendererValidatedArtifacts,
           rendererReceipts: [...rendererReceipts],
           verifiedPublications: [...verifiedPublications],
