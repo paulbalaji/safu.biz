@@ -18,8 +18,16 @@ import {
   type SafeImportPage,
 } from "@safu/core/safe-import";
 import { readSafeImportPage } from "./safe-import.js";
+import type { RetainedImportBindings } from "./retained-import-worker.js";
+import {
+  RetainedImportClient,
+  newRetainedImportCursor,
+  retainedImportTransport,
+  type RetainedImportCursor,
+  type RetainedImportTransport,
+} from "./retained-import-client.js";
 
-export interface ImportJobEnv {
+export interface ImportJobEnv extends RetainedImportBindings {
   SAFE_API_KEY?: string;
   SAFE_IMPORT_JOBS?: DurableObjectNamespace;
 }
@@ -39,6 +47,8 @@ export interface ImportJobRecord {
   explanations: { hash: string; explanation?: ProposalExplanation }[];
   nextStart: number;
   lease?: { id: string; until: number };
+  /** Private archive capability/cursor; never serialized by status(). */
+  retention?: RetainedImportCursor;
 }
 export interface ImportJobAdmission {
   register(expires: number): Promise<boolean>;
@@ -65,6 +75,10 @@ const startSchema = z.strictObject({
 const encoder = new TextEncoder();
 const RECORD_BYTES = IMPORT_JOB_LIMITS.storedBytes - 8192;
 const size = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+const sourceSize = (job: ImportJobRecord) => {
+  const { retention: _retention, ...source } = job;
+  return size(source);
+};
 const sameScope = (a: ImportJobScope, b: ImportJobScope) =>
   a.chainId === b.chainId && a.safe === b.safe;
 const status = (job: ImportJobRecord): Omit<ImportJobPageResponse, "page"> => ({
@@ -87,6 +101,7 @@ function json(value: unknown, code = 200): Response {
 /** One selected Safe, one bounded source page per persisted alarm. No Safe authority. */
 export class ImportJobController {
   private active: AbortController | undefined;
+  private readonly retention: RetainedImportClient | undefined;
   constructor(
     private readonly storage: ImportJobStorage,
     private readonly env: ImportJobEnv,
@@ -98,7 +113,37 @@ export class ImportJobController {
       release: async () => {},
     },
     private readonly jobId: string = "0".repeat(64),
-  ) {}
+    options: {
+      waitUntil?: (task: Promise<void>) => void;
+      retentionTransport?: RetainedImportTransport;
+    } = {},
+  ) {
+    const transport = options.retentionTransport ?? retainedImportTransport(env);
+    this.retention = transport
+      ? new RetainedImportClient(
+          {
+            read: () => storage.read(),
+            save: (generation, before, next) =>
+              storage.atomic(async (values) => {
+                const current = await values.read();
+                if (
+                  !current ||
+                  current.generation !== generation ||
+                  current.state === "cancelled" ||
+                  this.now() >= current.expires ||
+                  JSON.stringify(current.retention) !== JSON.stringify(before)
+                )
+                  return false;
+                await values.write({ ...current, retention: next });
+                return true;
+              }),
+          },
+          transport,
+          options.waitUntil,
+          now,
+        )
+      : undefined;
+  }
 
   async fetch(request: Request): Promise<Response> {
     try {
@@ -153,6 +198,7 @@ export class ImportJobController {
             pages: [],
             explanations: [],
             nextStart: this.now(),
+            ...(this.retention ? { retention: newRetainedImportCursor(this.now()) } : {}),
           };
           await values.write(next);
           return next;
@@ -173,13 +219,16 @@ export class ImportJobController {
         return new Response(null, { status: 404 });
       if (this.now() >= job.expires) {
         this.active?.abort();
+        this.retention?.stop();
+        this.retention?.cancel(job);
         await this.storage.clear();
         await this.admission.release();
         return new Response(null, { status: 410 });
       }
       if (request.method === "DELETE" && url.pathname === "/") {
         this.active?.abort();
-        await this.storage.atomic(async (values) => {
+        this.retention?.stop();
+        const cancelled = await this.storage.atomic(async (values) => {
           const current = await values.read();
           if (!current) return;
           const { lease: _lease, ...rest } = current;
@@ -192,8 +241,13 @@ export class ImportJobController {
             pages: [],
             explanations: [],
             attempts: 0,
+            ...(current.retention
+              ? { retention: { ...current.retention, state: "cancelled" } }
+              : {}),
           });
+          return current;
         });
+        if (cancelled) this.retention?.cancel(cancelled);
         await this.storage.alarm(job.expires);
         await this.admission.release();
         return new Response(null, { status: 204 });
@@ -250,6 +304,8 @@ export class ImportJobController {
       if (!current) return;
       if (this.now() >= current.expires) {
         this.active?.abort();
+        this.retention?.stop();
+        this.retention?.cancel(current);
         await this.storage.clear();
         await this.admission.release();
         return;
@@ -257,6 +313,7 @@ export class ImportJobController {
       if (current.state !== "running") {
         await this.storage.alarm(current.expires);
         await this.admission.release();
+        if (current.state !== "cancelled") this.retention?.wake();
         return;
       }
       const waitUntil = Math.max(current.nextStart, current.lease?.until ?? 0);
@@ -279,7 +336,7 @@ export class ImportJobController {
           return undefined;
         }
         // Reserve the maximum incoming source page before starting work; never evict retained evidence.
-        if (size(value) + IMPORT_JOB_LIMITS.responseBytes + 4096 > RECORD_BYTES) {
+        if (sourceSize(value) + IMPORT_JOB_LIMITS.responseBytes + 4096 > RECORD_BYTES) {
           await values.write({ ...value, state: "stopped", reason: "storage_limit", queue: [] });
           return undefined;
         }
@@ -295,6 +352,8 @@ export class ImportJobController {
         await this.storage.alarm(current.expires);
         const stopped = await this.storage.read();
         if (!stopped || stopped.state !== "running") await this.admission.release();
+        if (stopped && stopped.state !== "running" && stopped.state !== "cancelled")
+          this.retention?.wake();
         return;
       }
       const startAt = await this.admission.source(leased.expires);
@@ -414,14 +473,16 @@ export class ImportJobController {
           state: reason ? "stopped" : queue.length ? "running" : "complete",
           ...(reason ? { reason } : {}),
         };
-        if (size(record) > RECORD_BYTES) {
+        if (sourceSize(record) > RECORD_BYTES) {
           await values.write({ ...rest, state: "stopped", reason: "storage_limit", queue: [] });
           return;
         }
         for (const item of explanations) {
           if (record.explanations.some((entry) => entry.hash === item.hash)) continue;
           const candidate = { ...record, explanations: [...record.explanations, item] };
-          record.explanations.push(size(candidate) <= RECORD_BYTES ? item : { hash: item.hash });
+          record.explanations.push(
+            sourceSize(candidate) <= RECORD_BYTES ? item : { hash: item.hash },
+          );
         }
         await values.write(record);
       });
@@ -431,6 +492,7 @@ export class ImportJobController {
           saved.state === "running" ? Math.max(this.now() + 1, saved.nextStart) : saved.expires,
         );
         if (saved.state !== "running") await this.admission.release();
+        if (saved.state !== "cancelled") this.retention?.wake();
       }
     } catch {
       await this.storage.atomic(async (values) => {
@@ -449,6 +511,7 @@ export class ImportJobController {
       if (saved) {
         await this.storage.alarm(saved.expires);
         await this.admission.release();
+        if (saved.state !== "cancelled") this.retention?.wake();
       }
     } finally {
       this.active = undefined;
@@ -493,6 +556,7 @@ export class SafeImportJob extends DurableObject<ImportJobEnv> {
         },
       },
       ctx.id.toString(),
+      { waitUntil: (task) => ctx.waitUntil(task) },
     );
   }
   private async coordinate(action: "register" | "source" | "release", expires: number) {

@@ -12,7 +12,13 @@ import { createProposal } from "@safu/core";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
   retainedTransactionReadSchema,
+  retainedCaptureReadSchema,
 } from "@safu/core/retained-imports";
+import {
+  importJobHandleSchema,
+  importJobPageResponseSchema,
+  importJobExplanationResponseSchema,
+} from "@safu/core/import-job";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { retainedReservationSchema } from "../src/retained-import-admission.js";
 import { numberToHex, zeroAddress } from "viem";
@@ -36,6 +42,9 @@ let output = "";
 let now = Date.now();
 const firstNow = now;
 let cleanupMode = "normal";
+let stateDirectory = "state";
+let dynamicClock = false;
+let clockOffset = 0;
 async function stop() {
   const current = child;
   child = undefined;
@@ -73,15 +82,28 @@ async function start() {
         bindings: [
           { name: "SAFE_IMPORT_ARCHIVES", class_name: "RetainedArchiveObjectFixture" },
           { name: "SAFE_IMPORT_ARCHIVE_ADMISSION", class_name: "RetainedAdmissionObjectFixture" },
+          { name: "SAFE_IMPORT_JOBS", class_name: "RetainedSourceJobFixture" },
         ],
       },
       migrations: [
         {
           tag: "v1",
-          new_sqlite_classes: ["RetainedArchiveObjectFixture", "RetainedAdmissionObjectFixture"],
+          new_sqlite_classes: [
+            "RetainedArchiveObjectFixture",
+            "RetainedAdmissionObjectFixture",
+            "RetainedSourceJobFixture",
+          ],
         },
       ],
-      vars: { FIXTURE_NOW: String(now), FIXTURE_CLEANUP_MODE: cleanupMode },
+      vars: {
+        FIXTURE_NOW: String(now),
+        FIXTURE_CLEANUP_MODE: cleanupMode,
+        FIXTURE_DYNAMIC_CLOCK: dynamicClock ? "1" : "0",
+        FIXTURE_CLOCK_OFFSET: String(clockOffset),
+        SAFU_RPC_URLS_JSON: JSON.stringify({
+          "1": { name: "Synthetic", rpcUrl: "http://127.0.0.1:9" },
+        }),
+      },
     }),
   );
   const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
@@ -101,7 +123,7 @@ async function start() {
       "--port",
       String(port),
       "--persist-to",
-      join(directory, "state"),
+      join(directory, stateDirectory),
     ],
     { cwd: directory, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -224,6 +246,270 @@ async function runAlarm() {
   const response = await post("/admission/fixture/alarm", {});
   assert.equal(response.status, 204, `${await response.text()} ${output}`);
 }
+const sourcePrivateSchema = z.strictObject({
+  sourceRequests: z.number().int().nonnegative(),
+  record: z
+    .object({
+      state: z.enum(["running", "complete", "stopped", "cancelled"]),
+      generation: z.number().int(),
+      pages: z.array(safeImportPageSchema),
+      retention: z
+        .object({
+          captureId: z.uuid(),
+          capability: z.uuid(),
+          reservationId: z.uuid().optional(),
+          state: z.string(),
+          pages: z.number().int(),
+          generation: z.number().int(),
+        })
+        .optional(),
+    })
+    .nullable(),
+});
+async function sourcePrivate(id: string) {
+  const response = await fetch(`${origin}/fixture/jobs/${id}`);
+  assert.equal(response.status, 200);
+  return sourcePrivateSchema.parse(await response.json());
+}
+async function eventually<T>(
+  read: () => Promise<T>,
+  ready: (value: T) => boolean,
+  message: string,
+  milliseconds = 4000,
+): Promise<T> {
+  const deadline = Date.now() + milliseconds;
+  async function attempt(): Promise<T> {
+    const value = await read();
+    if (ready(value)) return value;
+    if (Date.now() >= deadline) throw new Error(`${message}: ${JSON.stringify(value)} ${output}`);
+    await delay(80);
+    return attempt();
+  }
+  return attempt();
+}
+async function sourceIngressProof() {
+  await stop();
+  stateDirectory = "ingress-state";
+  dynamicClock = true;
+  clockOffset = 0;
+  now = Date.now();
+  cleanupMode = "normal";
+  await start();
+  const sourceProposal = (index: number) =>
+    createProposal({
+      ...scope(index),
+      transaction: {
+        to: "0x0000000000000000000000000000000000000999",
+        value: "7",
+        data: "0x12345678",
+        operation: 0,
+        nonce: "9",
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+      },
+    });
+  const opening = await post(`/archive/fixture/hold?${query(100)}&stage=begin`, {});
+  assert.equal(opening.status, 204);
+  const startedJob = await post("/api/import-jobs", scope(100));
+  assert.equal(startedJob.status, 201, `${await startedJob.clone().text()} ${output}`);
+  const handle = importJobHandleSchema.parse(await startedJob.json());
+  const beforeRelease = await eventually(
+    () => sourcePrivate(handle.jobId),
+    (value) => value.record?.state === "complete" && value.record.pages.length === 2,
+    "A held retention begin must not block the second source alarm",
+    4000,
+  );
+  assert.equal(beforeRelease.sourceRequests, 2);
+  assert.equal((await physical(100)).records, 0);
+  const expected = sourceProposal(100);
+  const publicPageResponse = await fetch(
+    `${origin}/api/import-jobs/${handle.jobId}/pages?kind=pending&offset=0`,
+    { headers: { authorization: `Bearer ${handle.capability}` } },
+  );
+  assert.equal(publicPageResponse.status, 200);
+  const publicPageText = await publicPageResponse.text();
+  const publicPage = importJobPageResponseSchema.parse(JSON.parse(publicPageText));
+  assert.equal(publicPage.state, "complete");
+  assert.deepEqual(publicPage.page?.rows[0]?.proposal, expected);
+  const explainedResponse = await fetch(
+    `${origin}/api/import-jobs/${handle.jobId}/explanations?hash=${expected.safeTxHash}`,
+    { headers: { authorization: `Bearer ${handle.capability}` } },
+  );
+  assert.equal(explainedResponse.status, 200);
+  const explained = importJobExplanationResponseSchema.parse(await explainedResponse.json());
+  assert.equal(explained.status, "available");
+  assert.deepEqual(explained.explanation?.transaction, expected.transaction);
+  assert.equal((await post(`/archive/fixture/release?${query(100)}`, {})).status, 204);
+  const sealed = await eventually(
+    () => sourcePrivate(handle.jobId),
+    (value) => value.record?.retention?.state === "complete",
+    "Native background capture did not seal",
+  );
+  assert.equal(sealed.record?.retention?.pages, 2);
+  const privateCursor = sealed.record?.retention;
+  assert.ok(privateCursor?.reservationId);
+  for (const hidden of [privateCursor.capability, privateCursor.reservationId])
+    assert.equal(publicPageText.includes(hidden), false);
+  const retainedPath = `/api/retained-imports/transactions/${expected.safeTxHash}?${query(100)}&offset=0`;
+  const retainedResponse = await fetch(`${origin}${retainedPath}`);
+  assert.equal(retainedResponse.status, 200, `${await retainedResponse.clone().text()} ${output}`);
+  const retainedText = await retainedResponse.text();
+  const retained = retainedTransactionReadSchema.parse(JSON.parse(retainedText));
+  assert.deepEqual(retained.proposal, expected);
+  assert.equal(retained.observations.length, 2);
+  for (const hidden of [privateCursor.capability, privateCursor.reservationId, handle.capability])
+    assert.equal(retainedText.includes(hidden), false);
+
+  assert.equal((await post(`/archive/fixture/hold?${query(101)}&stage=page`, {})).status, 204);
+  const cancelStart = await post("/api/import-jobs", scope(101));
+  assert.equal(cancelStart.status, 201, `${await cancelStart.clone().text()} ${output}`);
+  const cancelling = importJobHandleSchema.parse(await cancelStart.json());
+  await eventually(
+    async () => {
+      const response = await fetch(`${origin}/archive/fixture/holding?${query(101)}`);
+      return z.strictObject({ requests: z.number().int() }).parse(await response.json());
+    },
+    (value) => value.requests === 1,
+    "A native archive page must be in flight before cancellation",
+  );
+  const beforeCancel = await sourcePrivate(cancelling.jobId);
+  assert.ok(beforeCancel.record?.retention?.captureId);
+  const cancelledResponse = await fetch(`${origin}/api/import-jobs/${cancelling.jobId}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${cancelling.capability}` },
+  });
+  assert.equal(
+    cancelledResponse.status,
+    204,
+    `${await cancelledResponse.clone().text()} ${output}`,
+  );
+  await eventually(
+    async () => {
+      const response = await fetch(
+        `${origin}/api/retained-imports/captures/${beforeCancel.record?.retention?.captureId}?${query(101)}`,
+      );
+      return retainedCaptureReadSchema.parse(await response.json());
+    },
+    (value) => value.capture.state === "cancelled" && value.capture.generation === 1,
+    "Native cancellation did not fence the capture",
+  );
+  assert.equal((await post(`/archive/fixture/release?${query(101)}`, {})).status, 204);
+  await eventually(
+    async () => {
+      const response = await fetch(`${origin}/archive/fixture/holding?${query(101)}`);
+      return z.strictObject({ requests: z.number().int() }).parse(await response.json());
+    },
+    (value) => value.requests === 0,
+    "The held late page did not settle",
+  );
+  const cancelled = await sourcePrivate(cancelling.jobId);
+  assert.equal(cancelled.record?.state, "cancelled");
+  assert.deepEqual(cancelled.record?.pages, []);
+  const cancelledCapture = await fetch(
+    `${origin}/api/retained-imports/captures/${beforeCancel.record?.retention?.captureId}?${query(101)}`,
+  );
+  const fenced = retainedCaptureReadSchema.parse(await cancelledCapture.json());
+  assert.equal(fenced.capture.state, "cancelled");
+  assert.equal(fenced.capture.pages.length, 0);
+
+  assert.equal((await post(`/archive/fixture/hold?${query(102)}&stage=begin`, {})).status, 204);
+  const lateBeginStart = await post("/api/import-jobs", scope(102));
+  assert.equal(lateBeginStart.status, 201, `${await lateBeginStart.clone().text()} ${output}`);
+  const lateBeginHandle = importJobHandleSchema.parse(await lateBeginStart.json());
+  await eventually(
+    async () => {
+      const response = await fetch(`${origin}/archive/fixture/holding?${query(102)}`);
+      return z.strictObject({ requests: z.number().int() }).parse(await response.json());
+    },
+    (value) => value.requests === 1,
+    "Native begin must be held before cancellation",
+  );
+  const beforeBeginCancel = await sourcePrivate(lateBeginHandle.jobId);
+  assert.ok(beforeBeginCancel.record?.retention?.captureId);
+  assert.equal((await physical(102)).records, 0);
+  const cancelBegin = await fetch(`${origin}/api/import-jobs/${lateBeginHandle.jobId}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${lateBeginHandle.capability}` },
+  });
+  assert.equal(cancelBegin.status, 204);
+  await eventually(
+    async () => {
+      const response = await fetch(`${origin}/archive/fixture/cancellations?${query(102)}`);
+      return z.strictObject({ statuses: z.array(z.number().int()) }).parse(await response.json());
+    },
+    (value) => value.statuses.includes(404),
+    "An absent capture should refuse the first cancel fence with404",
+  );
+  assert.equal((await post(`/archive/fixture/release?${query(102)}`, {})).status, 204);
+  await eventually(
+    async () => {
+      const response = await fetch(`${origin}/archive/fixture/holding?${query(102)}`);
+      return z.strictObject({ requests: z.number().int() }).parse(await response.json());
+    },
+    (value) => value.requests === 0,
+    "Held native begin did not settle",
+  );
+  await delay(5100);
+  const lateBeginPhysical = await physical(102);
+  const lateBeginState = await sourcePrivate(lateBeginHandle.jobId);
+  assert.equal(lateBeginState.record?.state, "cancelled");
+  assert.deepEqual(lateBeginState.record?.pages, []);
+  const lateCaptureResponse = await fetch(
+    `${origin}/api/retained-imports/captures/${beforeBeginCancel.record?.retention?.captureId}?${query(102)}`,
+  );
+  const lateCapture =
+    lateCaptureResponse.status === 200
+      ? retainedCaptureReadSchema.parse(await lateCaptureResponse.json())
+      : undefined;
+  assert.ok(
+    lateBeginPhysical.records === 0 ||
+      (lateCapture?.capture.state === "cancelled" &&
+        lateCapture.capture.generation === 1 &&
+        lateCapture.capture.pages.length === 0),
+    `Native held-BEGIN cancel left an unfenced late capture: ${JSON.stringify({ physical: lateBeginPhysical, capture: lateCapture })}`,
+  );
+
+  await stop();
+  clockOffset = 11 * 60_000;
+  await start();
+  const expiredJob = await fetch(
+    `${origin}/api/import-jobs/${handle.jobId}/pages?kind=pending&offset=0`,
+    { headers: { authorization: `Bearer ${handle.capability}` } },
+  );
+  assert.equal(expiredJob.status, 410);
+  assert.equal((await sourcePrivate(handle.jobId)).record, null);
+  const recoveredResponse = await fetch(`${origin}${retainedPath}`);
+  assert.equal(
+    recoveredResponse.status,
+    200,
+    `${await recoveredResponse.clone().text()} ${output}`,
+  );
+  const recovered = retainedTransactionReadSchema.parse(await recoveredResponse.json());
+  assert.deepEqual(recovered.proposal, expected);
+  assert.deepEqual(recovered.observations, retained.observations);
+  assert.equal((await sourcePrivate(handle.jobId)).sourceRequests, 0);
+  return {
+    actualSourceJobConstructorWaitUntil: true,
+    heldSinkDoesNotBlockLaterSourcePages: true,
+    structuralExplanationBeforeRetention: true,
+    terminalCaptureSealed: true,
+    publicGatewayExactRecoveryAfterJobExpiry: true,
+    retainedSourceObservationsRecovered: 2,
+    retainedCapabilitiesHidden: true,
+    nativeCancellationLatePageFenced: true,
+    nativeCancellationLateBeginFenced: true,
+    nativeLateBeginArchiveRecords: lateBeginPhysical.records,
+    nativeLateBeginCaptureState: lateCapture?.capture.state ?? "absent",
+    sourceIngressSqliteRestarts: 1,
+    totalSqliteRestarts: 5,
+    syntheticSourceRequests:
+      beforeRelease.sourceRequests + beforeCancel.sourceRequests + beforeBeginCancel.sourceRequests,
+  };
+}
+
 try {
   await start();
   const reservedResponse = await post("/reserve", { scope: scope(), expiresAt: expiry });
@@ -358,7 +644,9 @@ try {
   assert.notEqual(replacement.reservationId, reservation.reservationId);
   assert.equal((await ledger()).records, 64);
   assert.equal(await confirm(reservation), false);
+  const ingress = await sourceIngressProof();
   const report = {
+    ...ingress,
     actualWorkerd: true,
     actualProductionWrappers: true,
     sqliteRestarts: 4,
