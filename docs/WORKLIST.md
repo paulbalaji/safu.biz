@@ -82,10 +82,12 @@ the 24 browser cases now include zero, dust and large native balances.
       serves matching assets on both HTTPS origins. Live Safe reads and canonical
       draft preview passed. Retained imports remain disabled.
 
-- [ ] Ship direct-Queue token amount formatting through the existing two-reader
-      queue/cache. The implementation and 44 browser cases cover bounded targets,
-      reactive summaries, warm navigation and held clear/hide/switch cancellation.
-      Independent review, CI and rollout remain pending.
+- [x] Ship direct-Queue token amount formatting through the existing two-reader
+      queue/cache. Forty-four browser cases cover bounded targets, reactive summaries,
+      warm navigation and held clear/hide/switch cancellation. PR #71 passed required
+      PR and exact-main checks and deployed. PR #72 then corrected mobile status
+      wrapping; Worker `1b73e542-db53-418d-93cf-3084916ccd3d` serves matching built
+      assets on both HTTPS origins, with live Safe and canonical draft reads checked.
 
 ## Next product milestones
 
@@ -114,9 +116,17 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Add draft simulation before signatures: Tenderly integration through the
       Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
       Invalidate on any changed input; separate simulated overrides from authorization.
-- [ ] Generalize batch composition beyond native payments: token and contract
-      actions, edit/reorder/duplicate, Safe Transaction Builder JSON import, per-action
-      review and whole-batch simulation. Bound encoded bytes and work.
+- [ ] Release the locally implemented mixed batch composer: two to eight native,
+      token, raw and scalar ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0
+      import and compact per-action review. Local Chromium/WebKit and Worker/Anvil
+      fixtures passed, including Safe hash, ordered effects, rollback and false-return
+      tokens. Independent review found a nested summary index defect; path binding
+      and regression tests correct it. Final review, protected CI and rollout remain.
+- [ ] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
+      contract used by an existing Safe has a source record with no direct ABI but
+      an exact 45-byte clone runtime and a source-matched implementation. Preserve
+      the signed target, same-block code association, bounded lookup and explicit
+      dispatch qualifications; use synthetic fixtures and public upstream evidence.
 - [ ] Add chain-scoped local contacts for recipients, owners and contracts across
       composition and review. Keep full addresses available and labels advisory.
 - [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by

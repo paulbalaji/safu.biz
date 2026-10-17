@@ -1,25 +1,45 @@
-# Native payment batches
+# Batch transactions
 
-Choose **Batch send** in a saved Safe to prepare two to eight native-currency
-payments. Enter each full recipient address and amount, then review the ordered
-list and total. Add, remove and move actions explicitly. Duplicate recipients
-remain separate actions. Editing the draft and returning through **Edit** require
-no RPC or wallet requests. Token and arbitrary contract batches are not part of
-this composer.
+Choose **Batch transaction** in a saved Safe to prepare two to eight ordered
+CALL actions: native payments, ERC-20 transfers, raw calldata or scalar ABI calls.
+Edit, reorder, duplicate and remove actions locally. One focused editor reuses
+observed token units or the existing source-associated ABI composer. Token metadata
+is adopted automatically only while the row, target and Safe still match; imported
+calldata does not trigger a lookup. Review freezes the exact bytes and observations.
 
-Preparation and helper-check failures appear beside Review and preserve all payment
-inputs. Correcting the draft or starting a new attempt clears the old message;
-leaving the composer prevents late results from showing in another context. Invalid
-input is refused before account inspection. Successful Review still checks the
-complete proposal and helper before offering approval.
+Each compact review row expands to full addresses, arguments and exact calldata.
+Safe configuration and renunciation requests remain visible in collapsed rows;
+nested interpretations are bound to their original action paths. Incomplete decoding
+is explicit. Decoded descriptions and token metadata do not establish identity,
+behavior, approval authority or net effects. All signed fields and export remain
+available in the complete transaction review.
 
-Amounts use strict decimal conversion to exact base units. Every payment needs
-a nonzero recipient and positive uint256 value; the total must also fit uint256.
-The shared `@safu/core/native-batch` constructor creates CALL-only entries with
-empty calldata, preserving order. It wraps them in one Safe DelegateCall with
-zero outer native value, zero Safe gas/refund fields and one nonce/hash. The
-wallet sends zero native value to the Safe; the Safe pays its own balance.
-The existing complete signed-field review and export remain available.
+Preparation and helper-check failures appear beside Review and preserve the draft.
+Editing invalidates prior inspection, simulation and approvals. Safe changes and
+navigation discard unfinished results. Invalid input is refused before inspection.
+Reordering and native/raw edits are local; token and ABI editors may start the
+bounded read-only lookups described above. No edit requests a wallet.
+
+## Transaction Builder import
+
+Import supports bounded Safe Transaction Builder **v1.0** JSON with raw calls or
+flat scalar ABI inputs. The original file and checksum provenance stay in the open
+tab. Editing marks that provenance as changed. A checksum is an integrity check,
+not trusted intent or authorization. Unsupported arrays, tuples, conflicting fields,
+invalid scope or checksum, duplicate keys and malformed inputs reject the whole
+import and preserve the current draft. No partial import or silent encoding fallback
+is used.
+
+Limits are 128 KiB of UTF-8 JSON, depth eight and 2,048 nodes; object keys are at
+most 128 characters. There must be two to eight actions. Each action has a nonzero target, operation zero
+and at most 8 KiB of calldata. The complete encoded batch is limited to 16 KiB.
+Values and their total must fit uint256. Native payment amounts use strict decimal
+conversion; token transfers use the selected observation's units.
+
+The shared `@safu/core/batch` constructor preserves the actions' exact order and
+wraps them in one Safe DelegateCall, with zero outer native value, zero Safe
+gas/refund fields and one nonce/hash. The wallet sends zero native value to the
+Safe; the Safe supplies the actions' attached value from its own balance.
 
 ## Helper identity and account state
 
@@ -65,9 +85,10 @@ not actual project entitlement, provider latency or measured billing.
 
 ## Effects and verification
 
-Recipient contracts can run receive/fallback code even though calldata is empty.
-Reviewing a native payment does not prove recipient identity, intended business
-effects, absence of reentrancy or finality. With this generated zero-gas/refund
+Recipient contracts can execute code, including receive/fallback code for native
+payments. Reviewing an action does not prove recipient identity, intended business
+effects, absence of reentrancy or finality. Token hooks, transfer fees and false
+return values can prevent the intended transfer even when the Safe reports success. With this generated zero-gas/refund
 shape, a reverted inner call makes the Safe transaction revert, rolling back EVM
 changes and its nonce. The payer still spends gas. Imported refund/gas fields can
 have different failure behavior and are never rewritten.
@@ -76,7 +97,10 @@ The local Worker/Anvil fixture uses pristine official helper runtime installed
 at the fixed address through an owned development-chain operation. It exercises
 typed recipients, exact ordered ABI fields and Safe hash oracle, genuine quorum,
 one browser submission, receipt/nonce/native effects, helper refusal, cancellation
-and rollback. That fixture operation is not a public deployment or evidence that
+and rollback. Its mixed-call fixtures independently compare the Safe contract hash,
+ordered state-dependent calls and ERC-20/native effects. A reverted later action
+rolls back earlier token/native/state changes and the nonce; a false-return token
+fixture separately demonstrates Safe success without token delivery. That fixture operation is not a public deployment or evidence that
 the helper exists on every configured network. Controlled gas comparisons are
 local observations with their own account/hash/block context, not a fee quote.
 Physical-wallet acceptance, public-chain compatibility, production rollout and

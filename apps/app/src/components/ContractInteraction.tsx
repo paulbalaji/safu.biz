@@ -18,15 +18,19 @@ import {
 } from "../contract-draft.js";
 import "./ContractInteraction.css";
 
-interface Props {
+interface InteractionProps {
   safe: SafeStateSnapshot;
   draft: ContractDraft;
   disabled: boolean;
   onChange(draft: ContractDraft): void;
   onLookupResult(draft: ContractDraft): void;
-  onReview(call: EncodedContractCall): void;
   reviewError?: string | undefined;
 }
+type Props = InteractionProps &
+  (
+    | { onReview(call: EncodedContractCall): void; onAddAction?: never }
+    | { onAddAction(call: EncodedContractCall): void; onReview?: never }
+  );
 const reasons = {
   complex_inputs: "Arrays and tuples are not supported in this form.",
   conflicting_labels: "The ABI gives conflicting input labels for this function.",
@@ -40,6 +44,7 @@ export function ContractInteraction({
   onChange,
   onLookupResult,
   onReview,
+  onAddAction,
   reviewError,
 }: Props) {
   const [pending, setPending] = useState(false);
@@ -202,7 +207,8 @@ export function ContractInteraction({
         },
         draft.evidence,
       );
-      onReview(encoded);
+      if (onAddAction) onAddAction(encoded);
+      else onReview(encoded);
     } catch (cause) {
       setPreparationError(
         cause instanceof Error
@@ -468,7 +474,7 @@ export function ContractInteraction({
           aria-describedby={displayedReviewError ? "contract-review-error" : undefined}
           disabled={disabled || pending || !selected?.supported}
         >
-          Review transaction
+          {onAddAction ? "Apply contract action" : "Review transaction"}
         </button>
       </div>
     </form>

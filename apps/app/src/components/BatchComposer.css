@@ -1,0 +1,303 @@
+.batch-composer {
+  padding: 22px;
+  min-width: 0;
+}
+.batch-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.batch-toolbar h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.batch-toolbar h2 span {
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.batch-import {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+.batch-import input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.batch-import:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.batch-announcement:empty {
+  display: none;
+}
+.batch-action-list {
+  margin: 12px 0;
+}
+.batch-action-list > li {
+  padding: 16px 0;
+}
+.batch-row-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.batch-row-heading strong {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.batch-row-heading select {
+  margin-left: auto;
+  width: auto;
+  max-width: 65%;
+  padding: 8px;
+  font-size: 12px;
+}
+.batch-row-tools {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.batch-row-tools button {
+  font-size: 11px;
+  min-height: 32px;
+}
+.batch-row-summary {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: transparent;
+  padding: 12px;
+  cursor: pointer;
+}
+.batch-row-summary span,
+.batch-row-summary small {
+  display: block;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+}
+.batch-row-summary small {
+  margin-block: 8px;
+}
+.batch-row-summary b {
+  font-size: 11px;
+}
+.batch-focused-editor {
+  min-width: 0;
+  border: 1px solid var(--line);
+  padding: 16px;
+  margin-top: 12px;
+}
+.batch-focused-editor .contract-form {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.batch-focused-editor > label,
+.batch-source label,
+.batch-action-raw label {
+  display: block;
+  margin: 14px 0 8px;
+  font-size: 12px;
+}
+.batch-focused-editor input,
+.batch-focused-editor textarea,
+.batch-source textarea,
+.batch-action-raw textarea {
+  width: 100%;
+  min-width: 0;
+}
+.batch-source {
+  border-top: 1px solid var(--line);
+  padding-block: 16px;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.batch-source p {
+  font-size: 12px;
+}
+.batch-source textarea {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.batch-action-raw {
+  margin-top: 12px;
+  width: 100%;
+}
+.batch-action-raw dd {
+  margin-left: 0;
+  overflow-wrap: anywhere;
+}
+.native-batch-review-list code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .batch-composer {
+    padding: 16px;
+  }
+  .batch-action-list .native-payment-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .batch-row-tools {
+    gap: 12px;
+  }
+  .batch-focused-editor {
+    padding: 12px;
+  }
+  .batch-toolbar .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+/* Batch rows override the native-only form's generous inherited row spacing. */
+.batch-composer .batch-action-list {
+  margin-block: 8px;
+}
+.batch-composer .batch-action-list > li {
+  padding-block: 12px;
+}
+.batch-composer .native-payment-fields {
+  gap: 12px;
+}
+.batch-composer .native-payment-fields label {
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+.batch-composer .native-payment-fields input {
+  padding-block: 10px;
+}
+.batch-composer .batch-row-summary {
+  padding: 10px;
+}
+.batch-composer .batch-row-summary small {
+  font-size: 10px;
+  letter-spacing: normal;
+}
+.batch-composer .batch-row-summary span {
+  font-size: 11px;
+  letter-spacing: normal;
+}
+.native-batch-review .native-batch-review-list > li {
+  display: block;
+  padding: 0;
+}
+.batch-review-action {
+  margin: 0;
+}
+.batch-review-action > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.batch-review-action > summary::after {
+  content: "+";
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.batch-review-action[open] > summary::after {
+  content: "−";
+}
+.batch-review-action > summary::-webkit-details-marker {
+  display: none;
+}
+.batch-review-meaning {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.batch-review-meaning strong {
+  font-size: 12px;
+}
+.batch-review-meaning code {
+  font: 11px var(--mono);
+}
+.batch-review-amount {
+  text-align: right;
+  font: 12px var(--mono);
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+.batch-review-action-details {
+  padding: 6px 0 16px 24px;
+  overflow-wrap: anywhere;
+}
+.batch-review-action-details > code {
+  display: block;
+}
+.batch-review-action-details .native-batch-label {
+  display: block;
+  margin-block: 8px;
+}
+@media (max-width: 600px) {
+  .batch-review-action > summary {
+    gap: 8px;
+  }
+  .batch-review-amount {
+    max-width: 44%;
+    font-size: 10px;
+  }
+  .batch-review-meaning strong {
+    font-size: 11px;
+  }
+  .batch-review-action-details {
+    padding-left: 0;
+  }
+}
+/* Native review rules load later; keep the mixed summaries compact regardless of module order. */
+.native-batch-review .batch-review-meaning strong {
+  margin: 0;
+  font:
+    600 12px/1.4 Arial,
+    Helvetica,
+    sans-serif;
+}
+.native-batch-review .batch-review-meaning code {
+  margin: 0;
+  font: 11px/1.4 var(--mono);
+}
+.native-batch-review .batch-review-action > summary {
+  padding-block: 10px;
+}
+.batch-critical-warning {
+  color: #765b22;
+  font-size: 10px;
+  line-height: 1.4;
+}
+@media (max-width: 600px) {
+  .native-batch-review .batch-review-action > summary {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) 12px;
+    gap: 5px 8px;
+  }
+  .batch-review-action > summary .native-batch-position {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+  .batch-review-action > summary .batch-review-meaning {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .batch-review-action > summary .batch-review-amount {
+    grid-column: 2;
+    grid-row: 2;
+    max-width: none;
+    text-align: left;
+    font-size: 11px;
+  }
+  .native-batch-review .batch-review-action > summary::after {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}

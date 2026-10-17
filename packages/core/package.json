@@ -58,6 +58,14 @@
     "./publication-jobs": {
       "types": "./dist/publication-jobs.d.ts",
       "import": "./dist/publication-jobs.js"
+    },
+    "./batch": {
+      "types": "./dist/batch.d.ts",
+      "import": "./dist/batch.js"
+    },
+    "./safe-builder": {
+      "types": "./dist/safe-builder.d.ts",
+      "import": "./dist/safe-builder.js"
     }
   },
   "scripts": {

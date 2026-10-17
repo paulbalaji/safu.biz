@@ -43,6 +43,7 @@
     "app:draft-simulation": "tsx apps/app/test/draft-simulation.browser.ts",
     "app:native-batch-worker": "tsx scripts/native-batch-worker-smoke.ts",
     "app:native-batch-feedback": "tsx apps/app/test/native-batch-feedback.browser.ts",
+    "app:mixed-batch": "tsx apps/app/test/mixed-batch.browser.ts",
     "app:recovery-evidence": "tsx apps/app/test/recovery-evidence.browser.ts",
     "app:recovery-evidence-worker": "tsx scripts/recovery-evidence-worker-smoke.ts",
     "app:quorum-actions": "tsx apps/app/test/quorum-actions.browser.ts",

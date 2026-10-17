@@ -575,6 +575,10 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     assert.ok(proofText?.includes(NATIVE_BATCH_HELPER.codeHash));
     const ordered = page.getByTestId("native-batch-payment");
     assert.equal(await ordered.count(), 2);
+    await [0, 1].reduce<Promise<void>>(async (previous, index) => {
+      await previous;
+      await ordered.nth(index).locator(".batch-review-action > summary").click();
+    }, Promise.resolve());
     await Promise.all(
       input.recipients.map(async (recipient, index) =>
         assert.equal(

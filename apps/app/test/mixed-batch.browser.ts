@@ -1,0 +1,755 @@
+import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
+import {
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+  settleAutomaticAccountReads,
+} from "./safe-import-fixture.js";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit, type Browser, type BrowserContext, type Page } from "playwright";
+import { createProposal, parseProposal, normalizeContractAbi, type SafeProposal } from "@safu/core";
+import { NATIVE_BATCH_HELPER } from "@safu/core/native-batch";
+import { getAddress, numberToHex, zeroAddress, encodeFunctionData, parseAbi, type Hex } from "viem";
+
+// Actual bundle and native browser, controlled same-origin state/helper evidence.
+// No provider truth, wallet acceptance, EVM inclusion, asset effect or finality proof.
+const project = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = resolve(process.env.SAFU_MIXED_BATCH_DIST ?? resolve(project, "apps/app/dist"));
+const output = process.env.SAFU_MIXED_BATCH_SCREENSHOTS;
+if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+  throw new Error(
+    "Set SAFU_MIXED_BATCH_SCREENSHOTS to an absolute scratch directory outside the repo",
+  );
+const reportDirectory = output;
+await mkdir(reportDirectory, { recursive: true });
+const safe = "0x1111111111111111111111111111111111111111";
+const other = "0x2222222222222222222222222222222222222222";
+const target = "0x3333333333333333333333333333333333333333";
+const recipient = "0x4444444444444444444444444444444444444444";
+const blockHash = numberToHex(123, { size: 32 });
+const word = (input: number | bigint) => BigInt(input).toString(16).padStart(64, "0");
+const tokenData = encodeFunctionData({
+  abi: parseAbi(["function transfer(address,uint256)"]),
+  functionName: "transfer",
+  args: [recipient, 1000001n],
+});
+const scalarData = encodeFunctionData({
+  abi: parseAbi(["function setValue(uint256)"]),
+  functionName: "setValue",
+  args: [9n],
+});
+const actions = [
+  { to: recipient, value: "1", data: "0x" },
+  { to: target, value: "0", data: tokenData },
+  { to: target, value: "0", data: scalarData },
+  { to: recipient, value: "0", data: "0xdeadbeef" },
+  { to: recipient, value: "1", data: "0x" },
+  { to: target, value: "0", data: tokenData },
+  { to: target, value: "0", data: scalarData },
+  { to: recipient, value: "0", data: "0xdeadbeef" },
+];
+function manualProposal(rows = actions) {
+  const packed = rows
+    .map(
+      (row) =>
+        `00${row.to.slice(2).toLowerCase()}${word(BigInt(row.value))}${word((row.data.length - 2) / 2)}${row.data.slice(2)}`,
+    )
+    .join("");
+  const data: Hex = `0x8d80ff0a${word(32)}${word(packed.length / 2)}${packed.padEnd(Math.ceil(packed.length / 64) * 64, "0")}`;
+  return createProposal({
+    chainId: 31337,
+    safe,
+    transaction: {
+      to: NATIVE_BATCH_HELPER.address,
+      value: "0",
+      data,
+      operation: 1,
+      nonce: "7",
+      safeTxGas: "0",
+      baseGas: "0",
+      gasPrice: "0",
+      gasToken: zeroAddress,
+      refundReceiver: zeroAddress,
+    },
+  });
+}
+const originalFile = JSON.stringify(
+  {
+    version: "1.0",
+    chainId: "31337",
+    createdAt: 123,
+    meta: { name: "<img src=x onerror=alert(1)>", createdFromSafeAddress: safe },
+    transactions: actions.map((action, index) =>
+      index === 2
+        ? {
+            ...action,
+            data: null,
+            contractMethod: {
+              name: "setValue",
+              payable: false,
+              inputs: [{ name: "n", type: "uint256" }],
+            },
+            contractInputsValues: { n: "9" },
+          }
+        : action,
+    ),
+  },
+  null,
+  2,
+);
+const owners = [getAddress(numberToHex(1, { size: 20 })), getAddress(numberToHex(2, { size: 20 }))];
+const errors: string[] = [],
+  external: string[] = [],
+  wallet: unknown[] = [];
+const ledger: { scenario: string; path: string }[] = [];
+const inspected: SafeProposal[] = [];
+const measurements: unknown[] = [];
+type Mode = "good" | "refusal" | "held-good" | "held-refusal";
+interface Fixture {
+  context: BrowserContext;
+  page: Page;
+  setMode(mode: Mode): void;
+  entered: Promise<void>;
+  release(): void;
+  hold(path: string): { entered: Promise<void>; release(): void };
+}
+const server = createServer(async (request, response) => {
+  try {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const file = resolve(dist, path === "/" ? "index.html" : `.${path}`);
+    assert.equal(relative(dist, file).startsWith(".."), false);
+    const mime: Record<string, string> = {
+      ".html": "text/html",
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".svg": "image/svg+xml",
+      ".woff2": "font/woff2",
+    };
+    const body = await readFile(file);
+    response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address !== "string");
+const origin = `http://127.0.0.1:${address.port}`;
+let browser: Browser;
+async function frames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+}
+function deferred() {
+  let resolvePromise: (() => void) | undefined;
+  const promise = new Promise<void>((done) => {
+    resolvePromise = done;
+  });
+  return {
+    promise,
+    resolve() {
+      assert.ok(resolvePromise);
+      resolvePromise();
+    },
+  };
+}
+async function start(name: string, width: number): Promise<Fixture> {
+  const context = await browser.newContext({ viewport: { width, height: 844 } });
+  await context.exposeFunction("unexpectedBatchWallet", (input: unknown) => {
+    wallet.push(input);
+    throw new Error("Batch feedback must not query a wallet");
+  });
+  await context.addInitScript(
+    (input) => {
+      localStorage.setItem(
+        "safu.saved-safes.v1",
+        JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: input }),
+      );
+      Reflect.set(window, "ethereum", {
+        on() {},
+        removeListener() {},
+        request(value: unknown) {
+          const bridge: unknown = Reflect.get(window, "unexpectedBatchWallet");
+          if (typeof bridge !== "function") throw new Error("Missing wallet ledger");
+          return bridge(value);
+        },
+      });
+    },
+    [
+      { chainId: 31337, safe, name: "Treasury" },
+      { chainId: 31337, safe: other, name: "Operations" },
+    ],
+  );
+  let mode: Mode = "good";
+  const holds = new Map<
+    string,
+    { entered: ReturnType<typeof deferred>; released: ReturnType<typeof deferred> }
+  >();
+  const entered = deferred(),
+    held = deferred();
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      external.push(url.origin);
+      await route.abort();
+      return;
+    }
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    assert.ok(
+      ledger.filter((entry) => entry.scenario === name).length < 32,
+      "Finite per-case API budget",
+    );
+    ledger.push({ scenario: name, path: url.pathname });
+    const hold = holds.get(url.pathname);
+    if (hold) {
+      holds.delete(url.pathname);
+      hold.entered.resolve();
+      await hold.released.promise;
+    }
+    if (url.pathname === "/api/token") {
+      assert.deepEqual([...url.searchParams.keys()].sort(), ["address", "chainId", "token"]);
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("address"), safe);
+      assert.ok([target, recipient].includes(url.searchParams.get("token") ?? ""));
+      return route.fulfill({
+        json: {
+          chainId: 31337,
+          safe,
+          token: url.searchParams.get("token"),
+          blockNumber: "123",
+          blockHash,
+          balance: "9999999",
+          decimals: 6,
+          symbol: "USD<untrusted>",
+        },
+      });
+    }
+    if (url.pathname === "/api/contract-abi") {
+      assert.deepEqual([...url.searchParams.keys()].sort(), ["address", "chainId"]);
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("address"), target);
+      return route.fulfill({
+        json: {
+          ...normalizeContractAbi([
+            {
+              type: "function",
+              name: "setValue",
+              inputs: [{ name: "n", type: "uint256" }],
+              outputs: [],
+              stateMutability: "nonpayable",
+            },
+          ]),
+          schemaVersion: "safu.contract-abi.v1",
+          chainId: 31337,
+          address: target,
+          blockNumber: "123",
+          blockHash,
+          runtimeCodeHash: numberToHex(1, { size: 32 }),
+          source: {
+            provider: "sourcify",
+            matchId: "1",
+            runtimeMatch: "exact_match",
+            retrievedAt: "2026-10-17T00:00:00Z",
+            verifiedAt: "2025-01-01T00:00:00Z",
+          },
+        },
+      });
+    }
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        json: {
+          chains: [
+            {
+              chainId: 31337,
+              name: "Local fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    const state = {
+      chainId: 31337,
+      safe: url.searchParams.get("address") ?? safe,
+      blockNumber: "123",
+      version: "1.5.0",
+      nonce: "7",
+      owners,
+      threshold: 2,
+    };
+    if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+    if (url.pathname === "/api/balance")
+      return route.fulfill({
+        json: {
+          chainId: state.chainId,
+          safe: state.safe,
+          blockNumber: state.blockNumber,
+          balance: "1000000000000000000",
+        },
+      });
+    if (url.pathname === "/api/proposal/inspect") {
+      const input = parseProposal(route.request().postDataJSON());
+      inspected.push(input);
+      const responseMode = mode;
+      if (responseMode.startsWith("held")) {
+        entered.resolve();
+        await held.promise;
+      }
+      if (responseMode.endsWith("refusal"))
+        return route.fulfill({
+          status: 422,
+          json: {
+            error: {
+              code: "unsupported_batch_runtime",
+              message:
+                "The required native batch helper runtime could not be verified at this snapshot",
+            },
+          },
+        });
+      return route.fulfill({
+        json: {
+          ...state,
+          safe: input.safe,
+          contractHash: input.safeTxHash,
+          nonceMatches: true,
+          nativeBatchRuntime: {
+            chainId: 31337,
+            address: NATIVE_BATCH_HELPER.address,
+            codeHash: NATIVE_BATCH_HELPER.codeHash,
+            blockNumber: "123",
+            blockHash,
+          },
+        },
+      });
+    }
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/safe-import")
+      return route.fulfill({ json: unsupportedSafeImportFixture(url) });
+    errors.push(`Unexpected API ${url.pathname}`);
+    return route.fulfill({
+      status: 404,
+      json: { error: { code: "not_found", message: "Unexpected fixture request" } },
+    });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(origin);
+  await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+  await page.getByTestId("account-overview").waitFor();
+  await settleAutomaticAccountReads(page);
+  await frames(page);
+  return {
+    context,
+    page,
+    setMode(next) {
+      mode = next;
+    },
+    entered: entered.promise,
+    release: held.resolve,
+    hold(path) {
+      const entry = { entered: deferred(), released: deferred() };
+      holds.set(path, entry);
+      return { entered: entry.entered.promise, release: entry.released.resolve };
+    },
+  };
+}
+async function importFile(page: Page, text: string, name = "builder.json") {
+  const firstId = await page
+    .getByTestId("native-payment-row")
+    .first()
+    .getAttribute("data-payment-id");
+  await page
+    .getByTestId("batch-builder-file")
+    .setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(text) });
+  if (name === "builder.json")
+    await page.waitForFunction(
+      (previous) =>
+        document
+          .querySelector("[data-testid=native-payment-row]")
+          ?.getAttribute("data-payment-id") !== previous,
+      firstId,
+    );
+}
+async function readRows(page: Page) {
+  return page.getByTestId("native-payment-row").evaluateAll((elements) =>
+    elements.map((element) => ({
+      id: element.getAttribute("data-payment-id"),
+      kind: element.getAttribute("data-action-kind"),
+      recipient: element.querySelector<HTMLInputElement>("[data-testid=native-payment-recipient]")
+        ?.value,
+      amount: element.querySelector<HTMLInputElement>("[data-testid=native-payment-amount]")?.value,
+      summary: element.querySelector(".batch-row-summary")?.textContent,
+    })),
+  );
+}
+async function exactReview(page: Page, proposal: SafeProposal) {
+  await page.getByTestId("transaction-review").waitFor();
+  await revealExactTransactionFields(page);
+  await Promise.all(
+    Object.entries(proposal.transaction).map(async ([field, value]) => {
+      const node = page.getByTestId(`review-${field}`);
+      assert.equal(
+        field === "data" ? await node.inputValue() : (await node.textContent())?.trim(),
+        field === "operation" ? "1 · DELEGATECALL" : String(value),
+      );
+    }),
+  );
+  assert.equal(
+    (await page.getByTestId("proposal-hash").textContent())?.trim(),
+    proposal.safeTxHash,
+  );
+  assert.deepEqual(inspected.at(-1), proposal);
+  assert.equal(await page.getByTestId("native-batch-proof").count(), 1);
+  assert.equal(await page.getByTestId("native-batch-review").count(), 1);
+  assert.equal(
+    await page.getByTestId("transaction-intents").count(),
+    0,
+    "No duplicate batch summary",
+  );
+  assert.equal(
+    await page.locator(".transaction-explanation").count(),
+    0,
+    "No duplicate explanation group",
+  );
+  assert.match(
+    await page.getByTestId("native-batch-review").innerText(),
+    /neither behavior nor approval authority/,
+  );
+}
+async function noOverflow(page: Page, name: string) {
+  await frames(page);
+  const size = await page.evaluate(() => ({
+    width: innerWidth,
+    scroll: document.documentElement.scrollWidth,
+  }));
+  assert.ok(size.scroll <= size.width, `${name}: ${JSON.stringify(size)}`);
+  await page.screenshot({ path: resolve(reportDirectory, `${name}.png`), fullPage: true });
+}
+async function campaign(engine: string, width: number) {
+  const name = `${engine}-${width}`,
+    fixture = await start(name, width),
+    { page, context } = fixture;
+  const api = () => ledger.filter((entry) => entry.scenario === name).map((entry) => entry.path);
+  try {
+    await openTransactionAction(page, "create-native-batch");
+    const initial = api().length;
+    await importFile(page, originalFile);
+    await page.getByTestId("native-payment-row").nth(7).waitFor();
+    assert.equal(api().length, initial, "Eight imported actions start no token/ABI/selector reads");
+    assert.equal(await page.getByTestId("add-native-payment").isDisabled(), true);
+    assert.equal(await page.getByTestId("duplicate-batch-action").first().isDisabled(), true);
+    assert.equal(await page.locator("img[src=x]").count(), 0);
+    await page.getByTestId("batch-import-source").locator("summary").click();
+    assert.equal(await page.getByTestId("batch-original-file").inputValue(), originalFile);
+    const before = await readRows(page);
+    const refused = [
+      "{",
+      originalFile.replace('"31337"', '"1"'),
+      originalFile.replace('"1"', "1"),
+      originalFile.replace('"version": "1.0"', '"version": "2.0"'),
+      originalFile.replace(
+        '"name": "<img',
+        '"checksum": "0x' + "00".repeat(32) + '", "name": "<img',
+      ),
+      "x".repeat(128 * 1024 + 1),
+    ];
+    await refused.reduce<Promise<void>>(async (previous, text) => {
+      await previous;
+      await importFile(page, text, "refused.json");
+      await page.getByTestId("batch-draft-error").waitFor();
+      assert.deepEqual(await readRows(page), before, "Refused file preserves every row/id/order");
+      assert.equal(await page.getByTestId("batch-original-file").inputValue(), originalFile);
+      assert.equal(api().length, initial);
+    }, Promise.resolve());
+    await noOverflow(page, `${name}-eight-actions`);
+    await page.getByTestId("review-native-batch").click();
+    await page.getByTestId("transaction-review").waitFor();
+    assert.equal(await page.locator(".batch-review-action[open]").count(), 0);
+    const rowHeights = await page
+      .locator(".batch-review-action > summary")
+      .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height));
+    assert.equal(rowHeights.length, 8);
+    if (width === 1280)
+      assert.ok(
+        rowHeights.every((height) => height <= 96),
+        `Compact desktop action rows: ${rowHeights}`,
+      );
+    await noOverflow(page, `${name}-review-default`);
+    await exactReview(page, manualProposal());
+    assert.equal(api().length, initial + 1, "Exactly one full proposal inspection");
+    assert.equal(await page.getByTestId("native-batch-payment").count(), 8);
+    assert.match(await page.getByTestId("batch-review-source").innerText(), /original actions/);
+    const raw = page.locator(".batch-action-raw");
+    await actions.reduce<Promise<void>>(async (previous, action, index) => {
+      await previous;
+      await raw.nth(index).locator("summary").click();
+      assert.equal(await raw.nth(index).getByTestId("batch-review-data").inputValue(), action.data);
+    }, Promise.resolve());
+    await noOverflow(page, `${name}-review`);
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("move-native-payment-up").nth(7).click();
+    await page.getByTestId("remove-native-payment").nth(6).click();
+    await page.getByTestId("duplicate-batch-action").nth(1).click();
+    const changed = await readRows(page);
+    assert.equal(new Set(changed.map((row) => row.id)).size, 8);
+    assert.match(
+      await page.getByTestId("batch-import-source").locator("summary").innerText(),
+      /Draft edited/,
+    );
+    assert.equal(api().length, initial + 1, "Move/remove/duplicate are local");
+    assert.equal(await page.getByTestId("transaction-review").count(), 0);
+    // One focused token editor; applying exact observed units starts no additional request.
+    await page.getByTestId("batch-action-type").nth(1).selectOption("token");
+    const firstToken = fixture.hold("/api/token");
+    await page.getByTestId("batch-token-target").fill(target);
+    await firstToken.entered;
+    await page.getByTestId("batch-token-recipient").fill(recipient);
+    await page.getByTestId("batch-token-amount").fill("1.000001");
+    firstToken.release();
+    await page.getByTestId("batch-token-observation").filter({ hasText: "decimals 6" }).waitFor();
+    assert.equal(await page.getByTestId("batch-token-recipient").inputValue(), recipient);
+    assert.equal(await page.getByTestId("batch-token-amount").inputValue(), "1.000001");
+    assert.equal(api().filter((path) => path === "/api/token").length, 1);
+    // Switching to contract closes the token editor; the shared ABI form has an explicit apply action.
+    await page.getByTestId("batch-action-type").nth(2).selectOption("contract");
+    assert.equal(await page.getByTestId("batch-token-target").count(), 0);
+    await page.getByTestId("contract-target").fill(target);
+    await page.getByTestId("contract-function").selectOption("setValue(uint256)");
+    await page.getByTestId("contract-argument-0").fill("9");
+    await page.getByTestId("review-contract-transaction").click();
+    assert.equal(await page.getByTestId("contract-interaction").count(), 0);
+    assert.equal(api().filter((path) => path === "/api/contract-abi").length, 1);
+    await page.getByTestId("review-native-batch").click();
+    const reorderedActions = [
+      actions[0],
+      actions[1],
+      actions[2],
+      actions[2],
+      actions[3],
+      actions[4],
+      actions[5],
+      actions[6],
+    ];
+    assert.ok(reorderedActions.every((action) => action !== undefined));
+    await exactReview(
+      page,
+      manualProposal(reorderedActions.filter((action) => action !== undefined)),
+    );
+    await page
+      .getByTestId("native-batch-payment")
+      .nth(1)
+      .locator(".batch-review-action > summary")
+      .click();
+    await page
+      .getByTestId("native-batch-payment")
+      .nth(2)
+      .locator(".batch-review-action > summary")
+      .click();
+    assert.match(
+      await page.getByTestId("batch-review-token-units").innerText(),
+      /1.000001 USD<untrusted>/,
+    );
+    assert.match(
+      await page.getByTestId("batch-review-contract-arguments").innerText(),
+      /setValue\(uint256\)/,
+    );
+    assert.match(await page.getByTestId("batch-review-contract-arguments").innerText(), /9/);
+    await page.getByTestId("edit-transaction").click();
+    // Reopening uses settled display evidence, never a second ABI fetch.
+    await page.getByTestId("edit-batch-action").nth(1).click();
+    await page.getByTestId("lookup-contract-functions").waitFor();
+    await page.getByTestId("edit-batch-action").nth(1).click();
+    assert.equal(api().filter((path) => path === "/api/contract-abi").length, 1);
+    // Held token cannot attach itself to a replaced row. No background sweep of the other seven.
+    await page.getByTestId("batch-action-type").nth(3).selectOption("token");
+    const tokenHold = fixture.hold("/api/token");
+    await page.getByTestId("batch-token-target").fill(recipient);
+    await tokenHold.entered;
+    await page.getByTestId("batch-action-type").nth(3).selectOption("raw");
+    tokenHold.release();
+    await page.getByTestId("batch-raw-target").fill(recipient);
+    await page.getByTestId("batch-raw-data").fill("0xdeadbeef");
+    await frames(page);
+    assert.equal(await page.getByTestId("batch-token-observation").count(), 0);
+    assert.equal(api().filter((path) => path === "/api/token").length, 2);
+    // Held File.text() is fenced by edits and by a subsequent successful file selection.
+    await page.evaluate(() => {
+      const original = File.prototype.text;
+      File.prototype.text = function () {
+        if (this.name !== "held.json") return original.call(this);
+        const content = original.call(this);
+        return new Promise<string>((done) =>
+          Reflect.set(window, "releaseMixedFile", () => content.then(done)),
+        );
+      };
+    });
+    await importFile(page, originalFile, "held.json");
+    await page.waitForFunction(() => typeof Reflect.get(window, "releaseMixedFile") === "function");
+    await page.getByTestId("batch-raw-value").fill("17");
+    const edited = await readRows(page);
+    await page.evaluate(() => {
+      const release: unknown = Reflect.get(window, "releaseMixedFile");
+      if (typeof release === "function") return release();
+    });
+    await frames(page);
+    assert.deepEqual(await readRows(page), edited, "Held import cannot overwrite later edits");
+    assert.equal(await page.getByTestId("batch-raw-value").inputValue(), "17");
+    await importFile(page, originalFile);
+    await page.getByTestId("batch-import-source").filter({ hasText: "Original actions" }).waitFor();
+    // A queued ABI reply cannot resurrect a removed contract editor or write into imported ids.
+    await page.getByTestId("batch-action-type").nth(2).selectOption("contract");
+    const abiHold = fixture.hold("/api/contract-abi");
+    await page.getByTestId("contract-target").fill(target);
+    // Explicit refresh bypasses the shared settled ABI cache and is itself fenced.
+    await page.getByTestId("lookup-contract-functions").click();
+    await abiHold.entered;
+    await importFile(page, originalFile);
+    const imported = await readRows(page);
+    abiHold.release();
+    await frames(page);
+    assert.deepEqual(await readRows(page), imported);
+    assert.equal(await page.getByTestId("contract-function").count(), 0);
+    assert.equal(api().filter((path) => path === "/api/contract-abi").length, 2);
+    // Late inspection failure is bound to the original review, never another composer.
+    fixture.setMode("held-refusal");
+    await page.getByTestId("review-native-batch").click();
+    await fixture.entered;
+    await page.getByTestId("batch-back").click();
+    fixture.release();
+    await openTransactionAction(page, "create-native-batch");
+    await frames(page);
+    assert.equal(await page.getByTestId("native-batch-review-error").count(), 0);
+    assert.equal(await page.getByTestId("app-error").count(), 0);
+    await noOverflow(page, `${name}-final`);
+    assert.equal(api().filter((path) => path === "/api/proposal/inspect").length, 3);
+    assert.equal(api().filter((path) => path === "/api/token").length, 2);
+    assert.equal(api().filter((path) => path === "/api/contract-abi").length, 2);
+    assert.equal(api().filter((path) => path === "/api/function-signatures").length, 0);
+    assert.equal(
+      api().length,
+      initial + 7,
+      "Only two token, two ABI and three inspect reads beyond settled bootstrap",
+    );
+    const beforeScope = api().length;
+    await page.getByTestId("batch-action-type").nth(1).selectOption("token");
+    const scopeToken = fixture.hold("/api/token");
+    await page.getByTestId("batch-token-target").fill(recipient);
+    await scopeToken.entered;
+    await importFile(page, originalFile, "held.json");
+    await page.waitForFunction(() => typeof Reflect.get(window, "releaseMixedFile") === "function");
+    await page.getByTestId(width < 768 ? "safe-picker-trigger" : "account-switcher").click();
+    await page.locator(`[data-testid=safe-picker-option][data-safe-address='${other}']`).click();
+    await page.getByTestId("account-overview").waitFor();
+    await settleAutomaticAccountReads(page);
+    await openTransactionAction(page, "create-native-batch");
+    scopeToken.release();
+    await page.evaluate(() => {
+      const release: unknown = Reflect.get(window, "releaseMixedFile");
+      if (typeof release === "function") return release();
+    });
+    await frames(page);
+    assert.equal(await page.getByTestId("native-payment-row").count(), 2);
+    assert.deepEqual(
+      (await readRows(page)).map((row) => [row.recipient, row.amount]),
+      [
+        ["", ""],
+        ["", ""],
+      ],
+    );
+    assert.equal(await page.getByTestId("batch-import-source").count(), 0);
+    assert.equal(await page.getByTestId("batch-draft-error").count(), 0);
+    assert.equal(await page.getByTestId("batch-token-observation").count(), 0);
+    assert.equal(api().filter((path) => path === "/api/token").length, 3);
+    assert.deepEqual(api().slice(beforeScope), [
+      "/api/token",
+      "/api/safe",
+      "/api/balance",
+      "/api/token-discovery",
+      "/api/safe-import",
+      "/api/safe-import",
+    ]);
+    measurements.push({
+      name,
+      width,
+      initialRequests: initial,
+      fileRefusals: refused.length,
+      importedActions: 8,
+      inspect: 3,
+      token: 3,
+      abi: 2,
+      scopeReads: 5,
+      heldScopeFileDiscarded: true,
+      heldScopeTokenDiscarded: true,
+      selector: 0,
+      requests: api(),
+      noOverflow: true,
+      rowHeights,
+      heldFileDiscarded: true,
+      heldTokenDiscarded: true,
+      heldAbiDiscarded: true,
+    });
+  } catch (cause) {
+    await page.screenshot({
+      path: resolve(reportDirectory, `${name}-failure.png`),
+      fullPage: true,
+    });
+    await writeFile(
+      resolve(reportDirectory, `${name}-failure.txt`),
+      `${await page.locator("body").innerText()}\n${JSON.stringify(api())}`,
+    );
+    throw cause;
+  } finally {
+    fixture.release();
+    await context.close();
+  }
+}
+try {
+  await (
+    [
+      ["chromium", chromium],
+      ["webkit", webkit],
+    ] as const
+  ).reduce<Promise<void>>(async (previous, [engine, launcher]) => {
+    await previous;
+    browser = await launcher.launch();
+    try {
+      await [320, 390, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+        await previousWidth;
+        await campaign(engine, width);
+      }, Promise.resolve());
+    } finally {
+      await browser.close();
+    }
+  }, Promise.resolve());
+  assert.equal(measurements.length, 6);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(wallet, []);
+  assert.deepEqual(external, []);
+  await writeFile(
+    resolve(reportDirectory, "report.json"),
+    JSON.stringify({ measurements, ledger, inspected, errors, wallet, external }, null, 2),
+  );
+  console.log(
+    JSON.stringify({
+      cases: measurements.length,
+      requests: ledger.length,
+      inspect: inspected.length,
+      errors: errors.length,
+      wallet: wallet.length,
+      external: external.length,
+    }),
+  );
+} finally {
+  server.close();
+  await once(server, "close");
+}

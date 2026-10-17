@@ -49,8 +49,8 @@ export function NewTransactionDialog({
     {
       action: "batch",
       icon: "grid",
-      title: "Batch payments",
-      detail: "Group native payments in one transaction.",
+      title: "Batch transaction",
+      detail: "Order payments and contract calls in one transaction.",
       id: "create-native-batch",
     },
     {

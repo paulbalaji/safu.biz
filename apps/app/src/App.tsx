@@ -22,12 +22,10 @@ import {
   type TransactionKind,
 } from "./account-routes.js";
 import type { EncodedContractCall } from "@safu/core/contract-call";
-import {
-  createNativeBatchProposal,
-  NATIVE_BATCH_LIMITS,
-  requiresNativeBatchRuntime,
-  type NativeBatchPayment,
-} from "@safu/core/native-batch";
+import { requiresNativeBatchRuntime } from "@safu/core/native-batch";
+import { BatchComposer } from "./components/BatchComposer.js";
+import { initialBatchDraft, reviewBatchDraft, type BatchDraft } from "./batch-draft.js";
+import type { BatchAction } from "@safu/core/batch";
 import { ContractInteraction } from "./components/ContractInteraction.js";
 import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import {
@@ -48,13 +46,7 @@ import {
 } from "@safu/core";
 import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
-import {
-  callProposal,
-  nativeAmount,
-  downloadJson,
-  safeAddress,
-  type CallDraft,
-} from "./proposals.js";
+import { callProposal, downloadJson, safeAddress, type CallDraft } from "./proposals.js";
 import { signOwnerProposal, walletIdentity, walletMessage, type WalletIdentity } from "./wallet.js";
 
 import {
@@ -140,13 +132,7 @@ import {
 import { WalletChooser } from "./components/WalletChooser.js";
 import { SafePicker } from "./components/SafePicker.js";
 import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
-import {
-  NativeBatchComposer,
-  NativeBatchReview,
-  NativeBatchProof,
-  initialNativePayments,
-  type NativePaymentDraft,
-} from "./components/NativeBatch.js";
+import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
 import {
   TrackedTokens,
   TokenTransferReview,
@@ -232,17 +218,24 @@ export function App() {
   const [tokenResults, setTokenResults] = useState<TokenReadCache["results"]>({});
   const [draft, setDraft] = useState<CallDraft>(initialDraft);
   const [sendError, setSendError] = useState<string>();
-  const [nativePayments, setNativePayments] = useState<NativePaymentDraft[]>(initialNativePayments);
+  const [batchDraft, setBatchDraft] = useState<BatchDraft>(initialBatchDraft);
+  const batchDraftRef = useRef(batchDraft);
+  const [batchDraftScope, setBatchDraftScope] = useState<string>();
+  const activeBatchScope = useRef<string | undefined>(undefined);
+  activeBatchScope.current = safe ? `${safe.chainId}:${safe.safe}` : undefined;
   const [nativeBatchError, setNativeBatchError] = useState<string>();
-  const nextNativePaymentId = useRef(3);
   const [nativeBatchReview, setNativeBatchReview] = useState<{
     hash: string;
-    payments: NativeBatchPayment[];
+    actions: BatchAction[];
+    tokens: (SafeTokenSnapshot | undefined)[];
+    contractCalls: (EncodedContractCall | undefined)[];
     total: string;
   }>();
   useEffect(() => {
-    setNativePayments(initialNativePayments());
-    nextNativePaymentId.current = 3;
+    const next = initialBatchDraft();
+    batchDraftRef.current = next;
+    setBatchDraft(next);
+    setBatchDraftScope(safe ? `${safe.chainId}:${safe.safe}` : undefined);
   }, [safe?.chainId, safe?.safe]);
   const [sendToken, setSendToken] = useState<SafeTokenSnapshot>();
   const [tokenReview, setTokenReview] = useState<{
@@ -1658,46 +1651,35 @@ export function App() {
   function startNativeBatch() {
     navigate("batch");
   }
-  function changeNativePayments(next: NativePaymentDraft[]) {
-    if (busy || walletBusy) return;
+  function changeBatchDraft(next: BatchDraft, expectedRevision: number, expectedScope: string) {
+    if (
+      busy ||
+      walletBusy ||
+      activeBatchScope.current !== expectedScope ||
+      batchDraftRef.current.revision !== expectedRevision
+    )
+      return false;
     invalidate(true);
     clearProposal();
     setInspection(undefined);
-    setNativePayments(next);
-  }
-  function addNativePayment() {
-    const id = nextNativePaymentId.current++;
-    if (!busy && !walletBusy && nativePayments.length < NATIVE_BATCH_LIMITS.maxPayments)
-      changeNativePayments([...nativePayments, { id, recipient: "", amount: "" }]);
-    return id;
+    batchDraftRef.current = next;
+    setBatchDraft(next);
+    return true;
   }
   function reviewNativeBatch() {
     if (!safe || !selectedChain || busy || walletBusy) return;
     setNativeBatchError(undefined);
     try {
-      const payments = nativePayments.map((payment, index) => {
-        try {
-          return {
-            to: safeAddress(payment.recipient),
-            value: nativeAmount(payment.amount, selectedChain),
-          };
-        } catch (failure) {
-          throw new AppError(
-            `Payment ${index + 1}: ${failure instanceof AppError ? failure.message : "Check the recipient address and amount."}`,
-          );
-        }
-      });
-      const result = createNativeBatchProposal({
-        chainId: safe.chainId,
-        safe: safe.safe,
-        nonce: safe.nonce,
-        payments,
-      });
+      const result = reviewBatchDraft(batchDraft, safe, selectedChain);
       setTokenReview(undefined);
       setContractReview(undefined);
       setNativeBatchReview({
         hash: result.proposal.safeTxHash,
-        payments: result.payments,
+        actions: result.actions,
+        tokens: batchDraft.rows.map((row) => (row.kind === "token" ? row.snapshot : undefined)),
+        contractCalls: batchDraft.rows.map((row) =>
+          row.kind === "contract" ? row.call : undefined,
+        ),
         total: result.total,
       });
       setProposalSource("batch");
@@ -1707,9 +1689,9 @@ export function App() {
       clearProposal();
       setInspection(undefined);
       setNativeBatchError(
-        failure instanceof AppError
-          ? failure.message
-          : "Enter 2–8 nonzero recipients and positive amounts. The total must fit the native base-unit limit.",
+        failure instanceof Error
+          ? failure.message.slice(0, 300)
+          : "Enter 2–8 valid CALL actions within the batch limits.",
       );
     }
   }
@@ -4433,16 +4415,25 @@ export function App() {
               >
                 <Icon name="arrowLeft" /> Back to account
               </button>
-              <h1 tabIndex={-1}>Batch payments</h1>
+              <h1 tabIndex={-1}>Batch transaction</h1>
               <p className="subtitle">
                 From {accountName} <span className="chain-tag">{selectedChain.name}</span>
               </p>
-              <NativeBatchComposer
-                payments={nativePayments}
+              <BatchComposer
+                key={`${safe.chainId}:${safe.safe}`}
+                draft={
+                  batchDraftScope === `${safe.chainId}:${safe.safe}`
+                    ? batchDraft
+                    : initialBatchDraft()
+                }
+                safe={safe}
+                cache={tokenReadCache}
+                tokenRevision={`${balanceRevision}:0`}
                 currency={selectedChain}
                 disabled={busy || walletBusy}
-                onChange={changeNativePayments}
-                onAdd={addNativePayment}
+                onChange={(next, expected) =>
+                  changeBatchDraft(next, expected, `${safe.chainId}:${safe.safe}`)
+                }
                 onReview={reviewNativeBatch}
                 reviewError={nativeBatchError}
               />
@@ -4757,9 +4748,10 @@ export function App() {
               </section>
               <div className="review-grid">
                 <div className="review-main">
-                  {intentAnalysis?.actions[0]?.kind === "batch" && (
-                    <TransactionIntentActions proposal={proposal} currency={proposalChain} />
-                  )}
+                  {intentAnalysis?.actions[0]?.kind === "batch" &&
+                    nativeBatchReview?.hash !== proposal.safeTxHash && (
+                      <TransactionIntentActions proposal={proposal} currency={proposalChain} />
+                    )}
                   {administrativeIntent ? (
                     <TransactionIntentActions
                       proposal={proposal}
@@ -4775,7 +4767,10 @@ export function App() {
                     />
                   ) : nativeBatchReview?.hash === proposal.safeTxHash && proposalChain ? (
                     <NativeBatchReview
-                      payments={nativeBatchReview.payments}
+                      actions={nativeBatchReview.actions}
+                      tokens={nativeBatchReview.tokens}
+                      contractCalls={nativeBatchReview.contractCalls}
+                      proposal={proposal}
                       total={nativeBatchReview.total}
                       currency={proposalChain}
                     />
@@ -4802,6 +4797,14 @@ export function App() {
                         }
                       />
                     )
+                  )}
+                  {nativeBatchReview?.hash === proposal.safeTxHash && batchDraft.source && (
+                    <p className="review-source-note" data-testid="batch-review-source">
+                      Builder file: {batchDraft.source.metadata.name} ·{" "}
+                      {batchDraft.source.edited ? "draft edited" : "original actions"} · original
+                      checksum {batchDraft.source.metadata.checksum}. Source labels and integrity
+                      establish neither behavior nor approval authority.
+                    </p>
                   )}
                   {requiresNativeBatchRuntime(proposal) && nativeBatchProof && (
                     <NativeBatchProof proof={nativeBatchProof} />

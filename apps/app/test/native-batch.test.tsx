@@ -1,8 +1,9 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { formatUnits, type Hex, type EIP1193Provider } from "viem";
+import { encodeFunctionData, formatUnits, parseAbi, type Hex, type EIP1193Provider } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { safeTypedData } from "@safu/core";
+import { explainTransactionIntents, safeTypedData } from "@safu/core";
+import { createBatchProposal, type BatchAction } from "@safu/core/batch";
 import {
   createNativeBatchProposal,
   NATIVE_BATCH_HELPER,
@@ -11,12 +12,9 @@ import {
 import { nativeAmount } from "../src/proposals.js";
 import { api } from "../src/api.js";
 import { signOwnerProposal } from "../src/wallet.js";
-import {
-  NativeBatchComposer,
-  NativeBatchReview,
-  NativeBatchProof,
-  initialNativePayments,
-} from "../src/components/NativeBatch.js";
+import { NativeBatchReview, NativeBatchProof } from "../src/components/NativeBatch.js";
+import { BatchComposer } from "../src/components/BatchComposer.js";
+import { initialBatchDraft } from "../src/batch-draft.js";
 const safe = "0x1111111111111111111111111111111111111111";
 const recipient = "0x2222222222222222222222222222222222222222";
 const hash: Hex = `0x${"12".repeat(32)}`;
@@ -133,15 +131,22 @@ describe("native batch form boundaries", () => {
       throw new Error("Unexpected action");
     };
     vi.stubGlobal("fetch", unexpected);
-    const initial = initialNativePayments();
-    expect(new Set(initial.map((row) => row.id)).size).toBe(2);
+    const initial = initialBatchDraft();
+    expect(new Set(initial.rows.map((row) => row.id)).size).toBe(2);
     const html = renderToStaticMarkup(
-      <NativeBatchComposer
-        payments={initial}
+      <BatchComposer
+        draft={initial}
+        safe={{
+          ...inspection,
+          safe: batch.proposal.safe,
+          owners: [batch.proposal.safe],
+          version: "1.5.0",
+        }}
+        cache={{ results: {} }}
+        tokenRevision="0:0"
         currency={currency}
         disabled={false}
         onChange={unexpected}
-        onAdd={unexpected}
         onReview={unexpected}
       />,
     );
@@ -152,7 +157,12 @@ describe("native batch form boundaries", () => {
   it("shows full ordered identities, requested totals and snapshot-qualified code evidence", () => {
     const html = renderToStaticMarkup(
       <>
-        <NativeBatchReview payments={batch.payments} total={batch.total} currency={currency} />
+        <NativeBatchReview
+          actions={batch.payments.map((payment) => ({ ...payment, data: "0x", operation: 0 }))}
+          proposal={batch.proposal}
+          total={batch.total}
+          currency={currency}
+        />
         <NativeBatchProof proof={proof} />
       </>,
     );
@@ -162,6 +172,89 @@ describe("native batch form boundaries", () => {
     expect(html).toContain(NATIVE_BATCH_HELPER.codeHash);
     expect(html).toContain("not a guarantee");
     expect(html).toContain("not Safe authority");
+  });
+  it.each([
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function removeOwner(address prevOwner,address owner,uint256 threshold)"]),
+        functionName: "removeOwner",
+        args: [recipient, safe, 1n],
+      }),
+      title: "Remove Safe owner",
+      warning: "Safe configuration request",
+    },
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function renounceOwnership()"]),
+        functionName: "renounceOwnership",
+      }),
+      title: "Request ownership renunciation",
+      warning: "Renunciation requested",
+    },
+  ])("binds $title to its outer row after a nested batch", (critical) => {
+    const nested = createBatchProposal({
+      chainId: 31337,
+      safe,
+      nonce: "7",
+      actions: [
+        { to: recipient, value: "0", data: "0x", operation: 0 },
+        { to: recipient, value: "1", data: "0x", operation: 0 },
+      ],
+    });
+    const actions: BatchAction[] = [
+      {
+        to: NATIVE_BATCH_HELPER.address,
+        value: "0",
+        data: nested.proposal.transaction.data,
+        operation: 0,
+      },
+      {
+        to: safe,
+        value: "0",
+        data: critical.data,
+        operation: 0,
+      },
+    ];
+    const outer = createBatchProposal({ chainId: 31337, safe, nonce: "7", actions });
+    const html = renderToStaticMarkup(<NativeBatchReview {...outer} currency={currency} />);
+    const second = /<li[^>]*data-payment-index="1"[^>]*>([\s\S]*?)<\/li>/.exec(html)?.[1];
+    expect(second).toBeDefined();
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(second ?? "")?.[1];
+    expect(summary).toContain(critical.title);
+    expect(summary).toContain(critical.warning);
+    expect(summary).not.toContain("Send native asset");
+  });
+  it("discloses bounded incomplete decoding while preserving every exact action", () => {
+    let nested = createBatchProposal({
+      chainId: 31337,
+      safe,
+      nonce: "7",
+      actions: [
+        { to: recipient, value: "1", data: "0x", operation: 0 },
+        { to: recipient, value: "2", data: "0x", operation: 0 },
+      ],
+    });
+    for (let depth = 0; depth < 5; depth++) {
+      nested = createBatchProposal({
+        chainId: 31337,
+        safe,
+        nonce: "7",
+        actions: [
+          {
+            to: NATIVE_BATCH_HELPER.address,
+            value: "0",
+            data: nested.proposal.transaction.data,
+            operation: 0,
+          },
+          { to: recipient, value: "1", data: "0x", operation: 0 },
+        ],
+      });
+    }
+    expect(explainTransactionIntents(nested.proposal).structuralComplete).toBe(false);
+    const html = renderToStaticMarkup(<NativeBatchReview {...nested} currency={currency} />);
+    expect(html).toContain('data-testid="batch-incomplete-decoding"');
+    expect(html).toContain(nested.actions[0]?.data);
+    expect(html.match(/data-testid="native-batch-payment"/g)).toHaveLength(2);
   });
   it.each([
     { nativeBatchRuntime: undefined, error: "batch helper code" },
