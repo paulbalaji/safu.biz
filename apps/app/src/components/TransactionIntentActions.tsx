@@ -15,6 +15,7 @@ import {
 } from "../activity-interpretation.js";
 import { functionArgumentText } from "../function-argument.js";
 import "./TransactionIntentActions.css";
+import { useContacts } from "../contacts-context.js";
 
 function payloadText(action: TransactionIntentAction, name: string) {
   const value = action.arguments.find((entry) => entry.name === name)?.value;
@@ -104,6 +105,7 @@ export function TransactionIntentActions({
   currency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
 }) {
+  const contacts = useContacts();
   const analysis = useMemo(() => explainTransactionIntents(proposal), [proposal]);
   const activity = useMemo(
     () => activityFunctionCandidates(proposal, functionEvidence),
@@ -140,6 +142,23 @@ export function TransactionIntentActions({
       ? root.qualifiers.filter((qualifier) => !qualifier.startsWith("Possible "))
       : [];
   const leaves = analysis.actions.filter((action) => action.kind !== "batch");
+  const relatedContacts = root
+    ? [
+        ...new Set([
+          root.target,
+          ...root.arguments.flatMap((argument) =>
+            typeof argument.value === "string"
+              ? [argument.value]
+              : Array.isArray(argument.value)
+                ? argument.value.filter((value): value is string => typeof value === "string")
+                : [],
+          ),
+        ]),
+      ].flatMap((address) => {
+        const contact = contacts.resolve(proposal.chainId, address);
+        return contact ? [{ address, contact }] : [];
+      })
+    : [];
   const multiple = (activity?.decoded.candidates.length ?? 0) > 1;
   const activitySource = activity
     ? activity.kind === "directory"
@@ -176,6 +195,15 @@ export function TransactionIntentActions({
         </span>
       </div>
       {administrative && <p className="intent-description">{intentText(root, currency)}</p>}
+      {relatedContacts.length > 0 && (
+        <ul className="intent-contact-labels" data-testid="intent-contact-labels">
+          {relatedContacts.map(({ address, contact }) => (
+            <li key={address}>
+              <strong>{contact.name}</strong> <code>{address}</code>
+            </li>
+          ))}
+        </ul>
+      )}
       {visibleQualifications.map((qualifier) => (
         <p className="intent-description" data-testid="intent-critical-warning" key={qualifier}>
           {qualifier}

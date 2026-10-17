@@ -131,6 +131,9 @@ import {
 } from "./wallet-providers.js";
 import { WalletChooser } from "./components/WalletChooser.js";
 import { SafePicker } from "./components/SafePicker.js";
+import { Contacts } from "./components/Contacts.js";
+import { ContactPickerButton } from "./components/ContactPicker.js";
+import { AddressIdentity } from "./components/AddressIdentity.js";
 import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
 import {
@@ -155,6 +158,7 @@ const accountSections = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "assets", label: "Assets", icon: "wallet" },
   { id: "transactions", label: "Transactions", icon: "transactions" },
+  { id: "contacts", label: "Contacts", icon: "contacts" },
   { id: "settings", label: "Settings", icon: "settings" },
 ] as const;
 type ImportOrigin =
@@ -4325,6 +4329,9 @@ export function App() {
                       onExportTransient={activityDownloadRequested}
                     />
                   </div>
+                  <div className="account-pane" hidden={accountSection !== "contacts"}>
+                    <Contacts chainId={safe.chainId} networkName={selectedChain?.name} />
+                  </div>
                   <div className="account-pane" hidden={accountSection !== "settings"}>
                     <section className="account-details">
                       <div className="section-heading">
@@ -4358,7 +4365,11 @@ export function App() {
                         {safe.owners.map((owner, index) => (
                           <li key={owner}>
                             <span className="owner-avatar">{index + 1}</span>
-                            <code>{owner}</code>
+                            <AddressIdentity
+                              chainId={safe.chainId}
+                              address={owner}
+                              testId="owner-address"
+                            />
                             {wallet?.account === owner && (
                               <span className="quiet-badge">Connected</span>
                             )}
@@ -4442,6 +4453,7 @@ export function App() {
                 cache={tokenReadCache}
                 tokenRevision={`${balanceRevision}:0`}
                 currency={selectedChain}
+                networkName={selectedChain.name}
                 disabled={busy || walletBusy}
                 onChange={(next, expected) =>
                   changeBatchDraft(next, expected, `${safe.chainId}:${safe.safe}`)
@@ -4467,6 +4479,7 @@ export function App() {
               <ContractInteraction
                 key={`${safe.chainId}:${safe.safe}`}
                 safe={safe}
+                networkName={selectedChain?.name}
                 draft={contractDraft}
                 disabled={busy || walletBusy}
                 onChange={changeContractDraft}
@@ -4535,15 +4548,26 @@ export function App() {
                   </div>
                 )}
                 <label htmlFor="transaction-to">Recipient address</label>
-                <input
-                  id="transaction-to"
-                  data-testid="transaction-to"
-                  value={draft.to}
-                  onChange={(event) => changeDraft({ ...draft, to: event.target.value })}
-                  placeholder="0x…"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
+                <div className="contact-address-control">
+                  <input
+                    id="transaction-to"
+                    data-testid="transaction-to"
+                    value={draft.to}
+                    onChange={(event) => changeDraft({ ...draft, to: event.target.value })}
+                    placeholder="0x…"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  {safe && (
+                    <ContactPickerButton
+                      chainId={safe.chainId}
+                      networkName={selectedChain?.name}
+                      disabled={busy || walletBusy}
+                      testId="choose-send-contact"
+                      onSelect={(to) => changeDraft({ ...draft, to })}
+                    />
+                  )}
+                </div>
                 <div className="send-amount-label">
                   <label htmlFor="transaction-value">Amount</label>
                   <button
