@@ -636,6 +636,20 @@ export function createApp(options: AppOptions = {}) {
     await next();
     if (context.req.path === "/api" || context.req.path.startsWith("/api/"))
       context.header("Cache-Control", "no-store");
+    const fingerprintedAsset = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.(js|css)$/.exec(
+      context.req.path,
+    );
+    const assetType = context.res.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+    // Missing assets can return SPA HTML; only successful build assets are immutable.
+    if (
+      context.res.status === 200 &&
+      (context.req.method === "GET" || context.req.method === "HEAD") &&
+      fingerprintedAsset &&
+      (fingerprintedAsset[1] === "css"
+        ? assetType === "text/css"
+        : assetType === "text/javascript" || assetType === "application/javascript")
+    )
+      context.header("Cache-Control", "public, max-age=31536000, immutable");
     context.header("X-Content-Type-Options", "nosniff");
     context.header("Referrer-Policy", "no-referrer");
     context.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
