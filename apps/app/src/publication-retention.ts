@@ -12,14 +12,9 @@ import {
 import { recoverPublishedEoaSignatures } from "@safu/core/approval-publication";
 import { serializeProposalPublicationEvidence } from "@safu/core/publication-coordination";
 
-const selectionSchema = publicationReferenceSchema.pick({ transactionHash: true, logIndex: true });
 const referencesSchema = z.strictObject({
   proposal: publicationReferenceSchema,
   approvals: z.array(publicationReferenceSchema).max(32),
-});
-const requestReferencesSchema = z.strictObject({
-  proposal: selectionSchema,
-  approvals: z.array(selectionSchema).max(32),
 });
 const hash = publicationReferenceSchema.shape.transactionHash;
 const evidenceSchema = z.discriminatedUnion("kind", [
@@ -61,22 +56,32 @@ function sameReference(left: PublicationReference, right: PublicationReference) 
     left.logIndex === right.logIndex
   );
 }
+export interface PublicationRetentionOptions {
+  signal?: AbortSignal;
+  yield?: () => Promise<void>;
+}
 
 /** A successful HTTP response is not an acknowledgement for a different proposal or object. */
 export async function validatePublicationRetention(
   value: unknown,
   expectedProposal: SafeProposal,
   expectedReferences: {
-    proposal: { transactionHash: string; logIndex: number };
-    approvals: { transactionHash: string; logIndex: number }[];
+    proposal: PublicationReference;
+    approvals: PublicationReference[];
   },
+  options: PublicationRetentionOptions = {},
 ) {
+  const check = () => options.signal?.throwIfAborted();
+  check();
   const expected = parseProposal(expectedProposal);
-  const requested = requestReferencesSchema.parse(expectedReferences);
+  check();
+  const requested = referencesSchema.parse(expectedReferences);
   const acknowledgement = acknowledgementSchema.parse(value);
   const { recovery, mirror } = acknowledgement;
+  check();
   const envelope = encodeProposalEnvelope(expected);
   const envelopeHash = keccak256(envelope);
+  check();
   if (
     encodeProposalEnvelope(parseProposal(recovery.proposal)) !== envelope ||
     recovery.envelope.toLowerCase() !== envelope ||
@@ -86,16 +91,14 @@ export async function validatePublicationRetention(
     throw new Error("Publication mirror acknowledgement differs from the requested proposal");
   const actualReferences = recovery.references;
   if (
-    actualReferences.proposal.chainId !== expected.chainId ||
-    actualReferences.proposal.transactionHash !== requested.proposal.transactionHash ||
-    actualReferences.proposal.logIndex !== requested.proposal.logIndex ||
+    requested.proposal.chainId !== expected.chainId ||
+    requested.approvals.some((reference) => reference.chainId !== expected.chainId) ||
+    !sameReference(actualReferences.proposal, requested.proposal) ||
     actualReferences.approvals.length !== requested.approvals.length ||
-    actualReferences.approvals.some(
-      (reference, index) =>
-        reference.chainId !== expected.chainId ||
-        reference.transactionHash !== requested.approvals[index]?.transactionHash ||
-        reference.logIndex !== requested.approvals[index]?.logIndex,
-    )
+    actualReferences.approvals.some((reference, index) => {
+      const selected = requested.approvals[index];
+      return !selected || !sameReference(reference, selected);
+    })
   )
     throw new Error("Publication mirror acknowledgement differs from the requested references");
   let evidence:
@@ -105,7 +108,9 @@ export async function validatePublicationRetention(
         value: Awaited<ReturnType<typeof recoverPublishedEoaSignatures>>["evidence"];
       };
   if (recovery.evidence.kind === "proposal") {
+    check();
     const portable = serializeProposalPublicationEvidence(recovery.evidence.value);
+    check();
     if (
       encodeProposalEnvelope(recoverProposalPublication(portable).proposal) !== envelope ||
       actualReferences.approvals.length ||
@@ -114,7 +119,12 @@ export async function validatePublicationRetention(
       throw new Error("Proposal mirror evidence differs from its acknowledged reference");
     evidence = { kind: "proposal" as const, value: portable };
   } else {
-    const recovered = await recoverPublishedEoaSignatures(recovery.evidence.value);
+    check();
+    const recovered = await recoverPublishedEoaSignatures(recovery.evidence.value, {
+      ...(options.signal ? { signal: options.signal } : {}),
+      yield: options.yield ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 0))),
+    });
+    check();
     if (
       encodeProposalEnvelope(recovered.proposal) !== envelope ||
       !sameReference(recovered.evidence.references.proposal, actualReferences.proposal) ||
@@ -129,6 +139,7 @@ export async function validatePublicationRetention(
       );
     evidence = { kind: "proposal-and-approvals" as const, value: recovered.evidence };
   }
+  check();
   const serialized = new TextEncoder().encode(
     JSON.stringify({
       schemaVersion: "safu.publication-archive.v1",
@@ -136,6 +147,7 @@ export async function validatePublicationRetention(
       evidence,
     }),
   );
+  check();
   if (
     serialized.byteLength > 1024 * 1024 ||
     keccak256(serialized) !== mirror.evidenceHash ||
@@ -144,5 +156,6 @@ export async function validatePublicationRetention(
     mirror.bytes !== (envelope.length - 2) / 2 + serialized.byteLength
   )
     throw new Error("Publication mirror acknowledgement differs from its canonical archived bytes");
+  check();
   return mirror;
 }

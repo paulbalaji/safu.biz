@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { encodeAbiParameters, encodeEventTopics, keccak256, toHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { createProposal, encodeProposalEnvelope, proposalPublisherAbi } from "@safu/core";
+import {
+  createProposal,
+  encodeProposalEnvelope,
+  proposalPublisherAbi,
+  publicationReferenceSchema,
+} from "@safu/core";
 import {
   recoverPublishedEoaSignatures,
   eoaSignaturePublisherAbi,
@@ -30,8 +35,13 @@ const proposal = createProposal({
     nonce: "0",
   },
 });
-const reference = { chainId: 31337, publisher, transactionHash, logIndex: 0 };
-const selected = { proposal: { transactionHash, logIndex: 0 }, approvals: [] };
+const reference = publicationReferenceSchema.parse({
+  chainId: 31337,
+  publisher,
+  transactionHash,
+  logIndex: 0,
+});
+const selected = { proposal: { ...reference }, approvals: [] };
 
 function portable(proposalInput = proposal) {
   const envelope = encodeProposalEnvelope(proposalInput);
@@ -89,6 +99,81 @@ function acknowledgement() {
       envelopeKey: `publication/v1/envelopes/${envelopeHash.slice(2)}`,
       evidenceKey: `publication/v1/evidence/${evidenceHash.slice(2)}`,
       bytes: (envelope.length - 2) / 2 + encoded.byteLength,
+    },
+  };
+}
+
+async function approvalAcknowledgement(count = 1) {
+  const original = portable();
+  const entries = await Promise.all(
+    Array.from({ length: count }, async (_, index) => {
+      const owner = privateKeyToAccount(toHex(BigInt(index + 1), { size: 32 }));
+      const signature = await owner.sign({ hash: proposal.safeTxHash });
+      const ref = publicationReferenceSchema.parse({
+        chainId: 31337,
+        publisher: signaturePublisher,
+        transactionHash: toHex(BigInt(index + 12), { size: 32 }),
+        logIndex: 0,
+      });
+      return {
+        reference: ref,
+        receipt: {
+          transactionHash: ref.transactionHash,
+          blockHash,
+          blockNumber: "10",
+          status: "success",
+          logs: [
+            {
+              address: signaturePublisher,
+              transactionHash: ref.transactionHash,
+              blockHash,
+              blockNumber: "10",
+              logIndex: 0,
+              removed: false,
+              topics: encodeEventTopics({
+                abi: eoaSignaturePublisherAbi,
+                eventName: "EoaSignaturePublishedV1",
+                args: { safe, claimedSafeTxHash: proposal.safeTxHash, claimedOwner: owner.address },
+              }),
+              data: encodeAbiParameters([{ type: "bytes" }], [signature]),
+            },
+          ],
+        },
+        block: { number: "10", hash: blockHash },
+      };
+    }),
+  );
+  const normalized = await recoverPublishedEoaSignatures({
+    schemaVersion: "safu.approval-evidence.v1",
+    references: { proposal: reference, approvals: entries.map((entry) => entry.reference) },
+    receipts: [
+      { receipt: original.receipt, block: original.block },
+      ...entries.map(({ receipt, block }) => ({ receipt, block })),
+    ],
+  });
+  const single = acknowledgement();
+  const evidence = { kind: "proposal-and-approvals", value: normalized.evidence };
+  const encoded = new TextEncoder().encode(
+    JSON.stringify({
+      schemaVersion: "safu.publication-archive.v1",
+      envelopeHash: single.mirror.envelopeHash,
+      evidence,
+    }),
+  );
+  const evidenceHash = keccak256(encoded);
+  return {
+    ack: {
+      recovery: { ...single.recovery, references: normalized.evidence.references, evidence },
+      mirror: {
+        ...single.mirror,
+        evidenceHash,
+        evidenceKey: `publication/v1/evidence/${evidenceHash.slice(2)}`,
+        bytes: (single.recovery.envelope.length - 2) / 2 + encoded.byteLength,
+      },
+    },
+    refs: {
+      proposal: selected.proposal,
+      approvals: entries.map((entry) => entry.reference),
     },
   };
 }
@@ -167,75 +252,61 @@ describe("publication retention acknowledgement", () => {
       /evidence differs/,
     );
   });
-  it("accepts and binds cryptographically recovered approval evidence and exact selected approval order", async () => {
-    const owner = privateKeyToAccount(`0x${"01".repeat(32)}`);
-    const signature = await owner.sign({ hash: proposal.safeTxHash });
-    const signatureReference = {
-      chainId: 31337,
-      publisher: signaturePublisher,
-      transactionHash: toHex(12n, { size: 32 }),
-      logIndex: 0,
-    };
-    const original = portable();
-    const normalized = await recoverPublishedEoaSignatures({
-      schemaVersion: "safu.approval-evidence.v1",
-      references: { proposal: reference, approvals: [signatureReference] },
-      receipts: [
-        { receipt: original.receipt, block: original.block },
-        {
-          receipt: {
-            transactionHash: signatureReference.transactionHash,
-            blockHash,
-            blockNumber: "10",
-            status: "success",
-            logs: [
-              {
-                address: signaturePublisher,
-                transactionHash: signatureReference.transactionHash,
-                blockHash,
-                blockNumber: "10",
-                logIndex: 0,
-                removed: false,
-                topics: encodeEventTopics({
-                  abi: eoaSignaturePublisherAbi,
-                  eventName: "EoaSignaturePublishedV1",
-                  args: {
-                    safe,
-                    claimedSafeTxHash: proposal.safeTxHash,
-                    claimedOwner: owner.address,
-                  },
-                }),
-                data: encodeAbiParameters([{ type: "bytes" }], [signature]),
-              },
-            ],
-          },
-          block: { number: "10", hash: blockHash },
-        },
-      ],
-    });
-    const single = acknowledgement();
-    const evidence = { kind: "proposal-and-approvals", value: normalized.evidence };
+  it("refuses a coherent foreign proposal publisher even when its portable evidence and hashes agree", async () => {
+    const ack = acknowledgement();
+    const foreign = "0x4444444444444444444444444444444444444444";
+    const portableEvidence = structuredClone(ack.recovery.evidence.value);
+    portableEvidence.reference.publisher = foreign;
+    const log = portableEvidence.receipt.logs[0];
+    if (!log) throw new Error("Missing test proposal log");
+    log.address = foreign;
+    ack.recovery.references.proposal.publisher = foreign;
+    ack.recovery.evidence.value = serializeProposalPublicationEvidence(portableEvidence);
     const encoded = new TextEncoder().encode(
       JSON.stringify({
         schemaVersion: "safu.publication-archive.v1",
-        envelopeHash: single.mirror.envelopeHash,
-        evidence,
+        envelopeHash: ack.mirror.envelopeHash,
+        evidence: ack.recovery.evidence,
       }),
     );
-    const evidenceHash = keccak256(encoded);
-    const ack = {
-      recovery: { ...single.recovery, references: normalized.evidence.references, evidence },
-      mirror: {
-        ...single.mirror,
-        evidenceHash,
-        evidenceKey: `publication/v1/evidence/${evidenceHash.slice(2)}`,
-        bytes: (single.recovery.envelope.length - 2) / 2 + encoded.byteLength,
-      },
-    };
-    const refs = {
-      proposal: selected.proposal,
-      approvals: [{ transactionHash: signatureReference.transactionHash, logIndex: 0 }],
-    };
+    ack.mirror.evidenceHash = keccak256(encoded);
+    ack.mirror.evidenceKey = `publication/v1/evidence/${ack.mirror.evidenceHash.slice(2)}`;
+    ack.mirror.bytes = (ack.recovery.envelope.length - 2) / 2 + encoded.byteLength;
+    await expect(validatePublicationRetention(ack, proposal, selected)).rejects.toThrow(
+      /requested references/,
+    );
+  });
+  it("binds a coherent approval publisher to the trusted full approval reference", async () => {
+    const { ack, refs } = await approvalAcknowledgement();
+    const foreign = "0x4444444444444444444444444444444444444444";
+    const selectedApproval = ack.recovery.references.approvals[0];
+    if (!selectedApproval) throw new Error("Missing test approval reference");
+    selectedApproval.publisher = foreign;
+    const receipt = ack.recovery.evidence.value.receipts.find(
+      (entry) => entry.receipt.transactionHash === selectedApproval.transactionHash,
+    );
+    const log = receipt?.receipt.logs[0];
+    if (!log) throw new Error("Missing test approval log");
+    log.address = foreign;
+    ack.recovery.evidence.value = (
+      await recoverPublishedEoaSignatures(ack.recovery.evidence.value)
+    ).evidence;
+    const encoded = new TextEncoder().encode(
+      JSON.stringify({
+        schemaVersion: "safu.publication-archive.v1",
+        envelopeHash: ack.mirror.envelopeHash,
+        evidence: ack.recovery.evidence,
+      }),
+    );
+    ack.mirror.evidenceHash = keccak256(encoded);
+    ack.mirror.evidenceKey = `publication/v1/evidence/${ack.mirror.evidenceHash.slice(2)}`;
+    ack.mirror.bytes = (ack.recovery.envelope.length - 2) / 2 + encoded.byteLength;
+    await expect(validatePublicationRetention(ack, proposal, refs)).rejects.toThrow(
+      /requested references/,
+    );
+  });
+  it("accepts and binds cryptographically recovered approval evidence and exact selected approval order", async () => {
+    const { ack, refs } = await approvalAcknowledgement();
     expect(await validatePublicationRetention(ack, proposal, refs)).toEqual(ack.mirror);
     await expect(validatePublicationRetention(ack, proposal, selected)).rejects.toThrow(
       /requested references/,
@@ -244,5 +315,47 @@ describe("publication retention acknowledgement", () => {
     if (!approvalReference) throw new Error("Missing test approval reference");
     approvalReference.logIndex = 1;
     await expect(validatePublicationRetention(ack, proposal, refs)).rejects.toThrow();
+  });
+  it("refuses a pre-aborted validation before accessing untrusted acknowledgement properties", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let reads = 0;
+    const body = {
+      get recovery() {
+        reads++;
+        throw new Error("Untrusted input must not be read");
+      },
+    };
+    await expect(
+      validatePublicationRetention(body, proposal, selected, { signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(reads).toBe(0);
+  });
+  it("cancels a held first-record replay before validating queued approval records", async () => {
+    const { ack, refs } = await approvalAcknowledgement(2);
+    const controller = new AbortController();
+    let release: (() => void) | undefined;
+    let entered: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let yields = 0;
+    const pending = validatePublicationRetention(ack, proposal, refs, {
+      signal: controller.signal,
+      yield: async () => {
+        yields++;
+        entered?.();
+        await held;
+      },
+    });
+    const refusal = expect(pending).rejects.toThrow();
+    await started;
+    controller.abort();
+    release?.();
+    await refusal;
+    expect(yields).toBe(1);
   });
 });
