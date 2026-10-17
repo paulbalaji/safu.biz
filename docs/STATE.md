@@ -17,6 +17,12 @@ proof, positions and simulated asset effects are separate.
 
 ## Implemented
 
+- Explicit navigation now owns the initial route while network metadata loads,
+  preserving uploaded transaction files and typed import addresses. Real held-
+  response browser regressions cover both paths in Chromium and WebKit, alongside
+  existing direct-link, Back/Forward and approval-exit checks. Local verification
+  passed; protected CI and release remain.
+
 - Imported Queue rows show compact source-reported submission ages. History
   groups source-reported execution dates by browser-local day, newest first,
   with future and unavailable dates explicit. Queue nonce order and competing

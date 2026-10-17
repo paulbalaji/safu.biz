@@ -152,6 +152,11 @@ the 24 browser cases now include zero, dust and large native balances.
       checks, independent date/DST review and Chromium/WebKit activity fixtures
       passed. The branch is integrated with PR #74; protected CI, release and
       live verification remain.
+- [ ] Preserve user navigation and transaction-file/address inputs during slow
+      network-catalog startup. The shared navigation owner now claims explicit
+      transitions before bootstrap can replay them. Chromium/WebKit held-response
+      regressions reproduce the former loss and pass after the fix; protected CI
+      and rollout remain.
 - [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
       with origin/chain/method permissions and revocation.
 - [ ] After durable cold-link retrieval, add optional transaction context,
