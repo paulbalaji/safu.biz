@@ -412,31 +412,54 @@ button {
 }
 .saved-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
 }
 .saved-safe-card {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
   text-align: left;
   background: var(--paper);
   border: 1px solid var(--line);
-  padding: 25px;
+  padding: 12px 14px;
   transition:
     border-color 0.15s,
     background 0.15s;
 }
+.saved-safe-card > .safe-icon {
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+}
+.saved-safe-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+.saved-safe-details strong {
+  font-size: 16px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.saved-safe-network {
+  font-size: 11px;
+  color: var(--muted);
+}
+.saved-safe-details code {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .saved-safe-card:hover {
   border-color: #90a57b;
   background: #f4f7e9;
-}
-.card-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  margin-bottom: 25px;
 }
 .safe-icon {
   width: 43px;
@@ -466,33 +489,6 @@ button {
   border: 1px solid #d7dfc8;
   max-width: 100%;
   overflow-wrap: anywhere;
-}
-.card-arrow {
-  margin-left: auto;
-  font-size: 20px;
-  color: #70855d;
-}
-.saved-safe-card > strong {
-  font-size: 23px;
-  letter-spacing: -0.6px;
-  font-weight: 500;
-  margin-bottom: 12px;
-  overflow-wrap: anywhere;
-}
-.saved-safe-card > code {
-  font-size: 10px;
-  line-height: 1.7;
-  color: var(--muted);
-  min-width: 0;
-}
-.card-bottom {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  border-top: 1px solid var(--line);
-  margin-top: 25px;
-  padding-top: 15px;
-  font-size: 12px;
 }
 .local-note {
   font-size: 11px;
@@ -1330,9 +1326,6 @@ summary {
   .balance-amount {
     font-size: 33px;
   }
-  .saved-safe-card {
-    padding: 21px;
-  }
   .saved-grid {
     gap: 16px;
   }
@@ -1503,18 +1496,6 @@ summary {
     font-size: 10px;
     line-height: 1.7;
     max-width: 230px;
-  }
-  .saved-safe-card {
-    padding: 24px;
-  }
-  .card-top {
-    margin-bottom: 22px;
-  }
-  .saved-safe-card > strong {
-    font-size: 24px;
-  }
-  .saved-safe-card > code {
-    font-size: 11px;
   }
   .local-note {
     font-size: 10px;

@@ -1,5 +1,18 @@
 # Safe account workspace
 
+Home keeps compact saved-Safe selectors above an inbox of locally imported
+pending observations. The inbox joins only currently saved chain/address scopes,
+preserves same-nonce alternatives and links to exact transactions. Search and
+12-row paging use existing snapshots, adding no source, wallet or RPC requests.
+Coverage and import dates remain explicit; pending observations do not establish
+current ownership, approval quorum or executability.
+
+Only visible rows receive summaries, with a 4 KiB call / 16 KiB page display
+budget. Larger calls say **Open to analyze** and retain their complete bytes for
+the canonical destination. Clicking rechecks current browser storage before
+navigation, including same-hash replacements and generation changes. These display
+limits do not change proposal, decoder, signing or execution limits.
+
 Safu keeps an imported account in view while moving between five destinations:
 
 - **Overview:** estimated USD holdings, ranked top assets, Send/Receive and decoded pending transactions.

@@ -17,6 +17,7 @@ import {
   parseRoute,
   safeRoute,
   type AccountSection,
+  type AccountRoute,
   type AppRoute,
   type ParsedRoute,
   type TransactionKind,
@@ -65,6 +66,7 @@ import { DraftSimulation } from "./components/DraftSimulation.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import "./components/ReviewWorkspace.css";
 import "./components/OverviewWorkspace.css";
+import { CrossSafeInbox } from "./components/CrossSafeInbox.js";
 import { OverviewPending } from "./components/OverviewPending.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import { ImportSafes } from "./components/ImportSafes.js";
@@ -869,6 +871,41 @@ export function App() {
     setContractDraft(next);
     clearProposal();
     setInspection(undefined);
+  }
+  function openInbox(route: AccountRoute) {
+    if (chainsLoading || busy || walletBusy) return;
+    const bookmarks = loadSavedSafes();
+    const stored = loadSafeActivity();
+    const saved = bookmarks.safes.some((entry) => activityScope(entry) === activityScope(route));
+    const retained = stored.accounts.find(
+      (account) => activityScope(account) === activityScope(route),
+    );
+    if (
+      bookmarks.warning ||
+      sessionBookmarks.current ||
+      stored.warning ||
+      activityProtected ||
+      !saved ||
+      (route.hash !== undefined &&
+        !safeActivityRows(retained).some(
+          ({ page, row }) => page.kind === "pending" && row.proposal.safeTxHash === route.hash,
+        ))
+    ) {
+      setActivityMessage(
+        "Saved snapshots changed or are unavailable. Open the current saved Safe instead.",
+      );
+      return;
+    }
+    if (stored.generation !== activityGenerationRef.current) {
+      stopActivity();
+      discardObsoleteActivity();
+      return;
+    }
+    // A storage event may still be queued. The destination must use the exact
+    // snapshot read above, including same-hash replacements and source metadata.
+    rememberActivityAccounts(stored.accounts);
+    setSavedSafes(bookmarks.safes);
+    requestReviewExit({ kind: "route", route });
   }
   function goHome() {
     navigation.commit({ kind: "home" });
@@ -3755,7 +3792,6 @@ export function App() {
                 <div>
                   <p className="eyebrow">ACCOUNTS</p>
                   <h1 tabIndex={-1}>Your Safes</h1>
-                  <p className="subtitle">A place for the accounts you manage together.</p>
                 </div>
                 <div className="page-actions">
                   <button
@@ -3826,27 +3862,36 @@ export function App() {
                         onClick={() => openSaved(saved)}
                         disabled={chainsLoading}
                       >
-                        <span className="card-top">
-                          <span className="safe-icon">{saved.name.slice(0, 1).toUpperCase()}</span>
-                          <span className="chain-tag">
+                        <span className="safe-icon" aria-hidden="true">
+                          {saved.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="saved-safe-details">
+                          <strong>{saved.name}</strong>
+                          <span className="saved-safe-network">
                             {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
                               `Chain ${saved.chainId}`}
                           </span>
-                          <span className="card-arrow" aria-hidden="true">
-                            <Icon name="arrowUpRight" />
-                          </span>
+                          <code title={saved.safe}>{saved.safe}</code>
                         </span>
-                        <strong>{saved.name}</strong>
-                        <code>{saved.safe}</code>
-                        <span className="card-bottom">
-                          Open account{" "}
-                          <span aria-hidden="true">
-                            <Icon name="arrowRight" />
-                          </span>
+                        <span aria-hidden="true">
+                          <Icon name="arrowUpRight" />
                         </span>
                       </button>
                     ))}
                   </div>
+                  <CrossSafeInbox
+                    bookmarks={savedSafes}
+                    accounts={activityAccounts}
+                    chains={chains}
+                    unavailable={Boolean(
+                      storageWarning ||
+                      sessionBookmarks.current ||
+                      activityUnreadable ||
+                      activityWarning ||
+                      activityProtected,
+                    )}
+                    onOpen={openInbox}
+                  />
                   <p className="local-note">
                     Saved here, on this device. Account balances and owners are read fresh when you
                     open a Safe.

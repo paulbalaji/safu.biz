@@ -986,6 +986,152 @@ try {
     const controller = await orphanContext.newPage();
     await controller.goto(`${origin}/blank`);
     assert.equal(await controller.locator("script").count(), 0, "The controller runs no app");
+    async function gatherOrphanDiagnostic(phase: string, oldRelease?: () => void) {
+      const pageState = async (label: string, page: Page) => {
+        try {
+          return await page.evaluate((pageLabel) => {
+            const messages = [
+              ...document.querySelectorAll(
+                '[role="alert"], [role="status"], [data-testid="activity-import-progress"]',
+              ),
+            ]
+              .filter((element) => element.getClientRects().length > 0)
+              .map((element) => element.textContent?.replace(/\s+/g, " ").trim())
+              .filter((message): message is string => Boolean(message))
+              .join(" | ")
+              .slice(0, 240);
+            return {
+              label: pageLabel,
+              path: location.pathname,
+              visibility: document.visibilityState,
+              focused: document.hasFocus(),
+              readyState: document.readyState,
+              activityBusy: document
+                .querySelector("[data-testid=safe-activity]")
+                ?.getAttribute("aria-busy"),
+              message: messages,
+            };
+          }, label);
+        } catch (failure) {
+          return {
+            label,
+            error: failure instanceof Error ? failure.message.slice(0, 240) : "page unavailable",
+          };
+        }
+      };
+      const storageAndLocks = await controller.evaluate(
+        async (input) => {
+          let bookmarks: unknown = { readable: false, allowed: [] };
+          try {
+            const stored: unknown = JSON.parse(localStorage.getItem(input.bookmarkKey) ?? "null");
+            if (stored && typeof stored === "object" && "safes" in stored) {
+              const rows = Array.isArray(stored.safes) ? stored.safes : [];
+              bookmarks = {
+                readable: true,
+                allowed: rows.slice(0, 4).map((row: unknown) => {
+                  if (!row || typeof row !== "object") return { invalid: true };
+                  return {
+                    chainId: "chainId" in row ? row.chainId : undefined,
+                    safe: "safe" in row ? row.safe : undefined,
+                    name: "name" in row ? row.name : undefined,
+                  };
+                }),
+              };
+            }
+          } catch {
+            bookmarks = { readable: false, allowed: [] };
+          }
+          let activity: unknown = { readable: false };
+          try {
+            const stored: unknown = JSON.parse(localStorage.getItem(input.activityKey) ?? "null");
+            if (stored && typeof stored === "object") {
+              const pages = "pages" in stored && Array.isArray(stored.pages) ? stored.pages : [];
+              const pageKindCounts: Record<string, number> = {};
+              for (const page of pages) {
+                const pageSafe =
+                  page && typeof page === "object" && "safe" in page
+                    ? String(page.safe)
+                    : "invalid";
+                const kind =
+                  page && typeof page === "object" && "kind" in page
+                    ? String(page.kind)
+                    : "invalid";
+                const key = `${pageSafe}:${kind}`;
+                pageKindCounts[key] = (pageKindCounts[key] ?? 0) + 1;
+              }
+              const scopes =
+                "scopes" in stored && Array.isArray(stored.scopes)
+                  ? stored.scopes.slice(0, 4).map((scope: unknown) => {
+                      if (!scope || typeof scope !== "object") return { invalid: true };
+                      return {
+                        chainId: "chainId" in scope ? scope.chainId : undefined,
+                        safe: "safe" in scope ? scope.safe : undefined,
+                        epoch: "epoch" in scope ? scope.epoch : undefined,
+                        automatic: "automatic" in scope ? scope.automatic : undefined,
+                      };
+                    })
+                  : [];
+              activity = {
+                readable: true,
+                schemaVersion: "schemaVersion" in stored ? stored.schemaVersion : undefined,
+                generation: "generation" in stored ? stored.generation : undefined,
+                pageKindCounts,
+                scopeEpochs: scopes,
+              };
+            }
+          } catch {
+            activity = { readable: false };
+          }
+          const locks = await navigator.locks.query();
+          return {
+            bookmarks,
+            activity,
+            locks: {
+              pending: (locks.pending ?? [])
+                .filter((lock) => lock.name === "safu.safe-activity")
+                .map((lock) => ({ name: lock.name, mode: lock.mode })),
+              held: (locks.held ?? [])
+                .filter((lock) => lock.name === "safu.safe-activity")
+                .map((lock) => ({ name: lock.name, mode: lock.mode })),
+            },
+          };
+        },
+        { bookmarkKey, activityKey },
+      );
+      return {
+        phase,
+        storageAndLocks,
+        pages: await Promise.all([
+          pageState("first-app", first),
+          pageState("second-app", second),
+          pageState("controller", controller),
+        ]),
+        sourceReads: sourceReads(scenario).map((entry, index) => ({ index, query: entry.query })),
+        hold: scenario.hold ?? null,
+        entered: scenario.entered === true,
+        releasePresent: typeof scenario.release === "function",
+        releaseIsOld: oldRelease ? scenario.release === oldRelease : null,
+        scenarioErrors: errors
+          .filter((message) => message.startsWith(`${scenario.name} (`))
+          .slice(-8),
+      };
+    }
+    async function orphanDiagnostic(phase: string, oldRelease?: () => void) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          gatherOrphanDiagnostic(phase, oldRelease),
+          new Promise<{ phase: string; unavailable: true }>((done) => {
+            timer = setTimeout(() => done({ phase, unavailable: true }), 2_000);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    // The controller only coordinates storage and locks. Keep the retained app
+    // foregrounded so it may schedule the intended automatic replacement.
+    await second.bringToFront();
     await controller.evaluate(() => {
       void navigator.locks.request(
         "safu.safe-activity",
@@ -1068,9 +1214,15 @@ try {
       { activityKey, removedSafe: safe, preservedSafe: otherSafe },
     );
     oldRelease();
-    await assertEventually(
-      () => sourceReads(scenario).length === 2 && scenario.release !== oldRelease,
-    );
+    try {
+      await assertEventually(
+        () => sourceReads(scenario).length === 2 && scenario.release !== oldRelease,
+      );
+    } catch (failure) {
+      const diagnostic = await orphanDiagnostic("post-timeout", oldRelease);
+      console.error(`ORPHAN_CI_DIAGNOSTIC ${JSON.stringify(diagnostic)}`);
+      throw failure;
+    }
     const fenced: unknown = await controller.evaluate(
       (key) => JSON.parse(localStorage.getItem(key) ?? "null"),
       activityKey,
