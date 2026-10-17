@@ -59,8 +59,9 @@ positions and simulated asset effects remain separate.
   claim. Independent review caught wording that overclaimed absent history;
   the corrected pending-queue wording has a mixed-history regression. Full local
   checks and all 58 Chromium/WebKit contexts passed after the correction. Final
-  restack differs only by the already reviewed CLI publication fixture; protected
-  CI and release remain.
+  source retains the reviewed product behavior; native fixture readiness and
+  launcher corrections have separate local evidence. Protected CI and release
+  remain.
 
 - A bounded personal Cloudflare instrumentation trial now verifies original-URL
   recovery for redacted Tail records and proven-empty streamed cleanup bodies.

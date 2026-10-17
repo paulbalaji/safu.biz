@@ -129,7 +129,9 @@ try {
     const nativeBalance =
       nativeMode === "dust" ? "1" : nativeMode === "large" ? "1000000000000000000000" : "0";
     await serial([chromium, webkit], async (engine) => {
-      const browser = await engine.launch({ headless: true });
+      const browser = await engine.launch(
+        engine === chromium ? { headless: true, channel: "chromium" } : { headless: true },
+      );
       try {
         const widths = ["counterparty", "ordering"].includes(nativeMode)
           ? [320, 390, 1280]
@@ -539,9 +541,18 @@ try {
               stage = "popup-acquisition";
               const popup = await popupReady;
               popup.on("pageerror", (error) => errors.push(error.message));
-              stage = "popup-content";
+              const contentDeadline = Date.now() + 30_000;
+              stage = "popup-front";
               await popup.bringToFront();
-              await popup.getByTestId("activity-transaction-data").waitFor();
+              stage = "popup-document-ready";
+              // Let native document/module startup finish before injecting locator polling.
+              await popup.waitForLoadState("domcontentloaded", {
+                timeout: Math.max(1, contentDeadline - Date.now()),
+              });
+              stage = "popup-content";
+              await popup.getByTestId("activity-transaction-data").waitFor({
+                timeout: Math.max(1, contentDeadline - Date.now()),
+              });
               stage = "popup-responses";
               await Promise.all([popupBalance, popupToken]);
               popupLifecycleActive = false;
