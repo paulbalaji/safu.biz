@@ -685,12 +685,36 @@ try {
                   await f.page.getByTestId("review-exit-dialog").waitFor();
                   await f.page.getByTestId("leave-review").click();
                   await f.page.getByTestId("home-view").waitFor();
+                  const openedBalance = f.page.waitForResponse((response) => {
+                    const url = new URL(response.url());
+                    return (
+                      url.origin === origin &&
+                      url.pathname === "/api/balance" &&
+                      url.searchParams.get("chainId") === "31337" &&
+                      url.searchParams.get("address") === other &&
+                      response.request().method() === "GET"
+                    );
+                  });
                   await f.page
                     .getByTestId("saved-safe-card")
                     .filter({ hasText: "Operations" })
                     .click();
                   await f.page.getByTestId("account-overview").filter({ hasText: other }).waitFor();
-                  const otherReads = f.count("/api/balance");
+                  // Account markup mounts before its native-balance effect settles.
+                  // Establish the new account's opening read before testing an old receipt.
+                  const openingResponse = await openedBalance;
+                  assert.equal(openingResponse.status(), 200);
+                  assert.equal(await openingResponse.finished(), null);
+                  await f.page
+                    .getByTestId("native-balance")
+                    .filter({ hasText: /^1\s+ETH$/ })
+                    .waitFor();
+                  const openingReads = f.requests.filter((entry) => entry.path === "/api/balance");
+                  assert.deepEqual(
+                    openingReads.map((entry) => new URLSearchParams(entry.query).get("address")),
+                    [safe, other],
+                    "Each account has exactly one opening native-balance read",
+                  );
                   f.setOutcome("good");
                   f.releaseSend();
                   await pump(
@@ -706,10 +730,20 @@ try {
                   assert.ok(
                     (await f.page.getByTestId("account-overview").textContent())?.includes(other),
                   );
+                  await f.page
+                    .locator('[data-testid="check-submission"][aria-busy="false"]')
+                    .filter({ hasText: "Check status" })
+                    .waitFor();
+                  await f.page.clock.runFor(5000);
+                  assert.deepEqual(
+                    f.requests.filter((entry) => entry.path === "/api/balance"),
+                    openingReads,
+                    "Old Safe receipt never refreshes either account after switching Safes",
+                  );
                   assert.equal(
-                    f.count("/api/balance"),
-                    otherReads,
-                    "Old Safe receipt never refreshes the new active account",
+                    f.count("/api/execution"),
+                    1,
+                    "Verified old receipt stops monitoring",
                   );
                   assert.equal(
                     f.calls.filter((entry) => entry.method === "eth_sendTransaction").length,
@@ -860,5 +894,9 @@ try {
     `Automatic execution passed ${results.length} native cases, ${ledger.length} API reads; no automatic signing or submission.`,
   );
 } finally {
+  await writeFile(
+    resolve(output, "request-ledger.json"),
+    JSON.stringify({ ledger, wallet, errors, external }, null, 2),
+  );
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
 }
