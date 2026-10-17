@@ -213,7 +213,7 @@ async function run(width: number) {
             kind,
             offset: 0,
             source: "safe-transaction-service",
-            retrievedAt: "2026-10-16T00:00:00Z",
+            retrievedAt: new Date().toISOString(),
             status: "ok",
             coverage: "source-page",
             rows,
