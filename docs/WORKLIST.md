@@ -11,16 +11,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       current observations and quotes without duplicate reads, mark partial
       valuations, and keep nonce blockers separate from verified signing readiness.
       Check dense desktop and responsive layouts in real browser fixtures.
-- [ ] Parallelize the measured serial Depot verification bottleneck without
-      dropping commands, assertions, comparison history or dependency pins. Keep
-      `ci / verify` as a fail-closed required aggregate of every verification job;
-      measure actual remote timing before claiming an improvement.
-- [ ] Ship [PR #63](https://github.com/paulbalaji/safu.biz/pull/63): summary-body
+- [x] Parallelize Depot verification without dropping commands, assertions,
+      comparison history or pins. [PR #65](https://github.com/paulbalaji/safu.biz/pull/65)
+      passed the strict aggregate and exact-main checks; its longest verification
+      job took 6m6s, compared with the measured 18m15s serial run. Required branch
+      checks and production permissions stayed unchanged.
+- [x] Ship [PR #63](https://github.com/paulbalaji/safu.biz/pull/63): summary-body
       expansion, compact decoded details and desktop approval sidebar, `#N` labels,
       collapsed batch calls, and concise source/storage information. Local app tests,
       quality checks, four-width activity fixtures and Chromium/WebKit workspace
-      checks passed. Required Depot checks, merge, exact-main checks, deployment and
-      live readback remain separate gates.
+      checks passed. Required checks, merge and exact-main checks passed; Worker
+      version `69d5f921-f806-40e5-9c25-e69db97d4f53` serves matching built assets on
+      both production origins. HTTPS, 31-chain metadata and a live Safe read passed.
 - [ ] Consolidate the navbar into one connect/change-wallet control. Preserve
       held-request cancellation, provider identity and wallet-request exclusion.
 - [ ] Replace the centered Safe switcher modal with an anchored searchable
@@ -38,6 +40,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       provenance and limits. Cancel stale work and keep lookups outside authority.
 - [ ] Unify queue summaries, expanded actions and Review around the same core
       interpretation. Show useful amounts and human labels with exact data accessible.
+
+The wallet, picker, Review and shared-intent items above merged in
+[PR #64](https://github.com/paulbalaji/safu.biz/pull/64), including a reproduced
+WebKit picker-clipping fix. They remain unchecked until exact-main rollout and
+live readback complete. Overview's independent review also reproduced and fixed
+native assets bypassing the preview limit and destination keyboard focus loss;
+the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
       implement a bounded per-Safe SQLite Durable Object archive with capture-local

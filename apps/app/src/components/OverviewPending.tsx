@@ -114,14 +114,15 @@ export function OverviewPending({
               );
             })}
           </div>
-          <div className="overview-attention">
-            <strong>Review before signing</strong>
-            <p>
-              {next && BigInt(next.row.proposal.transaction.nonce) > BigInt(safe.nonce)
-                ? `The imported queue starts at #${next.row.proposal.transaction.nonce}. The Safe’s observed nonce is ${safe.nonce}.`
-                : "Check the decoded action and current approvals in Review."}
-            </p>
-          </div>
+          {next && BigInt(next.row.proposal.transaction.nonce) > BigInt(safe.nonce) && (
+            <div className="overview-attention">
+              <strong>Earlier transaction required</strong>
+              <p>
+                The imported queue starts at #{next.row.proposal.transaction.nonce}. The Safe’s
+                observed nonce is {safe.nonce}.
+              </p>
+            </div>
+          )}
         </>
       ) : (
         <div className="overview-pending-empty">
@@ -136,7 +137,7 @@ export function OverviewPending({
             {importing
               ? "Your queue and history will appear automatically."
               : hasSnapshot
-                ? "New proposals will appear here."
+                ? "Open transactions to view history and import status."
                 : "Open transactions to check import status."}
           </p>
         </div>

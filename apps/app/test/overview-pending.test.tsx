@@ -97,6 +97,7 @@ describe("overview pending actions", () => {
       expect(markup).toContain("1 ETH");
       expect(markup).toContain("0 approval candidates");
       expect(markup).not.toContain("Ready to execute");
+      expect(markup).not.toContain("overview-attention");
       expect(fetcher).not.toHaveBeenCalled();
     } finally {
       fetcher.mockRestore();

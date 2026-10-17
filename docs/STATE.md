@@ -343,14 +343,15 @@ this establishes RPC access, not Safe bytecode compatibility on every network.
 Only the Node API product is configured; no webhook or WebSocket consumer is
 part of this slice. The production API key belongs in a Cloudflare secret.
 
-The browser/service source `f5d9a55` passed both app-bound Depot checks on main
-and deployed as personal Cloudflare Worker `safu-app`, version
-`f947549d-a00a-43e5-8d7c-ede83f38c8b6`. Strict HTTPS at `app.safu.biz` matched
-the built app HTML/assets. The live API returned all 31 chain metadata entries;
-Cloudflare listed `ALCHEMY_API_KEY` as `secret_text`. A public example Safe read
-reached the provider and correctly returned `unsupported_safe` for its older
-version. This establishes deployed read access, not public-chain signing or
-execution. Main and PR verification included the isolated browser/Anvil fixture.
+On 17 October 2026, source `a3e58b78efd59c46c5d7043b28c85f2b3d835ce9`
+passed all required app-bound Depot checks on main and deployed as personal
+Cloudflare Worker `safu-app`, version `69d5f921-f806-40e5-9c25-e69db97d4f53`.
+Strict HTTPS on `app.safu.biz` and `safu-app.pbio.workers.dev` served JavaScript
+matching the exact local build hash. Both APIs returned 31 chains, asset-price
+and background-import capabilities, with production publication disabled. A live
+Safe 1.3.0 read returned its current nonce, owners and threshold. This establishes
+deployed read access, not public-chain signing or execution. PR and exact-main
+verification included the isolated browser/Anvil fixture.
 
 ## Local Safe version matrix
 

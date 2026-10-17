@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, resolve, relative } from "node:path";
+import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
 import { createProposal } from "@safu/core";
@@ -13,7 +13,11 @@ import {
 } from "./safe-import-fixture.js";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
-const output = "/tmp/safu-overview-proof";
+const output = process.env.SAFU_OVERVIEW_SCREENSHOTS ?? "/tmp/safu-overview-proof";
+assert.ok(
+  isAbsolute(output) && relative(project, output).startsWith(".."),
+  "Overview evidence must be written outside the repository",
+);
 await mkdir(output, { recursive: true });
 const safe = getAddress(numberToHex(100, { size: 20 }));
 const tokens = Array.from({ length: 8 }, (_, index) =>
