@@ -3,13 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "declaration": false,
-    "types": [
-      "node"
-    ],
-    "lib": [
-      "ESNext",
-      "DOM"
-    ]
+    "types": ["node"],
+    "lib": ["ESNext", "DOM"]
   },
   "include": [
     "scripts/demo.ts",
