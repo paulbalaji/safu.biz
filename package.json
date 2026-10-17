@@ -61,6 +61,7 @@
     "app:automatic-lookup": "tsx apps/app/test/automatic-lookup.browser.ts",
     "app:clone-abi-automatic": "tsx apps/app/test/clone-abi-automatic.browser.ts",
     "app:automatic-execution": "tsx apps/app/test/automatic-execution.browser.ts",
+    "app:visible-queue-refresh": "tsx apps/app/test/visible-queue-refresh.browser.ts",
     "app:activity-preflight": "tsx apps/app/test/activity-preflight.browser.ts",
     "app:import-job-worker": "tsx scripts/import-job-worker-smoke.ts",
     "app:account-routes": "tsx apps/app/test/account-routes.browser.ts",
