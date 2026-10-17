@@ -36,6 +36,11 @@ It exports the canonical proposal, exchanges two real development-EOA approval
 files, simulates, submits once, checks the receipt/event and reads the resulting
 owners, threshold and nonce. Set `SAFU_GOVERNANCE_WORKER_REPORT` to an absolute
 path outside the repository. It removes its local processes and temporary state.
+The final ledger waits up to five seconds, within the overall deadline, for
+already-recorded browser API responses to settle. API/RPC/wallet counts must
+remain unchanged during that wait; failed or aborted requests do not become
+successful responses. A controlled delayed final balance read reproduces the
+former premature assertion and passes with this bounded completion check.
 This is local acceptance, separate from protected CI, release, physical-wallet
 tests and public transactions. Modules, guards and contract upgrades remain
 separate governance milestones.
