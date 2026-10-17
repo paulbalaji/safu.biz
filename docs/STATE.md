@@ -68,6 +68,13 @@ verification gates. It does not attest a deployed public-chain account.
   JavaScript and stylesheet bytes; live Safe, canonical draft and token snapshot
   reads passed. Retained imports and publication remain disabled.
 
+- Narrow Queue status labels now wrap only between words, with a wider number
+  column at mobile widths. Chromium/WebKit Queue and expanded-detail acceptance
+  passed, followed by all seven PR #72 and exact-main checks. Source
+  `feb1b205220880733bb370cca3c9d27817d6891f` deployed as Worker
+  `1b73e542-db53-418d-93cf-3084916ccd3d`. Both HTTPS origins served matching
+  JavaScript and stylesheets; live Safe, canonical draft and token reads passed.
+
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;
   fixed-block reads attest the released Safe runtime and retain guards, refunds,
