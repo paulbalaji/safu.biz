@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProposal, type SafeTokenSnapshot } from "@safu/core";
+import { createProposal, createSafeCancellationProposal, type SafeTokenSnapshot } from "@safu/core";
 import {
   encodeFunctionData,
   encodePacked,
@@ -62,6 +62,36 @@ function transfer(amount = 1234567890123456789n) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("compact canonical transaction summaries", () => {
+  it("recognizes only the exact canonical zero-value Safe nonce replacement", () => {
+    const cancellation = createSafeCancellationProposal(proposal());
+    expect(summarizeTransaction(cancellation)).toMatchObject({
+      title: "On-chain rejection",
+      secondary: "Replaces proposals at #7",
+      qualifiers: ["Only one proposal at this nonce can execute"],
+    });
+    const nearMisses = [
+      { to: recipient },
+      { value: "1" },
+      { data: "0x00" as Hex },
+      { operation: 1 as const },
+      { safeTxGas: "1" },
+      { baseGas: "1" },
+      { gasPrice: "1" },
+      { gasToken: token },
+      { refundReceiver: recipient },
+    ];
+    for (const changed of nearMisses) {
+      const nearMiss = createProposal({
+        chainId: cancellation.chainId,
+        safe: cancellation.safe,
+        transaction: { ...cancellation.transaction, ...changed },
+      });
+      expect(summarizeTransaction(nearMiss).title).not.toBe("On-chain rejection");
+    }
+    expect(
+      summarizeTransaction({ ...cancellation, safeTxHash: numberToHex(1, { size: 32 }) }).title,
+    ).not.toBe("On-chain rejection");
+  });
   it("shows a token transfer with exact scoped contract-reported units and recipient", () => {
     const input = proposal(transfer());
     const before = JSON.stringify(input);

@@ -1,6 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { formatUnits } from "viem";
-import type { ConfiguredChains, SafeTokenSnapshot } from "@safu/core";
+import {
+  isSafeCancellationProposal,
+  type ConfiguredChains,
+  type SafeTokenSnapshot,
+} from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
   safeImportQuerySchema,
@@ -68,6 +72,7 @@ interface Props {
   automationEpoch?: string | undefined;
   onAutoContinue?(kind: SafeImportQuery["kind"], offset: number): void;
   onReview(row: SafeImportRow, page: SafeImportPage): void;
+  onReject?(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
   onExportTransient(page: SafeImportPage): void;
 }
@@ -116,6 +121,7 @@ function ScopedSafeActivity({
   automationEpoch,
   onAutoContinue,
   onReview,
+  onReject,
   onClear,
   onExportTransient,
 }: Props) {
@@ -220,6 +226,22 @@ function ScopedSafeActivity({
   const displayed = useMemo(
     () => safeActivityRows({ ...scope, pages }),
     [scope.chainId, scope.safe, pages],
+  );
+  const cancellationNonces = useMemo(
+    () =>
+      new Set(
+        displayed
+          .filter(
+            ({ row, page }) =>
+              page.kind === "pending" &&
+              !row.source.isExecuted &&
+              row.proposal.transaction.data === "0x" &&
+              row.proposal.transaction.to === row.proposal.safe &&
+              isSafeCancellationProposal(row.proposal),
+          )
+          .map(({ row }) => row.proposal.transaction.nonce),
+      ),
+    [displayed],
   );
   const evidenceProposals = useMemo(
     () =>
@@ -711,7 +733,25 @@ function ScopedSafeActivity({
                               },
                               now: dateNow,
                             }}
-                          />
+                          >
+                            {kind === "pending" &&
+                              onReject &&
+                              !row.source.isExecuted &&
+                              currentNonce !== undefined &&
+                              BigInt(row.proposal.transaction.nonce) >= BigInt(currentNonce) &&
+                              !cancellationNonces.has(row.proposal.transaction.nonce) && (
+                                <button
+                                  type="button"
+                                  className="button button-light"
+                                  data-testid="prepare-rejection"
+                                  aria-label={`Prepare on-chain rejection for #${row.proposal.transaction.nonce}`}
+                                  disabled={busy}
+                                  onClick={() => onReject(row, page)}
+                                >
+                                  Reject on-chain
+                                </button>
+                              )}
+                          </TransactionTimeline>
                           {row.approvalCandidates.length > 0 && (
                             <details
                               className="transaction-candidate-details"

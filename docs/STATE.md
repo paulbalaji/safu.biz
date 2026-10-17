@@ -16,6 +16,19 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- Guided on-chain rejection is built for unconsumed Queue proposals. It prepares a
+  separate canonical zero-value, empty-data Safe self-call at the same nonce;
+  target signatures never transfer. Normal Review, fresh owner/quorum/nonce
+  checks, explicit signing/submission and checked outcome monitoring remain in
+  place. The UI explains that only execution consumes the nonce and makes other
+  proposals stale. Nine additional native cases per browser pass, including held
+  cancellation/generation races and approval-loss recovery. Actual owned Anvil
+  execution passes across all eight pinned Safe/SafeL2 releases, including both
+  race orders, direct contract signature refusals and queued execution after a
+  predecessor. Independent core/UI/contract review and full local checks passed.
+  See [cancellation](safe-cancellation.md). Protected CI and rollout remain;
+  these are neither physical-wallet nor public-chain transaction proofs.
+
 - A shared compact audit log is built for expanded Queue/History rows and the
   Review action sidebar. It shows retained creator/signature dates, recovered
   approvals and existing submission/checked-outcome state. Imported events remain

@@ -23,12 +23,22 @@ import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
 import {
+  assertSafeExecutionReceipt,
+  createProposal,
+  createSafeCancellationProposal,
+  encodeExecuteTransaction,
   ownerSignatureSchema,
   parseProposal,
+  prepareSafeExecution,
   proposalInspectionSchema,
   safeAbi,
+  safeTransactionArgs,
+  safeTypedData,
   SUPPORTED_SAFE_VERSIONS,
   simulatePackedSafeExecution,
+  validateAndPackSignatures,
+  type OwnerSignature,
+  type SafeProposal,
   type SafeVersion,
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
@@ -127,6 +137,22 @@ async function main() {
     approvals: "typed" | "mixed" | "native-only";
     nativeV: number[];
   }[] = [];
+  const cancellationResults: {
+    version: SafeVersion;
+    layer: string;
+    safe: Address;
+    targetHash: Hex;
+    cancellationHash: Hex;
+    cancellationTransactionHash: Hex;
+    reverseSafe: Address;
+    ordinaryFirstHash: Hex;
+    reverseCancellationHash: Hex;
+    queuedTargetHash: Hex;
+    queuedCancellationHash: Hex;
+    predecessorHash: Hex;
+    queuedCancellationTransactionHash: Hex;
+    finalNonce: string;
+  }[] = [];
   const observedNativeV = new Set<number>();
   try {
     const deadline = Date.now() + 10_000;
@@ -176,25 +202,30 @@ async function main() {
           zeroAddress,
         ],
       });
-      const hash = await wallet.writeContract({
-        address: factory,
-        abi: factoryAbi,
-        functionName: "createProxyWithNonce",
-        args: [singleton, initializer, BigInt(index)],
-      });
-      const creation = await client.waitForTransactionReceipt({ hash });
-      assert.equal(creation.status, "success");
-      const [event] = parseEventLogs({
-        abi: factoryAbi,
-        logs: creation.logs.filter((entry) => getAddress(entry.address) === factory),
-        eventName: "ProxyCreation",
-      });
-      if (!event) throw new Error("Release factory did not emit its expected ProxyCreation event");
-      const safe = getAddress(event.args.proxy);
-      const funding = await client.waitForTransactionReceipt({
-        hash: await wallet.sendTransaction({ to: safe, value: parseEther("1") }),
-      });
-      assert.equal(funding.status, "success");
+      async function createOwnedSafe(salt: bigint): Promise<Address> {
+        const hash = await wallet.writeContract({
+          address: factory,
+          abi: factoryAbi,
+          functionName: "createProxyWithNonce",
+          args: [singleton, initializer, salt],
+        });
+        const creation = await client.waitForTransactionReceipt({ hash });
+        assert.equal(creation.status, "success");
+        const [event] = parseEventLogs({
+          abi: factoryAbi,
+          logs: creation.logs.filter((entry) => getAddress(entry.address) === factory),
+          eventName: "ProxyCreation",
+        });
+        if (!event)
+          throw new Error("Release factory did not emit its expected ProxyCreation event");
+        const created = getAddress(event.args.proxy);
+        const funding = await client.waitForTransactionReceipt({
+          hash: await wallet.sendTransaction({ to: created, value: parseEther("1") }),
+        });
+        assert.equal(funding.status, "success");
+        return created;
+      }
+      const safe = await createOwnedSafe(BigInt(index));
       async function checkApprovals(mode: "typed" | "mixed" | "native-only", nonceValue: number) {
         const stem = join(directory, `${variant.version}-${variant.layer}-${mode}`);
         const proposalFile = `${stem}-proposal.json`;
@@ -414,9 +445,211 @@ async function main() {
           `Verified Safe ${variant.version} ${variant.layer} ${mode}: canonical hash, original approval bytes, native effect, and replay refusal\n`,
         );
       }
+
+      async function typedApprovals(proposal: SafeProposal): Promise<OwnerSignature[]> {
+        return Promise.all(
+          owners.slice(0, 2).map(async (owner) =>
+            ownerSignatureSchema.parse({
+              owner: owner.address,
+              signature: await owner.signTypedData(safeTypedData(proposal)),
+            }),
+          ),
+        );
+      }
+
+      function ordinaryProposal(account: Address, nonce: string, value: string): SafeProposal {
+        return createProposal({
+          chainId: 31337,
+          safe: account,
+          transaction: {
+            to: recipient,
+            value,
+            data: "0x",
+            operation: 0,
+            safeTxGas: "0",
+            baseGas: "0",
+            gasPrice: "0",
+            gasToken: zeroAddress,
+            refundReceiver: zeroAddress,
+            nonce,
+          },
+        });
+      }
+
+      async function assertContractHash(proposal: SafeProposal) {
+        const oracle = await client.readContract({
+          address: proposal.safe,
+          abi: safeAbi,
+          functionName: "getTransactionHash",
+          args: [...safeTransactionArgs(proposal.transaction), BigInt(proposal.transaction.nonce)],
+        });
+        assert.equal(oracle, proposal.safeTxHash);
+      }
+
+      async function executeOwned(proposal: SafeProposal, approvals: readonly OwnerSignature[]) {
+        const packed = await validateAndPackSignatures(
+          proposal,
+          approvals,
+          owners.map((owner) => owner.address),
+          2,
+        );
+        const prepared = await prepareSafeExecution(proposal, approvals, client, deployer.address);
+        assert.equal(prepared.data, encodeExecuteTransaction(proposal, packed));
+        const transactionHash = await wallet.sendTransaction({
+          to: proposal.safe,
+          data: prepared.data,
+          gas: prepared.gas,
+          gasPrice: prepared.gasPrice,
+          value: 0n,
+          type: "legacy",
+        });
+        const receipt = await client.waitForTransactionReceipt({ hash: transactionHash });
+        assertSafeExecutionReceipt(proposal, variant.version, receipt);
+        return receipt;
+      }
+
+      async function assertRawContractRefusal(proposal: SafeProposal, packed: Hex, reason: RegExp) {
+        await assert.rejects(
+          client.call({
+            account: deployer.address,
+            to: proposal.safe,
+            data: encodeExecuteTransaction(proposal, packed),
+          }),
+          reason,
+        );
+      }
+
+      async function checkCancellation() {
+        const ownerAddresses = owners.map((owner) => owner.address);
+        const target = ordinaryProposal(safe, "3", "1234");
+        const cancellation = createSafeCancellationProposal(target);
+        await assertContractHash(cancellation);
+        const targetApprovals = await typedApprovals(target);
+        const cancellationApprovals = await typedApprovals(cancellation);
+        await assert.rejects(
+          validateAndPackSignatures(cancellation, targetApprovals, ownerAddresses, 2),
+          /does not match/,
+        );
+        await assert.rejects(
+          validateAndPackSignatures(
+            cancellation,
+            cancellationApprovals.slice(0, 1),
+            ownerAddresses,
+            2,
+          ),
+          /Insufficient signatures/,
+        );
+        const targetPacked = await validateAndPackSignatures(
+          target,
+          targetApprovals,
+          ownerAddresses,
+          2,
+        );
+        await assertRawContractRefusal(cancellation, targetPacked, /GS026/);
+        const firstCancellationApproval = cancellationApprovals[0];
+        if (!firstCancellationApproval) throw new Error("Missing cancellation fixture approval");
+        await assertRawContractRefusal(cancellation, firstCancellationApproval.signature, /GS020/);
+        const safeBefore = await client.getBalance({ address: safe });
+        const recipientBefore = await client.getBalance({ address: recipient });
+        const cancellationReceipt = await executeOwned(cancellation, cancellationApprovals);
+        assert.equal(await client.getBalance({ address: safe }), safeBefore);
+        assert.equal(await client.getBalance({ address: recipient }), recipientBefore);
+        assert.equal(
+          await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+          4n,
+        );
+        await assert.rejects(
+          prepareSafeExecution(target, targetApprovals, client, deployer.address),
+          /nonce does not match/,
+        );
+        await assertRawContractRefusal(target, targetPacked, /GS026/);
+
+        const reverseSafe = await createOwnedSafe(BigInt(index + 1_000));
+        const ordinaryFirst = ordinaryProposal(reverseSafe, "0", "4321");
+        const reverseCancellation = createSafeCancellationProposal(ordinaryFirst);
+        await assertContractHash(reverseCancellation);
+        const ordinaryApprovals = await typedApprovals(ordinaryFirst);
+        const reverseCancellationApprovals = await typedApprovals(reverseCancellation);
+        const reverseCancellationPacked = await validateAndPackSignatures(
+          reverseCancellation,
+          reverseCancellationApprovals,
+          ownerAddresses,
+          2,
+        );
+        const reverseSafeBefore = await client.getBalance({ address: reverseSafe });
+        const reverseRecipientBefore = await client.getBalance({ address: recipient });
+        await executeOwned(ordinaryFirst, ordinaryApprovals);
+        assert.equal(await client.getBalance({ address: reverseSafe }), reverseSafeBefore - 4321n);
+        assert.equal(
+          await client.getBalance({ address: recipient }),
+          reverseRecipientBefore + 4321n,
+        );
+        await assert.rejects(
+          prepareSafeExecution(
+            reverseCancellation,
+            reverseCancellationApprovals,
+            client,
+            deployer.address,
+          ),
+          /nonce does not match/,
+        );
+        await assertRawContractRefusal(reverseCancellation, reverseCancellationPacked, /GS026/);
+
+        const queuedTarget = ordinaryProposal(safe, "5", "5678");
+        const queuedCancellation = createSafeCancellationProposal(queuedTarget);
+        await assertContractHash(queuedCancellation);
+        const queuedApprovals = await typedApprovals(queuedCancellation);
+        const queuedPacked = await validateAndPackSignatures(
+          queuedCancellation,
+          queuedApprovals,
+          ownerAddresses,
+          2,
+        );
+        await assert.rejects(
+          prepareSafeExecution(queuedCancellation, queuedApprovals, client, deployer.address),
+          /nonce does not match/,
+        );
+        await assertRawContractRefusal(queuedCancellation, queuedPacked, /GS026/);
+        const predecessor = ordinaryProposal(safe, "4", "0");
+        await executeOwned(predecessor, await typedApprovals(predecessor));
+        assert.equal(
+          await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+          5n,
+        );
+        const queuedSafeBefore = await client.getBalance({ address: safe });
+        const queuedReceipt = await executeOwned(queuedCancellation, queuedApprovals);
+        assert.equal(await client.getBalance({ address: safe }), queuedSafeBefore);
+        const finalNonce = await client.readContract({
+          address: safe,
+          abi: safeAbi,
+          functionName: "nonce",
+        });
+        assert.equal(finalNonce, 6n);
+
+        cancellationResults.push({
+          version: variant.version,
+          layer: variant.layer,
+          safe,
+          targetHash: target.safeTxHash,
+          cancellationHash: cancellation.safeTxHash,
+          cancellationTransactionHash: cancellationReceipt.transactionHash,
+          reverseSafe,
+          ordinaryFirstHash: ordinaryFirst.safeTxHash,
+          reverseCancellationHash: reverseCancellation.safeTxHash,
+          queuedTargetHash: queuedTarget.safeTxHash,
+          queuedCancellationHash: queuedCancellation.safeTxHash,
+          predecessorHash: predecessor.safeTxHash,
+          queuedCancellationTransactionHash: queuedReceipt.transactionHash,
+          finalNonce: finalNonce.toString(),
+        });
+        process.stderr.write(
+          `Verified Safe ${variant.version} ${variant.layer} cancellation: contract hashes, typed quorum, both nonce races, queued progression, and zero-value effects\n`,
+        );
+      }
       await checkApprovals("typed", 0);
       await checkApprovals("mixed", 1);
       await checkApprovals("native-only", 2);
+      await checkCancellation();
     }
 
     async function runNext(index: number): Promise<void> {
@@ -427,9 +660,10 @@ async function main() {
     }
     await runNext(0);
     assert.equal(results.length, 24);
+    assert.equal(cancellationResults.length, 8);
     assert.deepEqual([...observedNativeV].sort(), [31, 32]);
     process.stdout.write(
-      `${JSON.stringify({ network: "isolated Anvil", variants: results, verified: ["canonical contract hash", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal"] }, null, 2)}\n`,
+      `${JSON.stringify({ network: "isolated Anvil", variants: results, cancellations: cancellationResults, verified: ["canonical contract hash", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal", "cancellation contract hash and exact ExecutionSuccess", "target signatures rejected for cancellation", "raw Safe GS020 insufficient-signature refusal", "raw Safe GS026 wrong-hash, stale and future-nonce refusals", "cancellation first makes ordinary same-nonce transaction stale", "ordinary first makes same-nonce cancellation stale", "queued cancellation approvals do not execute before the predecessor", "fresh current-state checks admit queued cancellation after predecessor", "cancellation preserves Safe and recipient balances"] }, null, 2)}\n`,
     );
   } finally {
     if (anvil.exitCode === null && anvil.signalCode === null && anvil.pid) {

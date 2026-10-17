@@ -42,33 +42,33 @@ needs implementation, qualification or rollout. Refer to [STATE](STATE.md) for t
 exact deployed source and evidence; local acceptance does not prove physical-wallet
 compatibility or public-chain execution.
 
-| Workflow                        | Present capability                                                       | Remaining work                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Find, import and switch Safes   | Released address/owner discovery, explicit selection, aliases and picker | Partial index coverage; no shared cross-device account list                                                          |
-| Overview                        | Released portfolio estimates, assets and decoded pending work            | Mobile/context/ordering release stack; concrete protocol positions                                                   |
-| Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                   | NFT holdings/transfers and position accounting                                                                       |
-| Contacts                        | Released local chain-aware address book                                  | Shared/team book and cross-device synchronization                                                                    |
-| Queue                           | Released imported proposals, nonce ordering and inline details           | Compact audit timeline, guided cancellation and competing replacement workflow                                       |
-| History                         | Released imported multisig history with dates                            | Incoming transfers, module activity and broader history coverage                                                     |
-| Transaction and signature links | Released exact account/hash/owner routes                                 | Independent cold retrieval is built but storage activation remains held                                              |
-| Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input | Complex ABI argument authoring                                                                                       |
-| Batch builder                   | Released mixed two-to-eight-call composition and Builder import          | Reusable payment/batch templates                                                                                     |
-| Approval collection             | Released EOA signing, checked file exchange and current quorum           | Durable multi-device coordination and automatic approved-hash/contract-owner support                                 |
-| Transaction audit log           | Compact timeline built in Queue/History and Review                       | Protected release; publication and replacement events after those workflows exist                                    |
-| Simulation                      | Released unsigned-draft and quorum execution previews                    | Nested calls, attributable asset effects and richer revert presentation                                              |
-| Execution and recovery          | Released explicit fee-payer submission and checked outcome monitoring    | Production publication/discovery and independent reconstruction activation                                           |
-| Reject/cancel/replace           | Generic transaction primitives only                                      | Explicit same-nonce cancellation through normal review, quorum and checked inclusion; local removal is not rejection |
-| Owners and threshold            | Released policy reads; guided changes built locally                      | Release guided governance after its independent tests and protected gates                                            |
-| Advanced settings               | Generic calls and decoded administration intents                         | Guided upgrades, modules, guards and fallback handlers with authority review                                         |
-| Permissions                     | Existing quorum-based actions                                            | Spending-limit/delegated policies and their revocation                                                               |
-| Connected applications          | Existing proposal import                                                 | Scoped WalletConnect requests, session permissions/revocation and Safe Apps                                          |
-| Messages and nested owners      | Transaction EOA signatures only                                          | Distinct message domain, EIP-1271 and mixed contract-owner verification                                              |
-| Account creation                | Import-first product                                                     | Verified factory/setup/deployment and multi-chain creation                                                           |
-| Shared operations               | Local saved state and in-page feedback                                   | Opt-in notifications, shared roles and confidential transaction context                                              |
+| Workflow                        | Present capability                                                       | Remaining work                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Find, import and switch Safes   | Released address/owner discovery, explicit selection, aliases and picker | Partial index coverage; no shared cross-device account list                          |
+| Overview                        | Released portfolio estimates, assets and decoded pending work            | Mobile/context/ordering release stack; concrete protocol positions                   |
+| Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                   | NFT holdings/transfers and position accounting                                       |
+| Contacts                        | Released local chain-aware address book                                  | Shared/team book and cross-device synchronization                                    |
+| Queue                           | Released imported proposals, nonce ordering and inline details           | Compact audit timeline, guided cancellation and competing replacement workflow       |
+| History                         | Released imported multisig history with dates                            | Incoming transfers, module activity and broader history coverage                     |
+| Transaction and signature links | Released exact account/hash/owner routes                                 | Independent cold retrieval is built but storage activation remains held              |
+| Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input | Complex ABI argument authoring                                                       |
+| Batch builder                   | Released mixed two-to-eight-call composition and Builder import          | Reusable payment/batch templates                                                     |
+| Approval collection             | Released EOA signing, checked file exchange and current quorum           | Durable multi-device coordination and automatic approved-hash/contract-owner support |
+| Transaction audit log           | Compact timeline built in Queue/History and Review                       | Protected release; publication and replacement events after those workflows exist    |
+| Simulation                      | Released unsigned-draft and quorum execution previews                    | Nested calls, attributable asset effects and richer revert presentation              |
+| Execution and recovery          | Released explicit fee-payer submission and checked outcome monitoring    | Production publication/discovery and independent reconstruction activation           |
+| Reject/cancel/replace           | Guided same-nonce rejection built and locally qualified                  | Protected release; arbitrary replacements and broader conflict resolution            |
+| Owners and threshold            | Released policy reads; guided changes built locally                      | Release guided governance after its independent tests and protected gates            |
+| Advanced settings               | Generic calls and decoded administration intents                         | Guided upgrades, modules, guards and fallback handlers with authority review         |
+| Permissions                     | Existing quorum-based actions                                            | Spending-limit/delegated policies and their revocation                               |
+| Connected applications          | Existing proposal import                                                 | Scoped WalletConnect requests, session permissions/revocation and Safe Apps          |
+| Messages and nested owners      | Transaction EOA signatures only                                          | Distinct message domain, EIP-1271 and mixed contract-owner verification              |
+| Account creation                | Import-first product                                                     | Verified factory/setup/deployment and multi-chain creation                           |
+| Shared operations               | Local saved state and in-page feedback                                   | Opt-in notifications, shared roles and confidential transaction context              |
 
-The audit timeline is built and awaits protected release. The next core workflow
-gap is guided cancellation, followed by
-durable coordination, simulation effects and useful position views. Each milestone
+The audit timeline and guided cancellation are built and await protected release.
+The next core workflow gaps include durable coordination, simulation effects and
+useful position views. Each milestone
 needs a complete representative journey: initial state, successful action, refusal,
 recovery, exact links, responsive layout and evidence provenance. Do not mark a
 workflow complete merely because the underlying calldata can be entered manually.

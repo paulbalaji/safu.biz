@@ -33,6 +33,9 @@ import {
   analyzeTransaction,
   assertSafeGovernanceBasis,
   createSafeGovernancePlan,
+  createSafeCancellationProposal,
+  parseProposal,
+  isSafeCancellationProposal,
   isAdministrativeIntentKind,
   createTokenTransferProposal,
   proposalNonceRelation,
@@ -334,7 +337,7 @@ export function App() {
   const [newTransactionOpen, setNewTransactionOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [proposalSource, setProposalSource] = useState<
-    "compose" | "contract" | "batch" | "import" | "activity" | "settings"
+    "compose" | "contract" | "batch" | "import" | "activity" | "settings" | "cancellation"
   >("compose");
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
   const [storageWarning, setStorageWarning] = useState<string>();
@@ -379,6 +382,10 @@ export function App() {
   const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
   const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
   const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
+  const [cancellationReview, setCancellationReview] = useState<{
+    hash: SafeProposal["safeTxHash"];
+    target: SafeProposal;
+  }>();
   const [activeId, setActiveId] = useState<string>();
   const [safeName, setSafeName] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -612,6 +619,7 @@ export function App() {
   );
 
   function clearProposal() {
+    setCancellationReview(undefined);
     setActivityReview(undefined);
     setRecoveredEvidence(undefined);
     setNativeBatchReview(undefined);
@@ -1375,7 +1383,11 @@ export function App() {
     }
     return result;
   }
-  async function openActivity(row: SafeImportRow, page: SafeImportPage) {
+  async function openActivity(
+    row: SafeImportRow,
+    page: SafeImportPage,
+    mode: "review" | "reject" = "review",
+  ) {
     if (!safe || busy || walletBusy) return;
     if (
       page.kind !== "pending" ||
@@ -1415,10 +1427,21 @@ export function App() {
     setActivityReviewFeedback({
       ...feedbackScope,
       status: "pending",
-      message: "Checking this proposal against the Safe…",
+      message:
+        mode === "reject"
+          ? "Preparing an on-chain rejection…"
+          : "Checking this proposal against the Safe…",
     });
     setPending("inspection");
     try {
+      const target = parseProposal(row.proposal);
+      const selectedPage = { kind: page.kind, offset: page.offset, retrievedAt: page.retrievedAt };
+      const selectedRow = {
+        ...row,
+        proposal: target,
+        source: timelineSource.source,
+        approvalCandidates: [...timelineSource.candidates],
+      };
       const fence = await captureSafeActivityFence(safe, { signal });
       if (fence.generation !== activityGenerationRef.current) {
         discardObsoleteActivity();
@@ -1433,12 +1456,10 @@ export function App() {
             activityScope(account) === activityScope(safe) &&
             account.pages.some(
               (candidate) =>
-                candidate.kind === page.kind &&
-                candidate.offset === page.offset &&
-                candidate.retrievedAt === page.retrievedAt &&
-                candidate.rows.some(
-                  (entry) => entry.proposal.safeTxHash === row.proposal.safeTxHash,
-                ),
+                candidate.kind === selectedPage.kind &&
+                candidate.offset === selectedPage.offset &&
+                candidate.retrievedAt === selectedPage.retrievedAt &&
+                candidate.rows.some((entry) => entry.proposal.safeTxHash === target.safeTxHash),
             ),
         )
       )
@@ -1447,24 +1468,31 @@ export function App() {
         );
       await checkSafeActivityFence(safe, fence, { signal });
       if (token !== revision.current || signal.aborted) return;
-      const recovered = await recoverActivityInput(row, signal);
+      // Target approvals bind another hash and are unnecessary for a new rejection.
+      const recovered =
+        mode === "review" ? await recoverActivityInput(selectedRow, signal) : undefined;
       if (token !== revision.current || signal.aborted) return;
-      if (!chains.some((chain) => chain.chainId === recovered.proposal.chainId))
+      if (!chains.some((chain) => chain.chainId === target.chainId))
         throw new AppError("This proposal's network is not configured in this app.");
       await checkSafeActivityFence(safe, fence, { signal });
       if (token !== revision.current || signal.aborted) return;
-      await inspect(recovered.proposal, {
+      const cancellation = mode === "reject" ? createSafeCancellationProposal(target) : undefined;
+      await inspect(cancellation ?? target, {
         token,
         signal,
         activityFence: fence,
-        activity: {
-          ...timelineSource,
-          hash: recovered.proposal.safeTxHash,
-          retrievedAt: page.retrievedAt,
-          signatures: recovered.signatures,
-          invalidApprovals: recovered.invalidApprovals,
-          unsupportedApprovals: recovered.unsupportedApprovals,
-        },
+        ...(recovered
+          ? {
+              activity: {
+                ...timelineSource,
+                hash: recovered.proposal.safeTxHash,
+                retrievedAt: selectedPage.retrievedAt,
+                signatures: recovered.signatures,
+                invalidApprovals: recovered.invalidApprovals,
+                unsupportedApprovals: recovered.unsupportedApprovals,
+              },
+            }
+          : { cancellationTarget: target }),
       });
       if (token === revision.current && !signal.aborted) setActivityReviewFeedback(undefined);
     } catch (failure) {
@@ -1665,6 +1693,10 @@ export function App() {
   }
   function leaveReview() {
     if (!proposal) return;
+    if (proposalSource === "cancellation") {
+      requestReviewExit({ kind: "account", section: "transactions" });
+      return;
+    }
     const destination =
       proposalSource === "activity"
         ? "overview"
@@ -1923,6 +1955,7 @@ export function App() {
       recovery?: TransactionInputRecovery;
       activity?: ImportedActivityReview;
       activityFence?: ActivityFence;
+      cancellationTarget?: SafeProposal;
     },
     feedbackTarget: "global" | "batch" | "send" | "contract" = "global",
     explicitGovernance?: SafeGovernancePlan,
@@ -1932,6 +1965,10 @@ export function App() {
       (governanceReview?.plan.proposal.safeTxHash === next.safeTxHash
         ? governanceReview.plan
         : undefined);
+    const cancellationTarget =
+      imported?.cancellationTarget ??
+      (cancellationReview?.hash === next.safeTxHash ? cancellationReview.target : undefined);
+    const activityAdmission = imported?.activityFence !== undefined;
     const previousSignature = proposal?.safeTxHash === next.safeTxHash ? signature : undefined;
     const previousDownloadRequested =
       previousSignature !== undefined &&
@@ -1946,6 +1983,7 @@ export function App() {
         setPeerCollection(undefined);
         setRecoveredEvidence(undefined);
         setActivityReview(undefined);
+        if (!cancellationTarget) setCancellationReview(undefined);
         if (!governance) setGovernanceReview(undefined);
       }
       setInspection(undefined);
@@ -1954,6 +1992,11 @@ export function App() {
     const signal = imported?.signal ?? requestSignal();
     try {
       signal.throwIfAborted();
+      if (
+        cancellationTarget &&
+        createSafeCancellationProposal(cancellationTarget).safeTxHash !== next.safeTxHash
+      )
+        throw new AppError("The rejection proposal does not match the selected transaction.");
       const state = await inspectGovernanceProposal(next, signal, governance);
       signal.throwIfAborted();
       if (token !== revision.current) return;
@@ -1963,10 +2006,17 @@ export function App() {
         state.contractHash !== next.safeTxHash
       )
         throw new AppError("The account check does not match this transaction.");
+      if (
+        imported?.cancellationTarget &&
+        proposalNonceRelation(next.transaction.nonce, state.nonce) === "stale"
+      )
+        throw new AppError(
+          `Safe nonce ${next.transaction.nonce} has already been consumed. No rejection was prepared.`,
+        );
       const admit = () => {
         signal.throwIfAborted();
         if (token !== revision.current) return;
-        if (imported?.activity) {
+        if (activityAdmission) {
           const bookmarks = loadSavedSafes();
           if (
             bookmarks.warning ||
@@ -1980,7 +2030,13 @@ export function App() {
         // after the ordinary fresh account/hash/helper checks have succeeded.
         if (imported) {
           setProposal(next);
-          setProposalSource(imported.activity ? "activity" : "import");
+          setProposalSource(
+            imported.cancellationTarget
+              ? "cancellation"
+              : imported.activity
+                ? "activity"
+                : "import",
+          );
           setSendToken(undefined);
           setTokenReview(undefined);
           setContractReview(undefined);
@@ -1991,6 +2047,9 @@ export function App() {
             importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
           );
           setActivityReview(imported.activity);
+          setCancellationReview(
+            cancellationTarget ? { hash: next.safeTxHash, target: cancellationTarget } : undefined,
+          );
           setRecoveredEvidence(
             imported.recovery ? { hash: next.safeTxHash, recovery: imported.recovery } : undefined,
           );
@@ -2035,14 +2094,14 @@ export function App() {
               ? `Queued transaction checked: proposal nonce ${next.transaction.nonce}, current Safe ${state.nonce}. Review the queued assumptions before approval.`
               : `Nonce consumed: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Safu will not request another approval or execute it.`,
         );
-        if (imported?.activity) activityOpening.current = undefined;
+        if (activityAdmission) activityOpening.current = undefined;
       };
-      if (imported?.activity && imported.activityFence !== undefined)
+      if (activityAdmission && imported.activityFence !== undefined)
         await admitSafeActivityScope(next, imported.activityFence, admit, { signal });
       else admit();
     } catch (failure) {
       // Activity Open owns its feedback; other inspections use their explicit target.
-      if (imported?.activity) throw failure;
+      if (activityAdmission) throw failure;
       if (token === revision.current) {
         const message =
           imported && signal.aborted
@@ -4590,6 +4649,7 @@ export function App() {
                           );
                       }}
                       onReview={(row, page) => void openActivity(row, page)}
+                      onReject={(row, page) => void openActivity(row, page, "reject")}
                       onClear={() => void clearActivity(safe)}
                       onExportTransient={activityDownloadRequested}
                     />
@@ -5002,13 +5062,15 @@ export function App() {
                 }}
               >
                 <Icon name="arrowLeft" />{" "}
-                {proposalSource === "activity"
-                  ? "Back to account"
-                  : proposalSource === "import"
-                    ? "Back to import"
-                    : proposalSource === "settings"
-                      ? "Back to Settings"
-                      : "Edit transaction"}
+                {proposalSource === "cancellation"
+                  ? "Back to transactions"
+                  : proposalSource === "activity"
+                    ? "Back to account"
+                    : proposalSource === "import"
+                      ? "Back to import"
+                      : proposalSource === "settings"
+                        ? "Back to Settings"
+                        : "Edit transaction"}
               </button>
               <div className="review-heading">
                 <div>
@@ -5045,6 +5107,54 @@ export function App() {
               </section>
               <div className="review-grid">
                 <div className="review-main">
+                  {proposal.transaction.data === "0x" &&
+                    proposal.transaction.to === proposal.safe &&
+                    isSafeCancellationProposal(proposal) && (
+                      <section className="review-risk-note" data-testid="cancellation-review">
+                        <h2>On-chain rejection · #{proposal.transaction.nonce}</h2>
+                        <p>
+                          A separate zero-value Safe transaction. If it executes first, every other
+                          proposal at this nonce becomes stale. Preparing or approving it does not
+                          reject a transaction.
+                        </p>
+                        {approvalNonceRelation === "queued" && (
+                          <p>
+                            Earlier transactions may change owners or the threshold before this can
+                            execute.
+                          </p>
+                        )}
+                        {cancellationReview?.hash === proposal.safeTxHash && (
+                          <details>
+                            <summary>Original proposal</summary>
+                            <a
+                              href={buildRoute(
+                                safeRoute(
+                                  cancellationReview.target,
+                                  "transactions",
+                                  "pending",
+                                  cancellationReview.target.safeTxHash,
+                                ),
+                              )}
+                              onClick={(event) =>
+                                accountLink(event, () =>
+                                  requestReviewExit({
+                                    kind: "route",
+                                    route: safeRoute(
+                                      cancellationReview.target,
+                                      "transactions",
+                                      "pending",
+                                      cancellationReview.target.safeTxHash,
+                                    ),
+                                  }),
+                                )
+                              }
+                            >
+                              <code>{cancellationReview.target.safeTxHash}</code>
+                            </a>
+                          </details>
+                        )}
+                      </section>
+                    )}
                   {activeGovernanceReview && (
                     <SafeGovernanceReview plan={activeGovernanceReview.plan} />
                   )}

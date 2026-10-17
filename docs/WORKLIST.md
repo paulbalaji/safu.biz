@@ -131,7 +131,15 @@ the 24 browser cases now include zero, dust and large native balances.
       simulation and checked inclusion; explain competing proposals and the nonce
       consumed by whichever executes first. Never call local removal rejection.
       Require independent contract oracles, stale/changed-account refusals, exact
-      links and responsive end-to-end coverage before release.
+      links and responsive end-to-end coverage before release. Built locally:
+      expanded Queue audit logs prepare the exact canonical replacement without
+      carrying target signatures. Nine native cases per browser cover current and
+      future nonces, consumed/mismatched inspections, duplicate suppression,
+      cancelled/obsolete reads and approval-loss guards. All eight pinned Safe and
+      SafeL2 releases passed actual local execution, both nonce race orders,
+      insufficient/wrong signatures and queued execution after a predecessor.
+      Independent core/UI/contract review and full local checks passed; protected
+      CI, deployment, physical-wallet and public-chain proof remain separate.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
