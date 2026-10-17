@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createProposal, type SafeStateSnapshot } from "@safu/core";
+import { createProposal, type SafeStateSnapshot, type SafeProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
-import { zeroAddress } from "viem";
+import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
 import { OverviewPending } from "../src/components/OverviewPending.js";
+import { ContactsProvider } from "../src/contacts-context.js";
+import { contactSchema, type Contact } from "../src/contacts.js";
 const safe = "0x1111111111111111111111111111111111111111";
 const target = "0x2222222222222222222222222222222222222222";
 const state: SafeStateSnapshot = {
@@ -16,25 +18,31 @@ const state: SafeStateSnapshot = {
   blockNumber: "123",
 };
 function page(
-  nonces: number[],
+  nonces: readonly (number | string)[],
   status: "ok" | "unsupported" = "ok",
   submissionDate: string | null = null,
+  transaction: Partial<SafeProposal["transaction"]> = {},
+  options: {
+    kind?: "pending" | "history";
+    retrievedAt?: string;
+    hasMore?: boolean;
+  } = {},
 ) {
   return safeImportPageSchema.parse({
     schemaVersion: "safu.safe-import.v1",
     chainId: 1,
     safe,
-    kind: "pending",
+    kind: options.kind ?? "pending",
     offset: 0,
     source: "safe-transaction-service",
-    retrievedAt: "2026-10-17T12:00:00Z",
+    retrievedAt: options.retrievedAt ?? "2026-10-17T12:00:00Z",
     status,
     coverage: "source-page",
     examined: nonces.length,
     rejected: 0,
     duplicates: 0,
-    hasMore: false,
-    nextOffset: null,
+    hasMore: options.hasMore ?? false,
+    nextOffset: options.hasMore ? nonces.length : null,
     rows: nonces.map((nonce) => ({
       proposal: createProposal({
         chainId: 1,
@@ -50,6 +58,7 @@ function page(
           gasPrice: "0",
           gasToken: zeroAddress,
           refundReceiver: zeroAddress,
+          ...transaction,
         },
       }),
       approvalCandidates: [],
@@ -57,8 +66,8 @@ function page(
       invalidApprovals: 0,
       unsupportedApprovals: 0,
       source: {
-        isExecuted: false,
-        isSuccessful: null,
+        isExecuted: options.kind === "history",
+        isSuccessful: options.kind === "history" ? true : null,
         transactionHash: null,
         blockNumber: null,
         submissionDate,
@@ -67,8 +76,8 @@ function page(
     })),
   });
 }
-function render(pages = [page([7, 8])], importing = false, selected = state) {
-  return renderToStaticMarkup(
+function render(pages = [page([7, 8])], importing = false, selected = state, contacts?: Contact[]) {
+  const pending = (
     <OverviewPending
       safe={selected}
       account={{ chainId: 1, safe, pages }}
@@ -79,8 +88,19 @@ function render(pages = [page([7, 8])], importing = false, selected = state) {
       evidenceGeneration="test"
       onOpen={() => {}}
       onTransaction={() => {}}
-    />,
+    />
   );
+  if (!contacts) return renderToStaticMarkup(pending);
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: () => JSON.stringify({ schemaVersion: "safu.contacts.v1", contacts }),
+    },
+  });
+  try {
+    return renderToStaticMarkup(<ContactsProvider>{pending}</ContactsProvider>);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 }
 describe("overview pending actions", () => {
   it.each([
@@ -110,6 +130,7 @@ describe("overview pending actions", () => {
     expect(markup).toContain("#9");
     expect(markup).not.toContain("#2");
     expect(markup.indexOf("#7")).toBeLessThan(markup.indexOf("#8"));
+    expect(markup).not.toContain("overview-queue-context");
   });
   it("provides canonical transaction deep links and decoded native amounts without lookups", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
@@ -121,6 +142,8 @@ describe("overview pending actions", () => {
       expect(markup).toContain(`/safes/1/${safe}/transactions/${proposal?.safeTxHash}`);
       expect(markup).toContain("Native transfer");
       expect(markup).toContain("1 ETH");
+      expect(markup).toContain(`title="To: ${target}"`);
+      expect(markup).toContain("0x2222…2222");
       expect(markup).toContain("0 approval candidates");
       expect(markup).not.toContain("Ready to execute");
       expect(markup).not.toContain("overview-attention");
@@ -130,9 +153,98 @@ describe("overview pending actions", () => {
     }
   });
   it("keeps nonce gaps factual and qualified by the observed state", () => {
-    expect(render([page([9])])).toContain(
-      "The imported queue starts at #9. The Safe’s observed nonce is 7.",
+    expect(render([page([9])])).toContain("#7–8 not in imported queue · observed nonce #7.");
+  });
+  it("explains distinct same-nonce proposals after canonical-hash observation deduplication", () => {
+    const otherTarget = getAddress(numberToHex(3, { size: 20 }));
+    const first = page([7], "ok", null, { to: target }, { retrievedAt: "2026-10-17T10:00:00Z" });
+    const latestFirst = page(
+      [7],
+      "ok",
+      null,
+      { to: target },
+      { retrievedAt: "2026-10-17T12:00:00Z" },
     );
+    const second = page([7], "ok", null, { to: otherTarget });
+    const markup = render([first, second, latestFirst]);
+    expect(markup).toContain("2 proposals at #7.");
+    expect(markup).not.toContain("3 proposals at #7");
+    for (const proposal of [latestFirst.rows[0]?.proposal, second.rows[0]?.proposal]) {
+      expect(proposal).toBeDefined();
+      expect(markup).toContain(`/transactions/${proposal?.safeTxHash}`);
+    }
+  });
+  it("lets a latest history observation remove its matching pending hash without hiding an alternative", () => {
+    const otherTarget = getAddress(numberToHex(3, { size: 20 }));
+    const pending = page([7], "ok", null, { to: target }, { retrievedAt: "2026-10-17T10:00:00Z" });
+    const history = page(
+      [7],
+      "ok",
+      null,
+      { to: target },
+      { kind: "history", retrievedAt: "2026-10-17T12:00:00Z" },
+    );
+    const alternative = page([7], "ok", null, { to: otherTarget });
+    const markup = render([pending, history, alternative]);
+    expect(markup).not.toContain(`/transactions/${pending.rows[0]?.proposal.safeTxHash}`);
+    expect(markup).toContain(`/transactions/${alternative.rows[0]?.proposal.safeTxHash}`);
+    expect(markup).not.toContain("proposals at #7");
+  });
+  it("counts alternatives beyond the three-row preview without rendering a fourth link", () => {
+    const alternatives = Array.from({ length: 4 }, (_, index) =>
+      page([7], "ok", null, { to: getAddress(numberToHex(index + 2, { size: 20 })) }),
+    );
+    const markup = render(alternatives);
+    expect(markup).toContain("4 proposals at #7.");
+    expect(markup.match(/class="overview-pending-row"/g)).toHaveLength(3);
+    const visible = alternatives
+      .map((source) => source.rows[0]?.proposal.safeTxHash)
+      .sort()
+      .slice(0, 3);
+    const hidden = alternatives
+      .map((source) => source.rows[0]?.proposal.safeTxHash)
+      .sort()
+      .at(3);
+    for (const hash of visible) expect(markup).toContain(`/transactions/${hash}`);
+    expect(markup).not.toContain(`/transactions/${hidden}`);
+  });
+  it("sorts nonce 9 before 10 and reports only the first interior preview gap", () => {
+    const markup = render([page([10, 7]), page([9])]);
+    expect(markup.indexOf("#7")).toBeLessThan(markup.indexOf("#9"));
+    expect(markup.indexOf("#9")).toBeLessThan(markup.indexOf("#10"));
+    expect(markup).toContain("#8 not in imported queue.");
+    expect(markup).not.toContain("observed nonce #7");
+  });
+  it("scopes a gap to the imported queue when history contains that nonce", () => {
+    const history = page([8], "ok", null, {}, { kind: "history" });
+    const markup = render([page([7, 9]), history]);
+    expect(history.rows).toHaveLength(1);
+    expect(markup).toContain("#8 not in imported queue.");
+    expect(markup).not.toContain("not in imported snapshots");
+  });
+  it("keeps contiguous and stale-only previews free of inferred gap context", () => {
+    expect(render([page([7, 8]), page([9])])).not.toContain("overview-queue-context");
+    expect(render([page([4, 5]), page([6])])).not.toContain("overview-queue-context");
+  });
+  it("formats a very large leading interval with bigint endpoints and no enumeration", () => {
+    const nonce = "340282366920938463463374607431768211455";
+    const markup = render([page([nonce])]);
+    expect(markup).toContain(
+      "#7–340282366920938463463374607431768211454 not in imported queue · observed nonce #7.",
+    );
+    expect(markup.match(/not in imported queue/g)).toHaveLength(1);
+  });
+  it("keeps partial source coverage qualified and does not mutate retained snapshots", () => {
+    const source = page([7, 9], "ok", null, { to: target }, { hasMore: true });
+    const alternative = page([7], "ok", null, {
+      to: getAddress(numberToHex(3, { size: 20 })),
+    });
+    const pages = [source, alternative];
+    const before = JSON.stringify(pages);
+    const markup = render(pages);
+    expect(markup).toContain("2 proposals at #7 · #8 not in imported queue.");
+    expect(markup).not.toContain("Ready to execute");
+    expect(JSON.stringify(pages)).toBe(before);
   });
   it("distinguishes imported empty, unavailable and still importing", () => {
     expect(render([page([])])).toContain("No imported pending transactions");
@@ -144,4 +256,73 @@ describe("overview pending actions", () => {
     expect(markup).toContain("Queue unavailable");
     expect(markup).not.toContain("#7");
   });
+  it("does not reuse queue context after the selected Safe changes", () => {
+    const otherSafe = getAddress(numberToHex(4, { size: 20 }));
+    const markup = render([page([9])], false, { ...state, safe: otherSafe });
+    expect(markup).toContain("Queue unavailable");
+    expect(markup).not.toContain("not in imported queue");
+  });
+  it("resolves only the exact chain and address and qualifies saved names without replacing canonical context", () => {
+    const wrong: Contact[] = [
+      { chainId: 10, address: target, name: "Other chain" },
+      { chainId: 1, address: safe, name: "Other address" },
+    ];
+    const absent = render([page([7])], false, state, wrong);
+    expect(absent).toContain("0x2222…2222");
+    expect(absent).not.toContain("Other chain");
+    expect(absent).not.toContain("Other address");
+    expect(absent).not.toContain("contact-provenance");
+    const named = render([page([7])], false, state, [
+      ...wrong,
+      { chainId: 1, address: target, name: "Payroll <advisory>" },
+    ]);
+    expect(named).toContain("Payroll &lt;advisory&gt;");
+    expect(named).toContain('contact-provenance">Saved');
+    expect(named).toContain(`To: ${target} · Saved contact: Payroll &lt;advisory&gt;`);
+    expect(named).toContain("1 ETH");
+    expect(named).not.toContain("Other chain");
+  });
+  it("retains the canonical checksum address when a saved contact entered it in lowercase", () => {
+    const address = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
+    const contact = contactSchema.parse({
+      chainId: 1,
+      address: address.toLowerCase(),
+      name: "Checksummed contact",
+    });
+    const markup = render([page([7], "ok", null, { to: address })], false, state, [contact]);
+    expect(markup).toContain(`To: ${address} · Saved contact: Checksummed contact`);
+    expect(markup).toContain('contact-provenance">Saved');
+  });
+  it.each([
+    { data: "0x", operation: 1, label: "Code at", qualifier: "Runs target code" },
+    {
+      data: "0xa9059cbb",
+      operation: 0,
+      label: "Target",
+      qualifier: "Incomplete or malformed calldata",
+    },
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function approve(address,uint256)"]),
+        functionName: "approve",
+        args: [target, 1n],
+      }),
+      operation: 0,
+      label: "Approval to",
+      qualifier: "ERC-20 allowance or ERC-721 token approval",
+    },
+  ] satisfies {
+    data: SafeProposal["transaction"]["data"];
+    operation: 0 | 1;
+    label: string;
+    qualifier: string;
+  }[])(
+    "keeps $label visibly distinct and retains $qualifier",
+    ({ data, operation, label, qualifier }) => {
+      const markup = render([page([7], "ok", null, { data, operation })]);
+      expect(markup).toContain(`overview-counterparty-role">${label}`);
+      expect(markup).toContain(qualifier);
+      expect(markup).toContain(target);
+    },
+  );
 });

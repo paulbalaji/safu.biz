@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
-import { createProposal } from "@safu/core";
+import { chromium, webkit, type Locator } from "playwright";
+import { createProposal, parseProposal } from "@safu/core";
+import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
 } from "./safe-import-fixture.js";
+import { openTransactionAction } from "./account-ui-fixture.js";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
 const output = process.env.SAFU_OVERVIEW_SCREENSHOTS ?? "/tmp/safu-overview-proof";
@@ -24,7 +26,9 @@ const tokens = Array.from({ length: 8 }, (_, index) =>
   getAddress(numberToHex(index + 1, { size: 20 })),
 );
 const first = tokens[0];
-assert.ok(first);
+const second = tokens[1];
+const third = tokens[2];
+assert.ok(first && second && third);
 const proposal = createProposal({
   chainId: 1,
   safe,
@@ -45,6 +49,28 @@ const proposal = createProposal({
     refundReceiver: zeroAddress,
   },
 });
+const orderingProposals = [
+  proposal,
+  createProposal({
+    chainId: 1,
+    safe,
+    transaction: {
+      ...proposal.transaction,
+      to: second,
+      value: "1",
+      data: "0x",
+    },
+  }),
+  createProposal({
+    chainId: 1,
+    safe,
+    transaction: {
+      ...proposal.transaction,
+      to: third,
+      nonce: "9",
+    },
+  }),
+];
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -70,15 +96,27 @@ const binding = server.address();
 assert.ok(binding && typeof binding !== "string");
 const origin = `http://127.0.0.1:${binding.port}`;
 const evidence: unknown[] = [];
-const clockNow = Date.now();
-const submittedAt = new Date(clockNow - 120_000).toISOString();
+const reviewFailures: string[] = [];
+const fixtureNow = Date.now();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
 const nativeModes = requestedNativeMode
   ? [requestedNativeMode]
-  : ["zero", "dust", "large", "clock"];
+  : ["zero", "dust", "large", "clock", "long", "warning", "review", "counterparty", "ordering"];
 assert.ok(
-  nativeModes.every((mode) => ["zero", "dust", "large", "clock"].includes(mode)),
-  "Expected zero, dust, large or clock fixture",
+  nativeModes.every((mode) =>
+    [
+      "zero",
+      "dust",
+      "large",
+      "clock",
+      "long",
+      "warning",
+      "review",
+      "counterparty",
+      "ordering",
+    ].includes(mode),
+  ),
+  "Expected zero, dust, large, clock, long, warning, review, counterparty or ordering fixture",
 );
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -91,19 +129,175 @@ try {
     const nativeBalance =
       nativeMode === "dust" ? "1" : nativeMode === "large" ? "1000000000000000000000" : "0";
     await serial([chromium, webkit], async (engine) => {
-      const browser = await engine.launch({ headless: true });
+      const browser = await engine.launch(
+        engine === chromium ? { headless: true, channel: "chromium" } : { headless: true },
+      );
       try {
-        await serial(nativeMode === "clock" ? [390] : [320, 390, 768, 1280], async (width) => {
+        const widths = ["counterparty", "ordering"].includes(nativeMode)
+          ? [320, 390, 1280]
+          : nativeMode === "review"
+            ? [320, 340, 390, 600, 620, 621]
+            : ["long", "warning"].includes(nativeMode)
+              ? [320, 390]
+              : nativeMode === "clock"
+                ? [390]
+                : [320, 390, 768, 1280];
+        await serial(widths, async (width) => {
+          const clockNow = nativeMode === "counterparty" ? Date.now() : fixtureNow;
+          const submittedAt = new Date(clockNow - 120_000).toISOString();
+          const queuedProposal = orderingProposals[2];
+          assert.ok(queuedProposal);
+          const activityRow = (entry: (typeof orderingProposals)[number]) => ({
+            proposal: entry,
+            approvalCandidates: [],
+            examinedApprovals: 0,
+            invalidApprovals: 0,
+            unsupportedApprovals: 0,
+            source: {
+              isExecuted: false,
+              isSuccessful: null,
+              transactionHash: null,
+              blockNumber: null,
+              submissionDate: submittedAt,
+              executionDate: null,
+            },
+          });
+          const orderingActivity = JSON.stringify({
+            schemaVersion: "safu.safe-activity.v1",
+            pages: [
+              safeImportPageSchema.parse({
+                schemaVersion: "safu.safe-import.v1",
+                chainId: 1,
+                safe,
+                kind: "pending",
+                offset: 0,
+                source: "safe-transaction-service",
+                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                status: "ok",
+                coverage: "source-page",
+                examined: 2,
+                rejected: 0,
+                duplicates: 0,
+                hasMore: true,
+                nextOffset: 2,
+                rows: orderingProposals.slice(0, 2).map(activityRow),
+              }),
+              safeImportPageSchema.parse({
+                schemaVersion: "safu.safe-import.v1",
+                chainId: 1,
+                safe,
+                kind: "pending",
+                offset: 2,
+                source: "safe-transaction-service",
+                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                status: "ok",
+                coverage: "source-page",
+                examined: 1,
+                rejected: 0,
+                duplicates: 0,
+                hasMore: false,
+                nextOffset: null,
+                rows: [activityRow(queuedProposal)],
+              }),
+              safeImportPageSchema.parse({
+                schemaVersion: "safu.safe-import.v1",
+                chainId: 1,
+                safe,
+                kind: "history",
+                offset: 0,
+                source: "safe-transaction-service",
+                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                status: "ok",
+                coverage: "source-page",
+                examined: 0,
+                rejected: 0,
+                duplicates: 0,
+                hasMore: false,
+                nextOffset: null,
+                rows: [],
+              }),
+            ],
+          });
           const context = await browser.newContext({ viewport: { width, height: 900 } });
           const errors: string[] = [],
             reads: string[] = [];
+          const safeName = ["long", "review"].includes(nativeMode)
+            ? "Treasury for Research, Operations and Community Grants"
+            : "Treasury";
           await context.addInitScript(
-            ({ safe: selectedSafe, tokens: selectedTokens }) => {
+            ({
+              origin: expectedOrigin,
+              safe: selectedSafe,
+              tokens: selectedTokens,
+              name,
+              warning,
+              hash,
+              walletProbe,
+              activity,
+            }) => {
+              if (location.origin !== expectedOrigin) return;
+              document.addEventListener(
+                "click",
+                (event) => {
+                  const element = event.target instanceof Element ? event.target : undefined;
+                  const link = element?.closest(".overview-pending-row");
+                  if (!link) return;
+                  const record = {
+                    button: event.button,
+                    ctrlKey: event.ctrlKey,
+                    metaKey: event.metaKey,
+                    shiftKey: event.shiftKey,
+                    altKey: event.altKey,
+                    defaultPrevented: event.defaultPrevented,
+                    bubbleObserved: false,
+                    bubbleDefaultPrevented: false,
+                    bubbleIsTrusted: false,
+                    bubbleButton: 0,
+                    bubbleCtrlKey: false,
+                    bubbleMetaKey: false,
+                    bubbleShiftKey: false,
+                    bubbleAltKey: false,
+                    isTrusted: event.isTrusted,
+                    visibility: document.visibilityState,
+                    focused: document.hasFocus(),
+                    path: location.pathname.slice(0, 300),
+                    href: link.getAttribute("href")?.slice(0, 300),
+                    target: link.getAttribute("target")?.slice(0, 100),
+                    rel: link.getAttribute("rel")?.slice(0, 100),
+                  };
+                  Reflect.set(window, "__safuOverviewNativeClick", record);
+                  window.addEventListener(
+                    "click",
+                    (bubbleEvent) => {
+                      record.bubbleObserved = true;
+                      record.bubbleDefaultPrevented = bubbleEvent.defaultPrevented;
+                      record.bubbleIsTrusted = bubbleEvent.isTrusted;
+                      record.bubbleButton = bubbleEvent.button;
+                      record.bubbleCtrlKey = bubbleEvent.ctrlKey;
+                      record.bubbleMetaKey = bubbleEvent.metaKey;
+                      record.bubbleShiftKey = bubbleEvent.shiftKey;
+                      record.bubbleAltKey = bubbleEvent.altKey;
+                    },
+                    { once: true },
+                  );
+                },
+                true,
+              );
+              if (walletProbe) {
+                const calls: string[] = [];
+                Reflect.set(window, "__safuOverviewWalletCalls", calls);
+                Reflect.set(window, "ethereum", {
+                  request({ method }: { method: string }) {
+                    calls.push(method);
+                    throw new Error("Unexpected wallet request in Overview fixture");
+                  },
+                });
+              }
               localStorage.setItem(
                 "safu.saved-safes.v1",
                 JSON.stringify({
                   schemaVersion: "safu.saved-safes.v1",
-                  safes: [{ chainId: 1, safe: selectedSafe, name: "Treasury" }],
+                  safes: [{ chainId: 1, safe: selectedSafe, name }],
                 }),
               );
               localStorage.setItem(
@@ -117,8 +311,26 @@ try {
                   })),
                 }),
               );
+              if (activity) localStorage.setItem("safu.safe-activity.v1", activity);
+              if (warning) {
+                const setItem = Storage.prototype.setItem;
+                Storage.prototype.setItem = function (key, value) {
+                  if (key === "safu.safe-activity.v1" && value.includes(hash))
+                    throw new DOMException("Synthetic full storage", "QuotaExceededError");
+                  setItem.call(this, key, value);
+                };
+              }
             },
-            { safe, tokens },
+            {
+              origin,
+              safe,
+              tokens,
+              name: safeName,
+              warning: nativeMode === "warning",
+              hash: proposal.safeTxHash,
+              walletProbe: ["counterparty", "ordering"].includes(nativeMode),
+              activity: nativeMode === "ordering" ? orderingActivity : undefined,
+            },
           );
           await context.route("**/*", async (route) => {
             const url = new URL(route.request().url());
@@ -147,8 +359,13 @@ try {
                   version: "1.5.0",
                   nonce: "7",
                   blockNumber: "123",
-                  owners: [safe],
-                  threshold: 1,
+                  owners:
+                    nativeMode === "long"
+                      ? Array.from({ length: 5 }, (_, n) =>
+                          getAddress(numberToHex(n + 101, { size: 20 })),
+                        )
+                      : [safe],
+                  threshold: nativeMode === "long" ? 3 : 1,
                 },
               });
             if (url.pathname === "/api/balance")
@@ -189,41 +406,279 @@ try {
               });
             if (url.pathname === "/api/token-discovery")
               return route.fulfill({ status: 404, json: unsupportedTokenDiscoveryFixture(url) });
+            if (nativeMode === "review" && url.pathname === "/api/proposal/inspect") {
+              assert.equal(route.request().method(), "POST");
+              assert.deepEqual(parseProposal(route.request().postDataJSON()), proposal);
+              return route.fulfill({
+                json: {
+                  chainId: 1,
+                  safe,
+                  version: "1.5.0",
+                  nonce: "7",
+                  blockNumber: "123",
+                  owners: [safe],
+                  threshold: 1,
+                  contractHash: proposal.safeTxHash,
+                  nonceMatches: true,
+                },
+              });
+            }
             if (url.pathname === "/api/safe-import") {
               const page = unsupportedSafeImportFixture(url);
               const pending = page.kind === "pending";
+              const pendingRows =
+                nativeMode === "ordering"
+                  ? page.offset === 0
+                    ? orderingProposals.slice(0, 2)
+                    : []
+                  : [proposal];
               return route.fulfill({
                 json: {
                   ...page,
                   status: "ok",
                   rows: pending
-                    ? [
-                        {
-                          proposal,
-                          approvalCandidates: [],
-                          examinedApprovals: 0,
-                          invalidApprovals: 0,
-                          unsupportedApprovals: 0,
-                          source: {
-                            isExecuted: false,
-                            isSuccessful: null,
-                            transactionHash: null,
-                            blockNumber: null,
-                            submissionDate: submittedAt,
-                            executionDate: null,
-                          },
+                    ? pendingRows.map((pendingProposal) => ({
+                        proposal: pendingProposal,
+                        approvalCandidates: [],
+                        examinedApprovals: 0,
+                        invalidApprovals: 0,
+                        unsupportedApprovals: 0,
+                        source: {
+                          isExecuted: false,
+                          isSuccessful: null,
+                          transactionHash: null,
+                          blockNumber: null,
+                          submissionDate: submittedAt,
+                          executionDate: null,
                         },
-                      ]
+                      }))
                     : [],
-                  examined: pending ? 1 : 0,
+                  examined: pending ? pendingRows.length : 0,
+                  hasMore: false,
+                  nextOffset: null,
                 },
               });
             }
             throw new Error(`Unexpected API ${url.pathname}`);
           });
+          const popupLifecycle: Array<{
+            kind: string;
+            path: string;
+            resourceType?: string;
+            status?: number;
+            message?: string;
+          }> = [];
+          let popupLifecycleActive = false;
+          const popupPath = (value: string) => {
+            if (value === "about:blank") return value;
+            try {
+              const parsed = new URL(value);
+              return parsed.origin === origin ? parsed.pathname.slice(0, 300) : parsed.protocol;
+            } catch {
+              return "invalid-url";
+            }
+          };
+          const rememberPopupLifecycle = (
+            kind: string,
+            path: string,
+            extra: {
+              resourceType?: string;
+              status?: number;
+              message?: string;
+            } = {},
+          ) => {
+            if (popupLifecycleActive && popupLifecycle.length < 64)
+              popupLifecycle.push({ kind, path: popupPath(path), ...extra });
+          };
+          const isPopupResource = (resourceType: string) =>
+            resourceType === "document" ||
+            resourceType === "script" ||
+            resourceType === "stylesheet";
+          context.on("request", (request) => {
+            if (isPopupResource(request.resourceType()))
+              rememberPopupLifecycle("request", request.url(), {
+                resourceType: request.resourceType(),
+              });
+          });
+          context.on("response", (response) => {
+            const resourceType = response.request().resourceType();
+            if (isPopupResource(resourceType))
+              rememberPopupLifecycle("response", response.url(), {
+                resourceType,
+                status: response.status(),
+              });
+          });
+          context.on("requestfinished", (request) => {
+            if (isPopupResource(request.resourceType()))
+              rememberPopupLifecycle("requestfinished", request.url(), {
+                resourceType: request.resourceType(),
+              });
+          });
+          context.on("requestfailed", (request) => {
+            if (isPopupResource(request.resourceType()))
+              rememberPopupLifecycle("requestfailed", request.url(), {
+                resourceType: request.resourceType(),
+                message: request.failure()?.errorText.slice(0, 300) ?? "unknown failure",
+              });
+          });
+          context.on("page", (candidate) => {
+            rememberPopupLifecycle("context-page", candidate.url());
+            candidate.on("domcontentloaded", () =>
+              rememberPopupLifecycle("domcontentloaded", candidate.url()),
+            );
+            candidate.on("load", () => rememberPopupLifecycle("load", candidate.url()));
+            candidate.on("crash", () => rememberPopupLifecycle("crash", candidate.url()));
+            candidate.on("close", () => rememberPopupLifecycle("close", candidate.url()));
+            candidate.on("pageerror", () => rememberPopupLifecycle("pageerror", candidate.url()));
+          });
           const page = await context.newPage();
           await page.clock.install({ time: clockNow });
           page.on("pageerror", (error) => errors.push(error.message));
+          page.on("popup", (candidate) => rememberPopupLifecycle("opener-popup", candidate.url()));
+          async function transactionPopup(link: Locator, token: string) {
+            const popupReady = context.waitForEvent("page");
+            const popupBalance = context.waitForEvent("response", {
+              predicate: (response) => new URL(response.url()).pathname === "/api/balance",
+            });
+            const popupToken = context.waitForEvent("response", {
+              predicate: (response) => {
+                const url = new URL(response.url());
+                return url.pathname === "/api/token" && url.searchParams.get("token") === token;
+              },
+            });
+            // Observe rejection during earlier awaits; the original promises still fail below.
+            for (const pending of [popupReady, popupBalance, popupToken])
+              void pending.catch(() => undefined);
+            let stage = "modifier-click";
+            popupLifecycle.length = 0;
+            popupLifecycleActive = true;
+            try {
+              await link.click({ modifiers: ["ControlOrMeta"] });
+              rememberPopupLifecycle("modifier-click-complete", page.url());
+              stage = "popup-acquisition";
+              const popup = await popupReady;
+              popup.on("pageerror", (error) => errors.push(error.message));
+              const contentDeadline = Date.now() + 30_000;
+              stage = "popup-front";
+              await popup.bringToFront();
+              stage = "popup-document-ready";
+              // Let native document/module startup finish before injecting locator polling.
+              await popup.waitForLoadState("domcontentloaded", {
+                timeout: Math.max(1, contentDeadline - Date.now()),
+              });
+              stage = "popup-content";
+              await popup.getByTestId("activity-transaction-data").waitFor({
+                timeout: Math.max(1, contentDeadline - Date.now()),
+              });
+              stage = "popup-responses";
+              await Promise.all([popupBalance, popupToken]);
+              popupLifecycleActive = false;
+              return popup;
+            } catch (error) {
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              let diagnostic: unknown;
+              try {
+                diagnostic = await Promise.race([
+                  (async () => ({
+                    click: await page.evaluate(() =>
+                      Reflect.get(window, "__safuOverviewNativeClick"),
+                    ),
+                    lifecycle: popupLifecycle.slice(),
+                    pages: await Promise.all(
+                      context
+                        .pages()
+                        .slice(0, 4)
+                        .map(async (candidate) => ({
+                          source: candidate === page,
+                          closed: candidate.isClosed(),
+                          state: await candidate.evaluate(() => ({
+                            path: location.pathname.slice(0, 300),
+                            readyState: document.readyState,
+                            visibility: document.visibilityState,
+                            focused: document.hasFocus(),
+                            rootChildren:
+                              document.getElementById("root")?.childElementCount ?? null,
+                            moduleScripts: [
+                              ...document.querySelectorAll('script[type="module"][src]'),
+                            ]
+                              .slice(0, 4)
+                              .map((script) => {
+                                const source = script.getAttribute("src");
+                                return source
+                                  ? new URL(source, location.href).pathname.slice(0, 300)
+                                  : undefined;
+                              }),
+                            elements: [
+                              "safe-context",
+                              "activity-transaction-data",
+                              "transaction-unavailable",
+                              "route-invalid",
+                              "cross-safe-inbox",
+                            ].map((id) => {
+                              const elements = document.querySelectorAll(`[data-testid="${id}"]`);
+                              return {
+                                id,
+                                count: elements.length,
+                                visible: [...elements].some((element) => {
+                                  const style = getComputedStyle(element);
+                                  return (
+                                    element.getClientRects().length > 0 &&
+                                    style.visibility !== "hidden" &&
+                                    style.display !== "none"
+                                  );
+                                }),
+                              };
+                            }),
+                            storage: [
+                              "safu.saved-safes.v1",
+                              "safu.safe-activity.v1",
+                              "safu.tracked-tokens.v1",
+                            ].map((key) => {
+                              const value = localStorage.getItem(key);
+                              return {
+                                key,
+                                present: value !== null,
+                                characters: value?.length ?? 0,
+                              };
+                            }),
+                          })),
+                        })),
+                    ),
+                  }))(),
+                  new Promise<{ unavailable: true }>((done) => {
+                    timer = setTimeout(() => done({ unavailable: true }), 2_000);
+                  }),
+                ]);
+              } catch {
+                diagnostic = { unavailable: true };
+              } finally {
+                if (timer) clearTimeout(timer);
+              }
+              const serialized = JSON.stringify({
+                stage,
+                engine: engine.name(),
+                browserVersion: browser.version(),
+                nativeMode,
+                width,
+                reads: reads.slice(0, 64),
+                errors: errors.slice(-8).map((value) => value.slice(0, 300)),
+                diagnostic,
+              });
+              const bounded =
+                Buffer.byteLength(serialized) <= 16_384 ? serialized : '{"unavailable":true}';
+              try {
+                await writeFile(
+                  `${output}/popup-failure-${engine.name()}-${nativeMode}-${width}.json`,
+                  bounded,
+                );
+                process.stderr.write(`OVERVIEW_POPUP_DIAGNOSTIC ${bounded}\n`);
+              } catch {
+                // Diagnostic I/O must not replace the original popup failure.
+              }
+              popupLifecycleActive = false;
+              throw error;
+            }
+          }
           await page.goto(`${origin}/safes/1/${safe}`);
           await page
             .getByTestId("portfolio-usd-value")
@@ -232,18 +687,22 @@ try {
           await page
             .getByText("Partial value · 1 asset without a current price or balance")
             .waitFor();
-          await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
-          await page.locator(".overview-pending-row time").filter({ hasText: "2m ago" }).waitFor();
-          assert.equal(
-            await page.locator(".overview-pending-row time").getAttribute("datetime"),
-            submittedAt,
-          );
-          if (width <= 600) {
-            const pending = await page.locator(".overview-pending-row").boundingBox();
-            assert.ok(
-              pending && pending.y + pending.height < 830,
-              "Pending preview is visible above fixed navigation",
-            );
+          if (nativeMode !== "warning") {
+            const primaryRow = page
+              .locator(".overview-pending-row")
+              .filter({ hasText: "2 TOKEN1" });
+            await primaryRow.waitFor();
+            if (nativeMode === "ordering")
+              await page.locator(".overview-pending-row").nth(2).waitFor();
+            await primaryRow.locator("time").filter({ hasText: "2m ago" }).waitFor();
+            assert.equal(await primaryRow.locator("time").getAttribute("datetime"), submittedAt);
+            if (width <= 600) {
+              const pending = await page.locator(".overview-pending-row").first().boundingBox();
+              assert.ok(
+                pending && pending.y + pending.height < 830,
+                "Pending preview is visible above fixed navigation",
+              );
+            }
           }
           const assetRows = page.locator(
             '[data-testid="token-row"], [data-testid="native-asset-row"]',
@@ -278,11 +737,191 @@ try {
           await page.waitForFunction(
             () => !document.body.textContent?.includes("Importing transaction pages:"),
           );
+          if (nativeMode === "warning") {
+            const warning = page.getByTestId("activity-recovery");
+            await warning
+              .filter({ hasText: "Storage could not be updated; download it before continuing" })
+              .waitFor();
+            assert.equal(await warning.getAttribute("class"), "message");
+            await warning.getByRole("button", { name: /download/i }).waitFor();
+            assert(
+              await warning.evaluate((element) => element.scrollHeight <= element.clientHeight),
+            );
+          }
+          assert.equal(
+            reads.filter((path) => path === "/api/token").length,
+            8,
+            "Existing eight-token read ledger",
+          );
+          assert.deepEqual(
+            [...reads].sort(),
+            [
+              "/api/chains",
+              "/api/safe",
+              "/api/balance",
+              "/api/token-discovery",
+              "/api/asset-prices",
+              ...tokens.map(() => "/api/token"),
+              ...Array.from(
+                { length: nativeMode === "ordering" ? 0 : nativeMode === "warning" ? 1 : 2 },
+                () => "/api/safe-import",
+              ),
+            ].sort(),
+            "Initial reads retain the exact account, asset and import ledger",
+          );
+          if (nativeMode === "review") {
+            const beforeReview = [...reads];
+            await openTransactionAction(page, "import-proposal-action");
+            await page.getByTestId("proposal-file").setInputFiles({
+              name: "review-overlap.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(JSON.stringify(proposal)),
+            });
+            await page.getByTestId("import-proposal").click();
+            await page.getByTestId("transaction-review").waitFor();
+            await page.evaluate(() => scrollTo(0, 0));
+            const picker = page.getByTestId("safe-picker-trigger");
+            const name = await picker.boundingBox();
+            const action = await page.getByTestId("new-transaction").boundingBox();
+            const chevron = await page.locator(".safe-picker-chevron").boundingBox();
+            assert(action && action.height >= 44 && action.x + action.width <= width);
+            const overlaps = Boolean(
+              name &&
+              name.x < action.x + action.width &&
+              name.x + name.width > action.x &&
+              name.y < action.y + action.height &&
+              name.y + name.height > action.y,
+            );
+            const hit = chevron
+              ? await page.evaluate(
+                  ({ x, y }) =>
+                    document.elementFromPoint(x, y)?.closest("button")?.getAttribute("data-testid"),
+                  { x: chevron.x + chevron.width / 2, y: chevron.y + chevron.height / 2 },
+                )
+              : null;
+            const geometry = { name, action, chevron, overlaps, hit };
+            await page.screenshot({
+              path: `${output}/${engine.name()}-${width}-review.png`,
+              fullPage: true,
+            });
+            evidence.push({
+              engine: engine.name(),
+              nativeMode,
+              width,
+              geometry,
+              reads: [...reads],
+            });
+            if (width <= 620) {
+              assert(name && chevron);
+              assert.equal(await picker.textContent(), safeName);
+              if (overlaps || hit !== "safe-picker-trigger") {
+                reviewFailures.push(`${engine.name()} ${width}: ${JSON.stringify(geometry)}`);
+              } else {
+                await page.mouse.click(
+                  chevron.x + chevron.width / 2,
+                  chevron.y + chevron.height / 2,
+                );
+                await page.getByRole("dialog").getByTitle(safe, { exact: true }).waitFor();
+                await page.keyboard.press("Escape");
+                assert.equal(
+                  await picker.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+              }
+            } else {
+              assert.equal(name, null, "621px preserves the existing desktop identity treatment");
+              assert.equal(chevron, null);
+            }
+            assert.deepEqual(
+              reads,
+              [...beforeReview, "/api/proposal/inspect"],
+              "Review and picker add only the explicit inspection read",
+            );
+            assert.deepEqual(errors, []);
+            assert(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+            );
+            await context.close();
+            return;
+          }
+          if (width <= 620) {
+            assert.equal(await page.getByTestId("safe-picker-trigger").textContent(), safeName);
+            assert.equal(
+              await page.locator(".safe-context-threshold").textContent(),
+              nativeMode === "long" ? "3 / 5 owners" : "1 / 1 owners",
+            );
+            assert.equal(await page.getByTestId("safe-nonce").textContent(), "7");
+            assert.equal(await page.locator(".account-navigation > :is(button,a)").count(), 5);
+            const contextBox = await page.getByTestId("safe-context").boundingBox();
+            const portfolioBox = await page.getByTestId("overview-portfolio").boundingBox();
+            const firstAsset = await assetRows.first().boundingBox();
+            const nav = await page.locator(".account-navigation").boundingBox();
+            assert(contextBox && portfolioBox && firstAsset && nav);
+            assert(contextBox.y + contextBox.height <= portfolioBox.y);
+            const name = await page.getByTestId("safe-picker-trigger").boundingBox();
+            const action = await page.getByTestId("new-transaction").boundingBox();
+            assert(
+              name && action && name.x + name.width <= action.x,
+              "Identity and New do not overlap",
+            );
+            if (!["long", "warning", "ordering"].includes(nativeMode)) {
+              assert(
+                portfolioBox.y <= 260,
+                `Portfolio starts within compact mobile budget: ${portfolioBox.y}`,
+              );
+              assert(
+                firstAsset.y + firstAsset.height < nav.y,
+                `First asset clears fixed navigation: ${JSON.stringify({ firstAsset, nav })}`,
+              );
+            }
+            await serial(
+              [
+                page.getByRole("button", { name: "Your Safes", exact: true }),
+                page.getByTestId("new-transaction"),
+                page.getByTestId("send-transaction"),
+                page.getByTestId("receive-transaction"),
+              ],
+              async (control) => {
+                await control.focus();
+                const box = await control.boundingBox();
+                assert(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 1);
+                assert(
+                  box.y >= 0 && box.y + box.height < nav.y,
+                  "Keyboard focused control clears fixed navigation",
+                );
+              },
+            );
+            await page.getByTestId("new-transaction").focus();
+            await page.keyboard.press("Enter");
+            await page.getByRole("dialog").waitFor();
+            await page.keyboard.press("Escape");
+            assert.equal(
+              await page
+                .getByTestId("new-transaction")
+                .evaluate((element) => element === document.activeElement),
+              true,
+            );
+            await page.getByTestId("safe-picker-trigger").focus();
+            await page.keyboard.press("Enter");
+            await page.getByRole("dialog").getByTitle(safe, { exact: true }).waitFor();
+            await page.keyboard.press("Escape");
+            assert.equal(
+              await page
+                .getByTestId("safe-picker-trigger")
+                .evaluate((element) => element === document.activeElement),
+              true,
+            );
+            await page.evaluate(() => scrollTo(0, 0));
+          }
           const geometry = await page.evaluate(() => ({
             viewport: innerWidth,
             width: document.documentElement.scrollWidth,
             height: document.documentElement.scrollHeight,
             bottom: document.querySelector(".overview-workspace")?.getBoundingClientRect().bottom,
+            portfolioY: document.querySelector(".overview-portfolio")?.getBoundingClientRect().top,
+            firstAssetBottom: document
+              .querySelector('[data-testid="token-row"], [data-testid="native-asset-row"]')
+              ?.getBoundingClientRect().bottom,
           }));
           assert.ok(
             geometry.width <= geometry.viewport + 1,
@@ -297,6 +936,172 @@ try {
               (geometry.bottom ?? Infinity) < 900,
               `Desktop overview fits viewport ${JSON.stringify(geometry)}`,
             );
+          if (nativeMode === "ordering") {
+            const contextLine = page.getByTestId("overview-queue-context");
+            const queueContextText = await contextLine.textContent();
+            assert.equal(queueContextText, "2 proposals at #7 · #8 not in imported queue.");
+            const contextBox = await contextLine.boundingBox();
+            assert(
+              contextBox && contextBox.x >= 0 && contextBox.x + contextBox.width <= width + 1,
+              `Queue context stays inside the viewport ${JSON.stringify(contextBox)}`,
+            );
+            const rows = page.locator(".overview-pending-row");
+            assert.equal(await rows.count(), 3, "Preview keeps its three-row limit");
+            const expectedProposals = [
+              ...orderingProposals
+                .slice(0, 2)
+                .sort((left, right) => left.safeTxHash.localeCompare(right.safeTxHash)),
+              queuedProposal,
+            ];
+            const expectedPaths = expectedProposals.map(
+              (entry) => `/safes/1/${safe}/transactions/${entry.safeTxHash}`,
+            );
+            assert.deepEqual(
+              await rows.evaluateAll((elements) =>
+                elements.map((element) => element.getAttribute("href")),
+              ),
+              expectedPaths,
+              "Every visible alternative keeps its exact canonical-hash route and numeric order",
+            );
+            assert.equal(new Set(expectedPaths).size, 3);
+            assert.equal(await rows.locator("time").count(), 3, "Every row keeps its source age");
+            assert.equal(
+              reads.filter((path) => path === "/api/safe-import").length,
+              0,
+              "Retained snapshot context adds no source request",
+            );
+            assert.deepEqual(
+              await page.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
+              [],
+              "Passive ordering context does not request a wallet",
+            );
+            const beforeNavigation = [...reads];
+            const popup = await transactionPopup(rows.nth(2), third);
+            assert.equal(new URL(popup.url()).pathname, expectedPaths[2]);
+            assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
+            const popupReads = reads.slice(beforeNavigation.length);
+            assert.deepEqual(
+              [...popupReads].sort(),
+              ["/api/chains", "/api/safe", "/api/balance", "/api/token"].sort(),
+              "Native alternative popup retains the existing explicit-navigation read ledger",
+            );
+            await popup.close();
+            await page.bringToFront();
+            await rows.first().focus();
+            await page.keyboard.press("Enter");
+            await page.getByTestId("activity-transaction-data").waitFor();
+            assert.equal(new URL(page.url()).pathname, expectedPaths[0]);
+            assert.equal(
+              reads.length,
+              beforeNavigation.length + popupReads.length,
+              "Keyboard navigation reuses retained observations",
+            );
+            assert.deepEqual(errors, []);
+            evidence.push({
+              engine: engine.name(),
+              nativeMode,
+              width,
+              geometry,
+              queueContext: queueContextText,
+              initialReads: beforeNavigation,
+              popupReads,
+            });
+            await context.close();
+            return;
+          }
+          if (nativeMode === "counterparty") {
+            const row = page.locator(".overview-pending-row");
+            const counterparty = row.getByTestId("overview-counterparty");
+            const identity = counterparty.locator(".overview-counterparty-identity");
+            const beforeContacts = [...reads];
+            const shortAddress = `${safe.slice(0, 6)}…${safe.slice(-4)}`;
+            await identity.filter({ hasText: shortAddress }).waitFor();
+            assert((await counterparty.getAttribute("title"))?.includes(`Decoded to: ${safe}`));
+            assert(
+              (await counterparty.getAttribute("title"))?.includes("contract behavior unverified"),
+            );
+            assert.equal(await counterparty.locator(".contact-provenance").count(), 0);
+            const longName = "Research Operations and Community Grants Treasury Recipients";
+            const wrong = [
+              { chainId: 10, address: safe, name: "Other chain" },
+              { chainId: 1, address: tokens[0], name: "Other address" },
+            ];
+            await page.evaluate((contacts) => {
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({ schemaVersion: "safu.contacts.v1", contacts }),
+              );
+              window.dispatchEvent(new StorageEvent("storage", { key: "safu.contacts.v1" }));
+            }, wrong);
+            assert.equal(await identity.textContent(), shortAddress);
+            assert.equal(await counterparty.locator(".contact-provenance").count(), 0);
+            await page.evaluate(
+              (contacts) => {
+                localStorage.setItem(
+                  "safu.contacts.v1",
+                  JSON.stringify({ schemaVersion: "safu.contacts.v1", contacts }),
+                );
+                window.dispatchEvent(new StorageEvent("storage", { key: "safu.contacts.v1" }));
+              },
+              [...wrong, { chainId: 1, address: safe, name: longName }],
+            );
+            await identity.filter({ hasText: longName }).waitFor();
+            assert.equal(await counterparty.locator(".contact-provenance").textContent(), "Saved");
+            assert(
+              (await counterparty.getAttribute("title"))?.includes(`Saved contact: ${longName}`),
+            );
+            const contextBox = await counterparty.boundingBox();
+            assert(contextBox && contextBox.height <= 20, "Long labels retain one context line");
+            assert((await row.textContent())?.includes("2 TOKEN1"));
+            assert.deepEqual(reads, beforeContacts, "Local contact resolution adds no API work");
+            await page.screenshot({
+              path: `${output}/${engine.name()}-${width}-counterparty-long.png`,
+              fullPage: true,
+            });
+            const path = `/safes/1/${safe}/transactions/${proposal.safeTxHash}`;
+            assert.equal(await row.getAttribute("href"), path);
+            const popup = await transactionPopup(row, first);
+            assert.equal(new URL(popup.url()).pathname, path);
+            assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
+            const popupReads = reads.slice(beforeContacts.length);
+            assert.deepEqual(
+              [...popupReads].sort(),
+              ["/api/chains", "/api/safe", "/api/balance", "/api/token"].sort(),
+              "Native popup retains the baseline account and selected-token read ledger",
+            );
+            assert.deepEqual(
+              await popup.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
+              [],
+            );
+            await popup.close();
+            await page.bringToFront();
+            await row.focus();
+            await page.keyboard.press("Enter");
+            await page.getByTestId("activity-transaction-data").waitFor();
+            assert.equal(new URL(page.url()).pathname, path);
+            assert.equal(
+              reads.length,
+              beforeContacts.length + popupReads.length,
+              "Same-tab transaction navigation reuses existing observations",
+            );
+            assert.deepEqual(errors, []);
+            assert.deepEqual(
+              await page.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
+              [],
+            );
+            evidence.push({
+              engine: engine.name(),
+              nativeMode,
+              width,
+              geometry,
+              contextHeight: contextBox.height,
+              contactReads: 0,
+              popupReads,
+              reads,
+            });
+            await context.close();
+            return;
+          }
           if (nativeMode === "clock") {
             const beforeAgeTick = reads.length;
             await page.clock.fastForward(60_000);
@@ -396,11 +1201,27 @@ try {
           );
           await page.getByTestId("receive-transaction").click();
           await page.getByRole("dialog").waitFor();
+          assert.equal(await page.getByTestId("receive-address").textContent(), safe);
           await page.keyboard.press("Escape");
-          await page.locator(".overview-pending-row").click();
-          await page.waitForURL(new RegExp(proposal.safeTxHash));
+          assert.equal(
+            await page
+              .getByTestId("receive-transaction")
+              .evaluate((element) => element === document.activeElement),
+            true,
+          );
+          if (nativeMode !== "warning") {
+            await page.locator(".overview-pending-row").click();
+            await page.waitForURL(new RegExp(proposal.safeTxHash));
+          }
           assert.deepEqual(errors, []);
-          evidence.push({ engine: engine.name(), nativeMode, width, geometry, tokenReads: before });
+          evidence.push({
+            engine: engine.name(),
+            nativeMode,
+            width,
+            geometry,
+            tokenReads: before,
+            reads,
+          });
           await context.close();
         });
       } finally {
@@ -408,6 +1229,12 @@ try {
       }
     });
   });
+  await writeFile(resolve(output, "results.json"), JSON.stringify(evidence, null, 2) + "\n");
+  assert.deepEqual(
+    reviewFailures,
+    [],
+    "Review identity and New reserve disjoint hit targets at every width",
+  );
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
   server.close();

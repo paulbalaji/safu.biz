@@ -6,7 +6,7 @@ import {
   type SafeProposal,
   type SafeTokenSnapshot,
 } from "@safu/core";
-import type { Address } from "viem";
+import { getAddress, isAddress, type Address } from "viem";
 import { activityFunctionCandidate, type ActivityCallEvidence } from "./activity-interpretation.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import type { NativeCurrency } from "./proposals.js";
@@ -16,6 +16,11 @@ export interface TransactionSummary {
   target?: Address;
   amount?: string;
   secondary?: string;
+  counterparty?: {
+    address: Address;
+    role: "recipient" | "approval" | "operator" | "target";
+    basis: "transaction" | "calldata" | "delegatecall";
+  };
   qualifiers: string[];
   status: "raw" | "candidate" | "invalid";
 }
@@ -60,6 +65,19 @@ function stringArgument(
   return typeof value === "string" ? value : undefined;
 }
 
+function counterpartyArgument(
+  candidate: TransactionAnalysis["explanation"]["root"]["candidates"][number],
+  index: number,
+  role: "recipient" | "approval" | "operator",
+): Pick<TransactionSummary, "counterparty"> {
+  const argument = candidate.arguments[index];
+  return argument?.type === "address" &&
+    typeof argument.value === "string" &&
+    isAddress(argument.value, { strict: true })
+    ? { counterparty: { address: getAddress(argument.value), role, basis: "calldata" } }
+    : {};
+}
+
 const callCount = (count: number) => `${count} decoded ${count === 1 ? "call" : "calls"}`;
 
 function administrativeSecondary(
@@ -99,6 +117,7 @@ export function summarizeTransaction(
   const base: TransactionSummary = {
     title: "Contract call",
     target: root.to,
+    counterparty: { address: root.to, role: "target", basis: "transaction" },
     status: candidate ? "candidate" : "raw",
     qualifiers,
   };
@@ -108,6 +127,7 @@ export function summarizeTransaction(
     return {
       ...base,
       title: "Delegatecall",
+      counterparty: { address: root.to, role: "target", basis: "delegatecall" },
       ...(root.value === "0"
         ? {}
         : { amount: `Raw value: ${nativeAmount(root.value, options.nativeCurrency)}` }),
@@ -123,7 +143,15 @@ export function summarizeTransaction(
     if (root.data !== "0x") qualifiers.push("Attached native value");
   }
   if (root.data === "0x")
-    return { ...base, title: root.value === "0" ? "Call address" : "Native transfer" };
+    return {
+      ...base,
+      title: root.value === "0" ? "Call address" : "Native transfer",
+      counterparty: {
+        address: root.to,
+        role: root.value === "0" ? "target" : "recipient",
+        basis: "transaction",
+      },
+    };
   if (!candidate && root.status !== "incomplete") {
     const intent = analysis.intents.actions[0];
     if (intent && isAdministrativeIntentKind(intent.kind))
@@ -178,6 +206,7 @@ export function summarizeTransaction(
     return {
       ...base,
       title: "Token transfer",
+      ...counterpartyArgument(candidate, 0, "recipient"),
       amount,
       ...(destination ? { secondary: `To ${destination}` } : {}),
       qualifiers: [
@@ -191,6 +220,7 @@ export function summarizeTransaction(
     return {
       ...base,
       title: "Approval",
+      ...counterpartyArgument(candidate, 0, "approval"),
       secondary: `${quantity} units or token ID · ${destination}`,
       qualifiers: [...qualifiers, "ERC-20 allowance or ERC-721 token approval"],
     };
@@ -198,6 +228,7 @@ export function summarizeTransaction(
     return {
       ...base,
       title: "Transfer",
+      ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `${stringArgument(candidate, 2)} units or token ID · To ${quantity}`,
       qualifiers: [...qualifiers, "ERC-20 or ERC-721 interpretation"],
     };
@@ -205,6 +236,7 @@ export function summarizeTransaction(
     return {
       ...base,
       title: candidate.arguments[1]?.value === true ? "Enable operator" : "Revoke operator",
+      ...counterpartyArgument(candidate, 0, "operator"),
       ...(destination ? { secondary: destination } : {}),
       qualifiers: [...qualifiers, "ERC-721 or ERC-1155 interpretation"],
     };
@@ -212,12 +244,14 @@ export function summarizeTransaction(
     return {
       ...base,
       title: "NFT transfer",
+      ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `Token #${stringArgument(candidate, 2)} · To ${quantity}`,
     };
   if (candidate.signature === "safeTransferFrom(address,address,uint256,uint256,bytes)")
     return {
       ...base,
       title: "NFT transfer",
+      ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `${stringArgument(candidate, 3)} units of #${stringArgument(candidate, 2)} · To ${quantity}`,
     };
   if (candidate.signature === "safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)") {
@@ -232,6 +266,7 @@ export function summarizeTransaction(
     return {
       ...base,
       title: "NFT batch transfer",
+      ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `${ids.length} token IDs · To ${quantity}`,
     };
   }

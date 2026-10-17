@@ -38,7 +38,7 @@
 .overview-portfolio-note,
 .overview-section-note,
 .overview-pending-empty p,
-.overview-attention p {
+.overview-queue-context {
   margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
@@ -115,22 +115,38 @@
 .overview-pending-meaning > span {
   font-size: 13px;
 }
+.overview-pending-headline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.overview-pending-meaning > .overview-pending-context {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+}
+.overview-counterparty-role,
+.overview-pending-context > .contact-provenance {
+  flex-shrink: 0;
+}
+.overview-counterparty-identity {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .overview-pending-row small {
   color: var(--muted);
   font-size: 11px;
 }
-.overview-attention {
-  margin-top: 12px;
-  padding: 12px;
-  background: #eef1e6;
-}
-.overview-attention strong,
 .overview-pending-empty strong {
   font-size: 13px;
   font-weight: 500;
 }
-.overview-attention p {
-  margin-top: 4px;
+.overview-queue-context {
+  overflow-wrap: anywhere;
 }
 .overview-pending-empty {
   padding: 26px 0;
@@ -252,5 +268,41 @@
   .overview-workspace a,
   .overview-workspace button {
     scroll-margin-block: 88px;
+  }
+}
+
+@media (max-width: 620px) {
+  .overview-workspace {
+    gap: 10px;
+  }
+  .overview-portfolio {
+    padding: 12px;
+  }
+  .overview-portfolio-value {
+    margin-top: 6px;
+  }
+  .overview-portfolio-actions {
+    margin-top: 10px;
+  }
+  .overview-portfolio-actions .button {
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+  .overview-native-balance {
+    width: auto;
+    margin-left: auto;
+  }
+  .overview-workspace .overview-holdings,
+  .overview-pending {
+    padding: 12px;
+  }
+  .overview-pending-row {
+    padding-block: 10px;
+  }
+  .overview-queue-link {
+    margin-top: 10px;
+  }
+  .overview-import-complete {
+    margin-bottom: 4px;
   }
 }

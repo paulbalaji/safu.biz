@@ -60,7 +60,12 @@ the 24 browser cases now include zero, dust and large native balances.
       CPU exceeded its 250 ms gate. Current persistence/cleanup optimizations have
       local evidence; fresh full qualification is still required. Timing-record
       association and cleanup checks must also pass before activation; no public
-      archive is active.
+      archive is active. The bounded instrumentation trial now passes live original-
+      URL recovery and proven-empty cleanup framing: ten numeric observations
+      peaked at 27 ms, with no invalid records. Independent eight-read cleanup and
+      production readback passed. This older producer trial proves neither unique/
+      lossless delivery nor full optimized-source qualification; 200 distinct
+      samples and 21 successful critical operations remain required.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
@@ -93,12 +98,34 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
+- [ ] Complete a route-by-route inventory against Safe's useful account and
+      transaction workflows. Record live, built-only and missing behavior, then
+      close gaps proactively: overview, assets, queue/history, transaction details,
+      approvals/execution, settings, contacts and import/recovery. Compare complete
+      workflows and information hierarchy, not just screenshot spacing. Keep
+      Safu's branding and independent coordination; omit upselling surfaces.
+- [ ] Add a compact transaction audit timeline beside expanded transaction details
+      and Review: creation, signer identities and approval progress, submission,
+      verified execution, timestamps where available and the next required action.
+      Distinguish imported event metadata, cryptographically checked approvals and
+      receipt evidence without repeating verbose source disclaimers. Preserve
+      original signatures/source details in disclosures and never invent missing
+      actors, timestamps or execution outcomes. Reuse existing approval and
+      execution controls, with responsive and refusal coverage.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
       keep its value separate from wallet totals. Select an actual consumer before
       adding adapters. Independent conversion and responsive/refusal evidence are
       release gates.
+- [ ] Qualify the public legacy Symbiotic stHYPER vault as a concrete position
+      consumer. Source/runtime association is verified, but account ownership and
+      balance remain unproven. This deployment is not standard ERC-4626: qualify
+      active collateral, slashing and withdrawal epochs/claimed flags separately.
+      Avoid receipt/underlying double counting and keep rewards/older withdrawals
+      explicitly outside this first bounded observation. Require contract oracles,
+      exact-block/code association, cancellation and responsive evidence before
+      adding an automatic position section.
 - [ ] Qualify broad protocol-position discovery separately. Alchemy's documented
       Portfolio API does not provide normalized DeFi positions; Zerion is the
       current documented candidate. Verify personal access, useful protocol/chain
@@ -152,7 +179,7 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation, independent storage/UI review and combined local checks/
       browser coverage passed. PR #76 passed all seven PR/exact-main checks and
       the verified rollout recorded above.
-- [ ] Add a compact cross-Safe inbox on Your Safes using existing local snapshots.
+- [x] Add a compact cross-Safe inbox on Your Safes using existing local snapshots.
       Show pending-when-imported rows, exact Safe/network links, same-nonce
       alternatives and observation/coverage status. Reuse local contacts and shared
       transaction analysis; preserve partial/unavailable states and full addresses.
@@ -161,13 +188,16 @@ the 24 browser cases now include zero, dust and large native balances.
       Implementation and local browser ledgers passed. Independent review caught
       buried mobile navigation and contradictory continuation coverage; compact
       Safe selectors and partial-coverage fixes passed independent corrective review
-      and combined checks. Protected CI and release remain.
+      and combined checks. PR #78 and exact-main checks passed, then Worker
+      `fea689d9-4657-43bb-98a9-2ea19cc04b67` deployed. Both HTTPS origins serve
+      matching assets; live Safe/draft/token and protected runtime checks passed.
 - [ ] Allow owner approvals for imported future-nonce proposals while refusing
       consumed nonces. Share numeric policy between app and CLI; keep execution
       strictly current, fresh owner checks, exact-hash isolation and visible queued
       assumptions. Implementation, independent core/generalist and integration
       review, full local checks, signature/Anvil controls and Chromium/WebKit
-      quorum fixtures passed. Final restack, protected CI and release remain.
+      quorum fixtures passed. PR #79 passed all seven checks and merged;
+      exact-main checks and deployment remain.
 - [ ] Add guided owner add/replace/remove and threshold changes in Settings,
       producing a literal Safe self-call through the normal Review flow. Preserve
       linked-list owner order and refuse policy drift, including same-nonce module
@@ -176,6 +206,18 @@ the 24 browser cases now include zero, dust and large native balances.
       independent ABI/all-release contract oracles, held-response/browser controls
       and an owned local execution with fresh policy readback. Research and design
       are complete; implementation and all delivery gates remain.
+- [ ] Investigate native Safe `approveHash` confirmations separately from EOA
+      signature files. Current imports explicitly count unsupported source types;
+      source approval counts need not equal verified EOA quorum. First establish
+      a concrete public/synthetic consumer, then qualify block-bound approved-hash
+      reads, current-owner membership, executor-dependent signature semantics and
+      all-release contract oracles. Do not count unsupported records as votes or
+      infer an onchain approval from a source label.
+      Public pinned sources and owned-Anvil oracles across all eight supported
+      Safe/SafeL2 releases establish tuple encoding, membership, executor bypass,
+      mixed signatures and persistence semantics. Implement usable automatic
+      verification in selected Review/import only with explicit RPC budgets and
+      fresh mixed-quorum checks; avoid a manual status-only check button.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
@@ -205,12 +247,27 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Compact the mobile account shell before adding more Overview content.
       Preserve account context, Your Safes/New actions, all warnings and fixed
       navigation; reduce repeated heading/status space so portfolio, pending work
-      and the first asset are reachable earlier. The current 390px fixture starts
-      portfolio at 336px and leaves its first asset below navigation. Require
-      two-engine geometry, long-name/warning variants and unchanged read ledgers.
+      and the first asset are reachable earlier. Ordinary 320/390px fixtures now
+      start portfolio at 259.5px and place the first asset above navigation,
+      compared with the earlier 336px start at 390px. Full names, recovery warnings
+      and read ledgers remain. Independent review reproduced a Review picker/New
+      overlap; the grid correction passes red/green hit-target regressions.
+      All 58 browser cases, local checks, tests and independent corrective review
+      passed. Final restack, protected CI and release remain.
 - [ ] Carry structured recipient/spender/target context into Overview transaction
       previews, using existing chain-scoped contacts and exact addresses. Avoid
       parsing display strings, unbounded administrative arguments or new lookups.
+      Implementation, independent review, 402 encoder/decoder address controls,
+      full local checks and integrated Chromium/WebKit layout, contact and popup
+      ledgers passed. Labels retain Saved provenance and full addresses. Final
+      restack, protected CI and release remain.
+- [ ] Deliver compact nonce-ordering context for competing pending proposals and
+      the first gap in the imported queue. The implementation preserves numeric
+      ordering, exact-hash links, three visible summaries and mobile density, with
+      no new request or readiness claim. Independent review found and corrected
+      wording when history contains a nonce absent from the pending queue. Full
+      local checks and all 58 corrected-source Chromium/WebKit contexts passed.
+      Protected CI and release remain.
 - [ ] Evaluate concise portfolio observation context from accepted balance blocks
       and price timestamps. Mixed observations need honest ranges; retain this
       only if responsive review confirms it improves clarity without excess copy.
@@ -227,7 +284,7 @@ the 24 browser cases now include zero, dust and large native balances.
       per target and one price query. Independent review and combined local
       checks/browser coverage passed. PR #76 passed all seven PR/exact-main checks
       and the verified rollout recorded above.
-- [ ] Remove repeated canonical parsing/decoding from Review, details and unknown
+- [x] Remove repeated canonical parsing/decoding from Review, details and unknown
       summaries through one shared, fully bound core analysis result. A synthetic
       Chromium investigation found ordinary one/eight/32-action batches fast,
       while a near-128-KiB node-capped Review took about 58 ms median on the local
@@ -235,8 +292,24 @@ the 24 browser cases now include zero, dust and large native balances.
       intents. Independent 220 accepted / 880 refused equivalence controls,
       full local checks and Chromium/WebKit Review/details/Contacts fixtures
       passed. The same large Review subset measured 23.8 ms median / 34.3 ms p95.
-      Protected CI and release remain. This is local development subset evidence,
+      PR #78 and exact-main checks passed; the verified rollout above includes
+      this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
+- [ ] Cache successful fingerprinted app JS/CSS immutably. Four bounded public
+      reads already confirm negotiated Brotli for HTML, JS, CSS and chain metadata;
+      the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
+      app asset responses still require revalidation. Preserve HTML revalidation,
+      API no-store, security headers and missing-file/SPA fallback behavior; verify
+      real Worker responses and repeat navigation before rollout.
+- [ ] Measure transfer and startup costs alongside parser computation: record
+      raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
+      on both production origins, cold/warm route waterfalls and large import/
+      parsing payloads. Confirm platform compression before adding application
+      codecs. Apply Brotli/gzip, smaller route bundles or modern raster formats
+      only to measured consumers; retain SVG for vector logos/icons. Any compressed
+      request or archive must enforce decompressed byte/row limits and bounded
+      CPU. Preserve progressive rendering, cancellation and validation. Compare
+      before/after transfer size and latency on representative mobile connections.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.

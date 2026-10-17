@@ -22,7 +22,10 @@ Safu keeps an imported account in view while moving between five destinations:
 - **Settings:** local name, address, network, contract version, nonce and owners.
 
 The account switcher, network, threshold snapshot and nonce remain visible. On
-small screens, the five destinations use bottom navigation. New transaction opens
+small screens, the five destinations use bottom navigation. Compact account
+context keeps New transaction beside the full Safe name, with network, address,
+threshold snapshot and nonce on the following row. Long names and warnings keep
+their content rather than being clipped to a fixed height. New transaction opens
 one chooser for sending native currency, batch payments, contract interaction or
 opening an existing proposal. Receive displays the complete Safe address and a
 locally generated EIP-681 QR containing the chain ID. Copy feedback waits for the
@@ -73,6 +76,17 @@ canonical transaction links, observed nonce position and source-qualified approv
 candidates. Review still checks current ownership and execution conditions. Mobile
 places pending work immediately after the portfolio, before the asset list.
 Moving between Overview and Assets preserves the same read and quote owners.
+Overview pending previews also carry structured recipient, approval, operator or
+root-target context from canonical analysis. Saved contact names match both chain
+and full address and retain a visible Saved marker; full addresses, names and
+existing qualifications remain available through the compact identity. Delegatecall
+previews identify the root code target. Unresolved and administrative calls keep
+the root target; this context adds no provider request or execution claim.
+A conditional compact note distinguishes competing hashes at the same nonce
+from sequential work and identifies the first gap in the imported pending queue.
+History observations do not fill that queue; this is partial source context,
+not a claim about current execution readiness. Three visible summaries and the
+existing request budget remain unchanged.
 Overview and Queue also share a bounded source-evidence budget for unresolved
 root calls. Each interpretation is rebound to the full calldata; Review can reuse
 recent packets, and unique complete matches show named arguments immediately.
