@@ -683,6 +683,18 @@ try {
         }),
       ];
       const page = await start(context, scenario, "saved", seeds);
+      // Overview deliberately cancels deferred discovery when it becomes inactive.
+      // Settle this fixture's existing asset setup before testing date-only reads.
+      const assetSetup = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/token-discovery" &&
+          url.searchParams.get("chainId") === "31337" &&
+          url.searchParams.get("safe") === safe
+        );
+      });
+      await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+      await assetSetup;
       await openSaved(page);
       const pending = page.getByTestId("safe-activity-pending");
       const row = pending.locator(`[data-proposal-hash="${proposal.safeTxHash}"]`);
