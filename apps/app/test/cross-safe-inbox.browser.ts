@@ -120,7 +120,14 @@ async function setup(
             shiftKey: event.shiftKey,
             altKey: event.altKey,
             defaultPrevented: event.defaultPrevented,
-            afterDefaultPrevented: false,
+            bubbleObserved: false,
+            bubbleDefaultPrevented: false,
+            bubbleIsTrusted: false,
+            bubbleButton: 0,
+            bubbleCtrlKey: false,
+            bubbleMetaKey: false,
+            bubbleShiftKey: false,
+            bubbleAltKey: false,
             isTrusted: event.isTrusted,
             visibility: document.visibilityState,
             focused: document.hasFocus(),
@@ -130,9 +137,20 @@ async function setup(
             rel: link.getAttribute("rel")?.slice(0, 100),
           };
           Reflect.set(window, "__safuInboxNativeClick", record);
-          queueMicrotask(() => {
-            record.afterDefaultPrevented = event.defaultPrevented;
-          });
+          window.addEventListener(
+            "click",
+            (bubbleEvent) => {
+              record.bubbleObserved = true;
+              record.bubbleDefaultPrevented = bubbleEvent.defaultPrevented;
+              record.bubbleIsTrusted = bubbleEvent.isTrusted;
+              record.bubbleButton = bubbleEvent.button;
+              record.bubbleCtrlKey = bubbleEvent.ctrlKey;
+              record.bubbleMetaKey = bubbleEvent.metaKey;
+              record.bubbleShiftKey = bubbleEvent.shiftKey;
+              record.bubbleAltKey = bubbleEvent.altKey;
+            },
+            { once: true },
+          );
         },
         true,
       );
@@ -535,39 +553,96 @@ try {
           try {
             await page.goto(origin);
             const link = page.locator(`[data-testid="inbox-row"][href="${exactPath}"]`);
-            const popupEvents: Array<{ kind: string; url: string; message?: string | undefined }> =
-              [];
-            const rememberPopupEvent = (kind: string, candidate: Page, message?: string) => {
-              if (popupEvents.length < 8)
-                popupEvents.push({ kind, url: candidate.url().slice(0, 300), message });
+            const popupLifecycle: Array<{
+              kind: string;
+              path: string;
+              resourceType?: string;
+              status?: number;
+              message?: string;
+            }> = [];
+            let popupLifecycleActive = false;
+            const popupPath = (value: string) => {
+              if (value === "about:blank") return value;
+              try {
+                const parsed = new URL(value);
+                return parsed.origin === origin ? parsed.pathname.slice(0, 300) : parsed.protocol;
+              } catch {
+                return "invalid-url";
+              }
             };
-            context.on("page", (candidate) => {
-              rememberPopupEvent("context-page", candidate);
-              candidate.on("domcontentloaded", () =>
-                rememberPopupEvent("domcontentloaded", candidate),
-              );
-              candidate.on("load", () => rememberPopupEvent("load", candidate));
-              candidate.on("close", () => rememberPopupEvent("close", candidate));
-              candidate.on("pageerror", (error) =>
-                rememberPopupEvent("pageerror", candidate, error.message.slice(0, 300)),
-              );
+            const rememberPopupLifecycle = (
+              kind: string,
+              path: string,
+              extra: {
+                resourceType?: string;
+                status?: number;
+                message?: string;
+              } = {},
+            ) => {
+              if (popupLifecycleActive && popupLifecycle.length < 64)
+                popupLifecycle.push({ kind, path: popupPath(path), ...extra });
+            };
+            const isPopupResource = (resourceType: string) =>
+              resourceType === "document" ||
+              resourceType === "script" ||
+              resourceType === "stylesheet";
+            context.on("request", (request) => {
+              if (isPopupResource(request.resourceType()))
+                rememberPopupLifecycle("request", request.url(), {
+                  resourceType: request.resourceType(),
+                });
             });
-            page.on("popup", (candidate) => rememberPopupEvent("opener-popup", candidate));
+            context.on("response", (response) => {
+              const resourceType = response.request().resourceType();
+              if (isPopupResource(resourceType))
+                rememberPopupLifecycle("response", response.url(), {
+                  resourceType,
+                  status: response.status(),
+                });
+            });
+            context.on("requestfinished", (request) => {
+              if (isPopupResource(request.resourceType()))
+                rememberPopupLifecycle("requestfinished", request.url(), {
+                  resourceType: request.resourceType(),
+                });
+            });
+            context.on("requestfailed", (request) => {
+              if (isPopupResource(request.resourceType()))
+                rememberPopupLifecycle("requestfailed", request.url(), {
+                  resourceType: request.resourceType(),
+                  message: request.failure()?.errorText.slice(0, 300) ?? "unknown failure",
+                });
+            });
+            context.on("page", (candidate) => {
+              rememberPopupLifecycle("context-page", candidate.url());
+              candidate.on("domcontentloaded", () =>
+                rememberPopupLifecycle("domcontentloaded", candidate.url()),
+              );
+              candidate.on("load", () => rememberPopupLifecycle("load", candidate.url()));
+              candidate.on("crash", () => rememberPopupLifecycle("crash", candidate.url()));
+              candidate.on("close", () => rememberPopupLifecycle("close", candidate.url()));
+              candidate.on("pageerror", () => rememberPopupLifecycle("pageerror", candidate.url()));
+            });
+            page.on("popup", (candidate) =>
+              rememberPopupLifecycle("opener-popup", candidate.url()),
+            );
             const popupPromise = context.waitForEvent("page");
             // Observe rejection while click is pending; await the original promise below.
             void popupPromise.catch(() => undefined);
             let popup: Page;
             let stage = "modifier-click";
+            popupLifecycle.length = 0;
+            popupLifecycleActive = true;
             try {
               await link.click({ modifiers: ["ControlOrMeta"] });
-              if (popupEvents.length < 8)
-                popupEvents.push({ kind: "modifier-click-complete", url: page.url() });
+              rememberPopupLifecycle("modifier-click-complete", page.url());
               stage = "popup-acquisition";
               popup = await popupPromise;
               popup.on("pageerror", (error) => failures.push(error.message));
               stage = "popup-content";
               await popup.bringToFront();
               await popup.getByTestId("activity-transaction-data").waitFor();
+              popupLifecycleActive = false;
             } catch (error) {
               let timer: ReturnType<typeof setTimeout> | undefined;
               let diagnostic: unknown;
@@ -587,6 +662,18 @@ try {
                             readyState: document.readyState,
                             visibility: document.visibilityState,
                             focused: document.hasFocus(),
+                            rootChildren:
+                              document.getElementById("root")?.childElementCount ?? null,
+                            moduleScripts: [
+                              ...document.querySelectorAll('script[type="module"][src]'),
+                            ]
+                              .slice(0, 4)
+                              .map((script) => {
+                                const source = script.getAttribute("src");
+                                return source
+                                  ? new URL(source, location.href).pathname.slice(0, 300)
+                                  : undefined;
+                              }),
                             elements: [
                               "safe-context",
                               "safe-activity-row",
@@ -632,7 +719,7 @@ try {
                         path: location.pathname,
                         click: Reflect.get(window, "__safuInboxNativeClick"),
                       })),
-                      popupEvents,
+                      popupLifecycle: popupLifecycle.slice(),
                       pageCount: allPages.length,
                       pages,
                       ledger: ledger.slice(0, 128),
@@ -659,6 +746,7 @@ try {
               } catch {
                 // Diagnostic I/O must not replace the original popup failure.
               }
+              popupLifecycleActive = false;
               throw error;
             }
             assert.equal(new URL(popup.url()).pathname, exactPath);

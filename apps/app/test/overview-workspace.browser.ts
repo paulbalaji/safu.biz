@@ -215,6 +215,53 @@ try {
               walletProbe,
               activity,
             }) => {
+              document.addEventListener(
+                "click",
+                (event) => {
+                  const element = event.target instanceof Element ? event.target : undefined;
+                  const link = element?.closest(".overview-pending-row");
+                  if (!link) return;
+                  const record = {
+                    button: event.button,
+                    ctrlKey: event.ctrlKey,
+                    metaKey: event.metaKey,
+                    shiftKey: event.shiftKey,
+                    altKey: event.altKey,
+                    defaultPrevented: event.defaultPrevented,
+                    bubbleObserved: false,
+                    bubbleDefaultPrevented: false,
+                    bubbleIsTrusted: false,
+                    bubbleButton: 0,
+                    bubbleCtrlKey: false,
+                    bubbleMetaKey: false,
+                    bubbleShiftKey: false,
+                    bubbleAltKey: false,
+                    isTrusted: event.isTrusted,
+                    visibility: document.visibilityState,
+                    focused: document.hasFocus(),
+                    path: location.pathname.slice(0, 300),
+                    href: link.getAttribute("href")?.slice(0, 300),
+                    target: link.getAttribute("target")?.slice(0, 100),
+                    rel: link.getAttribute("rel")?.slice(0, 100),
+                  };
+                  Reflect.set(window, "__safuOverviewNativeClick", record);
+                  window.addEventListener(
+                    "click",
+                    (bubbleEvent) => {
+                      record.bubbleObserved = true;
+                      record.bubbleDefaultPrevented = bubbleEvent.defaultPrevented;
+                      record.bubbleIsTrusted = bubbleEvent.isTrusted;
+                      record.bubbleButton = bubbleEvent.button;
+                      record.bubbleCtrlKey = bubbleEvent.ctrlKey;
+                      record.bubbleMetaKey = bubbleEvent.metaKey;
+                      record.bubbleShiftKey = bubbleEvent.shiftKey;
+                      record.bubbleAltKey = bubbleEvent.altKey;
+                    },
+                    { once: true },
+                  );
+                },
+                true,
+              );
               if (walletProbe) {
                 const calls: string[] = [];
                 Reflect.set(window, "__safuOverviewWalletCalls", calls);
@@ -392,9 +439,80 @@ try {
             }
             throw new Error(`Unexpected API ${url.pathname}`);
           });
+          const popupLifecycle: Array<{
+            kind: string;
+            path: string;
+            resourceType?: string;
+            status?: number;
+            message?: string;
+          }> = [];
+          let popupLifecycleActive = false;
+          const popupPath = (value: string) => {
+            if (value === "about:blank") return value;
+            try {
+              const parsed = new URL(value);
+              return parsed.origin === origin ? parsed.pathname.slice(0, 300) : parsed.protocol;
+            } catch {
+              return "invalid-url";
+            }
+          };
+          const rememberPopupLifecycle = (
+            kind: string,
+            path: string,
+            extra: {
+              resourceType?: string;
+              status?: number;
+              message?: string;
+            } = {},
+          ) => {
+            if (popupLifecycleActive && popupLifecycle.length < 64)
+              popupLifecycle.push({ kind, path: popupPath(path), ...extra });
+          };
+          const isPopupResource = (resourceType: string) =>
+            resourceType === "document" ||
+            resourceType === "script" ||
+            resourceType === "stylesheet";
+          context.on("request", (request) => {
+            if (isPopupResource(request.resourceType()))
+              rememberPopupLifecycle("request", request.url(), {
+                resourceType: request.resourceType(),
+              });
+          });
+          context.on("response", (response) => {
+            const resourceType = response.request().resourceType();
+            if (isPopupResource(resourceType))
+              rememberPopupLifecycle("response", response.url(), {
+                resourceType,
+                status: response.status(),
+              });
+          });
+          context.on("requestfinished", (request) => {
+            if (isPopupResource(request.resourceType()))
+              rememberPopupLifecycle("requestfinished", request.url(), {
+                resourceType: request.resourceType(),
+              });
+          });
+          context.on("requestfailed", (request) => {
+            if (isPopupResource(request.resourceType()))
+              rememberPopupLifecycle("requestfailed", request.url(), {
+                resourceType: request.resourceType(),
+                message: request.failure()?.errorText.slice(0, 300) ?? "unknown failure",
+              });
+          });
+          context.on("page", (candidate) => {
+            rememberPopupLifecycle("context-page", candidate.url());
+            candidate.on("domcontentloaded", () =>
+              rememberPopupLifecycle("domcontentloaded", candidate.url()),
+            );
+            candidate.on("load", () => rememberPopupLifecycle("load", candidate.url()));
+            candidate.on("crash", () => rememberPopupLifecycle("crash", candidate.url()));
+            candidate.on("close", () => rememberPopupLifecycle("close", candidate.url()));
+            candidate.on("pageerror", () => rememberPopupLifecycle("pageerror", candidate.url()));
+          });
           const page = await context.newPage();
           await page.clock.install({ time: clockNow });
           page.on("pageerror", (error) => errors.push(error.message));
+          page.on("popup", (candidate) => rememberPopupLifecycle("opener-popup", candidate.url()));
           async function transactionPopup(link: Locator, token: string) {
             const popupReady = context.waitForEvent("page");
             const popupBalance = context.waitForEvent("response", {
@@ -410,8 +528,11 @@ try {
             for (const pending of [popupReady, popupBalance, popupToken])
               void pending.catch(() => undefined);
             let stage = "modifier-click";
+            popupLifecycle.length = 0;
+            popupLifecycleActive = true;
             try {
               await link.click({ modifiers: ["ControlOrMeta"] });
+              rememberPopupLifecycle("modifier-click-complete", page.url());
               stage = "popup-acquisition";
               const popup = await popupReady;
               popup.on("pageerror", (error) => errors.push(error.message));
@@ -420,56 +541,79 @@ try {
               await popup.getByTestId("activity-transaction-data").waitFor();
               stage = "popup-responses";
               await Promise.all([popupBalance, popupToken]);
+              popupLifecycleActive = false;
               return popup;
             } catch (error) {
               let timer: ReturnType<typeof setTimeout> | undefined;
               let diagnostic: unknown;
               try {
                 diagnostic = await Promise.race([
-                  Promise.all(
-                    context
-                      .pages()
-                      .slice(0, 4)
-                      .map(async (candidate) => ({
-                        source: candidate === page,
-                        closed: candidate.isClosed(),
-                        state: await candidate.evaluate(() => ({
-                          path: location.pathname.slice(0, 300),
-                          readyState: document.readyState,
-                          visibility: document.visibilityState,
-                          focused: document.hasFocus(),
-                          elements: [
-                            "safe-context",
-                            "activity-transaction-data",
-                            "transaction-unavailable",
-                            "route-invalid",
-                            "cross-safe-inbox",
-                          ].map((id) => {
-                            const elements = document.querySelectorAll(`[data-testid="${id}"]`);
-                            return {
-                              id,
-                              count: elements.length,
-                              visible: [...elements].some((element) => {
-                                const style = getComputedStyle(element);
-                                return (
-                                  element.getClientRects().length > 0 &&
-                                  style.visibility !== "hidden" &&
-                                  style.display !== "none"
-                                );
+                  (async () => ({
+                    click: await page.evaluate(() =>
+                      Reflect.get(window, "__safuOverviewNativeClick"),
+                    ),
+                    lifecycle: popupLifecycle.slice(),
+                    pages: await Promise.all(
+                      context
+                        .pages()
+                        .slice(0, 4)
+                        .map(async (candidate) => ({
+                          source: candidate === page,
+                          closed: candidate.isClosed(),
+                          state: await candidate.evaluate(() => ({
+                            path: location.pathname.slice(0, 300),
+                            readyState: document.readyState,
+                            visibility: document.visibilityState,
+                            focused: document.hasFocus(),
+                            rootChildren:
+                              document.getElementById("root")?.childElementCount ?? null,
+                            moduleScripts: [
+                              ...document.querySelectorAll('script[type="module"][src]'),
+                            ]
+                              .slice(0, 4)
+                              .map((script) => {
+                                const source = script.getAttribute("src");
+                                return source
+                                  ? new URL(source, location.href).pathname.slice(0, 300)
+                                  : undefined;
                               }),
-                            };
-                          }),
-                          storage: [
-                            "safu.saved-safes.v1",
-                            "safu.safe-activity.v1",
-                            "safu.tracked-tokens.v1",
-                          ].map((key) => {
-                            const value = localStorage.getItem(key);
-                            return { key, present: value !== null, characters: value?.length ?? 0 };
-                          }),
+                            elements: [
+                              "safe-context",
+                              "activity-transaction-data",
+                              "transaction-unavailable",
+                              "route-invalid",
+                              "cross-safe-inbox",
+                            ].map((id) => {
+                              const elements = document.querySelectorAll(`[data-testid="${id}"]`);
+                              return {
+                                id,
+                                count: elements.length,
+                                visible: [...elements].some((element) => {
+                                  const style = getComputedStyle(element);
+                                  return (
+                                    element.getClientRects().length > 0 &&
+                                    style.visibility !== "hidden" &&
+                                    style.display !== "none"
+                                  );
+                                }),
+                              };
+                            }),
+                            storage: [
+                              "safu.saved-safes.v1",
+                              "safu.safe-activity.v1",
+                              "safu.tracked-tokens.v1",
+                            ].map((key) => {
+                              const value = localStorage.getItem(key);
+                              return {
+                                key,
+                                present: value !== null,
+                                characters: value?.length ?? 0,
+                              };
+                            }),
+                          })),
                         })),
-                      })),
-                  ),
+                    ),
+                  }))(),
                   new Promise<{ unavailable: true }>((done) => {
                     timer = setTimeout(() => done({ unavailable: true }), 2_000);
                   }),
@@ -482,6 +626,7 @@ try {
               const serialized = JSON.stringify({
                 stage,
                 engine: engine.name(),
+                browserVersion: browser.version(),
                 nativeMode,
                 width,
                 reads: reads.slice(0, 64),
@@ -499,6 +644,7 @@ try {
               } catch {
                 // Diagnostic I/O must not replace the original popup failure.
               }
+              popupLifecycleActive = false;
               throw error;
             }
           }
