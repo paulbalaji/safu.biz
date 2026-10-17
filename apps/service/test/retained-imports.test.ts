@@ -94,7 +94,8 @@ function fixture() {
   const write = vi.fn(async (value: RetainedImportArchive | undefined) => {
     state = structuredClone(value);
   });
-  const values = { read: async () => structuredClone(state), write };
+  const read = vi.fn(async () => structuredClone(state));
+  const values = { read, write };
   let serial = Promise.resolve();
   const storage: RetainedImportStorage = {
     nextExpiry: async () => {
@@ -161,6 +162,7 @@ function fixture() {
     readPage,
     hashRead,
     write,
+    read,
     state: () => structuredClone(state),
     alarm: () => alarmAt,
     now: (value: number) => {
@@ -492,6 +494,78 @@ describe("retained public import archive", () => {
     await f.controller.alarm();
     expect(f.state()).toBeUndefined();
     expect(f.alarm()).toBeUndefined();
+  });
+
+  it("cleans an expired matching reservation with one atomic evidence read", async () => {
+    const f = fixture(),
+      first = f.start();
+    await f.begin(first);
+    await f.sendPage(first);
+    await f.begin(f.start(1));
+    f.now(Date.parse(first.expiresAt));
+    f.read.mockClear();
+    const writes = f.write.mock.calls.length;
+    expect(await f.controller.cleanupReservation(first, new AbortController().signal)).toBe(true);
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(f.write).toHaveBeenCalledTimes(writes + 1);
+    expect(f.state()).toBeUndefined();
+    expect(f.alarm()).toBeUndefined();
+  });
+
+  it.each(["unexpired", "scope", "reservation", "later-capture"] as const)(
+    "preserves evidence when reservation cleanup refuses %s",
+    async (reason) => {
+      const f = fixture(),
+        first = f.start();
+      await f.begin(first);
+      await f.sendPage(first);
+      const reservation = { ...first };
+      if (reason === "later-capture") {
+        f.now(started + 1000);
+        await f.begin(f.start(1));
+      }
+      if (reason !== "unexpired") f.now(Date.parse(first.expiresAt));
+      if (reason === "scope") reservation.scope = { ...scope, chainId: 2 };
+      if (reason === "reservation")
+        reservation.reservationId = "00000000-0000-4000-8000-000000000099";
+      const before = f.state(),
+        writes = f.write.mock.calls.length,
+        alarmAt = f.alarm();
+      expect(await f.controller.cleanupReservation(reservation, new AbortController().signal)).toBe(
+        false,
+      );
+      expect(f.state()).toEqual(before);
+      expect(f.write).toHaveBeenCalledTimes(writes);
+      expect(f.alarm()).toBe(alarmAt);
+    },
+  );
+
+  it("does not clean a reservation cancelled while its evidence read is held", async () => {
+    const f = fixture(),
+      first = f.start(),
+      control = new AbortController();
+    await f.begin(first);
+    await f.sendPage(first);
+    f.now(Date.parse(first.expiresAt));
+    const before = f.state(),
+      writes = f.write.mock.calls.length;
+    f.read.mockImplementationOnce(async () => {
+      control.abort(new Error("cleanup cancelled"));
+      return before;
+    });
+    await expect(f.controller.cleanupReservation(first, control.signal)).rejects.toThrow(
+      "cleanup cancelled",
+    );
+    expect(f.state()).toEqual(before);
+    expect(f.write).toHaveBeenCalledTimes(writes);
+  });
+
+  it("leaves physical orphan checks to the object when no logical archive exists", async () => {
+    const f = fixture(),
+      first = f.start();
+    f.now(Date.parse(first.expiresAt));
+    expect(await f.controller.cleanupReservation(first, new AbortController().signal)).toBe(true);
+    expect(f.write).not.toHaveBeenCalled();
   });
 
   it("rejects a third live capture without evicting earlier evidence", async () => {

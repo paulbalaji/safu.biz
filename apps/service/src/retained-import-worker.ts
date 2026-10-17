@@ -122,21 +122,8 @@ export class SafeImportArchive extends DurableObject<RetainedImportBindings> {
         !this.ctx.id.equals(namespace.idFromName(retainedImportObjectName(reservation.scope)))
       )
         return Response.json({ empty: false });
-      if (Date.parse(reservation.expiresAt) > this.now()) return Response.json({ empty: false });
-      const before = await this.storage.read();
-      signal.throwIfAborted();
-      if (
-        before &&
-        (before.scope.chainId !== reservation.scope.chainId ||
-          before.scope.safe !== reservation.scope.safe ||
-          before.captures.some(
-            (capture) =>
-              capture.reservationId !== reservation.reservationId ||
-              Date.parse(capture.expiresAt) > Date.parse(reservation.expiresAt),
-          ))
-      )
+      if (!(await this.controller.cleanupReservation(reservation, signal)))
         return Response.json({ empty: false });
-      await this.controller.alarm();
       signal.throwIfAborted();
       // Inspect physical keys, not just the logical index; orphaned data retains its reservation.
       const empty = await this.ctx.storage.transaction(

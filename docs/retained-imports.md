@@ -84,9 +84,15 @@ run observed every named critical operation, peaked at 211 ms and had no CPU-bud
 failure. Its redeploy read campaign stopped on a fixture-clock regression: preview
 routing served an older top-level version after a newer one had advanced the test
 clock, correctly triggering the object's monotonic-clock refusal. Its preview and
-both namespaces were deleted and read back as absent. Fixing fixture phase
-coordination and completing the exact-source redeploy/physical-cleanup campaign
-remain activation gates. Product clocks remain platform time; native three-process
+both namespaces were deleted and read back as absent. With authenticated fixed
+fixture phases, the complete campaign passed 232 seed, ten redeploy and 41
+expiry/physical-cleanup requests, but maximum CPU was 350 ms. Its preview and both
+namespaces were deleted and read back as absent. The measured cleanup path read
+the full archive twice; reservation validation and deletion now share one atomic
+read, preserving cancellation, exact reservation/expiry fences and the separate
+physical-empty acknowledgment. Independent review, 66 focused tests and actual
+namespace/restart acceptance passed. Fresh full CPU qualification remains required.
+Product clocks remain platform time; native three-process
 restart evidence is distinct from hot-object persistence across Cloudflare deploys.
 
 Internal writes require a capture-specific capability in the Authorization header

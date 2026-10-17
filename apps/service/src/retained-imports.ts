@@ -520,6 +520,35 @@ export class RetainedImportController {
     await this.storage.alarm(await this.storage.nextExpiry());
   }
 
+  /** Validate the expired reservation and remove its evidence in one transaction. */
+  async cleanupReservation(
+    reservation: Pick<RetainedCaptureStart, "scope" | "reservationId" | "expiresAt">,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const accepted = await this.storage.atomic(async (values) => {
+      signal.throwIfAborted();
+      if (Date.parse(reservation.expiresAt) > this.now()) return false;
+      const state = await values.read();
+      signal.throwIfAborted();
+      if (
+        state &&
+        (!sameScope(state.scope, reservation.scope) ||
+          state.captures.some(
+            (capture) =>
+              capture.reservationId !== reservation.reservationId ||
+              Date.parse(capture.expiresAt) > Date.parse(reservation.expiresAt),
+          ))
+      )
+        return false;
+      // All capture expiries are at or before the expired reservation. Keep the
+      // physical-key acknowledgment in the object; an absent index proves no emptiness.
+      if (state) await values.write(undefined);
+      return true;
+    });
+    if (accepted) await this.schedule();
+    return accepted;
+  }
+
   async alarm(): Promise<void> {
     await this.storage.atomic(async (values) => {
       const state = await values.read();

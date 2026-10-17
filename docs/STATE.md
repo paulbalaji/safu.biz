@@ -20,9 +20,13 @@ verification gates. It does not attest a deployed public-chain account.
   digests reduced the next actual maximum to 211 ms, with every named critical
   operation observed and no CPU-budget failure. A fixture-clock regression during
   mixed-version preview routing prevented the complete redeploy/cleanup campaign;
-  that gate remains pending. Canonical Safe EIP-712/Keccak validation and limits are
-  unchanged. Production bindings are disabled; final CI, deployment and live recovery
-  also remain pending.
+  the corrected fixture then passed all 232 seed, ten redeploy and 41 cleanup
+  requests, but CPU peaked at 350 ms. Activation remains held. Cleanup now checks
+  and deletes an expired matching reservation atomically with one archive read;
+  physical-empty acknowledgment is unchanged. Independent review, 66 focused tests
+  and actual namespace/restart acceptance passed. Canonical Safe validation and
+  limits are unchanged; fresh CPU qualification, final CI, deployment and live
+  recovery remain pending. Production bindings are not activated.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI
