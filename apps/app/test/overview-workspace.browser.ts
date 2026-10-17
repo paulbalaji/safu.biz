@@ -655,7 +655,7 @@ try {
           if (nativeMode === "ordering") {
             const contextLine = page.getByTestId("overview-queue-context");
             const queueContextText = await contextLine.textContent();
-            assert.equal(queueContextText, "2 proposals at #7 · #8 not in imported snapshots.");
+            assert.equal(queueContextText, "2 proposals at #7 · #8 not in imported queue.");
             const contextBox = await contextLine.boundingBox();
             assert(
               contextBox && contextBox.x >= 0 && contextBox.x + contextBox.width <= width + 1,

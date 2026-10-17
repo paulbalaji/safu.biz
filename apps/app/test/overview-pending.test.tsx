@@ -153,7 +153,7 @@ describe("overview pending actions", () => {
     }
   });
   it("keeps nonce gaps factual and qualified by the observed state", () => {
-    expect(render([page([9])])).toContain("#7–8 not in imported snapshots · observed nonce #7.");
+    expect(render([page([9])])).toContain("#7–8 not in imported queue · observed nonce #7.");
   });
   it("explains distinct same-nonce proposals after canonical-hash observation deduplication", () => {
     const otherTarget = getAddress(numberToHex(3, { size: 20 }));
@@ -212,8 +212,15 @@ describe("overview pending actions", () => {
     const markup = render([page([10, 7]), page([9])]);
     expect(markup.indexOf("#7")).toBeLessThan(markup.indexOf("#9"));
     expect(markup.indexOf("#9")).toBeLessThan(markup.indexOf("#10"));
-    expect(markup).toContain("#8 not in imported snapshots.");
+    expect(markup).toContain("#8 not in imported queue.");
     expect(markup).not.toContain("observed nonce #7");
+  });
+  it("scopes a gap to the imported queue when history contains that nonce", () => {
+    const history = page([8], "ok", null, {}, { kind: "history" });
+    const markup = render([page([7, 9]), history]);
+    expect(history.rows).toHaveLength(1);
+    expect(markup).toContain("#8 not in imported queue.");
+    expect(markup).not.toContain("not in imported snapshots");
   });
   it("keeps contiguous and stale-only previews free of inferred gap context", () => {
     expect(render([page([7, 8]), page([9])])).not.toContain("overview-queue-context");
@@ -223,9 +230,9 @@ describe("overview pending actions", () => {
     const nonce = "340282366920938463463374607431768211455";
     const markup = render([page([nonce])]);
     expect(markup).toContain(
-      "#7–340282366920938463463374607431768211454 not in imported snapshots · observed nonce #7.",
+      "#7–340282366920938463463374607431768211454 not in imported queue · observed nonce #7.",
     );
-    expect(markup.match(/not in imported snapshots/g)).toHaveLength(1);
+    expect(markup.match(/not in imported queue/g)).toHaveLength(1);
   });
   it("keeps partial source coverage qualified and does not mutate retained snapshots", () => {
     const source = page([7, 9], "ok", null, { to: target }, { hasMore: true });
@@ -235,7 +242,7 @@ describe("overview pending actions", () => {
     const pages = [source, alternative];
     const before = JSON.stringify(pages);
     const markup = render(pages);
-    expect(markup).toContain("2 proposals at #7 · #8 not in imported snapshots.");
+    expect(markup).toContain("2 proposals at #7 · #8 not in imported queue.");
     expect(markup).not.toContain("Ready to execute");
     expect(JSON.stringify(pages)).toBe(before);
   });
@@ -253,7 +260,7 @@ describe("overview pending actions", () => {
     const otherSafe = getAddress(numberToHex(4, { size: 20 }));
     const markup = render([page([9])], false, { ...state, safe: otherSafe });
     expect(markup).toContain("Queue unavailable");
-    expect(markup).not.toContain("not in imported snapshots");
+    expect(markup).not.toContain("not in imported queue");
   });
   it("resolves only the exact chain and address and qualifies saved names without replacing canonical context", () => {
     const wrong: Contact[] = [

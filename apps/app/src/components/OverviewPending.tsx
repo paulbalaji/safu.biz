@@ -99,7 +99,7 @@ export function OverviewPending({
       ? `${competingProposalCount} proposals at #${competingNonce}`
       : undefined,
     firstGap
-      ? `#${firstGap.start}${firstGap.start === firstGap.end ? "" : `–${firstGap.end}`} not in imported snapshots`
+      ? `#${firstGap.start}${firstGap.start === firstGap.end ? "" : `–${firstGap.end}`} not in imported queue`
       : undefined,
     firstGap?.start === observedNonce ? `observed nonce #${safe.nonce}` : undefined,
   ].filter((part): part is string => part !== undefined);
