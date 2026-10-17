@@ -193,10 +193,25 @@ the 24 browser cases now include zero, dust and large native balances.
       ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
-- [ ] Add draft simulation before signatures: Tenderly integration through the
-      Worker, explicit assumptions/block, trace/custom-error reasons, asset changes
-      and call tree.
-      Invalidate on any changed input; separate simulated overrides from authorization.
+- [ ] Extend the released unsigned-draft and quorum execution previews with
+      decision-useful revert reasons, provider-qualified asset changes and bounded
+      call traces. Existing simulation is already available before signatures;
+      do not rebuild that workflow. Bind effects to exact transaction, block,
+      sender and explicit overrides, invalidate changed inputs and distinguish
+      unavailable effects from zero effects. Qualify a concrete provider capability
+      before adding an integration or paid account.
+- [ ] Decode canonical `Error(string)` and `Panic(uint256)` from existing simulation
+      return bytes in shared core, with bounded rendering and exact raw disclosure.
+      Preserve unknown/custom errors, malformed payloads, truncation and the
+      difference between outer success and inner Safe failure. This requires no
+      new RPC and must not imply simulated asset-effect coverage. Use independent
+      ABI/contract oracles and responsive/refusal cases.
+- [ ] Include incoming native/ERC-20 transfers in selected-account History through
+      a bounded, separately typed activity page. Preserve chain/transaction/log or
+      native-trace identity separately from the Safe transaction hash. Cover
+      duplicate/multiple logs, reorg/block mismatch, spam metadata, self-transfers,
+      unavailable/partial pages and account-change races; never invent approval
+      events or claim complete history. Modules and NFTs remain distinct later types.
 - [x] Release the mixed batch composer: two to eight native, token, raw and scalar
       ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
       per-action review. Independent review corrected nested summary path binding;
