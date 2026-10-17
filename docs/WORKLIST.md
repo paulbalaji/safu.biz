@@ -290,6 +290,9 @@ the 24 browser cases now include zero, dust and large native balances.
       pages must not assert that a proposal was cancelled or no work exists.
       Qualify fresh/stale/held/error/removal/reimport and activity-changing-during-
       Review cases with fixed API budgets and no automatic wallet operation.
+      [The bounded design](visible-queue-refresh.md) selects event-driven
+      fifteen-minute pending-page-zero refresh and preserves immutable full jobs;
+      no periodic poll or whole-account scan is proposed.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
