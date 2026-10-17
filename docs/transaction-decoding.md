@@ -209,3 +209,29 @@ has domain, spender, amount, deadline, and signature context; it is not a transf
 Simulation, execution receipts, and observed effects remain separate evidence.
 A decoded transfer describes the requested call shape; it does not guarantee a
 balance change or token compliance.
+
+## Ownership and role request encodings
+
+The canonical intent overlay recognizes `transferOwnership`, `renounceOwnership`,
+`acceptOwnership`, `grantRole`, `revokeRole` and `renounceRole` only when their
+complete fixed-shape calldata re-encodes exactly. Their labels describe requests;
+selectors can collide and do not attest a target's interface or behavior.
+
+Ownership transfer may apply immediately, start a pending two-step transfer, or,
+for a zero new owner, cancel a pending transfer or revert. Acceptance contains no
+encoded new-owner address. Role IDs remain literal bytes, and the address in
+`renounceRole` is caller confirmation rather than a replacement administrator.
+Renunciation may remove owner-only access. Delegatecall and encoded-child warnings
+remain qualified by their actual context.
+
+The app uses this interpretation in queue rows, expanded actions, retained cold
+links and Review without additional network work. Existing directory and
+source-associated ABI alternatives remain closed secondary evidence and are
+rederived from the exact current bytes and context. These observations do not
+establish dispatch, membership, effects or authorization.
+
+`pnpm app:access-intents` checks queue and cold-link Review across Chromium and
+WebKit at 320, 390 and 1280px. The focused core tests use literal ABI vectors; an
+original Solidity interface and compiler `abi.encodeCall` oracle independently
+check selectors and arbitrary role/address encodings. This proves encoding rather
+than any deployed OpenZeppelin version or execution behavior.

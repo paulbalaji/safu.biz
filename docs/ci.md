@@ -31,7 +31,7 @@ without parsing one long shell log.
 | `checks`       | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
 | `workspace`    | Twelve route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit and picker commands                                                   | App and core; Chromium and WebKit; no Foundry                              |
 | `composition`  | Fourteen app smoke, review layout, wallet, token, send, alias, ABI and native-batch commands, including their Worker fixtures                                                        | Service, app, core and contracts; pinned Foundry; Chromium                 |
-| `transactions` | Twelve recovery, quorum, activity, source-import and automation commands, including SQLite/Worker fixtures                                                                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
+| `transactions` | Thirteen recovery, quorum, activity, source-import and automation commands, including SQLite/Worker fixtures                                                                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
 Each job checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser jobs build their prerequisites

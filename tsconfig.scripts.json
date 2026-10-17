@@ -3,8 +3,13 @@
   "compilerOptions": {
     "noEmit": true,
     "declaration": false,
-    "types": ["node"],
-    "lib": ["ESNext", "DOM"]
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ESNext",
+      "DOM"
+    ]
   },
   "include": [
     "scripts/demo.ts",
@@ -50,6 +55,7 @@
     "apps/app/test/automatic-lookup.browser.ts",
     "apps/app/test/automatic-execution.browser.ts",
     "apps/app/test/activity-preflight.browser.ts",
-    "scripts/import-job-worker-smoke.ts"
+    "scripts/import-job-worker-smoke.ts",
+    "apps/app/test/access-intents.browser.ts"
   ]
 }

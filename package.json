@@ -62,7 +62,8 @@
     "app:account-routes": "tsx apps/app/test/account-routes.browser.ts",
     "app:account-workspace": "tsx apps/app/test/account-workspace.browser.ts",
     "app:overview": "tsx apps/app/test/overview-workspace.browser.ts",
-    "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts"
+    "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts",
+    "app:access-intents": "tsx apps/app/test/access-intents.browser.ts"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",

@@ -5,6 +5,16 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- Canonical transaction intent also recognizes six fixed-shape Ownable and
+  AccessControl request encodings. Queue, expanded details, cold transaction links
+  and Review share the same labels and exact arguments without another lookup.
+  Transfer requests retain immediate/two-step/zero-owner ambiguity; role IDs remain
+  literal, and renunciation warnings stay visible. Supplied directory collisions
+  and source-associated ABI interpretations remain secondary evidence, rebound to
+  exact bytes and context. Original Solidity compiler oracles validate encodings;
+  no target identity, membership, dispatch, effects or Safe authorization is inferred.
+  Independent core, UI and generalist review passed; CI and rollout remain pending.
+
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;
   fixed-block reads attest the released Safe runtime and retain guards, refunds,
