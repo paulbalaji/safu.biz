@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { chromium, type Page } from "playwright";
+import { chromium, type BrowserContext, type Page, type Request } from "playwright";
 import {
   createPublicClient,
   createWalletClient,
@@ -152,7 +152,22 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   const acceptedBeforeReceipt: string[] = [];
   let heldReceipt: { hash: Hex; elapsedMs: number } | undefined;
   const receiptRequests: Hex[] = [];
-  const failedReceiptRequests: string[] = [];
+  const failedReceiptRequests: {
+    cohort: string;
+    transactionHash?: Hex;
+    atMs: number;
+    error: string;
+    timing: ReturnType<Request["timing"]>;
+    response?: { status: number; atMs: number };
+    contextClosingAtMs?: number;
+    verificationObservedAtMs?: number;
+    snapshot?: { inspectedAtMs: number; journal: string | null; verifiedHashes: string[] };
+    snapshotFailure?: string;
+  }[] = [];
+  const receiptResponses = new Map<Request, { status: number; atMs: number }>();
+  const contextClosing = new Map<string, number>();
+  const verifiedPublications = new Map<Hex, { cohort: string; atMs: number }>();
+  const cohorts = new WeakMap<Page, string>();
   const responseAudits: Promise<void>[] = [];
   const expectedContention: { cohort: string; path: string; status: number; code: string }[] = [];
   const errors: string[] = [],
@@ -223,12 +238,52 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     page.setDefaultTimeout(30_000);
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": cohort });
     page.on("pageerror", (error) => errors.push(error.message));
+    cohorts.set(page, cohort);
     page.on("requestfailed", (networkRequest) => {
-      if (new URL(networkRequest.url()).pathname === "/api/publications/receipt")
-        failedReceiptRequests.push(networkRequest.failure()?.errorText ?? "Receipt request failed");
+      if (new URL(networkRequest.url()).pathname !== "/api/publications/receipt") return;
+      const body = z.object({ transactionHash: digest }).safeParse(networkRequest.postDataJSON());
+      const transactionHash = body.success ? body.data.transactionHash : undefined;
+      const closingAtMs = contextClosing.get(cohort);
+      const verifiedAtMs = transactionHash
+        ? verifiedPublications.get(transactionHash)?.atMs
+        : undefined;
+      const response = receiptResponses.get(networkRequest);
+      const failure: (typeof failedReceiptRequests)[number] = {
+        cohort,
+        ...(transactionHash ? { transactionHash } : {}),
+        atMs: Date.now() - started,
+        error: networkRequest.failure()?.errorText ?? "Receipt request failed",
+        timing: networkRequest.timing(),
+        ...(response ? { response } : {}),
+        ...(closingAtMs === undefined ? {} : { contextClosingAtMs: closingAtMs }),
+        ...(verifiedAtMs === undefined ? {} : { verificationObservedAtMs: verifiedAtMs }),
+      };
+      failedReceiptRequests.push(failure);
+      responseAudits.push(
+        (async () => {
+          try {
+            const snapshot = await page.evaluate(() => ({
+              journal: sessionStorage.getItem("safu.publication-submission.v1"),
+              verifiedHashes: Array.from(
+                document.querySelectorAll('[data-testid="verified-publication"] code'),
+              )
+                .filter((element) => element.getClientRects().length > 0)
+                .map((element) => element.textContent?.trim() ?? ""),
+            }));
+            failure.snapshot = { inspectedAtMs: Date.now() - started, ...snapshot };
+          } catch (error) {
+            failure.snapshotFailure = error instanceof Error ? error.message : String(error);
+          }
+        })(),
+      );
     });
     page.on("response", (response) => {
       const url = new URL(response.url());
+      if (url.pathname === "/api/publications/receipt")
+        receiptResponses.set(response.request(), {
+          status: response.status(),
+          atMs: Date.now() - started,
+        });
       if (url.pathname.startsWith("/api/"))
         api.push({
           cohort,
@@ -457,6 +512,11 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     });
     return { page, context };
   }
+  async function closeContext(cohort: string, context: BrowserContext) {
+    contextClosing.set(cohort, Date.now() - started);
+    await context.close();
+    await Promise.all(responseAudits);
+  }
   async function fields(page: Page) {
     await page.getByTestId("transaction-review").waitFor();
     await revealExactTransactionFields(page);
@@ -551,6 +611,9 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       .filter({ hasText: accepted })
       .waitFor();
     await page.getByTestId("global-publication-attempt").waitFor({ state: "hidden" });
+    const cohort = cohorts.get(page);
+    assert.ok(cohort);
+    verifiedPublications.set(accepted, { cohort, atMs: Date.now() - started });
     return recovered;
   }
   try {
@@ -579,7 +642,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     await publish(first.page, "proposal");
     await publish(first.page, "approval");
     await Promise.all(responseAudits);
-    await first.context.close();
+    await closeContext("198.51.100.211", first.context);
     checkpoint("First owner published the proposal and one approval through the browser");
     await rm(original);
     assert.equal(
@@ -602,7 +665,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     await second.page.getByTestId("sign-proposal").click();
     await publish(second.page, "approval");
     await Promise.all(responseAudits);
-    await second.context.close();
+    await closeContext("198.51.100.212", second.context);
     assert.equal(signatures.size, 2);
     checkpoint("Independent second owner discovered, recovered and published the second approval");
     const selected = {
@@ -703,7 +766,7 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       "Opening a public transaction does not silently bookmark its Safe",
     );
     await Promise.all(responseAudits);
-    await final.context.close();
+    await closeContext("198.51.100.213", final.context);
     checkpoint(
       "Fresh unrelated payer reconstructed the quorum and executed once with proven Safe event, nonce and recipient effect",
     );
@@ -738,6 +801,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           heldReceipt,
           receiptRequests,
           failedReceiptRequests,
+          verifiedPublications: [...verifiedPublications],
+          contextClosing: [...contextClosing],
           submissions: sent,
           errors,
           external,
@@ -759,6 +824,21 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       }),
     );
   } catch (error) {
+    await Promise.all(responseAudits);
+    console.log(
+      JSON.stringify({
+        localCoordination: "failed",
+        qualification:
+          "Actual owned local chain/Worker/browser proof; receipt diagnostics only, no failures ignored",
+        error: error instanceof Error ? error.message : String(error),
+        checkpoints,
+        failedReceiptRequests,
+        heldReceipt,
+        receiptRequests,
+        verifiedPublications: [...verifiedPublications],
+        contextClosing: [...contextClosing],
+      }),
+    );
     await writeFile(
       reportPath,
       JSON.stringify(
@@ -772,6 +852,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           heldReceipt,
           receiptRequests,
           failedReceiptRequests,
+          verifiedPublications: [...verifiedPublications],
+          contextClosing: [...contextClosing],
           submissions: sent,
           errors,
           external,
