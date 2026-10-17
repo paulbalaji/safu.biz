@@ -281,6 +281,15 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #78 and exact-main checks passed; the verified rollout above includes
       this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
+- [ ] Measure transfer and startup costs alongside parser computation: record
+      raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
+      on both production origins, cold/warm route waterfalls and large import/
+      parsing payloads. Confirm platform compression before adding application
+      codecs. Apply Brotli/gzip, smaller route bundles or modern raster formats
+      only to measured consumers; retain SVG for vector logos/icons. Any compressed
+      request or archive must enforce decompressed byte/row limits and bounded
+      CPU. Preserve progressive rendering, cancellation and validation. Compare
+      before/after transfer size and latency on representative mobile connections.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
