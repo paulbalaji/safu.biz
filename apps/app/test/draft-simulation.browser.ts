@@ -15,7 +15,7 @@ import {
   type DraftSimulationResult,
   type SafeProposal,
 } from "@safu/core";
-import { numberToHex, zeroAddress, type Hex } from "viem";
+import { encodeErrorResult, numberToHex, zeroAddress, type Hex } from "viem";
 import { openTransactionAction } from "./account-ui-fixture.js";
 
 // Synthetic browser interaction/refusal evidence. The separate draft:demo proves
@@ -28,6 +28,16 @@ const peer = "0x3333333333333333333333333333333333333333";
 const recipient = "0x2222222222222222222222222222222222222222";
 const singleton = "0x5555555555555555555555555555555555555555";
 const word = (value: bigint) => numberToHex(value, { size: 32 });
+const standardError = encodeErrorResult({
+  abi: [{ type: "error", name: "Error", inputs: [{ name: "message", type: "string" }] }],
+  errorName: "Error",
+  args: ["Guard blocked draft"],
+});
+const standardPanic = encodeErrorResult({
+  abi: [{ type: "error", name: "Panic", inputs: [{ name: "code", type: "uint256" }] }],
+  errorName: "Panic",
+  args: [0x11n],
+});
 const make = (nonce = "7", value = "19") =>
   createProposal({
     chainId: 1,
@@ -162,8 +172,15 @@ try {
     const apiCalls: string[] = [];
     const held: { route: Route; result: DraftSimulationResult }[] = [];
     const events = new EventEmitter();
-    let reply: "success" | "hold" | "error" | "safe-failure" | "reverted" | "wrong-context" =
-      "success";
+    let reply:
+      | "success"
+      | "hold"
+      | "error"
+      | "safe-failure"
+      | "reverted"
+      | "reverted-error"
+      | "reverted-panic"
+      | "wrong-context" = "success";
     let inspectionState = { ...state };
     page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript(
@@ -277,8 +294,17 @@ try {
             ? { ...result, safeTxHash: word(999n) }
             : reply === "safe-failure"
               ? { ...result, outcome: "safe-failure", returnData: word(0n) }
-              : reply === "reverted"
-                ? { ...result, outcome: "reverted", returnData: "0xdeadbeef" }
+              : reply === "reverted" || reply === "reverted-error" || reply === "reverted-panic"
+                ? {
+                    ...result,
+                    outcome: "reverted",
+                    returnData:
+                      reply === "reverted-error"
+                        ? standardError
+                        : reply === "reverted-panic"
+                          ? standardPanic
+                          : "0xdeadbeef",
+                  }
                 : result,
         );
       } else {
@@ -406,6 +432,36 @@ try {
         },
         Promise.resolve(),
       );
+      await result.locator("summary").click();
+      await result.getByText("Returned bytes 0xdeadbeef", { exact: true }).waitFor();
+      assert.equal(
+        await result.getByTestId("draft-revert-interpretation").count(),
+        0,
+        "Custom revert bytes do not acquire a standard meaning",
+      );
+      await result.locator("summary").click();
+
+      reply = "reverted-error";
+      await simulate.click();
+      await result.getByText("Draft simulation reverted", { exact: true }).waitFor();
+      await result.locator("summary").click();
+      await result
+        .getByText('Standard Error(string) "Guard blocked draft"', { exact: true })
+        .waitFor();
+      assert.match(await result.innerText(), new RegExp(standardError));
+      await noAuthority();
+      await result.locator("summary").click();
+
+      reply = "reverted-panic";
+      await simulate.click();
+      await result.getByText("Draft simulation reverted", { exact: true }).waitFor();
+      await result.locator("summary").click();
+      await result
+        .getByText("Solidity panic 0x11 · Arithmetic overflow or underflow", { exact: true })
+        .waitFor();
+      assert.match(await result.innerText(), new RegExp(standardPanic));
+      await noAuthority();
+      await result.locator("summary").click();
 
       const beforeQueued = requests.length;
       await open(page, make("8"));
@@ -555,7 +611,9 @@ try {
           "mismatched-context",
           "service-error",
           "safe-failure",
-          "revert",
+          "custom-revert-unknown",
+          "standard-error",
+          "standard-panic",
           "queued-assumption",
           "stale-nonce",
           "hidden-late",

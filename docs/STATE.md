@@ -3,32 +3,49 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #80](https://github.com/paulbalaji/safu.biz/pull/80),
-source `eb8ff1a87a6bf8116b0ac812ef3df0001d245d26`, Worker
-`bc4eb7df-2597-41a7-b070-b7c3f6de1fca`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #81](https://github.com/paulbalaji/safu.biz/pull/81),
+source `5f6b60d9f1da657c311bbf89908e27ae9d48e491`, Worker
+`110d013b-38ca-4f40-8dc1-855d589e7d3c`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. This release includes queued owner approvals from PR #79, the compact
-mobile account shell, structured Overview counterparties and pending-queue
-conflict/gap context. The earlier shared parser analysis, cross-Safe inbox,
-Contacts, source ages and foreground refresh deduplication remain included.
+secret. This release includes the shared audit timeline, guided same-nonce
+rejection, owner/threshold settings and the denser primary-action Review layout.
+Prior Overview, parser, queued-approval, Contacts and inbox improvements remain.
+[PR #82](https://github.com/paulbalaji/safu.biz/pull/82) added immutable caching for
+fingerprinted assets while HTML revalidates and API responses remain uncached;
+real Chromium/WebKit warm revisits transferred zero JavaScript/CSS bytes on both
+production rollouts. Worker invocation savings were not measured.
 Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
 
 ## Held backend qualification
 
-The integrated workflow runtime passed the complete local 347-request retained
-archive workload, including 21 critical operations and two persistent restarts.
-A fresh Cloudflare campaign passed seeding and restart verification but failed
-during the expiry/cleanup workload before complete evidence export. Resource
-teardown succeeded; eight independent authenticated GETs confirmed the collector,
-preview and all three namespaces were absent and the disabled parent routing
-matched its original fingerprint. Protected production readback remained on the
-release above with no archive or publisher bindings. This is a failed campaign,
-not complete CPU qualification. A separately measured distributed approval-metadata
-hotspot also remains held for optimization and additional coverage.
+The integrated workflow runtime passed both local 347-request retained archive
+profiles, including 21 critical operations, two process restarts and physical
+cleanup. An earlier Cloudflare campaign failed during expiry/cleanup; it remains
+failed. Profiling then identified a metadata-address parsing hotspot, and reviewed
+bounded address proofs and exact byte accounting reduced that local workload's
+elapsed time without changing ingress or public-response validation.
+
+A new baseline Cloudflare campaign completed all 232 seed, 10 persistence-readback
+and 105 expiry/cleanup requests. Its 754 exported numeric observations peaked at
+188 ms; none exceeded the unchanged 250 ms limit. Final evidence validation failed
+because it incorrectly assigned each deployment version to one phase: 151 older
+admission-object observations arrived during later workload phases. An independent
+row replay found no other row-level violation. The original collector status was
+not saved before validation, so this attempt cannot be retroactively qualified.
+Correct attribution and persist status before a newly reviewed, fresh campaign.
+New deployments do not prove that every remote object restarted; native process
+restart evidence remains separate. The metadata-heavy remote campaign is still held.
+
+All temporary resources were removed. Eight independent authenticated GETs confirmed
+no collector, preview or namespaces remained and the parent stayed disabled with
+its original routing. Protected production readback showed no archive/publication
+bindings. Keep the complete CPU, critical-operation, source/version, evidence,
+request/deadline and cleanup gates; neither available CPU rows nor local tests
+activate the backend.
 
 ## Implemented
 
@@ -42,8 +59,9 @@ hotspot also remains held for optimization and additional coverage.
   execution passes across all eight pinned Safe/SafeL2 releases, including both
   race orders, direct contract signature refusals and queued execution after a
   predecessor. Independent core/UI/contract review and full local checks passed.
-  See [cancellation](safe-cancellation.md). Protected CI and rollout remain;
-  these are neither physical-wallet nor public-chain transaction proofs.
+  See [cancellation](safe-cancellation.md). PR #81 and exact-main checks passed,
+  and the verified rollout above includes this flow. These are neither
+  physical-wallet nor public-chain transaction proofs.
 
 - Review places current approval status and the relevant primary signing/execution
   action before the audit log and auxiliary publication controls. Complete current
@@ -55,7 +73,8 @@ hotspot also remains held for optimization and additional coverage.
   identified configured publisher controls ahead of the action; the correction
   has an old-placement failure and passing controls in both browser engines.
   Activity, quorum, draft-preview and Review-layout controls passed locally.
-  Protected CI and rollout remain.
+  PR #81 and exact-main checks passed; the verified rollout above includes
+  this layout.
 
 - A shared compact audit log is built for expanded Queue/History rows and the
   Review action sidebar. It shows retained creator/signature dates, recovered
@@ -66,7 +85,8 @@ hotspot also remains held for optimization and additional coverage.
   full addresses and raw signatures use disclosures. Existing signing, quorum and
   receipt controls are unchanged and no new reads are added. Independent core/UI
   corrective review, 17 focused timeline tests and Chromium/WebKit activity and
-  quorum fixtures passed locally. Protected CI and deployment remain. The changed
+  quorum fixtures passed locally. PR #81 and exact-main checks passed; the
+  verified rollout above includes this timeline. The changed
   import metadata also requires a refreshed retained-archive qualification source
   and maximum-size profiles before that separately held backend is activated.
 
@@ -96,8 +116,9 @@ hotspot also remains held for optimization and additional coverage.
   reproduced a late-readback race, then cleared the fix and two regressions.
   Local all-release contract tests, eight scenarios in each browser, full checks
   and actual browser/Worker/owned-Anvil two-owner execution passed. See
-  [governance](safe-governance.md). Final restack, protected CI and release remain;
-  these tests establish neither a physical wallet nor public-chain activation.
+  [governance](safe-governance.md). PR #81 and exact-main checks passed, and
+  the verified rollout above includes Settings. These tests establish neither
+  a physical wallet nor public-chain activation.
 
 - Overview pending previews now show structured recipient, approval, operator or
   root-target context derived from canonical calldata analysis. Exact chain/address
@@ -228,7 +249,11 @@ hotspot also remains held for optimization and additional coverage.
   balances and signed fields. Hypothetical threshold/queued-nonce assumptions are
   disclosed, insufficient maximum-gas funding is refused clearly, and stale or
   hidden browser work is cancelled. Outcomes distinguish Safe failure, revert
-  and provider failure; asset effects remain unavailable. The private Worker
+  and provider failure. Review derives display-only reasons for exact canonical
+  Solidity `Error(string)` and `Panic(uint256)` bytes while keeping the complete
+  bounded return bytes visible. Malformed, custom, invalid-UTF-8 and oversized
+  reasons stay unknown; provider error strings never become execution evidence.
+  Asset effects remain unavailable. The private Worker
   shares the existing simulation limits. PR #67 passed required PR and exact-main
   checks and deployed as Worker `484e095a-1fdf-4506-bcde-bf9e2f7f1f8f`; both
   HTTPS origins serve matching release assets. A live EOA-owner, zero-value draft

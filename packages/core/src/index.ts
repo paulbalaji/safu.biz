@@ -123,6 +123,13 @@ export {
 } from "./browser-execution.js";
 
 export {
+  interpretStandardRevert,
+  MAX_STANDARD_REVERT_DATA_BYTES,
+  MAX_STANDARD_REVERT_REASON_BYTES,
+  type StandardRevertReason,
+} from "./revert-reason.js";
+
+export {
   apiErrorSchema,
   configuredChainsSchema,
   inspectProposal,

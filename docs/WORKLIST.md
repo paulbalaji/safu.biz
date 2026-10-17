@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-17. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-18. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -68,6 +68,12 @@ the 24 browser cases now include zero, dust and large native balances.
       It proves neither unique/lossless delivery nor the full optimized workload.
       Keep every numeric CPU observation within 250 ms, at least 200 distinct
       samples and all 21 successful critical operations. No public archive is active.
+      Follow-up baseline completed all 347 product requests and exported 754
+      observations, maximum 188 ms, but failed the version/phase evidence oracle.
+      Independent replay isolated 151 older admission-version rows in later
+      phases; the missing original status snapshot prevents retro-qualification.
+      Cleanup and eight independent deletion/routing GETs passed. Correct the
+      oracle with refusal coverage and preserve every gate before fresh campaigns.
 - [ ] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
@@ -91,6 +97,9 @@ the 24 browser cases now include zero, dust and large native balances.
       assets; a live EOA draft returned Safe success with hypothetical threshold
       and no authorization, while a deployed-code owner was refused. Personal
       Tenderly transport and asset effects follow separately.
+      Review also interprets strictly canonical bounded Solidity `Error(string)`
+      and `Panic(uint256)` return bytes while preserving the complete raw payload;
+      custom and malformed payloads remain unknown.
 
 - [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and
@@ -117,7 +126,7 @@ the 24 browser cases now include zero, dust and large native balances.
       approvals/execution, settings, contacts and import/recovery. Compare complete
       workflows and information hierarchy, not just screenshot spacing. Keep
       Safu's branding and independent coordination; omit upselling surfaces.
-- [ ] Add a compact transaction audit timeline beside expanded transaction details
+- [x] Add a compact transaction audit timeline beside expanded transaction details
       and Review: creation, signer identities and approval progress, submission,
       verified execution, timestamps where available and the next required action.
       Distinguish imported event metadata, cryptographically checked approvals and
@@ -130,9 +139,11 @@ the 24 browser cases now include zero, dust and large native balances.
       and receipts, and keeps full identities/raw signatures in disclosures.
       Independent core/UI corrective review, 17 focused timeline tests, genuine
       signature controls and Chromium/WebKit activity and quorum fixtures passed.
-      Protected CI and rollout remain; this is not yet released.
-- [ ] Compact Review around its next action. The default screenshot audit still
-      exposes an unsigned draft preview after a complete quorum, plus a long
+      PR #81 passed all seven PR and exact-main checks and deployed as Worker
+      `110d013b-38ca-4f40-8dc1-855d589e7d3c`; both HTTPS origins serve the
+      matching assets, and live Safe/draft/token/protected-runtime checks passed.
+- [x] Compact Review around its next action. The prior screenshot audit
+      exposed an unsigned draft preview after a complete quorum, plus a long
       duplicate owner/import/download panel below execution. Make optional stages
       secondary when their work is complete, keep checked identities in the audit
       log and preserve exact-data access, approval-loss guards and all refusals.
@@ -145,8 +156,9 @@ the 24 browser cases now include zero, dust and large native balances.
       The fee-payer panel starts at 919px instead of 1413px at 390px and at
       459px instead of 775px at 1280px. These are panel-top measurements, not
       Execute-button coordinates. Both native engines passed, including a configured
-      local publisher ordering regression; protected CI and rollout remain.
-- [ ] Add guided cancellation for an unconsumed transaction through a canonical
+      local publisher ordering regression. PR #81 passed all seven PR/exact-main
+      checks and the verified rollout above includes this layout.
+- [x] Add guided cancellation for an unconsumed transaction through a canonical
       same-nonce, zero-value self-call. Reuse normal Review, signatures, quorum,
       simulation and checked inclusion; explain competing proposals and the nonce
       consumed by whichever executes first. Never call local removal rejection.
@@ -158,8 +170,9 @@ the 24 browser cases now include zero, dust and large native balances.
       cancelled/obsolete reads and approval-loss guards. All eight pinned Safe and
       SafeL2 releases passed actual local execution, both nonce race orders,
       insufficient/wrong signatures and queued execution after a predecessor.
-      Independent core/UI/contract review and full local checks passed; protected
-      CI, deployment, physical-wallet and public-chain proof remain separate.
+      Independent core/UI/contract review and full local checks passed; PR #81
+      and exact-main checks passed, and the verified rollout above includes this
+      flow. Physical-wallet and public-chain proof remain separate.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
@@ -190,9 +203,29 @@ the 24 browser cases now include zero, dust and large native balances.
       ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
-- [ ] Add draft simulation before signatures: Tenderly integration through the
-      Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
-      Invalidate on any changed input; separate simulated overrides from authorization.
+- [ ] Extend the released unsigned-draft and quorum execution previews with
+      decision-useful revert reasons, provider-qualified asset changes and bounded
+      call traces. Existing simulation is already available before signatures;
+      do not rebuild that workflow. Bind effects to exact transaction, block,
+      sender and explicit overrides, invalidate changed inputs and distinguish
+      unavailable effects from zero effects. Qualify a concrete provider capability
+      before adding an integration or paid account.
+- [ ] Decode canonical `Error(string)` and `Panic(uint256)` from existing simulation
+      return bytes in shared core, with bounded rendering and exact raw disclosure.
+      Preserve unknown/custom errors, malformed payloads, truncation and the
+      difference between outer success and inner Safe failure. This requires no
+      new RPC and must not imply simulated asset-effect coverage. Use independent
+      ABI/contract oracles and responsive/refusal cases. Built and independently
+      reviewed: strict bytes/UTF-8 decoding with canonical re-encoding, original
+      raw bytes and unknown/custom errors preserved. Independent 14,008-case
+      byte-domain and 1,300-case manual ABI probes, full core tests, repository
+      checks and Chromium/WebKit fixtures passed. Protected CI and rollout remain.
+- [ ] Include incoming native/ERC-20 transfers in selected-account History through
+      a bounded, separately typed activity page. Preserve chain/transaction/log or
+      native-trace identity separately from the Safe transaction hash. Cover
+      duplicate/multiple logs, reorg/block mismatch, spam metadata, self-transfers,
+      unavailable/partial pages and account-change races; never invent approval
+      events or claim complete history. Modules and NFTs remain distinct later types.
 - [x] Release the mixed batch composer: two to eight native, token, raw and scalar
       ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
       per-action review. Independent review corrected nested summary path binding;
@@ -248,7 +281,7 @@ the 24 browser cases now include zero, dust and large native balances.
       passed PR and exact-main checks and deployed this behavior as Worker
       `bc4eb7df-2597-41a7-b070-b7c3f6de1fca`. Matching assets on both HTTPS
       origins, live Safe/draft/token reads and protected runtime checks passed.
-- [ ] Add guided owner add/replace/remove and threshold changes in Settings,
+- [x] Add guided owner add/replace/remove and threshold changes in Settings,
       producing a literal Safe self-call through the normal Review flow. Preserve
       linked-list owner order and refuse policy drift, including same-nonce module
       changes, before signing or submitting. Show requested threshold explicitly;
@@ -260,7 +293,8 @@ the 24 browser cases now include zero, dust and large native balances.
       race; the account-generation fix and regressions passed corrective review.
       An actual browser/Worker/Anvil flow exchanged two EOA approval files,
       simulated and executed once, checked ExecutionSuccess and read fresh policy.
-      Final restack, protected CI, release and physical-wallet proof remain.
+      PR #81 and exact-main checks passed and the verified rollout above includes
+      these controls. Physical-wallet and public-chain proof remain separate.
 - [ ] Investigate native Safe `approveHash` confirmations separately from EOA
       signature files. Current imports explicitly count unsupported source types;
       source approval counts need not equal verified EOA quorum. First establish
@@ -286,6 +320,9 @@ the 24 browser cases now include zero, dust and large native balances.
       pages must not assert that a proposal was cancelled or no work exists.
       Qualify fresh/stale/held/error/removal/reimport and activity-changing-during-
       Review cases with fixed API budgets and no automatic wallet operation.
+      [The bounded design](visible-queue-refresh.md) selects event-driven
+      fifteen-minute pending-page-zero refresh and preserves immutable full jobs;
+      no periodic poll or whole-account scan is proposed.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,

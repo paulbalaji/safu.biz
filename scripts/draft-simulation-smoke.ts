@@ -21,6 +21,7 @@ import { z } from "zod";
 import {
   createProposal,
   encodeExecuteTransaction,
+  interpretStandardRevert,
   safeAbi,
   safeTypedData,
   validateAndPackSignatures,
@@ -308,6 +309,11 @@ try {
   );
   const rejected = await simulate("guard remains enabled and rejects draft", make("1"));
   assert.equal(rejected.outcome, "reverted");
+  assert.deepEqual(
+    interpretStandardRevert(rejected.returnData),
+    { kind: "unknown" },
+    "The actual guard revert has no standard payload and must not acquire a reason",
+  );
   assert.equal(
     rejected.overrides.some((change) => change.slot === guardSlot),
     false,
