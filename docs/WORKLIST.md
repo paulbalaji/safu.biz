@@ -56,9 +56,13 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Retain imported public evidence independently of the ten-minute import job:
       use bounded per-Safe SQLite captures, exact-hash retrieval, fixed retention
       and late-write fencing. Earlier Cloudflare campaigns failed full qualification;
-      the optimized source has local storage/restart evidence and is now being
-      integrated with current main. Combined consumer checks and fresh full
-      qualification remain. The instrumentation-only trial passed original-URL
+      the integrated workflow runtime passed 347 native workerd/SQLite requests,
+      21 critical operations and two restarts. Its fresh Cloudflare campaign passed
+      232 seed and 10 restart requests but failed during expiry/cleanup, before
+      complete evidence export. Independent readback proved deletion of the
+      collector, preview and three namespaces, unchanged disabled parent routing
+      and unchanged production. Diagnose the safe failure code/partial ledger
+      before any rerun; no full CPU qualification or activation follows. The instrumentation-only trial passed original-URL
       recovery and proven-empty cleanup framing (ten numeric observations, maximum
       27 ms), independent resource deletion and unchanged production readback.
       It proves neither unique/lossless delivery nor the full optimized workload.

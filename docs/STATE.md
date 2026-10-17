@@ -14,6 +14,19 @@ alongside Contacts, Overview source ages and foreground refresh deduplication. R
 read-only deployment evidence; physical-wallet and public transaction proof,
 positions and simulated asset effects remain separate.
 
+## Held backend qualification
+
+The integrated workflow runtime passed the complete local 347-request retained
+archive workload, including 21 critical operations and two persistent restarts.
+A fresh Cloudflare campaign passed seeding and restart verification but failed
+during the expiry/cleanup workload before complete evidence export. Resource
+teardown succeeded; eight independent authenticated GETs confirmed the collector,
+preview and all three namespaces were absent and the disabled parent routing
+matched its original fingerprint. Protected production readback remained on the
+release above with no archive or publisher bindings. This is a failed campaign,
+not complete CPU qualification. A separately measured distributed approval-metadata
+hotspot also remains held for optimization and additional coverage.
+
 ## Implemented
 
 - Guided on-chain rejection is built for unconsumed Queue proposals. It prepares a
