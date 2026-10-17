@@ -1,4 +1,4 @@
-import { keccak256, stringToHex, type Hex } from "viem";
+import { bytesToHex, type Hex } from "viem";
 import { z } from "zod";
 import { parseProposal, proposalSchema } from "./index.js";
 import {
@@ -183,14 +183,12 @@ export function parseRetainedImportPage(input: unknown): SafeImportPage {
   return page;
 }
 
-/** Versioned digest of the normalized public source page, including its source claims. */
-export function parseRetainedImportPageWithDigest(input: unknown) {
+/** SHA-256 replay digest of the normalized source page, including its source claims. */
+export async function parseRetainedImportPageWithDigest(input: unknown) {
   const page = parseRetainedImportPage(input);
-  return { page, digest: keccak256(stringToHex(JSON.stringify(page))) };
-}
-
-export function retainedImportPageDigest(input: unknown) {
-  return parseRetainedImportPageWithDigest(input).digest;
+  const bytes = new TextEncoder().encode(JSON.stringify(page));
+  const digest = bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  return { page, digest, byteLength: bytes.byteLength };
 }
 
 export function retainedImportObjectName(input: unknown): string {

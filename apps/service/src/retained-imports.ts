@@ -302,9 +302,14 @@ export class RetainedImportController {
   }
 
   private async append(captureId: string, input: unknown, request: Request): Promise<Response> {
+    request.signal.throwIfAborted();
     const parsed = retainedPageWriteSchema.parse(input);
-    const { page, digest } = parseRetainedImportPageWithDigest(parsed.page);
-    const pageBytes = bytes(page);
+    const {
+      page,
+      digest,
+      byteLength: pageBytes,
+    } = await parseRetainedImportPageWithDigest(parsed.page);
+    request.signal.throwIfAborted();
     const retained = await this.storage.atomic(async (values) => {
       request.signal.throwIfAborted();
       const { state, capture } = await this.authorize(

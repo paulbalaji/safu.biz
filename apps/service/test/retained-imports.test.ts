@@ -388,6 +388,89 @@ describe("retained public import archive", () => {
     },
   );
 
+  it.each(["abort", "seal", "cancel"])(
+    "rechecks %s after a held native page digest before committing",
+    async (operation) => {
+      const f = fixture(),
+        capture = f.start();
+      await f.begin(capture);
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      let markDigest = () => {},
+        releaseDigest = () => {};
+      const digesting = new Promise<void>((resolve) => {
+        markDigest = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        releaseDigest = resolve;
+      });
+      const nativeDigest = vi
+        .spyOn(crypto.subtle, "digest")
+        .mockImplementationOnce(async (algorithm, data) => {
+          markDigest();
+          await held;
+          return digest(algorithm, data);
+        });
+      try {
+        const control = new AbortController();
+        const pending = f.controller.fetch(
+          request(
+            `/internal/captures/${capture.captureId}/pages`,
+            { generation: 0, page: page() },
+            capture.capability,
+            control.signal,
+          ),
+        );
+        await digesting;
+        if (operation === "abort") control.abort();
+        else
+          expect(
+            (
+              await f.controller.fetch(
+                request(
+                  `/internal/captures/${capture.captureId}/${operation}`,
+                  { generation: 0 },
+                  capture.capability,
+                ),
+              )
+            ).status,
+          ).toBe(200);
+        const before = f.state(),
+          writes = f.write.mock.calls.length;
+        releaseDigest();
+        const result = await pending;
+        if (operation === "abort") expect(result.ok).toBe(false);
+        else expect(result.status).toBe(409);
+        expect(f.write).toHaveBeenCalledTimes(writes);
+        expect(f.state()).toEqual(before);
+        expect(f.state()?.proposals).toEqual([]);
+      } finally {
+        releaseDigest();
+        nativeDigest.mockRestore();
+      }
+    },
+  );
+
+  it.each(["digest", "storage"])("preserves retained state after a %s failure", async (failure) => {
+    const f = fixture(),
+      capture = f.start();
+    await f.begin(capture);
+    const before = f.state(),
+      writes = f.write.mock.calls.length;
+    const nativeDigest =
+      failure === "digest"
+        ? vi.spyOn(crypto.subtle, "digest").mockRejectedValueOnce(new Error("Native digest failed"))
+        : undefined;
+    if (failure === "storage") f.write.mockRejectedValueOnce(new Error("Storage write failed"));
+    try {
+      expect((await f.sendPage(capture)).status).toBe(503);
+      expect(f.state()).toEqual(before);
+      expect(f.write).toHaveBeenCalledTimes(writes + (failure === "storage" ? 1 : 0));
+    } finally {
+      nativeDigest?.mockRestore();
+    }
+    expect((await f.sendPage(capture)).status).toBe(200);
+  });
+
   it("does not extend retention through reads or duplicate starts and cleans expired references", async () => {
     const f = fixture(),
       first = f.start();
