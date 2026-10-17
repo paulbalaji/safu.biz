@@ -95,9 +95,13 @@ function fixture() {
     state = structuredClone(value);
   });
   const read = vi.fn(async () => structuredClone(state));
+  const fence = vi.fn(async (captureId: string) =>
+    structuredClone(state?.captures.find((capture) => capture.captureId === captureId)),
+  );
   const values = { read, write };
   let serial = Promise.resolve();
   const storage: RetainedImportStorage = {
+    captureFence: fence,
     nextExpiry: async () => {
       const next = Math.min(
         ...(state?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
@@ -163,6 +167,7 @@ function fixture() {
     hashRead,
     write,
     read,
+    fence,
     state: () => structuredClone(state),
     alarm: () => alarmAt,
     now: (value: number) => {
@@ -173,6 +178,128 @@ function fixture() {
 }
 
 describe("retained public import archive", () => {
+  it.each([
+    { cause: "missing", expected: 404 },
+    { cause: "capability", expected: 404 },
+    { cause: "expiry", expected: 410 },
+    { cause: "generation", expected: 409 },
+    { cause: "complete", expected: 409 },
+    { cause: "cancelled", expected: 409 },
+  ])(
+    "refuses a known $cause fence before hashing or loading payloads",
+    async ({ cause, expected }) => {
+      const f = fixture(),
+        input = f.start();
+      await f.begin(input);
+      const capture = f.state()?.captures[0];
+      if (!capture) throw new Error("Missing fence fixture");
+      f.fence.mockResolvedValueOnce(
+        cause === "missing"
+          ? undefined
+          : {
+              ...capture,
+              capability:
+                cause === "capability"
+                  ? "00000000-0000-4000-8000-000000000099"
+                  : capture.capability,
+              expiresAt: ["capability", "expiry"].includes(cause)
+                ? new Date(started).toISOString()
+                : capture.expiresAt,
+              generation: ["capability", "expiry", "generation"].includes(cause) ? 1 : 0,
+              state:
+                cause === "complete"
+                  ? "complete"
+                  : cause === "generation"
+                    ? "partial"
+                    : "cancelled",
+            },
+      );
+      f.fence.mockClear();
+      f.read.mockClear();
+      f.write.mockClear();
+      // Structurally valid but invalid canonical hash: an early fence refusal
+      // must take precedence over the later full proposal hash check.
+      const source = page();
+      const row = source.rows[0];
+      if (!row) throw new Error("Missing hash fixture");
+      row.proposal.transaction.value = "2";
+      const digest = vi.spyOn(crypto.subtle, "digest");
+      try {
+        expect((await f.sendPage(input, source)).status).toBe(expected);
+        expect(f.fence).toHaveBeenCalledExactlyOnceWith(input.captureId);
+        expect(f.read).not.toHaveBeenCalled();
+        expect(f.write).not.toHaveBeenCalled();
+        expect(digest).not.toHaveBeenCalled();
+      } finally {
+        digest.mockRestore();
+      }
+    },
+  );
+
+  it("preserves malformed-envelope precedence and validates the full hash after a valid fence", async () => {
+    const f = fixture(),
+      input = f.start();
+    await f.begin(input);
+    f.fence.mockClear();
+    f.read.mockClear();
+    f.write.mockClear();
+    expect((await f.sendPage(input, { malformed: true }, 1)).status).toBe(400);
+    expect(f.fence).not.toHaveBeenCalled();
+    const source = page(),
+      row = source.rows[0];
+    if (!row) throw new Error("Missing fresh hash fixture");
+    row.proposal.transaction.value = "2";
+    expect((await f.sendPage(input, source)).status).toBe(400);
+    expect(f.fence).toHaveBeenCalledExactlyOnceWith(input.captureId);
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.write).not.toHaveBeenCalled();
+    expect(f.state()?.proposals).toEqual([]);
+  });
+
+  it("stops an aborted append after a held metadata preflight", async () => {
+    const f = fixture(),
+      input = f.start();
+    await f.begin(input);
+    const capture = f.state()?.captures[0];
+    let markReading = () => {},
+      releaseRead = () => {};
+    const reading = new Promise<void>((resolve) => {
+      markReading = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    f.fence.mockImplementationOnce(async () => {
+      markReading();
+      await held;
+      return capture;
+    });
+    f.read.mockClear();
+    f.write.mockClear();
+    const control = new AbortController(),
+      digest = vi.spyOn(crypto.subtle, "digest");
+    try {
+      const pending = f.controller.fetch(
+        request(
+          `/internal/captures/${input.captureId}/pages`,
+          { generation: 0, page: page() },
+          input.capability,
+          control.signal,
+        ),
+      );
+      await reading;
+      control.abort();
+      releaseRead();
+      expect((await pending).ok).toBe(false);
+      expect(digest).not.toHaveBeenCalled();
+      expect(f.read).not.toHaveBeenCalled();
+      expect(f.write).not.toHaveBeenCalled();
+    } finally {
+      releaseRead();
+      digest.mockRestore();
+    }
+  });
+
   it("deduplicates canonical proposals across immutable source captures and survives a controller restart", async () => {
     const f = fixture(),
       first = f.start(),
@@ -390,7 +517,7 @@ describe("retained public import archive", () => {
     },
   );
 
-  it.each(["abort", "seal", "cancel"])(
+  it.each(["abort", "seal", "cancel", "expiry"])(
     "rechecks %s after a held native page digest before committing",
     async (operation) => {
       const f = fixture(),
@@ -423,7 +550,9 @@ describe("retained public import archive", () => {
           ),
         );
         await digesting;
+        expect(f.fence).toHaveBeenCalledExactlyOnceWith(capture.captureId);
         if (operation === "abort") control.abort();
+        else if (operation === "expiry") f.now(Date.parse(capture.expiresAt));
         else
           expect(
             (
@@ -441,7 +570,7 @@ describe("retained public import archive", () => {
         releaseDigest();
         const result = await pending;
         if (operation === "abort") expect(result.ok).toBe(false);
-        else expect(result.status).toBe(409);
+        else expect(result.status).toBe(operation === "expiry" ? 410 : 409);
         expect(f.write).toHaveBeenCalledTimes(writes);
         expect(f.state()).toEqual(before);
         expect(f.state()?.proposals).toEqual([]);

@@ -298,6 +298,20 @@ async function nextExpiry(database: Database): Promise<number | undefined> {
   }
   return Number.isFinite(next) ? next : undefined;
 }
+async function captureFence(database: Database, captureId: string) {
+  const saved = await index(database);
+  if (!saved || !saved.captures.includes(captureId)) return undefined;
+  const [capture] = await captures(database, [captureId]);
+  if (!capture) throw new Error("Retained capture storage record is missing");
+  if (capture.scope.chainId !== saved.scope.chainId || capture.scope.safe !== saved.scope.safe)
+    throw new Error("Retained capture storage scope disagrees");
+  return {
+    capability: capture.capability,
+    expiresAt: capture.expiresAt,
+    generation: capture.generation,
+    state: capture.state,
+  };
+}
 
 /** Atomic, bounded records in SQLite-backed DO KV; no production binding is activated here. */
 export function retainedImportStorage(
@@ -308,6 +322,8 @@ export function retainedImportStorage(
     write: (value) => storage.transaction((transaction) => write(transaction, value)),
     atomic: (action) =>
       storage.transaction((transaction) => action(transactionValues(transaction))),
+    captureFence: (captureId) =>
+      storage.transaction((transaction) => captureFence(transaction, captureId)),
     nextExpiry: () => storage.transaction(nextExpiry),
     alarm: async (at) => {
       if (at === undefined) await storage.deleteAlarm();

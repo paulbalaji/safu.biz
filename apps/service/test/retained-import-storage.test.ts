@@ -205,6 +205,82 @@ function calldataSamples(): Hex[] {
 }
 
 describe("retained proposal storage validation boundaries", () => {
+  it("reads only selected validated metadata for the write preflight", async () => {
+    const f = await fixture(),
+      before = structuredClone(f.database.records);
+    f.database.reads.length = 0;
+    f.database.writes.length = 0;
+    expect(await f.storage.captureFence(captureId)).toEqual({
+      capability,
+      expiresAt: "2026-10-24T00:00:00Z",
+      generation: 0,
+      state: "partial",
+    });
+    expect(f.database.reads).toEqual([
+      ["retained-imports:index:v1"],
+      [`retained-imports:capture:${captureId}`],
+    ]);
+    expect(f.database.writes).toEqual([]);
+    expect(f.database.records).toEqual(before);
+    f.database.reads.length = 0;
+    expect(await f.storage.captureFence("00000000-0000-4000-8000-000000000099")).toBeUndefined();
+    expect(f.database.reads).toEqual([["retained-imports:index:v1"]]);
+  });
+
+  it.each(["key", "scope", "generation", "state", "expiry", "missing", "index"])(
+    "refuses corrupt preflight metadata %s before loading payloads",
+    async (corruption) => {
+      const f = await fixture(),
+        key = `retained-imports:capture:${captureId}`,
+        metadata = await f.database.get<Record<string, unknown>>(key);
+      if (!metadata) throw new Error("Missing fence metadata fixture");
+      if (corruption === "missing") f.database.records.delete(key);
+      else if (corruption === "index")
+        f.database.records.set("retained-imports:index:v1", { malformed: true });
+      else
+        f.database.records.set(key, {
+          ...metadata,
+          ...(corruption === "key" ? { captureId: "00000000-0000-4000-8000-000000000099" } : {}),
+          ...(corruption === "scope" ? { scope: { ...scope, chainId: 2 } } : {}),
+          ...(corruption === "generation" ? { generation: 0.5 } : {}),
+          ...(corruption === "state" ? { state: "unrecognized" } : {}),
+          ...(corruption === "expiry" ? { expiresAt: "unrecognized" } : {}),
+        });
+      const before = structuredClone(f.database.records);
+      f.database.reads.length = 0;
+      f.database.writes.length = 0;
+      expect(
+        (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page })).status,
+      ).toBe(["key", "scope", "missing"].includes(corruption) ? 503 : 400);
+      expect(f.database.reads.flat()).toEqual(
+        corruption === "index" ? ["retained-imports:index:v1"] : ["retained-imports:index:v1", key],
+      );
+      expect(f.database.writes).toEqual([]);
+      expect(f.database.records).toEqual(before);
+    },
+  );
+
+  it("requires the full atomic payload read after a successful preflight", async () => {
+    const f = await fixture();
+    f.database.records.set(`retained-imports:proposal:${selected.safeTxHash}`, {
+      ...selected,
+      transaction: { ...selected.transaction, data: "0xgg" },
+    });
+    expect(await f.storage.captureFence(captureId)).toMatchObject({
+      state: "partial",
+      generation: 0,
+    });
+    const before = structuredClone(f.database.records);
+    f.database.reads.length = 0;
+    f.database.writes.length = 0;
+    expect(
+      (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page })).status,
+    ).toBe(400);
+    expect(f.database.reads.flat()).toContain(`retained-imports:proposal:${selected.safeTxHash}`);
+    expect(f.database.writes).toEqual([]);
+    expect(f.database.records).toEqual(before);
+  });
+
   it.each(["signature", "toJSON"])(
     "refuses changed raw candidate %s before any write",
     async (corruption) => {

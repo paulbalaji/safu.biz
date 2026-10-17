@@ -74,6 +74,8 @@ async function fixture() {
   const archive = new RetainedImportController(
     {
       ...values,
+      captureFence: async (selectedId) =>
+        structuredClone(stored?.captures.find((capture) => capture.captureId === selectedId)),
       atomic: (action) => action(values),
       alarm,
       nextExpiry: async () => {

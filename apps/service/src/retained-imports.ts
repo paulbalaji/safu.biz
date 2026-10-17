@@ -46,8 +46,11 @@ interface Values {
   read(): Promise<RetainedImportArchive | undefined>;
   write(value: RetainedImportArchive | undefined): Promise<void>;
 }
+type CaptureFence = Pick<RetainedCapture, "capability" | "expiresAt" | "generation" | "state">;
 export interface RetainedImportStorage extends Values {
   atomic<T>(action: (values: Values) => Promise<T>): Promise<T>;
+  /** Validated selected capture metadata only; never authority to commit a write. */
+  captureFence(captureId: string): Promise<CaptureFence | undefined>;
   /** Earliest validated capture expiry; no proposal or observation payload reads. */
   nextExpiry(): Promise<number | undefined>;
   alarm(at: number | undefined): Promise<void>;
@@ -66,6 +69,19 @@ class ArchiveFailure extends Error {
   ) {
     super(code);
   }
+}
+function assertCaptureFence(
+  capture: CaptureFence | undefined,
+  generation: number,
+  authorization: string | null,
+  now: number,
+): asserts capture is CaptureFence {
+  if (!capture || authorization !== `Bearer ${capture.capability}`)
+    throw new ArchiveFailure(404, "retained_capture_unavailable");
+  if (Date.parse(capture.expiresAt) <= now)
+    throw new ArchiveFailure(410, "retained_capture_expired");
+  if (capture.generation !== generation || capture.state !== "partial")
+    throw new ArchiveFailure(409, "retained_generation_conflict");
 }
 const encoder = new TextEncoder();
 const sameScope = (a: RetainedImportScope, b: RetainedImportScope) =>
@@ -305,6 +321,11 @@ export class RetainedImportController {
   private async append(captureId: string, input: unknown, request: Request): Promise<Response> {
     request.signal.throwIfAborted();
     const parsed = retainedPageWriteSchema.parse(input);
+    // Refuse known stale writes before canonical hashing. This metadata snapshot
+    // cannot authorize a write: the complete atomic authorization below remains required.
+    const fence = await this.storage.captureFence(captureId);
+    request.signal.throwIfAborted();
+    assertCaptureFence(fence, parsed.generation, request.headers.get("authorization"), this.now());
     const {
       page,
       digest,
@@ -386,17 +407,9 @@ export class RetainedImportController {
 
   private async authorize(values: Values, captureId: string, generation: number, request: Request) {
     const previous = await values.read();
-    const capture = previous?.captures.find((entry) => entry.captureId === captureId);
-    if (
-      !previous ||
-      !capture ||
-      request.headers.get("authorization") !== `Bearer ${capture.capability}`
-    )
-      throw new ArchiveFailure(404, "retained_capture_unavailable");
-    if (Date.parse(capture.expiresAt) <= this.now())
-      throw new ArchiveFailure(410, "retained_capture_expired");
-    if (capture.generation !== generation || capture.state !== "partial")
-      throw new ArchiveFailure(409, "retained_generation_conflict");
+    if (!previous) throw new ArchiveFailure(404, "retained_capture_unavailable");
+    const capture = previous.captures.find((entry) => entry.captureId === captureId);
+    assertCaptureFence(capture, generation, request.headers.get("authorization"), this.now());
     return { state: live(previous, this.now()), capture };
   }
 

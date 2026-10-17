@@ -95,6 +95,8 @@ function fixture(enabled = true) {
     },
   };
   const archiveStorage: RetainedImportStorage = {
+    captureFence: async (captureId) =>
+      structuredClone(archived?.captures.find((capture) => capture.captureId === captureId)),
     nextExpiry: async () => {
       const next = Math.min(
         ...(archived?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
