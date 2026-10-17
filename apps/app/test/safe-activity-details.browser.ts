@@ -187,6 +187,12 @@ async function frames(tab: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function revealActivityData(tab: Page) {
+  const disclosure = tab.getByTestId("activity-transaction-data");
+  if ((await disclosure.getAttribute("open")) === null)
+    await disclosure.locator(":scope > summary").click();
+  await tab.getByTestId("review-data").waitFor();
+}
 async function storage(tab: Page) {
   return tab.evaluate(
     (keys) => ({
@@ -323,6 +329,14 @@ async function runViewport(width: number) {
   const control = await transferButton.getAttribute("aria-controls");
   assert.equal(await tab.getByTestId("activity-calldata-details").getAttribute("id"), control);
   assert.equal(await tab.getByTestId("explanation-action").textContent(), "Transfer call");
+  assert.equal(await tab.getByTestId("review-to").isVisible(), false);
+  assert.equal(await tab.getByTestId("activity-details-hash").isVisible(), false);
+  const dataSummary = tab.getByTestId("activity-transaction-data").locator(":scope > summary");
+  const summaryBox = await dataSummary.boundingBox();
+  assert.ok(summaryBox && summaryBox.height >= 44, "Transaction data has a readable touch target");
+  await dataSummary.focus();
+  await tab.keyboard.press("Enter");
+  assert.equal(await tab.getByTestId("review-to").isVisible(), true);
   await Promise.all(
     Object.entries(transfer.transaction).map(async ([field, value]) => {
       const locator = tab.getByTestId(`review-${field}`);
@@ -370,6 +384,8 @@ async function runViewport(width: number) {
   await openActivityCategory(tab, "history");
   await rowFor(forged).getByTestId("toggle-activity-details").click();
   await tab.getByTestId("activity-details-refusal").waitFor();
+  assert.equal(await tab.getByTestId("review-data").isVisible(), false);
+  await revealActivityData(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("transaction-explanation").count(), 0);
   await openActivityCategory(tab);
@@ -418,6 +434,7 @@ async function runViewport(width: number) {
     { activityKey, initialPages, safe, otherSafe },
   );
   await tab.getByTestId("activity-details-refusal").waitFor();
+  await revealActivityData(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
   assert.equal(

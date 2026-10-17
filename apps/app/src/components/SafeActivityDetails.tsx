@@ -69,20 +69,6 @@ export function SafeActivityDetails({
         Calldata interpretation only. Source execution reports, asset effects and current approvals
         are unverified.
       </p>
-      <dl className="safe-activity-details-context">
-        <div>
-          <dt>Chain ID</dt>
-          <dd data-testid="activity-details-chain">{proposal.chainId}</dd>
-        </div>
-        <div>
-          <dt>Safe</dt>
-          <dd data-testid="activity-details-safe">{proposal.safe}</dd>
-        </div>
-        <div>
-          <dt>Stored Safe transaction hash</dt>
-          <dd data-testid="activity-details-hash">{proposal.safeTxHash}</dd>
-        </div>
-      </dl>
       {loading && <p role="status">Preparing transaction details…</p>}
       {explanation ? (
         <TransactionExplanation
@@ -100,7 +86,30 @@ export function SafeActivityDetails({
           proposal. Raw fields remain below; this does not verify the source record.
         </p>
       ) : null}
-      <TransactionFields proposal={proposal} />
+      {proposal.transaction.operation === 1 && (
+        <p className="delegate-note">
+          Delegatecall runs target code using the Safe’s storage. Review its target and complete
+          calldata before approving.
+        </p>
+      )}
+      <details className="safe-activity-transaction-data" data-testid="activity-transaction-data">
+        <summary>Transaction data</summary>
+        <dl className="safe-activity-details-context">
+          <div>
+            <dt>Chain ID</dt>
+            <dd data-testid="activity-details-chain">{proposal.chainId}</dd>
+          </div>
+          <div>
+            <dt>Safe</dt>
+            <dd data-testid="activity-details-safe">{proposal.safe}</dd>
+          </div>
+          <div>
+            <dt>Stored Safe transaction hash</dt>
+            <dd data-testid="activity-details-hash">{proposal.safeTxHash}</dd>
+          </div>
+        </dl>
+        <TransactionFields proposal={proposal} showDelegateWarning={false} />
+      </details>
     </div>
   );
 }

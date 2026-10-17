@@ -400,6 +400,10 @@ async function run(browser: Browser, engine: string, width: number) {
       assert.equal(await page.getByTestId("safe-nonce").innerText(), "7");
       if (path.includes("/transactions/0x")) {
         await page.getByTestId("activity-calldata-details").waitFor();
+        const data = page.getByTestId("activity-transaction-data");
+        assert.equal(await data.getAttribute("open"), null);
+        assert.equal(await page.getByTestId("activity-details-safe").isVisible(), false);
+        await data.locator(":scope > summary").click();
         assert.equal(await page.getByTestId("activity-details-safe").innerText(), safe);
         assert.equal(
           await page.getByTestId("activity-details-hash").innerText(),
