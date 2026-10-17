@@ -116,12 +116,14 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Add draft simulation before signatures: Tenderly integration through the
       Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
       Invalidate on any changed input; separate simulated overrides from authorization.
-- [ ] Release the locally implemented mixed batch composer: two to eight native,
-      token, raw and scalar ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0
-      import and compact per-action review. Local Chromium/WebKit and Worker/Anvil
-      fixtures passed, including Safe hash, ordered effects, rollback and false-return
-      tokens. Independent review found a nested summary index defect; path binding
-      and regression tests correct it. Final review, protected CI and rollout remain.
+- [x] Release the mixed batch composer: two to eight native, token, raw and scalar
+      ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
+      per-action review. Independent review corrected nested summary path binding;
+      regression, Chromium/WebKit and Worker/Anvil fixtures passed, including Safe
+      hash, ordered effects, rollback and false-return tokens. PR #73 passed all seven
+      PR and exact-main checks and deployed as Worker
+      `547344b4-3d76-48d1-b6bf-f916f187deaa`. Both HTTPS origins serve matching
+      assets; live Safe and canonical draft checks passed.
 - [ ] Qualify canonical ERC-1167 clone implementation ABI evidence. A public rewards
       contract used by an existing Safe has a source record with no direct ABI but
       an exact 45-byte clone runtime and a source-matched implementation. Preserve

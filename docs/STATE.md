@@ -3,6 +3,14 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+The latest app rollout is [PR #73](https://github.com/paulbalaji/safu.biz/pull/73),
+source `22cbc6b8176cb16a1819d15410f301569ee5c85b`, Worker
+`547344b4-3d76-48d1-b6bf-f916f187deaa`. All seven PR and exact-main checks passed.
+Both HTTPS origins serve the matching built JavaScript and CSS; 31-chain metadata,
+a live Safe read, canonical draft preview and token snapshot passed. Retained imports
+and production publication remain disabled. This is deployment/read-only evidence;
+physical-wallet and public transaction proof are separate.
+
 ## Implemented
 
 - The shared intent overlay recognizes seven upgrade and single-operation
@@ -35,8 +43,8 @@ verification gates. It does not attest a deployed public-chain account.
   existing bounded cache. Exact-scope, clear, generation and visibility fences
   discard stale work. Contract-reported symbols/decimals remain display evidence;
   source bytes and signing authority are unchanged. Local browser acceptance
-  passed 44 Chromium/WebKit cases at 320/390px; review, CI and release are separate
-  gates.
+  passed 44 Chromium/WebKit cases at 320/390px; PR #71 passed review, required
+  checks and rollout. PR #72 corrected mobile status wrapping.
 
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;
@@ -236,8 +244,9 @@ verification gates. It does not attest a deployed public-chain account.
   path-bound intent warnings and frozen observations. Runtime checks before
   approval and fresh execution preparation remain mandatory; chain deployment is
   not inferred from a registry. Local browser, independent contract-hash, mixed
-  effects, rollback and false-return fixtures passed. Protected CI, production
-  rollout and live readback for the mixed composer remain separate release gates.
+  effects, rollback and false-return fixtures passed. Independent core, contract
+  and generalist review, required PR/exact-main checks and the verified rollout
+  above passed. No public transaction or physical-wallet proof is asserted.
 - [Token suggestions](token-discovery.md) automatically query one selected Safe's
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;
