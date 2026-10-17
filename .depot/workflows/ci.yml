@@ -182,7 +182,7 @@ jobs:
       - name: Build local fixture dependencies
         run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/contracts --cache local:rw
       - name: Install the pinned browsers
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run app:smoke
         run: pnpm app:smoke
       - name: Run app:review-layout
@@ -211,6 +211,8 @@ jobs:
         run: pnpm app:native-batch-worker
       - name: Run app:native-batch-feedback
         run: SAFU_BATCH_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-native-batch-feedback" pnpm app:native-batch-feedback
+      - name: Compose and import mixed batches with bounded context-safe editors
+        run: SAFU_MIXED_BATCH_SCREENSHOTS="$RUNNER_TEMP/safu-mixed-batch" pnpm app:mixed-batch
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions:
