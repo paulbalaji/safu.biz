@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type MouseEvent,
 } from "react";
+import { QueueTokenTargets } from "./queue-token-metadata.js";
 import { Icon } from "./Icon.js";
 import { usePublicationWorkspace } from "./use-publication-workspace.js";
 import { useReviewFeedbackScroll } from "./use-review-feedback-scroll.js";
@@ -227,6 +228,8 @@ export function App() {
     () => ({ results: {} }),
     [safe?.chainId, safe?.safe],
   );
+  const [queueMetadataBlocked, setQueueMetadataBlocked] = useState<string>();
+  const [tokenResults, setTokenResults] = useState<TokenReadCache["results"]>({});
   const [draft, setDraft] = useState<CallDraft>(initialDraft);
   const [sendError, setSendError] = useState<string>();
   const [nativePayments, setNativePayments] = useState<NativePaymentDraft[]>(initialNativePayments);
@@ -1175,6 +1178,7 @@ export function App() {
     );
   }
   async function clearActivity(scope: Pick<SafeImportQuery, "chainId" | "safe">) {
+    setQueueMetadataBlocked(`${activityScope(scope)}:${tokenGeneration}`);
     stopActivity();
     if (activityOpening.current?.scope === activityScope(scope)) invalidate(true);
     if (activityReviewFeedback && activityScope(activityReviewFeedback) === activityScope(scope))
@@ -2844,7 +2848,7 @@ export function App() {
   );
   const knownTokenSnapshots = useMemo(
     () =>
-      Object.values(tokenReadCache.results).flatMap((result) =>
+      Object.values(tokenResults).flatMap((result) =>
         "snapshot" in result &&
         result.snapshot.chainId === safe?.chainId &&
         result.snapshot.safe === safe.safe
@@ -2853,7 +2857,7 @@ export function App() {
       ),
     [
       tokenReadCache,
-      tokenReadCache.results,
+      tokenResults,
       safe?.chainId,
       safe?.safe,
       accountSection,
@@ -2871,6 +2875,49 @@ export function App() {
   const currentActivityAccount = safe
     ? activityAccounts.find((account) => activityScope(account) === activityScope(safe))
     : undefined;
+  const tokenGeneration = `${currentActivityStore.generation}:${safe ? safeActivityScopeState(currentActivityStore, safe)?.epoch : ""}`;
+  const queueTokenTargets = useMemo(
+    () => new QueueTokenTargets(),
+    [safe?.chainId, safe?.safe, tokenGeneration],
+  );
+  const transactionTokens = useMemo(
+    () =>
+      safe &&
+      foreground &&
+      view === "overview" &&
+      accountSection === "transactions" &&
+      !busy &&
+      !walletBusy &&
+      !activityProtected &&
+      !activityUnreadable &&
+      queueMetadataBlocked !== `${activityScope(safe)}:${tokenGeneration}`
+        ? queueTokenTargets.select({
+            scope: safe,
+            account: currentActivityAccount,
+            transient: activityTransient,
+            kind: transactionKind,
+            hash: transactionHash,
+          })
+        : [],
+    [
+      queueTokenTargets,
+      queueMetadataBlocked,
+      tokenGeneration,
+      safe?.chainId,
+      safe?.safe,
+      foreground,
+      view,
+      accountSection,
+      busy,
+      walletBusy,
+      activityProtected,
+      activityUnreadable,
+      currentActivityAccount,
+      activityTransient,
+      transactionKind,
+      transactionHash,
+    ],
+  );
   const importedPendingCount = currentActivityAccount
     ? safeActivityRows(currentActivityAccount).filter(({ page }) => page.kind === "pending").length
     : 0;
@@ -4120,6 +4167,9 @@ export function App() {
                       onSend={startTokenSend}
                       preferences={trackedTokenPreferences}
                       readCache={tokenReadCache}
+                      transactionTokens={transactionTokens}
+                      transactionGeneration={tokenGeneration}
+                      onTokenResults={setTokenResults}
                       assetsRevision={balanceRevision}
                       active={accountSection === "overview" || accountSection === "assets"}
                       previewLimit={accountSection === "overview" ? 5 : undefined}

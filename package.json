@@ -64,7 +64,8 @@
     "app:overview": "tsx apps/app/test/overview-workspace.browser.ts",
     "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts",
     "app:access-intents": "tsx apps/app/test/access-intents.browser.ts",
-    "app:upgrade-intents": "tsx apps/app/test/upgrade-timelock-intents.browser.ts"
+    "app:upgrade-intents": "tsx apps/app/test/upgrade-timelock-intents.browser.ts",
+    "app:queue-token-metadata": "tsx apps/app/test/queue-token-metadata.browser.ts"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",
