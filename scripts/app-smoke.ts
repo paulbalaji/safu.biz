@@ -38,6 +38,8 @@ import {
   assertSafeExecutionReceipt,
   browserSimulationResponseSchema,
   browserSimulationRequestSchema,
+  draftSimulationResultSchema,
+  type DraftSimulationResult,
   createProposal,
   encodeExecuteTransaction,
   ownerSignatureSchema,
@@ -3123,6 +3125,72 @@ async function main() {
       assert.ok(
         (await page.getByTestId("proposal-hash").textContent())?.includes(current.safeTxHash),
       );
+      const beforeDraft = {
+        nonce: await client.readContract({
+          address: fixture.address,
+          abi: safeAbi,
+          functionName: "nonce",
+        }),
+        threshold: await client.readContract({
+          address: fixture.address,
+          abi: safeAbi,
+          functionName: "getThreshold",
+        }),
+        balance: await client.getBalance({ address: fixture.address }),
+        block: await client.getBlockNumber({ cacheTime: 0 }),
+      };
+      const walletMethodsBeforeDraft = walletMethods.length;
+      let draftPreview: DraftSimulationResult | undefined;
+      const draftPath = `${appUrl}/api/proposal/simulate-draft`;
+      await page.route(draftPath, async (route) => {
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 15_000 });
+        const bytes = await response.body();
+        assert.equal(response.status(), 200, bytes.toString("utf8"));
+        draftPreview = draftSimulationResultSchema.parse(JSON.parse(bytes.toString("utf8")));
+        await route.fulfill({ response, body: bytes });
+      });
+      try {
+        await page.getByRole("button", { name: "Simulate draft", exact: true }).click();
+        await page
+          .getByTestId("draft-simulation-result")
+          .filter({ hasText: "Draft simulation passed" })
+          .waitFor();
+        assert.ok(draftPreview);
+        assert.equal(draftPreview.authorization, "not-established");
+        assert.equal(draftPreview.safeTxHash, current.safeTxHash);
+        assert.equal(draftPreview.runtime.variant, fixture.variant);
+        assert.equal(draftPreview.outcome, "success");
+        assert.deepEqual(
+          draftPreview.overrides.map((change) => change.reason),
+          ["threshold"],
+        );
+        assert.equal(
+          walletMethods.length,
+          walletMethodsBeforeDraft,
+          "Draft preview requests no wallet operation",
+        );
+        assert.equal(await page.getByTestId("simulation-summary").count(), 0);
+        assert.equal(
+          await client.readContract({
+            address: fixture.address,
+            abi: safeAbi,
+            functionName: "nonce",
+          }),
+          beforeDraft.nonce,
+        );
+        assert.equal(
+          await client.readContract({
+            address: fixture.address,
+            abi: safeAbi,
+            functionName: "getThreshold",
+          }),
+          beforeDraft.threshold,
+        );
+        assert.equal(await client.getBalance({ address: fixture.address }), beforeDraft.balance);
+        assert.equal(await client.getBlockNumber({ cacheTime: 0 }), beforeDraft.block);
+      } finally {
+        await page.unroute(draftPath);
+      }
       const localApprovals = await Promise.all(
         owners.slice(0, 2).map(async (owner) => ({
           owner: owner.address,

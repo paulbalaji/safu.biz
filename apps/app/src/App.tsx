@@ -68,6 +68,7 @@ import {
 } from "./saved-safes.js";
 import { TransactionFields } from "./components/TransactionFields.js";
 import { TransactionIntentActions } from "./components/TransactionIntentActions.js";
+import { DraftSimulation } from "./components/DraftSimulation.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import "./components/ReviewWorkspace.css";
 import "./components/OverviewWorkspace.css";
@@ -4779,6 +4780,15 @@ export function App() {
                         Review transaction data
                       </button>
                     </p>
+                  )}
+                  {matchingInspection && (
+                    <DraftSimulation
+                      key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${matchingInspection.blockNumber}:${matchingInspection.threshold}:${matchingInspection.nonce}:${matchingInspection.owners.join(":")}`}
+                      proposal={proposal}
+                      owners={matchingInspection.owners}
+                      currentNonce={matchingInspection.nonce}
+                      busy={busy}
+                    />
                   )}
                   <div className="proposal-hash">
                     <div className="proposal-hash-heading">

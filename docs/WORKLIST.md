@@ -6,11 +6,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Rebuild Overview around estimated portfolio value, compact top assets and
+- [x] Rebuild Overview around estimated portfolio value, compact top assets and
       decoded pending transactions, with Send/Receive beside the balance. Reuse
       current observations and quotes without duplicate reads, mark partial
       valuations, and keep nonce blockers separate from verified signing readiness.
-      Check dense desktop and responsive layouts in real browser fixtures.
+      Chromium/WebKit checks at four widths passed. [PR #66](https://github.com/paulbalaji/safu.biz/pull/66)
+      passed required PR and exact-main checks, then deployed as Worker
+      `3270771d-58ff-4e74-8d6d-dd1137d25d3a`. Both HTTPS origins serve matching
+      built assets; 31-chain metadata and a live Safe read passed.
 - [x] Parallelize Depot verification without dropping commands, assertions,
       comparison history or pins. [PR #65](https://github.com/paulbalaji/safu.biz/pull/65)
       passed the strict aggregate and exact-main checks; its longest verification
@@ -57,7 +60,11 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
-      chain changes. Personal Tenderly transport follows separately.
+      chain changes. Shared core, Worker and Review integration passed comprehensive
+      review, full local checks and actual Worker/Anvil acceptance, including both
+      official Safe/SafeL2 previews before normal quorum execution. Deadline and
+      funding refusals have regression coverage. CI, merge, deployment and live
+      readback remain pending; personal Tenderly transport follows separately.
 
 ## Next product milestones
 

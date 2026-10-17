@@ -96,6 +96,8 @@ jobs:
         run: pnpm approval:demo
       - name: Discover publication references in bounded history and execute the recovered quorum
         run: pnpm history:demo
+      - name: Preview unsigned drafts without persistent state changes on an owned chain
+        run: SAFU_DRAFT_REPORT="$RUNNER_TEMP/safu-draft-simulation.json" pnpm draft:demo
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   workspace:
@@ -132,6 +134,8 @@ jobs:
         run: SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
       - name: Run app:overview
         run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
+      - name: Run app:draft-simulation
+        run: SAFU_DRAFT_SCREENSHOTS="$RUNNER_TEMP/safu-draft-simulation" pnpm app:draft-simulation
       - name: Run app:account-section-race
         run: SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race
       - name: Run app:account-section-race (WebKit)

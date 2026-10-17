@@ -5,6 +5,16 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
+  separately from quorum execution. Review explicitly selects a current owner;
+  fixed-block reads attest the released Safe runtime and retain guards, refunds,
+  balances and signed fields. Hypothetical threshold/queued-nonce assumptions are
+  disclosed, insufficient maximum-gas funding is refused clearly, and stale or
+  hidden browser work is cancelled. Outcomes distinguish Safe failure, revert
+  and provider failure; asset effects remain unavailable. The private Worker
+  shares the existing simulation limits. Local Anvil and browser/Worker evidence,
+  CI, deployment and public-provider acceptance remain distinct gates.
+
 - [Local onchain coordination](local-coordination.md) connects explicit browser
   publication to the unchanged stateless V1 publishers, exact receipt recovery,
   immutable R2 mirrors and finite SQLite-backed discovery jobs. Default scans cover the most recent
@@ -352,6 +362,17 @@ and background-import capabilities, with production publication disabled. A live
 Safe 1.3.0 read returned its current nonce, owners and threshold. This establishes
 deployed read access, not public-chain signing or execution. PR and exact-main
 verification included the isolated browser/Anvil fixture.
+
+The denser Overview shipped in [PR #66](https://github.com/paulbalaji/safu.biz/pull/66),
+source `daa58eb06102e87c1494e12e725acc5012466140`. All seven required checks passed
+on the reviewed head and exact merged main. The clean release deployed as Worker
+`3270771d-58ff-4e74-8d6d-dd1137d25d3a` on 17 October 2026. Both HTTPS origins
+served matching built JavaScript (`f849a80e84910d60c58c10faf346cd3f2c41468a9b6ed9e5d43ee4fdd21777aa`),
+31-chain metadata and the existing asset-price/background-import capabilities;
+publications and retained-import bindings remain disabled. Live Safe read access
+passed. Local acceptance included twenty-four Overview cases across Chromium and
+WebKit, scoped price observations, native/token ranking and navigation without
+duplicate reads. No physical-wallet or public-chain transaction proof is implied.
 
 ## Local Safe version matrix
 

@@ -17,6 +17,8 @@ import {
   importVerifyRequestSchema,
   importVerifyResponseSchema,
   browserSimulationResponseSchema,
+  draftSimulationResultSchema,
+  type DraftSimulationRequest,
   executionLookupResponseSchema,
   type BrowserSimulationRequest,
   type ExecutionReference,
@@ -308,6 +310,8 @@ export const api = {
       functionSignaturesSchema,
       signal,
     ),
+  simulateDraft: (body: DraftSimulationRequest, signal: AbortSignal) =>
+    request("/api/proposal/simulate-draft", draftSimulationResultSchema, signal, body),
   simulate: (body: BrowserSimulationRequest, signal: AbortSignal) =>
     request("/api/proposal/simulate", browserSimulationResponseSchema, signal, body),
   execution: (reference: ExecutionReference, signal: AbortSignal) =>
