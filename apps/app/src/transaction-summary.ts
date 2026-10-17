@@ -8,6 +8,7 @@ import {
   type CallCandidate,
   type SafeProposal,
   type SafeTokenSnapshot,
+  type TransactionIntentAction,
 } from "@safu/core";
 import type { Address } from "viem";
 import { activityFunctionCandidate } from "./activity-interpretation.js";
@@ -62,6 +63,23 @@ function stringArgument(candidate: CallCandidate, index: number) {
 
 const callCount = (count: number) => `${count} decoded ${count === 1 ? "call" : "calls"}`;
 
+function administrativeSecondary(intent: TransactionIntentAction): string {
+  if (intent.kind.startsWith("upgrade_") || intent.kind.startsWith("timelock_"))
+    return intent.arguments
+      .filter((argument) =>
+        ["implementation", "proxy", "target", "setup", "payload", "operationId"].includes(
+          argument.name,
+        ),
+      )
+      .map((argument) =>
+        argument.type === "bytes" && typeof argument.value === "string"
+          ? `${argument.name}: ${(argument.value.length - 2) / 2} bytes`
+          : `${argument.name}: ${argument.value}`,
+      )
+      .join(" · ");
+  return intent.arguments.map((argument) => `${argument.name}: ${argument.value}`).join(" · ");
+}
+
 /** Presentation of canonical calldata candidates, never a simulation or interface attestation. */
 export function summarizeTransaction(
   input: unknown,
@@ -110,9 +128,7 @@ export function summarizeTransaction(
       return {
         ...base,
         title: intent.title,
-        secondary: intent.arguments
-          .map((argument) => `${argument.name}: ${argument.value}`)
-          .join(" · "),
+        secondary: administrativeSecondary(intent),
         status: "candidate",
         qualifiers: [...qualifiers, ...intent.qualifiers],
       };

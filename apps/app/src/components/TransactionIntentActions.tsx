@@ -14,6 +14,13 @@ import { activityFunctionCandidates } from "../activity-interpretation.js";
 import { functionArgumentText } from "../function-argument.js";
 import "./TransactionIntentActions.css";
 
+function payloadText(action: TransactionIntentAction, name: string) {
+  const value = action.arguments.find((entry) => entry.name === name)?.value;
+  if (typeof value !== "string") return "";
+  const bytes = (value.length - 2) / 2;
+  return `${bytes} encoded bytes${bytes >= 4 ? ` · selector ${value.slice(0, 10)}` : ""}`;
+}
+
 function intentText(action: TransactionIntentAction) {
   const argument = (name: string) => action.arguments.find((entry) => entry.name === name)?.value;
   switch (action.kind) {
@@ -45,6 +52,17 @@ function intentText(action: TransactionIntentAction) {
       return `Request removal of role ${argument("role")} from account ${argument("account")}.`;
     case "access_role_renounce":
       return `Request renunciation of role ${argument("role")} by ${argument("callerConfirmation")}. This parameter confirms the effective caller in OpenZeppelin AccessControl.`;
+    case "upgrade_implementation":
+    case "upgrade_setup":
+      return `Request implementation ${argument("implementation")}${action.kind === "upgrade_setup" ? ` · setup ${payloadText(action, "setup")}` : ""}.`;
+    case "upgrade_proxy":
+    case "upgrade_proxy_setup":
+      return `Request implementation ${argument("implementation")} for encoded proxy ${argument("proxy")}${action.kind === "upgrade_proxy_setup" ? ` · setup ${payloadText(action, "setup")}` : ""}.`;
+    case "timelock_schedule":
+    case "timelock_execute":
+      return `Encoded target ${argument("target")} · ${argument("value")} native base units · payload ${payloadText(action, "payload")}${action.kind === "timelock_schedule" ? ` · delay ${argument("delay")} seconds` : ""}.`;
+    case "timelock_cancel":
+      return `Request cancellation of operation ${argument("operationId")}.`;
     default:
       return undefined;
   }
@@ -90,6 +108,11 @@ export function TransactionIntentActions({
   const root = analysis.actions[0];
   const administrative = isAdministrativeIntentKind(root?.kind);
   const safeAdministrative = root?.kind.startsWith("safe_");
+  const upgradeOrTimelock = root?.kind.startsWith("upgrade_") || root?.kind.startsWith("timelock_");
+  const visibleQualifications =
+    upgradeOrTimelock && root
+      ? root.qualifiers.filter((qualifier) => !qualifier.startsWith("Possible "))
+      : [];
   const leaves = analysis.actions.filter((action) => action.kind !== "batch");
   const multiple = (directory?.candidates.length ?? 0) > 1;
   if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
@@ -116,6 +139,11 @@ export function TransactionIntentActions({
         </span>
       </div>
       {administrative && <p className="intent-description">{intentText(root)}</p>}
+      {visibleQualifications.map((qualifier) => (
+        <p className="intent-description" data-testid="intent-critical-warning" key={qualifier}>
+          {qualifier}
+        </p>
+      ))}
       {root.kind === "ownable_renounce" && (
         <p className="intent-description" data-testid="ownership-renunciation-warning">
           If this target implements Ownable, owner-only functionality may become unavailable.
@@ -192,9 +220,30 @@ export function TransactionIntentActions({
         <p>
           Target <code>{root.target}</code>
         </p>
-        {root.qualifiers.map((qualifier) => (
-          <p key={qualifier}>{qualifier}</p>
-        ))}
+        {upgradeOrTimelock && (
+          <p>
+            Calldata hash <code>{root.calldataHash}</code>
+          </p>
+        )}
+        {upgradeOrTimelock && (
+          <dl className="intent-arguments" data-testid="intent-exact-arguments">
+            {root.arguments.map((argument) => (
+              <div key={argument.name}>
+                <dt>
+                  {argument.name} · {argument.type}
+                </dt>
+                <dd>
+                  <pre>{functionArgumentText(argument)}</pre>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {root.qualifiers
+          .filter((qualifier) => !visibleQualifications.includes(qualifier))
+          .map((qualifier) => (
+            <p key={qualifier}>{qualifier}</p>
+          ))}
         {candidate && !administrative && (
           <p>
             {functionEvidence?.source} · {candidate.signature} · {functionEvidence?.retrievedAt}

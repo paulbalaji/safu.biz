@@ -543,3 +543,278 @@ describe("Ownable and AccessControl advisory encodings", () => {
     );
   });
 });
+
+// Emitted by the pinned Solidity compiler in UpgradeTimelockIntentAbiOracleTest.testCompilerVectors.
+const upgradeVectors = z
+  .array(
+    z.object({
+      key: z.string(),
+      data: z.templateLiteral(["0x", z.string()]).transform((value): Hex => value),
+    }),
+  )
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL("../test/fixtures/upgrade-timelock-intents.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+  );
+const upgradeKinds = {
+  upgradeTo: "upgrade_implementation",
+  upgradeToAndCall: "upgrade_setup",
+  upgrade: "upgrade_proxy",
+  upgradeAndCall: "upgrade_proxy_setup",
+  schedule: "timelock_schedule",
+  execute: "timelock_execute",
+  cancel: "timelock_cancel",
+} as const;
+const methodFor = (key: string) =>
+  z
+    .enum([
+      "upgradeTo",
+      "upgradeToAndCall",
+      "upgrade",
+      "upgradeAndCall",
+      "schedule",
+      "execute",
+      "cancel",
+    ])
+    .parse(key.split("-", 1)[0]);
+
+describe("opaque upgrade and single-operation timelock request encodings", () => {
+  it.each(upgradeVectors)(
+    "decodes Solidity compiler vector $key in both Safe operations without mutation",
+    ({ key, data }) => {
+      for (const operation of [0, 1] as const) {
+        const input = proposal(data, operation, "19");
+        const original = JSON.stringify(input);
+        const signing = safeTypedData(input);
+        const network = vi.fn(() => {
+          throw new Error("No network or wallet work allowed");
+        });
+        vi.stubGlobal("fetch", network);
+        vi.stubGlobal("ethereum", { request: network });
+        const result = explainTransactionIntents(input);
+        const action = result.actions[0];
+        expect(action).toMatchObject({
+          kind: upgradeKinds[methodFor(key)],
+          data,
+          operation,
+          value: "19",
+          target: TARGET,
+          issues:
+            operation === 0 ? [] : [expect.objectContaining({ code: "delegatecall_context" })],
+        });
+        expect(result).toMatchObject({
+          structuralComplete: true,
+          unknownCalls: 0,
+          safeTxHash: input.safeTxHash,
+        });
+        expect(result.actions).toHaveLength(1);
+        expect(action?.calldataHash).toBe(keccak256(data));
+        expect(action?.qualifiers.join(" ")).toContain("target identity is unverified");
+        expect(isAdministrativeIntentKind(action?.kind)).toBe(true);
+        if (operation === 1)
+          expect(action?.qualifiers.join(" ")).toContain("Delegatecall uses the caller's storage");
+        if (key === "upgradeTo")
+          expect(action?.qualifiers.join(" ")).toContain("beacon affecting multiple proxies");
+        if (key.startsWith("schedule")) {
+          expect(action?.qualifiers.join(" ")).toContain("does not execute the encoded payload");
+          expect(action?.arguments).toContainEqual({
+            name: "delay",
+            type: "uint256",
+            value: ((1n << 256n) - 1n).toString(),
+          });
+        }
+        if (key.startsWith("execute"))
+          expect(action?.qualifiers.join(" ")).toContain("Readiness, predecessor completion");
+        if (key === "cancel")
+          expect(action?.arguments.map((argument) => argument.name)).toEqual(["operationId"]);
+        expect(JSON.stringify(input)).toBe(original);
+        expect(safeTypedData(input)).toEqual(signing);
+        expect(network).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(upgradeVectors)("refuses truncated or trailing compiler vector $key", ({ data }) => {
+    for (const malformed of [data.slice(0, -2), `${data}00`] as Hex[]) {
+      const result = explainTransactionIntents(proposal(malformed));
+      expect(result.actions[0]?.kind).toBe("contract_call");
+      expect(result.actions[0]?.data).toBe(malformed);
+      expect(result.structuralComplete).toBe(false);
+      expect(
+        result.actions[0]?.issues.some((issue) => issue.code === "malformed_admin_calldata"),
+      ).toBe(true);
+    }
+  });
+
+  it.each([
+    ["4f1ef286", 2, 1],
+    ["9623609d", 3, 2],
+    ["01d5062a", 6, 2],
+    ["134008d3", 5, 2],
+  ] as const)(
+    "bounds every dynamic offset/length before decoding %s",
+    (selector, count, dynamicIndex) => {
+      const head = Array.from({ length: count }, () => W(0));
+      const data = (offset: bigint, tail: string) => {
+        const words = [...head];
+        words[dynamicIndex] = W(offset);
+        return `0x${selector}${words.join("")}${tail}` as Hex;
+      };
+      for (const malformed of [
+        data(0n, W(0)), // overlaps head
+        data(BigInt(count * 32 - 1), W(0)), // unaligned
+        data((1n << 256n) - 1n, W(0)), // huge offset
+        data(BigInt(count * 32), ""), // missing length
+        data(BigInt(count * 32), W((1n << 256n) - 1n)), // huge length
+        data(BigInt(count * 32), `${W(33)}${"00".repeat(32)}`), // incomplete padded span
+        data(BigInt(count * 32 + 32), `${W(0)}${W(0)}`), // noncanonical gap
+        data(BigInt(count * 32), `${W(1)}01${"00".repeat(30)}01`), // nonzero padding
+      ]) {
+        const result = explainTransactionIntents(proposal(malformed));
+        expect(result.actions[0]).toMatchObject({
+          kind: "contract_call",
+          data: malformed,
+          arguments: [],
+        });
+        expect(result.structuralComplete).toBe(false);
+      }
+    },
+  );
+
+  it("keeps convincing setup and scheduled execution payloads opaque in ordered nested batches", () => {
+    const abi = parseAbi([
+      "function upgradeToAndCall(address,bytes)",
+      "function schedule(address,uint256,bytes,bytes32,bytes32,uint256)",
+      "function execute(address,uint256,bytes,bytes32,bytes32)",
+    ]);
+    const roleCall: Hex = `0x2f2ff15d${W(0)}${AW(OWNER)}`;
+    const setup = encodeFunctionData({
+      abi,
+      functionName: "upgradeToAndCall",
+      args: [OWNER, roleCall],
+    });
+    const schedule = encodeFunctionData({
+      abi,
+      functionName: "schedule",
+      args: [TARGET, 7n, transfer, `0x${W(0)}`, `0x${W(1)}`, 3600n],
+    });
+    const execute = encodeFunctionData({
+      abi,
+      functionName: "execute",
+      args: [TARGET, 7n, transfer, `0x${W(0)}`, `0x${W(1)}`],
+    });
+    const result = explainTransactionIntents(
+      proposal(batch(entry(setup) + entry(batch(entry(schedule) + entry(execute, 1)), 1)), 1),
+    );
+    expect(result.actions.map((action) => [action.path, action.kind])).toEqual([
+      [[], "batch"],
+      [[0], "upgrade_setup"],
+      [[1], "batch"],
+      [[1, 0], "timelock_schedule"],
+      [[1, 1], "timelock_execute"],
+    ]);
+    for (const action of result.actions.slice(1))
+      expect(action.qualifiers.join(" ")).toContain("Encoded child");
+    expect(
+      result.actions.some(
+        (action) => action.kind === "access_role_grant" || action.kind === "token_transfer",
+      ),
+    ).toBe(false);
+    expect(result.actions[1]?.arguments).toContainEqual({
+      name: "setup",
+      type: "bytes",
+      value: roleCall,
+    });
+    expect(result.actions[3]?.arguments).toContainEqual({
+      name: "value",
+      type: "uint256",
+      value: "7",
+    });
+    expect(result.actions[3]?.value).toBe("0");
+  });
+
+  it("retains byte, node and depth limits for the new administrative candidates", () => {
+    const abi = parseAbi(["function upgradeToAndCall(address,bytes)"]);
+    const call = (length: number) =>
+      encodeFunctionData({
+        abi,
+        functionName: "upgradeToAndCall",
+        args: [OWNER, `0x${"ab".repeat(length)}`],
+      });
+    const bounded = call(128 * 1024 - 128);
+    expect((bounded.length - 2) / 2).toBe(128 * 1024 - 28);
+    expect(explainTransactionIntents(proposal(bounded)).actions[0]?.kind).toBe("upgrade_setup");
+    const tooLarge = call(128 * 1024 - 127);
+    expect(() => proposal(tooLarge)).toThrow();
+    let byteLimited = call(88 * 1024);
+    for (let index = 0; index < 3; index++) byteLimited = batch(entry(byteLimited, 1));
+    const limited = explainTransactionIntents(proposal(byteLimited, 1));
+    expect(limited.structuralComplete).toBe(false);
+    expect(
+      limited.actions.some((action) => action.issues.some((issue) => issue.code === "byte_limit")),
+    ).toBe(true);
+    const vector = upgradeVectors.find((fixture) => fixture.key === "upgradeTo");
+    if (!vector) throw new Error("Missing compiler vector");
+    const nodes = explainTransactionIntents(proposal(batch(entry(vector.data).repeat(128)), 1));
+    expect(nodes.structuralComplete).toBe(false);
+    expect(nodes.actions).toHaveLength(128);
+    let nested = vector.data;
+    for (let index = 0; index < 6; index++) nested = batch(entry(nested, 1));
+    const depth = explainTransactionIntents(proposal(nested, 1));
+    expect(depth.structuralComplete).toBe(false);
+    expect(isAdministrativeIntentKind(depth.actions.at(-1)?.kind)).toBe(false);
+    expect(depth.actions.at(-1)?.issues.some((issue) => issue.code === "depth_limit")).toBe(true);
+  });
+
+  it.each([
+    ["0x3659cfe6", `${W(0)}`, "upgrade_implementation"],
+    ["0x4f1ef286", `${W(0)}${W(64)}${W(0)}`, "upgrade_setup"],
+    ["0x99a88ec4", `${W(0)}${W(0)}`, "upgrade_proxy"],
+    ["0x9623609d", `${W(0)}${W(0)}${W(96)}${W(0)}`, "upgrade_proxy_setup"],
+    ["0x01d5062a", `${W(0)}${W(0)}${W(192)}${W(0)}${W(0)}${W(0)}${W(0)}`, "timelock_schedule"],
+    ["0x134008d3", `${W(0)}${W(0)}${W(160)}${W(0)}${W(0)}${W(0)}`, "timelock_execute"],
+    ["0xc4d252f5", `${W(0)}`, "timelock_cancel"],
+  ] as const)(
+    "preserves zero literals without inventing identity for %s",
+    (selector, words, kind) => {
+      const result = explainTransactionIntents(proposal(`${selector}${words}`));
+      expect(result.actions[0]?.kind).toBe(kind);
+      for (const argument of result.actions[0]?.arguments ?? [])
+        expect([zeroAddress, "0", "0x", `0x${W(0)}`]).toContain(argument.value);
+      expect(result.actions).toHaveLength(1);
+      expect(result.actions[0]?.issues).toEqual([]);
+    },
+  );
+
+  it("does not claim familiar overloads, batch timelocks or forged canonical contexts", () => {
+    for (const signature of [
+      "function upgradeTo(address,bytes32)",
+      "function cancel(uint256)",
+      "function scheduleBatch(address[],uint256[],bytes[],bytes32,bytes32,uint256)",
+    ]) {
+      const abi = parseAbi([signature]);
+      const selector = keccak256(`0x${Buffer.from(signature.slice(9)).toString("hex")}`).slice(
+        0,
+        10,
+      );
+      expect(
+        explainTransactionIntents(proposal(`${selector}${W(0)}` as Hex)).actions[0]?.kind,
+      ).toBe("contract_call");
+      expect(abi).toHaveLength(1);
+    }
+    for (const vector of upgradeVectors) {
+      const input = proposal(vector.data);
+      for (const changed of [
+        { ...input, chainId: input.chainId + 1 },
+        { ...input, safe: TARGET },
+        { ...input, transaction: { ...input.transaction, to: OWNER } },
+        { ...input, transaction: { ...input.transaction, data: `${input.transaction.data}00` } },
+      ])
+        expect(() => explainTransactionIntents(changed)).toThrow();
+    }
+  });
+});

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -8,7 +10,7 @@ import {
   type FunctionCandidates,
   type ContractAbiEvidence,
 } from "@safu/core";
-import { encodeFunctionData, parseAbi, zeroAddress, type Hex } from "viem";
+import { encodeFunctionData, keccak256, parseAbi, zeroAddress, type Hex } from "viem";
 import { summarizeTransaction } from "../src/transaction-summary.js";
 import { TransactionIntentActions } from "../src/components/TransactionIntentActions.js";
 import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
@@ -351,4 +353,147 @@ it("preserves existing source-associated ABI arguments without treating associat
     expect(refused).not.toContain('data-testid="intent-contract-evidence"');
     expect(refused).toContain('data-testid="intent-contract-refusal"');
   }
+});
+
+const upgradeFixtures = z
+  .array(
+    z.object({
+      key: z.string(),
+      data: z.templateLiteral(["0x", z.string()]).transform((value): Hex => value),
+    }),
+  )
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../packages/core/test/fixtures/upgrade-timelock-intents.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ),
+  );
+const upgradeTitles: Record<string, string> = {
+  upgradeTo: "Request implementation upgrade",
+  upgradeToAndCall: "Request upgrade and setup call",
+  upgrade: "Request proxy upgrade",
+  upgradeAndCall: "Request proxy upgrade and setup call",
+  schedule: "Request timelock scheduling",
+  execute: "Request timelock execution",
+  cancel: "Request timelock cancellation",
+};
+describe("compact upgrade and timelock interpretations", () => {
+  it.each(upgradeFixtures)(
+    "keeps $key request qualifications visible and exact arguments disclosed",
+    ({ key, data }) => {
+      const input = proposal(data, 0, "19");
+      const title = upgradeTitles[key.split("-", 1)[0] ?? ""];
+      expect(title).toBeDefined();
+      const summary = summarizeTransaction(input);
+      expect(summary).toMatchObject({ title, status: "candidate" });
+      expect(summary.secondary?.length ?? 0).toBeLessThan(200);
+      const html = renderToStaticMarkup(
+        <SafeActivityDetails id="upgrade-details" proposal={input} />,
+      );
+      expect(html).toContain(title);
+      expect(html).toContain('data-testid="intent-critical-warning"');
+      expect(html.indexOf('data-testid="intent-critical-warning"')).toBeLessThan(
+        html.indexOf("<details"),
+      );
+      expect(html).toContain('data-testid="intent-exact-arguments"');
+      expect(html).toContain(keccak256(data));
+      expect(html).toContain(input.safeTxHash);
+      expect(html).toContain(data);
+      expect(html).not.toContain("rather than this Safe");
+      if (key === "upgradeTo") expect(html).toContain("beacon affecting multiple proxies");
+      if (key.startsWith("schedule"))
+        expect(html).toContain("does not execute the encoded payload");
+      if (key.startsWith("execute")) expect(html).toContain("Readiness, predecessor completion");
+      if (key === "cancel") expect(html).toContain("Only an operation ID is encoded");
+    },
+  );
+
+  it("shows setup only as a byte count and selector outside interpretation evidence", () => {
+    const data = encodeFunctionData({
+      abi: parseAbi(["function upgradeToAndCall(address,bytes)"]),
+      functionName: "upgradeToAndCall",
+      args: [owner, `0xa9059cbb${"ab".repeat(8192)}`],
+    });
+    const html = renderToStaticMarkup(<TransactionIntentActions proposal={proposal(data)} />);
+    const preview = html.slice(0, html.indexOf("<details"));
+    expect(preview).toContain("8196 encoded bytes");
+    expect(preview).toContain("selector 0xa9059cbb");
+    expect(preview).not.toContain("abababababababab");
+    expect(preview).not.toContain("Transfer tokens");
+    expect(preview).toContain("setup code may run in proxy storage");
+    expect(html).toContain(`0xa9059cbb${"ab".repeat(8192)}`);
+    const delegated = renderToStaticMarkup(
+      <TransactionIntentActions proposal={proposal(data, 1)} />,
+    );
+    expect(delegated.slice(0, delegated.indexOf("<details"))).toContain(
+      "Delegatecall uses the caller&#x27;s storage",
+    );
+  });
+
+  it("retains source ABI and directory alternatives secondarily, rederives args and refuses context substitution", () => {
+    const upgradeAbi = parseAbi([
+      "function upgradeToAndCall(address nextImplementation,bytes opaqueSetup)",
+    ]);
+    const data = encodeFunctionData({
+      abi: upgradeAbi,
+      functionName: "upgradeToAndCall",
+      args: [owner, "0x12345678"],
+    });
+    const input = proposal(data);
+    const upgradeDirectory = decodeFunctionCandidates(data, {
+      schemaVersion: "safu.function-signatures.v1",
+      source: "4byte.directory",
+      selector: data.slice(0, 10),
+      retrievedAt: "2026-10-17T00:00:00Z",
+      complete: true,
+      signatures: [{ signature: "upgradeToAndCall(address,bytes)", sourceRecordId: "7" }],
+    });
+    const argument = upgradeDirectory.candidates[0]?.arguments[0];
+    if (!argument) throw new Error("Missing directory candidate");
+    argument.value = zeroAddress;
+    const frozen = contractAbiEvidenceSchema.parse({
+      schemaVersion: "safu.contract-abi.v1",
+      chainId: 1,
+      address: target,
+      blockNumber: "123",
+      blockHash: `0x${"11".repeat(32)}`,
+      runtimeCodeHash: `0x${"22".repeat(32)}`,
+      ...normalizeContractAbi(upgradeAbi),
+      source: {
+        provider: "sourcify",
+        matchId: "1",
+        runtimeMatch: "exact_match",
+        retrievedAt: "2026-10-17T00:00:00Z",
+      },
+    });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions
+        proposal={input}
+        functionEvidence={upgradeDirectory}
+        frozenContractEvidence={frozen}
+      />,
+    );
+    expect(html).toContain('data-testid="intent-contract-evidence"');
+    expect(html).toContain('data-testid="intent-directory-evidence"');
+    expect(html).toContain("nextImplementation");
+    expect(html).toContain("opaqueSetup");
+    expect(html).toContain("0x12345678");
+    expect(html).not.toContain(zeroAddress);
+    for (const invalid of [
+      { ...frozen, chainId: 2 },
+      { ...frozen, address: owner },
+      { ...frozen, abiDigest: `0x${"33".repeat(32)}` },
+    ] satisfies ContractAbiEvidence[]) {
+      expect(
+        renderToStaticMarkup(
+          <TransactionIntentActions proposal={input} frozenContractEvidence={invalid} />,
+        ),
+      ).toContain('data-testid="intent-contract-refusal"');
+    }
+  });
 });
