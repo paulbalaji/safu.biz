@@ -66,11 +66,13 @@ the 24 browser cases now include zero, dust and large native balances.
       funding refusals have regression coverage. CI, merge, deployment and live
       readback remain pending; personal Tenderly transport follows separately.
 
-- [ ] Ship six canonical ownership/role request explanations across queue, details,
-      Review and retained cold links. Implementation, independent core/UI/generalist
-      review, compiler oracles and 96 responsive browser paths passed locally.
-      Preserve supplied alternative evidence and literal roles; CI and release remain
-      pending. This follows the retained-import release.
+- [ ] Ship thirteen canonical contract-administration request explanations across
+      queue, details, Review and retained cold links: ownership/roles, upgrades and
+      single-operation timelocks. Independent core/UI/generalist review, compiler
+      oracles, malformed-input probes and 96 ownership/role plus 168 upgrade/timelock
+      browser paths passed. Preserve opaque payloads, exact units, literal roles,
+      supplied alternatives and visible qualifications. Final CI and release remain
+      pending after retained imports.
 
 ## Next product milestones
 
@@ -88,8 +90,8 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Persist versioned structural parsing and optional enrichment in finite
       backend work, with independent import/enrichment status, durable admission,
       caching and reanalysis. Source imports and signing must survive lookup outages.
-- [ ] Expand intent coverage after ownership/role requests: contract upgrades,
-      timelock schedule/execute/cancel, generic ABI arguments, then ERC-4626, permit
+- [ ] Expand intent coverage after upgrades and single-operation timelocks: generic
+      ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
 - [ ] Add draft simulation before signatures: Tenderly integration through the

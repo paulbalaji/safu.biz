@@ -5,6 +5,15 @@ verification gates. It does not attest a deployed public-chain account.
 
 ## Implemented
 
+- The shared intent overlay recognizes seven upgrade and single-operation
+  timelock request encodings. Dynamic payloads pass bounded canonical ABI
+  validation and remain opaque. Queue, details, cold links and Review share compact
+  summaries, exact chain units and duration formatting, visible qualifications and
+  complete raw disclosures. Encodings do not attest implementation compatibility,
+  proxy dispatch, timelock readiness or execution. Independent compiler/fuzz and
+  malformed-input checks, 168 browser paths and core/generalist review passed;
+  integration, required CI and release remain pending.
+
 - Canonical transaction intent also recognizes six fixed-shape Ownable and
   AccessControl request encodings. Queue, expanded details, cold transaction links
   and Review share the same labels and exact arguments without another lookup.
