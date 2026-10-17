@@ -3158,6 +3158,7 @@ export function App() {
       activityProtected ||
       activityUnreadable ||
       sessionBookmarks.current ||
+      walletChoice !== undefined ||
       newTransactionOpen ||
       receiveOpen ||
       safePickerOpen ||
@@ -3207,6 +3208,7 @@ export function App() {
     activityBusy,
     activityProtected,
     activityUnreadable,
+    walletChoice,
     newTransactionOpen,
     receiveOpen,
     safePickerOpen,

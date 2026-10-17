@@ -94,6 +94,8 @@ const modes = [
   "fresh",
   "foreground",
   "dialog",
+  "wallet-dialog",
+  "held-wallet-dialog",
   "hidden",
   "history",
   "details",
@@ -146,7 +148,8 @@ try {
           mode === "fresh" ||
           mode === "review-isolation" ||
           mode === "foreground" ||
-          mode === "dialog";
+          mode === "dialog" ||
+          mode === "wallet-dialog";
         const initial = pageZero(fresh);
         const next = safeImportPageSchema.parse(
           mode === "rate-limited"
@@ -156,7 +159,9 @@ try {
               : {
                   ...pageZero(true),
                   retrievedAt: new Date(
-                    mode === "foreground" || mode === "dialog" ? now + 900000 : now,
+                    mode === "foreground" || mode === "dialog" || mode === "wallet-dialog"
+                      ? now + 900000
+                      : now,
                   ).toISOString(),
                   rows: [],
                   examined: 0,
@@ -308,7 +313,15 @@ try {
               offset: "0",
             });
             refreshReads++;
-            if (["held-navigation", "held-hidden", "peer-replace", "two-tabs"].includes(mode)) {
+            if (
+              [
+                "held-navigation",
+                "held-hidden",
+                "held-wallet-dialog",
+                "peer-replace",
+                "two-tabs",
+              ].includes(mode)
+            ) {
               held = route;
               return;
             }
@@ -340,8 +353,9 @@ try {
         if (balance) await (await balance).finished();
         await tab.getByTestId("safe-context").waitFor();
         await settle(tab);
-        if (mode === "foreground" || mode === "dialog") {
+        if (mode === "foreground" || mode === "dialog" || mode === "wallet-dialog") {
           if (mode === "dialog") await tab.getByTestId("new-transaction").click();
+          if (mode === "wallet-dialog") await tab.getByTestId("connect-wallet").click();
           assert.equal(refreshReads, 0);
           await tab.clock.fastForward(900000);
           await settle(tab);
@@ -366,10 +380,12 @@ try {
             document.dispatchEvent(new Event("visibilitychange"));
           });
         }
-        if (mode === "dialog") {
+        if (mode === "dialog" || mode === "wallet-dialog") {
           await settle(tab);
-          assert.equal(refreshReads, 0, "An open transaction dialog blocks queue source work");
-          await tab.getByRole("button", { name: "Close new transaction", exact: true }).click();
+          assert.equal(refreshReads, 0, "An open dialog blocks queue source work");
+          if (mode === "wallet-dialog") await tab.getByTestId("close-wallet-chooser").click();
+          else
+            await tab.getByRole("button", { name: "Close new transaction", exact: true }).click();
         }
         if (
           ["fresh", "hidden", "history", "details", "settings", "review-isolation"].includes(mode)
@@ -393,7 +409,15 @@ try {
             assert.equal(await tab.getByTestId("transaction-review").innerText(), before);
             assert.equal(refreshReads, 0);
           }
-        } else if (["held-navigation", "held-hidden", "peer-replace", "two-tabs"].includes(mode)) {
+        } else if (
+          [
+            "held-navigation",
+            "held-hidden",
+            "held-wallet-dialog",
+            "peer-replace",
+            "two-tabs",
+          ].includes(mode)
+        ) {
           if (!held)
             await tab.waitForRequest(
               (request) => new URL(request.url()).pathname === "/api/safe-import",
@@ -408,6 +432,10 @@ try {
                   (request) => new URL(request.url()).pathname === "/api/safe-import",
                 );
           if (mode === "held-navigation") await tab.getByTestId("account-settings-nav").click();
+          if (mode === "held-wallet-dialog") {
+            await tab.getByTestId("connect-wallet").click();
+            await tab.getByTestId("wallet-chooser").waitFor();
+          }
           if (mode === "held-hidden")
             await tab.evaluate(() => {
               Object.defineProperty(document, "visibilityState", {
@@ -498,6 +526,8 @@ try {
           overview: 5,
           foreground: 7,
           dialog: 7,
+          "wallet-dialog": 7,
+          "held-wallet-dialog": 5,
           hidden: 3,
           queue: 4,
           fresh: 4,
