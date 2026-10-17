@@ -26,6 +26,16 @@ import {
 } from "@safu/core";
 import { z } from "zod";
 import {
+  retainedImportScopeSchema,
+  retainedProposalHashSchema,
+  retainedTransactionQuerySchema,
+  retainedTransactionReadSchema,
+} from "@safu/core/retained-imports";
+import {
+  parseRetainedTransaction,
+  type RetainedTransactionSelection,
+} from "./retained-import-client.js";
+import {
   publisherDeploymentSchema,
   publicationRequestSchema,
   publicationPlanSchema,
@@ -67,6 +77,7 @@ import {
 let backgroundImports = false;
 let assetPrices = false;
 let publications = false;
+let retainedImports = false;
 const publicationConfigSchema = z.strictObject({
   schemaVersion: z.literal("safu.publication-config.v1"),
   mode: z.literal("local-only"),
@@ -335,6 +346,7 @@ export const api = {
       backgroundImports = response.headers.get("X-Safu-Background-Imports") === "1";
       assetPrices = response.headers.get("X-Safu-Asset-Prices") === "1";
       publications = response.headers.get("X-Safu-Publications") === "1";
+      retainedImports = response.headers.get("X-Safu-Retained-Imports") === "1";
     });
   },
   cancelActivityImport: (scope: Pick<SafeImportQuery, "chainId" | "safe">, signal?: AbortSignal) =>
@@ -342,6 +354,27 @@ export const api = {
       ? cancelImportJob({ chainId: scope.chainId, safe: scope.safe }, signal)
       : Promise.resolve(),
   backgroundImportsAvailable: () => backgroundImports,
+  retainedImportsAvailable: () => retainedImports,
+  retainedTransaction: async (selection: RetainedTransactionSelection, signal: AbortSignal) => {
+    if (!retainedImports) throw new AppError("Retained transaction recovery is unavailable.");
+    const scope = retainedImportScopeSchema.parse({
+      chainId: selection.chainId,
+      safe: selection.safe,
+    });
+    const hash = retainedProposalHashSchema.parse(selection.hash);
+    const { offset } = retainedTransactionQuerySchema.parse({ offset: selection.offset });
+    const params = new URLSearchParams({
+      chainId: String(scope.chainId),
+      safe: scope.safe,
+      offset: String(offset),
+    });
+    const result = await request(
+      `/api/retained-imports/transactions/${hash}?${params}`,
+      retainedTransactionReadSchema,
+      signal,
+    );
+    return parseRetainedTransaction(result, { ...scope, hash, offset });
+  },
   activityImportWarning: () => (backgroundImports ? getImportJobPersistenceWarning() : undefined),
   importedExplanation: async (input: CanonicalProposal, signal: AbortSignal) => {
     const proposal = parseProposal(input);

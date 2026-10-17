@@ -3,8 +3,13 @@
   "compilerOptions": {
     "noEmit": true,
     "declaration": false,
-    "types": ["node"],
-    "lib": ["ESNext", "DOM"]
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ESNext",
+      "DOM"
+    ]
   },
   "include": [
     "scripts/demo.ts",
@@ -54,6 +59,7 @@
     "scripts/import-job-worker-smoke.ts",
     "apps/app/test/access-intents.browser.ts",
     "apps/app/test/upgrade-timelock-intents.browser.ts",
-    "apps/app/test/queue-token-metadata.browser.ts"
+    "apps/app/test/queue-token-metadata.browser.ts",
+    "apps/app/test/retained-import.browser.ts"
   ]
 }

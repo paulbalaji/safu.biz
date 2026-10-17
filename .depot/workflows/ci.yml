@@ -274,6 +274,8 @@ jobs:
         run: pnpm app:activity-preflight
       - name: Run app:import-job-worker
         run: SAFU_IMPORT_JOB_REPORT="$RUNNER_TEMP/safu-import-job.json" pnpm app:import-job-worker
+      - name: Recover cold transaction links from retained public evidence
+        run: SAFU_RETAINED_REPORT="$RUNNER_TEMP/safu-retained/report.json" pnpm app:retained-imports
       - name: Explain ownership and role requests from canonical bytes
         run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
       - name: Explain upgrade and timelock requests without interpreting opaque payloads
