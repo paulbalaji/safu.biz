@@ -199,6 +199,23 @@ try {
                 nextOffset: null,
                 rows: [activityRow(queuedProposal)],
               }),
+              safeImportPageSchema.parse({
+                schemaVersion: "safu.safe-import.v1",
+                chainId: 1,
+                safe,
+                kind: "history",
+                offset: 0,
+                source: "safe-transaction-service",
+                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                status: "ok",
+                coverage: "source-page",
+                examined: 0,
+                rejected: 0,
+                duplicates: 0,
+                hasMore: false,
+                nextOffset: null,
+                rows: [],
+              }),
             ],
           });
           const context = await browser.newContext({ viewport: { width, height: 900 } });
