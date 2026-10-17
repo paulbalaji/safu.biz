@@ -1,0 +1,195 @@
+.cross-safe-inbox {
+  margin: 0 0 28px;
+  padding: 22px 24px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.inbox-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.inbox-heading h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+.inbox-total {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.inbox-note,
+.inbox-empty {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.inbox-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  margin: 18px 0 10px;
+}
+.inbox-search input {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+}
+.inbox-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(190px, 2fr) minmax(130px, 1fr);
+  gap: 18px;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+  border-top: 1px solid var(--line);
+}
+.inbox-row:hover {
+  background: var(--surface-hover, #f4f6f2);
+}
+.inbox-row:focus-visible {
+  outline: 2px solid var(--accent, #437c49);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.inbox-account,
+.inbox-meaning {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.inbox-account {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.inbox-call-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.inbox-account strong,
+.inbox-meaning strong {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.inbox-account > span,
+.inbox-account code,
+.inbox-meaning small,
+.inbox-observation {
+  color: var(--muted);
+  font-size: 12px;
+}
+.inbox-account code {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbox-meaning small {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.inbox-secondary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.inbox-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inbox-nonce {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.inbox-amount {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.inbox-meaning .address-identity {
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.inbox-meaning .inbox-conflict {
+  color: #846126;
+}
+.inbox-observation {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.inbox-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  font-size: 13px;
+}
+.inbox-coverage {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.inbox-coverage summary {
+  cursor: pointer;
+}
+.inbox-coverage ul {
+  list-style: none;
+  padding: 0;
+}
+.inbox-coverage li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 10px 0;
+}
+.inbox-coverage li a {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .cross-safe-inbox {
+    padding: 18px 14px 12px;
+  }
+  .inbox-heading {
+    align-items: flex-start;
+  }
+  .inbox-heading h2 {
+    font-size: 19px;
+  }
+  .inbox-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  .inbox-account {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  .inbox-account code {
+    font-size: 10px;
+  }
+  .inbox-observation {
+    justify-content: space-between;
+  }
+}

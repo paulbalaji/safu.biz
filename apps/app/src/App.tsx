@@ -17,6 +17,7 @@ import {
   parseRoute,
   safeRoute,
   type AccountSection,
+  type AccountRoute,
   type AppRoute,
   type ParsedRoute,
   type TransactionKind,
@@ -65,6 +66,7 @@ import { DraftSimulation } from "./components/DraftSimulation.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import "./components/ReviewWorkspace.css";
 import "./components/OverviewWorkspace.css";
+import { CrossSafeInbox } from "./components/CrossSafeInbox.js";
 import { OverviewPending } from "./components/OverviewPending.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import { ImportSafes } from "./components/ImportSafes.js";
@@ -869,6 +871,41 @@ export function App() {
     setContractDraft(next);
     clearProposal();
     setInspection(undefined);
+  }
+  function openInbox(route: AccountRoute) {
+    if (chainsLoading || busy || walletBusy) return;
+    const bookmarks = loadSavedSafes();
+    const stored = loadSafeActivity();
+    const saved = bookmarks.safes.some((entry) => activityScope(entry) === activityScope(route));
+    const retained = stored.accounts.find(
+      (account) => activityScope(account) === activityScope(route),
+    );
+    if (
+      bookmarks.warning ||
+      sessionBookmarks.current ||
+      stored.warning ||
+      activityProtected ||
+      !saved ||
+      (route.hash !== undefined &&
+        !safeActivityRows(retained).some(
+          ({ page, row }) => page.kind === "pending" && row.proposal.safeTxHash === route.hash,
+        ))
+    ) {
+      setActivityMessage(
+        "Saved snapshots changed or are unavailable. Open the current saved Safe instead.",
+      );
+      return;
+    }
+    if (stored.generation !== activityGenerationRef.current) {
+      stopActivity();
+      discardObsoleteActivity();
+      return;
+    }
+    // A storage event may still be queued. The destination must use the exact
+    // snapshot read above, including same-hash replacements and source metadata.
+    rememberActivityAccounts(stored.accounts);
+    setSavedSafes(bookmarks.safes);
+    requestReviewExit({ kind: "route", route });
   }
   function goHome() {
     navigation.commit({ kind: "home" });
@@ -3814,6 +3851,19 @@ export function App() {
                 </div>
               ) : (
                 <>
+                  <CrossSafeInbox
+                    bookmarks={savedSafes}
+                    accounts={activityAccounts}
+                    chains={chains}
+                    unavailable={Boolean(
+                      storageWarning ||
+                      sessionBookmarks.current ||
+                      activityUnreadable ||
+                      activityWarning ||
+                      activityProtected,
+                    )}
+                    onOpen={openInbox}
+                  />
                   <div className="saved-grid">
                     {savedSafes.map((saved) => (
                       <button
