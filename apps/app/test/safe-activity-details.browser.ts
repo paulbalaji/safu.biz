@@ -276,6 +276,15 @@ async function runViewport(width: number) {
           balance: "1000000000000000000",
         },
       });
+    if (url.pathname === "/api/token") {
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.equal(url.searchParams.get("address"), safe);
+      assert.equal(url.searchParams.get("token"), target);
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "unavailable", message: "Offline token metadata" } },
+      });
+    }
     if (url.pathname === "/api/token-discovery")
       return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
     if (url.pathname === "/api/safe-import")
@@ -302,8 +311,12 @@ async function runViewport(width: number) {
   await tab.reload();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await settleAutomaticAccountReads(tab);
+  const firstTokenRead = expectAbsent
+    ? undefined
+    : tab.waitForResponse((response) => new URL(response.url()).pathname === "/api/token");
   await openActivityCategory(tab);
   await tab.getByTestId("safe-activity").waitFor();
+  if (firstTokenRead) assert.equal((await firstTokenRead).status(), 503);
   await frames(tab);
   assert.equal(await tab.getByTestId("safe-activity-row").count(), 6);
   const before = await storage(tab),
@@ -598,8 +611,12 @@ async function runViewport(width: number) {
   await goHome();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await settleAutomaticAccountReads(tab);
+  const returnedTokenRead = tab.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/token",
+  );
   await openActivityCategory(tab);
   await tab.getByTestId("safe-activity").waitFor();
+  assert.equal((await returnedTokenRead).status(), 503);
   assert.equal(
     await tab.getByTestId("activity-calldata-details").count(),
     0,
@@ -609,8 +626,15 @@ async function runViewport(width: number) {
   const navigation = ledger.slice(beforeNavigation).map((request) => request.path);
   assert.deepEqual(
     navigation.toSorted(),
-    ["/api/safe", "/api/safe", "/api/balance", "/api/balance", "/api/token-discovery"].toSorted(),
-    "Account navigation includes one bounded automatic token discovery for the previously unopened Safe",
+    [
+      "/api/safe",
+      "/api/safe",
+      "/api/balance",
+      "/api/balance",
+      "/api/token-discovery",
+      "/api/token",
+    ].toSorted(),
+    "Navigation discovers only the unopened Safe and rereads the one transfer target after replacing its Safe-scoped cache",
   );
   assert.deepEqual(await storage(tab), before);
   results.push({
