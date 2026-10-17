@@ -21,6 +21,11 @@ import {
 } from "@safu/core";
 import { z } from "zod";
 import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
+import {
+  assetPricesRequestSchema,
+  assetPricesResponseSchema,
+  type AssetPricesRequest,
+} from "@safu/core/asset-prices";
 import { assertNativeBatchRuntimeProof } from "@safu/core/native-batch";
 import {
   tokenDiscoveryQuerySchema,
@@ -41,6 +46,7 @@ import {
 } from "./import-job-client.js";
 
 let backgroundImports = false;
+let assetPrices = false;
 export const MAX_JSON_BYTES = 1024 * 1024;
 export class AppError extends Error {
   constructor(
@@ -117,6 +123,22 @@ async function request<T>(
 }
 
 export const api = {
+  assetPricesAvailable: () => assetPrices,
+  assetPrices: async (input: AssetPricesRequest, signal: AbortSignal) => {
+    const query = assetPricesRequestSchema.parse(input);
+    const params = new URLSearchParams({ chainId: String(query.chainId) });
+    for (const token of query.tokens) params.append("token", token);
+    if (query.native) params.set("native", "true");
+    const page = await request(`/api/asset-prices?${params}`, assetPricesResponseSchema, signal);
+    const expected = [...(query.native ? [null] : []), ...query.tokens];
+    if (
+      page.chainId !== query.chainId ||
+      page.quotes.length !== expected.length ||
+      page.quotes.some((quote, index) => quote.token !== expected[index])
+    )
+      throw new AppError("The prices do not match the requested assets.");
+    return page;
+  },
   safeImport: async (input: SafeImportQuery, signal: AbortSignal) => {
     const query = safeImportQuerySchema.parse(input);
     const page = backgroundImports
@@ -190,6 +212,7 @@ export const api = {
   chains: async (signal: AbortSignal) => {
     return request("/api/chains", configuredChainsSchema, signal, undefined, (response) => {
       backgroundImports = response.headers.get("X-Safu-Background-Imports") === "1";
+      assetPrices = response.headers.get("X-Safu-Asset-Prices") === "1";
     });
   },
   cancelActivityImport: (scope: Pick<SafeImportQuery, "chainId" | "safe">, signal?: AbortSignal) =>

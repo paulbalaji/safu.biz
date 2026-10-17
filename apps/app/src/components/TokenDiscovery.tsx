@@ -226,18 +226,15 @@ function ScopedTokenDiscovery({
         <details className="token-discovery-source">
           <summary>Asset sources</summary>
           <p className="field-note">
-            Token addresses suggested by Alchemy. Balances and units checked separately onchain.
-            Check the full contract address before sending; labels do not verify token identity.
+            Alchemy token index; balances checked onchain. Token labels are unverified.
           </p>
           <p className="field-note">
-            Index retrieved {new Date(page.retrievedAt).toLocaleString()}. This is not a complete or
-            current portfolio. {pages.reduce((total, loaded) => total + loaded.examined, 0)} indexed
-            records checked.
+            Retrieved {new Date(page.retrievedAt).toLocaleString()} ·{" "}
+            {pages.reduce((total, loaded) => total + loaded.examined, 0)} records · Partial
+            portfolio.
           </p>
           {pages.some((loaded) => loaded.labelsIncomplete) && (
-            <p className="field-note">
-              Some labels could not be loaded. Addresses remain available.
-            </p>
+            <p className="field-note">Some labels unavailable; contract addresses retained.</p>
           )}
         </details>
       )}

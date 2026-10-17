@@ -1,3 +1,4 @@
+import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useId, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { SafeStateSnapshot } from "@safu/core";
@@ -47,8 +48,10 @@ function ScopedReceiveDialog({ name, safe, chainId, networkName, onCopy, onClose
     copying.current = false;
     setCopyState(copied ? "copied" : "failed");
   }
+  const backdrop = useDialogBackdrop(onClose);
   return (
     <dialog
+      {...backdrop}
       ref={dialog}
       className="receive-dialog"
       data-testid="receive-dialog"

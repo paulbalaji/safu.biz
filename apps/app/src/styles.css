@@ -159,11 +159,11 @@ button {
 }
 .sidebar {
   border-right: 1px solid var(--line);
-  padding: 32px 18px 22px;
+  padding: 16px 18px 12px;
   background: #eeefe5;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .sidebar button {
   border: 0;
@@ -191,7 +191,7 @@ button {
   font: 8px var(--mono);
   letter-spacing: 0.7px;
   color: var(--muted);
-  margin: 26px 12px 9px;
+  margin: 14px 12px 6px;
 }
 .sidebar nav {
   display: grid;
@@ -201,7 +201,7 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 10px;
+  padding: 8px 10px;
   width: 100%;
 }
 .sidebar-safe > span:last-child {
@@ -227,29 +227,38 @@ button {
 }
 .add-sidebar {
   font-size: 12px;
-  padding: 15px 12px !important;
-  margin-top: 7px;
+  padding: 12px !important;
+  min-height: 44px;
+  margin-top: 0;
 }
 .sidebar-bottom {
   margin-top: auto;
-  padding: 50px 12px 0;
+  padding: 8px 12px 0;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 6px 8px;
+  align-items: start;
   color: var(--muted);
 }
 .privacy-mark {
   display: block;
   font-size: 25px;
   color: #6e8254;
-  margin-bottom: 10px;
+  margin: 0;
 }
 .sidebar-bottom p {
   font-size: 11px;
-  line-height: 1.65;
+  line-height: 1.5;
+  margin: 0;
 }
 .sidebar-bottom a {
   font-size: 11px;
   text-decoration: none;
-  display: inline-block;
-  margin-top: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  grid-column: 2;
+  min-height: 32px;
 }
 .main-content {
   padding: 28px 32px 0;
@@ -2100,8 +2109,8 @@ summary {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 16px 10px;
-  margin-top: 10px;
+  padding: 10px;
+  margin-top: 6px;
   border-block: 1px solid var(--line);
 }
 .sidebar-account-selector > span:nth-child(2) {
@@ -2121,15 +2130,15 @@ summary {
   font-size: 10px;
 }
 .sidebar .account-navigation {
-  gap: 5px;
-  margin-block: 14px 2px;
+  gap: 2px;
+  margin-block: 8px 2px;
 }
 .account-navigation > :is(button, a) {
   text-decoration: none;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 13px 12px;
+  padding: 10px 12px;
   width: 100%;
   font-size: 13px;
   min-height: 44px;
@@ -2212,13 +2221,13 @@ summary {
   display: none;
 }
 .account-workspace .balance-surface {
-  padding: 23px;
+  padding: 18px;
 }
 .account-workspace .balance-amount {
   font-size: 35px;
 }
 .account-workspace .balance-caption {
-  margin-bottom: 18px;
+  margin: 6px 0 12px;
 }
 .account-workspace .balance-surface .page-actions > .button {
   min-width: 110px;
@@ -2226,7 +2235,7 @@ summary {
   font-size: 12px;
 }
 .account-queue-summary {
-  padding: 23px;
+  padding: 18px;
   border: 1px solid var(--line);
   background: var(--paper);
 }
@@ -2250,7 +2259,7 @@ summary {
   font-size: 11px;
   line-height: 1.7;
   color: var(--muted);
-  margin-block: 12px 18px;
+  margin-block: 8px 12px;
 }
 .account-queue-summary > .text-button {
   display: inline-flex;
@@ -2426,12 +2435,15 @@ summary {
 .account-workspace .safe-context-bar {
   max-width: 1440px;
 }
+.main-content.account-workspace {
+  padding-top: 20px;
+}
 .account-workspace .safe-context-bar {
-  padding-bottom: 16px;
-  margin-bottom: 18px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
 }
 .account-workspace .account-page-heading {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 .account-workspace .account-page-heading h1 {
   font-size: 25px;
@@ -2461,7 +2473,7 @@ summary {
   pointer-events: none;
 }
 .account-workspace .surface-heading {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 @media (max-width: 620px) {
   .copy-notice {

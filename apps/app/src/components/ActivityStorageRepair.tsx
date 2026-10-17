@@ -1,3 +1,4 @@
+import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { activityRawBackup, type ActivityResetResult } from "../safe-activity.js";
 import "./ActivityStorageRepair.css";
@@ -59,6 +60,7 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
       setPending(false);
     }
   }
+  const backdrop = useDialogBackdrop(close);
   return (
     <section
       className="activity-storage-repair"
@@ -111,6 +113,7 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
         </p>
       )}
       <dialog
+        {...backdrop}
         ref={dialog}
         className="activity-reset-dialog"
         data-testid="activity-reset-dialog"

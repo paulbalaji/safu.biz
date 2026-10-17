@@ -37,6 +37,8 @@ import {
 } from "@safu/core/native-batch";
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
+import { assetPricesRequestSchema } from "@safu/core/asset-prices";
+import { createAssetPriceLookup, AssetPricesError } from "./asset-prices.js";
 import { tokenDiscoveryQuerySchema } from "@safu/core/token-discovery";
 import { discoverTokens, supportsTokenDiscovery, TokenDiscoveryError } from "./token-discovery.js";
 import {
@@ -348,6 +350,7 @@ type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
   safeImportFetch?: typeof fetch;
   tokenDiscoveryFetch?: typeof fetch;
+  assetPricesFetch?: typeof fetch;
   functionSignaturesFetch?: typeof fetch;
   contractAbiFetch?: typeof fetch;
   contractAbiClientFactory?: (chain: ConfiguredChain, signal: AbortSignal) => ContractAbiClient;
@@ -507,6 +510,10 @@ export function createApp(options: AppOptions = {}) {
       }));
   const tokenClientFactory =
     options.tokenClientFactory ?? ((chain, signal) => createTokenClient(chain.rpcUrl, signal));
+  const lookupAssetPrices = createAssetPriceLookup({
+    fetcher: options.assetPricesFetch ?? fetch,
+    now,
+  });
   const lookupContractAbi = createContractAbiLookup({
     fetcher: options.contractAbiFetch ?? fetch,
     now,
@@ -530,13 +537,19 @@ export function createApp(options: AppOptions = {}) {
   async function withRead(
     context: ServiceContext,
     action: (signal: AbortSignal) => Promise<Response>,
-    category: "rpc" | "discovery" | "token-discovery" | "simulation" | "job" = "rpc",
+    category:
+      | "rpc"
+      | "discovery"
+      | "token-discovery"
+      | "asset-prices"
+      | "simulation"
+      | "job" = "rpc",
     onTimeout?: () => Response,
   ) {
     const rates =
       category === "job"
         ? jobReadRates
-        : category === "rpc"
+        : category === "rpc" || category === "asset-prices"
           ? rpcRates
           : category === "discovery"
             ? discoveryRates
@@ -551,7 +564,8 @@ export function createApp(options: AppOptions = {}) {
           : category === "token-discovery"
             ? MAX_TOKEN_DISCOVERY_PER_MINUTE
             : MAX_READS_PER_MINUTE;
-    const indexed = category === "discovery" || category === "token-discovery";
+    const indexed =
+      category === "discovery" || category === "token-discovery" || category === "asset-prices";
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
     const previous = rates.get(ip);
@@ -626,6 +640,8 @@ export function createApp(options: AppOptions = {}) {
         },
         422,
       );
+    if (error instanceof AssetPricesError)
+      return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof TokenDiscoveryError)
       return context.json({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof ContractAbiLookupError || error instanceof FunctionSignatureLookupError)
@@ -696,7 +712,34 @@ export function createApp(options: AppOptions = {}) {
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
     if (context.env.SAFE_IMPORT_JOBS) context.header("X-Safu-Background-Imports", "1");
+    if (context.env.ALCHEMY_API_KEY) context.header("X-Safu-Asset-Prices", "1");
     return context.json(configuredChainsSchema.parse({ chains }));
+  });
+  app.get("/api/asset-prices", (context) => {
+    const query = z
+      .strictObject({
+        chainId: z.tuple([chainKey]).transform(([value]) => Number(value)),
+        token: z.array(z.string().max(42)).max(16).optional(),
+        native: z.tuple([z.literal("true")]).optional(),
+      })
+      .parse(context.req.queries());
+    const request = assetPricesRequestSchema.parse({
+      chainId: query.chainId,
+      tokens: query.token ?? [],
+      native: query.native !== undefined,
+    });
+    selectedChain(context, request.chainId);
+    const catalog = alchemyChains.find((chain) => chain.chainId === request.chainId);
+    // Do not assign real-market prices to test-network currencies or contracts.
+    const network = catalog?.slug.endsWith("-mainnet") ? catalog.slug : undefined;
+    return withRead(
+      context,
+      async (signal) =>
+        context.json(
+          await lookupAssetPrices(request, context.env.ALCHEMY_API_KEY, network, signal),
+        ),
+      "asset-prices",
+    );
   });
   app.get("/api/token-discovery", (context) => {
     const query = z

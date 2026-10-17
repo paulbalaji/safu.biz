@@ -46,6 +46,10 @@
     "./decoding-evidence": {
       "types": "./dist/decoding-evidence.d.ts",
       "import": "./dist/decoding-evidence.js"
+    },
+    "./asset-prices": {
+      "types": "./dist/asset-prices.d.ts",
+      "import": "./dist/asset-prices.js"
     }
   },
   "scripts": {

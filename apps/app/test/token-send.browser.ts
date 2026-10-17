@@ -2,6 +2,7 @@ import {
   revealTokenReviewDetails,
   revealExactTransactionFields,
   openTransactionAction,
+  openOnchainDetails,
 } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
@@ -526,6 +527,7 @@ try {
     (await details(token).getByTestId("token-exact-balance").innerText()).trim(),
     "0.000000000007",
   );
+  await openOnchainDetails(details(token));
   assert.equal(
     (await details(token).getByTestId("token-base-units").innerText()).trim(),
     "7000000 base units.",

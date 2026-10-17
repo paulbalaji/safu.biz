@@ -19,6 +19,11 @@ verification gates. It does not attest a deployed public-chain account.
   Manual import retains its form and values after refused/cancelled reads, with
   navigation only after validated success. Unavailable-account retry retains the
   complete requested destination.
+  Account spacing fits short desktop views where content permits. Modal backdrop
+  cancellation preserves existing focus and approval-loss guards. Transaction
+  chevrons expand inline; exact asset metadata has a secondary disclosure.
+  Recent address-scoped Alchemy quotes provide optional USD holdings estimates,
+  with unsupported, invalid or stale prices omitted. Pricing is advisory only.
   Native, tracked and discovered assets share one compact table with full-width
   exact details and secondary management. Standard decoded row summaries, numeric
   nonce ordering and snapshot-qualified position labels replace generic raw rows.

@@ -17,6 +17,24 @@ currency or currently observed tokens; changing the asset preserves the recipien
 but clears amount and calldata. Explicit preparation errors reveal the nearby
 Review action above fixed mobile navigation without moving focus.
 
+Dialogs close on a backdrop click, Escape or their close control. Dismissing a
+review-exit confirmation stays in the review and keeps its approvals. Clicks in
+dialog padding and drags across the boundary do not dismiss it. Wallet artwork is
+bundled locally; announced names and logos do not authenticate extensions.
+
+Transaction chevrons expand evidence inline without leaving the queue or history.
+Nonce links open the transaction URL, and modified clicks on the chevron retain
+native link behavior. Exact asset units, precision and observation blocks sit in
+an additional Onchain details disclosure.
+
+Where Alchemy has a recent quote, holdings show an indicative USD value below
+the balance. Token prices match the chain and full contract address; native
+prices use a fixed mainnet currency mapping. Missing, ambiguous, future or stale
+quotes leave the fiat value absent. Testnet currencies do not inherit mainnet
+prices. Quotes expire after 15 minutes and never authorize signing or execution.
+Pricing uses the existing server-side secret, bounded request admission, a short
+cache and strict response limits; the browser receives no provider credential.
+
 ## Account and transaction URLs
 
 Account addresses always include the decimal chain ID:

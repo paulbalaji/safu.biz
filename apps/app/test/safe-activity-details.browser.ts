@@ -187,6 +187,12 @@ async function frames(tab: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function revealActivityData(tab: Page) {
+  const disclosure = tab.getByTestId("activity-transaction-data");
+  if ((await disclosure.getAttribute("open")) === null)
+    await disclosure.locator(":scope > summary").click();
+  await tab.getByTestId("review-data").waitFor();
+}
 async function storage(tab: Page) {
   return tab.evaluate(
     (keys) => ({
@@ -308,13 +314,29 @@ async function runViewport(width: number) {
     tab.locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`);
   const transferRow = rowFor(transfer),
     transferButton = transferRow.getByTestId("toggle-activity-details");
+  const queueUrl = tab.url();
   await transferButton.focus();
   await tab.keyboard.press("Enter");
   await tab.getByTestId("activity-calldata-details").waitFor();
   assert.equal(await transferButton.getAttribute("aria-expanded"), "true");
+  assert.equal(tab.url(), queueUrl, "Inline expansion preserves the queue URL");
+  assert.equal(await tab.getByTestId("activity-tab-pending").isVisible(), true);
+  assert.equal(
+    await tab.getByTestId("safe-activity-row").count(),
+    6,
+    "Other queue and history rows remain available",
+  );
   const control = await transferButton.getAttribute("aria-controls");
   assert.equal(await tab.getByTestId("activity-calldata-details").getAttribute("id"), control);
   assert.equal(await tab.getByTestId("explanation-action").textContent(), "Transfer call");
+  assert.equal(await tab.getByTestId("review-to").isVisible(), false);
+  assert.equal(await tab.getByTestId("activity-details-hash").isVisible(), false);
+  const dataSummary = tab.getByTestId("activity-transaction-data").locator(":scope > summary");
+  const summaryBox = await dataSummary.boundingBox();
+  assert.ok(summaryBox && summaryBox.height >= 44, "Transaction data has a readable touch target");
+  await dataSummary.focus();
+  await tab.keyboard.press("Enter");
+  assert.equal(await tab.getByTestId("review-to").isVisible(), true);
   await Promise.all(
     Object.entries(transfer.transaction).map(async ([field, value]) => {
       const locator = tab.getByTestId(`review-${field}`);
@@ -326,11 +348,12 @@ async function runViewport(width: number) {
   );
   assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
   await tab.screenshot({ path: resolve(reportDirectory, `transfer-${width}.png`), fullPage: true });
-  await openActivityCategory(tab);
+  await transferButton.click();
   assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
   await rowFor(approval).getByTestId("toggle-activity-details").click();
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 1);
-  assert.equal(await transferRow.count(), 0, "The linked transaction has its own page");
+  assert.equal(await transferRow.count(), 1, "Inline expansion retains the other queue rows");
+  assert.equal(tab.url(), queueUrl);
   assert.match(
     await tab.getByTestId("activity-calldata-details").innerText(),
     /Amount or token ID/,
@@ -361,6 +384,8 @@ async function runViewport(width: number) {
   await openActivityCategory(tab, "history");
   await rowFor(forged).getByTestId("toggle-activity-details").click();
   await tab.getByTestId("activity-details-refusal").waitFor();
+  assert.equal(await tab.getByTestId("review-data").isVisible(), false);
+  await revealActivityData(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("transaction-explanation").count(), 0);
   await openActivityCategory(tab);
@@ -383,6 +408,14 @@ async function runViewport(width: number) {
     before,
     "Reading leaves bookmarks, snapshots and accepted hash unchanged",
   );
+  await transferRow.locator("a.safe-activity-nonce").click();
+  assert.equal(
+    new URL(tab.url()).pathname.endsWith(transfer.safeTxHash),
+    true,
+    "The nonce link opens the shareable transaction page",
+  );
+  assert.equal(await tab.getByTestId("activity-tab-pending").count(), 0);
+  assert.equal(ledger.length, requestsBefore, "Opening retained transaction URLs is offline");
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 1, `No horizontal overflow at ${width}: ${overflow}`);
   const writer = await context.newPage();
@@ -401,6 +434,7 @@ async function runViewport(width: number) {
     { activityKey, initialPages, safe, otherSafe },
   );
   await tab.getByTestId("activity-details-refusal").waitFor();
+  await revealActivityData(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
   assert.equal(

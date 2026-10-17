@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { chromium, webkit, type Page } from "playwright";
 import { createProposal, parseProposal, safeTypedData } from "@safu/core";
 import { numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -77,6 +77,15 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
     await previous;
     await action(value);
   }, Promise.resolve());
+}
+async function dismissBackdrop(page: Page, testId: string) {
+  const dialog = page.getByTestId(testId);
+  await dialog.waitFor();
+  const bounds = await dialog.boundingBox();
+  assert.ok(bounds, "Open dialog has native bounds");
+  assert.ok(bounds.x > 2 || bounds.y > 2, "Backdrop point is outside the dialog");
+  await page.mouse.click(2, 2);
+  await dialog.waitFor({ state: "hidden" });
 }
 try {
   await serial([chromium, webkit], async (engine) => {
@@ -261,6 +270,13 @@ try {
             await receive.evaluate((element) => element === document.activeElement),
             true,
           );
+          await receive.click();
+          await dismissBackdrop(page, "receive-dialog");
+          assert.equal(
+            await receive.evaluate((element) => element === document.activeElement),
+            true,
+            "Backdrop dismissal returns focus to Receive",
+          );
           const trigger = page.getByTestId("new-transaction");
           await trigger.click();
           await page.getByTestId("new-transaction-dialog").waitFor();
@@ -277,6 +293,13 @@ try {
           assert.equal(
             await trigger.evaluate((element) => element === document.activeElement),
             true,
+          );
+          await trigger.click();
+          await dismissBackdrop(page, "new-transaction-dialog");
+          assert.equal(
+            await trigger.evaluate((element) => element === document.activeElement),
+            true,
+            "Backdrop dismissal returns focus to New transaction",
           );
           assert.equal(calls.length, initialReads, "Dialogs do not make API calls");
           await trigger.click();
@@ -309,13 +332,20 @@ try {
               );
               await invoker.click();
               await page.getByTestId("review-exit-dialog").waitFor();
-              await page.getByTestId("stay-on-review").click();
+              if (destination === "overview" || destination === "new")
+                await dismissBackdrop(page, "review-exit-dialog");
+              else await page.getByTestId("stay-on-review").click();
               assert.equal(
                 await invoker.evaluate((element) => element === document.activeElement),
                 true,
               );
               await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
               assert.equal(await page.getByTestId("transaction-review").isVisible(), true);
+              assert.equal(
+                (await page.getByTestId("proposal-hash").textContent())?.trim(),
+                proposal.safeTxHash,
+                "Cancelling navigation preserves the reviewed proposal and approvals",
+              );
             },
           );
           assert.equal(calls.length, afterReviewReads, "Cancelled review navigation adds no reads");
@@ -335,6 +365,7 @@ try {
             totalReads: calls.length,
             sectionNavigationReads: 0,
             dialogReads: 0,
+            backdropDismissals: 4,
             protectedDestinations: 5,
           });
         } finally {

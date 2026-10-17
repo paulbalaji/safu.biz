@@ -1,8 +1,8 @@
 .tracked-tokens {
-  margin-block: 18px;
+  margin-block: 12px;
   border: 1px solid var(--line);
   background: var(--paper);
-  padding: 22px;
+  padding: 18px;
   min-width: 0;
 }
 .tracked-token-heading {
@@ -24,11 +24,11 @@
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  margin-top: 20px;
+  margin-top: 12px;
   text-align: left;
 }
 .tracked-token-table th {
-  padding: 0 8px 10px;
+  padding: 0 8px 8px;
   font-size: 10px;
   font-weight: 400;
   color: var(--muted);
@@ -43,7 +43,7 @@
   text-align: right;
 }
 .tracked-token-table td {
-  padding: 14px 8px;
+  padding: 10px 8px;
   border-top: 1px solid var(--line);
   vertical-align: middle;
   overflow-wrap: anywhere;
@@ -90,7 +90,7 @@
 }
 .tracked-token-contract code {
   display: block;
-  margin-top: 8px;
+  margin-top: 0;
   font: 10px/1.7 var(--mono);
   overflow-wrap: anywhere;
 }
@@ -127,6 +127,22 @@
     10px/1.6 Arial,
     sans-serif;
   color: var(--muted);
+}
+.tracked-token-fiat {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.asset-onchain-details {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.asset-onchain-details > summary {
+  width: fit-content;
+  cursor: pointer;
 }
 .tracked-token-actions {
   display: flex;
@@ -232,6 +248,18 @@
   margin-top: 12px;
 }
 @media (max-width: 620px) {
+  .asset-onchain-details > summary {
+    min-height: 44px;
+    padding-block: 13px;
+  }
+  .tracked-token-tools > button,
+  .tracked-token-details-trigger,
+  .tracked-token-actions > :is(.button, .text-button) {
+    min-height: 44px;
+  }
+  .tracked-token-tools > .icon-button {
+    min-width: 44px;
+  }
   .tracked-token-actions {
     flex-direction: column;
     align-items: flex-end;

@@ -8,8 +8,10 @@ import {
 } from "@safu/core";
 import { formatUnits } from "viem";
 import type { TokenDiscoveryPage } from "@safu/core/token-discovery";
+import type { AssetPricesResponse } from "@safu/core/asset-prices";
 import { AppError } from "../api.js";
 import { assetBalanceLabel } from "../asset-format.js";
+import { assetUsdLabel, useAssetPrices } from "../asset-prices.js";
 import type { NativeCurrency } from "../proposals.js";
 import { Icon } from "../Icon.js";
 import {
@@ -35,6 +37,27 @@ export interface TokenReadCache {
   hidden?: readonly string[];
 }
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+function AssetFiat({
+  balance,
+  decimals,
+  quote,
+}: {
+  balance: string;
+  decimals: number;
+  quote: AssetPricesResponse["quotes"][number] | undefined;
+}) {
+  const value = assetUsdLabel(balance, decimals, quote);
+  return value && quote?.observedAt ? (
+    <span
+      className="tracked-token-fiat"
+      data-testid="asset-usd-value"
+      title={`Indicative USD value. Alchemy price observed ${new Date(quote.observedAt).toLocaleString()}.`}
+    >
+      {value}
+    </span>
+  ) : null;
+}
 
 export function useTrackedTokenPreferences() {
   const [stored] = useState(() => loadTrackedTokens());
@@ -172,6 +195,13 @@ export function TrackedTokens({
     readCache,
     !disabled && visible,
     refresh,
+  );
+  const prices = useAssetPrices(
+    safe.chainId,
+    observedTokens.map((entry) => entry.token),
+    nativeAsset !== undefined,
+    !disabled && visible,
+    revision,
   );
 
   function refreshAssets() {
@@ -343,6 +373,13 @@ export function TrackedTokens({
                           ? "Loading…"
                           : "Unavailable"}
                     </div>
+                    {nativeSnapshot && (
+                      <AssetFiat
+                        balance={nativeSnapshot.balance}
+                        decimals={nativeAsset.currency.nativeCurrencyDecimals}
+                        quote={prices.find((quote) => quote.token === null)}
+                      />
+                    )}
                   </td>
                   <td>
                     <div className="tracked-token-actions">
@@ -378,8 +415,13 @@ export function TrackedTokens({
                             )}{" "}
                             {nativeAsset.currency.nativeCurrencySymbol}
                           </p>
-                          <p data-testid="native-base-units">{nativeSnapshot.balance} base units</p>
-                          <p>Observed at block {nativeSnapshot.blockNumber}</p>
+                          <details className="asset-onchain-details">
+                            <summary>Onchain details</summary>
+                            <p data-testid="native-base-units">
+                              {nativeSnapshot.balance} base units
+                            </p>
+                            <p>Observed at block {nativeSnapshot.blockNumber}</p>
+                          </details>
                         </>
                       ) : (
                         <p>
@@ -448,6 +490,13 @@ export function TrackedTokens({
                             : "Loading…"}
                         {snapshot && !usable && <small>Balance or decimals unavailable.</small>}
                       </div>
+                      {snapshot && snapshot.balance !== null && snapshot.decimals !== null && (
+                        <AssetFiat
+                          balance={snapshot.balance}
+                          decimals={snapshot.decimals}
+                          quote={prices.find((quote) => quote.token === entry.token)}
+                        />
+                      )}
                     </td>
                     <td>
                       <div className="tracked-token-actions">
@@ -486,21 +535,24 @@ export function TrackedTokens({
                                 {formatUnits(BigInt(snapshot.balance), snapshot.decimals)}
                               </p>
                             )}
-                            <p className="tracked-token-observed">
-                              {snapshot.symbol
-                                ? "Contract-reported symbol."
-                                : "Symbol unavailable."}{" "}
-                              {snapshot.decimals === null
-                                ? "Decimals unavailable."
-                                : `${snapshot.decimals} decimals.`}
-                              {snapshot.balance !== null && (
-                                <span data-testid="token-base-units">
-                                  {" "}
-                                  {snapshot.balance} base units.
-                                </span>
-                              )}
-                            </p>
-                            <p>Observed at block {snapshot.blockNumber}</p>
+                            <details className="asset-onchain-details">
+                              <summary>Onchain details</summary>
+                              <p className="tracked-token-observed">
+                                {snapshot.symbol
+                                  ? "Contract-reported symbol."
+                                  : "Symbol unavailable."}{" "}
+                                {snapshot.decimals === null
+                                  ? "Decimals unavailable."
+                                  : `${snapshot.decimals} decimals.`}
+                                {snapshot.balance !== null && (
+                                  <span data-testid="token-base-units">
+                                    {" "}
+                                    {snapshot.balance} base units.
+                                  </span>
+                                )}
+                              </p>
+                              <p>Observed at block {snapshot.blockNumber}</p>
+                            </details>
                           </>
                         )}
                         <div className="tracked-token-management">

@@ -1,3 +1,4 @@
+import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useRef } from "react";
 import "./ReviewExitDialog.css";
 
@@ -18,8 +19,10 @@ export function ReviewExitDialog({ onStay, onLeave }: { onStay(): void; onLeave(
     restoreFocus.current = true;
     onStay();
   }
+  const backdrop = useDialogBackdrop(stay);
   return (
     <dialog
+      {...backdrop}
       ref={dialog}
       className="review-exit-dialog"
       data-testid="review-exit-dialog"
