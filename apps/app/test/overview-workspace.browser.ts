@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,10 +75,10 @@ const submittedAt = new Date(clockNow - 120_000).toISOString();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
 const nativeModes = requestedNativeMode
   ? [requestedNativeMode]
-  : ["zero", "dust", "large", "clock"];
+  : ["zero", "dust", "large", "clock", "long", "warning"];
 assert.ok(
-  nativeModes.every((mode) => ["zero", "dust", "large", "clock"].includes(mode)),
-  "Expected zero, dust, large or clock fixture",
+  nativeModes.every((mode) => ["zero", "dust", "large", "clock", "long", "warning"].includes(mode)),
+  "Expected zero, dust, large, clock, long or warning fixture",
 );
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -93,17 +93,26 @@ try {
     await serial([chromium, webkit], async (engine) => {
       const browser = await engine.launch({ headless: true });
       try {
-        await serial(nativeMode === "clock" ? [390] : [320, 390, 768, 1280], async (width) => {
+        const widths = ["long", "warning"].includes(nativeMode)
+          ? [320, 390]
+          : nativeMode === "clock"
+            ? [390]
+            : [320, 390, 768, 1280];
+        await serial(widths, async (width) => {
           const context = await browser.newContext({ viewport: { width, height: 900 } });
           const errors: string[] = [],
             reads: string[] = [];
+          const safeName =
+            nativeMode === "long"
+              ? "Treasury for Research, Operations and Community Grants"
+              : "Treasury";
           await context.addInitScript(
-            ({ safe: selectedSafe, tokens: selectedTokens }) => {
+            ({ safe: selectedSafe, tokens: selectedTokens, name, warning, hash }) => {
               localStorage.setItem(
                 "safu.saved-safes.v1",
                 JSON.stringify({
                   schemaVersion: "safu.saved-safes.v1",
-                  safes: [{ chainId: 1, safe: selectedSafe, name: "Treasury" }],
+                  safes: [{ chainId: 1, safe: selectedSafe, name }],
                 }),
               );
               localStorage.setItem(
@@ -117,8 +126,22 @@ try {
                   })),
                 }),
               );
+              if (warning) {
+                const setItem = Storage.prototype.setItem;
+                Storage.prototype.setItem = function (key, value) {
+                  if (key === "safu.safe-activity.v1" && value.includes(hash))
+                    throw new DOMException("Synthetic full storage", "QuotaExceededError");
+                  setItem.call(this, key, value);
+                };
+              }
             },
-            { safe, tokens },
+            {
+              safe,
+              tokens,
+              name: safeName,
+              warning: nativeMode === "warning",
+              hash: proposal.safeTxHash,
+            },
           );
           await context.route("**/*", async (route) => {
             const url = new URL(route.request().url());
@@ -147,8 +170,13 @@ try {
                   version: "1.5.0",
                   nonce: "7",
                   blockNumber: "123",
-                  owners: [safe],
-                  threshold: 1,
+                  owners:
+                    nativeMode === "long"
+                      ? Array.from({ length: 5 }, (_, n) =>
+                          getAddress(numberToHex(n + 101, { size: 20 })),
+                        )
+                      : [safe],
+                  threshold: nativeMode === "long" ? 3 : 1,
                 },
               });
             if (url.pathname === "/api/balance")
@@ -232,18 +260,23 @@ try {
           await page
             .getByText("Partial value · 1 asset without a current price or balance")
             .waitFor();
-          await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
-          await page.locator(".overview-pending-row time").filter({ hasText: "2m ago" }).waitFor();
-          assert.equal(
-            await page.locator(".overview-pending-row time").getAttribute("datetime"),
-            submittedAt,
-          );
-          if (width <= 600) {
-            const pending = await page.locator(".overview-pending-row").boundingBox();
-            assert.ok(
-              pending && pending.y + pending.height < 830,
-              "Pending preview is visible above fixed navigation",
+          if (nativeMode !== "warning") {
+            await page.locator(".overview-pending-row").filter({ hasText: "2 TOKEN1" }).waitFor();
+            await page
+              .locator(".overview-pending-row time")
+              .filter({ hasText: "2m ago" })
+              .waitFor();
+            assert.equal(
+              await page.locator(".overview-pending-row time").getAttribute("datetime"),
+              submittedAt,
             );
+            if (width <= 600) {
+              const pending = await page.locator(".overview-pending-row").boundingBox();
+              assert.ok(
+                pending && pending.y + pending.height < 830,
+                "Pending preview is visible above fixed navigation",
+              );
+            }
           }
           const assetRows = page.locator(
             '[data-testid="token-row"], [data-testid="native-asset-row"]',
@@ -278,11 +311,113 @@ try {
           await page.waitForFunction(
             () => !document.body.textContent?.includes("Importing transaction pages:"),
           );
+          if (nativeMode === "warning") {
+            const warning = page.getByTestId("activity-recovery");
+            await warning
+              .filter({ hasText: "Storage could not be updated; download it before continuing" })
+              .waitFor();
+            assert.equal(await warning.getAttribute("class"), "message");
+            await warning.getByRole("button", { name: /download/i }).waitFor();
+            assert(
+              await warning.evaluate((element) => element.scrollHeight <= element.clientHeight),
+            );
+          }
+          assert.equal(
+            reads.filter((path) => path === "/api/token").length,
+            8,
+            "Existing eight-token read ledger",
+          );
+          assert.deepEqual(
+            [...reads].sort(),
+            [
+              "/api/chains",
+              "/api/safe",
+              "/api/balance",
+              "/api/token-discovery",
+              "/api/asset-prices",
+              ...tokens.map(() => "/api/token"),
+              ...Array.from({ length: nativeMode === "warning" ? 1 : 2 }, () => "/api/safe-import"),
+            ].sort(),
+            "Initial reads retain the exact account, asset and import ledger",
+          );
+          if (width <= 620) {
+            assert.equal(await page.getByTestId("safe-picker-trigger").textContent(), safeName);
+            assert.equal(
+              await page.locator(".safe-context-threshold").textContent(),
+              nativeMode === "long" ? "3 / 5 owners" : "1 / 1 owners",
+            );
+            assert.equal(await page.getByTestId("safe-nonce").textContent(), "7");
+            assert.equal(await page.locator(".account-navigation > :is(button,a)").count(), 5);
+            const contextBox = await page.getByTestId("safe-context").boundingBox();
+            const portfolioBox = await page.getByTestId("overview-portfolio").boundingBox();
+            const firstAsset = await assetRows.first().boundingBox();
+            const nav = await page.locator(".account-navigation").boundingBox();
+            assert(contextBox && portfolioBox && firstAsset && nav);
+            assert(contextBox.y + contextBox.height <= portfolioBox.y);
+            const name = await page.getByTestId("safe-picker-trigger").boundingBox();
+            const action = await page.getByTestId("new-transaction").boundingBox();
+            assert(
+              name && action && name.x + name.width <= action.x,
+              "Identity and New do not overlap",
+            );
+            if (!["long", "warning"].includes(nativeMode)) {
+              assert(
+                portfolioBox.y <= 260,
+                `Portfolio starts within compact mobile budget: ${portfolioBox.y}`,
+              );
+              assert(
+                firstAsset.y + firstAsset.height < nav.y,
+                `First asset clears fixed navigation: ${JSON.stringify({ firstAsset, nav })}`,
+              );
+            }
+            await serial(
+              [
+                page.getByRole("button", { name: "Your Safes", exact: true }),
+                page.getByTestId("new-transaction"),
+                page.getByTestId("send-transaction"),
+                page.getByTestId("receive-transaction"),
+              ],
+              async (control) => {
+                await control.focus();
+                const box = await control.boundingBox();
+                assert(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 1);
+                assert(
+                  box.y >= 0 && box.y + box.height < nav.y,
+                  "Keyboard focused control clears fixed navigation",
+                );
+              },
+            );
+            await page.getByTestId("new-transaction").focus();
+            await page.keyboard.press("Enter");
+            await page.getByRole("dialog").waitFor();
+            await page.keyboard.press("Escape");
+            assert.equal(
+              await page
+                .getByTestId("new-transaction")
+                .evaluate((element) => element === document.activeElement),
+              true,
+            );
+            await page.getByTestId("safe-picker-trigger").focus();
+            await page.keyboard.press("Enter");
+            await page.getByRole("dialog").getByTitle(safe, { exact: true }).waitFor();
+            await page.keyboard.press("Escape");
+            assert.equal(
+              await page
+                .getByTestId("safe-picker-trigger")
+                .evaluate((element) => element === document.activeElement),
+              true,
+            );
+            await page.evaluate(() => scrollTo(0, 0));
+          }
           const geometry = await page.evaluate(() => ({
             viewport: innerWidth,
             width: document.documentElement.scrollWidth,
             height: document.documentElement.scrollHeight,
             bottom: document.querySelector(".overview-workspace")?.getBoundingClientRect().bottom,
+            portfolioY: document.querySelector(".overview-portfolio")?.getBoundingClientRect().top,
+            firstAssetBottom: document
+              .querySelector('[data-testid="token-row"], [data-testid="native-asset-row"]')
+              ?.getBoundingClientRect().bottom,
           }));
           assert.ok(
             geometry.width <= geometry.viewport + 1,
@@ -396,11 +531,27 @@ try {
           );
           await page.getByTestId("receive-transaction").click();
           await page.getByRole("dialog").waitFor();
+          assert.equal(await page.getByTestId("receive-address").textContent(), safe);
           await page.keyboard.press("Escape");
-          await page.locator(".overview-pending-row").click();
-          await page.waitForURL(new RegExp(proposal.safeTxHash));
+          assert.equal(
+            await page
+              .getByTestId("receive-transaction")
+              .evaluate((element) => element === document.activeElement),
+            true,
+          );
+          if (nativeMode !== "warning") {
+            await page.locator(".overview-pending-row").click();
+            await page.waitForURL(new RegExp(proposal.safeTxHash));
+          }
           assert.deepEqual(errors, []);
-          evidence.push({ engine: engine.name(), nativeMode, width, geometry, tokenReads: before });
+          evidence.push({
+            engine: engine.name(),
+            nativeMode,
+            width,
+            geometry,
+            tokenReads: before,
+            reads,
+          });
           await context.close();
         });
       } finally {
@@ -408,6 +559,7 @@ try {
       }
     });
   });
+  await writeFile(resolve(output, "results.json"), JSON.stringify(evidence, null, 2) + "\n");
   console.log(JSON.stringify(evidence, null, 2));
 } finally {
   server.close();

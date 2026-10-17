@@ -254,3 +254,39 @@
     scroll-margin-block: 88px;
   }
 }
+
+@media (max-width: 620px) {
+  .overview-workspace {
+    gap: 10px;
+  }
+  .overview-portfolio {
+    padding: 12px;
+  }
+  .overview-portfolio-value {
+    margin-top: 6px;
+  }
+  .overview-portfolio-actions {
+    margin-top: 10px;
+  }
+  .overview-portfolio-actions .button {
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+  .overview-native-balance {
+    width: auto;
+    margin-left: auto;
+  }
+  .overview-workspace .overview-holdings,
+  .overview-pending {
+    padding: 12px;
+  }
+  .overview-pending-row {
+    padding-block: 10px;
+  }
+  .overview-queue-link {
+    margin-top: 10px;
+  }
+  .overview-import-complete {
+    margin-bottom: 4px;
+  }
+}
