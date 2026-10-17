@@ -23,6 +23,7 @@ import {
   type RetainedPageReference,
 } from "@safu/core/retained-imports";
 import type { SafeImportPage } from "@safu/core/safe-import";
+import { retainedArchiveByteLength } from "./retained-import-bytes.js";
 
 interface StoredPage {
   digest: string;
@@ -67,7 +68,6 @@ class ArchiveFailure extends Error {
   }
 }
 const encoder = new TextEncoder();
-const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 const sameScope = (a: RetainedImportScope, b: RetainedImportScope) =>
   a.chainId === b.chainId && a.safe === b.safe;
 function response(value: unknown, status = 200): Response {
@@ -285,7 +285,8 @@ export class RetainedImportController {
         pages: [],
       };
       const next = { ...state, captures: [...state.captures, created] };
-      if (bytes(next) > LIMITS.storedBytes) throw new ArchiveFailure(413, "retained_storage_limit");
+      if (retainedArchiveByteLength(next, next.proposals) > LIMITS.storedBytes)
+        throw new ArchiveFailure(413, "retained_storage_limit");
       signal.throwIfAborted();
       await values.write(next);
       return created;
@@ -364,7 +365,10 @@ export class RetainedImportController {
         captures: state.captures.map((entry) => (entry.captureId === captureId ? updated : entry)),
         proposals: [...proposals.values()],
       };
-      if (next.proposals.length > LIMITS.proposals || bytes(next) > LIMITS.storedBytes)
+      if (
+        next.proposals.length > LIMITS.proposals ||
+        retainedArchiveByteLength(next, next.proposals) > LIMITS.storedBytes
+      )
         throw new ArchiveFailure(413, "retained_storage_limit");
       request.signal.throwIfAborted();
       await values.write(next);

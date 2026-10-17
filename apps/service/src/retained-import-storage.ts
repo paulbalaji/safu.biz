@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { ownerSignatureSchema, proposalSchema } from "@safu/core";
+import { MAX_CALLDATA_BYTES, ownerSignatureSchema, proposalSchema } from "@safu/core";
 import { SAFE_IMPORT_LIMITS } from "@safu/core/safe-import";
-import { zeroAddress, type Address } from "viem";
+import { zeroAddress, type Address, type Hex } from "viem";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
   retainedCaptureIdSchema,
@@ -17,12 +17,26 @@ import type {
   RetainedImportArchive,
   RetainedImportStorage,
 } from "./retained-imports.js";
+import { retainedArchiveByteLength } from "./retained-import-bytes.js";
 
 type Database = Pick<DurableObjectStorage, "get" | "put" | "delete">;
 // Ingress admits canonical proposals, while public page/exact reads recheck the
 // selected proposal hashes. Structural storage validation avoids rehashing every
 // unrelated proposal on each transaction and alarm-scheduling read.
 const storedProposalSchema = z.strictObject(proposalSchema.shape);
+// Stored calldata is already normalized at ingress. Preserve its bytes without
+// rebuilding every unrelated transaction's large hex string on each read.
+const storedProposalReadSchema = storedProposalSchema.safeExtend({
+  transaction: storedProposalSchema.shape.transaction.safeExtend({
+    data: z.custom<Hex>(
+      (value) =>
+        typeof value === "string" &&
+        value.length <= 2 + MAX_CALLDATA_BYTES * 2 &&
+        value.length % 2 === 0 &&
+        /^0x[0-9a-f]*(?![\s\S])/.test(value),
+    ),
+  }),
+});
 const INDEX = "retained-imports:index:v1";
 const bounded = <T extends z.ZodType>(schema: T, maximum: number) =>
   z
@@ -106,7 +120,7 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
   // At most 120 records; the index and two capture records were read separately.
   const values = keys.length ? await database.get<unknown>(keys) : new Map<string, unknown>();
   const proposals = saved.proposals.map((hash) => {
-    const proposal = storedProposalSchema.parse(required(values, proposalKey(hash)));
+    const proposal = storedProposalReadSchema.parse(required(values, proposalKey(hash)));
     if (
       proposal.safeTxHash !== hash ||
       proposal.chainId !== saved.scope.chainId ||
@@ -136,7 +150,8 @@ async function read(database: Database): Promise<RetainedImportArchive | undefin
     };
   });
   const state = { scope: saved.scope, captures: retained, proposals };
-  if (encodedBytes(state) > LIMITS.storedBytes) throw new Error("Retained import storage limit");
+  if (retainedArchiveByteLength(state, proposals) > LIMITS.storedBytes)
+    throw new Error("Retained import storage limit");
   return state;
 }
 function captureMetadata(capture: RetainedCapture) {
@@ -197,7 +212,6 @@ async function write(
     if (oldKeys.length) await database.delete(oldKeys);
     return;
   }
-  if (encodedBytes(state) > LIMITS.storedBytes) throw new Error("Retained import storage limit");
   const metadata = indexSchema.parse({
     schemaVersion: "safu.retained-import-index.v1",
     scope: state.scope,
@@ -241,6 +255,10 @@ async function write(
   for (const proposal of state.proposals)
     if (oldProposals.get(proposal.safeTxHash) !== proposal)
       entries[proposalKey(proposal.safeTxHash)] = storedProposalSchema.parse(proposal);
+  // Changed raw write inputs are counted natively: validation returns different
+  // objects, while only the immutable original transaction identities match.
+  if (retainedArchiveByteLength(state, original?.proposals ?? []) > LIMITS.storedBytes)
+    throw new Error("Retained import storage limit");
   // Never put the aggregate 8 MiB state into one SQLite KV value (provider limit: 2 MB).
   // Proposal, page-reference and capture-metadata records are each comfortably below 1 MiB.
   if (Object.values(entries).some((value) => encodedBytes(value) > LIMITS.requestBytes))

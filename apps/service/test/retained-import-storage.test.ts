@@ -1,8 +1,9 @@
+import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
-import { createProposal, type OwnerSignature } from "@safu/core";
+import { MAX_CALLDATA_BYTES, createProposal, type OwnerSignature } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
-import type { RetainedPageReference } from "@safu/core/retained-imports";
-import { getAddress, zeroAddress } from "viem";
+import { RETAINED_IMPORT_LIMITS, type RetainedPageReference } from "@safu/core/retained-imports";
+import { getAddress, zeroAddress, type Hex } from "viem";
 import { retainedImportStorage } from "../src/retained-import-storage.js";
 import { RetainedImportController } from "../src/retained-imports.js";
 
@@ -191,7 +192,160 @@ async function fixture(sourcePage = page) {
   return { database, storage, post, read };
 }
 
+function calldataSamples(): Hex[] {
+  let seed = 0x7a31c45d;
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  const sizes = [0, 1, MAX_CALLDATA_BYTES, ...Array.from({ length: 24 }, () => next() % 2048)];
+  return sizes.map(
+    (size): Hex =>
+      `0x${Array.from({ length: size }, () => (next() & 255).toString(16).padStart(2, "0")).join(
+        "",
+      )}`,
+  );
+}
+
 describe("retained proposal storage validation boundaries", () => {
+  it.each(["x", "💩"])(
+    "preserves the exact aggregate byte boundary with %s padding",
+    async (unit) => {
+      const canonical = createProposal({
+        ...scope,
+        transaction: { ...selected.transaction, data: `0x${"ab".repeat(MAX_CALLDATA_BYTES)}` },
+      });
+      const f = await fixture({
+        ...page,
+        rows: page.rows.map((row, index) => (index === 0 ? { ...row, proposal: canonical } : row)),
+      });
+      await f.storage.atomic(async (values) => {
+        const state = await values.read();
+        if (!state) throw new Error("Missing aggregate limit fixture");
+        const remaining =
+          RETAINED_IMPORT_LIMITS.storedBytes -
+          Buffer.byteLength(JSON.stringify({ ...state, padding: "" }));
+        const unitBytes = Buffer.byteLength(unit);
+        const padding =
+          unit.repeat(Math.floor(remaining / unitBytes)) + "x".repeat(remaining % unitBytes);
+        const exact = { ...state, padding };
+        expect(Buffer.byteLength(JSON.stringify(exact))).toBe(RETAINED_IMPORT_LIMITS.storedBytes);
+        await values.write(exact);
+      });
+      const before = structuredClone(f.database.records);
+      await expect(
+        f.storage.atomic(async (values) => {
+          const state = await values.read();
+          if (!state) throw new Error("Missing aggregate limit fixture");
+          const remaining =
+            RETAINED_IMPORT_LIMITS.storedBytes -
+            Buffer.byteLength(JSON.stringify({ ...state, padding: "" }));
+          const unitBytes = Buffer.byteLength(unit);
+          const padding =
+            unit.repeat(Math.floor(remaining / unitBytes)) +
+            "x".repeat((remaining % unitBytes) + 1);
+          const oversized = { ...state, padding };
+          expect(Buffer.byteLength(JSON.stringify(oversized))).toBe(
+            RETAINED_IMPORT_LIMITS.storedBytes + 1,
+          );
+          await values.write(oversized);
+        }),
+      ).rejects.toThrow("storage limit");
+      expect(f.database.records).toEqual(before);
+    },
+  );
+
+  it.each(["0xgg", "0xab\n", "0xab\r", "0xab\u2028", "0x0"] as const)(
+    "rejects malformed changed-shard calldata %# before committing any write",
+    async (data) => {
+      const f = await fixture();
+      const before = structuredClone(f.database.records);
+      await expect(
+        f.storage.atomic(async (values) => {
+          const state = await values.read();
+          if (!state) throw new Error("Missing changed shard fixture");
+          await values.write({
+            ...state,
+            proposals: [{ ...selected, transaction: { ...selected.transaction, data } }, neighbor],
+          });
+        }),
+      ).rejects.toThrow();
+      expect(f.database.records).toEqual(before);
+    },
+  );
+
+  it.each(calldataSamples())(
+    "roundtrips canonical calldata %# against the core proposal oracle",
+    async (data) => {
+      const canonical = createProposal({
+        ...scope,
+        transaction: { ...selected.transaction, data },
+      });
+      const f = await fixture({
+        ...page,
+        rows: page.rows.map((row, index) => (index === 0 ? { ...row, proposal: canonical } : row)),
+      });
+      expect((await f.storage.read())?.proposals[0]).toEqual(canonical);
+      const exact = await f.read(`/transactions/${canonical.safeTxHash}`);
+      expect(exact.status).toBe(200);
+      expect(await exact.json()).toMatchObject({ proposal: canonical });
+    },
+  );
+
+  it.each([
+    "0x0",
+    "0xgg",
+    "0xAB",
+    "0xa\n",
+    "0xa\r",
+    "0xa\u2028",
+    `0x${"ab".repeat(MAX_CALLDATA_BYTES + 1)}`,
+    null,
+    42,
+  ])("refuses noncanonical persisted calldata %#", async (data) => {
+    const f = await fixture();
+    f.database.records.set(`retained-imports:proposal:${selected.safeTxHash}`, {
+      ...selected,
+      transaction: { ...selected.transaction, data },
+    });
+    await expect(f.storage.read()).rejects.toThrow();
+    expect((await f.read(`/transactions/${selected.safeTxHash}`)).ok).toBe(false);
+  });
+
+  it("still normalizes valid write calldata and rejects invalid write address checksums", async () => {
+    const f = await fixture();
+    const state = await f.storage.read();
+    if (!state) throw new Error("Missing write validation fixture");
+    const mixedCase = getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdef1234");
+    const valid = createProposal({
+      ...scope,
+      transaction: {
+        ...selected.transaction,
+        to: mixedCase,
+        gasToken: mixedCase,
+        refundReceiver: mixedCase,
+        data: "0xabcdef",
+      },
+    });
+    await f.storage.write({
+      ...state,
+      proposals: [{ ...valid, transaction: { ...valid.transaction, data: "0xABCDEF" } }],
+    });
+    expect((await f.storage.read())?.proposals).toEqual([valid]);
+    const invalid = structuredClone(valid);
+    const candidate = { owner: mixedCase, signature: "0x" } satisfies OwnerSignature;
+    corruptCandidate(candidate, "checksum");
+    invalid.transaction.to = candidate.owner;
+    const before = structuredClone(f.database.records);
+    await expect(f.storage.write({ ...state, proposals: [invalid] })).rejects.toThrow();
+    expect(f.database.records).toEqual(before);
+    await expect(
+      f.storage.atomic(async (values) => {
+        const original = await values.read();
+        if (!original) throw new Error("Missing changed checksum fixture");
+        await values.write({ ...original, proposals: [invalid] });
+      }),
+    ).rejects.toThrow();
+    expect(f.database.records).toEqual(before);
+  });
+
   it("does not rewrite immutable page/proposal shards when sealing a capture", async () => {
     const f = await fixture(pageWithApprovals);
     f.database.writes.length = 0;
