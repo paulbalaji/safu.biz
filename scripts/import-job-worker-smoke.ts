@@ -801,7 +801,13 @@ async function browserConsumer() {
       `[data-testid="safe-activity-row"][data-proposal-hash="${expected.safeTxHash}"]`,
     );
     await importedRow.getByTestId("toggle-activity-details").click();
+    assert.equal(tab.url(), `${origin}${accountPath}/transactions/queue`);
+    assert.equal(await tab.getByTestId("safe-activity-row").count(), 4);
     const details = importedRow.getByTestId("activity-calldata-details");
+    const transactionData = details.getByTestId("activity-transaction-data");
+    assert.equal(await transactionData.getAttribute("open"), null);
+    assert.equal(await details.getByTestId("review-data").isVisible(), false);
+    await transactionData.locator(":scope > summary").click();
     await details.getByTestId("review-data").waitFor();
     await details.getByTestId("transaction-explanation").waitFor();
     const detailsScreenshot = reportPath + ".browser-details-390.png";
@@ -890,6 +896,10 @@ async function browserConsumer() {
       .getByTestId("activity-calldata-details")
       .getByTestId("transaction-explanation")
       .waitFor();
+    assert.equal(tab.url(), `${origin}${accountPath}/transactions/queue`);
+    await importedRow.locator("a.safe-activity-nonce").click();
+    assert.equal(tab.url(), `${origin}${accountPath}/transactions/${expected.safeTxHash}`);
+    await tab.getByTestId("activity-calldata-details").waitFor();
     await readServerExplanation();
     await finishJobReads("before Clear");
     phase = "explicit Clear";
