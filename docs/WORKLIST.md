@@ -98,6 +98,40 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
+- [ ] Complete a route-by-route inventory against Safe's useful account and
+      transaction workflows. Record live, built-only and missing behavior, then
+      close gaps proactively: overview, assets, queue/history, transaction details,
+      approvals/execution, settings, contacts and import/recovery. Compare complete
+      workflows and information hierarchy, not just screenshot spacing. Keep
+      Safu's branding and independent coordination; omit upselling surfaces.
+- [ ] Add a compact transaction audit timeline beside expanded transaction details
+      and Review: creation, signer identities and approval progress, submission,
+      verified execution, timestamps where available and the next required action.
+      Distinguish imported event metadata, cryptographically checked approvals and
+      receipt evidence without repeating verbose source disclaimers. Preserve
+      original signatures/source details in disclosures and never invent missing
+      actors, timestamps or execution outcomes. Reuse existing approval and
+      execution controls, with responsive and refusal coverage. Built locally:
+      the shared Queue/History and Review timeline retains source attribution and
+      dates keyed to exact owner/signature bytes, distinguishes checked signatures
+      and receipts, and keeps full identities/raw signatures in disclosures.
+      Independent core/UI corrective review, 17 focused timeline tests, genuine
+      signature controls and Chromium/WebKit activity and quorum fixtures passed.
+      Protected CI and rollout remain; this is not yet released.
+- [ ] Compact Review around its next action. The default screenshot audit still
+      exposes an unsigned draft preview after a complete quorum, plus a long
+      duplicate owner/import/download panel below execution. Make optional stages
+      secondary when their work is complete, keep checked identities in the audit
+      log and preserve exact-data access, approval-loss guards and all refusals.
+      Put meaning, current approval state and the next action before secondary
+      panels on mobile; qualify current/queued/unsigned/complete/submitted states
+      and keyboard recovery before release.
+- [ ] Add guided cancellation for an unconsumed transaction through a canonical
+      same-nonce, zero-value self-call. Reuse normal Review, signatures, quorum,
+      simulation and checked inclusion; explain competing proposals and the nonce
+      consumed by whichever executes first. Never call local removal rejection.
+      Require independent contract oracles, stale/changed-account refusals, exact
+      links and responsive end-to-end coverage before release.
 - [ ] Qualify one useful public ERC-4626 deployment for a compact observed-vault
       section through the existing personal Alchemy RPC. Preserve exact-block
       conversion, underlying units, partial/unpriced state and receipt overlap;
@@ -214,8 +248,10 @@ the 24 browser cases now include zero, dust and large native balances.
       quorum, nonce and supported signatures. Distinguish absent approval,
       observed nonce blockers, broadcast references and checked receipts; source
       approval candidates and execution flags never establish readiness.
-- [ ] Add a concise transaction timeline with source-qualified creation/signature
-      dates, publication records, checked receipts, failures and replacement conflicts.
+- [ ] Extend the compact transaction audit timeline with production publication
+      records and replacement conflicts after those workflows are activated.
+      Imported creation/signature metadata and checked execution events are built
+      in the timeline milestone above; activation remains separate.
 - [x] Make imported activity easier to scan using existing source dates: compact
       pending ages and History date groups, with an explicit unknown-date state.
       Keep nonce ordering and source provenance; a reported date must not imply a
@@ -286,6 +322,21 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #78 and exact-main checks passed; the verified rollout above includes
       this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
+- [ ] Cache successful fingerprinted app JS/CSS immutably. Four bounded public
+      reads already confirm negotiated Brotli for HTML, JS, CSS and chain metadata;
+      the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
+      app asset responses still require revalidation. Preserve HTML revalidation,
+      API no-store, security headers and missing-file/SPA fallback behavior; verify
+      real Worker responses and repeat navigation before rollout.
+- [ ] Measure transfer and startup costs alongside parser computation: record
+      raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
+      on both production origins, cold/warm route waterfalls and large import/
+      parsing payloads. Confirm platform compression before adding application
+      codecs. Apply Brotli/gzip, smaller route bundles or modern raster formats
+      only to measured consumers; retain SVG for vector logos/icons. Any compressed
+      request or archive must enforce decompressed byte/row limits and bounded
+      CPU. Preserve progressive rendering, cancellation and validation. Compare
+      before/after transfer size and latency on representative mobile connections.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.

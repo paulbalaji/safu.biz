@@ -16,6 +16,19 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- A shared compact audit log is built for expanded Queue/History rows and the
+  Review action sidebar. It shows retained creator/signature dates, recovered
+  approvals and existing submission/checked-outcome state. Imported events remain
+  source-qualified; dates match exact owner/signature hashes, missing or conflicting
+  dates remain unknown, and unbound restored transaction references cannot become
+  checked execution events. The first four events are visible; additional events,
+  full addresses and raw signatures use disclosures. Existing signing, quorum and
+  receipt controls are unchanged and no new reads are added. Independent core/UI
+  corrective review, 17 focused timeline tests and Chromium/WebKit activity and
+  quorum fixtures passed locally. Protected CI and deployment remain. The changed
+  import metadata also requires a refreshed retained-archive qualification source
+  and maximum-size profiles before that separately held backend is activated.
+
 - Overview shows a compact conditional note for competing proposals at one nonce
   and the first gap in the imported pending queue. It uses existing bounded
   observations, preserves three visible summaries and adds no RPC or readiness

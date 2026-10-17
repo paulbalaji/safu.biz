@@ -303,6 +303,14 @@ async function imports(page: Page, count: 1 | 2) {
     count,
   );
   await frames(page);
+  const timeline = page.getByTestId("transaction-timeline");
+  assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), count);
+  assert.equal(await timeline.locator("time").count(), 0, "Files do not invent signing dates");
+  await Promise.all(
+    signatures.slice(0, count).map(async (entry) => {
+      assert.equal(await timeline.getByTitle(entry.owner, { exact: true }).count(), 1);
+    }),
+  );
 }
 async function connect(page: Page, execution: boolean, expected = true) {
   const trigger = execution

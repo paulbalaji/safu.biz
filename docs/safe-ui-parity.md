@@ -34,6 +34,53 @@ and [Setup](https://github.com/safe-global/safe-wallet-monorepo/blob/6d27e4e9713
 Safe's frontend is GPL-3.0. These are workflow references; Safu's MIT components,
 styles, icons and assets are independently implemented.
 
+## Workflow inventory, 17 October 2026
+
+A route or generic contract-call primitive does not establish guided workflow
+parity. The inventory below distinguishes released behavior from work that still
+needs implementation, qualification or rollout. Refer to [STATE](STATE.md) for the
+exact deployed source and evidence; local acceptance does not prove physical-wallet
+compatibility or public-chain execution.
+
+| Workflow                        | Present capability                                                       | Remaining work                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Find, import and switch Safes   | Released address/owner discovery, explicit selection, aliases and picker | Partial index coverage; no shared cross-device account list                                                          |
+| Overview                        | Released portfolio estimates, assets and decoded pending work            | Mobile/context/ordering release stack; concrete protocol positions                                                   |
+| Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                   | NFT holdings/transfers and position accounting                                                                       |
+| Contacts                        | Released local chain-aware address book                                  | Shared/team book and cross-device synchronization                                                                    |
+| Queue                           | Released imported proposals, nonce ordering and inline details           | Compact audit timeline, guided cancellation and competing replacement workflow                                       |
+| History                         | Released imported multisig history with dates                            | Incoming transfers, module activity and broader history coverage                                                     |
+| Transaction and signature links | Released exact account/hash/owner routes                                 | Independent cold retrieval is built but storage activation remains held                                              |
+| Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input | Complex ABI argument authoring                                                                                       |
+| Batch builder                   | Released mixed two-to-eight-call composition and Builder import          | Reusable payment/batch templates                                                                                     |
+| Approval collection             | Released EOA signing, checked file exchange and current quorum           | Durable multi-device coordination and automatic approved-hash/contract-owner support                                 |
+| Transaction audit log           | Compact timeline built in Queue/History and Review                       | Protected release; publication and replacement events after those workflows exist                                    |
+| Simulation                      | Released unsigned-draft and quorum execution previews                    | Nested calls, attributable asset effects and richer revert presentation                                              |
+| Execution and recovery          | Released explicit fee-payer submission and checked outcome monitoring    | Production publication/discovery and independent reconstruction activation                                           |
+| Reject/cancel/replace           | Generic transaction primitives only                                      | Explicit same-nonce cancellation through normal review, quorum and checked inclusion; local removal is not rejection |
+| Owners and threshold            | Released policy reads; guided changes built locally                      | Release guided governance after its independent tests and protected gates                                            |
+| Advanced settings               | Generic calls and decoded administration intents                         | Guided upgrades, modules, guards and fallback handlers with authority review                                         |
+| Permissions                     | Existing quorum-based actions                                            | Spending-limit/delegated policies and their revocation                                                               |
+| Connected applications          | Existing proposal import                                                 | Scoped WalletConnect requests, session permissions/revocation and Safe Apps                                          |
+| Messages and nested owners      | Transaction EOA signatures only                                          | Distinct message domain, EIP-1271 and mixed contract-owner verification                                              |
+| Account creation                | Import-first product                                                     | Verified factory/setup/deployment and multi-chain creation                                                           |
+| Shared operations               | Local saved state and in-page feedback                                   | Opt-in notifications, shared roles and confidential transaction context                                              |
+
+The audit timeline is built and awaits protected release. The next core workflow
+gap is guided cancellation, followed by
+durable coordination, simulation effects and useful position views. Each milestone
+needs a complete representative journey: initial state, successful action, refusal,
+recovery, exact links, responsive layout and evidence provenance. Do not mark a
+workflow complete merely because the underlying calldata can be entered manually.
+Swap/bridge/staking storefronts and promotions remain lower priority than these
+account-management and transaction workflows.
+
+An audit timeline must correlate every imported date with the exact owner and
+signature, preserve unknown dates and distinguish reported source events from
+checked signatures and receipts. Source retrieval time is not signing time. A
+connected wallet is not an inferred creator. A submitted hash is not a successful
+execution; a copied signature is not revoked by deleting its local display.
+
 ## Existing capabilities to make coherent first
 
 | Journey                            | Existing Safu capability                                                                                                                  | Required product experience and acceptance                                                                                                                                                                                                                                                                                                                                                                                         |

@@ -527,3 +527,14 @@
   font-size: 12px;
   font-weight: 500;
 }
+
+.safe-activity-expanded .transaction-timeline {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.transaction-candidate-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+}
