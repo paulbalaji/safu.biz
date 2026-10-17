@@ -282,11 +282,11 @@ export default {fetch(request,env,ctx){if(new URL(request.url).pathname==="/fixt
     assert.equal((await fetch(`${origin}/api/health`)).status, 200);
   });
 }
-async function create(id: number) {
+async function create(id: number, purpose?: "visible-pending-refresh") {
   const response = await fetch(`${origin}/api/import-jobs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chainId: 31337, safe: safeFor(id) }),
+    body: JSON.stringify({ chainId: 31337, safe: safeFor(id), ...(purpose ? { purpose } : {}) }),
   });
   assert.equal(response.status, 201);
   return importJobHandleSchema.parse(await response.json());
@@ -1141,6 +1141,35 @@ try {
   const parsed = importJobExplanationResponseSchema.parse(await parsedResponse.json());
   assert.equal(parsed.status, "available");
   assert.deepEqual(parsed.explanation, decodeProposal(firstProposal));
+  const refreshed = await create(1, "visible-pending-refresh");
+  assert.notEqual(refreshed.jobId, handle.jobId);
+  const refreshPage = await complete(refreshed, "pending");
+  assert.equal(refreshPage.state, "complete");
+  assert.equal(
+    refreshPage.page?.hasMore,
+    true,
+    "The single-page job deliberately leaves continuation unrequested",
+  );
+  assert.deepEqual(refreshPage.page?.rows[0]?.proposal, firstProposal);
+  const refreshLedger = sourceLedger
+    .filter((item) => item.safe === safeFor(1))
+    .slice(fullLedger.length);
+  assert.equal(refreshLedger.length, 1);
+  assert.equal(refreshLedger[0]?.kind, "pending");
+  assert.equal(refreshLedger[0]?.offset, 0);
+  const deleteRefresh = await fetch(`${origin}/api/import-jobs/${refreshed.jobId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${refreshed.capability}` },
+  });
+  assert.equal(deleteRefresh.status, 204);
+  const cancelledRefresh = await page(refreshed, "pending");
+  assert.equal(cancelledRefresh.state, "cancelled");
+  assert.equal(cancelledRefresh.page, undefined);
+  assert.deepEqual(
+    await page(handle, "pending"),
+    first,
+    "Deleting ephemeral refresh preserves the normal immutable job",
+  );
   const parallel: ImportJobHandle[] = [];
   async function addParallel(id: number): Promise<void> {
     if (id > 5) return;
@@ -1308,6 +1337,13 @@ try {
     restartPreserves: true,
     cancelDropsLate: true,
     sourceFailureReads: 1,
+    visibleRefresh: {
+      sourceReads: refreshLedger.length,
+      pendingOffset: 0,
+      noContinuation: true,
+      cancelledPayloadAbsent: true,
+      normalJobUnchanged: true,
+    },
     largePageBytes: Buffer.byteLength(JSON.stringify(largePage)),
     largeExplanationBytes: Buffer.byteLength(JSON.stringify(largeExplanation)),
     largeGenuineApprovalsPerRow: 256,

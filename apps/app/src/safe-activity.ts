@@ -41,10 +41,16 @@ export interface ActivityMutation extends ActivityAccess {
   /** Omitted only for an untouched legacy scope. */
   scopeEpoch?: ActivityGeneration;
   initialOnly?: boolean;
+  /** Exact normalized page zero captured under the per-account refresh lock. */
+  refreshPage?: string;
 }
 export interface ActivityScopeState extends Scope {
   epoch: ActivityGeneration;
   automatic: boolean;
+  pendingRefresh?: {
+    checkedAt: number;
+    outcome: "unavailable" | "rate_limited" | "auth_required" | "unsupported" | "partial";
+  };
 }
 export interface SafeActivityAccount extends Scope {
   pages: SafeImportPage[];
@@ -79,6 +85,14 @@ const scopeStateSchema = z.strictObject({
   epoch: generationSchema,
   automatic: z.boolean(),
 });
+const refreshScopeSchema = scopeStateSchema.extend({
+  pendingRefresh: z
+    .strictObject({
+      checkedAt: z.number().finite().nonnegative(),
+      outcome: z.enum(["unavailable", "rate_limited", "auth_required", "unsupported", "partial"]),
+    })
+    .optional(),
+});
 const scopeStatesSchema = z
   .unknown()
   .refine((value) => Array.isArray(value) && value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS, {
@@ -90,7 +104,20 @@ const scopeStatesSchema = z
       new Set(scopes.map((scope) => `${scope.chainId}:${scope.safe}`)).size === scopes.length,
     "Repeated snapshot automation scope",
   );
+const refreshScopesSchema = z
+  .array(refreshScopeSchema)
+  .max(MAX_SAFE_ACTIVITY_ACCOUNTS)
+  .refine(
+    (scopes) => new Set(scopes.map(activityScope)).size === scopes.length,
+    "Repeated snapshot automation scope",
+  );
 const storedSchema = z.discriminatedUnion("schemaVersion", [
+  z.strictObject({
+    schemaVersion: z.literal("safu.safe-activity.v4"),
+    generation: generationSchema,
+    pages: pagesSchema,
+    scopes: refreshScopesSchema,
+  }),
   z.strictObject({ schemaVersion: z.literal("safu.safe-activity.v1"), pages: pagesSchema }),
   z.strictObject({
     schemaVersion: z.literal("safu.safe-activity.v2"),
@@ -151,7 +178,7 @@ function serialized(
   scopes: readonly ActivityScopeState[] = [],
 ) {
   const value = storedSchema.parse({
-    schemaVersion: "safu.safe-activity.v3",
+    schemaVersion: "safu.safe-activity.v4",
     generation: generationSchema.parse(generation),
     scopes,
     pages: accounts.flatMap((account) => account.pages),
@@ -170,7 +197,7 @@ function parsedStore(text: string | null): SafeActivityResult {
   return {
     accounts: grouped(stored.pages),
     generation: stored.schemaVersion === "safu.safe-activity.v1" ? "legacy" : stored.generation,
-    scopes: stored.schemaVersion === "safu.safe-activity.v3" ? stored.scopes : [],
+    scopes: "scopes" in stored ? stored.scopes : [],
   };
 }
 /** Shape/context validation only. Hydration never migrates or writes. */
@@ -241,6 +268,59 @@ export function safeActivityScopeState(
       automatic: true,
     }
   );
+}
+export function pendingActivityPage(stored: SafeActivityResult, scope: Scope) {
+  return stored.accounts
+    .find((account) => activityScope(account) === activityScope(scope))
+    ?.pages.find((page) => page.kind === "pending" && page.offset === 0);
+}
+function checkRefreshPage(stored: SafeActivityResult, scope: Scope, expected: string) {
+  if (JSON.stringify(pendingActivityPage(stored, scope)) !== expected)
+    throw new ActivityStorageError(
+      "generation",
+      "The imported queue changed. Its late refresh was discarded.",
+    );
+}
+/** Recheck after a known-job await, before starting avoidable new source work. */
+export function checkPendingRefreshFence(
+  scope: Scope,
+  options: ActivityMutation & { refreshPage: string },
+) {
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options, options.generation);
+    checkedScope(stored, scope, options.scopeEpoch ?? "legacy");
+    checkRefreshPage(stored, scope, options.refreshPage);
+    const bookmarks = loadSavedSafes(options.storage);
+    if (
+      bookmarks.warning ||
+      !bookmarks.safes.some((item) => activityScope(item) === activityScope(scope))
+    )
+      throw new ActivityStorageError("generation", "The Safe is no longer saved.");
+  });
+}
+export function recordPendingRefreshFailure(
+  scope: Scope,
+  pendingRefresh: NonNullable<ActivityScopeState["pendingRefresh"]>,
+  options: ActivityMutation & { refreshPage: string },
+) {
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options, options.generation);
+    checkedScope(stored, scope, options.scopeEpoch ?? "legacy");
+    checkRefreshPage(stored, scope, options.refreshPage);
+    const bookmarks = loadSavedSafes(options.storage);
+    if (
+      bookmarks.warning ||
+      !bookmarks.safes.some((item) => activityScope(item) === activityScope(scope))
+    )
+      throw new ActivityStorageError("generation", "The Safe is no longer saved.");
+    const state = safeActivityScopeState(stored, scope);
+    const scopes = [
+      ...(stored.scopes ?? []).filter((item) => activityScope(item) !== activityScope(scope)),
+      { ...state, pendingRefresh },
+    ];
+    const saved = serialized(stored.accounts, stored.generation, scopes);
+    storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
+  });
 }
 function checkedScope(stored: SafeActivityResult, scope: Scope, epoch: ActivityGeneration) {
   if (safeActivityScopeState(stored, scope).epoch !== epoch)
@@ -381,6 +461,21 @@ export async function saveSafeActivityPage(
           discarded: "scope" as const,
           warning: "This Safe's snapshot import changed. Its old page was discarded.",
         };
+      if (options.refreshPage !== undefined) {
+        checkRefreshPage(stored, page, options.refreshPage);
+        const previous = pendingActivityPage(stored, page);
+        const retrieved = Date.parse(page.retrievedAt);
+        if (
+          !previous ||
+          page.kind !== "pending" ||
+          page.offset !== 0 ||
+          page.status !== "ok" ||
+          page.rejected !== 0 ||
+          retrieved > Date.now() ||
+          retrieved <= Date.parse(previous.retrievedAt)
+        )
+          return { ...stored, persisted: false, skipped: "existing" as const };
+      }
       if (options.initialOnly) {
         if (page.offset !== 0)
           throw new AppError("Only initial pages can use initial-only retention.");
@@ -419,7 +514,15 @@ export async function saveSafeActivityPage(
           page,
         ];
       else next.push({ chainId: page.chainId, safe: page.safe, pages: [page] });
-      const saved = serialized(next, stored.generation, stored.scopes);
+      const scopes =
+        page.kind === "pending" && page.offset === 0 && page.status === "ok"
+          ? stored.scopes?.map((state) => {
+              if (activityScope(state) !== activityScope(page)) return state;
+              const { pendingRefresh: _refresh, ...rest } = state;
+              return rest;
+            })
+          : stored.scopes;
+      const saved = serialized(next, stored.generation, scopes);
       storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
       return {
         accounts: saved.accounts,
@@ -432,6 +535,16 @@ export async function saveSafeActivityPage(
     // The caller decides whether cancellation was intentional. A returned page
     // remains recoverable when a deadline/read/lock failure prevents committing it.
     const current = loadSafeActivity(options.storage);
+    if (
+      options.refreshPage !== undefined &&
+      JSON.stringify(pendingActivityPage(current, page)) !== options.refreshPage
+    )
+      return {
+        ...current,
+        persisted: false,
+        discarded: "scope",
+        warning: "The imported queue changed. Its late refresh was discarded.",
+      };
     if (
       current.generation === options.generation &&
       safeActivityScopeState(current, page).epoch !== (options.scopeEpoch ?? "legacy")

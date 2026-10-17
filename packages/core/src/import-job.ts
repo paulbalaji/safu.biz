@@ -12,6 +12,11 @@ export const IMPORT_JOB_LIMITS = Object.freeze({
 });
 export const importJobScopeSchema = safeImportQuerySchema.pick({ chainId: true, safe: true });
 export type ImportJobScope = z.infer<typeof importJobScopeSchema>;
+/** Omission preserves the ordinary bounded full capture. */
+export const importJobPurposeSchema = z.literal("visible-pending-refresh");
+export const importJobCreateSchema = importJobScopeSchema.extend({
+  purpose: importJobPurposeSchema.optional(),
+});
 export const importJobIdSchema = z
   .string()
   .length(64)

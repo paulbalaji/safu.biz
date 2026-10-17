@@ -84,16 +84,21 @@ const pages = saved.map((bookmark) =>
   }),
 );
 // Complete retained categories isolate alias edits from missing-category importing.
+// Fresh pending retrievals isolate alias edits; source/history dates remain intact.
 const storedSnapshot = JSON.stringify({
   schemaVersion: "safu.safe-activity.v1",
-  pages: pages.flatMap((page) => [
-    page,
-    unsupportedSafeImportFixture(
-      new URL(
-        `http://fixture/api/safe-import?chainId=${page.chainId}&safe=${page.safe}&kind=pending&offset=0`,
+  pages: pages
+    .flatMap((page) => [
+      page,
+      unsupportedSafeImportFixture(
+        new URL(
+          `http://fixture/api/safe-import?chainId=${page.chainId}&safe=${page.safe}&kind=pending&offset=0`,
+        ),
       ),
+    ])
+    .map((page) =>
+      page.kind === "pending" ? { ...page, retrievedAt: new Date().toISOString() } : page,
     ),
-  ]),
 });
 const initialBookmarks = JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved });
 const ledger: { name: string; path: string; query: string }[] = [];
@@ -228,7 +233,14 @@ async function start(name: string, width = 390, mode: Mode = "good") {
     if (url.pathname === "/api/balance")
       return route.fulfill({ json: { chainId, safe: address, blockNumber: "123", balance: "1" } });
     if (url.pathname === "/api/safe-import")
-      return route.fulfill({ json: unsupportedSafeImportFixture(url) });
+      return route.fulfill({
+        json: {
+          ...unsupportedSafeImportFixture(url),
+          ...(url.searchParams.get("kind") === "pending"
+            ? { retrievedAt: new Date().toISOString() }
+            : {}),
+        },
+      });
     if (url.pathname === "/api/token-discovery")
       return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
     errors.push(`Unexpected API ${url.pathname}`);

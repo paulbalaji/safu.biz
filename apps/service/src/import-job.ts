@@ -5,6 +5,7 @@ import { parseDecodingEvidence } from "@safu/core/decoding-evidence";
 import {
   IMPORT_JOB_LIMITS,
   importJobScopeSchema,
+  importJobPurposeSchema,
   importJobCapabilitySchema,
   importJobPageQuerySchema,
   importJobExplanationQuerySchema,
@@ -27,6 +28,7 @@ type State = ImportJobPageResponse["state"];
 type Reason = ImportJobPageResponse["reason"];
 export interface ImportJobRecord {
   scope: ImportJobScope;
+  purpose?: "visible-pending-refresh" | undefined;
   capability: string;
   prefix: string;
   expires: number;
@@ -56,6 +58,7 @@ export interface ImportJobStorage extends Values {
 }
 const startSchema = z.strictObject({
   scope: importJobScopeSchema,
+  purpose: importJobPurposeSchema.optional(),
   capability: importJobCapabilitySchema,
   prefix: z
     .string()
@@ -135,7 +138,8 @@ export class ImportJobController {
             if (
               previous.capability !== start.capability ||
               !sameScope(previous.scope, start.scope) ||
-              previous.prefix !== start.prefix
+              previous.prefix !== start.prefix ||
+              previous.purpose !== start.purpose
             )
               return undefined;
             return previous;
@@ -146,10 +150,13 @@ export class ImportJobController {
             generation: 0,
             attempts: 0,
             state: "running",
-            queue: [
-              { kind: "pending", offset: 0 },
-              { kind: "history", offset: 0 },
-            ],
+            queue:
+              start.purpose === "visible-pending-refresh"
+                ? [{ kind: "pending", offset: 0 }]
+                : [
+                    { kind: "pending", offset: 0 },
+                    { kind: "history", offset: 0 },
+                  ],
             pages: [],
             explanations: [],
             nextStart: this.now(),
@@ -391,6 +398,7 @@ export class ImportJobController {
         }
         const queue = latest.queue.slice(1);
         if (
+          latest.purpose !== "visible-pending-refresh" &&
           page.status === "ok" &&
           page.nextOffset !== null &&
           page.offset < (IMPORT_JOB_LIMITS.pagesPerKind - 1) * 2

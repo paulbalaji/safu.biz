@@ -285,6 +285,78 @@ export function createImportJobClient(
       },
     );
   }
+  async function pageFromHandle(handle: ImportJobHandle, signal: AbortSignal) {
+    const result = importJobPageResponseSchema.parse(
+      await request(`/api/import-jobs/${handle.jobId}/pages?kind=pending&offset=0`, signal, {
+        headers: { Authorization: `Bearer ${handle.capability}` },
+      }),
+    );
+    if (
+      !matches(result.scope, handle.scope) ||
+      result.expiresAt !== handle.expiresAt ||
+      (result.page && (result.page.kind !== "pending" || result.page.offset !== 0))
+    )
+      throw new ImportJobClientError();
+    return result;
+  }
+  /** A missing/expired normal handle must never create a full crawl during refresh. */
+  async function readKnownPendingPage(scopeInput: ImportJobScope, signal: AbortSignal) {
+    const scope = importJobScopeSchema.parse(scopeInput);
+    signal.throwIfAborted();
+    const entry = entries.get(key(scope));
+    if (!entry || entry.cancelled) return undefined;
+    const handle = await observe(entry.handle, signal);
+    if (
+      entry.cancelled ||
+      entries.get(key(scope)) !== entry ||
+      Date.parse(handle.expiresAt) <= Date.now()
+    )
+      return undefined;
+    try {
+      return (await pageFromHandle(handle, signal)).page;
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  }
+  /** One ephemeral capture; never replaces or cancels the ordinary job reference. */
+  async function refreshPendingPage(scopeInput: ImportJobScope, parent: AbortSignal) {
+    const scope = importJobScopeSchema.parse(scopeInput);
+    const signal = AbortSignal.any([parent, AbortSignal.timeout(30000)]);
+    signal.throwIfAborted();
+    // Creation owns its short deadline so a late capability can still be deleted
+    // after navigation aborts its observer.
+    const creating = request("/api/import-jobs", AbortSignal.timeout(5000), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...scope, purpose: "visible-pending-refresh" }),
+    }).then((value) => {
+      const handle = importJobHandleSchema.parse(value);
+      if (
+        !matches(handle.scope, scope) ||
+        Date.parse(handle.expiresAt) <= Date.now() ||
+        Date.parse(handle.expiresAt) > Date.now() + IMPORT_JOB_LIMITS.ttlMs + 5000
+      )
+        throw new ImportJobClientError();
+      return handle;
+    });
+    try {
+      const handle = await observe(creating, signal);
+      async function poll(attempt: number): Promise<SafeImportPage> {
+        if (attempt >= 30) throw new ImportJobClientError();
+        const result = await pageFromHandle(handle, signal);
+        if (result.page) return result.page;
+        if (result.state !== "running") throw new ImportJobClientError();
+        await wait(signal);
+        return poll(attempt + 1);
+      }
+      return await poll(0);
+    } finally {
+      // Best-effort cancellation clears payloads, also after late creation; the
+      // existing TTL removes the tombstone. Never retry source work.
+      await creating.then(remove).catch(() => {});
+    }
+  }
   async function readImportJobExplanation(
     scopeInput: ImportJobScope,
     hash: string,
@@ -326,6 +398,8 @@ export function createImportJobClient(
   }
   return {
     readImportJobPage,
+    readKnownPendingPage,
+    refreshPendingPage,
     readImportJobExplanation,
     cancelImportJob,
     getImportJobPersistenceWarning: () => warning,
@@ -340,3 +414,6 @@ export const readImportJobExplanation = client.readImportJobExplanation;
 export const cancelImportJob = client.cancelImportJob;
 
 export const getImportJobPersistenceWarning = client.getImportJobPersistenceWarning;
+
+export const readKnownPendingPage = client.readKnownPendingPage;
+export const refreshPendingPage = client.refreshPendingPage;

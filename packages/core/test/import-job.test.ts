@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { zeroAddress } from "viem";
 import { createProposal, decodeProposal } from "../src/index.js";
 import {
+  importJobCreateSchema,
   importJobHandleSchema,
   importJobPageResponseSchema,
   importJobExplanationResponseSchema,
@@ -88,4 +89,18 @@ it("binds a typed explanation to the requested Safe/hash and availability", () =
     expect(importJobExplanationResponseSchema.safeParse({ ...value, ...mutation }).success).toBe(
       false,
     );
+});
+
+it("accepts only the exact one-page refresh purpose without weakening ordinary job scope", () => {
+  expect(importJobCreateSchema.parse(scope)).toEqual(scope);
+  expect(
+    importJobCreateSchema.parse({ ...scope, purpose: "visible-pending-refresh" }).purpose,
+  ).toBe("visible-pending-refresh");
+  for (const data of [
+    { purpose: "history" },
+    { purpose: "visible-pending-refresh", offset: 2 },
+    { purpose: "visible-pending-refresh", kind: "history" },
+    { purpose: null },
+  ])
+    expect(importJobCreateSchema.safeParse({ ...scope, ...data }).success).toBe(false);
 });
