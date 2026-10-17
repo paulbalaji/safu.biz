@@ -400,7 +400,7 @@ export function usePublicationWorkspace(options: WorkspaceOptions) {
         setMessage(
           archived
             ? "Publication included and mirrored. Other clients can discover it independently."
-            : "Publication included. Its receipt reference is available; the optional bucket mirror was not retained.",
+            : "Publication included. Its receipt reference is available; bucket mirroring could not be confirmed.",
         );
         setReload((value) => value + 1);
       }
