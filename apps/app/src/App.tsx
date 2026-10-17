@@ -3115,6 +3115,7 @@ export function App() {
       !walletBusy &&
       !activityProtected &&
       !activityUnreadable &&
+      !retainedFirst &&
       queueMetadataBlocked !== `${activityScope(safe)}:${tokenGeneration}`
         ? queueTokenTargets.select({
             scope: safe,
@@ -3137,6 +3138,7 @@ export function App() {
       walletBusy,
       activityProtected,
       activityUnreadable,
+      retainedFirst,
       currentActivityAccount,
       activityTransient,
       transactionKind,
