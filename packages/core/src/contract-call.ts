@@ -212,11 +212,85 @@ export function encodeContractCall(input: unknown, evidenceInput: unknown): Enco
     throw new Error(`Contract call function is unsupported: ${selected.unsupportedReason}`);
   if (call.values.length !== selected.inputs.length)
     throw new Error("Contract call argument count does not match the selected function");
+  const encoded = encodeScalars(selected, call.values);
+  return {
+    chainId: call.chainId,
+    address: call.address,
+    abiDigest: evidence.abiDigest,
+    signature: selected.signature,
+    selector: selected.selector,
+    data: encoded.data,
+    arguments: encoded.arguments,
+    evidence,
+  };
+}
+
+/** Pure encoding of a local flat definition. It supplies no contract/ABI provenance. */
+export function encodeScalarContractCall(input: unknown): {
+  data: Hex;
+  arguments: (ContractCallInput & { value: string | boolean })[];
+} {
+  if (
+    input === null ||
+    typeof input !== "object" ||
+    Object.getPrototypeOf(input) !== Object.prototype ||
+    Reflect.ownKeys(input).length !== 2
+  )
+    throw new Error("Expected a plain scalar call definition");
+  const signature = Object.getOwnPropertyDescriptor(input, "signature");
+  const supplied = Object.getOwnPropertyDescriptor(input, "values");
+  if (!signature || !("value" in signature) || !supplied || !("value" in supplied))
+    throw new Error("Scalar call fields must be own data properties");
+  const schema = z.strictObject({
+    signature: z.string().min(1).max(CONTRACT_CALL_LIMITS.signatureBytes),
+    values: z.unknown(),
+  });
+  const call = schema.parse({ signature: signature.value, values: supplied.value });
+  if (!Array.isArray(call.values) || Object.getPrototypeOf(call.values) !== Array.prototype)
+    throw new Error("Expected scalar call argument array");
+  const count: unknown = Object.getOwnPropertyDescriptor(call.values, "length")?.value;
+  if (
+    typeof count !== "number" ||
+    !Number.isInteger(count) ||
+    count < 0 ||
+    count > CONTRACT_CALL_LIMITS.arguments ||
+    Reflect.ownKeys(call.values).length !== count + 1
+  )
+    throw new Error("Contract call argument limit exceeded");
+  const values: (string | boolean)[] = [];
+  for (let index = 0; index < count; index++) {
+    const property = Object.getOwnPropertyDescriptor(call.values, String(index));
+    if (!property || !("value" in property))
+      throw new Error("Expected scalar argument data property");
+    const value: unknown = property.value;
+    if (
+      (typeof value !== "string" && typeof value !== "boolean") ||
+      (typeof value === "string" && value.length > 2 + CONTRACT_CALL_LIMITS.dynamicBytes * 2)
+    )
+      throw new Error("Contract call values must be bounded strings or booleans");
+    values.push(value);
+  }
+  const parsed = parseSignature(call.signature);
+  if (parsed.shapes.some((shape) => shape.kind !== "atom"))
+    throw new Error("Arrays and tuples are unsupported in this contract call");
+  const selected = {
+    signature: call.signature,
+    inputs: parsed.shapes.map((shape, index) => ({ index, name: "", type: shape.type })),
+  };
+  if (values.length !== selected.inputs.length)
+    throw new Error("Contract call argument count does not match the selected function");
+  return encodeScalars(selected, values);
+}
+
+function encodeScalars(
+  selected: Pick<ContractCallFunction, "signature" | "inputs">,
+  values: readonly (string | boolean)[],
+) {
   const parsed = parseSignature(selected.signature);
   let dynamicBytes = 0;
   let predictedBytes = 4 + selected.inputs.length * 32;
   const normalized = selected.inputs.map((parameter, index) => {
-    const value = call.values[index];
+    const value = values[index];
     if (value === undefined) throw new Error("Contract call argument is missing");
     const argument = scalar(parameter.type, value);
     dynamicBytes += argument.dynamicBytes;
@@ -258,11 +332,6 @@ export function encodeContractCall(input: unknown, evidenceInput: unknown): Enco
   )
     throw new Error("Contract call did not roundtrip its exact normalized arguments");
   return {
-    chainId: call.chainId,
-    address: call.address,
-    abiDigest: evidence.abiDigest,
-    signature: selected.signature,
-    selector: selected.selector,
     data,
     arguments: normalized.map((argument, index) => {
       const parameter = selected.inputs[index];
@@ -270,6 +339,5 @@ export function encodeContractCall(input: unknown, evidenceInput: unknown): Enco
         throw new Error("Contract call normalized argument is missing its definition");
       return { ...parameter, value: argument.value };
     }),
-    evidence,
   };
 }
