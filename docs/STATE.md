@@ -49,6 +49,25 @@ activate the backend.
 
 ## Implemented
 
+- Automatic pending-queue refresh is built and independently reviewed. Entering
+  a selected saved Safe's Overview/Queue or returning it to the foreground checks
+  pending page zero after fifteen minutes; there is no timer or all-account scan.
+  Missing-category imports take priority. Hidden, obsolete, unreadable, protected,
+  busy and dialog states are excluded, including the wallet chooser. A recent
+  known page can be reused; a separate pending-only private job preserves the
+  immutable normal job and its explanations. Exact page/generation/epoch fences
+  protect peer changes; partial and failed responses keep the last successful page.
+  The v4 store still reads v1-v3 and changes no approval or execution authority.
+  Independent review reproduced the wallet-dialog omission, then cleared the guard,
+  dependency and held-request cancellation regressions. Both native engines passed
+  40 contexts/206 API operations; the original 36 records remain structurally
+  identical. Integrated check/build and 1,414 core, 922 app, 679 service, 141 CLI
+  and 208 contract tests passed. Actual workerd/SQLite controls verified one pending
+  source read, no continuation, cancelled payload removal and an unchanged normal
+  job. The owned Anvil/Worker/browser import flow passed two source/84 RPC reads
+  and one checked development execution. Protected CI and rollout remain; retained
+  backend composition/activation and physical/public-chain proofs remain separate.
+
 - Guided on-chain rejection is built for unconsumed Queue proposals. It prepares a
   separate canonical zero-value, empty-data Safe self-call at the same nonce;
   target signatures never transfer. Normal Review, fresh owner/quorum/nonce

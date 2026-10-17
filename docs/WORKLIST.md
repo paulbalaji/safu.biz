@@ -307,22 +307,19 @@ the 24 browser cases now include zero, dust and large native balances.
       mixed signatures and persistence semantics. Implement usable automatic
       verification in selected Review/import only with explicit RPC budgets and
       fresh mixed-quorum checks; avoid a manual status-only check button.
-- [ ] Refresh visible transaction queues automatically without clearing saved
-      snapshots. Source inspection confirms the current finite initial scheduler
-      skips a category whenever any page of that kind is retained, irrespective
-      of age. Initial import is automatic, but newly proposed transactions can
-      remain absent until explicit refresh/reset. Define a bounded freshness
-      window and refresh only the selected visible account's source window;
-      reuse private worker jobs, preserve historical evidence, peer approvals,
-      download/loss guards and generation fences. Keep fresh visits request-free,
-      stop hidden/obsolete work, deduplicate foreground/tab work and avoid retry
-      loops after unavailable/rate-limited responses. Missing or partial source
-      pages must not assert that a proposal was cancelled or no work exists.
-      Qualify fresh/stale/held/error/removal/reimport and activity-changing-during-
-      Review cases with fixed API budgets and no automatic wallet operation.
-      [The bounded design](visible-queue-refresh.md) selects event-driven
-      fifteen-minute pending-page-zero refresh and preserves immutable full jobs;
-      no periodic poll or whole-account scan is proposed.
+- [ ] Refresh the selected visible Safe's pending queue automatically after
+      fifteen minutes on entry or foreground. The [bounded design](visible-queue-refresh.md)
+      is implemented and independently reviewed: pending page zero only, recent
+      known-page reuse, immutable normal jobs and a separate capability-bound
+      one-page job. No timer or whole-account scan. Preserve old success on partial
+      or failed sources, approvals/files/history, exact page/generation/epoch fences,
+      missing-category priority and loss/download guards. Hidden, unreadable, busy
+      and dialog states block refresh. Independent review reproduced and fixed the
+      wallet-chooser omission, including in-flight cancellation. Chromium/WebKit
+      passed 40 contexts/206 API calls with the original cases/caps unchanged;
+      integrated full checks/tests/build, actual workerd/SQLite and owned Anvil
+      execution passed. Protected CI and rollout remain. Retained public-capture
+      composition is a separate held backend gate.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,

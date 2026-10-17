@@ -1,6 +1,7 @@
 # Automatic queue freshness
 
-This is the next bounded implementation milestone. It is not released behavior.
+This milestone is implemented and independently reviewed locally. It is not
+released behavior; protected CI and rollout remain.
 Initial import and continuation already run automatically, but any retained page
 currently suppresses another automatic import of that kind. Returning to an
 account can therefore show an old pending queue indefinitely.
