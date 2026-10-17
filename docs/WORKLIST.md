@@ -166,6 +166,14 @@ the 24 browser cases now include zero, dust and large native balances.
       assumptions. Implementation, independent core/generalist and integration
       review, full local checks, signature/Anvil controls and Chromium/WebKit
       quorum fixtures passed. Final restack, protected CI and release remain.
+- [ ] Add guided owner add/replace/remove and threshold changes in Settings,
+      producing a literal Safe self-call through the normal Review flow. Preserve
+      linked-list owner order and refuse policy drift, including same-nonce module
+      changes, before signing or submitting. Show requested threshold explicitly;
+      never adapt signed calldata or promise an atomic owner-set snapshot. Require
+      independent ABI/all-release contract oracles, held-response/browser controls
+      and an owned local execution with fresh policy readback. Research and design
+      are complete; implementation and all delivery gates remain.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
