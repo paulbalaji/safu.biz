@@ -519,7 +519,7 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
       }
     }
     await lateLookup(async () => {
-      await page.getByTestId("change-wallet").click();
+      await page.getByTestId("connect-wallet").click();
       await page.getByTestId("wallet-chooser").waitFor();
     });
     await page.getByTestId("wallet-chooser").waitFor();

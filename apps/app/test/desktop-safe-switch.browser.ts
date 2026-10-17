@@ -433,6 +433,40 @@ async function storageChange(mode: "removed" | "unreadable", atConfirmation: boo
     else await sidebar(page, "Operations").click();
     await page.getByTestId("safe-picker-warning").waitFor();
     await frames(page);
+    const pickerBounds = await page.getByTestId("safe-picker").boundingBox();
+    const viewport = page.viewportSize();
+    assert.ok(pickerBounds && viewport);
+    assert.ok(
+      pickerBounds.x >= 0 &&
+        pickerBounds.y >= 0 &&
+        pickerBounds.x + pickerBounds.width <= viewport.width &&
+        pickerBounds.y + pickerBounds.height <= viewport.height &&
+        pickerBounds.height >= 100,
+      "A removed or stale invoker must leave a usable picker inside the viewport",
+    );
+    const controlBounds = await Promise.all(
+      ["close-safe-picker", "safe-picker-warning"].map(async (control) => ({
+        control,
+        bounds: await page.getByTestId(control).boundingBox(),
+      })),
+    );
+    for (const { control, bounds } of controlBounds) {
+      assert.ok(bounds);
+      assert.ok(
+        bounds.y >= pickerBounds.y &&
+          bounds.y + bounds.height <= pickerBounds.y + pickerBounds.height,
+        `${control} must be readable inside the picker`,
+      );
+    }
+    await page.getByTestId("safe-picker-option").first().focus();
+    assert.equal(
+      await page
+        .getByTestId("safe-picker-option")
+        .first()
+        .evaluate((element) => element === document.activeElement),
+      true,
+      "Refusing a stale selection leaves another saved account keyboard accessible",
+    );
     assert.equal(requests.length, before, "Fresh bookmark refusal happens before any account read");
     await retained(page);
     const warning = await page.getByTestId("safe-picker-warning").innerText();

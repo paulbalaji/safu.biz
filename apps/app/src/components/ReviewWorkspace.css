@@ -1,0 +1,148 @@
+.review-page .review-heading {
+  margin-bottom: 12px;
+  gap: 12px;
+}
+.review-page .review-heading h1 {
+  font-size: 26px;
+}
+.review-page > .review-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  grid-area: auto;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+.review-page > .review-identity > .eyebrow {
+  display: none;
+}
+.review-page > .review-identity > h2 {
+  display: block;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+}
+.review-page > .review-identity > .review-safe-address {
+  display: block;
+  margin: 0;
+  min-width: 0;
+  font-size: 10px;
+}
+.review-page > .review-identity .approval-rule {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-left: auto;
+  border: 0;
+  padding: 0;
+}
+.review-page > .review-identity .approval-rule > span {
+  font-size: 12px;
+}
+.review-page > .review-identity .approval-rule > p {
+  display: inline;
+  margin: 0;
+  font-size: 10px;
+}
+.review-page .review-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  grid-template-areas: none;
+  gap: 16px;
+}
+.review-page .review-main {
+  grid-area: auto;
+}
+.review-page .review-actions {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.review-page .review-actions > .review-approval-status {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: #edf1e2;
+  font: 11px/1.6 var(--mono);
+}
+.review-page .review-actions .owner-approval,
+.review-page .review-actions .approval-collection,
+.review-page .review-actions .execution-actions,
+.review-page .review-actions .publication-controls,
+.review-page .review-actions .recovery-evidence {
+  margin: 0;
+  padding: 16px;
+}
+.review-page .review-actions .owner-approval {
+  border: 1px solid var(--line);
+}
+.review-page .review-actions .owner-approval-heading h2,
+.review-page .review-actions .collection-heading h2,
+.review-page .review-actions .execution-heading h2,
+.review-page .review-actions .publication-controls h2,
+.review-page .review-actions .recovery-evidence h2 {
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+.review-page .review-actions .owner-approval-heading .eyebrow,
+.review-page .review-actions .collection-heading .eyebrow,
+.review-page .review-actions .execution-heading .eyebrow {
+  display: none;
+}
+.review-page .review-actions .owner-approval-buttons > .button {
+  max-width: none;
+}
+.review-page .review-actions .owner-approval-disclosure > summary {
+  min-height: 44px;
+  padding: 12px 16px;
+}
+.review-page .review-actions .approval-success {
+  margin: 0;
+  padding: 12px;
+  gap: 10px;
+}
+.review-page .review-actions .approval-success h2 {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.review-page .review-actions .approval-success p {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.review-page .review-actions .success-icon {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+}
+.review-page .review-main > .transaction-explanation,
+.review-page .review-main .exact-fields {
+  padding: 16px;
+}
+.review-page .review-main .proposal-hash {
+  padding: 10px 16px;
+}
+.review-page .review-main .review-transaction-data > summary {
+  min-height: 44px;
+  padding: 12px 16px;
+}
+@media (max-width: 1049px) {
+  .review-page .review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .review-page > .review-identity {
+    padding: 10px 12px;
+    gap: 6px 10px;
+  }
+  .review-page > .review-identity .approval-rule {
+    margin-left: 0;
+  }
+  .review-page .review-main > .transaction-explanation,
+  .review-page .review-main .exact-fields {
+    padding: 14px;
+  }
+}

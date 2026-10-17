@@ -1,0 +1,126 @@
+# Product worklist
+
+Updated 2026-10-17. This is the working backlog, not a list of shipped promises.
+Check off delivery only after its stated verification and release gates pass.
+Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
+
+## Active
+
+- [ ] Rebuild Overview around estimated portfolio value, compact top assets and
+      decoded pending transactions, with Send/Receive beside the balance. Reuse
+      current observations and quotes without duplicate reads, mark partial
+      valuations, and keep nonce blockers separate from verified signing readiness.
+      Check dense desktop and responsive layouts in real browser fixtures.
+- [ ] Parallelize the measured serial Depot verification bottleneck without
+      dropping commands, assertions, comparison history or dependency pins. Keep
+      `ci / verify` as a fail-closed required aggregate of every verification job;
+      measure actual remote timing before claiming an improvement.
+- [ ] Ship [PR #63](https://github.com/paulbalaji/safu.biz/pull/63): summary-body
+      expansion, compact decoded details and desktop approval sidebar, `#N` labels,
+      collapsed batch calls, and concise source/storage information. Local app tests,
+      quality checks, four-width activity fixtures and Chromium/WebKit workspace
+      checks passed. Required Depot checks, merge, exact-main checks, deployment and
+      live readback remain separate gates.
+- [ ] Consolidate the navbar into one connect/change-wallet control. Preserve
+      held-request cancellation, provider identity and wallet-request exclusion.
+- [ ] Replace the centered Safe switcher modal with an anchored searchable
+      dropdown. Verify outside click, Escape, keyboard selection, focus return,
+      viewport placement and approval-loss guards in Chromium and WebKit.
+- [ ] Rebalance Review: compact account identity, transaction meaning on the
+      left, approvals/signing/execution controls on the right; stack on mobile.
+      Preserve exact fields, warnings, quorum ordering and one signing control.
+- [ ] Deliver generic actions and intent explanations from canonical bytes:
+      Safe owners/threshold/modules/guard/fallback, tokens, native value and bounded
+      MultiSend. Preserve unknown calls, ordering, delegatecall context and incomplete
+      coverage. Use synthetic fixtures and independent ABI/contract oracles.
+- [ ] Automatically enrich unknown queue calls using bounded, deduplicated
+      selector evidence. Bind every result to full calldata; retain collisions,
+      provenance and limits. Cancel stale work and keep lookups outside authority.
+- [ ] Unify queue summaries, expanded actions and Review around the same core
+      interpretation. Show useful amounts and human labels with exact data accessible.
+
+- [ ] Retain imported public evidence independently of the ten-minute import job:
+      implement a bounded per-Safe SQLite Durable Object archive with capture-local
+      pages, exact-hash retrieval, fixed retention and late-write fencing. This is
+      underway in an isolated branch; no public archive is activated.
+- [ ] Implement a distinct draft simulation path against owned Anvil fixtures:
+      preserve guards and refund policy, disclose simulated owner/threshold/nonce
+      assumptions, distinguish Safe failure from RPC success, and prove no persistent
+      chain changes. Personal Tenderly transport follows separately.
+
+## Next product milestones
+
+- [ ] Persist versioned structural parsing and optional enrichment in finite
+      backend work, with independent import/enrichment status, durable admission,
+      caching and reanalysis. Source imports and signing must survive lookup outages.
+- [ ] Expand intent coverage: Ownable/AccessControl changes, contract upgrades,
+      timelock schedule/execute/cancel, generic ABI arguments, then ERC-4626, permit
+      and explicitly recognized router wrappers. Do not recursively treat arbitrary
+      `bytes` as executed calls or a proxy slot as dispatch proof.
+- [ ] Add draft simulation before signatures: Tenderly integration through the
+      Worker, explicit assumptions/block, revert reasons, asset changes and call tree.
+      Invalidate on any changed input; separate simulated overrides from authorization.
+- [ ] Generalize batch composition beyond native payments: token and contract
+      actions, edit/reorder/duplicate, Safe Transaction Builder JSON import, per-action
+      review and whole-batch simulation. Bound encoded bytes and work.
+- [ ] Add chain-scoped local contacts for recipients, owners and contracts across
+      composition and review. Keep full addresses available and labels advisory.
+- [ ] Add an aggregate cross-Safe inbox: needs your approval, ready, blocked by
+      earlier nonce, and submitted. Distinguish indexed candidates from checked
+      current-owner eligibility and execution receipts.
+- [ ] Add a concise transaction timeline with source-qualified creation/signature
+      dates, publication records, checked receipts, failures and replacement conflicts.
+- [ ] Support narrowly scoped WalletConnect dapp requests into reviewed drafts,
+      with origin/chain/method permissions and revocation.
+- [ ] After durable cold-link retrieval, add optional transaction context,
+      opt-in reminders and reusable payment/batch templates. Keep confidential notes
+      out of public chain/bucket records.
+- [ ] Continue visual passes over every route: density, typography, hover/focus,
+      modal/popover behavior, mobile navigation and consistent glyphs. Compare useful
+      Safe workflows without importing upselling or irrelevant technical controls.
+- [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
+      usage, cold discovery latency, backfill throughput, cancellation and cache hits.
+      Optimize measured bottlenecks without weakening validation or coverage.
+
+## Onchain coordination and recovery
+
+- [x] Implement local proposal/approval publication, verified immutable bucket
+      mirrors, bounded discovery and independent reconstruction. The owned Anvil,
+      workerd, R2, SQLite and fresh-browser proof is documented in
+      [local coordination](local-coordination.md). This is local acceptance only.
+- [ ] Replace repeated cold scanning with persistent incremental discovery and
+      measure time to useful results. Preserve reorg handling, cursors and complete
+      coverage evidence; partial discovery must never mean no pending work.
+- [ ] Qualify public-chain runtime pins, anchor/finality/availability policies,
+      provider behavior and public admission/storage/CPU budgets before activation.
+- [ ] Exercise cold shared links and recovery without the original browser,
+      proposal files, Safu domain or Safe Transaction Service.
+- [ ] Complete physical-wallet execution/signing acceptance and public-network
+      transaction proof. Neither local tests nor green CI establish these.
+- [ ] Implement passkey/hardware contract-owner signing and mixed-owner recovery
+      only with pinned released contracts and independent device/domain tests.
+- [ ] Keep production publication disabled until its qualification gates pass.
+
+## Research informing the backlog
+
+- Safe UX: dense account workspace, actionable queue ordering, meaningful rows,
+  collapsible transaction details and direct transaction/approval links.
+- Heimdall/Bifrost design study: structured versioned action trees, deterministic
+  intent summaries, cache-only parsing followed by bounded enrichment/reanalysis.
+  Reimplement generically; do not import private code, data or registry assumptions.
+- Den's legacy Safe documentation: [decoded data](https://docs.onchainden.com/signing-and-executing/decoded-data),
+  [draft simulation](https://docs.onchainden.com/creating-transactions/simulations),
+  [batching](https://docs.onchainden.com/creating-transactions/batching),
+  [Safe JSON import](https://docs.onchainden.com/creating-transactions/upload-a-json-file)
+  and [dapp requests](https://docs.onchainden.com/creating-transactions/connect-to-dapps).
+  These are documented reference workflows, not live acceptance tests. The current
+  MLS/Guardian architecture is a different authority model and is outside Safu's
+  coordinator design. No legacy frontend/decoder source was established as reusable.
+
+## Delivery discipline
+
+For each slice: focused behavior/refusal and lifecycle tests, required quality
+checks against its merge base, appropriate independent/comprehensive review,
+required Depot checks, protected merge, exact-main checks, immutable deployment,
+and live readback. Keep these stages distinct. Preserve third-party provenance,
+personal-project infrastructure and public-ready repository hygiene.

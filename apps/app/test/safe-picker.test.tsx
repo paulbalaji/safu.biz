@@ -47,6 +47,8 @@ describe("saved Safe picker", () => {
     expect(row(markup, first)).toContain('aria-current="true"');
     expect(row(markup, second)).not.toContain('aria-current="true"');
     expect(markup.match(/0x1111…1111/g)).toHaveLength(2);
+    expect(markup).toContain('popover="auto" role="dialog"');
+    expect(markup).not.toContain('aria-modal="true"');
     expect(markup).not.toMatch(/owner|quorum|balance|pending transaction/i);
   });
   it("uses the supplied current route even when it is not a saved bookmark", () => {

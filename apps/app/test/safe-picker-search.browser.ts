@@ -1,4 +1,4 @@
-import { openTransactionAction } from "./account-ui-fixture.js";
+import { openTransactionAction, revealExactTransactionFields } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -249,12 +249,17 @@ async function framesAndNoWork(page: Page, before: number, walletBefore: number)
   assert.equal(wallet.length, walletBefore, "Local filtering cannot request wallet access");
 }
 async function openPicker(page: Page, width: number) {
-  // The existing list entry is mobile-only. Desktop sizes exercise the same open
-  // native dialog after resize; no new desktop entry point is claimed.
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.getByTestId("safe-picker-trigger").click();
-  await page.getByTestId("safe-picker").waitFor();
   await page.setViewportSize({ width, height: 900 });
+  const trigger = page.getByTestId(width < 768 ? "safe-picker-trigger" : "account-switcher");
+  await trigger.click();
+  await page.getByTestId("safe-picker").waitFor();
+  const anchor = await trigger.boundingBox();
+  const panel = await page.getByTestId("safe-picker").boundingBox();
+  assert.ok(anchor && panel);
+  if (width >= 768)
+    assert.ok(Math.abs(panel.x - anchor.x) < 16, "Desktop picker follows its account trigger");
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= width, "Dropdown stays inside the viewport");
+  assert.ok(panel.y >= anchor.y + anchor.height, "Picker opens below its account trigger");
   assert.equal(
     await page.getByTestId("safe-picker-search").count(),
     1,
@@ -319,8 +324,13 @@ async function review(page: Page) {
 async function scenario(width: number) {
   const { page, context, name } = await start(`${engine}-${width}`, width);
   try {
+    const trigger = page.getByTestId(width < 768 ? "safe-picker-trigger" : "account-switcher");
     let before = requests.length;
     const walletBefore = wallet.length;
+    await openPicker(page, width);
+    await trigger.click();
+    await page.getByTestId("safe-picker").waitFor({ state: "detached" });
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
     await openPicker(page, width);
     const search = page.getByTestId("safe-picker-search"),
       options = page.getByTestId("safe-picker-option");
@@ -380,15 +390,64 @@ async function scenario(width: number) {
       "No dialog horizontal overflow",
     );
     await page.screenshot({ path: resolve(reportDirectory, `${name}-filter.png`) });
-    await page.setViewportSize({ width: 390, height: 900 });
     await page.getByTestId("close-safe-picker").click();
-    assert.equal(
-      await page.getByTestId("safe-picker-trigger").evaluate((el) => el === document.activeElement),
-      true,
-    );
+    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
     await framesAndNoWork(page, before, walletBefore);
     await review(page);
     before = requests.length;
+    if (width >= 768) {
+      await revealExactTransactionFields(page);
+      const calldata = page.getByTestId("review-data");
+      await openPicker(page, width);
+      const bounds = await calldata.boundingBox();
+      assert.ok(bounds);
+      await calldata.evaluate((element) => {
+        element.addEventListener(
+          "pointerdown",
+          () => {
+            element.setAttribute(
+              "data-picker-open-at-pointer",
+              String(document.querySelector("[data-testid=safe-picker]")?.matches(":popover-open")),
+            );
+          },
+          { once: true },
+        );
+      });
+      await calldata.hover({ position: { x: bounds.width - 12, y: 12 } });
+      await page.mouse.down();
+      await frames(page);
+      await page.mouse.up();
+      assert.equal(await calldata.getAttribute("data-picker-open-at-pointer"), "true");
+      await page.getByTestId("safe-picker").waitFor({ state: "detached" });
+      await frames(page);
+      assert.equal(
+        await calldata.evaluate((element) => document.activeElement === element),
+        true,
+        "Light dismissal preserves focus on the background calldata field",
+      );
+      await retained(page);
+      await framesAndNoWork(page, before, walletBefore);
+    }
+    await openPicker(page, width);
+    const walletControl = page.locator("header .wallet-button");
+    await walletControl.click();
+    const chooser = page.getByTestId("wallet-chooser");
+    await chooser.waitFor();
+    await page.getByTestId("safe-picker").waitFor({ state: "detached" });
+    await frames(page);
+    assert.equal(await chooser.count(), 1, "One background action opens one wallet chooser");
+    assert.equal(
+      await chooser.evaluate((element) => element.contains(document.activeElement)),
+      true,
+      "Light dismissal does not steal focus from the newly opened wallet chooser",
+    );
+    await page.getByTestId("close-wallet-chooser").click();
+    assert.equal(
+      await walletControl.evaluate((element) => document.activeElement === element),
+      true,
+    );
+    await retained(page);
+    await framesAndNoWork(page, before, walletBefore);
     await openPicker(page, width);
     await search.fill("Operations");
     await page.getByTestId("safe-picker-option").click();
@@ -402,24 +461,16 @@ async function scenario(width: number) {
     await retained(page);
     await framesAndNoWork(page, before, walletBefore);
     await page.screenshot({ path: resolve(reportDirectory, `${name}-stay.png`) });
-    await page.setViewportSize({ width: 390, height: 900 });
     await page.getByTestId("stay-on-safe").click();
     await retained(page);
-    assert.equal(
-      await page.getByTestId("safe-picker-trigger").evaluate((el) => el === document.activeElement),
-      true,
-    );
+    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
     await openPicker(page, width);
     await search.fill("Treasury");
-    await page.setViewportSize({ width: 390, height: 900 });
     const current = page.locator("[data-testid=safe-picker-option][aria-current=true]");
     await current.focus();
     await page.keyboard.press("Enter");
     assert.equal(await page.getByTestId("safe-picker").count(), 0);
-    assert.equal(
-      await page.getByTestId("safe-picker-trigger").evaluate((el) => el === document.activeElement),
-      true,
-    );
+    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
     await retained(page);
     await framesAndNoWork(page, before, walletBefore);
     await openPicker(page, width);
@@ -436,7 +487,7 @@ async function scenario(width: number) {
       bookmarks: 32,
       reviewHash: proposal.safeTxHash,
       quorum: "2 / 2",
-      desktopQualification: width > 620 ? "Opened mobile picker then resized" : undefined,
+      desktopQualification: width >= 768 ? "Anchored desktop dropdown" : undefined,
     });
   } finally {
     await context.close();

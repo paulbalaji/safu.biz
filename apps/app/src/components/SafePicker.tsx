@@ -1,5 +1,4 @@
-import { useDialogBackdrop } from "../use-dialog-backdrop.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConfiguredChains } from "@safu/core";
 import type { SavedSafe } from "../saved-safes.js";
 import "./SafePicker.css";
@@ -18,7 +17,7 @@ export interface SafePickerProps {
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
 export function SafePicker(props: SafePickerProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
   const [query, setQuery] = useState("");
@@ -33,42 +32,93 @@ export function SafePicker(props: SafePickerProps) {
       String(saved.chainId).includes(term) ||
       saved.safe.toLowerCase().includes(term),
   );
-  useEffect(() => {
-    const element = dialog.current;
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!element) return;
     const previous = document.activeElement;
-    element?.showModal();
+    const invoker = previous instanceof HTMLButtonElement ? previous : undefined;
+    function closeFromInvoker(event: MouseEvent) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        return;
+      event.stopPropagation();
+      cancel();
+    }
+    function dismissed(event: ToggleEvent) {
+      if (event.newState === "closed") cancel();
+    }
+    function position() {
+      if (!element) return;
+      // Pointer activation need not focus a button in Safari. A removed row can
+      // also leave the document body focused, so its bounds are not an anchor.
+      const bounds =
+        previous instanceof HTMLElement &&
+        previous.isConnected &&
+        previous !== document.body &&
+        previous !== document.documentElement
+          ? previous.getBoundingClientRect()
+          : undefined;
+      const margin = 12;
+      const width = Math.min(360, window.innerWidth - margin * 2);
+      const availableHeight = Math.max(0, window.innerHeight - margin * 2);
+      const viewportBottom = window.innerHeight - margin;
+      const anchorTop = Math.max(margin, Math.min(bounds?.top ?? margin, viewportBottom));
+      const anchorBottom = Math.max(margin, Math.min(bounds?.bottom ?? margin, viewportBottom));
+      const left = Math.max(
+        margin,
+        Math.min(bounds?.left ?? margin, window.innerWidth - width - margin),
+      );
+      const below = Math.min(anchorBottom + 6, viewportBottom);
+      const belowRoom = Math.max(0, window.innerHeight - below - margin);
+      const aboveRoom = Math.max(0, anchorTop - margin - 6);
+      const opensAbove = belowRoom < 220 && aboveRoom > belowRoom;
+      // A large/offscreen focus target may span both viewport edges. Prefer a
+      // usable scrolling picker over an anchored panel with no visible content.
+      const useViewport = Math.max(aboveRoom, belowRoom) < Math.min(220, availableHeight);
+      element.style.width = `${width}px`;
+      element.style.left = `${left}px`;
+      element.style.top = useViewport ? `${margin}px` : opensAbove ? "auto" : `${below}px`;
+      element.style.bottom =
+        opensAbove && !useViewport ? `${window.innerHeight - anchorTop + 6}px` : "auto";
+      element.style.maxHeight = `${useViewport ? availableHeight : opensAbove ? aboveRoom : belowRoom}px`;
+    }
+    position();
+    element.addEventListener("toggle", dismissed);
+    element.showPopover(invoker ? { source: invoker } : undefined);
+    invoker?.addEventListener("click", closeFromInvoker);
+    search.current?.focus();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
     return () => {
-      element?.close();
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      element.removeEventListener("toggle", dismissed);
+      invoker?.removeEventListener("click", closeFromInvoker);
+      element.hidePopover();
       if (restoreFocus.current && previous instanceof HTMLElement && previous.isConnected)
         previous.focus();
     };
   }, []);
   useEffect(() => {
-    const element = dialog.current;
-    if (element?.open && !element.contains(document.activeElement))
+    const element = panel.current;
+    if (element?.matches(":popover-open") && !element.contains(document.activeElement))
       element.querySelector<HTMLButtonElement>("button")?.focus();
   }, [props.safes, props.pendingId]);
   function cancel() {
     restoreFocus.current = true;
     props.onClose();
   }
-  const backdrop = useDialogBackdrop(cancel);
   return (
-    <dialog
-      {...backdrop}
-      ref={dialog}
+    <div
+      ref={panel}
+      id="safe-picker-popover"
+      popover="auto"
+      role="dialog"
       className="safe-picker"
       aria-labelledby="safe-picker-title"
-      aria-describedby="safe-picker-note"
       data-testid="safe-picker"
-      onCancel={(event) => {
-        event.preventDefault();
-        cancel();
-      }}
     >
       <div className="safe-picker-heading">
         <div>
-          <p className="eyebrow">SAVED IN THIS BROWSER</p>
           <h2 id="safe-picker-title">Switch Safe</h2>
         </div>
         <button
@@ -81,7 +131,6 @@ export function SafePicker(props: SafePickerProps) {
           Close
         </button>
       </div>
-      <p id="safe-picker-note">Choose an account to read its latest state.</p>
       {props.warning && (
         <p className="safe-picker-warning" role="status" data-testid="safe-picker-warning">
           {props.warning}
@@ -193,6 +242,6 @@ export function SafePicker(props: SafePickerProps) {
           )}
         </>
       )}
-    </dialog>
+    </div>
   );
 }

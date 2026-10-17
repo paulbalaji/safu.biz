@@ -405,22 +405,42 @@ async function cancel(
         : "activity-reset-dialog",
   );
   await dialog.waitFor();
-  // Native modal inertness: focus cannot be moved to another surviving page control.
   await page.locator(".brand").focus();
-  assert.equal(
-    await dialog.evaluate((element) => element.contains(document.activeElement)),
-    true,
-    "Modal keeps focus inside",
-  );
-  await page.keyboard.press("Tab");
-  assert.equal(
-    await dialog.evaluate(
-      (element) =>
-        element.contains(document.activeElement) || document.activeElement === document.body,
-    ),
-    true,
-    "Tab cannot focus an inert page control outside the native dialog",
-  );
+  if (kind === "picker") {
+    assert.equal(
+      await page.locator(".brand").evaluate((element) => element === document.activeElement),
+      true,
+      "The Safe dropdown leaves the page interactive",
+    );
+    const triggerBounds = await invoker.boundingBox();
+    const panelBounds = await dialog.boundingBox();
+    assert.ok(triggerBounds && panelBounds);
+    const viewport = page.viewportSize();
+    assert.ok(viewport);
+    if (viewport.width >= 768)
+      assert.ok(
+        Math.abs(panelBounds.x - triggerBounds.x) < 16,
+        "The Safe dropdown is anchored to its invoking control",
+      );
+    assert.ok(panelBounds.x >= 0 && panelBounds.x + panelBounds.width <= viewport.width);
+    await dialog.getByTestId("safe-picker-search").focus();
+  } else {
+    // Signing and destructive reset remain native modals with an inert background.
+    assert.equal(
+      await dialog.evaluate((element) => element.contains(document.activeElement)),
+      true,
+      "Modal keeps focus inside",
+    );
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await dialog.evaluate(
+        (element) =>
+          element.contains(document.activeElement) || document.activeElement === document.body,
+      ),
+      true,
+      "Tab cannot focus an inert page control outside the native dialog",
+    );
+  }
   if (mode === "pointer-backdrop") await clickBackdrop(page, dialog);
   else if (mode.endsWith("escape")) await page.keyboard.press("Escape");
   else {
@@ -522,7 +542,7 @@ async function account(
       await page.getByTestId("wallet-option").click();
       await page.getByTestId("wallet-chooser").waitFor({ state: "hidden" });
       await page.getByTestId("app-error").waitFor();
-      invoker = page.getByTestId("change-wallet");
+      invoker = page.getByTestId("connect-wallet");
     } else invoker = page.getByTestId("connect-wallet");
     await cancellations(
       page,

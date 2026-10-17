@@ -342,6 +342,33 @@ async function inspect(
             };
           });
           assert.equal(compact.overflow, false);
+          const identityBox = await page.getByTestId("review-account-summary").boundingBox();
+          const meaningBox = await page.locator(".review-main").boundingBox();
+          const actionsBox = await page.getByTestId("review-actions").boundingBox();
+          assert.ok(identityBox && meaningBox && actionsBox, "Review workspace is visible");
+          assert.ok(
+            identityBox.y + identityBox.height <= meaningBox.y + 1,
+            "Account identity precedes the transaction and approvals workspace",
+          );
+          if (width >= 1050) {
+            assert.ok(
+              actionsBox.x >= meaningBox.x + meaningBox.width,
+              "Approval actions use the right column beside the transaction",
+            );
+            assert.ok(
+              Math.abs(actionsBox.y - meaningBox.y) <= 1,
+              "Meaning and approval actions start together",
+            );
+            assert.ok(
+              compact.actionBottom <= 900,
+              "Desktop owner approval is reachable in the initial viewport",
+            );
+          } else {
+            assert.ok(
+              actionsBox.y >= meaningBox.y + meaningBox.height - 1,
+              "Narrow screens keep transaction content before approval actions",
+            );
+          }
           measurements.push({ mode, scenario: scenario.name, width, stage: "compact", ...compact });
           await page.screenshot({
             path: join(output, `${mode}-${scenario.name}-${width}-compact.png`),

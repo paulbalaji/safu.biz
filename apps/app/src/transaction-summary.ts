@@ -1,5 +1,7 @@
 import {
   decodeProposal,
+  explainTransactionIntents,
+  type FunctionCandidates,
   parseProposal,
   safeTokenSnapshotSchema,
   type CallCandidate,
@@ -7,6 +9,7 @@ import {
   type SafeTokenSnapshot,
 } from "@safu/core";
 import type { Address } from "viem";
+import { activityFunctionCandidate } from "./activity-interpretation.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import type { NativeCurrency } from "./proposals.js";
 
@@ -21,6 +24,7 @@ export interface TransactionSummary {
 export interface TransactionSummaryOptions {
   nativeCurrency?: NativeCurrency | undefined;
   tokens?: readonly SafeTokenSnapshot[] | undefined;
+  functionEvidence?: FunctionCandidates | undefined;
 }
 
 function nativeAmount(value: string, currency: NativeCurrency | undefined) {
@@ -99,6 +103,31 @@ export function summarizeTransaction(
   }
   if (root.data === "0x")
     return { ...base, title: root.value === "0" ? "Call address" : "Native transfer" };
+  if (!candidate && root.status !== "incomplete") {
+    const intent = explainTransactionIntents(proposal).actions[0];
+    if (intent?.kind.startsWith("safe_"))
+      return {
+        ...base,
+        title: intent.title,
+        secondary: intent.arguments
+          .map((argument) => `${argument.name}: ${argument.value}`)
+          .join(" · "),
+        status: "candidate",
+        qualifiers: [...qualifiers, ...intent.qualifiers],
+      };
+    const match = activityFunctionCandidate(proposal, options.functionEvidence);
+    if (match)
+      return {
+        ...base,
+        title: match.signature.split("(")[0] ?? "Contract call",
+        secondary: match.signature,
+        status: "candidate",
+        qualifiers: [
+          ...qualifiers,
+          "4byte.directory encoding candidate; target and effects unverified",
+        ],
+      };
+  }
   if (!candidate || root.status === "incomplete") {
     if (root.status === "incomplete") qualifiers.push("Incomplete or malformed calldata");
     return { ...base, ...(root.selector ? { secondary: root.selector } : {}) };
