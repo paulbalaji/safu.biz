@@ -120,10 +120,11 @@ export function createTokenSuggestionCache(read = api.tokenDiscovery, now = Date
 }
 export const tokenSuggestions = createTokenSuggestionCache();
 
+const assetsVisible = () =>
+  typeof document === "undefined" || document.visibilityState !== "hidden";
+
 export function useAssetsVisible() {
-  const [visible, setVisible] = useState(
-    () => typeof document === "undefined" || document.visibilityState !== "hidden",
-  );
+  const [visible, setVisible] = useState(assetsVisible);
   useEffect(() => {
     const changed = () => setVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", changed);
@@ -140,8 +141,11 @@ export function useAssetTokenReads(
   cache: TokenReadCache,
   enabled: boolean,
   refresh: number,
+  onResults?: (results: TokenReadCache["results"]) => void,
+  generation?: string,
 ) {
   const desired = useRef(tokens);
+  const activeReads = useRef(new Map<string, AbortController>());
   const kick = useRef<(() => void) | undefined>(undefined);
   const [state, setState] = useState<{
     scope: string;
@@ -151,6 +155,8 @@ export function useAssetTokenReads(
   useEffect(() => {
     desired.current = tokens;
     const control = new AbortController();
+    const pending = new Map<string, AbortController>();
+    activeReads.current = pending;
     const scopeMatches = cache.scope === scope;
     const contextMatches = scopeMatches && cache.revision === revision;
     const retained: TokenReadCache["results"] = {};
@@ -173,9 +179,10 @@ export function useAssetTokenReads(
     cache.results = retained;
     cache.readAt = at;
     setState({ scope, revision, results: retained });
+    onResults?.(retained);
     let reading = false;
     async function run(): Promise<void> {
-      if (!enabled || control.signal.aborted || reading) return;
+      if (!enabled || !assetsVisible() || control.signal.aborted || reading) return;
       const missing = desired.current.filter((entry) => !cache.results[entry.token]).slice(0, 8);
       if (!missing.length) return;
       reading = true;
@@ -183,16 +190,22 @@ export function useAssetTokenReads(
         missing,
         control.signal,
         (entry, signal) => {
+          if (!assetsVisible()) throw new DOMException("Token view is hidden", "AbortError");
           if (!desired.current.some((current) => tokenIdentity(current) === tokenIdentity(entry)))
             throw new DOMException("Token is no longer visible", "AbortError");
+          const tokenControl = new AbortController();
+          pending.set(entry.token, tokenControl);
           return api.token(
             entry.chainId,
             entry.safe,
             entry.token,
-            AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+            AbortSignal.any([signal, tokenControl.signal, AbortSignal.timeout(25_000)]),
           );
         },
         (entry, result) => {
+          const cancelled = pending.get(entry.token)?.signal.aborted;
+          pending.delete(entry.token);
+          if (cancelled || !assetsVisible()) return;
           if (!desired.current.some((current) => tokenIdentity(current) === tokenIdentity(entry)))
             return;
           const snapshot = "value" in result ? result.value : undefined;
@@ -216,6 +229,7 @@ export function useAssetTokenReads(
             }
           }
           setState({ scope, revision, results: cache.results });
+          onResults?.(cache.results);
         },
       );
       reading = false;
@@ -229,9 +243,11 @@ export function useAssetTokenReads(
       control.abort();
       kick.current = undefined;
     };
-  }, [scope, revision, cache, enabled, refresh]);
+  }, [scope, revision, cache, enabled, refresh, onResults, generation]);
   useEffect(() => {
     desired.current = tokens;
+    for (const [token, control] of activeReads.current)
+      if (!tokens.some((entry) => entry.token === token)) control.abort();
     setState({ scope, revision, results: cache.results });
     kick.current?.();
   }, [tokens, scope, revision, cache]);

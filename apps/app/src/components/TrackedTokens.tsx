@@ -46,6 +46,7 @@ export interface TokenReadCache {
   revision?: string;
   hidden?: readonly string[];
 }
+const NO_TRANSACTION_TOKENS: readonly SafeTokenReference[] = [];
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
 function AssetFiat({
@@ -109,12 +110,18 @@ export function TrackedTokens({
   renderAside,
   previewLimit,
   assetsLink,
+  transactionTokens = NO_TRANSACTION_TOKENS,
+  transactionGeneration,
+  onTokenResults,
 }: {
   safe: SafeStateSnapshot;
   disabled: boolean;
   onSend(snapshot: SafeTokenSnapshot): void;
   preferences: ReturnType<typeof useTrackedTokenPreferences>;
   readCache: TokenReadCache;
+  transactionTokens?: readonly SafeTokenReference[];
+  transactionGeneration?: string;
+  onTokenResults?(results: TokenReadCache["results"]): void;
   assetsRevision?: number;
   active?: boolean;
   renderSummary?: ((summary: PortfolioSummary) => ReactNode) | undefined;
@@ -207,12 +214,14 @@ export function TrackedTokens({
     return [...unique.values()];
   }, [tokens, candidateAddresses, safe.chainId, safe.safe]);
   const results = useAssetTokenReads(
-    observedTokens,
+    visible ? observedTokens : transactionTokens,
     scope,
     revision,
     readCache,
-    !disabled && visible,
+    !disabled && pageVisible && (visible || transactionTokens.length > 0),
     refresh,
+    onTokenResults,
+    transactionGeneration,
   );
   const prices = useAssetPrices(
     safe.chainId,
