@@ -61,8 +61,10 @@ the 24 browser cases now include zero, dust and large native balances.
       quota, six process restarts, terminal-job crash recovery and mobile races.
       Initial isolated Cloudflare qualification passed source writes and redeploy
       reads but failed the CPU budget (749 ms maximum against 250 ms). Delta shard
-      writes, metadata-only expiry scheduling and a combined canonical parse/digest
-      address measured duplicate work; independent review passed. Requalification,
+      writes and metadata-only scheduling reduced the next maximum to 492 ms;
+      persistence and expiry/physical cleanup passed. A native SHA-256 private
+      replay digest removes measured remaining work without changing Safe hashes;
+      independent review passed. Requalification,
       final CI/release and activation remain pending; no public archive is active.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce

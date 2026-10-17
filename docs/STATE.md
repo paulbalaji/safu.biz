@@ -15,9 +15,11 @@ verification gates. It does not attest a deployed public-chain account.
   generation/epoch fences without creating bookmarks or wallet requests.
   The initial isolated Cloudflare run passed source writes and redeploy reads but
   exceeded the 250 ms CPU budget (749 ms maximum). Changed-shard persistence,
-  metadata-only expiry scheduling and combined canonical parsing/digests reduce
-  duplicate work without changing limits or validation. Production bindings remain
-  disabled; requalification, final CI, deployment and live recovery are pending.
+  metadata-only expiry scheduling reduced the next maximum to 492 ms, while
+  persistence and expiry/physical cleanup passed. Native SHA-256 private replay
+  digests remove remaining measured work; canonical Safe EIP-712/Keccak validation
+  and limits remain unchanged. Production bindings are disabled; requalification,
+  final CI, deployment and live recovery are pending.
 
 - The shared intent overlay recognizes seven upgrade and single-operation
   timelock request encodings. Dynamic payloads pass bounded canonical ABI

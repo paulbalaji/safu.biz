@@ -65,15 +65,23 @@ changed shards. Identity reuse is confined to that transaction; no snapshot is
 cached across requests. Complete old/new key sets determine deletion, and a second
 write invalidates the original snapshot. Alarm scheduling reads only the validated
 index and capture metadata. Public page and exact-hash reads still validate their
-selected canonical proposals and approval evidence. Ingress computes the page
-digest from the same fully validated canonical parse, avoiding a second parse.
+selected canonical proposals and approval evidence. Ingress computes a private
+SHA-256 replay digest through native WebCrypto from one normalized UTF-8 JSON
+buffer and reuses its byte length for accounting. Full canonical Safe transaction
+validation and its EIP-712/Keccak hashes remain unchanged. Cancellation and capture
+generation are checked after hashing and before a write. This private digest was
+selected before first production activation; no old production records exist.
 
 The first isolated personal Cloudflare qualification completed source writes and
 redeploy reads, but actual archive CPU peaked at 749 ms against the 250 ms target.
 Its temporary preview and both namespaces were deleted. This failed performance
-gate prompted the changes above; local timing improvements do not qualify the
-production runtime. A new exact-source remote run must establish the CPU budget,
-fixed-expiry physical cleanup and deletion before activation.
+gate prompted the persistence changes above. A second run passed 232 seed, ten
+redeploy and 41 expiry/physical-cleanup requests, but maximum-calldata appends still
+peaked at 492 ms. Its preview and both namespaces were also deleted and read back
+as absent. Native replay digests address that measured remaining work; local
+timing improvements do not qualify the production runtime. A new exact-source
+remote run must establish the CPU budget, fixed-expiry physical cleanup and
+deletion before activation.
 
 Internal writes require a capture-specific capability in the Authorization header
 and an expected generation. Seal and cancel advance that generation and stop
