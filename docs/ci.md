@@ -31,7 +31,7 @@ without parsing one long shell log.
 | `checks`       | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
 | `workspace`    | Twelve route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit and picker commands                                                   | App and core; Chromium and WebKit; no Foundry                              |
 | `composition`  | Fourteen app smoke, review layout, wallet, token, send, alias, ABI and native-batch commands, including their Worker fixtures                                                        | Service, app, core and contracts; pinned Foundry; Chromium                 |
-| `transactions` | Fourteen recovery, quorum, activity, source-import and automation commands, including SQLite/Worker fixtures                                                                         | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
+| `transactions` | Fifteen recovery, quorum, activity, source-import and automation commands, including SQLite/Worker fixtures                                                                          | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
 Each job checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser jobs build their prerequisites
@@ -182,7 +182,8 @@ this solo prototype. Squash merge is enabled and merged branches are deleted.
 ## Automatic work regression checks
 
 The `transactions` browser job runs `app:activity-automation`, `app:assets-automation`,
-`app:automatic-lookup`, `app:automatic-execution` and `app:activity-preflight`.
+`app:automatic-lookup`, `app:automatic-execution`, `app:activity-preflight` and
+`app:queue-token-metadata`.
 They exercise real browser storage/locks, bounded source reads, context cancellation,
 explicit wallet actions and receipt monitoring. Controlled source/provider replies
 are qualified as such. `app:import-job-worker` separately runs actual workerd,

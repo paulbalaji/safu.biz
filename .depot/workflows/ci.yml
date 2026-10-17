@@ -272,6 +272,8 @@ jobs:
         run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
       - name: Explain upgrade and timelock requests without interpreting opaque payloads
         run: SAFU_UPGRADE_INTENTS_REPORT="$RUNNER_TEMP/safu-upgrade-intents/report.json" pnpm app:upgrade-intents
+      - name: Format visible transaction amounts using bounded token observations
+        run: SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-queue-token-metadata" pnpm app:queue-token-metadata
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   coordination:

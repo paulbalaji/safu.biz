@@ -12,7 +12,11 @@ verification gates. It does not attest a deployed public-chain account.
   complete raw disclosures. Encodings do not attest implementation compatibility,
   proxy dispatch, timelock readiness or execution. Independent compiler/fuzz and
   malformed-input checks, 168 browser paths and core/generalist review passed;
-  integration, required CI and release remain pending.
+  integration and all seven PR/exact-main checks passed. PR #69 shipped through
+  source `3c663d7f87f037bcd9eb7e91f10ff68e5e0f215b` as Worker
+  `45b999d4-f655-40e6-8872-0f7de7a2f66e`; both HTTPS origins served matching
+  assets. Live Safe reads and canonical draft preview passed. Retained imports
+  and production publication remain disabled.
 
 - Canonical transaction intent also recognizes six fixed-shape Ownable and
   AccessControl request encodings. Queue, expanded details, local transaction links
@@ -22,7 +26,17 @@ verification gates. It does not attest a deployed public-chain account.
   and source-associated ABI interpretations remain secondary evidence, rebound to
   exact bytes and context. Original Solidity compiler oracles validate encodings;
   no target identity, membership, dispatch, effects or Safe authorization is inferred.
-  Independent core, UI and generalist review passed; CI and rollout remain pending.
+  Independent core, UI and generalist review passed; this shipped with the
+  administration-decoding release above.
+
+- Fresh transaction pages load display metadata for at most eight canonical root
+  token-transfer targets through the existing two-reader token queue. Settled
+  results update row summaries without visiting Overview; tab changes reuse the
+  existing bounded cache. Exact-scope, clear, generation and visibility fences
+  discard stale work. Contract-reported symbols/decimals remain display evidence;
+  source bytes and signing authority are unchanged. Local browser acceptance
+  passed 44 Chromium/WebKit cases at 320/390px; review, CI and release are separate
+  gates.
 
 - [Draft preview](draft-simulation.md) simulates canonical unsigned proposals
   separately from quorum execution. Review explicitly selects a current owner;

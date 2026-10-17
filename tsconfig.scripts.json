@@ -52,6 +52,7 @@
     "apps/app/test/activity-preflight.browser.ts",
     "scripts/import-job-worker-smoke.ts",
     "apps/app/test/access-intents.browser.ts",
-    "apps/app/test/upgrade-timelock-intents.browser.ts"
+    "apps/app/test/upgrade-timelock-intents.browser.ts",
+    "apps/app/test/queue-token-metadata.browser.ts"
   ]
 }

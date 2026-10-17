@@ -72,13 +72,20 @@ the 24 browser cases now include zero, dust and large native balances.
       and no authorization, while a deployed-code owner was refused. Personal
       Tenderly transport and asset effects follow separately.
 
-- [ ] Ship thirteen canonical contract-administration request explanations across
+- [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and
       single-operation timelocks. Independent core/UI/generalist review, compiler
       oracles, malformed-input probes and 96 ownership/role plus 168 upgrade/timelock
       browser paths passed. Preserve opaque payloads, exact units, literal roles,
-      supplied alternatives and visible qualifications. Final CI and release remain
-      pending independently of retained imports.
+      supplied alternatives and visible qualifications. PR #69 and the final
+      source passed all seven checks; Worker `45b999d4-f655-40e6-8872-0f7de7a2f66e`
+      serves matching assets on both HTTPS origins. Live Safe reads and canonical
+      draft preview passed. Retained imports remain disabled.
+
+- [ ] Ship direct-Queue token amount formatting through the existing two-reader
+      queue/cache. The implementation and 44 browser cases cover bounded targets,
+      reactive summaries, warm navigation and held clear/hide/switch cancellation.
+      Independent review, CI and rollout remain pending.
 
 ## Next product milestones
 
