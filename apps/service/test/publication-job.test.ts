@@ -526,6 +526,40 @@ describe("persisted publication jobs", () => {
     expect(complete.coverage).toMatchObject({ complete: true, toBlock: "24", nextFromBlock: "25" });
   });
 
+  it("preserves completed pagination handles across same-head starts after fresh attestation without extending expiry", async () => {
+    const f = fixture();
+    f.rpc.proposal(1n, 5n);
+    f.rpc.proposal(2n, 6n);
+    const original = await start(f);
+    await f.alarm();
+    await f.alarm();
+    await f.alarm();
+    const firstPage = await page(f, original.jobId);
+    expect(firstPage.state).toBe("complete");
+    expect(firstPage.nextOffset).toBe(2);
+    const objects = f.state()?.objects;
+    const reservedBytes = f.state()?.reservedBytes;
+    const calls = f.rpc.calls.length;
+    f.advance();
+    const repeated = await start(f);
+    f.advance();
+    const again = await start(f);
+    expect(repeated).toEqual(original);
+    expect(again).toEqual(original);
+    expect(f.state()?.jobs).toHaveLength(1);
+    expect(f.state()?.objects).toEqual(objects);
+    expect(f.state()?.reservedBytes).toBe(reservedBytes);
+    expect(
+      f.rpc.calls.slice(calls).filter((call) => call.method === "eth_blockNumber"),
+    ).toHaveLength(2);
+    f.advance();
+    const response = await f.read(original.jobId, 2);
+    expect(response.status).toBe(200);
+    const lastPage = publicationJobResponseSchema.parse(await response.json());
+    expect(lastPage.records[0]?.proposal.transaction.nonce).toBe("2");
+    expect(lastPage.expiresAt).toBe(original.expiresAt);
+  });
+
   it("fresh start after completion captures a new confirmed head", async () => {
     const f = fixture();
     const old = await start(f);

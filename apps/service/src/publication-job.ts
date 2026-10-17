@@ -292,6 +292,20 @@ export class PublicationJobController {
       throw new Error("Publication start is outside the confirmed deployment range");
     const limit = from + BigInt(input.deployment.policy.maxBlocksPerJob - 1);
     const to = confirmed < limit ? confirmed : limit;
+    const completed = await this.update((state) => {
+      signal.throwIfAborted();
+      return state.jobs.find(
+        (entry) =>
+          entry.expires > this.now() &&
+          entry.state === "complete" &&
+          JSON.stringify(entry.scope) === JSON.stringify(input.scope) &&
+          entry.from === from.toString() &&
+          entry.to === to.toString() &&
+          BigInt(entry.to) === confirmed,
+      );
+    });
+    signal.throwIfAborted();
+    if (completed) return this.handle(completed);
     const job: StoredJob = {
       id: publicationJobIdSchema.parse(this.uuid()),
       scope: input.scope,
