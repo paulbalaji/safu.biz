@@ -217,6 +217,14 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
         document: document.documentElement.scrollWidth,
       }));
       assert.ok(dimensions.document <= dimensions.width, `Suggestion overflow at ${width}`);
+      assert.ok(
+        (await page
+          .locator(
+            '[data-testid="native-asset-row"]:visible, [data-testid="token-row"]:visible, [data-testid="token-suggestion"]:visible',
+          )
+          .count()) <= (width <= 600 ? 3 : 5),
+        "Overview keeps its combined native/token preview limit",
+      );
       await page.screenshot({
         path: join(input.reportDirectory, `token-discovery-${width}.png`),
         fullPage: true,
@@ -237,6 +245,36 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
       .filter({ hasText: "Unavailable" })
       .waitFor();
     await observationsSettled(page);
+    const beforeAssetsNavigation = { index: discoveryCount(), rpc: input.rpcCalls().length };
+    const settledRow = await row(settled).elementHandle();
+    assert.ok(settledRow);
+    await page.getByTestId("account-assets-nav").click();
+    await frames(page);
+    assert.equal(
+      discoveryCount(),
+      beforeAssetsNavigation.index,
+      "Opening all assets starts no index lookup",
+    );
+    assert.equal(
+      input.rpcCalls().length,
+      beforeAssetsNavigation.rpc,
+      "Opening all assets reuses settled chain observations",
+    );
+    assert.equal(
+      await settledRow.evaluate(
+        (element, address) =>
+          element.isConnected &&
+          element === document.querySelector(`[data-testid="token-row"][data-token="${address}"]`),
+        settled,
+      ),
+      true,
+      "Opening Assets preserves the existing observed row",
+    );
+    reports.overviewToAssets = {
+      extraIndexCalls: 0,
+      extraChainReads: 0,
+      settledRowPreserved: true,
+    };
     assert.equal(callCount(primary), 3);
     assert.equal(callCount(zeroToken), 3);
     assert.equal(callCount(input.recipient), 3);
@@ -405,6 +443,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     // preserve every existing record and never start a ninth chain observation.
     const full = await createPage("Cross-tab token limit");
     await find(full.page);
+    await full.page.getByTestId("account-assets-nav").click();
     const storageTab = await full.context.newPage();
     await storageTab.goto(origin);
     const fullTokens = tokens.slice(1);
@@ -449,6 +488,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
 
     input.setScenario("pages");
     const stale = await createPage("Stale token capacity");
+    await stale.page.getByTestId("account-assets-nav").click();
     await find(stale.page);
     await observationsSettled(stale.page);
     // Same-document storage changes do not dispatch a storage event. Reproduce
@@ -500,6 +540,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     };
 
     const pages = await createPage("Three manual pages");
+    await pages.page.getByTestId("account-assets-nav").click();
     await find(pages.page);
     const firstPageTokens = await pages.page
       .getByTestId("token-suggestion")

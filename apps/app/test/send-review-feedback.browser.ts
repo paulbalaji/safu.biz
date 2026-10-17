@@ -437,6 +437,7 @@ async function tokenSend() {
   const fixture = await start("token-send", 390),
     { page, context } = fixture;
   try {
+    await page.getByTestId("account-assets-nav").click();
     await page.getByTestId("add-token-address").click();
     await page.getByTestId("token-address").fill(tokenAddress);
     await page.getByTestId("track-token").click();

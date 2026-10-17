@@ -1,0 +1,155 @@
+import type { SafeStateSnapshot, SafeTokenSnapshot, SafeProposal } from "@safu/core";
+import { buildRoute, safeRoute } from "../account-routes.js";
+import { safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
+import { summarizeTransaction } from "../transaction-summary.js";
+import type { NativeCurrency } from "../proposals.js";
+import { Icon } from "../Icon.js";
+
+export function OverviewPending({
+  safe,
+  account,
+  tokens,
+  currency,
+  importing,
+  onOpen,
+  onTransaction,
+}: {
+  safe: SafeStateSnapshot;
+  account: SafeActivityAccount | undefined;
+  tokens: readonly SafeTokenSnapshot[];
+  currency: NativeCurrency | undefined;
+  importing: boolean;
+  onOpen(): void;
+  onTransaction(hash: SafeProposal["safeTxHash"]): void;
+}) {
+  const scopedAccount =
+    account?.chainId === safe.chainId && account.safe === safe.safe ? account : undefined;
+  const rows = safeActivityRows(scopedAccount)
+    .filter(
+      ({ page, row }) =>
+        page.kind === "pending" &&
+        row.proposal.chainId === safe.chainId &&
+        row.proposal.safe === safe.safe,
+    )
+    .sort((left, right) => {
+      const leftEarlier = BigInt(left.row.proposal.transaction.nonce) < BigInt(safe.nonce);
+      const rightEarlier = BigInt(right.row.proposal.transaction.nonce) < BigInt(safe.nonce);
+      if (leftEarlier !== rightEarlier) return leftEarlier ? 1 : -1;
+      const difference =
+        BigInt(left.row.proposal.transaction.nonce) - BigInt(right.row.proposal.transaction.nonce);
+      return difference < 0n
+        ? -1
+        : difference > 0n
+          ? 1
+          : left.row.proposal.safeTxHash.localeCompare(right.row.proposal.safeTxHash);
+    });
+  const hasSnapshot = scopedAccount?.pages.some(
+    (page) => page.kind === "pending" && page.status === "ok",
+  );
+  const importedAt = rows
+    .map(({ page }) => page.retrievedAt)
+    .sort()
+    .at(-1);
+  const next = rows.find(({ row }) => BigInt(row.proposal.transaction.nonce) >= BigInt(safe.nonce));
+  return (
+    <aside className="overview-pending" aria-labelledby="overview-pending-heading">
+      <div className="overview-section-heading">
+        <h2 id="overview-pending-heading">
+          Transactions <span className="overview-count">{rows.length}</span>
+        </h2>
+        <Icon name="transactions" size={18} />
+      </div>
+      {rows.length ? (
+        <>
+          <p
+            className="overview-section-note"
+            title={importedAt ? `Imported ${new Date(importedAt).toLocaleString()}` : undefined}
+          >
+            Pending when imported
+          </p>
+          <div className="overview-pending-list">
+            {rows.slice(0, 3).map(({ row }) => {
+              const proposal = row.proposal;
+              const summary = summarizeTransaction(proposal, { nativeCurrency: currency, tokens });
+              const nonce = BigInt(proposal.transaction.nonce);
+              const amount = summary.amount?.includes("base units") ? undefined : summary.amount;
+              return (
+                <a
+                  className="overview-pending-row"
+                  key={proposal.safeTxHash}
+                  href={buildRoute(safeRoute(safe, "transactions", "pending", proposal.safeTxHash))}
+                  onClick={(event) => {
+                    if (
+                      event.button ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    onTransaction(proposal.safeTxHash);
+                  }}
+                >
+                  <span className="overview-pending-nonce">
+                    #{proposal.transaction.nonce}
+                    <small>
+                      {nonce === BigInt(safe.nonce)
+                        ? "Next"
+                        : nonce > BigInt(safe.nonce)
+                          ? "Queued"
+                          : "Earlier nonce"}
+                    </small>
+                  </span>
+                  <span className="overview-pending-meaning">
+                    <strong>{summary.title}</strong>
+                    {amount && <span>{amount}</span>}
+                    <small>
+                      {row.approvalCandidates.length} approval{" "}
+                      {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                    </small>
+                  </span>
+                  <Icon name="arrowRight" size={16} />
+                </a>
+              );
+            })}
+          </div>
+          {next && BigInt(next.row.proposal.transaction.nonce) > BigInt(safe.nonce) && (
+            <div className="overview-attention">
+              <strong>Earlier transaction required</strong>
+              <p>
+                The imported queue starts at #{next.row.proposal.transaction.nonce}. The Safe’s
+                observed nonce is {safe.nonce}.
+              </p>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="overview-pending-empty">
+          <strong>
+            {importing
+              ? "Importing transactions…"
+              : hasSnapshot
+                ? "No imported pending transactions"
+                : "Queue unavailable"}
+          </strong>
+          <p>
+            {importing
+              ? "Your queue and history will appear automatically."
+              : hasSnapshot
+                ? "Open transactions to view history and import status."
+                : "Open transactions to check import status."}
+          </p>
+        </div>
+      )}
+      <button
+        className="text-button overview-queue-link"
+        type="button"
+        data-testid="overview-open-transactions"
+        onClick={onOpen}
+      >
+        Open transactions <Icon name="arrowRight" size={16} />
+      </button>
+    </aside>
+  );
+}

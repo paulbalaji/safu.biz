@@ -2,7 +2,7 @@
 
 Safu keeps an imported account in view while moving between four destinations:
 
-- **Overview:** native balance, imported queue summary and holdings.
+- **Overview:** estimated USD holdings, ranked top assets, Send/Receive and decoded pending transactions.
 - **Assets:** native, tracked and discovered tokens in one compact table, with contextual Send actions.
 - **Transactions:** Queue and History tabs, with offline Details and explicit Review.
 - **Settings:** local name, address, network, contract version, nonce and owners.
@@ -34,6 +34,15 @@ quotes leave the fiat value absent. Testnet currencies do not inherit mainnet
 prices. Quotes expire after 15 minutes and never authorize signing or execution.
 Pricing uses the existing server-side secret, bounded request admission, a short
 cache and strict response limits; the browser receives no provider credential.
+
+Overview reuses those observations to sum indicative USD holdings with integer
+arithmetic. Missing prices or balances make coverage explicitly partial; missing
+data never becomes zero. Native and token assets share the ranked preview: five
+on desktop, three on mobile, with the full list on Assets. Pending previews show
+canonical transaction links, observed nonce position and source-qualified approval
+candidates. Review still checks current ownership and execution conditions. Mobile
+places pending work immediately after the portfolio, before the asset list.
+Moving between Overview and Assets preserves the same read and quote owners.
 
 ## Account and transaction URLs
 

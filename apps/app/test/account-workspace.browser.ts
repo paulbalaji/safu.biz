@@ -181,10 +181,8 @@ try {
           await settleAutomaticAccountReads(page);
           await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor();
           assert.equal(
-            await page
-              .locator(".queue-summary-count")
-              .evaluate((element) => element.firstChild?.textContent),
-            "No snapshot",
+            await page.locator(".overview-pending-empty strong").textContent(),
+            "Queue unavailable",
           );
           assert.equal(await page.locator(".account-nav-count").count(), 0);
           const initialReads = calls.length;

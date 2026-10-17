@@ -59,6 +59,7 @@
     "app:import-job-worker": "tsx scripts/import-job-worker-smoke.ts",
     "app:account-routes": "tsx apps/app/test/account-routes.browser.ts",
     "app:account-workspace": "tsx apps/app/test/account-workspace.browser.ts",
+    "app:overview": "tsx apps/app/test/overview-workspace.browser.ts",
     "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts"
   },
   "devDependencies": {

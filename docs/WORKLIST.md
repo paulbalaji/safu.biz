@@ -11,33 +11,44 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       current observations and quotes without duplicate reads, mark partial
       valuations, and keep nonce blockers separate from verified signing readiness.
       Check dense desktop and responsive layouts in real browser fixtures.
-- [ ] Parallelize the measured serial Depot verification bottleneck without
-      dropping commands, assertions, comparison history or dependency pins. Keep
-      `ci / verify` as a fail-closed required aggregate of every verification job;
-      measure actual remote timing before claiming an improvement.
-- [ ] Ship [PR #63](https://github.com/paulbalaji/safu.biz/pull/63): summary-body
+- [x] Parallelize Depot verification without dropping commands, assertions,
+      comparison history or pins. [PR #65](https://github.com/paulbalaji/safu.biz/pull/65)
+      passed the strict aggregate and exact-main checks; its longest verification
+      job took 6m6s, compared with the measured 18m15s serial run. Required branch
+      checks and production permissions stayed unchanged.
+- [x] Ship [PR #63](https://github.com/paulbalaji/safu.biz/pull/63): summary-body
       expansion, compact decoded details and desktop approval sidebar, `#N` labels,
       collapsed batch calls, and concise source/storage information. Local app tests,
       quality checks, four-width activity fixtures and Chromium/WebKit workspace
-      checks passed. Required Depot checks, merge, exact-main checks, deployment and
-      live readback remain separate gates.
-- [ ] Consolidate the navbar into one connect/change-wallet control. Preserve
+      checks passed. Required checks, merge and exact-main checks passed; Worker
+      version `69d5f921-f806-40e5-9c25-e69db97d4f53` serves matching built assets on
+      both production origins. HTTPS, 31-chain metadata and a live Safe read passed.
+- [x] Consolidate the navbar into one connect/change-wallet control. Preserve
       held-request cancellation, provider identity and wallet-request exclusion.
-- [ ] Replace the centered Safe switcher modal with an anchored searchable
+- [x] Replace the centered Safe switcher modal with an anchored searchable
       dropdown. Verify outside click, Escape, keyboard selection, focus return,
       viewport placement and approval-loss guards in Chromium and WebKit.
-- [ ] Rebalance Review: compact account identity, transaction meaning on the
+- [x] Rebalance Review: compact account identity, transaction meaning on the
       left, approvals/signing/execution controls on the right; stack on mobile.
       Preserve exact fields, warnings, quorum ordering and one signing control.
-- [ ] Deliver generic actions and intent explanations from canonical bytes:
+- [x] Deliver generic actions and intent explanations from canonical bytes:
       Safe owners/threshold/modules/guard/fallback, tokens, native value and bounded
       MultiSend. Preserve unknown calls, ordering, delegatecall context and incomplete
       coverage. Use synthetic fixtures and independent ABI/contract oracles.
-- [ ] Automatically enrich unknown queue calls using bounded, deduplicated
+- [x] Automatically enrich unknown queue calls using bounded, deduplicated
       selector evidence. Bind every result to full calldata; retain collisions,
       provenance and limits. Cancel stale work and keep lookups outside authority.
-- [ ] Unify queue summaries, expanded actions and Review around the same core
+- [x] Unify queue summaries, expanded actions and Review around the same core
       interpretation. Show useful amounts and human labels with exact data accessible.
+
+The wallet, picker, Review and shared-intent items above shipped in
+[PR #64](https://github.com/paulbalaji/safu.biz/pull/64), including a reproduced
+WebKit picker-clipping fix. Required PR and exact-main checks passed; Worker
+`dc918d36-5d82-498c-8830-762e8318d307` serves the matching built assets on both
+production origins, with HTTPS, 31-chain metadata and a live Safe read verified.
+Overview's independent review also reproduced and fixed
+native assets bypassing the preview limit and destination keyboard focus loss;
+the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
       implement a bounded per-Safe SQLite Durable Object archive with capture-local
@@ -50,6 +61,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Next product milestones
 
+- [ ] Add a compact positions section to Overview once an independent provider
+      or protocol adapter can supply useful holdings (for example vault shares or
+      staking positions). Preserve contract/chain identity, observation dates and
+      partial valuation; avoid duplicate counting with wallet token balances.
+      Research actual coverage and personal-project access before selecting an API.
 - [ ] Persist versioned structural parsing and optional enrichment in finite
       backend work, with independent import/enrichment status, durable admission,
       caching and reanalysis. Source imports and signing must survive lookup outages.

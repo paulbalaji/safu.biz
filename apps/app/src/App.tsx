@@ -70,6 +70,9 @@ import { TransactionFields } from "./components/TransactionFields.js";
 import { TransactionIntentActions } from "./components/TransactionIntentActions.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
 import "./components/ReviewWorkspace.css";
+import "./components/OverviewWorkspace.css";
+import { OverviewPending } from "./components/OverviewPending.js";
+import { assetBalanceLabel } from "./asset-format.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
 import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
@@ -2866,9 +2869,6 @@ export function App() {
   const currentActivityAccount = safe
     ? activityAccounts.find((account) => activityScope(account) === activityScope(safe))
     : undefined;
-  const hasImportedPending =
-    currentActivityAccount?.pages.some((page) => page.kind === "pending" && page.status === "ok") ??
-    false;
   const importedPendingCount = currentActivityAccount
     ? safeActivityRows(currentActivityAccount).filter(({ page }) => page.kind === "pending").length
     : 0;
@@ -3498,7 +3498,20 @@ export function App() {
             {pending ? actionLabels[pending] : (feedback ?? "")}
           </div>
           {activityMessage && (
-            <div className="message" role="status" data-testid="activity-import-progress">
+            <div
+              className={
+                view === "overview" &&
+                accountSection === "overview" &&
+                !activityBusy &&
+                activityQueue.length === 0 &&
+                activityMessage ===
+                  "Transaction import checks finished. Each category shows what was available."
+                  ? "overview-import-complete"
+                  : "message"
+              }
+              role="status"
+              data-testid="activity-import-progress"
+            >
               <p>{activityMessage}</p>
               {activityBusy ? (
                 <button
@@ -4094,98 +4107,6 @@ export function App() {
               )}
               {safe ? (
                 <>
-                  <div className="account-pane" hidden={accountSection !== "overview"}>
-                    <div className="account-grid">
-                      <section className="balance-surface">
-                        <div className="surface-heading">
-                          <span className="eyebrow">NATIVE BALANCE</span>
-                          <button
-                            className="icon-button"
-                            type="button"
-                            onClick={() => setBalanceRevision((value) => value + 1)}
-                            aria-label="Refresh balance"
-                          >
-                            <Icon name="refresh" />
-                          </button>
-                        </div>
-                        <div
-                          className={`balance-amount${balanceState !== "ready" ? " unavailable" : ""}`}
-                          data-testid="native-balance"
-                        >
-                          {balanceState === "ready" && balance && selectedChain
-                            ? formatUnits(
-                                BigInt(balance.balance),
-                                selectedChain.nativeCurrencyDecimals,
-                              )
-                            : balanceState === "loading"
-                              ? "Loading…"
-                              : "Unavailable"}
-                          {balanceState === "ready" && selectedChain && (
-                            <span>{selectedChain.nativeCurrencySymbol}</span>
-                          )}
-                        </div>
-                        <p className="balance-caption">
-                          {balanceState === "ready" && balance
-                            ? `Read onchain at block ${balance.blockNumber}`
-                            : balanceState === "loading"
-                              ? "Reading the current balance."
-                              : "Could not read the balance. You can try refreshing."}
-                        </p>
-                        <div className="page-actions">
-                          <button
-                            className="button button-dark"
-                            data-testid="send-transaction"
-                            type="button"
-                            onClick={startNativeSend}
-                          >
-                            <span>
-                              <Icon name="arrowUpRight" /> Send
-                            </span>
-                          </button>
-                          <button
-                            className="button button-light"
-                            type="button"
-                            data-testid="receive-transaction"
-                            onClick={(event) => {
-                              event.currentTarget.focus();
-                              setReceiveOpen(true);
-                            }}
-                          >
-                            <Icon name="arrowDown" /> Receive
-                          </button>
-                        </div>
-                      </section>
-                      <section className="account-queue-summary">
-                        <div className="surface-heading">
-                          <span className="eyebrow">TRANSACTIONS</span>
-                          <Icon name="transactions" size={20} />
-                        </div>
-                        <div
-                          className={`queue-summary-count${hasImportedPending ? "" : " queue-summary-label"}`}
-                        >
-                          {hasImportedPending
-                            ? importedPendingCount
-                            : activityBusy
-                              ? "Importing"
-                              : "No snapshot"}
-                          <span>
-                            {hasImportedPending ? "in the imported queue" : "Imported proposals"}
-                          </span>
-                        </div>
-                        <p>
-                          Pending when imported. Review a transaction to check its current state.
-                        </p>
-                        <button
-                          className="text-button"
-                          type="button"
-                          data-testid="overview-open-transactions"
-                          onClick={() => showAccountSection("transactions")}
-                        >
-                          Open transactions <Icon name="arrowRight" />
-                        </button>
-                      </section>
-                    </div>
-                  </div>
                   <div
                     className="account-pane"
                     hidden={accountSection !== "overview" && accountSection !== "assets"}
@@ -4199,6 +4120,107 @@ export function App() {
                       readCache={tokenReadCache}
                       assetsRevision={balanceRevision}
                       active={accountSection === "overview" || accountSection === "assets"}
+                      previewLimit={accountSection === "overview" ? 5 : undefined}
+                      assetsLink={
+                        <a
+                          href={buildRoute(safeRoute(safe, "assets"))}
+                          onClick={(event) => {
+                            if (
+                              event.button ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            )
+                              return;
+                            event.preventDefault();
+                            const destination = event.currentTarget.pathname;
+                            showAccountSection("assets");
+                            requestAnimationFrame(() => {
+                              const heading = document.getElementById("tracked-token-heading");
+                              if (
+                                window.location.pathname === destination &&
+                                heading?.getClientRects().length
+                              )
+                                heading.focus();
+                            });
+                          }}
+                        >
+                          View all assets <Icon name="arrowRight" size={14} />
+                        </a>
+                      }
+                      renderSummary={
+                        accountSection === "overview"
+                          ? (portfolio) => (
+                              <div className="overview-portfolio" data-testid="overview-portfolio">
+                                <span className="eyebrow">
+                                  {portfolio.partial && portfolio.cents !== undefined
+                                    ? "PRICED ASSETS"
+                                    : "ESTIMATED VALUE"}
+                                </span>
+                                <div
+                                  className="overview-portfolio-value"
+                                  data-testid="portfolio-usd-value"
+                                >
+                                  {portfolio.label}
+                                </div>
+                                <p className="overview-portfolio-note">
+                                  {portfolio.partial && portfolio.cents !== undefined
+                                    ? `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
+                                    : portfolio.cents !== undefined
+                                      ? "Indicative USD value of observed holdings"
+                                      : "Current prices or balances are unavailable"}
+                                </p>
+                                <div className="overview-portfolio-actions">
+                                  <button
+                                    className="button button-dark"
+                                    data-testid="send-transaction"
+                                    type="button"
+                                    onClick={startNativeSend}
+                                  >
+                                    <Icon name="arrowUpRight" size={16} /> Send
+                                  </button>
+                                  <button
+                                    className="button button-light"
+                                    data-testid="receive-transaction"
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.currentTarget.focus();
+                                      setReceiveOpen(true);
+                                    }}
+                                  >
+                                    <Icon name="arrowDown" size={16} /> Receive
+                                  </button>
+                                  <span
+                                    className="overview-native-balance"
+                                    data-testid="native-balance"
+                                  >
+                                    {balanceState === "ready" && balance && selectedChain
+                                      ? `${assetBalanceLabel(balance.balance, selectedChain.nativeCurrencyDecimals)} ${selectedChain.nativeCurrencySymbol}`
+                                      : balanceState === "loading"
+                                        ? "Loading balance…"
+                                        : "Balance unavailable"}
+                                  </span>
+                                </div>
+                              </div>
+                            )
+                          : undefined
+                      }
+                      renderAside={
+                        accountSection === "overview"
+                          ? (snapshots) => (
+                              <OverviewPending
+                                safe={safe}
+                                account={currentActivityAccount}
+                                tokens={snapshots}
+                                currency={selectedChain}
+                                importing={activityBusy}
+                                onOpen={() => showAccountSection("transactions")}
+                                onTransaction={(hash) => showTransaction("pending", hash)}
+                              />
+                            )
+                          : undefined
+                      }
                       nativeAsset={
                         selectedChain
                           ? {

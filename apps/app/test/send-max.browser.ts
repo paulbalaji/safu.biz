@@ -359,10 +359,13 @@ try {
     async (previous, mode) => {
       await previous;
       const fixture = await start(`native-${mode}`, 390, "123456789", 18, "native", mode);
-      await fixture.page.getByTestId("native-balance").filter({ hasNotText: "Loading…" }).waitFor();
+      await fixture.page
+        .getByTestId("native-balance")
+        .filter({ hasText: /^(?:0\s+ETH|Balance unavailable)$/ })
+        .waitFor();
       assert.equal(
         (await fixture.page.getByTestId("native-balance").textContent())?.trim(),
-        mode === "zero" ? "0ETH" : "Unavailable",
+        mode === "zero" ? "0 ETH" : "Balance unavailable",
       );
       await openSend(fixture.page, "native");
       await frames(fixture.page);
