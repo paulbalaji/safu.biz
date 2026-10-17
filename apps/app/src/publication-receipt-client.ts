@@ -110,6 +110,5 @@ export async function readPublicationReceipt(
     clearTimeout(deadline);
     signal.removeEventListener("abort", abort);
     if (interrupt) controller.signal.removeEventListener("abort", interrupt);
-    controller.abort();
   }
 }

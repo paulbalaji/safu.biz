@@ -126,6 +126,32 @@ describe("finite publication receipt checking", () => {
     expect(request).toHaveBeenCalledTimes(1);
     expect(wait).not.toHaveBeenCalled();
   });
+  it.each([
+    included,
+    {
+      status: "reverted",
+      kind: "proposal",
+      proposalHash: proposal.safeTxHash,
+      transactionHash,
+      blockNumber: "10",
+      blockHash: included.blockHash,
+    },
+  ] satisfies Receipt[])(
+    "leaves the completed %s API signal active while cleaning timers and parent listeners",
+    async (terminal) => {
+      vi.useFakeTimers();
+      const request = vi.spyOn(api, "publicationReceipt").mockResolvedValue(terminal);
+      const controller = new AbortController();
+      expect(
+        await readPublicationReceipt(input, controller.signal, { budget: { remaining: 30 } }),
+      ).toEqual(terminal);
+      const observed = request.mock.calls[0]?.[1];
+      expect(observed?.aborted).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      controller.abort();
+      expect(observed?.aborted).toBe(false);
+    },
+  );
   it("does not reset the shared attempt budget when the caller starts another read", async () => {
     const request = vi.spyOn(api, "publicationReceipt").mockResolvedValue(pending);
     const wait = vi.fn(async () => {});
