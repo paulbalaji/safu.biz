@@ -278,7 +278,9 @@ async function start(
       documentRevision += 1;
   });
   page.setDefaultTimeout(10_000);
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) =>
+    errors.push(`${scenario.name} (${new URL(page.url()).pathname}): ${error.message}`),
+  );
   await page.exposeFunction("unexpectedActivityWallet", (input: unknown) => {
     if (
       scenario.discovery &&
@@ -488,11 +490,12 @@ async function start(
       json: { error: { code: "not_found", message: "Unexpected fixture request" } },
     });
   });
-  const initialChains = dateScenarios.has(scenario.name)
-    ? page.waitForResponse((response) => new URL(response.url()).pathname === "/api/chains")
-    : undefined;
+  // Finish the first document's setup before seeding and replacing that document.
+  const initialChains = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/chains" && response.ok(),
+  );
   await page.goto(origin);
-  if (initialChains) await initialChains;
+  await (await initialChains).finished();
   if (seed !== "none") {
     await page.evaluate(
       (input) => {
