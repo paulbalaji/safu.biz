@@ -150,6 +150,9 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   const api: { cohort: string; method: string; path: string; status?: number }[] = [];
   const methods: { cohort: string; method: string }[] = [];
   const acceptedBeforeReceipt: string[] = [];
+  let heldReceipt: { hash: Hex; elapsedMs: number } | undefined;
+  const receiptRequests: Hex[] = [];
+  const failedReceiptRequests: string[] = [];
   const errors: string[] = [],
     external: string[] = [],
     unexpectedResponses: string[] = [];
@@ -209,6 +212,10 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     page.setDefaultTimeout(30_000);
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": cohort });
     page.on("pageerror", (error) => errors.push(error.message));
+    page.on("requestfailed", (networkRequest) => {
+      if (new URL(networkRequest.url()).pathname === "/api/publications/receipt")
+        failedReceiptRequests.push(networkRequest.failure()?.errorText ?? "Receipt request failed");
+    });
     page.on("response", (response) => {
       const url = new URL(response.url());
       if (url.pathname.startsWith("/api/"))
@@ -244,6 +251,28 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           assert.equal(retained.transactionHash, expected.transactionHash);
           assert.equal(retained.calldataHash, expected.calldataHash);
           acceptedBeforeReceipt.push(retained.transactionHash);
+          receiptRequests.push(retained.transactionHash);
+          if (!heldReceipt) {
+            heldReceipt = { hash: retained.transactionHash, elapsedMs: 0 };
+            const holdStarted = Date.now();
+            // Passive delay only: the actual Worker handles the original request.
+            // A discovery render must not abort/restart this accepted transaction's check.
+            await delay(3500);
+            heldReceipt.elapsedMs = Date.now() - holdStarted;
+            const currentText = await page.evaluate(() =>
+              sessionStorage.getItem("safu.publication-submission.v1"),
+            );
+            assert.ok(
+              currentText,
+              "The accepted hash remains saved throughout a held receipt check",
+            );
+            assert.deepEqual(JSON.parse(currentText), JSON.parse(text));
+            assert.equal(
+              receiptRequests.filter((hash) => hash === retained.transactionHash).length,
+              1,
+              "A background update must not restart the held receipt request",
+            );
+          }
         }
         await route.continue();
       } else {
@@ -630,6 +659,11 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
       3,
       "All three accepted hashes were persisted before actual browser receipt checks",
     );
+    assert.ok(
+      heldReceipt && heldReceipt.elapsedMs >= 3500,
+      "The first actual receipt request was held beyond the discovery interval",
+    );
+    assert.deepEqual(failedReceiptRequests, [], "Receipt checks complete without repeated aborts");
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     assert.deepEqual(unexpectedResponses, []);
@@ -648,6 +682,9 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           apiRequests: api,
           walletRequests: methods,
           acceptedBeforeReceipt,
+          heldReceipt,
+          receiptRequests,
+          failedReceiptRequests,
           submissions: sent,
           errors,
           external,
@@ -678,6 +715,9 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
           apiRequests: api,
           walletRequests: methods,
           acceptedBeforeReceipt,
+          heldReceipt,
+          receiptRequests,
+          failedReceiptRequests,
           submissions: sent,
           errors,
           external,
