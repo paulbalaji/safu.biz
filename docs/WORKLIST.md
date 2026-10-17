@@ -176,6 +176,13 @@ the 24 browser cases now include zero, dust and large native balances.
       independent ABI/all-release contract oracles, held-response/browser controls
       and an owned local execution with fresh policy readback. Research and design
       are complete; implementation and all delivery gates remain.
+- [ ] Investigate native Safe `approveHash` confirmations separately from EOA
+      signature files. Current imports explicitly count unsupported source types;
+      source approval counts need not equal verified EOA quorum. First establish
+      a concrete public/synthetic consumer, then qualify block-bound approved-hash
+      reads, current-owner membership, executor-dependent signature semantics and
+      all-release contract oracles. Do not count unsupported records as votes or
+      infer an onchain approval from a source label.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
