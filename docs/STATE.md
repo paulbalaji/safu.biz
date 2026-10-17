@@ -16,6 +16,16 @@ positions and simulated asset effects remain separate.
 
 ## Implemented
 
+- Overview pending previews now show structured recipient, approval, operator or
+  root-target context derived from canonical calldata analysis. Exact chain/address
+  contact matches carry visible Saved provenance; full addresses and existing
+  qualifications remain available. Delegatecalls and unresolved or administrative
+  calls retain the root target. No new lookup, wallet or authority path was added.
+  Independent review, encoder/decoder controls, full local checks and 64 related
+  browser contexts passed across supplied evidence; root reran the 52 Overview/Review
+  and eight account-workspace contexts on the integrated tree. Final restack,
+  protected CI and release remain.
+
 - The mobile account shell uses a compact header and grid while retaining the
   full Safe name, network, address, owner/threshold snapshot, nonce and New action.
   Overview shares its heading row with Your Safes; ordinary 320/390px fixtures

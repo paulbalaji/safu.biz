@@ -76,6 +76,12 @@ canonical transaction links, observed nonce position and source-qualified approv
 candidates. Review still checks current ownership and execution conditions. Mobile
 places pending work immediately after the portfolio, before the asset list.
 Moving between Overview and Assets preserves the same read and quote owners.
+Overview pending previews also carry structured recipient, approval, operator or
+root-target context from canonical analysis. Saved contact names match both chain
+and full address and retain a visible Saved marker; full addresses, names and
+existing qualifications remain available through the compact identity. Delegatecall
+previews identify the root code target. Unresolved and administrative calls keep
+the root target; this context adds no provider request or execution claim.
 Overview and Queue also share a bounded source-evidence budget for unresolved
 root calls. Each interpretation is rebound to the full calldata; Review can reuse
 recent packets, and unique complete matches show named arguments immediately.

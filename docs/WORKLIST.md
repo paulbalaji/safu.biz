@@ -222,6 +222,15 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Carry structured recipient/spender/target context into Overview transaction
       previews, using existing chain-scoped contacts and exact addresses. Avoid
       parsing display strings, unbounded administrative arguments or new lookups.
+      Implementation, independent review, 402 encoder/decoder address controls,
+      full local checks and integrated Chromium/WebKit layout, contact and popup
+      ledgers passed. Labels retain Saved provenance and full addresses. Final
+      restack, protected CI and release remain.
+- [ ] Assess compact nonce-ordering context for competing pending proposals and
+      gaps visible in existing Overview snapshots. Distinguish alternatives from
+      sequential work and qualify partial source coverage; do not infer execution
+      readiness or fetch extra state solely to decorate previews. Retain numeric
+      nonce ordering, exact-hash links and mobile density.
 - [ ] Evaluate concise portfolio observation context from accepted balance blocks
       and price timestamps. Mixed observations need honest ranges; retain this
       only if responsive review confirms it improves clarity without excess copy.
