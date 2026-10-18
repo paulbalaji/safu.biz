@@ -3,11 +3,14 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #95](https://github.com/paulbalaji/safu.biz/pull/95),
-source `edf3de790c3196bed358dcf62c1e25784109aca4`, Worker
-`c11e8fc6-d0a5-49b7-b036-fbcafae2e7f1`. It unifies the Review audit timeline,
-current readiness and primary action while keeping source records and signature
-checks distinct. It retains observed History export and browser-data portability.
+The latest app rollout is [PR #96](https://github.com/paulbalaji/safu.biz/pull/96),
+source `8dcf4d9be8f2061d380d81507214d0a23c41fd56`, Worker
+`dd9f4c94-bb5d-41cc-8c54-21d712b5dffe`. It extends automatic 4byte.directory
+lookups to visible History proposals and selector targets beyond the two-target
+ABI budget. Full-calldata validation, ambiguous/incomplete evidence and existing
+shared attempt budgets remain. It retains PR #95's unified Review audit timeline,
+current readiness and primary action, observed History export and browser-data
+portability. Source records and checked signatures remain distinct.
 All seven reviewed PR and final exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
