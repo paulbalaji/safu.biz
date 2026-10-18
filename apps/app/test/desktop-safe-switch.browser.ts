@@ -473,10 +473,11 @@ async function stableTransition() {
     assert.equal(await page.getByTestId("safe-nonce").count(), 0);
     assert.equal(await page.getByTestId("portfolio-usd-value").count(), 0);
     assert.equal(await page.getByTestId("native-balance").count(), 0);
+    await acceptedRetained(page);
     assert.equal(
-      await page.getByTestId("submission-hash").count(),
-      0,
-      "The previous Safe's accepted hash is not actionable under the new account name",
+      await page.getByTestId("submitted-transaction").getByText(safe, { exact: true }).count(),
+      1,
+      "The global submitted transaction keeps its original Safe context while another loads",
     );
     assert.equal(
       await page.getByTestId("account-overview-nav").getAttribute("aria-disabled"),

@@ -4066,13 +4066,6 @@ export function App() {
     safe.safe === displayedAccount.safe
       ? safe
       : undefined;
-  const displayedSubmission =
-    submission &&
-    (!displayedAccount ||
-      (submission.record.chainId === displayedAccount.chainId &&
-        submission.record.safe === displayedAccount.safe))
-      ? submission
-      : undefined;
   const accountNameControl = (
     <>
       <span className="safe-picker-desktop-name">{accountName}</span>
@@ -4762,7 +4755,7 @@ export function App() {
             </p>
           )}
           {publications.attemptBanner}
-          {displayedSubmission?.record.status === "wallet-pending" && (
+          {submission?.record.status === "wallet-pending" && (
             <section
               className="submission-panel submission-unverified"
               data-testid="pending-submission"
@@ -4774,31 +4767,31 @@ export function App() {
                   ? "Waiting for your wallet"
                   : "Check your wallet before another attempt"}
               </h2>
-              <p className="submission-detail">{displayedSubmission.message}</p>
+              <p className="submission-detail">{submission.message}</p>
               <dl className="submission-context">
                 <div>
                   <dt>Network</dt>
                   <dd>
-                    {chains.find((chain) => chain.chainId === displayedSubmission.record.chainId)
-                      ?.name ?? `Chain ${displayedSubmission.record.chainId}`}
+                    {chains.find((chain) => chain.chainId === submission.record.chainId)?.name ??
+                      `Chain ${submission.record.chainId}`}
                   </dd>
                 </div>
                 <div>
                   <dt>Safe account</dt>
                   <dd>
-                    <code>{displayedSubmission.record.safe}</code>
+                    <code>{submission.record.safe}</code>
                   </dd>
                 </div>
                 <div>
                   <dt>Safe transaction hash</dt>
                   <dd>
-                    <code>{displayedSubmission.record.safeTxHash}</code>
+                    <code>{submission.record.safeTxHash}</code>
                   </dd>
                 </div>
                 <div>
                   <dt>Network fee payer</dt>
                   <dd>
-                    <code>{displayedSubmission.record.sender}</code>
+                    <code>{submission.record.sender}</code>
                   </dd>
                 </div>
               </dl>
@@ -4819,18 +4812,18 @@ export function App() {
               </div>
             </section>
           )}
-          {displayedSubmission?.record.status === "submitted" && (
+          {submission?.record.status === "submitted" && (
             <div>
               <SubmissionStatus
                 chainName={
-                  chains.find((chain) => chain.chainId === displayedSubmission.record.chainId)
-                    ?.name ?? `Chain ${displayedSubmission.record.chainId}`
+                  chains.find((chain) => chain.chainId === submission.record.chainId)?.name ??
+                  `Chain ${submission.record.chainId}`
                 }
-                transactionHash={displayedSubmission.record.transactionHash}
-                safe={displayedSubmission.record.safe}
-                status={displayedSubmission.status}
-                blockNumber={displayedSubmission.blockNumber}
-                message={displayedSubmission.message}
+                transactionHash={submission.record.transactionHash}
+                safe={submission.record.safe}
+                status={submission.status}
+                blockNumber={submission.blockNumber}
+                message={submission.message}
                 checking={checkingSubmission}
                 monitoring={
                   foreground && (monitorState === "checking" || monitorState === "waiting")
