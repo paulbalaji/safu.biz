@@ -750,7 +750,7 @@ the 24 browser cases now include zero, dust and large native balances.
       baseline; keep all shards required by the strict aggregate. Measure both
       end-to-end wall time and runner work/cost, and preserve untrusted-PR secret
       isolation and separate exact-main/deployment/live verification gates.
-- [ ] Investigate [Ethereum Attestation Service](https://attest.org/) for portable
+- [x] Investigate [Ethereum Attestation Service](https://attest.org/) for portable
       review statements, analysis provenance and transaction-context attestations.
       Compare onchain and offchain forms, revocation/expiry, chain/domain binding,
       availability, privacy and cost with existing hashes and signatures. Test a
@@ -758,14 +758,14 @@ the 24 browser cases now include zero, dust and large native balances.
       Safe owner approvals, current quorum or execution verification. Initial
       [source assessment](eas-research.md) recommends an optional reviewer-statement
       experiment only when an interoperable consumer justifies it.
-- [ ] Investigate [Effect](https://effect.website/) against Safu's current bounded
+- [x] Investigate [Effect](https://effect.website/) against Safu's current bounded
       asynchronous work: cancellation, deadlines, resource cleanup, typed failures,
       concurrency and observability. Verify current release/runtime support and
       measure bundle/CPU costs. Select one real consumer for a reversible isolated
       comparison; preserve shared schemas and existing refusal semantics. The
       [initial assessment](effect-research.md) selects shared evidence-request
       ownership for an isolated differential experiment; adoption is unproven.
-- [ ] Audit [Eternal Safe](https://github.com/eternalsafe/wallet) at pinned source
+- [x] Audit [Eternal Safe](https://github.com/eternalsafe/wallet) at pinned source
       and release revisions. Compare import, sharing, concurrent signature merging,
       decoding, custom RPCs, self-hosting, offline recovery and dense mobile/desktop
       review. Produce a source-backed parity/gap matrix with reproducible tasks,
@@ -774,6 +774,22 @@ the 24 browser cases now include zero, dust and large native balances.
       measurable advantages without copying incompatible licensed code. The
       [initial comparison](eternal-safe-research.md) prioritizes portable evidence
       sharing, an independent browser recovery path and bounded offline decoding.
+
+- [ ] Run the isolated Effect shared-request lifecycle experiment described in
+      [the assessment](effect-research.md). Compare the same cancellation, timeout,
+      ignored-abort, sharing and TTL traces, plus exact dependency/bundle costs,
+      before deciding whether to add an application dependency.
+- [ ] Simplify existing verified approval-file sharing with one canonical ordinary
+      proposal-plus-approvals handoff. Reuse current validators and deterministic
+      merge; qualify fresh-browser exchange, duplicates, conflicts, owner changes,
+      storage failure and oversized data without adding wallet requests.
+- [ ] Qualify a static read-only browser recovery shell using installed assets and
+      an explicitly entered independent RPC. Separate coordinator/indexer outages
+      from RPC outage and completely offline operation; preserve fresh authority
+      checks, bounded work and provider-credential privacy.
+- [ ] Compare optional content-addressed offline selector shards against current
+      online lookup. Preserve all candidate collisions, full-calldata validation,
+      explicit incomplete coverage and bounded transfer/decompression/cache costs.
 
 ## Research informing the backlog
 
