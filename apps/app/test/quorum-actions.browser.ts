@@ -1081,6 +1081,7 @@ try {
       .waitFor();
     await page.getByTestId("open-handoff-proposal-only").waitFor();
     const beforeInputEdit = ledger.length;
+    await page.getByText("Or paste transaction JSON", { exact: true }).click();
     await page.getByTestId("proposal-import").fill(`${inputText}\n`);
     assert.equal(
       await page.getByTestId("open-handoff-proposal-only").count(),
