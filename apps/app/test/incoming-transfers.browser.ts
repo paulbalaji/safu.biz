@@ -255,6 +255,7 @@ const modes = [
   "unified-1280",
   "incoming-missing",
   "incoming-empty-snapshot",
+  "incoming-positive-cold",
   "incoming-held-switch",
 ] as const;
 const reports: unknown[] = [];
@@ -314,7 +315,8 @@ try {
         await previousMode;
         const unified = mode === "unified-390" || mode === "unified-1280";
         const missing = mode === "incoming-missing" || mode === "incoming-empty-snapshot";
-        const linked = unified || missing || mode === "incoming-held-switch";
+        const positiveCold = mode === "incoming-positive-cold";
+        const linked = unified || missing || positiveCold || mode === "incoming-held-switch";
         const jobs = new Map<string, typeof scope | typeof otherScope>();
         const density = mode === "density-390" || mode === "density-1280";
         const context = await browser.newContext(
@@ -412,7 +414,7 @@ try {
             fixtureOrigin: origin,
             hidden: mode === "hidden" || mode === "wallet-dialog",
             activityPages:
-              mode === "incoming-empty-snapshot"
+              mode === "incoming-empty-snapshot" || positiveCold
                 ? []
                 : linked
                   ? [
@@ -441,7 +443,7 @@ try {
           const url = new URL(request.url());
           ledger.push({ method: request.method(), path: url.pathname + url.search });
           assert.ok(
-            ledger.length <= (unified ? 18 : missing ? 6 : 12),
+            ledger.length <= (unified ? 18 : missing || positiveCold ? 6 : 12),
             `${engine}/${mode} API cap`,
           );
           const requestedScope =
@@ -558,7 +560,7 @@ try {
             ? `${base}/transactions/queue`
             : missing
               ? incomingPath("log/99")
-              : mode === "incoming-held-switch"
+              : mode === "incoming-held-switch" || positiveCold
                 ? incomingPath("log/0")
                 : `${base}/transactions/history`;
         await page.goto(origin + route);
@@ -680,6 +682,23 @@ try {
             path: `/tmp/safu-unified-history-compact-${engine}-${mode.slice(8)}.png`,
             fullPage: true,
           });
+        } else if (positiveCold) {
+          await page.getByTestId("incoming-transfer-row").waitFor();
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 1);
+          assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 0/);
+          assert.equal(await page.getByTestId("incoming-unavailable").count(), 0);
+          assert.match(
+            await page.locator(".incoming-transfers-status").innerText(),
+            /Partial source page/,
+          );
+          assert.doesNotMatch(
+            await page.getByTestId("safe-activity").innerText(),
+            /Transactions not imported|This category was not imported|invalid source|duplicate source|No multisig records/,
+          );
+          assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+          assert.equal(await page.getByTestId("continue-safe-activity-history").count(), 0);
+          assert.equal(creates, 1);
+          assert.equal(ledger.length, 6);
         } else if (missing) {
           await page.waitForFunction(() =>
             document

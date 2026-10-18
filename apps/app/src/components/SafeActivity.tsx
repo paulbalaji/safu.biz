@@ -601,28 +601,28 @@ function ScopedSafeActivity({
                 )}
               </>
             )}
-            {failure && failure.status !== "ok" && (
+            {!selectedIncoming && failure && failure.status !== "ok" && (
               <p className="safe-activity-status" role="status">
                 {unavailable[failure.status]}
               </p>
             )}
-            {!latest && (
+            {!selectedIncoming && !latest && (
               <p className="safe-activity-status">
                 {failure ? "This category was not imported." : "Transactions not imported."}
               </p>
             )}
-            {rejected > 0 && (
+            {!selectedIncoming && rejected > 0 && (
               <p className="safe-activity-status">
                 {rejected} invalid source {rejected === 1 ? "record was" : "records were"} omitted.
               </p>
             )}
-            {duplicates > 0 && (
+            {!selectedIncoming && duplicates > 0 && (
               <p className="safe-activity-status">
                 {duplicates} duplicate source {duplicates === 1 ? "record was" : "records were"}{" "}
                 omitted.
               </p>
             )}
-            {latest && rows.length === 0 && (
+            {!selectedIncoming && latest && rows.length === 0 && (
               <p className="safe-activity-status">
                 No {kind === "pending" ? "proposals" : "multisig records"} in the retained source
                 pages.

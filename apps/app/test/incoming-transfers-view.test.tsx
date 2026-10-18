@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { safeImportPageSchema } from "@safu/core/safe-import";
 import { getAddress, numberToHex } from "viem";
 import {
   safeTransferActivityPageSchema,
@@ -253,3 +254,96 @@ it("keeps partial, stale and failed compact observations visible outside their d
   expect(failed).toContain("Incoming source unavailable");
   expect(failed).not.toContain("None in newest");
 });
+
+it.each([
+  {
+    name: "not imported",
+    status: "ok",
+    rejected: 0,
+    duplicates: 0,
+    stored: false,
+    message: "Transactions not imported.",
+  },
+  {
+    name: "source refusal",
+    status: "unavailable",
+    rejected: 0,
+    duplicates: 0,
+    stored: true,
+    message: "The source could not return this page.",
+  },
+  {
+    name: "invalid multisig rows",
+    status: "ok",
+    rejected: 1,
+    duplicates: 0,
+    stored: true,
+    message: "invalid source",
+  },
+  {
+    name: "duplicate multisig rows",
+    status: "ok",
+    rejected: 0,
+    duplicates: 1,
+    stored: true,
+    message: "duplicate source",
+  },
+  {
+    name: "empty multisig page",
+    status: "ok",
+    rejected: 0,
+    duplicates: 0,
+    stored: true,
+    message: "multisig records",
+  },
+])(
+  "scopes $name status to ordinary History, preserving the incoming observation state",
+  async ({ status, rejected, duplicates, stored, message }) => {
+    const { SafeActivity } = await import("../src/components/SafeActivity.js");
+    const multisig = safeImportPageSchema.parse({
+      schemaVersion: "safu.safe-import.v1",
+      ...scope,
+      kind: "history",
+      offset: 0,
+      source: "safe-transaction-service",
+      retrievedAt: stamp,
+      status,
+      coverage: "source-page",
+      rows: [],
+      examined: rejected + duplicates,
+      rejected,
+      duplicates,
+      nextOffset: null,
+      hasMore: false,
+    });
+    const props = {
+      layout: "transactions" as const,
+      selectedKind: "history" as const,
+      scope,
+      account: { ...scope, pages: stored ? [multisig] : [] },
+      busy: false,
+      paused: false,
+      onContinue() {},
+      onReview() {},
+      onClear() {},
+      onExportTransient() {},
+    };
+    const ordinary = renderToStaticMarkup(<SafeActivity {...props} />);
+    expect(ordinary).toContain(message);
+    const incoming = renderToStaticMarkup(
+      <SafeActivity
+        {...props}
+        selectedIncoming={{
+          ...scope,
+          transactionHash: secondHash,
+          identity: { kind: "log", logIndex: 7 },
+        }}
+      />,
+    );
+    expect(incoming).not.toContain(message);
+    expect(incoming).not.toContain("This category was not imported.");
+    expect(incoming).toContain("Incoming not yet observed");
+    expect(incoming).toContain("No matching source observation is available yet");
+    expect(incoming).not.toContain('data-testid="continue-safe-activity-history"');
+  },
+);
