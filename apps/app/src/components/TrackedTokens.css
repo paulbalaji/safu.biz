@@ -121,6 +121,10 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.tracked-token-balance.token-balance-status {
+  font-family: var(--sans);
+  overflow-wrap: normal;
+}
 .tracked-token-balance small {
   display: block;
   font: 11px/1.6 var(--sans);
