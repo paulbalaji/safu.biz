@@ -12,7 +12,8 @@ import { safeImportPageSchema, safeImportRowSchema } from "@safu/core/safe-impor
 const dist = resolve(import.meta.dirname, "../dist");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
 const sender = "0x2222222222222222222222222222222222222222";
-const now = Date.parse("2026-10-18T12:00:00Z");
+// Keep relative source dates and job TTLs on the native clock in every document.
+const now = Date.now();
 const transfer = safeTransferActivityPageSchema.parse({
   schemaVersion: "safu.safe-transfer-activity.v1",
   ...scope,
@@ -209,6 +210,39 @@ const tokenHistory = safeImportPageSchema.parse({
 });
 const incomingPath = (identity: string) =>
   `${base}/transactions/history/incoming/${sharedHash}/${identity}`;
+function installIncomingWalletProbe() {
+  if (Reflect.has(window, "safuFixtureIncomingWalletCalls")) return;
+  const calls: string[] = [];
+  Reflect.set(window, "safuFixtureIncomingWalletCalls", calls);
+  Reflect.set(window, "ethereum", {
+    async request({ method }: { method: string }) {
+      calls.push(method);
+      const prefix = "safu.fixture.incoming-wallet-call:";
+      if (!window.name.startsWith(prefix))
+        window.name =
+          prefix +
+          JSON.stringify([typeof method === "string" ? method.slice(0, 128) : "invalid method"]);
+      const report: unknown = Reflect.get(window, "fixtureWalletRequest");
+      if (typeof report === "function") await report(method);
+      if (method === "eth_accounts") return [];
+      throw new Error(`Unexpected wallet ${method}`);
+    },
+  });
+}
+
+async function assertNoIncomingWalletCalls(page: Page) {
+  assert.deepEqual(
+    await page.evaluate(() => Reflect.get(window, "safuFixtureIncomingWalletCalls")),
+    [],
+    "The fixture wallet probe is present and unused in this document",
+  );
+  assert.equal(
+    await page.evaluate(() => window.name.startsWith("safu.fixture.incoming-wallet-call:")),
+    false,
+    "No wallet call was lost across same-origin navigation",
+  );
+}
+
 const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -230,7 +264,18 @@ const server = createServer(async (request, response) => {
             : "text/html",
     );
     response.setHeader("Cache-Control", "no-store");
-    response.end(await readFile(file));
+    const body = await readFile(file);
+    if (extname(file) === ".html") {
+      const html = body.toString();
+      assert.ok(html.includes("<head>"));
+      // Native popups can start their document before Playwright's init scripts attach.
+      response.end(
+        html.replace(
+          "<head>",
+          `<head><script>(${installIncomingWalletProbe.toString()})();</script>`,
+        ),
+      );
+    } else response.end(body);
   } catch {
     response.writeHead(404).end();
   }
@@ -324,7 +369,6 @@ try {
             ? { viewport: { width: mode.endsWith("390") ? 390 : 1280, height: 900 } }
             : {},
         );
-        if (linked) await context.clock.install({ time: now });
         const ledger: { method: string; path: string }[] = [];
         const errors: string[] = [];
         const external: string[] = [];
@@ -332,6 +376,7 @@ try {
         await context.exposeFunction("fixtureWalletRequest", (method: string) => {
           wallet.push(method);
         });
+        await context.addInitScript(installIncomingWalletProbe);
         let creates = 0;
         let held: Route | undefined;
         await context.addInitScript(
@@ -400,14 +445,6 @@ try {
                   ],
                 }),
               );
-            Reflect.set(window, "ethereum", {
-              async request({ method }: { method: string }) {
-                const report: unknown = Reflect.get(window, "fixtureWalletRequest");
-                if (typeof report === "function") await report(method);
-                if (method === "eth_accounts") return [];
-                throw new Error(`Unexpected wallet ${method}`);
-              },
-            });
           },
           {
             selected: scope,
@@ -554,7 +591,6 @@ try {
         });
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
-        if (!linked) await page.clock.install({ time: now });
         const route =
           mode === "queue"
             ? `${base}/transactions/queue`
@@ -671,6 +707,7 @@ try {
                 if (anchor?.getAttribute("href") !== href) return;
                 Reflect.set(window, "safuFixtureIncomingClick", {
                   ctrl: event.ctrlKey,
+                  shift: event.shiftKey,
                   meta: event.metaKey,
                   button: event.button,
                   trusted: event.isTrusted,
@@ -745,12 +782,26 @@ try {
             }
             throw error;
           }
+          assert.deepEqual(
+            await page.evaluate(() => Reflect.get(window, "safuFixtureIncomingClick")),
+            {
+              ctrl: process.platform !== "darwin",
+              shift: false,
+              meta: process.platform === "darwin",
+              button: 0,
+              trusted: true,
+              prevented: false,
+            },
+            "The actual link receives an unprevented native modified click",
+          );
           assert.equal(new URL(popup.url()).pathname, incomingPath("trace/root"));
           assert.match(await popup.getByTestId("incoming-transfer-row").innerText(), /Root trace/);
           assert.equal(await popup.getByTestId("incoming-transfer-row").count(), 1);
           assert.equal(creates, 3);
           assert.equal(ledger.length, 18);
           assert.deepEqual(wallet, []);
+          await assertNoIncomingWalletCalls(popup);
+          await assertNoIncomingWalletCalls(page);
           await popup.close();
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/merged`);
           await page.screenshot({
@@ -963,6 +1014,7 @@ try {
           assert.equal(jobCalls.filter((entry) => entry.method === "POST").length, creates);
           assert.equal(jobCalls.filter((entry) => entry.method === "DELETE").length, creates);
         }
+        await assertNoIncomingWalletCalls(page);
         if (linked) assert.deepEqual(wallet, []);
         assert.deepEqual(external, []);
         assert.deepEqual(errors, []);
