@@ -240,7 +240,7 @@ async function start(
           kind: url.searchParams.get("kind"),
           offset: Number(url.searchParams.get("offset")),
           source: "safe-transaction-service",
-          retrievedAt: "2026-10-16T00:00:00Z",
+          retrievedAt: new Date().toISOString(),
           status: "unsupported",
           coverage: "source-page",
           rows: [],
