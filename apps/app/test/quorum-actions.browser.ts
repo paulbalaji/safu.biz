@@ -460,12 +460,27 @@ async function geometry(page: Page, complete: boolean) {
     const hash = document.querySelector("[data-testid=proposal-hash]");
     const primaryDownload = collection?.querySelector("[data-testid=export-handoff]");
     const secondaryDownload = collection?.querySelector("[data-testid=export-signature]");
-    if (!execution || !collection || !owner || !hash || !primaryDownload || !secondaryDownload)
+    const downloadNote = collection?.querySelector(".collection-actions p");
+    if (
+      !execution ||
+      !collection ||
+      !owner ||
+      !hash ||
+      !primaryDownload ||
+      !secondaryDownload ||
+      !downloadNote
+    )
       throw new Error("Review regions missing");
     const action = execution.querySelector("button:not(:disabled)") ?? execution;
     const collectionRect = collection.getBoundingClientRect();
     const primaryRect = primaryDownload.getBoundingClientRect();
     const secondaryRect = secondaryDownload.getBoundingClientRect();
+    const noteRect = downloadNote.getBoundingClientRect();
+    const separated = (left: DOMRect, right: DOMRect) =>
+      left.right <= right.left ||
+      right.right <= left.left ||
+      left.bottom <= right.top ||
+      right.bottom <= left.top;
     return {
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
@@ -495,10 +510,10 @@ async function geometry(page: Page, complete: boolean) {
         secondaryRect.left >= collectionRect.left &&
         secondaryRect.right <= collectionRect.right,
       downloadControlsSeparated:
-        primaryRect.right <= secondaryRect.left ||
-        secondaryRect.right <= primaryRect.left ||
-        primaryRect.bottom <= secondaryRect.top ||
-        secondaryRect.bottom <= primaryRect.top,
+        separated(primaryRect, secondaryRect) &&
+        separated(primaryRect, noteRect) &&
+        separated(secondaryRect, noteRect),
+      downloadNoteWidth: noteRect.width,
     };
   });
   measurements.push({ complete, ...result });
@@ -508,6 +523,7 @@ async function geometry(page: Page, complete: boolean) {
   assert.equal(result.ownerFirst, true);
   assert.equal(result.downloadControlsInside, true, "Download controls stay inside the collection");
   assert.equal(result.downloadControlsSeparated, true, "Download controls do not overlap");
+  assert.ok(result.downloadNoteWidth >= 180, "Download explanation keeps a readable line width");
   assert.equal(
     result.executionFirst,
     complete,
@@ -837,6 +853,7 @@ try {
   } finally {
     await ownerContext.close();
   }
+  const accountBeforeHandoff = account;
   account = payer.address;
   const handoffWalletStart = walletCalls.length;
   let firstHandoff: Awaited<ReturnType<typeof downloadHandoff>> | undefined;
@@ -1049,8 +1066,107 @@ try {
       0,
       "A held handoff cannot admit approvals after cancellation and late release",
     );
+
+    const recoveryStart = { api: ledger.length, wallet: walletCalls.length };
+    mode = "stale";
+    await page.getByTestId("import-proposal").click();
+    await page
+      .getByText("This handoff uses consumed nonce 7; the Safe is now at nonce 8.", {
+        exact: true,
+      })
+      .waitFor();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    const beforeInputEdit = ledger.length;
+    await page.getByTestId("proposal-import").fill(`${inputText}\n`);
+    assert.equal(
+      await page.getByTestId("open-handoff-proposal-only").count(),
+      0,
+      "Editing the handoff synchronously removes its proposal-only action",
+    );
+    assert.equal(ledger.length, beforeInputEdit, "Editing a refused handoff performs no API work");
+    await page.getByTestId("import-proposal").click();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    await page.getByTestId("open-handoff-proposal-only").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await page.getByTestId("approval-stale").waitFor();
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "0 / 2",
+      "Proposal-only recovery never admits approvals from the refused handoff",
+    );
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+
+    mode = "removed";
+    await page.getByTestId("import-proposal").click();
+    await page
+      .getByText(
+        "This handoff has a duplicate, conflicting, wrong-proposal or non-owner approval.",
+        { exact: true },
+      )
+      .waitFor();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    const recoveryHold = inspectionHold();
+    heldInspection = recoveryHold;
+    const recoveryFailedRequest = page.waitForEvent("requestfailed", {
+      predicate: (request) => new URL(request.url()).pathname === "/api/proposal/inspect",
+    });
+    await page.getByTestId("open-handoff-proposal-only").click();
+    await recoveryHold.entered.promise;
+    await page.getByTestId("cancel-transaction-input").click();
+    const recoveryFailure = await recoveryFailedRequest;
+    assert.match(
+      recoveryFailure.failure()?.errorText ?? "",
+      /abort|cancel/i,
+      "Cancelling proposal-only recovery physically aborts its fresh inspection",
+    );
+    recoveryHold.release.resolve();
+    await recoveryHold.finished.promise;
+    heldInspection = undefined;
+    await frames(page);
+    assert.equal(
+      await page.getByTestId("transaction-review").count(),
+      0,
+      "Cancelled proposal-only recovery cannot admit a late result",
+    );
+    assert.equal(
+      await page.getByTestId("open-handoff-proposal-only").count(),
+      0,
+      "Cancelling proposal-only recovery removes the stale action",
+    );
+    await page.getByTestId("import-proposal").click();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    await page.getByTestId("open-handoff-proposal-only").click();
+    await page.getByTestId("transaction-review").waitFor();
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "0 / 2",
+      "Removed-owner recovery opens only the canonical proposal",
+    );
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+    mode = "unknown";
+    await page.getByTestId("import-proposal").click();
+    await page.getByText("Account check unavailable.", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByTestId("open-handoff-proposal-only").count(),
+      0,
+      "An unavailable account check does not offer proposal-only recovery",
+    );
+    assert.equal(
+      walletCalls.length,
+      recoveryStart.wallet,
+      "Proposal-only refusals, recovery and cancellation never request a wallet",
+    );
+    assert.deepEqual(
+      ledger.slice(recoveryStart.api).map((entry) => [entry.method, entry.path]),
+      Array.from({ length: 8 }, () => ["POST", "/api/proposal/inspect"]),
+      "Each refusal or recovery performs exactly one ordinary proposal inspection",
+    );
+    mode = "current";
     await page.close();
   } finally {
+    mode = "current";
     heldInspection?.release.resolve();
     heldInspection = undefined;
     await handoffQuotaContext.close();
@@ -1060,6 +1176,7 @@ try {
     handoffWalletStart,
     "Two-way handoff and quota refusal never request a wallet",
   );
+  account = accountBeforeHandoff;
   mode = "future";
   const queuedExportContext = await browser.newContext({
     viewport: { width: 390, height: 900 },
