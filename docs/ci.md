@@ -132,7 +132,10 @@ compared with **34.8 minutes** for the earlier seven-job main run: wall time fel
 about 65%, while runner work rose about 13%. These are two observed executions,
 not a controlled benchmark or a cost reduction. Those results cover PR #97's
 58-command graph. This nested-decoding change adds one required two-engine
-fixture (59 total commands); its remote timing remains to be measured.
+fixture (59 total commands). Its PR #98 run passed all sixteen checks in 4m17s
+(39.33 aggregate runner-minutes), and exact-main `ae66972` passed in 4m27s
+(39.0 runner-minutes). Neither needed a retry; recurring reliability and setup
+cost still need observation.
 See [cost and setup](depot-costs.md).
 
 The final-main run at `e5f1c5970279af5e0fbed38c4600acd198484c98` ultimately

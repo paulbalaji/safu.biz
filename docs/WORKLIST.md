@@ -18,14 +18,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       passed. PR #96 deployed as Worker `dd9f4c94-bb5d-41cc-8c54-21d712b5dffe`;
       both HTTPS origins, protected runtime, current Safe/draft/token/Settings reads
       and Chromium/WebKit warm-cache checks passed.
-- [ ] Ship bounded automatic decoding for immediate unknown CALL children in
+- [x] Ship bounded automatic decoding for immediate unknown CALL children in
       Review's existing action tree, including DELEGATECALL MultiSend parents.
       Shared directory budgets, exact path/bytes/context, ambiguity and manual ABI
       precedence passed independent review, focused tests and eight real browser
       contexts with exactly 52 API calls and no wallet/external requests. Source is
-      local only; integration includes current main and a required two-engine CI
-      fixture. Integrated checks and build pass against current main; CI and
-      rollout remain. Nested Queue/
+      deployed in PR #98 as Worker `045a086c-f736-4c4b-a60b-d4b98cdd07a0`.
+      All sixteen PR and exact-main checks passed in 4m17s and 4m27s. Both
+      origins match built assets; live Safe/draft/token/Settings, protected runtime
+      and two-engine warm-cache checks passed. Nested Queue/
       History, deeper recursion and retry policy remain separate follow-ups.
 - [ ] Design explicit expiry/recovery of transient selector/ABI misses. Existing
       automatic attempts remain spent per imported generation; tab/filter changes
@@ -760,6 +761,9 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #97 preserved all 58 commands and passed in 4m27s; runner work rose
       from 34.8 to 39.45 minutes. All sixteen main checks passed after one
       runner-completion stall and scoped retry; main reliability remains open.
+      PR #98's 59-command graph then passed cleanly in 4m17s on the PR and
+      4m27s on main, with 39.33/39.0 aggregate runner-minutes. Track recurring
+      reliability and total work rather than treating two clean runs as a guarantee.
       See [measured CI evidence](ci.md) and [cost controls](depot-costs.md).
       Measure exact job and command durations, setup/build repetition, cache hits
       and runner allocation before changing the graph. Partition slow browser and
