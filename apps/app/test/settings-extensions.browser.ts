@@ -59,7 +59,11 @@ const server = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     const file = resolve(
       dist,
-      path.startsWith("/assets/") || path.startsWith("/wallets/") || path === "/favicon.svg"
+      path.startsWith("/assets/") ||
+        path.startsWith("/wallets/") ||
+        path === "/fonts/geist-sans.woff2" ||
+        path === "/fonts/geist-mono.woff2" ||
+        path === "/favicon.svg"
         ? `.${path}`
         : "index.html",
     );
@@ -72,7 +76,9 @@ const server = createServer(async (request, response) => {
           ? "text/css"
           : extname(file) === ".svg"
             ? "image/svg+xml"
-            : "text/html",
+            : extname(file) === ".woff2"
+              ? "font/woff2"
+              : "text/html",
     );
     response.end(await readFile(file));
   } catch {
