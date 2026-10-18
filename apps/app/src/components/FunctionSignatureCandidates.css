@@ -1,5 +1,5 @@
 .function-lookup {
-  border-top: 1px solid #ccd6bd;
+  border-top: 1px solid var(--candidate-border);
   margin-top: 18px;
   padding-top: 14px;
   min-width: 0;
@@ -27,8 +27,8 @@
 }
 .function-lookup-error,
 .function-lookup-limited {
-  color: #6f603d;
-  border-left: 2px solid #c5b78d;
+  color: var(--candidate-text);
+  border-left: 2px solid var(--candidate-accent);
   padding-left: 10px;
 }
 .function-lookup-candidates {
@@ -37,7 +37,7 @@
   margin: 14px 0;
 }
 .function-lookup-candidates > li {
-  border-top: 1px solid #ccd6bd;
+  border-top: 1px solid var(--candidate-border);
   padding: 11px 0;
 }
 .function-lookup-candidates code {

@@ -23,7 +23,7 @@
 }
 .published-activity-row:hover,
 .published-activity-row[data-selected="true"] {
-  background: #edf0e2;
+  background: var(--surface-publication);
 }
 .published-activity-row > div {
   display: grid;

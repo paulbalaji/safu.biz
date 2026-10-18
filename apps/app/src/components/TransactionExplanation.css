@@ -1,7 +1,7 @@
 .transaction-explanation {
   padding: 25px;
   border-bottom: 1px solid var(--line);
-  background: #edf1e2;
+  background: var(--surface-info);
   min-width: 0;
 }
 .explanation-heading {
@@ -15,8 +15,8 @@
   place-items: center;
   flex: 0 0 36px;
   height: 36px;
-  background: #dfe8cc;
-  border: 1px solid #c3cfb1;
+  background: var(--surface-current);
+  border: 1px solid var(--border-info);
   color: var(--ink);
 }
 .explanation-heading > div {
@@ -39,7 +39,7 @@
   display: inline-block;
   flex-shrink: 0;
   padding: 5px 7px;
-  border: 1px solid #bdc9ad;
+  border: 1px solid var(--border-chip);
   color: var(--ink);
   font: 8px/1.2 var(--mono);
   letter-spacing: 0.4px;
@@ -82,7 +82,7 @@
 }
 .explanation-arguments {
   margin: 16px 0;
-  border-block: 1px solid #d0d9c3;
+  border-block: 1px solid var(--border-section);
   padding-block: 13px;
 }
 .transaction-explanation summary {
@@ -109,8 +109,8 @@
 }
 .explanation-candidates > ul > li {
   padding: 10px 12px;
-  border-left: 2px solid #bfcca9;
-  background: #e5ecd9;
+  border-left: 2px solid var(--border-info-soft);
+  background: var(--surface-info-soft);
 }
 .explanation-candidates > ul > li + li {
   margin-top: 8px;
@@ -129,13 +129,13 @@
   list-style: none;
   padding: 0;
   margin: 15px 0;
-  border-left: 2px solid #c5b78d;
+  border-left: 2px solid var(--candidate-accent);
 }
 .explanation-issues > li {
   padding-left: 11px;
   font-size: 11px;
   line-height: 1.7;
-  color: #6f603d;
+  color: var(--candidate-text);
 }
 .explanation-issues > li + li {
   margin-top: 7px;
@@ -144,10 +144,10 @@
   list-style: none;
   margin: 18px 0 0;
   padding: 0;
-  border-top: 1px solid #ccd6bd;
+  border-top: 1px solid var(--candidate-border);
 }
 .explanation-calls > li {
-  border-bottom: 1px solid #ccd6bd;
+  border-bottom: 1px solid var(--candidate-border);
 }
 .explanation-child > summary {
   display: flex;
@@ -175,7 +175,7 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border: 1px solid #bdc9ad;
+  border: 1px solid var(--border-chip);
   font: 10px var(--mono);
 }
 .explanation-child-title {
@@ -201,7 +201,7 @@
 }
 .explanation-child-body {
   padding: 0 0 17px 12px;
-  border-left: 1px solid #c4cfb4;
+  border-left: 1px solid var(--border-nested);
   margin-left: 11px;
 }
 .explanation-raw {
@@ -210,7 +210,7 @@
 .explanation-raw textarea {
   margin-top: 11px;
   font: 10px/1.6 var(--mono);
-  background: #f5f6ef;
+  background: var(--surface-code);
   min-height: 70px;
 }
 .explanation-array ol {

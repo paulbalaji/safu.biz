@@ -67,9 +67,9 @@
 .contract-error,
 .contract-note {
   padding: 12px 14px;
-  border-left: 2px solid #b4a36c;
-  background: #f6f2e8;
-  color: #6f603d;
+  border-left: 2px solid var(--border-warning-alt);
+  background: var(--surface-warning-alt);
+  color: var(--candidate-text);
   font-size: 12px;
   line-height: 1.7;
   overflow-wrap: anywhere;

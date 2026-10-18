@@ -2,14 +2,14 @@
   min-width: 0;
   padding: 24px;
   margin-bottom: 26px;
-  border: 1px solid #becba9;
-  background: #f1f4e9;
+  border: 1px solid var(--border-submit);
+  background: var(--surface-success-soft);
 }
 .submission-inner-failure,
 .submission-reverted,
 .submission-unverified {
-  border-color: #d3c9b1;
-  background: #f7f3e9;
+  border-color: var(--border-warning-muted);
+  background: var(--surface-warning-soft);
 }
 .submission-heading {
   display: flex;

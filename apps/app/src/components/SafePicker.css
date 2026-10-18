@@ -9,10 +9,10 @@
   max-height: calc(100dvh - 24px);
   padding: 14px;
   border: 1px solid var(--line);
-  background: var(--paper, #faf9f6);
+  background: var(--paper);
   color: var(--ink);
   overflow: auto;
-  box-shadow: 0 8px 28px rgb(15 31 23 / 12%);
+  box-shadow: 0 8px 28px var(--shadow-soft);
 }
 .safe-picker-heading {
   display: flex;
@@ -76,8 +76,8 @@
   cursor: pointer;
 }
 .safe-picker-list button[aria-current="true"] {
-  background: #eef1e6;
-  border-color: var(--green, #17372e);
+  background: var(--surface-hover-soft);
+  border-color: var(--selection-border);
 }
 .safe-picker-description {
   min-width: 0;
@@ -106,8 +106,8 @@
 .safe-picker .safe-picker-warning,
 .safe-picker-confirm {
   padding: 12px;
-  border: 1px solid #d3c9b1;
-  background: #f7f3e9;
+  border: 1px solid var(--border-warning-muted);
+  background: var(--surface-warning-soft);
 }
 .safe-picker-confirm h3 {
   margin: 0;

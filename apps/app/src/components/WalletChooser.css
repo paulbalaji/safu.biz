@@ -3,12 +3,12 @@
   max-height: calc(100dvh - 48px);
   padding: 26px;
   border: 1px solid var(--line);
-  background: var(--paper, #faf9f6);
+  background: var(--paper);
   color: var(--ink);
   overflow: auto;
 }
 .wallet-chooser::backdrop {
-  background: rgb(15 31 23 / 45%);
+  background: var(--overlay);
 }
 .wallet-choice-heading {
   display: flex;
@@ -51,8 +51,8 @@
   cursor: pointer;
 }
 .wallet-choice-list button[aria-pressed="true"] {
-  border-color: var(--green, #17372e);
-  background: #eef1e6;
+  border-color: var(--selection-border);
+  background: var(--surface-hover-soft);
 }
 .wallet-choice-logo {
   display: grid;
@@ -92,8 +92,8 @@
 }
 .wallet-chooser .wallet-choice-warning {
   padding: 10px 12px;
-  border: 1px solid #d3c9b1;
-  background: #f7f3e9;
+  border: 1px solid var(--border-warning-muted);
+  background: var(--surface-warning-soft);
 }
 .wallet-chooser .wallet-choice-footnote {
   margin: 20px 0 0;

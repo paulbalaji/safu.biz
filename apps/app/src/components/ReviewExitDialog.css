@@ -8,7 +8,7 @@
   color: var(--ink);
 }
 .review-exit-dialog::backdrop {
-  background: rgb(15 31 23 / 45%);
+  background: var(--overlay);
 }
 .review-exit-dialog h2 {
   margin: 0;

@@ -1,5 +1,5 @@
 .contract-abi-lookup {
-  border-top: 1px solid #ccd6bd;
+  border-top: 1px solid var(--candidate-border);
   margin-top: 14px;
   padding-top: 14px;
   min-width: 0;
@@ -21,8 +21,8 @@
   margin: 9px 0;
 }
 .contract-abi-caution {
-  color: #6f603d;
-  border-left: 2px solid #c5b78d;
+  color: var(--candidate-text);
+  border-left: 2px solid var(--candidate-accent);
   padding-left: 10px;
   margin: 9px 0;
 }
@@ -38,7 +38,7 @@
   margin: 12px 0;
 }
 .contract-abi-candidates > li {
-  border-top: 1px solid #ccd6bd;
+  border-top: 1px solid var(--candidate-border);
   padding: 11px 0;
   min-width: 0;
 }
@@ -82,7 +82,7 @@
   padding-left: 18px;
 }
 .implementation-abi-result {
-  border-top: 1px solid #ccd6bd;
+  border-top: 1px solid var(--candidate-border);
   margin-top: 14px;
   padding-top: 2px;
   min-width: 0;

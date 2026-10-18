@@ -18,7 +18,7 @@
   grid-row: 1;
   border: 1px solid var(--line);
   padding: 16px 20px;
-  background: #eaf0dc;
+  background: var(--surface-overview);
 }
 .overview-workspace .overview-holdings {
   grid-column: 1;
@@ -77,7 +77,7 @@
   margin-left: 6px;
   font-size: 12px;
   padding: 3px 6px;
-  background: #eaf0dc;
+  background: var(--surface-overview);
   vertical-align: middle;
 }
 .overview-pending-list {
@@ -96,7 +96,7 @@
 }
 .overview-pending-row:hover,
 .overview-pending-row:focus-visible {
-  background: #eef1e6;
+  background: var(--surface-hover-soft);
 }
 .overview-pending-nonce,
 .overview-pending-meaning {

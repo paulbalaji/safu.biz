@@ -5,11 +5,11 @@
   padding: 26px;
   overflow: auto;
   border: 1px solid var(--line);
-  background: var(--paper, #fbfaf5);
+  background: var(--paper);
   color: var(--ink);
 }
 .receive-dialog::backdrop {
-  background: rgb(15 31 23 / 45%);
+  background: var(--overlay);
 }
 .receive-dialog-heading {
   display: flex;
