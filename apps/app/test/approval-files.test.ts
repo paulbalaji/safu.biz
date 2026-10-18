@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { createProposal, safeTypedData, type OwnerSignature, type SafeProposal } from "@safu/core";
+import { createProposal, safeTypedData, type OwnerSignature } from "@safu/core";
 import { mnemonicToAccount } from "viem/accounts";
 import { zeroAddress } from "viem";
 import {
@@ -8,12 +8,15 @@ import {
   verifyApprovalFiles,
   type ApprovalFile,
 } from "../src/components/approval-files.js";
+import { createProposalApprovalHandoff } from "../src/proposal-approval-handoff.js";
 
 // Public Anvil development accounts only. Never fund these on a public chain.
 const mnemonic = "test test test test test test test test test test test junk";
 const one = mnemonicToAccount(mnemonic, { addressIndex: 1 });
 const two = mnemonicToAccount(mnemonic, { addressIndex: 2 });
+const three = mnemonicToAccount(mnemonic, { addressIndex: 3 });
 const owners = [one.address, two.address];
+const threeOwners = [one.address, two.address, three.address];
 const proposal = createProposal({
   chainId: 31337,
   safe: "0x4444444444444444444444444444444444444444",
@@ -32,9 +35,11 @@ const proposal = createProposal({
 });
 let first: OwnerSignature;
 let second: OwnerSignature;
+let third: OwnerSignature;
 beforeAll(async () => {
   first = { owner: one.address, signature: await one.signTypedData(safeTypedData(proposal)) };
   second = { owner: two.address, signature: await two.signTypedData(safeTypedData(proposal)) };
+  third = { owner: three.address, signature: await three.signTypedData(safeTypedData(proposal)) };
 });
 function textFile(
   text: string,
@@ -49,34 +54,35 @@ const file = (entries: readonly OwnerSignature[], name?: string) =>
 describe("bounded local approval file reads", () => {
   it("accepts the 16-file boundary and rejects a seventeenth before reading", async () => {
     const files = Array.from({ length: 16 }, () => textFile("[]"));
-    expect(await readApprovalFiles(files, () => true)).toHaveLength(16);
+    expect(await readApprovalFiles(proposal, files, () => true)).toHaveLength(16);
     const extra = Array.from({ length: 17 }, () => textFile("[]"));
-    await expect(readApprovalFiles(extra, () => true)).rejects.toThrow(/16/);
+    await expect(readApprovalFiles(proposal, extra, () => true)).rejects.toThrow(/16/);
     expect(extra.every((entry) => entry.text.mock.calls.length === 0)).toBe(true);
   });
   it("checks cumulative declared sizes before reading any file", async () => {
     const files = [textFile("[]", "one.json", 700_000), textFile("[]", "two.json", 400_000)];
-    await expect(readApprovalFiles(files, () => true)).rejects.toThrow(/1 MiB/);
+    await expect(readApprovalFiles(proposal, files, () => true)).rejects.toThrow(/1 MiB/);
     expect(files.every((entry) => entry.text.mock.calls.length === 0)).toBe(true);
   });
   it("accepts exact 1 MiB and rejects actual size despite understated metadata", async () => {
     const exact = textFile("[]" + " ".repeat(1_048_574));
-    expect(await readApprovalFiles([exact], () => true)).toEqual([[]]);
+    expect(await readApprovalFiles(proposal, [exact], () => true)).toEqual([[]]);
     const oversized = textFile("[]" + " ".repeat(1_048_575), "size-lied.json", 2);
-    await expect(readApprovalFiles([oversized], () => true)).rejects.toThrow(/1 MiB/);
+    await expect(readApprovalFiles(proposal, [oversized], () => true)).rejects.toThrow(/1 MiB/);
   });
   it("bounds actual cumulative UTF-8 bytes rather than only UTF-16 length", async () => {
     const files = [
       textFile("[]" + " ".repeat(600_000)),
       textFile('"' + "é".repeat(250_000) + '"', "utf8.json", 1),
     ];
-    await expect(readApprovalFiles(files, () => true)).rejects.toThrow(/1 MiB/);
+    await expect(readApprovalFiles(proposal, files, () => true)).rejects.toThrow(/1 MiB/);
   });
   it("accepts 256 raw entries but rejects 257 across individually smaller files", async () => {
     const entries = Array.from({ length: 256 }, () => first);
-    expect((await readApprovalFiles([file(entries)], () => true))[0]).toHaveLength(256);
+    expect((await readApprovalFiles(proposal, [file(entries)], () => true))[0]).toHaveLength(256);
     await expect(
       readApprovalFiles(
+        proposal,
         [file(entries.slice(0, 128)), file([...entries.slice(128), second])],
         () => true,
       ),
@@ -85,9 +91,52 @@ describe("bounded local approval file reads", () => {
   it.each(["not JSON", "{}", '[{"owner":"bad","signature":"bad"}]'])(
     "refuses malformed input %s",
     async (text) => {
-      await expect(readApprovalFiles([textFile(text)], () => true)).rejects.toThrow();
+      await expect(readApprovalFiles(proposal, [textFile(text)], () => true)).rejects.toThrow();
     },
   );
+  it("accepts strict same-proposal handoffs and refuses foreign, hybrid and duplicate envelopes", async () => {
+    const handoff = createProposalApprovalHandoff(proposal, [first]);
+    expect(
+      await readApprovalFiles(proposal, [textFile(JSON.stringify(handoff))], () => true),
+    ).toEqual([[first]]);
+    const foreign = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, value: "2" },
+    });
+    await expect(
+      readApprovalFiles(
+        proposal,
+        [textFile(JSON.stringify({ ...handoff, proposal: foreign }), "foreign.json")],
+        () => true,
+      ),
+    ).rejects.toThrow(/different proposal/);
+    await expect(
+      readApprovalFiles(
+        proposal,
+        [textFile(JSON.stringify({ ...handoff, extra: true }), "hybrid.json")],
+        () => true,
+      ),
+    ).rejects.toThrow(/array or a proposal handoff/);
+    await expect(
+      readApprovalFiles(
+        proposal,
+        [textFile(JSON.stringify({ ...handoff, approvals: [first, first] }), "duplicate.json")],
+        () => true,
+      ),
+    ).rejects.toThrow(/array or a proposal handoff/);
+  });
+  it("counts handoff approvals inside the unchanged 256-entry aggregate ceiling", async () => {
+    const entries = Array.from({ length: 256 }, () => first);
+    const handoff = createProposalApprovalHandoff(proposal, [second]);
+    await expect(
+      readApprovalFiles(
+        proposal,
+        [file(entries), textFile(JSON.stringify(handoff), "peer-handoff.json")],
+        () => true,
+      ),
+    ).rejects.toThrow(/256/);
+  });
   it("stops after a held read becomes stale without starting another read", async () => {
     let release: ((value: string) => void) | undefined;
     let current = true;
@@ -100,7 +149,7 @@ describe("bounded local approval file reads", () => {
         }),
     };
     const next = textFile("[]");
-    const pending = readApprovalFiles([held, next], () => current);
+    const pending = readApprovalFiles(proposal, [held, next], () => current);
     current = false;
     release?.("[]");
     await expect(pending).rejects.toThrow(/no longer active/);
@@ -115,7 +164,7 @@ describe("bounded local approval file reads", () => {
       },
     };
     const next = textFile("[]");
-    await expect(readApprovalFiles([broken, next], () => true)).rejects.toThrow(
+    await expect(readApprovalFiles(proposal, [broken, next], () => true)).rejects.toThrow(
       /Could not read broken.json/,
     );
     expect(next.text).not.toHaveBeenCalled();
@@ -123,6 +172,32 @@ describe("bounded local approval file reads", () => {
 });
 
 describe("atomic local approval verification", () => {
+  it("merges two overlapping peer handoffs to the same deterministic collection in either order", async () => {
+    const handoffAB = textFile(
+      JSON.stringify(createProposalApprovalHandoff(proposal, [first, second])),
+      "peer-ab.json",
+    );
+    const handoffAC = textFile(
+      JSON.stringify(createProposalApprovalHandoff(proposal, [first, third])),
+      "peer-ac.json",
+    );
+    const firstOrder = await verifyApprovalFiles(
+      proposal,
+      [handoffAB, handoffAC],
+      threeOwners,
+      () => true,
+    );
+    const secondOrder = await verifyApprovalFiles(
+      proposal,
+      [handoffAC, handoffAB],
+      threeOwners,
+      () => true,
+    );
+    expect(firstOrder).toEqual(secondOrder);
+    expect(firstOrder.map((entry) => entry.owner)).toEqual(
+      [...threeOwners].sort((left, right) => (BigInt(left) < BigInt(right) ? -1 : 1)),
+    );
+  });
   it("verifies multiple owners, deduplicates cross-file repeats and preserves earlier entries", async () => {
     const incoming = await verifyApprovalFiles(
       proposal,
@@ -136,11 +211,15 @@ describe("atomic local approval verification", () => {
       mergeApprovalEntries([first], incoming).find((entry) => entry.owner === first.owner),
     ).toBe(first);
   });
-  it("reads all input before any crypto and rejects the entire action on a malformed later file", async () => {
-    const wrongProposal: SafeProposal = { ...proposal, safeTxHash: `0x${"00".repeat(32)}` };
+  it("reads all input before signature recovery and rejects the entire action on a malformed later file", async () => {
+    const changedProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, value: "2" },
+    });
     await expect(
       verifyApprovalFiles(
-        wrongProposal,
+        changedProposal,
         [file([first]), textFile("not JSON", "later.json")],
         owners,
         () => true,

@@ -162,15 +162,19 @@
   margin-top: 11px;
 }
 .collection-actions {
-  display: flex;
-  align-items: center;
-  gap: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   margin-top: 20px;
 }
 .collection-actions > .button {
-  flex-shrink: 0;
+  width: 100%;
+  justify-content: space-between;
   font-size: 12px;
   gap: 15px;
+}
+.collection-actions > .text-button {
+  justify-self: start;
 }
 .collection-actions p,
 .collection-raw > p {
@@ -202,14 +206,6 @@
 @media (max-width: 600px) {
   .approval-collection {
     padding: 21px;
-  }
-  .collection-actions {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-  }
-  .collection-actions > .button {
-    justify-content: space-between;
   }
 }
 @media (max-width: 360px) {

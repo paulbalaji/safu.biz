@@ -9,6 +9,7 @@ import {
 import type { Address } from "viem";
 import { Icon } from "../Icon.js";
 import { downloadJson } from "../proposals.js";
+import { createProposalApprovalHandoff } from "../proposal-approval-handoff.js";
 import { AppError } from "../api.js";
 import { mergeApprovalEntries, verifyApprovalFiles, type ApprovalFile } from "./approval-files.js";
 import "./ApprovalCollection.css";
@@ -142,7 +143,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     );
   }
 
-  async function exportApprovals() {
+  async function exportApprovals(format: "approvals" | "handoff") {
     if (disabled || busy || !current || included.length === 0) return;
     const token = ++revision.current;
     const hash = proposal.safeTxHash;
@@ -151,25 +152,41 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     changeBusy(true);
     setError(undefined);
     try {
-      const verified = await validateOwnerSignatures(proposal, included, context.owners);
-      if (
+      const isStale = () =>
         !mounted.current ||
         token !== revision.current ||
         live.current.proposal.safeTxHash !== hash ||
         live.current.disabled ||
         live.current.ownSignature !== originalOwn ||
         snapshotIdentity(snapshotFor(live.current.proposal, live.current.inspection)) !==
-          snapshotKey
-      )
+          snapshotKey;
+      let verified: OwnerSignature[];
+      try {
+        verified = await validateOwnerSignatures(proposal, included, context.owners);
+      } catch {
+        if (!isStale())
+          tellError(
+            "The approvals could not be verified for this snapshot. Refresh the account check.",
+          );
         return;
-      downloadJson(`safu-approvals-${hash.slice(2, 10)}.json`, verified);
-      live.current.onExport?.(verified);
-      tellMessage("Approval file downloaded. This does not execute the transaction.");
-    } catch {
-      if (mounted.current && token === revision.current)
-        tellError(
-          "The approvals could not be verified for this snapshot. Refresh the account check.",
+      }
+      if (isStale()) return;
+      try {
+        downloadJson(
+          `safu-${format === "handoff" ? "handoff" : "approvals"}-${hash.slice(2, 10)}.json`,
+          format === "handoff" ? createProposalApprovalHandoff(proposal, verified) : verified,
         );
+      } catch {
+        if (!isStale())
+          tellError("Could not download this file. The checked approvals were kept in this tab.");
+        return;
+      }
+      live.current.onExport?.(verified);
+      tellMessage(
+        format === "handoff"
+          ? "Proposal and approvals handoff downloaded. This does not execute the transaction."
+          : "Approval file downloaded. This does not execute the transaction.",
+      );
     } finally {
       if (mounted.current && token === revision.current) changeBusy(false);
     }
@@ -370,17 +387,26 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       <div className="collection-actions">
         <button
           className="button button-dark"
+          data-testid="export-handoff"
+          type="button"
+          disabled={disabled || busy || !available || included.length === 0}
+          onClick={() => void exportApprovals("handoff")}
+        >
+          Download transaction
+          <Icon name="arrowDown" />
+        </button>
+        <button
+          className="text-button"
           data-testid="export-signature"
           type="button"
           disabled={disabled || busy || !available || included.length === 0}
-          onClick={() => void exportApprovals()}
+          onClick={() => void exportApprovals("approvals")}
         >
-          Download {included.length > 1 ? `${included.length} approvals` : "approval"}
-          <Icon name="arrowDown" />
+          Approval files only
         </button>
         <p>
-          Kept in this tab—download before leaving or reloading. Exports include only owners in this
-          snapshot; ownership can change.
+          Includes this transaction and checked current-owner approvals. Download before leaving;
+          ownership can change.
         </p>
       </div>
       {combined.length > 0 && (

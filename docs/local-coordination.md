@@ -7,6 +7,29 @@ separate gates.
 
 ## Architecture
 
+Safu should maintain its own index and use it automatically for normal discovery,
+proposal review and approval collection. Another operator must be able to rebuild
+that index from the same public inputs. Portable transaction files and verified
+exports can bootstrap a new instance or speed recovery; normal coordination
+should not require owners to exchange files manually.
+
+The index is a derived read model. Publicly available proposal and signature bytes
+are the rebuild inputs; decoded labels, progress cursors, pending/history views
+and search results can be recomputed. A record imported from a third-party service
+is recoverable independently only if its complete evidence remains available.
+An index entry or content hash does not provide the missing bytes. V1 therefore
+publishes the complete payload onchain, with the bucket serving as a verified
+mirror. Private drafts remain private until an explicit publication action.
+
+An independent rebuild acceptance test must start from an empty database and
+browser, with the original instance unavailable. It must recover the same
+published proposals and approvals, survive restart and overlapping scans, and
+handle reorgs and finite coverage explicitly. A bootstrap export must be checked
+against those same identities and hashes. Current Safe ownership, quorum, nonce
+and execution checks remain separate. The owned-local proof below covers a
+bounded instance of this flow; a continuous production index and public
+activation have not yet been qualified.
+
 The complete canonical proposal is published onchain once. Owners can publish
 their existing EIP-712 approvals separately, paying with any selected fee payer.
 Publishing does not sign a Safe transaction or execute it. The original V1

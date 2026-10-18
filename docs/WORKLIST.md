@@ -6,6 +6,29 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Make Safu's own independently rebuildable index the normal coordination
+      experience. Users should discover proposals, approvals and history
+      automatically; portable files also bootstrap another instance. Build on the
+      existing full-payload publication/discovery path and retained evidence work,
+      preserving their activation gates. An empty independent instance must recover
+      the same published proposal/signature bytes from public chain data without
+      the original Safu server, browser or private database; a verified export can
+      accelerate that rebuild. Prove cursor/reorg recovery, restart/resume,
+      overlapping imports, source identity and explicit coverage gaps. A hash or
+      index entry alone cannot recover an unpublished or unavailable payload.
+      Index observations never replace fresh Safe authorization checks.
+      Qualify a [public read API and cacheable object/snapshot surface](public-evidence-access.md)
+      so independent operators can fetch the same records cheaply. R2 Standard's
+      public egress is free; storage, origin operations and Worker queries remain
+      metered. Keep private drafts out and prove cache hits, bounded manifests,
+      bootstrap/resume and missing-object behavior before activation.
+- [ ] Study graph-guided indexing and workers/queues: start from user demand and
+      known Safe references, deduplicate bounded jobs, prioritize active multisigs
+      and resume verified block ranges. Compare Heimdall's architectural concepts
+      without copying private code, configuration or operational data. Define
+      per-chain/provider concurrency, retry, scan-depth and RPC/cost budgets;
+      discovering a wallet or relationship must not trigger an unlimited crawl.
+      Measure actual method/request usage and indexing lag before increasing work.
 - [x] Expand automatic 4byte.directory coverage without another manual lookup
       step. The provider is already deployed; fix selector fallback being blocked
       by the two-ABI-target limit and include visible History proposals through
@@ -18,14 +41,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       passed. PR #96 deployed as Worker `dd9f4c94-bb5d-41cc-8c54-21d712b5dffe`;
       both HTTPS origins, protected runtime, current Safe/draft/token/Settings reads
       and Chromium/WebKit warm-cache checks passed.
-- [ ] Ship bounded automatic decoding for immediate unknown CALL children in
+- [x] Ship bounded automatic decoding for immediate unknown CALL children in
       Review's existing action tree, including DELEGATECALL MultiSend parents.
       Shared directory budgets, exact path/bytes/context, ambiguity and manual ABI
       precedence passed independent review, focused tests and eight real browser
       contexts with exactly 52 API calls and no wallet/external requests. Source is
-      local only; integration includes current main and a required two-engine CI
-      fixture. Integrated checks and build pass against current main; CI and
-      rollout remain. Nested Queue/
+      deployed in PR #98 as Worker `045a086c-f736-4c4b-a60b-d4b98cdd07a0`.
+      All sixteen PR and exact-main checks passed in 4m17s and 4m27s. Both
+      origins match built assets; live Safe/draft/token/Settings, protected runtime
+      and two-engine warm-cache checks passed. Nested Queue/
       History, deeper recursion and retry policy remain separate follow-ups.
 - [ ] Design explicit expiry/recovery of transient selector/ABI misses. Existing
       automatic attempts remain spent per imported generation; tab/filter changes
@@ -760,6 +784,9 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #97 preserved all 58 commands and passed in 4m27s; runner work rose
       from 34.8 to 39.45 minutes. All sixteen main checks passed after one
       runner-completion stall and scoped retry; main reliability remains open.
+      PR #98's 59-command graph then passed cleanly in 4m17s on the PR and
+      4m27s on main, with 39.33/39.0 aggregate runner-minutes. Track recurring
+      reliability and total work rather than treating two clean runs as a guarantee.
       See [measured CI evidence](ci.md) and [cost controls](depot-costs.md).
       Measure exact job and command durations, setup/build repetition, cache hits
       and runner allocation before changing the graph. Partition slow browser and
@@ -806,6 +833,17 @@ the 24 browser cases now include zero, dust and large native balances.
       proposal-plus-approvals handoff. Reuse current validators and deterministic
       merge; qualify fresh-browser exchange, duplicates, conflicts, owner changes,
       storage failure and oversized data without adding wallet requests.
+      The local candidate supports one strict, bounded file for Open transaction
+      and merging into an existing review. Its integrated 1,108 App tests, quality
+      checks and build passed. Twenty controlled Chromium/WebKit contexts passed
+      with 134 API calls, 112 synthetic wallet calls and zero unexpected requests
+      or page errors; the added sharing/recovery cases make no wallet request.
+      Explicit proposal-only recovery handles consumed nonces or removed owners
+      without admitting their approvals. Download controls fit at 320–1280 px,
+      and held recovery preserves keyboard cancellation. Earlier fixture and
+      WebKit focus failures remain recorded; final owned process cleanup passed.
+      Independent source, lifecycle and separate-model review passed. Protected
+      CI, merge, deployment and live readback remain required.
 - [ ] Add a transaction-only Safe-to-dapp connection after the existing held
       release gates. Pair and approve an explicit origin/chain/account/method,
       bound pending requests, then reuse canonical draft and Review. Preserve
@@ -826,6 +864,19 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Research informing the backlog
 
+- [ ] Deferred: make production chain configuration and optional enrichments
+      provider-independent. Shared Safe RPC logic is already generic, while the
+      production service currently configures Alchemy chains. Prioritize complete
+      behavior and cost control on Alchemy-supported chains first; do not start a
+      provider abstraction/refactor merely to anticipate other providers.
+- [ ] Study public Hyperlane protocol and validator storage mechanisms for Safu's
+      independently rebuildable index: signed checkpoints, domain separation,
+      discovery, mirrored offchain buckets, progress and reorg/finality handling.
+      Compare these mechanisms with actual cross-chain messaging consumers before
+      adopting dependencies. Distinguish authenticity, completeness, freshness and
+      availability; storage/index attestations grant no Safe owner authority.
+      Use public docs and repositories only, preserving personal-project
+      infrastructure and credential independence.
 - Safe UX: dense account workspace, actionable queue ordering, meaningful rows,
   collapsible transaction details and direct transaction/approval links.
 - Heimdall/Bifrost design study: structured versioned action trees, deterministic

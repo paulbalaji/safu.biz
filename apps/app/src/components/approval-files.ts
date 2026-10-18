@@ -1,6 +1,7 @@
 import {
   MAX_OWNER_SIGNATURES,
   ownerSignatureSchema,
+  proposalSchema,
   validateOwnerSignatures,
   type OwnerSignature,
   type SafeProposal,
@@ -8,6 +9,7 @@ import {
 import type { Address } from "viem";
 import { z } from "zod";
 import { AppError, MAX_JSON_BYTES } from "../api.js";
+import { parseProposalApprovalHandoff } from "../proposal-approval-handoff.js";
 
 export const MAX_APPROVAL_FILES = 16;
 export type ApprovalFile = Pick<File, "name" | "size" | "text">;
@@ -21,6 +23,7 @@ function displayName(file: ApprovalFile) {
 }
 
 export async function readApprovalFiles(
+  proposal: SafeProposal,
   files: readonly ApprovalFile[],
   isCurrent: () => boolean,
 ): Promise<OwnerSignature[][]> {
@@ -36,6 +39,7 @@ export async function readApprovalFiles(
       throw new AppError("Approval files must total 1 MiB or less per import.");
   }
   const result: OwnerSignature[][] = [];
+  const proposalRoot = JSON.stringify(proposalSchema.parse(proposal));
   let bytes = 0;
   let entries = 0;
   async function read(index: number): Promise<void> {
@@ -60,9 +64,26 @@ export async function readApprovalFiles(
     } catch {
       throw new AppError(`${displayName(file)} is not valid JSON. Your approvals were kept.`);
     }
-    if (!Array.isArray(input) || input.length > MAX_OWNER_SIGNATURES - entries)
+    let approvals: unknown;
+    if (Array.isArray(input)) approvals = input;
+    else {
+      try {
+        const handoff = parseProposalApprovalHandoff(input);
+        if (JSON.stringify(handoff.proposal) !== proposalRoot)
+          throw new AppError(
+            `${displayName(file)} belongs to a different proposal. Your approvals were kept.`,
+          );
+        approvals = handoff.approvals;
+      } catch (failure) {
+        if (failure instanceof AppError) throw failure;
+        throw new AppError(
+          `${displayName(file)} must contain an approval array or a proposal handoff. Your approvals were kept.`,
+        );
+      }
+    }
+    if (!Array.isArray(approvals) || approvals.length > MAX_OWNER_SIGNATURES - entries)
       throw new AppError("Choose approval arrays with at most 256 entries in total.");
-    const parsed = signatureArray.safeParse(input);
+    const parsed = signatureArray.safeParse(approvals);
     if (!parsed.success)
       throw new AppError(
         `${displayName(file)} must contain an array of owner addresses and signatures. Your approvals were kept.`,
@@ -95,7 +116,7 @@ export async function verifyApprovalFiles(
   isCurrent: () => boolean,
 ): Promise<OwnerSignature[]> {
   // Read and bound every file before starting signature recovery.
-  const parsed = await readApprovalFiles(files, isCurrent);
+  const parsed = await readApprovalFiles(proposal, files, isCurrent);
   let result: OwnerSignature[] = [];
   async function verify(index: number): Promise<void> {
     const entries = parsed[index];

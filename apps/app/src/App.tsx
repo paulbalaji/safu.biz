@@ -62,6 +62,7 @@ import {
 import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import { callProposal, downloadJson, safeAddress, type CallDraft } from "./proposals.js";
+import { verifyProposalApprovalHandoff } from "./proposal-approval-handoff.js";
 import {
   assertSendAgainCall,
   classifySendAgain,
@@ -503,6 +504,11 @@ export function App() {
     };
   }, [preparationAutomation, submissionMonitor]);
   const [importText, setImportText] = useState("");
+  const [handoffProposalRecovery, setHandoffProposalRecovery] = useState<{
+    proposal: SafeProposal;
+    input: string;
+    revision: number;
+  }>();
   const [importOrigin, setImportOrigin] = useState<ImportOrigin>({ view: "home" });
   const [pending, setPending] = useState<Pending>();
   const [walletBusy, setWalletBusy] = useState(false);
@@ -516,6 +522,9 @@ export function App() {
   }, [copyNotice]);
   const revision = useRef(0);
   const scopeRevision = useRef(0);
+  const handoffRecoveryFocus = useRef<
+    { revision: number; previousFocus: Element | null } | undefined
+  >(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
   const walletContext = useRef({ view, importOwner, wallet, pending });
@@ -589,6 +598,27 @@ export function App() {
       mainElement.current?.querySelector("h1")?.focus();
   }, [view, activeId]);
 
+  useEffect(() => {
+    const intent = handoffRecoveryFocus.current;
+    if (!intent) return;
+    if (intent.revision !== revision.current || view !== "import") {
+      handoffRecoveryFocus.current = undefined;
+      return;
+    }
+    if (pending !== "inspection") return;
+    handoffRecoveryFocus.current = undefined;
+    const cancel = mainElement.current?.querySelector<HTMLButtonElement>(
+      '[data-testid="cancel-transaction-input"]',
+    );
+    if (
+      (document.activeElement === document.body ||
+        document.activeElement === intent.previousFocus) &&
+      cancel &&
+      !cancel.disabled
+    )
+      cancel.focus();
+  }, [pending, view]);
+
   const stopActivity = useCallback(
     (reason: "pause" | "cancel" = "cancel") => {
       if (reason === "cancel") {
@@ -621,6 +651,8 @@ export function App() {
     (scopeChanged = false) => {
       stopActivity("pause");
       revision.current++;
+      handoffRecoveryFocus.current = undefined;
+      setHandoffProposalRecovery(undefined);
       setReviewExit(undefined);
       if (scopeChanged) {
         scopeRevision.current++;
@@ -2018,6 +2050,7 @@ export function App() {
       token: number;
       signal: AbortSignal;
       recovery?: TransactionInputRecovery;
+      approvals?: OwnerSignature[];
       activity?: ImportedActivityReview;
       activityFence?: ActivityFence;
       cancellationTarget?: SafeProposal;
@@ -2079,6 +2112,29 @@ export function App() {
         throw new AppError(
           `Safe nonce ${next.transaction.nonce} has already been consumed. No rejection was prepared.`,
         );
+      let importedApprovals: OwnerSignature[] | undefined;
+      if (imported?.approvals) {
+        const offerProposalOnly = () =>
+          setHandoffProposalRecovery({ proposal: next, input: importText, revision: token });
+        if (proposalNonceRelation(next.transaction.nonce, state.nonce) === "stale") {
+          offerProposalOnly();
+          throw new AppError(
+            `This handoff uses consumed nonce ${next.transaction.nonce}; the Safe is now at nonce ${state.nonce}.`,
+          );
+        }
+        try {
+          importedApprovals = await verifyProposalApprovalHandoff(next, imported.approvals, state);
+        } catch {
+          signal.throwIfAborted();
+          if (token !== revision.current) return;
+          offerProposalOnly();
+          throw new AppError(
+            "This handoff has a duplicate, conflicting, wrong-proposal or non-owner approval.",
+          );
+        }
+        signal.throwIfAborted();
+        if (token !== revision.current) return;
+      }
       const admit = () => {
         signal.throwIfAborted();
         if (token !== revision.current) return;
@@ -2109,9 +2165,19 @@ export function App() {
           setContractReview(undefined);
           setNativeBatchReview(undefined);
           setDownloadedApprovals(undefined);
-          const importedSignatures = imported.activity?.signatures ?? imported.recovery?.signatures;
+          const importedSignatures =
+            importedApprovals ?? imported.activity?.signatures ?? imported.recovery?.signatures;
           setPeerCollection(
-            importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
+            importedSignatures
+              ? {
+                  hash: next.safeTxHash,
+                  // Keep an earlier locally verified approval for this owner. Imported bytes for
+                  // the same canonical hash remain excluded from the peer collection.
+                  entries: previousSignature
+                    ? importedSignatures.filter((entry) => entry.owner !== previousSignature.owner)
+                    : importedSignatures,
+                }
+              : undefined,
           );
           setActivityReview(imported.activity);
           setCancellationReview(
@@ -2343,6 +2409,7 @@ export function App() {
       await inspect(next.proposal, {
         token,
         signal,
+        ...(next.approvals ? { approvals: next.approvals } : {}),
         ...(next.recovery ? { recovery: next.recovery } : {}),
       });
     } catch (failure) {
@@ -2357,6 +2424,21 @@ export function App() {
     } finally {
       if (token === revision.current) setPending(undefined);
     }
+  }
+
+  function openHandoffProposalOnly() {
+    if (busy || walletBusy || chainsLoading) return;
+    const recovery = handoffProposalRecovery;
+    if (!recovery || recovery.revision !== revision.current || recovery.input !== importText) {
+      setHandoffProposalRecovery(undefined);
+      setError("This handoff input changed. Check the complete file again.");
+      return;
+    }
+    const previousFocus = document.activeElement;
+    const token = invalidate(true);
+    handoffRecoveryFocus.current = { revision: token, previousFocus };
+    const signal = requestSignal();
+    void inspect(recovery.proposal, { token, signal });
   }
 
   function cancelTransactionInput() {
@@ -5438,8 +5520,8 @@ export function App() {
               </button>
               <h1 tabIndex={-1}>Open transaction</h1>
               <p className="subtitle">
-                Open a proposal or combined approval evidence file. Safu checks the transaction
-                against its account and network before approval.
+                Open a proposal, proposal and approvals handoff, or combined approval evidence file.
+                Safu checks the transaction against its account and network before approval.
               </p>
               <form className="flow-surface" onSubmit={(event) => void importJson(event)}>
                 <label htmlFor="proposal-file">Choose a transaction file</label>
@@ -5453,7 +5535,7 @@ export function App() {
                 <details className="advanced-fields">
                   <summary>Or paste transaction JSON</summary>
                   <label htmlFor="proposal-import">
-                    Proposal or combined approval evidence JSON
+                    Proposal, proposal and approvals handoff, or combined approval evidence JSON
                   </label>
                   <textarea
                     id="proposal-import"
@@ -5475,8 +5557,28 @@ export function App() {
                 </details>
                 <p className="field-note">
                   Files up to 1 MiB. Evidence is recovered locally, then the transaction is sent to
-                  Safu’s RPC service for a fresh account check.
+                  Safu’s RPC service for a fresh account check. Handoff approvals are counted only
+                  after that check confirms their current owners.
                 </p>
+                {handoffProposalRecovery?.revision === revision.current &&
+                  handoffProposalRecovery.input === importText && (
+                    <div className="inline-message" data-testid="handoff-proposal-recovery">
+                      <p role="status">
+                        The proposal is canonical, but these approvals cannot be used for the
+                        current Safe. You can open the proposal without them and run a new account
+                        check.
+                      </p>
+                      <button
+                        className="text-button"
+                        type="button"
+                        data-testid="open-handoff-proposal-only"
+                        disabled={busy || walletBusy || chainsLoading}
+                        onClick={openHandoffProposalOnly}
+                      >
+                        Open proposal without approvals
+                      </button>
+                    </div>
+                  )}
                 <button
                   className="button button-dark full-width"
                   data-testid="import-proposal"

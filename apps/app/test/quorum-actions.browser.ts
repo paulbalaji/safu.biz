@@ -17,6 +17,10 @@ import {
 } from "@safu/core";
 import { numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import {
+  createProposalApprovalHandoff,
+  parseProposalApprovalHandoff,
+} from "../src/proposal-approval-handoff.js";
 
 // Built-app presentation/lifecycle witness with real local EOA signatures and
 // controlled API/wallet responses. This does not prove EVM execution or inclusion.
@@ -60,6 +64,13 @@ const signatures = await Promise.all(
     signature: await owner.signTypedData(safeTypedData(proposal)),
   })),
 );
+const payerSignature = {
+  owner: payer.address,
+  signature: await payer.signTypedData(safeTypedData(proposal)),
+};
+const canonicalSignatures = [...signatures].sort((left, right) =>
+  BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+);
 const packed = await validateAndPackSignatures(
   proposal,
   signatures,
@@ -70,22 +81,50 @@ const blockHash = numberToHex(123, { size: 32 });
 const sentHash = numberToHex(999, { size: 32 });
 const errors: string[] = [];
 const unexpected: string[] = [];
-const ledger: { path: string; body?: unknown; snapshotMode: string }[] = [];
+const ledger: { path: string; method: string; body?: unknown; snapshotMode: string }[] = [];
 const walletCalls: string[] = [];
 let account = payer.address;
 let chain = 31337;
 let rejectSignature = false;
-let mode: "current" | "future" | "stale" | "unknown" | "removed" | "inconsistent" = "current";
+let mode: "current" | "future" | "stale" | "unknown" | "removed" | "inconsistent" | "three-owner" =
+  "current";
+function inspectionHold() {
+  function deferred() {
+    let complete: (() => void) | undefined;
+    const promise = new Promise<void>((settle) => {
+      complete = settle;
+    });
+    return {
+      promise,
+      resolve() {
+        if (!complete) throw new Error("Deferred inspection control was not initialized");
+        complete();
+      },
+    };
+  }
+  return {
+    entered: deferred(),
+    release: deferred(),
+    finished: deferred(),
+  };
+}
+let heldInspection: ReturnType<typeof inspectionHold> | undefined;
 const snapshot = (next: SafeProposal) => ({
   chainId: next.chainId,
   safe: next.safe,
   version: "1.5.0",
   blockNumber: "123",
   nonce: mode === "future" ? "6" : mode === "stale" || mode === "inconsistent" ? "8" : "7",
-  owners: mode === "removed" ? [alice.address, payer.address] : [alice.address, bob.address],
+  owners:
+    mode === "removed"
+      ? [alice.address, payer.address]
+      : mode === "three-owner"
+        ? [alice.address, bob.address, payer.address]
+        : [alice.address, bob.address],
   threshold: 2,
   contractHash: next.safeTxHash,
-  nonceMatches: mode === "current" || mode === "removed" || mode === "inconsistent",
+  nonceMatches:
+    mode === "current" || mode === "removed" || mode === "inconsistent" || mode === "three-owner",
 });
 const server = createServer(async (request, response) => {
   try {
@@ -123,7 +162,7 @@ async function frames(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
-async function start(context: BrowserContext) {
+async function start(context: BrowserContext, transactionInput: unknown = proposal) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => {
@@ -187,7 +226,12 @@ async function start(context: BrowserContext) {
       if (!url.pathname.startsWith("/api/")) return route.continue();
       const body: unknown = route.request().postDataJSON();
       if (ledger.length >= 128) throw new Error("API request budget exceeded");
-      ledger.push({ path: url.pathname, snapshotMode: mode, ...(body === null ? {} : { body }) });
+      ledger.push({
+        path: url.pathname,
+        method: route.request().method(),
+        snapshotMode: mode,
+        ...(body === null ? {} : { body }),
+      });
       if (url.pathname === "/api/chains")
         return route.fulfill({
           json: {
@@ -224,12 +268,22 @@ async function start(context: BrowserContext) {
       if (url.pathname === "/api/proposal/inspect") {
         const next = parseProposal(body);
         assert.equal(next.safeTxHash, proposal.safeTxHash);
-        if (mode === "unknown")
-          return route.fulfill({
-            status: 503,
-            json: { error: { code: "busy", message: "Account check unavailable." } },
-          });
-        return route.fulfill({ json: snapshot(next) });
+        const hold = heldInspection;
+        try {
+          if (hold) {
+            hold.entered.resolve();
+            await hold.release.promise;
+            if (route.request().failure()) return;
+          }
+          if (mode === "unknown")
+            return await route.fulfill({
+              status: 503,
+              json: { error: { code: "busy", message: "Account check unavailable." } },
+            });
+          return await route.fulfill({ json: snapshot(next) });
+        } finally {
+          hold?.finished.resolve();
+        }
       }
       if (url.pathname === "/api/proposal/simulate") {
         const request = browserSimulationRequestSchema.parse(body);
@@ -279,24 +333,43 @@ async function start(context: BrowserContext) {
   await page.goto(origin);
   await page.getByTestId("open-transaction-home").click();
   await page.getByTestId("proposal-file").setInputFiles({
-    name: "proposal.json",
+    name: "transaction.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(proposal)),
+    buffer: Buffer.from(JSON.stringify(transactionInput)),
   });
+  const inputText = JSON.stringify(transactionInput);
   await page.waitForFunction(
     (text) =>
       document.querySelector<HTMLTextAreaElement>("[data-testid=proposal-import]")?.value === text,
-    JSON.stringify(proposal),
+    inputText,
   );
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("transaction-review").waitFor();
   return page;
 }
+
+async function downloadHandoff(page: Page) {
+  const pending = page.waitForEvent("download");
+  await page.getByTestId("export-handoff").click();
+  const path = await (await pending).path();
+  assert.ok(path, "Handoff download has a readable local path");
+  const text = await readFile(path, "utf8");
+  return { text, handoff: parseProposalApprovalHandoff(JSON.parse(text)) };
+}
 async function imports(page: Page, count: 1 | 2) {
+  const entries = signatures.slice(0, count);
+  return importApprovalPayload(page, entries, entries);
+}
+async function importApprovalPayload(
+  page: Page,
+  payload: unknown,
+  expectedEntries: readonly { owner: string }[],
+) {
+  const count = expectedEntries.length;
   await page.getByTestId("approval-files").setInputFiles({
     name: "approvals.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(signatures.slice(0, count))),
+    buffer: Buffer.from(JSON.stringify(payload)),
   });
   await page.waitForFunction(
     (n) =>
@@ -308,7 +381,7 @@ async function imports(page: Page, count: 1 | 2) {
   assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), count);
   assert.equal(await timeline.locator("time").count(), 0, "Files do not invent signing dates");
   await Promise.all(
-    signatures.slice(0, count).map(async (entry) => {
+    expectedEntries.map(async (entry) => {
       assert.equal(await timeline.getByTitle(entry.owner, { exact: true }).count(), 1);
     }),
   );
@@ -385,8 +458,24 @@ async function geometry(page: Page, complete: boolean) {
     const collection = document.querySelector(".approval-collection");
     const owner = document.querySelector("section[data-testid=owner-approval]");
     const hash = document.querySelector("[data-testid=proposal-hash]");
-    if (!execution || !collection || !owner || !hash) throw new Error("Review regions missing");
+    const primaryDownload = collection?.querySelector("[data-testid=export-handoff]");
+    const secondaryDownload = collection?.querySelector("[data-testid=export-signature]");
+    const downloadNote = collection?.querySelector(".collection-actions p");
+    if (
+      !execution ||
+      !collection ||
+      !owner ||
+      !hash ||
+      !primaryDownload ||
+      !secondaryDownload ||
+      !downloadNote
+    )
+      throw new Error("Review regions missing");
     const action = execution.querySelector("button:not(:disabled)") ?? execution;
+    const collectionRect = collection.getBoundingClientRect();
+    const primaryRect = primaryDownload.getBoundingClientRect();
+    const secondaryRect = secondaryDownload.getBoundingClientRect();
+    const noteRect = downloadNote.getBoundingClientRect();
     return {
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
@@ -410,6 +499,25 @@ async function geometry(page: Page, complete: boolean) {
         Boolean(hash.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING) &&
         Boolean(hash.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING),
       hashToAction: action.getBoundingClientRect().top - hash.getBoundingClientRect().bottom,
+      downloadControlsInside:
+        primaryRect.left >= collectionRect.left &&
+        primaryRect.right <= collectionRect.right &&
+        secondaryRect.left >= collectionRect.left &&
+        secondaryRect.right <= collectionRect.right,
+      downloadControlsSeparated:
+        (primaryRect.right <= secondaryRect.left ||
+          secondaryRect.right <= primaryRect.left ||
+          primaryRect.bottom <= secondaryRect.top ||
+          secondaryRect.bottom <= primaryRect.top) &&
+        (primaryRect.right <= noteRect.left ||
+          noteRect.right <= primaryRect.left ||
+          primaryRect.bottom <= noteRect.top ||
+          noteRect.bottom <= primaryRect.top) &&
+        (secondaryRect.right <= noteRect.left ||
+          noteRect.right <= secondaryRect.left ||
+          secondaryRect.bottom <= noteRect.top ||
+          noteRect.bottom <= secondaryRect.top),
+      downloadNoteWidth: noteRect.width,
     };
   });
   measurements.push({ complete, ...result });
@@ -417,6 +525,9 @@ async function geometry(page: Page, complete: boolean) {
   assert.equal(result.fieldsFirst, true);
   assert.equal(result.hashFirst, true);
   assert.equal(result.ownerFirst, true);
+  assert.equal(result.downloadControlsInside, true, "Download controls stay inside the collection");
+  assert.equal(result.downloadControlsSeparated, true, "Download controls do not overlap");
+  assert.ok(result.downloadNoteWidth >= 180, "Download explanation keeps a readable line width");
   assert.equal(
     result.executionFirst,
     complete,
@@ -538,6 +649,15 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await frames(page);
       await geometry(page, true);
+      if (width === 390 || width === 1280) {
+        await page.getByTestId("export-handoff").focus();
+        await page.keyboard.press(forwardTab);
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          "export-signature",
+          `Keyboard order reaches the secondary approval export after the primary handoff at ${width}px`,
+        );
+      }
       assert.equal(
         (await page.locator("body").innerText()).includes("\uFFFD"),
         false,
@@ -737,6 +857,339 @@ try {
   } finally {
     await ownerContext.close();
   }
+  const accountBeforeHandoff = account;
+  account = payer.address;
+  const handoffWalletStart = walletCalls.length;
+  let firstHandoff: Awaited<ReturnType<typeof downloadHandoff>> | undefined;
+  const handoffSourceContext = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  try {
+    const page = await start(handoffSourceContext);
+    await imports(page, 2);
+    await page.evaluate(() => {
+      const original = URL.createObjectURL.bind(URL);
+      Reflect.set(window, "restoreCreateObjectURL", () => {
+        URL.createObjectURL = original;
+      });
+      URL.createObjectURL = () => {
+        throw new Error("Controlled download storage refusal");
+      };
+    });
+    const beforeRefusal = { api: ledger.length, wallet: walletCalls.length };
+    await page.getByTestId("export-handoff").click();
+    await page
+      .getByTestId("approval-error")
+      .filter({ hasText: "checked approvals were kept" })
+      .waitFor();
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("review-exit-dialog").waitFor();
+    await page.getByTestId("stay-on-review").click();
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "2 / 2",
+      "A failed handoff download remains protected by the approval-loss guard",
+    );
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeRefusal,
+      "A download storage refusal keeps the collection without external work",
+    );
+    await page.evaluate(() => {
+      const restore: unknown = Reflect.get(window, "restoreCreateObjectURL");
+      if (typeof restore !== "function") throw new Error("Missing createObjectURL restoration");
+      restore();
+      Reflect.deleteProperty(window, "restoreCreateObjectURL");
+    });
+    firstHandoff = await downloadHandoff(page);
+    assert.equal(firstHandoff.handoff.proposal.safeTxHash, proposal.safeTxHash);
+    assert.deepEqual(firstHandoff.handoff.approvals, canonicalSignatures);
+    await page.close();
+  } finally {
+    await handoffSourceContext.close();
+  }
+  if (!firstHandoff) throw new Error("Missing first handoff download");
+  const aliceSignature = signatures.find((entry) => entry.owner === alice.address);
+  if (!aliceSignature) throw new Error("Missing Alice handoff approval");
+  const complementHandoff = createProposalApprovalHandoff(proposal, [
+    aliceSignature,
+    payerSignature,
+  ]);
+  const allThreeSignatures = [...signatures, payerSignature].sort((left, right) =>
+    BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+  );
+  let returnedHandoff: Awaited<ReturnType<typeof downloadHandoff>> | undefined;
+  const handoffPeerContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    acceptDownloads: true,
+  });
+  mode = "three-owner";
+  try {
+    const requestStart = ledger.length;
+    const page = await start(handoffPeerContext, firstHandoff.handoff);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.deepEqual(
+      ledger
+        .slice(requestStart)
+        .filter((entry) => entry.path === "/api/proposal/inspect")
+        .map((entry) => entry.method),
+      ["POST"],
+      "Opening one handoff performs one ordinary fresh proposal inspection POST",
+    );
+    assert.equal(
+      ledger
+        .slice(requestStart)
+        .every((entry) =>
+          ["/api/chains", "/api/balance", "/api/proposal/inspect"].includes(entry.path),
+        ),
+      true,
+      "Opening a handoff starts no approval-import API",
+    );
+    const beforeMerge = { api: ledger.length, wallet: walletCalls.length };
+    await importApprovalPayload(page, complementHandoff, allThreeSignatures);
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeMerge,
+      "Merging a second handoff is local and starts no API or wallet work",
+    );
+    returnedHandoff = await downloadHandoff(page);
+    assert.deepEqual(returnedHandoff.handoff.approvals, allThreeSignatures);
+    await page.close();
+  } finally {
+    mode = "current";
+    await handoffPeerContext.close();
+  }
+  if (!returnedHandoff) throw new Error("Missing returned handoff download");
+  const handoffReturnContext = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  mode = "three-owner";
+  try {
+    const requestStart = ledger.length;
+    const page = await start(handoffReturnContext, complementHandoff);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.deepEqual(
+      ledger
+        .slice(requestStart)
+        .filter((entry) => entry.path === "/api/proposal/inspect")
+        .map((entry) => entry.method),
+      ["POST"],
+      "Opening the complementary handoff performs one ordinary fresh proposal inspection POST",
+    );
+    assert.equal(
+      ledger
+        .slice(requestStart)
+        .every((entry) =>
+          ["/api/chains", "/api/balance", "/api/proposal/inspect"].includes(entry.path),
+        ),
+      true,
+      "Opening the complementary handoff starts no approval-import API",
+    );
+    const beforeMerge = { api: ledger.length, wallet: walletCalls.length };
+    await importApprovalPayload(page, firstHandoff.handoff, allThreeSignatures);
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeMerge,
+      "Reverse-order handoff merging is local and starts no API or wallet work",
+    );
+    assert.deepEqual(
+      JSON.parse(await page.getByTestId("signature-output").inputValue()),
+      allThreeSignatures,
+      "Either handoff order preserves the same exact signature records",
+    );
+    const reverseHandoff = await downloadHandoff(page);
+    assert.equal(
+      reverseHandoff.text,
+      returnedHandoff.text,
+      "Either merge order exports identically",
+    );
+    await page.close();
+  } finally {
+    mode = "current";
+    await handoffReturnContext.close();
+  }
+  const handoffQuotaContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    const page = await start(handoffQuotaContext);
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+    const beforeOversize = { api: ledger.length, wallet: walletCalls.length };
+    await page.getByTestId("proposal-file").setInputFiles({
+      name: "oversized-handoff.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({ ...firstHandoff.handoff, padding: "x".repeat(1_048_576) }),
+      ),
+    });
+    await page.getByText("Transaction files must be 1 MiB or smaller", { exact: false }).waitFor();
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeOversize,
+      "Oversized handoff refusal performs no API or wallet work",
+    );
+    const hold = inspectionHold();
+    heldInspection = hold;
+    const inputText = JSON.stringify(firstHandoff.handoff);
+    await page.getByTestId("proposal-file").setInputFiles({
+      name: "held-handoff.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(inputText),
+    });
+    await page.waitForFunction(
+      (text) =>
+        document.querySelector<HTMLTextAreaElement>("[data-testid=proposal-import]")?.value ===
+        text,
+      inputText,
+    );
+    const failedRequest = page.waitForEvent("requestfailed", {
+      predicate: (request) => new URL(request.url()).pathname === "/api/proposal/inspect",
+    });
+    await page.getByTestId("import-proposal").click();
+    await hold.entered.promise;
+    await page.getByTestId("cancel-transaction-input").click();
+    const failure = await failedRequest;
+    assert.match(
+      failure.failure()?.errorText ?? "",
+      /abort|cancel/i,
+      "Cancelling a held handoff physically aborts its proposal inspection",
+    );
+    hold.release.resolve();
+    await hold.finished.promise;
+    heldInspection = undefined;
+    await frames(page);
+    assert.equal(
+      await page.getByTestId("transaction-review").count(),
+      0,
+      "A held handoff cannot enter Review after cancellation and late release",
+    );
+    assert.equal(
+      await page.getByTestId("approval-count").count(),
+      0,
+      "A held handoff cannot admit approvals after cancellation and late release",
+    );
+
+    const recoveryStart = { api: ledger.length, wallet: walletCalls.length };
+    mode = "stale";
+    await page.getByTestId("import-proposal").click();
+    await page
+      .getByText("This handoff uses consumed nonce 7; the Safe is now at nonce 8.", {
+        exact: true,
+      })
+      .waitFor();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    const beforeInputEdit = ledger.length;
+    await page.getByText("Or paste transaction JSON", { exact: true }).click();
+    await page.getByTestId("proposal-import").fill(`${inputText}\n`);
+    assert.equal(
+      await page.getByTestId("open-handoff-proposal-only").count(),
+      0,
+      "Editing the handoff synchronously removes its proposal-only action",
+    );
+    assert.equal(ledger.length, beforeInputEdit, "Editing a refused handoff performs no API work");
+    await page.getByTestId("import-proposal").click();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    await page.getByTestId("open-handoff-proposal-only").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await page.getByTestId("approval-stale").waitFor();
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "0 / 2",
+      "Proposal-only recovery never admits approvals from the refused handoff",
+    );
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+
+    mode = "removed";
+    await page.getByTestId("import-proposal").click();
+    await page
+      .getByText(
+        "This handoff has a duplicate, conflicting, wrong-proposal or non-owner approval.",
+        { exact: true },
+      )
+      .waitFor();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    const recoveryHold = inspectionHold();
+    heldInspection = recoveryHold;
+    await page.getByTestId("open-handoff-proposal-only").click();
+    await recoveryHold.entered.promise;
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("data-testid") === "cancel-transaction-input",
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+      "cancel-transaction-input",
+      "Proposal-only recovery moves focus to its mounted cancellation control",
+    );
+    const recoveryFailedRequest = page.waitForEvent("requestfailed", {
+      predicate: (request) => new URL(request.url()).pathname === "/api/proposal/inspect",
+    });
+    await page.getByTestId("cancel-transaction-input").click();
+    const recoveryFailure = await recoveryFailedRequest;
+    assert.match(
+      recoveryFailure.failure()?.errorText ?? "",
+      /abort|cancel/i,
+      "Cancelling proposal-only recovery physically aborts its fresh inspection",
+    );
+    recoveryHold.release.resolve();
+    await recoveryHold.finished.promise;
+    heldInspection = undefined;
+    await frames(page);
+    assert.equal(
+      await page.getByTestId("transaction-review").count(),
+      0,
+      "Cancelled proposal-only recovery cannot admit a late result",
+    );
+    assert.equal(
+      await page.getByTestId("open-handoff-proposal-only").count(),
+      0,
+      "Cancelling proposal-only recovery removes the stale action",
+    );
+    await page.getByTestId("import-proposal").click();
+    await page.getByTestId("open-handoff-proposal-only").waitFor();
+    await page.getByTestId("open-handoff-proposal-only").click();
+    await page.getByTestId("transaction-review").waitFor();
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "0 / 2",
+      "Removed-owner recovery opens only the canonical proposal",
+    );
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+    mode = "unknown";
+    await page.getByTestId("import-proposal").click();
+    await page.getByText("Account check unavailable.", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByTestId("open-handoff-proposal-only").count(),
+      0,
+      "An unavailable account check does not offer proposal-only recovery",
+    );
+    assert.equal(
+      walletCalls.length,
+      recoveryStart.wallet,
+      "Proposal-only refusals, recovery and cancellation never request a wallet",
+    );
+    assert.deepEqual(
+      ledger.slice(recoveryStart.api).map((entry) => [entry.method, entry.path]),
+      Array.from({ length: 8 }, () => ["POST", "/api/proposal/inspect"]),
+      "Each refusal or recovery performs exactly one ordinary proposal inspection",
+    );
+    mode = "current";
+    await page.close();
+  } finally {
+    mode = "current";
+    heldInspection?.release.resolve();
+    heldInspection = undefined;
+    await handoffQuotaContext.close();
+  }
+  assert.equal(
+    walletCalls.length,
+    handoffWalletStart,
+    "Two-way handoff and quota refusal never request a wallet",
+  );
+  account = accountBeforeHandoff;
   mode = "future";
   const queuedExportContext = await browser.newContext({
     viewport: { width: 390, height: 900 },

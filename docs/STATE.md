@@ -3,7 +3,23 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #96](https://github.com/paulbalaji/safu.biz/pull/96),
+The latest app rollout is [PR #98](https://github.com/paulbalaji/safu.biz/pull/98),
+source `ae66972cecfa1074390a4df2c532f7543a7b5984`, Worker
+`045a086c-f736-4c4b-a60b-d4b98cdd07a0`. Immediate unknown CALL children in a
+canonical MultiSend Review receive bounded automatic directory candidates,
+including under a DELEGATECALL parent. Full root/path/bytes binding, ambiguity,
+helper warnings and explicit target ABI precedence remain. Proposal fields and
+signing/execution checks are unchanged. Local acceptance passed eight controlled
+Chromium/WebKit contexts with exactly 52 API calls and no wallet/external/errors.
+All sixteen PR and exact-main checks passed in 4m17s and 4m27s respectively, with
+all 59 behavior commands retained. Both HTTPS origins serve matching built assets;
+31-chain metadata, current Safe/draft/token and eight Settings checks passed.
+Protected readback confirmed 100% deployment, 250 ms CPU, standard usage and the
+private Alchemy binding. Both browser engines passed cold/warm cache checks;
+retained imports and publication remain disabled. These are read-only release and
+controlled display results, not public transaction or billed-CPU qualification.
+
+The preceding app rollout is [PR #96](https://github.com/paulbalaji/safu.biz/pull/96),
 source `8dcf4d9be8f2061d380d81507214d0a23c41fd56`, Worker
 `dd9f4c94-bb5d-41cc-8c54-21d712b5dffe`. It extends automatic 4byte.directory
 lookups to visible History proposals and selector targets beyond the two-target
@@ -50,6 +66,28 @@ Protected readback confirmed 100% rollout, 250 ms CPU, standard Paid usage and t
 private Alchemy binding; retained imports and publishers remain disabled. The two
 native browser engines passed cold/warm cache checks. No physical-wallet, public
 transaction, runtime attestation or invocation-saving claim follows.
+
+## Local one-file owner exchange
+
+The sharing candidate adds a strict `safu.proposal-approvals.v1` file containing
+one canonical proposal and 1–256 unique-owner approvals. Download transaction
+exports the collection checked for the displayed snapshot; another owner can
+Open transaction or merge it into the same already-open proposal. Fresh account,
+hash and owner checks precede admission. Explicit proposal-only recovery runs a
+new check when received approvals cannot be used, importing none of them;
+consumed proposals remain non-signable and non-executable. Original proposal and
+approval formats remain available. No server storage or authority is added.
+
+The integrated 1,108 App tests, quality/type/format checks and seven-package build
+passed. Twenty controlled Chromium/WebKit contexts passed with 134 API calls,
+112 synthetic wallet calls and no unexpected requests or page errors. Added
+sharing/recovery scenarios request no wallet; all original signing/execution
+fixtures remain. Real local EOA signatures, raw-byte export/merge, refusal and
+late-cancellation checks passed. Download layout is contained at 320–1280 px,
+and the explicit recovery action announces availability and preserves Cancel
+focus. Physical owned-process cleanup passed. These are controlled browser
+results, not EVM execution, device or deployment evidence. Independent review
+passed; protected CI, merge, rollout and live readback remain pending.
 
 ## Browser-data portability
 

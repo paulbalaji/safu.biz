@@ -99,6 +99,14 @@ describe("current-owner approval checklist", () => {
       expect(row(markup, first.address)).not.toContain('data-testid="remove-approval"');
       expect(markup).toContain("block 123. Threshold: 2 of 3.");
       expect(markup).toContain("not signatures held elsewhere");
+      expect(markup).toContain(
+        'class="button button-dark" data-testid="export-handoff" type="button"',
+      );
+      expect(markup).not.toContain('data-testid="export-handoff" type="button" disabled=""');
+      expect(markup).toContain("Download transaction");
+      expect(markup).toContain('class="text-button" data-testid="export-signature" type="button"');
+      expect(markup).toContain("Approval files only");
+      expect(markup).toContain("Includes this transaction and checked current-owner approvals");
       expect(fetcher).not.toHaveBeenCalled();
     } finally {
       fetcher.mockRestore();
@@ -183,6 +191,7 @@ describe("current-owner approval checklist", () => {
     expect(row(markup, second.address)).toContain("Connected wallet");
     expect(markup).toContain("Connected wallet membership is unknown");
     expect(markup).toContain('data-testid="export-signature" type="button" disabled=""');
+    expect(markup).toContain('data-testid="export-handoff" type="button" disabled=""');
   });
   it.each(["safe", "chain", "hash"])(
     "does not use a different %s snapshot to label current owners",

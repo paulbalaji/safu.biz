@@ -1,7 +1,11 @@
-import { parseProposal, type SafeProposal } from "@safu/core";
+import { parseProposal, type OwnerSignature, type SafeProposal } from "@safu/core";
 import type { recoverPublishedEoaSignatures } from "@safu/core/approval-publication";
 import { AppError, MAX_JSON_BYTES } from "./api.js";
 import { createOperationYield } from "./operation-yield.js";
+import {
+  PROPOSAL_APPROVAL_HANDOFF_SCHEMA_VERSION,
+  parseProposalApprovalHandoff,
+} from "./proposal-approval-handoff.js";
 
 type RecoveredEvidence = Awaited<ReturnType<typeof recoverPublishedEoaSignatures>>;
 export type TransactionInputRecovery = Pick<
@@ -10,6 +14,8 @@ export type TransactionInputRecovery = Pick<
 >;
 export interface RecoveredTransactionInput {
   proposal: SafeProposal;
+  /** Parsed only. App inspection must verify these against fresh current owners before admission. */
+  approvals?: OwnerSignature[];
   recovery?: TransactionInputRecovery;
 }
 export interface TransactionInputOptions {
@@ -50,8 +56,22 @@ export async function recoverTransactionInput(
       );
     }
   }
+  if (version === PROPOSAL_APPROVAL_HANDOFF_SCHEMA_VERSION) {
+    try {
+      const handoff = parseProposalApprovalHandoff(input);
+      signal.throwIfAborted();
+      return { proposal: handoff.proposal, approvals: handoff.approvals };
+    } catch {
+      signal.throwIfAborted();
+      throw new AppError(
+        "This proposal and approvals handoff is invalid. Check the complete file.",
+      );
+    }
+  }
   if (version !== "safu.approval-evidence.v1")
-    throw new AppError("Open a canonical Safu proposal or combined approval evidence file.");
+    throw new AppError(
+      "Open a canonical Safu proposal, proposal and approvals handoff, or combined approval evidence file.",
+    );
 
   const turns = createOperationYield(signal, options.yield);
   signal.throwIfAborted();
