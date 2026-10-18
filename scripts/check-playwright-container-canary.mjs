@@ -70,6 +70,7 @@ function checkWorkflow(workflow, ci) {
   assert(ci.includes(finalManifestRefusal), "workspace-1 final manifest refusal");
   assert.equal(count(workflow, "node-version-file: .nvmrc"), 1, "Node pin source");
   assert.equal(count(workflow, "version: 12.11.2"), 1, "pnpm pin");
+  assert.equal(count(workflow, 'SAFU_PNPM_VERSION: "12.11.2"'), 1, "pnpm verifier pin");
   assert.equal(count(workflow, "persist-credentials: false"), 1, "checkout credential refusal");
   assert.equal(
     count(workflow, "playwright-container-inventory.mjs resolve-core"),

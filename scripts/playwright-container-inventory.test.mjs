@@ -107,6 +107,21 @@ try {
   );
   controls += 1;
 
+  await assert.rejects(
+    createInventory({
+      playwrightCore: fixture.core,
+      browserRoot: fixture.browsers,
+      output: join(root, "wrong-image-inventory.json"),
+      imageDigest: `sha256:${"0".repeat(64)}`,
+      node: expected.node,
+      pnpm: expected.pnpm,
+      platform: expected.platform,
+      arch: expected.arch,
+    }),
+    /container image digest/u,
+  );
+  controls += 1;
+
   await expectRefusal(
     "changed browsers manifest",
     async ({ core }) => writeFile(join(core, "browsers.json"), "{}\n"),
