@@ -3,10 +3,11 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout combines [PR #91](https://github.com/paulbalaji/safu.biz/pull/91)
-and its fixture repair [PR #92](https://github.com/paulbalaji/safu.biz/pull/92),
-source `d7cf5b0446f1a4d9da569f6e64f9339071f0c964`, Worker
-`0fe7ca95-6b74-4a99-90d8-58a8d2113501`. All seven reviewed PR and final
+The latest app rollout is [PR #93](https://github.com/paulbalaji/safu.biz/pull/93),
+source `1c50e1d42c4e7a286a8a18d7b901f976415ff208`, Worker
+`d3b26c2f-8b80-4eef-88bd-b630a50dc7e3`. It adds observed History export to
+browser-data portability from PR #91 and its fixture repair PR #92.
+All seven reviewed PR and final
 exact-main checks passed. The earlier failed main was not deployed; its static
 response failure was reproduced and fixed, while a CLI child's missing exit
 status remains unexplained and now has bounded diagnostics.
@@ -71,7 +72,7 @@ flows use controlled local fixtures; no cross-tab atomicity or shared-state clai
 follows.
 See [format, behavior and limits](browser-data.md).
 
-## Local observed History export
+## Released observed History export
 
 History's list can download the displayed, filtered records as strict
 `safu.observed-history.v1` compact JSON. It preserves exact Safe/hash and incoming
@@ -88,8 +89,27 @@ zero wallet/external/error activity and unchanged original subtotal budgets.
 The three new journeys used 8/8/14 setup calls; exports added zero calls. Early
 fixture failures remain failures. Final changes after the native epoch are two
 local identifier renames and cause-neutral error copy, independently reviewed.
-The five authored App files match the current-main integration exactly. Protected
-CI, merge, deployment and live readback remain separate gates for this export.
+The five authored App files match the integrated source exactly. PR #93 passed
+all seven PR and exact-main checks, then deployed in the verified rollout above.
+Both origins match built assets; live reads, eight Settings checks, protected
+runtime and both-engine cold/warm cache checks passed. Controlled local export
+journeys establish behavior; release asset equality establishes deployed lineage.
+
+## Local Review status refinement
+
+A full-quorum Review calls its secondary collection section Approval files and
+omits the repeated automatic-status paragraph when the only next step is connecting
+a fee-paying wallet. Exact refusals, errors, checking/checked status and controls
+remain. Partial, queued and submitted consumers retain their status. No authority
+predicate, callback, wallet request or approval encoding changes.
+
+The full 1,064-test App suite, checks and build passed after integration. Both
+43-context activity campaigns passed at mobile/desktop widths with 389 API calls
+each, zero wallet/external/error activity and unchanged request budgets. The audit
+panel starts near 758/759 px on desktop and 1226 px on mobile, about 54 px earlier;
+these are panel positions, not first-screen action guarantees. A cohesive audit
+and action rail remains a separate workflow improvement. Protected CI, merge,
+deployment and live readback remain open for this refinement.
 
 ## Released incoming History
 

@@ -1287,6 +1287,21 @@ try {
       assert.equal(await page.getByText(/Custom gas or refund settings/).isVisible(), true);
       assert.equal(await page.getByTestId("submitted-transaction").count(), 0);
       assert.equal(await page.getByTestId("export-signature").isVisible(), true);
+      assert.equal(
+        await page.getByRole("heading", { name: "Approval files", exact: true }).count(),
+        1,
+      );
+      assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
+      assert.equal(await page.getByTestId("execution-connect-wallet").isVisible(), true);
+      assert.equal(
+        await page
+          .getByTestId("execution-actions")
+          .getByText("Connect a wallet to pay network fees. It does not need to be a Safe owner.", {
+            exact: true,
+          })
+          .isVisible(),
+        true,
+      );
       const publicationControls = page.getByTestId("publication-controls");
       await publicationControls.waitFor();
       assert.equal(
@@ -1335,6 +1350,10 @@ try {
           geometry.actionY < 1000,
           "Default complete-quorum panel is above the previous 1413px baseline",
         );
+      assert.ok(
+        geometry.timelineY <= (width === 390 ? 1245 : 780),
+        "The eligible no-wallet status does not repeat the next step above the audit log",
+      );
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
         path: resolve(output, `review-density-${width}.png`),
@@ -1372,6 +1391,11 @@ try {
       assert.equal(await roster.getAttribute("open"), "");
       await page.getByTestId("remove-approval").last().click();
       await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+      assert.equal(
+        await page.getByRole("heading", { name: "Collect approvals", exact: true }).count(),
+        1,
+      );
+      assert.equal(await page.getByTestId("automatic-execution-status").isVisible(), true);
       assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
       assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
       assert.equal(
@@ -1384,6 +1408,11 @@ try {
         buffer: Buffer.from(JSON.stringify(signatures)),
       });
       await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+      assert.equal(
+        await page.getByRole("heading", { name: "Approval files", exact: true }).count(),
+        1,
+      );
+      assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
       assert.equal(
         await page.getByTestId("approval-files").isVisible(),
         true,
