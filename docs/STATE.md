@@ -106,6 +106,27 @@ Independent corrective review passed. The browser regression now runs in the
 composition CI job. Protected CI, merge, rollout and public or physical-wallet
 proof remain pending.
 
+## Local transfer Review freshness
+
+Explicit Review of a newly composed native or token transfer now validates input
+locally, reads fresh Safe state once, then constructs the current-nonce proposal
+and uses the ordinary inspection path. Invalid input starts no request; Send again
+shares the same refresh rather than adding another. A second nonce advancement
+during inspection remains visible as consumed instead of rewriting the proposal.
+Imported, queued, already reviewed and signed proposals retain their existing
+inspection/signing behavior. Edits, Back and account changes abort obsolete reads;
+failures retain the inputs and explain the failed account check.
+
+Independent source and fixture reviews passed. Thirty-eight Chromium/WebKit cases
+use 328 controlled API calls and 32 inspections, with no wallet calls, external
+requests or page errors. Four Send-again cases use 48 calls in total, including
+the newly refreshed ordinary edited Review. Affected Review-exit, Max, token,
+account-route and Contacts fixtures passed their existing caps. The actual owned
+Worker/Anvil browser smoke suite passed under the unchanged admission policy.
+Its initial missing generated-contract-output failure was resolved through the
+documented build before rerunning only that fixture. Full actual-main assembly
+checks, tests and builds passed; protected CI, merge and rollout remain separate.
+
 ## Held backend qualification
 
 Independent source-graph review found that the previous retained qualification
@@ -136,8 +157,8 @@ and 10 persistence-readback requests, then failed on cleanup request 98 of 105
 near the fixed 180-second product deadline. No final CPU export exists for that
 failed attempt.
 Its driver opened a fresh process and TLS connection for each request; the safe
-failure category did not establish the exact transport cause. A bounded connection
-reuse correction and better sanitized failure evidence are being tested locally,
+failure category did not establish the exact transport cause. Bounded connection
+reuse and better sanitized failure evidence passed local native controls,
 with the workload, request counts, sequential cleanup semantics, CPU and deadlines
 unchanged. There is no blind retry or qualification from incomplete evidence.
 New deployments do not prove that every remote object restarted; native process
@@ -149,6 +170,24 @@ its original routing. Protected production readback showed no archive/publicatio
 bindings. Keep the complete CPU, critical-operation, source/version, evidence,
 request/deadline and cleanup gates; neither available CPU rows nor local tests
 activate the backend.
+
+The next representative campaign passed all 232 seed requests, then stopped before
+the persistence and expiry phases when its collector had latched 22 invalid Tail
+records. It did not qualify. Both deployments passed identity/namespace checks;
+the saved stage label remained stale during version registration. Source and local
+cross-component controls prove that the collector rejected the real public-read
+internal hostname, affecting 21 request shapes. The individual historical invalid
+records were not exported, so the remaining counter cannot be assigned. A separate
+pre-registration stateless-event hazard remains under policy review. New collector
+compatibility and diagnostic work must preserve the existing identity, status,
+CPU, request and deadline gates before another campaign.
+
+The runner removed its temporary resources. Eight independent authenticated GETs
+confirmed their absence and restored preview routing; protected readback confirmed
+unchanged production and no archive/publication bindings. The cleanup checker first
+refused before authentication because it expected three deployments; the reviewed
+correction accepts one to three recorded deployments and validates every identity.
+The failed attempt remains preserved, and the metadata-heavy campaign is held.
 
 ## Implemented
 

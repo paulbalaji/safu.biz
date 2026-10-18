@@ -153,6 +153,13 @@ the 24 browser cases now include zero, dust and large native balances.
       proposal. Cover advancement during both composition and inspection, plus
       navigation and account changes while the read is pending. Send again's
       scoped fresh-read work does not establish delivery of this general change.
+      Built locally: ordinary native/token Review shares one bounded fresh read,
+      invalid inputs stay local, and second advancement during inspection never
+      rewrites a proposal. Independent source/fixture reviews, 38 two-engine cases
+      (328 calls), four Send-again cases (48 calls), affected-consumer regressions
+      and actual Worker/Anvil execution smoke passed under existing admission caps.
+      Full current-main assembly checks/tests/build passed. Protected CI, merge
+      and rollout remain.
 - [x] Complete a source inventory against Safe's useful account and transaction
       workflows. Compared Overview, assets, Queue/History, transaction details,
       approval/execution, Settings, Contacts and import/recovery against public
