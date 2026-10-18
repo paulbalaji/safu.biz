@@ -69,6 +69,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     ? [ownSignature, ...entries.filter((entry) => entry.owner !== ownSignature.owner)]
     : entries;
   const included = current ? combined.filter((entry) => current.owners.includes(entry.owner)) : [];
+  const quorumCollected = current !== undefined && included.length >= current.threshold;
 
   function changeBusy(value: boolean) {
     setBusy(value);
@@ -233,7 +234,9 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       <div className="collection-heading">
         <div>
           <p className="eyebrow">OWNER APPROVALS</p>
-          <h2 id="approval-collection-heading">Collect approvals</h2>
+          <h2 id="approval-collection-heading">
+            {quorumCollected ? "Approval files" : "Collect approvals"}
+          </h2>
         </div>
         <span className="collection-count" data-testid="approval-count">
           {available ? `${included.length} / ${current.threshold}` : `${combined.length} saved`}

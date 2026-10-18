@@ -86,6 +86,7 @@ describe("current-owner approval checklist", () => {
         connectedOwner: third.address,
       });
       expect(markup).toContain("Current owners (3)");
+      expect(markup).toContain('id="approval-collection-heading">Approval files</h2>');
       expect(markup).toContain('data-testid="approval-count">2 / 2');
       expect(markup.match(/data-current-owner="true"/g)).toHaveLength(3);
       expect(markup.match(/data-testid="collected-approval"/g)).toHaveLength(2);
@@ -106,6 +107,7 @@ describe("current-owner approval checklist", () => {
   it("keeps the retained signature attributed to its actual owner after a wallet change", () => {
     for (const connectedOwner of [first.address, second.address, outsider.address]) {
       const markup = render({ inspection: snapshot, ownSignature: own, connectedOwner });
+      expect(markup).toContain('id="approval-collection-heading">Collect approvals</h2>');
       expect(markup).toContain('data-testid="approval-count">1 / 2');
       expect(row(markup, first.address)).toContain("Signed in this tab");
       expect(row(markup, second.address)).not.toContain("Signed in this tab");

@@ -43,6 +43,8 @@ export function ExecutionActions({
   const unavailable = busy || checking || waiting || Boolean(disabledReason);
   const needsWallet = !sender && onConnectWallet !== undefined;
   const executionChecked = phase === "checked" && canExecute;
+  const showAutomaticStatus =
+    automatic && (!needsWallet || checking || error !== undefined || executionChecked);
 
   return (
     <section
@@ -116,7 +118,7 @@ export function ExecutionActions({
         </div>
       )}
       {disabledReason && <p className="execution-refusal">{disabledReason}</p>}
-      {automatic && (
+      {showAutomaticStatus && (
         <p className="execution-description" role="status" data-testid="automatic-execution-status">
           {checking
             ? "Checking execution…"
