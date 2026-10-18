@@ -135,13 +135,16 @@ not a controlled benchmark or a cost reduction. Those results cover PR #97's
 fixture (59 total commands); its remote timing remains to be measured.
 See [cost and setup](depot-costs.md).
 
-The final-main run at `e5f1c5970279af5e0fbed38c4600acd198484c98` remains a separate
-gate. Its composition shard encountered two browser-download timeouts and then
-completed all fixture commands, but the Depot runner did not report job completion
-after checkout cleanup. A read-only sandbox inspection found no remaining test,
-browser, Anvil or Worker processes. The internal runner completion cause remains
-unproven; no passing exact-main conclusion or sub-five-minute main result follows.
-Preserve that infrastructure attempt separately from any subsequent recovery.
+The final-main run at `e5f1c5970279af5e0fbed38c4600acd198484c98` ultimately
+passed all sixteen checks after scoped infrastructure recovery. Its composition
+shard encountered two browser-download timeouts, completed all fixture commands,
+then remained running after checkout cleanup. A read-only sandbox inspection
+found no remaining test, browser, Anvil or Worker processes. After the configured
+20-minute boundary, only that idle job was cancelled. Depot required retrying it
+with its two failed downstream aggregate gates; the other thirteen successful
+results were retained. The internal runner completion cause remains unproven.
+The original cancelled attempt and failed aggregate attempts remain evidence;
+this is not a clean sub-five-minute main result. No test or timeout was weakened.
 
 All predecessor fixture commands and required check names remain. `checks` and every shard
 retain the 20-minute limit; the family aggregators and `verify` each retain a

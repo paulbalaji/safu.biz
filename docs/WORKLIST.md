@@ -756,7 +756,11 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## New research tracks (2026-10-18)
 
-- [ ] Reduce CI/CD latency toward a sub-five-minute required-check path.
+- [ ] Reduce CI/CD latency toward a reliable sub-five-minute required-check path.
+      PR #97 preserved all 58 commands and passed in 4m27s; runner work rose
+      from 34.8 to 39.45 minutes. All sixteen main checks passed after one
+      runner-completion stall and scoped retry; main reliability remains open.
+      See [measured CI evidence](ci.md) and [cost controls](depot-costs.md).
       Measure exact job and command durations, setup/build repetition, cache hits
       and runner allocation before changing the graph. Partition slow browser and
       execution fixtures without dropping any command, assertion or comparison
