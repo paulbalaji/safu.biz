@@ -160,6 +160,7 @@ import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
 import { SafeGovernance, SafeGovernanceReview } from "./components/SafeGovernance.js";
 import { SettingsExtensions } from "./components/SettingsExtensions.js";
+import { BrowserDataTransfer } from "./components/BrowserDataTransfer.js";
 import {
   TrackedTokens,
   TokenTransferReview,
@@ -1061,6 +1062,16 @@ export function App() {
     setSavedSafes(next);
     setStorageWarning(result.warning);
     return next;
+  }
+  function reloadBrowserDataSafes() {
+    const current = loadSavedSafes();
+    if (current.warning) {
+      setStorageWarning(current.warning);
+      return;
+    }
+    sessionBookmarks.current = false;
+    setSavedSafes(current.safes);
+    setStorageWarning(undefined);
   }
   function rememberActivityAccounts(accounts: SafeActivityAccount[]) {
     activityAccountsRef.current = accounts;
@@ -4611,6 +4622,11 @@ export function App() {
                 These names and bookmarks are local. Changing them does not change any Safe, its
                 owners, or its approvals.
               </p>
+              <BrowserDataTransfer
+                savedSafes={savedSafes}
+                savedSafesWarning={storageWarning}
+                reloadSavedSafes={reloadBrowserDataSafes}
+              />
             </section>
           ) : view === "discover" ? (
             importOwner ? (
@@ -4999,6 +5015,14 @@ export function App() {
                   </div>
                   <div className="account-pane" hidden={accountSection !== "contacts"}>
                     <Contacts chainId={safe.chainId} networkName={selectedChain?.name} />
+                    <details className="browser-data-entry">
+                      <summary>Export or import browser data</summary>
+                      <BrowserDataTransfer
+                        savedSafes={savedSafes}
+                        savedSafesWarning={storageWarning}
+                        reloadSavedSafes={reloadBrowserDataSafes}
+                      />
+                    </details>
                   </div>
                   <div className="account-pane" hidden={accountSection !== "settings"}>
                     <section className="account-details">

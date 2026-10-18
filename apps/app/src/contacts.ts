@@ -84,7 +84,7 @@ export function validateContacts(input: unknown): Contact[] {
   return contacts;
 }
 
-function encodeContacts(contacts: readonly Contact[]) {
+export function encodeContacts(contacts: readonly Contact[]) {
   const validated = validateContacts(contacts);
   const text = JSON.stringify(
     storedSchema.parse({ schemaVersion: CONTACTS_KEY, contacts: validated }),
