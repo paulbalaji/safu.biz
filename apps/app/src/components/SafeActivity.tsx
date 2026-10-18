@@ -34,6 +34,13 @@ import {
   type SafeTransferActivityReference,
 } from "@safu/core/safe-transfer-activity";
 import type { IncomingTransferLoader } from "../incoming-transfers.js";
+import { useContacts } from "../contacts-context.js";
+import {
+  filterHistoryRecords,
+  normalizeHistoryFilter,
+  type HistoryFilter,
+} from "../history-filter.js";
+import { classifySendAgain, prepareSendAgain } from "../send-again.js";
 import "./SafeActivity.css";
 
 export interface ActivityReviewFeedback {
@@ -52,6 +59,8 @@ interface Props {
   selectedHash?: SafeImportRow["proposal"]["safeTxHash"] | undefined;
   selectedOwner?: SafeImportPage["safe"] | undefined;
   selectedIncoming?: SafeTransferActivityReference | undefined;
+  selectedHistoryFilter?: HistoryFilter | undefined;
+  onHistoryFilterChange?(filter: HistoryFilter | undefined): void;
   onSelectIncoming?(reference: SafeTransferActivityReference): void;
   tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
   onSelectKind?(kind: TransactionKind): void;
@@ -81,6 +90,7 @@ interface Props {
   automationEpoch?: string | undefined;
   onAutoContinue?(kind: SafeImportQuery["kind"], offset: number): void;
   onReview(row: SafeImportRow, page: SafeImportPage): void;
+  onSendAgain?(row: SafeImportRow, page: SafeImportPage): void;
   onReject?(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
   onExportTransient(page: SafeImportPage): void;
@@ -115,6 +125,8 @@ function ScopedSafeActivity({
   selectedHash,
   selectedOwner,
   selectedIncoming,
+  selectedHistoryFilter,
+  onHistoryFilterChange,
   onSelectIncoming,
   tokenSnapshots,
   onSelectKind,
@@ -134,6 +146,7 @@ function ScopedSafeActivity({
   automationEpoch,
   onAutoContinue,
   onReview,
+  onSendAgain,
   onReject,
   onClear,
   onExportTransient,
@@ -145,6 +158,24 @@ function ScopedSafeActivity({
     layout === "transactions" && selectedHash === undefined && selectedIncoming === undefined;
   const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
   const selectedKind = routedKind ?? localKind;
+  const contacts = useContacts().forChain(scope.chainId);
+  const [historyQueryDraft, setHistoryQueryDraft] = useState(selectedHistoryFilter?.query ?? "");
+  const [historyFilterError, setHistoryFilterError] = useState<string>();
+  useEffect(() => {
+    setHistoryQueryDraft(selectedHistoryFilter?.query ?? "");
+    setHistoryFilterError(undefined);
+  }, [selectedHistoryFilter]);
+  const applyHistoryFilter = (filter: HistoryFilter | undefined) => {
+    let normalized: HistoryFilter | undefined;
+    try {
+      normalized = normalizeHistoryFilter(filter);
+    } catch {
+      setHistoryFilterError("History search is invalid or too long.");
+      return;
+    }
+    onHistoryFilterChange?.(normalized);
+    setHistoryFilterError(undefined);
+  };
   const incomingState = useIncomingTransfers({
     scope,
     load: incomingTransfers,
@@ -499,7 +530,7 @@ function ScopedSafeActivity({
                   : left.row.proposal.safeTxHash.localeCompare(right.row.proposal.safeTxHash)
               : 0,
           );
-        const feed =
+        const unfilteredFeed =
           kind === "history" && layout === "transactions" && !selectedHash
             ? historyFeed(
                 selectedIncoming ? [] : orderedRows,
@@ -516,6 +547,14 @@ function ScopedSafeActivity({
                 group: "",
                 heading: "",
               }));
+        const matchingRecords = new Set(
+          filterHistoryRecords(
+            unfilteredFeed.map(({ row }) => row),
+            kind === "history" && !selectedIncoming ? selectedHistoryFilter : undefined,
+            contacts,
+          ),
+        );
+        const feed = unfilteredFeed.filter(({ row }) => matchingRecords.has(row));
         const rows = orderedRows;
         const datedRows = feed;
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
@@ -601,6 +640,80 @@ function ScopedSafeActivity({
                 )}
               </>
             )}
+            {kind === "history" &&
+              selectedKind === "history" &&
+              hasTabs &&
+              onHistoryFilterChange && (
+                <form
+                  className="history-filter"
+                  data-testid="history-filter"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    applyHistoryFilter({
+                      ...(selectedHistoryFilter?.kind ? { kind: selectedHistoryFilter.kind } : {}),
+                      query: historyQueryDraft,
+                    });
+                  }}
+                >
+                  <label>
+                    <span>Observed records</span>
+                    <select
+                      aria-label="History record type"
+                      value={selectedHistoryFilter?.kind ?? "all"}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        applyHistoryFilter({
+                          ...(value === "multisig" || value === "incoming" ? { kind: value } : {}),
+                          ...(historyQueryDraft ? { query: historyQueryDraft } : {}),
+                        });
+                      }}
+                    >
+                      <option value="all">All</option>
+                      <option value="multisig">Multisig</option>
+                      <option value="incoming">Received</option>
+                    </select>
+                  </label>
+                  <label className="history-filter-search">
+                    <span className="sr-only">Search observed History</span>
+                    <input
+                      type="search"
+                      value={historyQueryDraft}
+                      maxLength={80}
+                      placeholder="Exact #nonce, hash, address, or contact"
+                      onChange={(event) => {
+                        setHistoryQueryDraft(event.currentTarget.value);
+                        setHistoryFilterError(undefined);
+                      }}
+                    />
+                  </label>
+                  <button type="submit" className="button button-light">
+                    Filter
+                  </button>
+                  {selectedHistoryFilter && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        setHistoryQueryDraft("");
+                        setHistoryFilterError(undefined);
+                        onHistoryFilterChange?.(undefined);
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <p className="history-filter-count" role="status">
+                    {selectedHistoryFilter
+                      ? `Showing ${feed.length} of ${unfilteredFeed.length} observed records.`
+                      : `${unfilteredFeed.length} observed records.`}
+                  </p>
+                  {historyFilterError && (
+                    <p className="inline-error" role="alert" data-testid="history-filter-error">
+                      {historyFilterError}
+                    </p>
+                  )}
+                </form>
+              )}
             {!selectedIncoming && failure && failure.status !== "ok" && (
               <p className="safe-activity-status" role="status">
                 {unavailable[failure.status]}
@@ -634,6 +747,9 @@ function ScopedSafeActivity({
             )}
             {layout === "transactions" && feed.length > 0 && !selectedHash && (
               <p className="safe-activity-date-note">Source dates · local time</p>
+            )}
+            {kind === "history" && hasTabs && selectedHistoryFilter && feed.length === 0 && (
+              <p className="safe-activity-status">No observed records match this exact filter.</p>
             )}
             <ol className="safe-activity-list">
               {feed.flatMap(({ row: record, group: dateGroup, heading }, rowIndex) => {
@@ -685,6 +801,16 @@ function ScopedSafeActivity({
                   selectedHash === row.proposal.safeTxHash ||
                   expandedHash === row.proposal.safeTxHash;
                 const summary = summaries.get(row.proposal.safeTxHash);
+                const sendAgainCandidate = expanded ? classifySendAgain(row.proposal) : undefined;
+                const sendAgain =
+                  sendAgainCandidate &&
+                  kind === "history" &&
+                  row.source.isExecuted &&
+                  row.source.isSuccessful === true &&
+                  onSendAgain &&
+                  currency?.chainId === scope.chainId
+                    ? prepareSendAgain(sendAgainCandidate, currency, tokenSnapshots ?? [])
+                    : undefined;
                 const detailsId = `activity-calldata-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 const feedbackId = `activity-review-${scope.chainId}-${scope.safe}-${row.proposal.safeTxHash}`;
                 const toggleDetails = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -903,6 +1029,17 @@ function ScopedSafeActivity({
                               now: dateNow,
                             }}
                           >
+                            {sendAgain && (
+                              <button
+                                type="button"
+                                className="button button-light"
+                                data-testid="send-again"
+                                disabled={busy}
+                                onClick={() => onSendAgain?.(row, page)}
+                              >
+                                Send again
+                              </button>
+                            )}
                             {kind === "pending" &&
                               onReject &&
                               !row.source.isExecuted &&

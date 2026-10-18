@@ -463,7 +463,7 @@ try {
                   : storedPages,
             second: mode === "incoming-held-switch" ? otherScope : null,
             automaticDisabled: mode === "automatic-disabled",
-            contacts: density,
+            contacts: density || unified,
           },
         );
         context.on("page", (page) => {
@@ -643,6 +643,105 @@ try {
           );
           const before = ledger.length;
           assert.equal(before, 6);
+          const filter = page.getByTestId("history-filter");
+          const historyPath = origin + `${base}/transactions/history`;
+          const invalidQuery = "Treasury\u0085";
+          await filter.getByRole("searchbox").fill(invalidQuery);
+          await filter.getByRole("button", { name: "Filter", exact: true }).click();
+          assert.equal(page.url(), historyPath);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
+          assert.equal(
+            await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
+            3,
+          );
+          assert.equal(
+            await filter.getByTestId("history-filter-error").innerText(),
+            "History search is invalid or too long.",
+          );
+          assert.equal(ledger.length, before, "invalid History query makes no API request");
+          assert.deepEqual(wallet, [], "invalid History query makes no wallet request");
+          assert.deepEqual(errors, [], "invalid History query is a handled refusal");
+          await filter.getByLabel("History record type").selectOption("incoming");
+          assert.equal(page.url(), historyPath);
+          assert.equal(await filter.getByLabel("History record type").inputValue(), "all");
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
+          assert.equal(
+            await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
+            3,
+          );
+          assert.equal(
+            await filter.getByTestId("history-filter-error").innerText(),
+            "History search is invalid or too long.",
+          );
+          assert.equal(ledger.length, before, "invalid type change makes no API request");
+          assert.deepEqual(wallet, [], "invalid type change makes no wallet request");
+          assert.deepEqual(errors, [], "invalid type change is a handled refusal");
+          await filter.getByRole("searchbox").fill("");
+          assert.equal(await filter.getByTestId("history-filter-error").count(), 0);
+          await filter.getByLabel("History record type").selectOption("incoming");
+          await page.waitForURL(origin + `${base}/transactions/history?type=received`);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
+          assert.equal(
+            await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
+            0,
+          );
+          await page.goBack();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
+          await page.goForward();
+          await page.waitForURL(origin + `${base}/transactions/history?type=received`);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
+          assert.equal(ledger.length, before, "History Back/Forward reuses observed rows");
+          await filter.getByRole("button", { name: "Clear", exact: true }).click();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          await filter.getByRole("searchbox").fill("#7");
+          assert.equal(await filter.getByTestId("history-filter-error").count(), 0);
+          await filter.getByRole("button", { name: "Filter", exact: true }).click();
+          await page.waitForURL(origin + `${base}/transactions/history?q=%237`);
+          assert.equal(await filter.getByTestId("history-filter-error").count(), 0);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 0);
+          assert.equal(
+            await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
+            1,
+          );
+          assert.match(await filter.innerText(), /Showing 1 of 6 observed records/);
+          assert.match(
+            await page.locator(".incoming-transfers-status").innerText(),
+            /Partial source page/,
+          );
+          assert.equal(ledger.length, before, "History filters make no API request");
+          await page.goBack();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          await page.goForward();
+          await page.waitForURL(origin + `${base}/transactions/history?q=%237`);
+          assert.equal(
+            await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
+            1,
+          );
+          assert.equal(ledger.length, before, "History Back/Forward reuses observed rows");
+          await filter.getByRole("button", { name: "Clear", exact: true }).click();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          await filter.getByRole("searchbox").fill("Treasury sender");
+          await filter.getByRole("button", { name: "Filter", exact: true }).click();
+          await page.waitForURL(origin + `${base}/transactions/history?q=Treasury%20sender`);
+          assert.match(await filter.innerText(), /Showing 5 of 6 observed records/);
+          assert.equal(ledger.length, before, "contact filter makes no API request");
+          await filter.getByRole("button", { name: "Clear", exact: true }).click();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          assert.equal(
+            await page.getByTestId("safe-activity-history").evaluate((section) => {
+              const root = document.documentElement;
+              const bounds = section.getBoundingClientRect();
+              return (
+                root.scrollWidth <= root.clientWidth + 1 &&
+                bounds.left >= -1 &&
+                bounds.right <= root.clientWidth + 1 &&
+                section.scrollWidth <= section.clientWidth + 1
+              );
+            }),
+            true,
+          );
+          assert.equal(ledger.length, before, "clearing History filter makes no API request");
           const firstDetails = page.getByTestId("incoming-transfer-row").first().locator("details");
           const firstSummary = firstDetails.locator(":scope > summary");
           await firstSummary.focus();
@@ -680,6 +779,7 @@ try {
             document.activeElement?.matches(".incoming-transfer-details > summary"),
           );
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 1);
+          assert.equal(await page.getByTestId("history-filter").count(), 0);
           assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 1/);
           assert.equal(await page.getByTestId("transaction-review").count(), 0);
           assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
@@ -875,8 +975,10 @@ try {
           );
           assert.equal(creates, 2);
           assert.equal(ledger.length, 12);
-        } else if (mode === "queue" || mode === "automatic-disabled") assert.equal(creates, 0);
-        else if (mode === "hidden") {
+        } else if (mode === "queue" || mode === "automatic-disabled") {
+          assert.equal(creates, 0);
+          if (mode === "queue") assert.equal(await page.getByTestId("history-filter").count(), 0);
+        } else if (mode === "hidden") {
           assert.equal(creates, 0);
           await page.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {

@@ -95,7 +95,10 @@ the 24 browser cases now include zero, dust and large native balances.
       Independent mutation/deadline/child-cleanup controls and full root checks
       passed. Public-provider/client compatibility, unsigned overrides and
       attributable asset effects remain unqualified; select and bound a concrete
-      product consumer before activation.
+      product consumer before activation. Before exposing a public runnable command,
+      replace the fixture's machine-specific Anvil path with the existing tool
+      resolver, verify pinned Foundry 1.5 before launch, and document disposable
+      loopback state, report limits and child cleanup.
 - [ ] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
@@ -142,12 +145,49 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
-- [ ] Complete a route-by-route inventory against Safe's useful account and
-      transaction workflows. Record live, built-only and missing behavior, then
-      close gaps proactively: overview, assets, queue/history, transaction details,
-      approvals/execution, settings, contacts and import/recovery. Compare complete
-      workflows and information hierarchy, not just screenshot spacing. Keep
-      Safu's branding and independent coordination; omit upselling surfaces.
+- [ ] Refresh the nonce when a user explicitly reviews a newly composed transfer.
+      The ordinary composer currently starts from the account observation, so an
+      intervening Safe transaction can lead to a correctly refused stale Review.
+      Use one bounded, cancellable read before constructing a new draft; preserve
+      deliberate future nonces and never rewrite an existing reviewed or signed
+      proposal. Cover advancement during both composition and inspection, plus
+      navigation and account changes while the read is pending. Send again's
+      scoped fresh-read work does not establish delivery of this general change.
+- [x] Complete a source inventory against Safe's useful account and transaction
+      workflows. Compared Overview, assets, Queue/History, transaction details,
+      approval/execution, Settings, Contacts and import/recovery against public
+      Safe UI revision `6d27e4e97135b4012933af5c442c15720025cb27`. Dense Overview,
+      audit timelines and guided governance already exist; modules, local-data
+      portability and useful exports are the next gaps below. This is source
+      comparison, not browser or physical-wallet parity proof. Use Safe as a
+      workflow reference; keep Safu's independent implementation and branding.
+- [ ] Show installed execution extensions in Settings through a separate,
+      block-bound read-only observation: guard, fallback handler and at most
+      sixteen modules with explicit continuation/unavailable states. Keep this
+      separate from the proposal authorization snapshot. Prove supported-version
+      storage/ABI reads, empty/configured controls and sentinel/cycle/duplicate
+      refusals against owned Safe/SafeL2 fixtures. Route/account cancellation,
+      compact disclosures and zero wallet/background Overview reads precede
+      release; mutation controls are a separate milestone.
+- [ ] Add separately typed, bounded module execution History. Preserve module,
+      chain/Safe, execution hash, failed outcomes and incomplete pagination as
+      source observations. Never manufacture an owner proposal, quorum, approval,
+      Send again or checked receipt from a module record. Reuse unified ordering
+      only after defining stable identity and correction/conflict behavior.
+- [ ] Add explicit local export/import of saved Safes and Contacts. Preview
+      conflicts before writing and preserve current chain/checksum/name and
+      storage limits. Use a strict versioned format; exclude proposals, approvals,
+      activity, submissions and wallet sessions. This is browser-data portability,
+      not shared-team synchronization or authority.
+- [ ] Export an honest snapshot of already observed History without new fetches.
+      Include exact record identities, source dates/status, retrieval context and
+      partial/unavailable coverage. Keep incoming log/trace identities separate
+      from Safe hashes. Bound bytes/rows and prevent spreadsheet formula injection
+      if CSV is offered; never label the result complete account history.
+- [ ] Add read-only NFT holdings after a bounded source and stable identities are
+      defined. Preserve exact contract/token IDs and ERC-1155 quantities, expose
+      partial/unsupported observations and avoid automatic remote media loads.
+      Transfer composition and approval management require separate verification.
 - [x] Add a compact transaction audit timeline beside expanded transaction details
       and Review: creation, signer identities and approval progress, submission,
       verified execution, timestamps where available and the next required action.
@@ -264,7 +304,7 @@ the 24 browser cases now include zero, dust and large native balances.
       One bounded live incoming job returned eight valid records with explicit
       partial coverage and distinct same-transaction logs, then acknowledged
       deletion. The unified presentation and incoming links below remain separate.
-- [ ] Unify incoming transfers and multisig executions in chronological History
+- [x] Unify incoming transfers and multisig executions in chronological History
       after the separately typed incoming reader is delivered. Reuse compact date
       groups and row disclosures, distinguish transaction/log/trace identity from
       Safe proposal identity, and preserve source dates and partial coverage. Do
@@ -277,7 +317,48 @@ the 24 browser cases now include zero, dust and large native balances.
       regression passed; thirty Chromium/WebKit contexts use 234 API calls,
       retaining all prior ledgers and adding two exact-six-call cold-link cases.
       Compact incoming rows are about 68px at 390px, with native keyboard
-      disclosures and source coverage visible. Protected CI and release remain.
+      disclosures and source coverage visible. PR #86 passed all seven PR and
+      exact-main checks and deployed as Worker
+      `5d63a8fe-3af5-47a3-aa8e-1594cd298bc9`; both origins serve matching assets,
+      live Safe/draft/token and protected runtime checks passed, and warm native
+      browser revisits transferred zero JS/CSS bytes. Durable retrieval remains
+      separate.
+- [ ] Add compact, URL-backed filters over the already observed unified History.
+      Built locally: exact record type, `#nonce`, canonical transaction hash,
+      observed address or saved contact filters add no API/RPC/wallet read. Source
+      coverage and distinct incoming log/trace identities remain visible; Queue
+      and exact incoming-detail routes have no filter state. Focused tests and
+      390/1280 Chromium/WebKit evidence passed locally with the existing 30-context,
+      234-request ledger unchanged. Independent corrective review passed;
+      protected CI and release remain.
+- [ ] Add **Send again** for simple successful native and ERC-20 History rows.
+      Populate the existing composer from canonical observed fields, then require
+      the normal fresh Review checks; do not infer arbitrary calldata intent.
+      Built locally: expanded successful History rows admit only positive native
+      transfers or one exact `transfer(address,uint256)` candidate. The existing
+      composer preserves exact raw units and observed token-decimal provenance;
+      explicit Review reads fresh Safe state before constructing and inspecting a
+      new zero-fee/refund transaction. Activity generation/page/hash fences, edits,
+      account changes and direct routes clear source provenance. Historical nonce,
+      approvals and fee fields are never copied. Independent review reproduced
+      token re-review and native navigation regressions; the corrections pass
+      expanded four-case Chromium/WebKit controls with zero wallet calls and run
+      in the composition CI job. Corrective review passed; protected CI, merge, rollout
+      and wallet/public-transaction proof remain.
+- [ ] Add a separately reviewed bulk execution flow for two to eight already
+      approved, consecutive Queue transactions in one explicit wallet transaction.
+      Recheck every nonce, owner set, threshold and signature in one coherent
+      snapshot, with aggregate payload/RPC limits and fresh pre-send preparation.
+      A low-level call can succeed while Safe returns false: require zero Safe gas
+      and refund fields initially, and independently prove whole-batch rollback
+      before describing it as atomic. Both outer wallet value and each helper
+      record value must be zero. Settle a block-bound guard/module policy before
+      implementation: the helper becomes Safe's executor. Keep unsupported shapes
+      in the existing single-transaction flow. Add separate aggregate recovery:
+      the direct-to-Safe reader cannot verify a helper transaction, all ordered
+      outcomes and receipt-block runtime/version/nonce. Owned release-matrix,
+      lifecycle, reentrancy and wallet refusal controls,
+      Worker cost measurement and independent execution review precede release.
 - [ ] Retain separately typed incoming observations for useful cold transfer
       links after the proposal archive is qualified. The current newest-page
       reader cannot recover an older event once it leaves that page. Reuse its
@@ -353,18 +434,17 @@ the 24 browser cases now include zero, dust and large native balances.
       simulated and executed once, checked ExecutionSuccess and read fresh policy.
       PR #81 and exact-main checks passed and the verified rollout above includes
       these controls. Physical-wallet and public-chain proof remain separate.
-- [ ] Investigate native Safe `approveHash` confirmations separately from EOA
-      signature files. Current imports explicitly count unsupported source types;
-      source approval counts need not equal verified EOA quorum. First establish
-      a concrete public/synthetic consumer, then qualify block-bound approved-hash
-      reads, current-owner membership, executor-dependent signature semantics and
-      all-release contract oracles. Do not count unsupported records as votes or
-      infer an onchain approval from a source label.
-      Public pinned sources and owned-Anvil oracles across all eight supported
-      Safe/SafeL2 releases establish tuple encoding, membership, executor bypass,
-      mixed signatures and persistence semantics. Implement usable automatic
-      verification in selected Review/import only with explicit RPC budgets and
-      fresh mixed-quorum checks; avoid a manual status-only check button.
+- [ ] Add bounded native Safe `approveHash` support to selected Review/import.
+      Inspect at most eight distinct source-directed `APPROVED_HASH` owner hints,
+      with at most four mapping calls in flight, twenty ordinary RPC calls total
+      and an optional two-second cutoff inside the existing ten-second inspection.
+      Hints remain untrusted and non-authorizing: require a nonzero mapping value,
+      current ownership, matching chain/Safe/hash/nonce/runtime and fresh v1 checks
+      at both execution preparations. Do not sweep every owner, refetch file-only
+      imports or use the executor shortcut; legacy EOA/file behavior stays intact.
+      Public all-release Anvil oracles already establish the underlying semantics.
+      Refresh schemas, retained payload profiles and qualification before adoption;
+      this implementation plan is not yet built or measured.
 - [x] Refresh the selected visible Safe's pending queue automatically after
       fifteen minutes on entry or foreground. The [bounded design](visible-queue-refresh.md)
       is implemented and independently reviewed: pending page zero only, recent

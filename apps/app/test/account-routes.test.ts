@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getAddress, type Hex } from "viem";
 import {
   buildRoute,
+  historyRoute,
   parseRoute,
   routesEqual,
   safeRoute,
@@ -153,6 +154,53 @@ describe("public account routes", () => {
     expect(() => buildRoute(safeRoute(scope, "overview", "pending", hash))).toThrow();
     expect(() =>
       buildRoute(safeRoute(scope, "transactions", "pending", undefined, owner)),
+    ).toThrow();
+  });
+
+  it("roundtrips only canonical bounded filters on the History list", () => {
+    const filtered = historyRoute(scope, { kind: "incoming", query: "Alice Smith" });
+    expect(buildRoute(filtered)).toBe(`${base}/transactions/history?type=received&q=Alice%20Smith`);
+    expect(parseRoute(buildRoute(filtered))).toEqual(filtered);
+    expect(routesEqual(filtered, historyRoute(scope, { query: "Alice Smith" }))).toBe(false);
+    expect(parseRoute(`${base}/transactions/history?q=%23${"7".repeat(78)}`)).toEqual(
+      historyRoute(scope, { query: `#${"7".repeat(78)}` }),
+    );
+  });
+
+  it.each([
+    `${base}/transactions/history?`,
+    `${base}/transactions/history?q=`,
+    `${base}/transactions/history?q=Alice+Smith`,
+    `${base}/transactions/history?q=Alice%20Smith&type=received`,
+    `${base}/transactions/history?type=all`,
+    `${base}/transactions/history?type=received&type=received`,
+    `${base}/transactions/history?unknown=x`,
+    `${base}/transactions/history?q=%ZZ`,
+    `${base}/transactions/history?q=%20Alice`,
+    `${base}/transactions/history?q=${encodeURIComponent("x".repeat(81))}`,
+    `${base}/transactions/queue?q=Alice`,
+    `${base}/transactions/${hash}?q=Alice`,
+  ])("refuses noncanonical or out-of-scope History filter route %s", (path) => {
+    expect(parseRoute(path)).toEqual({ kind: "invalid" });
+  });
+
+  it("refuses attaching filters to Queue and exact incoming identities", async () => {
+    expect(() =>
+      buildRoute({ ...safeRoute(scope, "transactions"), historyFilter: { query: "Alice" } }),
+    ).toThrow();
+    expect(() =>
+      buildRoute({ ...safeRoute(scope, "overview"), historyFilter: { query: "Alice" } }),
+    ).toThrow();
+    const { incomingRoute } = await import("../src/account-routes.js");
+    expect(() =>
+      buildRoute({
+        ...incomingRoute({
+          ...scope,
+          transactionHash: hash,
+          identity: { kind: "log", logIndex: 0 },
+        }),
+        historyFilter: { query: "Alice" },
+      }),
     ).toThrow();
   });
 });
