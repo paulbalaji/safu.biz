@@ -3,14 +3,12 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #94](https://github.com/paulbalaji/safu.biz/pull/94),
-source `5f83d28a421a689e3a78d47f5a61aaf98ce59160`, Worker
-`85279ee7-fd59-4810-baaa-25f518971f25`. It refines completed-quorum status copy
-and retains observed History export and browser-data portability.
-All seven reviewed PR and final
-exact-main checks passed. The earlier failed main was not deployed; its static
-response failure was reproduced and fixed, while a CLI child's missing exit
-status remains unexplained and now has bounded diagnostics.
+The latest app rollout is [PR #95](https://github.com/paulbalaji/safu.biz/pull/95),
+source `edf3de790c3196bed358dcf62c1e25784109aca4`, Worker
+`c11e8fc6-d0a5-49b7-b036-fbcafae2e7f1`. It unifies the Review audit timeline,
+current readiness and primary action while keeping source records and signature
+checks distinct. It retains observed History export and browser-data portability.
+All seven reviewed PR and final exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
