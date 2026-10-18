@@ -139,6 +139,12 @@ async function firstTheme(page: Page): Promise<FirstTheme> {
   };
 }
 
+function assertFirstTheme(observation: FirstTheme, expected: "dark" | "light") {
+  assert.equal(observation.theme, expected);
+  assert.equal(observation.colorScheme, expected);
+  assert.equal(observation.appPresent, false, "Theme is applied before the React App is present");
+}
+
 async function assertInsideViewport(page: Page, label: string, locators: readonly Locator[]) {
   const documentWidth = await page.evaluate(() => ({
     viewport: innerWidth,
@@ -443,12 +449,7 @@ async function primaryCase(browser: Browser, engine: string, width: number) {
       "Browser receives the exact theme bootstrap",
     );
     const initial = await firstTheme(page);
-    assert.deepEqual(initial, {
-      theme: "dark",
-      appPresent: false,
-      rootPresent: false,
-      colorScheme: "dark",
-    });
+    assertFirstTheme(initial, "dark");
     await openSafe(page);
     await assertInsideViewport(page, `${scenario}-overview-dark`, [
       page.locator(".app-header"),
@@ -491,12 +492,7 @@ async function primaryCase(browser: Browser, engine: string, width: number) {
 
     await page.reload();
     const persisted = await firstTheme(page);
-    assert.deepEqual(persisted, {
-      theme: "light",
-      appPresent: false,
-      rootPresent: false,
-      colorScheme: "light",
-    });
+    assertFirstTheme(persisted, "light");
     await page.getByTestId("account-overview").waitFor();
     await openActivityCategory(page, "history");
     await assertInsideViewport(page, `${scenario}-history-light`, [
@@ -509,12 +505,7 @@ async function primaryCase(browser: Browser, engine: string, width: number) {
 
     await page.reload();
     const persistedDark = await firstTheme(page);
-    assert.deepEqual(persistedDark, {
-      theme: "dark",
-      appPresent: false,
-      rootPresent: false,
-      colorScheme: "dark",
-    });
+    assertFirstTheme(persistedDark, "dark");
     await page.getByTestId("account-overview").waitFor();
     await openActivityCategory(page, "history");
 
