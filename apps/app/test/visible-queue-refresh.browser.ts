@@ -449,7 +449,18 @@ try {
           if (mode === "peer-replace" || mode === "two-tabs") {
             const peer = await context.newPage();
             await peer.clock.install({ time: now });
+            const peerAccountReady =
+              mode === "two-tabs"
+                ? ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].map((path) =>
+                    peer.waitForResponse((response) => new URL(response.url()).pathname === path, {
+                      timeout: 10000,
+                    }),
+                  )
+                : [];
             await peer.goto(origin + (mode === "two-tabs" ? base : "/fixture-empty"));
+            await Promise.all(
+              (await Promise.all(peerAccountReady)).map((response) => response.finished()),
+            );
             if (mode === "peer-replace")
               await peer.evaluate(
                 ({ key, replacement }) => {
