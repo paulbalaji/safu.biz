@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
+const workflowPath = ".depot/workflows/ci.yml";
+const laneCounts = Object.freeze({ workspace: 3, composition: 2, transactions: 4 });
+const fixtureCounts = Object.freeze({ workspace: 15, composition: 16, transactions: 27 });
+const buildCommands = Object.freeze({
+  workspace: "pnpm exec turbo run build --filter=@safu/app --cache local:rw",
+  composition:
+    "pnpm exec turbo run build --filter=@safu/service --filter=@safu/contracts --cache local:rw",
+  transactions:
+    "pnpm exec turbo run build --filter=@safu/service --filter=@safu/cli --filter=@safu/contracts --cache local:rw",
+});
+const terminalResults = ["success", "failure", "cancelled", "skipped", "unknown", undefined];
+
+function parseJobs(source) {
+  const jobs = new Map();
+  let current;
+  for (const line of source.split("\n")) {
+    const job = /^  ([a-z0-9_-]+):$/.exec(line)?.[1];
+    if (job !== undefined) {
+      current = [];
+      jobs.set(job, current);
+    } else if (current !== undefined) {
+      current.push(line);
+    }
+  }
+  return jobs;
+}
+
+function oneLineRuns(lines) {
+  return lines.flatMap((line) => {
+    const run = /^        run: (.+)$/.exec(line)?.[1];
+    return run === undefined ? [] : [run];
+  });
+}
+
+function fixtureRuns(lines) {
+  return oneLineRuns(lines).filter(
+    (run) =>
+      run.includes("pnpm app:") ||
+      run.includes("pnpm safe:extensions") ||
+      run.includes("pnpm exec tsx apps/app/test/"),
+  );
+}
+
+function laneFixtureRuns(jobs, lane, count) {
+  const shards = Array.from({ length: count }, (_, index) => jobs.get(`${lane}-${index + 1}`));
+  return shards.every((block) => block !== undefined)
+    ? shards.flatMap((block) => fixtureRuns(block))
+    : fixtureRuns(jobs.get(lane) ?? []);
+}
+
+function multiset(values) {
+  const result = new Map();
+  for (const value of values) result.set(value, (result.get(value) ?? 0) + 1);
+  return [...result.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function strictGate(results, dependencies) {
+  return dependencies.every((dependency) => results[dependency] === "success");
+}
+
+function exerciseShellGate(block, label) {
+  const variables = block.flatMap((line) => {
+    const variable = /^          (SAFU_[A-Z0-9_]+_RESULT):/.exec(line)?.[1];
+    return variable === undefined ? [] : [variable];
+  });
+  const runIndex = block.indexOf("        run: |");
+  assert(runIndex >= 0, `${label} gate script missing`);
+  const shell = block
+    .slice(runIndex + 1)
+    .filter((line) => line.startsWith("          "))
+    .map((line) => line.slice(10))
+    .join("\n");
+  assert.equal(
+    spawnSync("bash", ["-e", "-c", shell], {
+      env: { ...process.env, ...Object.fromEntries(variables.map((name) => [name, "success"])) },
+      stdio: "ignore",
+    }).status,
+    0,
+    `${label} all-success gate`,
+  );
+  for (const variable of variables)
+    for (const result of terminalResults.slice(1)) {
+      const env = {
+        ...process.env,
+        ...Object.fromEntries(variables.map((name) => [name, "success"])),
+      };
+      if (result === undefined) delete env[variable];
+      else env[variable] = result;
+      assert.notEqual(
+        spawnSync("bash", ["-e", "-c", shell], { env, stdio: "ignore" }).status,
+        0,
+        `${label} must refuse ${variable}=${String(result)}`,
+      );
+    }
+  return 1 + variables.length * (terminalResults.length - 1);
+}
+
+function requireAggregate(jobs, lane, shardIds) {
+  const block = jobs.get(lane);
+  assert(block, `missing ${lane} aggregate`);
+  const text = block.join("\n");
+  assert(text.includes(`    needs: [${shardIds.join(", ")}]`), `${lane} needs every shard`);
+  assert(text.includes("    if: ${{ always() }}"), `${lane} runs after every shard result`);
+  for (const shard of shardIds)
+    assert(text.includes(`\${{ needs.${shard}.result }}`), `${lane} reads the ${shard} result`);
+  assert.equal(
+    (text.match(/!= "success"/g) ?? []).length,
+    shardIds.length,
+    `${lane} refuses every nonsuccess result`,
+  );
+
+  const allSuccess = Object.fromEntries(shardIds.map((shard) => [shard, "success"]));
+  assert.equal(strictGate(allSuccess, shardIds), true);
+  for (const shard of shardIds)
+    for (const result of terminalResults.slice(1))
+      assert.equal(
+        strictGate({ ...allSuccess, [shard]: result }, shardIds),
+        false,
+        `${lane} must refuse ${shard}=${String(result)}`,
+      );
+  return exerciseShellGate(block, lane);
+}
+
+function baselineSource() {
+  const argument = process.argv[2];
+  const ref = argument ?? process.env.SAFU_QUALITY_BASE;
+  if (ref === undefined || !/^[0-9a-f]{40}$|^HEAD(?:\^\d*)?$/.test(ref)) return undefined;
+  return execFileSync("git", ["show", `${ref}:${workflowPath}`], {
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+  });
+}
+
+const source = await readFile(workflowPath, "utf8");
+const jobs = parseJobs(source);
+let gateCases = 0;
+for (const [lane, count] of Object.entries(laneCounts)) {
+  const shards = Array.from({ length: count }, (_, index) => `${lane}-${index + 1}`);
+  gateCases += requireAggregate(jobs, lane, shards);
+  const commands = shards.flatMap((shard) => {
+    const block = jobs.get(shard);
+    assert(block, `missing ${shard}`);
+    const text = block.join("\n");
+    for (const pin of [
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "persist-credentials: false",
+      "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+      "node-version-file: .nvmrc",
+      "package-manager-cache: false",
+      "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86",
+      "version: 12.11.2",
+      "run_install: false",
+      "cache: false",
+      "pnpm install --frozen-lockfile",
+      buildCommands[lane],
+      "pnpm exec playwright install --with-deps chromium webkit",
+      "git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json",
+    ])
+      assert(text.includes(pin), `${shard} preserves ${pin}`);
+    if (lane === "workspace") assert(!text.includes("foundry-rs/foundry-toolchain@"));
+    else
+      assert(
+        text.includes("foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09"),
+        `${shard} preserves pinned Foundry`,
+      );
+    return fixtureRuns(block);
+  });
+  assert.equal(commands.length, fixtureCounts[lane], `${lane} fixture command count`);
+  assert.equal(
+    multiset(commands).every(([, occurrences]) => occurrences === 1),
+    true,
+    `${lane} commands unique`,
+  );
+}
+
+const verify = jobs.get("verify");
+assert(verify, "missing verify aggregate");
+const verifyText = verify.join("\n");
+assert(verifyText.includes("    needs: [checks, workspace, composition, transactions]"));
+assert(verifyText.includes("    if: ${{ always() }}"));
+assert.equal((verifyText.match(/!= "success"/g) ?? []).length, 4);
+gateCases += exerciseShellGate(verify, "verify");
+
+const previous = baselineSource();
+if (previous !== undefined) {
+  const oldJobs = parseJobs(previous);
+  for (const [lane, count] of Object.entries(laneCounts)) {
+    const before = laneFixtureRuns(oldJobs, lane, count);
+    const after = laneFixtureRuns(jobs, lane, count);
+    assert.deepEqual(multiset(after), multiset(before), `${lane} command multiset changed`);
+  }
+}
+
+process.stdout.write(
+  `${JSON.stringify({
+    passed: true,
+    shardCounts: laneCounts,
+    fixtureCounts,
+    mergeBaseCompared: previous !== undefined,
+    shellGateCases: gateCases,
+  })}\n`,
+);
