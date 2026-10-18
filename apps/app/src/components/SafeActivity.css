@@ -613,8 +613,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 12px;
-  margin-top: 4px;
+  padding-top: 6px;
+  margin-top: 0;
   border-top: 1px solid var(--line);
 }
 .safe-activity-row-actions:empty {
