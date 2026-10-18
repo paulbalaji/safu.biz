@@ -66,3 +66,39 @@ Measure the exact candidate against its current implementation with the same esb
 A provisional decision gate is zero behavior/request/authority regression and a clear reduction in owned lifecycle states or cleanup paths. An added browser gzip payload above 10KiB requires a separate explicit tradeoff review; below that is not automatic approval. Report CPU/heap/startup changes without treating noisy local timings as billed Worker CPU or inventing a percentage performance requirement after seeing results. If the result merely restates the existing tested implementation in a new DSL, retain the current code.
 
 No prototype, bundle measurement, compatibility execution or quality improvement has been demonstrated in this research epoch. The actionable next step is the external differential experiment above. A whole-app migration, durable workflow replacement, new schema layer and production dependency addition remain unjustified.
+
+## Completed isolated experiment
+
+The 18 October experiment used the actual extracted loading/subscriber lifecycle
+from local Safu candidate `7dca6d4860b4464615486740545bea047e12ff69`, the verified
+npm Effect 4.0.5 package, Node 26.10.0, TypeScript 7.0.2 and esbuild 0.28.2. It made
+no application dependency or runtime changes.
+
+Both implementations passed the same twenty lifecycle controls; four additional
+controls exercised Effect finalizers and interruption. A removed-abort mutant
+failed the shared last-reader control. Deterministic deadline controls asserted
+25,000 ms and explicitly distinguished caller settlement from an unresolved
+ignored-abort Promise. They do not establish physical browser/network shutdown.
+
+| Isolated browser/ESM module          | Minified JavaScript |     Gzip |   Brotli |
+| ------------------------------------ | ------------------: | -------: | -------: |
+| Current lifecycle                    |             1,752 B |    824 B |    728 B |
+| Effect root import                   |            89,202 B | 31,164 B | 28,142 B |
+| Effect public `effect/Effect` import |            33,107 B | 11,761 B | 10,755 B |
+
+These use the same ES2022 target, gzip level 9 and Brotli quality 11. The narrow
+import adds 10,937 gzip bytes. It retains the existing subscriber counts, cache
+identity guards, TTL/capacity policy and Promise boundary. Seven alternating
+fresh-process samples per variant showed no bookkeeping improvement; their tiny
+shared-host Node timings are not product latency, browser startup or Worker CPU.
+Strict TS7 checking passed with library checking enabled.
+
+**Keep the current implementation for this consumer.** Correctness equivalence
+without simpler ownership does not justify the extra payload. This conclusion
+concerns one small consumer. A larger concrete workflow may justify a different
+experiment, but no whole-app migration, schema replacement or production Effect
+adoption follows from this result. Full-app tree shaking and native runtime
+behavior were not measured.
+
+External experiment receipt SHA-256:
+`199249a31b68771c5c1217004040e36a49e0bbf773397c41cabbe6dbdebe30a1`.

@@ -775,10 +775,13 @@ the 24 browser cases now include zero, dust and large native balances.
       [initial comparison](eternal-safe-research.md) prioritizes portable evidence
       sharing, an independent browser recovery path and bounded offline decoding.
 
-- [ ] Run the isolated Effect shared-request lifecycle experiment described in
+- [x] Run the isolated Effect shared-request lifecycle experiment described in
       [the assessment](effect-research.md). Compare the same cancellation, timeout,
       ignored-abort, sharing and TTL traces, plus exact dependency/bundle costs,
-      before deciding whether to add an application dependency.
+      before deciding whether to add an application dependency. Both variants passed
+      twenty shared lifecycle controls, plus four Effect-only controls. The narrow
+      import adds 10,937 gzip bytes without simplifying policy/ownership; retain
+      the current implementation for this consumer. No production dependency changed.
 - [ ] Simplify existing verified approval-file sharing with one canonical ordinary
       proposal-plus-approvals handoff. Reuse current validators and deterministic
       merge; qualify fresh-browser exchange, duplicates, conflicts, owner changes,
