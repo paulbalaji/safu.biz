@@ -22,6 +22,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       public egress is free; storage, origin operations and Worker queries remain
       metered. Keep private drafts out and prove cache hits, bounded manifests,
       bootstrap/resume and missing-object behavior before activation.
+- [ ] Study graph-guided indexing and workers/queues: start from user demand and
+      known Safe references, deduplicate bounded jobs, prioritize active multisigs
+      and resume verified block ranges. Compare Heimdall's architectural concepts
+      without copying private code, configuration or operational data. Define
+      per-chain/provider concurrency, retry, scan-depth and RPC/cost budgets;
+      discovering a wallet or relationship must not trigger an unlimited crawl.
+      Measure actual method/request usage and indexing lag before increasing work.
 - [x] Expand automatic 4byte.directory coverage without another manual lookup
       step. The provider is already deployed; fix selector fallback being blocked
       by the two-ABI-target limit and include visible History proposals through
@@ -857,6 +864,11 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Research informing the backlog
 
+- [ ] Deferred: make production chain configuration and optional enrichments
+      provider-independent. Shared Safe RPC logic is already generic, while the
+      production service currently configures Alchemy chains. Prioritize complete
+      behavior and cost control on Alchemy-supported chains first; do not start a
+      provider abstraction/refactor merely to anticipate other providers.
 - [ ] Study public Hyperlane protocol and validator storage mechanisms for Safu's
       independently rebuildable index: signed checkpoints, domain separation,
       discovery, mirrored offchain buckets, progress and reorg/finality handling.
