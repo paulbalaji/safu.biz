@@ -31,9 +31,13 @@ and one-minute failure cooldown; chooser/navigation/Clear cancellation and scope
 fences preserve prior observations. Source records never establish balances,
 approval or checked execution. Core/service/app tests, eighteen Chromium/WebKit
 contexts and an owned Worker/SQLite restart/cancellation fixture passed locally.
-Independent final integration review, the complete repository pipeline, protected
-CI and rollout remain. This is separate from retained-archive qualification and
-does not retain incoming observations. See [the reader](incoming-transfers.md).
+Independent boundary, integration and corrective review passed. The complete
+local pipeline passed with 1,444 core, 943 app, 712 service, 141 CLI and 208
+contract tests. A subsequent correction preserves partial coverage when an empty
+page omitted records; its four new regressions, 24 focused tests, full checks,
+affected build and independent precedence review passed. Protected CI, exact-main
+integration and rollout remain. This is separate from retained-archive qualification
+and does not retain incoming observations. See [the reader](incoming-transfers.md).
 
 ## Held backend qualification
 
@@ -51,7 +55,16 @@ because it incorrectly assigned each deployment version to one phase: 151 older
 admission-object observations arrived during later workload phases. An independent
 row replay found no other row-level violation. The original collector status was
 not saved before validation, so this attempt cannot be retroactively qualified.
-Correct attribution and persist status before a newly reviewed, fresh campaign.
+The attribution correction and original-status persistence passed independent
+review before the next fresh campaign. That later baseline completed 232 seed
+and 10 persistence-readback requests, then failed on cleanup request 98 of 105
+near the fixed 180-second product deadline. No final CPU export exists for that
+failed attempt.
+Its driver opened a fresh process and TLS connection for each request; the safe
+failure category did not establish the exact transport cause. A bounded connection
+reuse correction and better sanitized failure evidence are being tested locally,
+with the workload, request counts, sequential cleanup semantics, CPU and deadlines
+unchanged. There is no blind retry or qualification from incomplete evidence.
 New deployments do not prove that every remote object restarted; native process
 restart evidence remains separate. The metadata-heavy remote campaign is still held.
 

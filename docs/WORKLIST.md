@@ -72,8 +72,15 @@ the 24 browser cases now include zero, dust and large native balances.
       observations, maximum 188 ms, but failed the version/phase evidence oracle.
       Independent replay isolated 151 older admission-version rows in later
       phases; the missing original status snapshot prevents retro-qualification.
-      Cleanup and eight independent deletion/routing GETs passed. Correct the
-      oracle with refusal coverage and preserve every gate before fresh campaigns.
+      Cleanup and eight independent deletion/routing GETs passed. The corrected
+      evidence oracle and status persistence passed independent review. The next
+      fresh baseline attempted 340 of 347 requests and failed near its unchanged
+      product deadline, without a final CPU export; cleanup and independent
+      deletion/routing and production checks passed. Replace the driver's fresh
+      process/TLS connection per product request with bounded connection reuse,
+      preserving exact workloads, sequential cleanup, every cap and deadline.
+      Qualify that transport locally and independently before another campaign;
+      metadata remains held and failed attempts stay failed.
 - [ ] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
@@ -234,8 +241,9 @@ the 24 browser cases now include zero, dust and large native balances.
       The [initial incoming reader](incoming-transfers.md) is implemented locally
       through the existing paced private jobs. Three of at most eight rows are
       visible initially; acquisition, cancellation, scope, cache and responsive
-      controls passed locally. Independent final integration review, the complete
-      repository pipeline, protected CI and rollout remain.
+      controls passed locally. Independent boundary, integration and corrective
+      review, the complete repository pipeline and the empty-partial regression
+      passed. Exact-main integration, protected CI and rollout remain.
 - [ ] Unify incoming transfers and multisig executions in chronological History
       after the separately typed incoming reader is delivered. Reuse compact date
       groups and row disclosures, distinguish transaction/log/trace identity from
