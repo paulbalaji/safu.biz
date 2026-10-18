@@ -54,11 +54,11 @@ jobs:
       - name: Run app:dialog-focus
         run: SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus
       - name: Run app:account-routes (WebKit)
-        run: SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes-webkit.json" pnpm app:account-routes
+        run: SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes/report.json" pnpm app:account-routes
       - name: Run app:desktop-safe-switch
         run: SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
       - name: Run app:account-section-race
-        run: SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race
+        run: SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race/report.json" pnpm app:account-section-race
       - name: Verify browser inventory stayed unchanged
         run: |
           playwright_core=$(node scripts/playwright-container-inventory.mjs resolve-core)
@@ -68,3 +68,21 @@ jobs:
             --input "$RUNNER_TEMP/safu-playwright-container-inventory.json"
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+      - name: Collect bounded canary evidence
+        if: always()
+        run: |
+          node scripts/playwright-container-evidence.mjs collect \
+            --runner-temp "$RUNNER_TEMP" \
+            --output safu-playwright-container-evidence
+      - name: Upload bounded canary evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: safu-playwright-container-canary-evidence
+          path: ${{ runner.temp }}/safu-playwright-container-evidence
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Require complete canary evidence
+        if: always()
+        run: node scripts/playwright-container-evidence.mjs verify --input "$RUNNER_TEMP/safu-playwright-container-evidence/artifact-inventory.json"

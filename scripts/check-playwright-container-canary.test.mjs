@@ -43,6 +43,19 @@ for (const [label, mutated, pattern] of [
     /canary command/u,
   ],
   [
+    "floating upload action",
+    workflow.replace(/actions\/upload-artifact@[0-9a-f]{40}/u, "actions/upload-artifact@v4"),
+    /pinned evidence upload/u,
+  ],
+  [
+    "missing failure evidence",
+    workflow.replace(
+      "        if: always()\n        uses: actions/upload-artifact",
+      "        uses: actions/upload-artifact",
+    ),
+    /failure-path evidence steps/u,
+  ],
+  [
     "missing final refusal",
     workflow.replace(/      - name: Verify accepted manifests[\s\S]*$/u, ""),
     /canary final manifest refusal/u,

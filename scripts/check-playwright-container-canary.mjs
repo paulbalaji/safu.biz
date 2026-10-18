@@ -15,12 +15,19 @@ const configPath = resolve(root, "scripts/fixtures/playwright-v1.63.0-noble-amd6
 
 const imageDigest = "sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7";
 const configDigest = "sha256:2c1f4e0fd6450f43ddb46d60c2a6df30855a8588e165b1f2559fb0eda8d7ff35";
-const requiredCommands = Object.freeze([
+const workspaceCommands = Object.freeze([
   'SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus',
   'SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes-webkit.json" pnpm app:account-routes',
   'SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch',
   'SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race',
 ]);
+const canaryCommands = Object.freeze([
+  workspaceCommands[0],
+  'SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes/report.json" pnpm app:account-routes',
+  workspaceCommands[2],
+  'SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race/report.json" pnpm app:account-section-race',
+]);
+const uploadArtifactSha = "ea165f8d65b6e75b540449e92b4886f43607fa02";
 const finalManifestRefusal =
   "git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json";
 
@@ -62,9 +69,9 @@ function checkWorkflow(workflow, ci) {
     "one exact app build",
   );
   assert.doesNotMatch(workflow, /playwright install/u, "browser installation refused");
-  for (const command of requiredCommands) {
-    assert.equal(count(workflow, command), 1, `canary command: ${command}`);
-    assert.equal(count(ci, command), 1, `workspace-1 command: ${command}`);
+  for (let index = 0; index < workspaceCommands.length; index += 1) {
+    assert.equal(count(workflow, canaryCommands[index]), 1, `canary command ${index + 1}`);
+    assert.equal(count(ci, workspaceCommands[index]), 1, `workspace-1 command ${index + 1}`);
   }
   assert.equal(count(workflow, finalManifestRefusal), 1, "canary final manifest refusal");
   assert(ci.includes(finalManifestRefusal), "workspace-1 final manifest refusal");
@@ -83,6 +90,20 @@ function checkWorkflow(workflow, ci) {
     "initial inventory",
   );
   assert.equal(count(workflow, "playwright-container-inventory.mjs verify"), 1, "final inventory");
+  assert.equal(
+    count(workflow, `actions/upload-artifact@${uploadArtifactSha}`),
+    1,
+    "pinned evidence upload",
+  );
+  assert.equal(
+    count(workflow, "playwright-container-evidence.mjs collect"),
+    1,
+    "evidence collection",
+  );
+  assert.equal(count(workflow, "playwright-container-evidence.mjs verify"), 1, "evidence check");
+  assert.equal(count(workflow, "if: always()"), 3, "failure-path evidence steps");
+  assert.equal(count(workflow, "retention-days: 1"), 1, "finite evidence retention");
+  assert.equal(count(workflow, "if-no-files-found: error"), 1, "missing evidence refusal");
 }
 
 function checkImageRecords(manifestBytes, configBytes) {
@@ -125,7 +146,9 @@ export {
   configDigest,
   finalManifestRefusal,
   imageDigest,
-  requiredCommands,
+  canaryCommands,
+  uploadArtifactSha,
+  workspaceCommands,
 };
 
 if (import.meta.url === `file://${process.argv[1]}`) {

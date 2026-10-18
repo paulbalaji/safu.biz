@@ -97,6 +97,34 @@ Accept a consumer change only if all of these hold:
 - both runs retain the same screenshots/reports and no changed tracked files;
 - the job needs no credentials and makes no registry mutation.
 
+Before upload, a bounded collector copies only the four named fixture output
+directories and the verified browser inventory into a fresh staging directory.
+It accepts at most 128 regular, nonsymlink JSON or PNG files, 8 MiB per file
+and 64 MiB in total, validates JSON and PNG signatures, and writes a SHA-256
+inventory. Empty fixture directories, missing screenshots, special files,
+unexpected extensions and over-limit evidence fail the job. Collection and
+upload run even after an earlier step fails, so bounded partial output remains
+available; a final completeness check still fails the job when any named source
+or all screenshots are absent. The staging directory is uploaded for one day
+with `actions/upload-artifact` v4.6.2 pinned
+to commit `ea165f8d65b6e75b540449e92b4886f43607fa02`; missing evidence is an error.
+
+Depot documents GitHub Actions YAML compatibility and shows
+`actions/upload-artifact` in a Depot CI workflow. Its CI API and CLI both list
+and download resulting artifacts. For the authorized run, retain the bounded
+artifact with `depot ci artifacts list` and `depot ci artifacts download`, then
+compare the recorded setup, four-test group, evidence-collection and upload
+step durations separately. The collector inventory records its own elapsed
+time; it does not infer image pull or upload time from application logs.
+
+Primary artifact sources:
+
+- <https://depot.dev/docs/ci/compatibility>
+- <https://depot.dev/docs/container-builds/integrations/depot-ci>
+- <https://depot.dev/docs/api/ci/reference>
+- <https://depot.dev/docs/cli/reference/depot-ci>
+- <https://github.com/actions/upload-artifact/tree/v4.6.2>
+
 Depot documents ephemeral runners, so a warm second run may still pull the
 image. A pass does not imply a persistent node-local cache. The official
 Playwright CI guidance also says restoring cached browser archives can cost as
