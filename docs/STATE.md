@@ -3,19 +3,20 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #81](https://github.com/paulbalaji/safu.biz/pull/81),
-source `5f6b60d9f1da657c311bbf89908e27ae9d48e491`, Worker
-`110d013b-38ca-4f40-8dc1-855d589e7d3c`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #83](https://github.com/paulbalaji/safu.biz/pull/83),
+source `6f5eb88ffad9958a74e5a5272161ba4ef4cc746a`, Worker
+`67a142a0-74b4-4ba5-9d0f-c0b6699d9ba3`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. This release includes the shared audit timeline, guided same-nonce
-rejection, owner/threshold settings and the denser primary-action Review layout.
+secret. This release adds canonical Solidity Error/Panic explanations for validated
+simulation reverts. It retains the shared audit timeline, guided same-nonce
+rejection, owner/threshold settings and denser primary-action Review from PR #81.
 Prior Overview, parser, queued-approval, Contacts and inbox improvements remain.
 [PR #82](https://github.com/paulbalaji/safu.biz/pull/82) added immutable caching for
 fingerprinted assets while HTML revalidates and API responses remain uncached;
-real Chromium/WebKit warm revisits transferred zero JavaScript/CSS bytes on both
-production rollouts. Worker invocation savings were not measured.
+real Chromium/WebKit warm revisits transferred zero JavaScript/CSS bytes on the
+verified production rollouts. Worker invocation savings were not measured.
 Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.

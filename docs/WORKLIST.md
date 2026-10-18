@@ -210,7 +210,7 @@ the 24 browser cases now include zero, dust and large native balances.
       sender and explicit overrides, invalidate changed inputs and distinguish
       unavailable effects from zero effects. Qualify a concrete provider capability
       before adding an integration or paid account.
-- [ ] Decode canonical `Error(string)` and `Panic(uint256)` from existing simulation
+- [x] Decode canonical `Error(string)` and `Panic(uint256)` from existing simulation
       return bytes in shared core, with bounded rendering and exact raw disclosure.
       Preserve unknown/custom errors, malformed payloads, truncation and the
       difference between outer success and inner Safe failure. This requires no
@@ -219,7 +219,12 @@ the 24 browser cases now include zero, dust and large native balances.
       reviewed: strict bytes/UTF-8 decoding with canonical re-encoding, original
       raw bytes and unknown/custom errors preserved. Independent 14,008-case
       byte-domain and 1,300-case manual ABI probes, full core tests, repository
-      checks and Chromium/WebKit fixtures passed. Protected CI and rollout remain.
+      checks and Chromium/WebKit fixtures passed. PR #83 passed all seven PR and
+      exact-main checks and deployed as Worker
+      `67a142a0-74b4-4ba5-9d0f-c0b6699d9ba3`; both origins serve matching assets,
+      live Safe/draft/token and protected-runtime checks passed, and warm browser
+      revisits transferred zero JavaScript/CSS bytes. Unknown/custom errors and
+      exact raw bytes remain accessible; no simulated asset-effect proof is claimed.
 - [ ] Include incoming native/ERC-20 transfers in selected-account History through
       a bounded, separately typed activity page. Preserve chain/transaction/log or
       native-trace identity separately from the Safe transaction hash. Cover
