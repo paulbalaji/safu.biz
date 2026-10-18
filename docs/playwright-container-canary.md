@@ -57,7 +57,9 @@ total and 64 KiB hash reads; symlinks and special files fail.
 ## Root and Chromium sandbox comparison
 
 The pinned image config has no `User`, so the canary intentionally records and
-requires UID 0. No `--user`, privileged mode, host mount, host IPC, added
+requires UID 0. The ordinary workspace workflow does not pin or record its host
+shell uid, so this slice does not invent a numeric current-runner identity. No
+`--user`, privileged mode, host mount, host IPC, added
 capability or custom seccomp option is present. Those options are not added on
 speculation; the finite canary must show whether the four existing fixtures run
 within the default job-container isolation.
