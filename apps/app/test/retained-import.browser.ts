@@ -66,6 +66,15 @@ const switchBookmarks = JSON.stringify({
     { chainId: 31337, safe: otherSafe, name: "Other" },
   ],
 });
+const cancellationScenarios = new Set([
+  "same-hash",
+  "account-switch",
+  "generation",
+  "epoch",
+  "remove",
+  "navigate",
+  "hidden",
+]);
 const sourceTransactionHash: Hex = `0x${"aa".repeat(32)}`;
 function localPage(
   selectedProposal = proposal,
@@ -297,10 +306,9 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
       saved,
       activity: initialActivity,
       origin,
-      abortPath:
-        scenario === "same-hash" || scenario === "account-switch"
-          ? `/api/retained-imports/transactions/${selectedProposal.safeTxHash}`
-          : undefined,
+      abortPath: cancellationScenarios.has(scenario)
+        ? `/api/retained-imports/transactions/${selectedProposal.safeTxHash}`
+        : undefined,
     },
   );
   const calls: string[] = [];
@@ -578,16 +586,15 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
           0,
           "Do not report unavailable while exact recovery is still loading",
         );
-        const archiveAbort =
-          scenario === "same-hash" || scenario === "account-switch"
-            ? context.waitForEvent("requestfailed", {
-                predicate: (request) =>
-                  request.method() === "GET" &&
-                  new URL(request.url()).pathname ===
-                    `/api/retained-imports/transactions/${selectedProposal.safeTxHash}`,
-                timeout: 10_000,
-              })
-            : undefined;
+        const archiveAbort = cancellationScenarios.has(scenario)
+          ? context.waitForEvent("requestfailed", {
+              predicate: (request) =>
+                request.method() === "GET" &&
+                new URL(request.url()).pathname ===
+                  `/api/retained-imports/transactions/${selectedProposal.safeTxHash}`,
+              timeout: 10_000,
+            })
+          : undefined;
         void archiveAbort?.catch(() => undefined);
         if (scenario === "generation" || scenario === "epoch")
           await page.evaluate(
@@ -664,7 +671,11 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
       ) {
         if (scenario !== "navigate")
           await page.getByTestId("retained-transaction-loading").waitFor({ state: "hidden" });
-        assert.equal(await page.getByTestId("retained-transaction").count(), 0);
+        assert.equal(
+          await page.getByTestId("retained-transaction").count(),
+          0,
+          `Scope cancellation must not admit retained evidence (${engine}/${scenario})`,
+        );
         if (scenario === "account-switch") {
           assert.equal(new URL(page.url()).pathname, `/safes/31337/${otherSafe}`);
           assert.match(
@@ -890,7 +901,7 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
         1,
         "No automatic pagination or retry loop",
       );
-      if (scenario === "same-hash" || scenario === "account-switch")
+      if (cancellationScenarios.has(scenario))
         assert.equal(
           requestAborted,
           true,
