@@ -24,7 +24,8 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       precedence passed independent review, focused tests and eight real browser
       contexts with exactly 52 API calls and no wallet/external requests. Source is
       local only; integration includes current main and a required two-engine CI
-      fixture. Final integrated checks, CI and rollout remain. Nested Queue/
+      fixture. Integrated checks and build pass against current main; CI and
+      rollout remain. Nested Queue/
       History, deeper recursion and retry policy remain separate follow-ups.
 - [ ] Design explicit expiry/recovery of transient selector/ABI misses. Existing
       automatic attempts remain spent per imported generation; tab/filter changes

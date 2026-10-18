@@ -130,7 +130,10 @@ at `a93880c539d79c8b40c0fbe2f986829334c5db63`, passed all sixteen checks in
 shards started within four seconds. Aggregate job time was **39.45 runner-minutes**,
 compared with **34.8 minutes** for the earlier seven-job main run: wall time fell
 about 65%, while runner work rose about 13%. These are two observed executions,
-not a controlled benchmark or a cost reduction. See [cost and setup](depot-costs.md).
+not a controlled benchmark or a cost reduction. Those results cover PR #97's
+58-command graph. This nested-decoding change adds one required two-engine
+fixture (59 total commands); its remote timing remains to be measured.
+See [cost and setup](depot-costs.md).
 
 The final-main run at `e5f1c5970279af5e0fbed38c4600acd198484c98` remains a separate
 gate. Its composition shard encountered two browser-download timeouts and then
@@ -140,7 +143,7 @@ browser, Anvil or Worker processes. The internal runner completion cause remains
 unproven; no passing exact-main conclusion or sub-five-minute main result follows.
 Preserve that infrastructure attempt separately from any subsequent recovery.
 
-Fixture scope and required check names are unchanged. `checks` and every shard
+All predecessor fixture commands and required check names remain. `checks` and every shard
 retain the 20-minute limit; the family aggregators and `verify` each retain a
 two-minute limit. The separate coordination and secrets jobs retain their ten-
 and five-minute limits.
