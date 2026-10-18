@@ -153,12 +153,41 @@ the 24 browser cases now include zero, dust and large native balances.
       proposal. Cover advancement during both composition and inspection, plus
       navigation and account changes while the read is pending. Send again's
       scoped fresh-read work does not establish delivery of this general change.
-- [ ] Complete a route-by-route inventory against Safe's useful account and
-      transaction workflows. Record live, built-only and missing behavior, then
-      close gaps proactively: overview, assets, queue/history, transaction details,
-      approvals/execution, settings, contacts and import/recovery. Compare complete
-      workflows and information hierarchy, not just screenshot spacing. Keep
-      Safu's branding and independent coordination; omit upselling surfaces.
+- [x] Complete a source inventory against Safe's useful account and transaction
+      workflows. Compared Overview, assets, Queue/History, transaction details,
+      approval/execution, Settings, Contacts and import/recovery against public
+      Safe UI revision `6d27e4e97135b4012933af5c442c15720025cb27`. Dense Overview,
+      audit timelines and guided governance already exist; modules, local-data
+      portability and useful exports are the next gaps below. This is source
+      comparison, not browser or physical-wallet parity proof. Use Safe as a
+      workflow reference; keep Safu's independent implementation and branding.
+- [ ] Show installed execution extensions in Settings through a separate,
+      block-bound read-only observation: guard, fallback handler and at most
+      sixteen modules with explicit continuation/unavailable states. Keep this
+      separate from the proposal authorization snapshot. Prove supported-version
+      storage/ABI reads, empty/configured controls and sentinel/cycle/duplicate
+      refusals against owned Safe/SafeL2 fixtures. Route/account cancellation,
+      compact disclosures and zero wallet/background Overview reads precede
+      release; mutation controls are a separate milestone.
+- [ ] Add separately typed, bounded module execution History. Preserve module,
+      chain/Safe, execution hash, failed outcomes and incomplete pagination as
+      source observations. Never manufacture an owner proposal, quorum, approval,
+      Send again or checked receipt from a module record. Reuse unified ordering
+      only after defining stable identity and correction/conflict behavior.
+- [ ] Add explicit local export/import of saved Safes and Contacts. Preview
+      conflicts before writing and preserve current chain/checksum/name and
+      storage limits. Use a strict versioned format; exclude proposals, approvals,
+      activity, submissions and wallet sessions. This is browser-data portability,
+      not shared-team synchronization or authority.
+- [ ] Export an honest snapshot of already observed History without new fetches.
+      Include exact record identities, source dates/status, retrieval context and
+      partial/unavailable coverage. Keep incoming log/trace identities separate
+      from Safe hashes. Bound bytes/rows and prevent spreadsheet formula injection
+      if CSV is offered; never label the result complete account history.
+- [ ] Add read-only NFT holdings after a bounded source and stable identities are
+      defined. Preserve exact contract/token IDs and ERC-1155 quantities, expose
+      partial/unsupported observations and avoid automatic remote media loads.
+      Transfer composition and approval management require separate verification.
 - [x] Add a compact transaction audit timeline beside expanded transaction details
       and Review: creation, signer identities and approval progress, submission,
       verified execution, timestamps where available and the next required action.
