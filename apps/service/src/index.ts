@@ -952,7 +952,10 @@ export function createApp(options: AppOptions = {}) {
       "discovery",
     ),
   );
-  function jobRequest(context: ServiceContext, path: "pages" | "explanations" | "cancel") {
+  function jobRequest(
+    context: ServiceContext,
+    path: "pages" | "explanations" | "transfers" | "cancel",
+  ) {
     return withRead(
       context,
       async (signal) => {
@@ -989,9 +992,11 @@ export function createApp(options: AppOptions = {}) {
           query = new URLSearchParams(parsed);
         } else {
           z.strictObject({}).parse(context.req.query());
-          const origin = context.req.header("Origin");
-          if (origin !== undefined && origin !== new URL(context.req.url).origin)
-            throw new ApiError(400, "invalid_request", "Request origin is invalid.");
+          if (path === "cancel") {
+            const origin = context.req.header("Origin");
+            if (origin !== undefined && origin !== new URL(context.req.url).origin)
+              throw new ApiError(400, "invalid_request", "Request origin is invalid.");
+          }
           query = new URLSearchParams();
         }
         const response = await namespace.get(namespace.idFromString(jobId)).fetch(
@@ -1011,6 +1016,7 @@ export function createApp(options: AppOptions = {}) {
   }
   app.get("/api/import-jobs/:id/pages", (context) => jobRequest(context, "pages"));
   app.get("/api/import-jobs/:id/explanations", (context) => jobRequest(context, "explanations"));
+  app.get("/api/import-jobs/:id/transfers", (context) => jobRequest(context, "transfers"));
   app.delete("/api/import-jobs/:id", (context) => jobRequest(context, "cancel"));
 
   app.get("/api/safe-import", async (context) => {

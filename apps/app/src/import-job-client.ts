@@ -3,11 +3,17 @@ import {
   importJobScopeSchema,
   importJobHandleSchema,
   importJobPageResponseSchema,
+  importJobTransferResponseSchema,
   importJobExplanationResponseSchema,
   importJobExplanationQuerySchema,
   type ImportJobScope,
   type ImportJobHandle,
 } from "@safu/core/import-job";
+import {
+  safeTransferActivityQuerySchema,
+  type SafeTransferActivityPage,
+  type SafeTransferActivityQuery,
+} from "@safu/core/safe-transfer-activity";
 import {
   safeImportQuerySchema,
   type SafeImportQuery,
@@ -319,8 +325,13 @@ export function createImportJobClient(
       return undefined;
     }
   }
-  /** One ephemeral capture; never replaces or cancels the ordinary job reference. */
-  async function refreshPendingPage(scopeInput: ImportJobScope, parent: AbortSignal) {
+  /** One ephemeral capture; never replaces, persists, or cancels the ordinary job reference. */
+  async function withEphemeralJob<T>(
+    scopeInput: ImportJobScope,
+    purpose: "visible-pending-refresh" | "visible-incoming-transfers",
+    parent: AbortSignal,
+    read: (handle: ImportJobHandle, signal: AbortSignal) => Promise<T>,
+  ) {
     const scope = importJobScopeSchema.parse(scopeInput);
     const signal = AbortSignal.any([parent, AbortSignal.timeout(30000)]);
     signal.throwIfAborted();
@@ -329,7 +340,7 @@ export function createImportJobClient(
     const creating = request("/api/import-jobs", AbortSignal.timeout(5000), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...scope, purpose: "visible-pending-refresh" }),
+      body: JSON.stringify({ ...scope, purpose }),
     }).then((value) => {
       const handle = importJobHandleSchema.parse(value);
       if (
@@ -342,20 +353,53 @@ export function createImportJobClient(
     });
     try {
       const handle = await observe(creating, signal);
-      async function poll(attempt: number): Promise<SafeImportPage> {
-        if (attempt >= 30) throw new ImportJobClientError();
-        const result = await pageFromHandle(handle, signal);
-        if (result.page) return result.page;
-        if (result.state !== "running") throw new ImportJobClientError();
-        await wait(signal);
-        return poll(attempt + 1);
-      }
-      return await poll(0);
+      return await read(handle, signal);
     } finally {
       // Best-effort cancellation clears payloads, also after late creation; the
       // existing TTL removes the tombstone. Never retry source work.
       await creating.then(remove).catch(() => {});
     }
+  }
+  async function refreshPendingPage(scopeInput: ImportJobScope, parent: AbortSignal) {
+    return withEphemeralJob(
+      scopeInput,
+      "visible-pending-refresh",
+      parent,
+      async (handle, signal) => {
+        async function poll(attempt: number): Promise<SafeImportPage> {
+          if (attempt >= 30) throw new ImportJobClientError();
+          const result = await pageFromHandle(handle, signal);
+          if (result.page) return result.page;
+          if (result.state !== "running") throw new ImportJobClientError();
+          await wait(signal);
+          return poll(attempt + 1);
+        }
+        return await poll(0);
+      },
+    );
+  }
+  async function readIncomingTransferPage(
+    input: SafeTransferActivityQuery,
+    parent: AbortSignal,
+  ): Promise<SafeTransferActivityPage> {
+    const query = safeTransferActivityQuerySchema.parse(input);
+    return withEphemeralJob(query, "visible-incoming-transfers", parent, async (handle, signal) => {
+      async function poll(attempt: number): Promise<SafeTransferActivityPage> {
+        if (attempt >= 30) throw new ImportJobClientError();
+        const result = importJobTransferResponseSchema.parse(
+          await request(`/api/import-jobs/${handle.jobId}/transfers`, signal, {
+            headers: { Authorization: `Bearer ${handle.capability}` },
+          }),
+        );
+        if (!matches(result.scope, query) || result.expiresAt !== handle.expiresAt)
+          throw new ImportJobClientError();
+        if (result.page) return result.page;
+        if (result.state !== "running") throw new ImportJobClientError();
+        await wait(signal);
+        return poll(attempt + 1);
+      }
+      return poll(0);
+    });
   }
   async function readImportJobExplanation(
     scopeInput: ImportJobScope,
@@ -400,6 +444,7 @@ export function createImportJobClient(
     readImportJobPage,
     readKnownPendingPage,
     refreshPendingPage,
+    readIncomingTransferPage,
     readImportJobExplanation,
     cancelImportJob,
     getImportJobPersistenceWarning: () => warning,
@@ -417,3 +462,4 @@ export const getImportJobPersistenceWarning = client.getImportJobPersistenceWarn
 
 export const readKnownPendingPage = client.readKnownPendingPage;
 export const refreshPendingPage = client.refreshPendingPage;
+export const readIncomingTransferPage = client.readIncomingTransferPage;

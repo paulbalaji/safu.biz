@@ -27,6 +27,8 @@ import {
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
 import { TransactionTimeline } from "./TransactionTimeline.js";
 import { Icon } from "../Icon.js";
+import { IncomingTransfers } from "./IncomingTransfers.js";
+import type { IncomingTransferLoader } from "../incoming-transfers.js";
 import "./SafeActivity.css";
 
 export interface ActivityReviewFeedback {
@@ -75,6 +77,8 @@ interface Props {
   onReject?(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
   onExportTransient(page: SafeImportPage): void;
+  incomingTransfers?: IncomingTransferLoader | undefined;
+  incomingTransfersActive?: boolean | undefined;
 }
 const unavailable = {
   unsupported: "This network has no supported Safe index for transaction import.",
@@ -124,6 +128,8 @@ function ScopedSafeActivity({
   onReject,
   onClear,
   onExportTransient,
+  incomingTransfers,
+  incomingTransfersActive = true,
 }: Props) {
   const tabsId = useId();
   const hasTabs = layout === "transactions" && selectedHash === undefined;
@@ -474,6 +480,24 @@ function ScopedSafeActivity({
                 {kind === "pending" ? "Pending when imported" : "Source reports"}
               </span>
             </div>
+            {kind === "history" &&
+              layout === "transactions" &&
+              !selectedHash &&
+              incomingTransfers && (
+                <IncomingTransfers
+                  scope={scope}
+                  active={
+                    active &&
+                    incomingTransfersActive &&
+                    selectedKind === "history" &&
+                    !busy &&
+                    !importing &&
+                    !paused
+                  }
+                  load={incomingTransfers}
+                  currency={currency}
+                />
+              )}
             {failure && failure.status !== "ok" && (
               <p className="safe-activity-status" role="status">
                 {unavailable[failure.status]}
@@ -926,8 +950,9 @@ function ScopedSafeActivity({
       <details className="safe-activity-retention">
         <summary>Source and storage</summary>
         <p>
-          Imported multisig proposals and executions from Safe Transaction Service. Incoming
-          transfers and module activity are not included.
+          Stored imports contain multisig proposals and executions from Safe Transaction Service.
+          Incoming transfers are a separate recent source observation and are not retained; module
+          activity is not included.
         </p>
         <p>
           Snapshots may be stale or incomplete. Review checks signatures and fresh Safe state before

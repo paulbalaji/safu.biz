@@ -35,6 +35,10 @@
       "types": "./dist/safe-import.d.ts",
       "import": "./dist/safe-import.js"
     },
+    "./safe-transfer-activity": {
+      "types": "./dist/safe-transfer-activity.d.ts",
+      "import": "./dist/safe-transfer-activity.js"
+    },
     "./implementation-abi": {
       "types": "./dist/implementation-abi.d.ts",
       "import": "./dist/implementation-abi.js"

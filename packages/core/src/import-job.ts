@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { safeImportQuerySchema, safeImportPageSchema } from "./safe-import.js";
 import { decodingEvidenceSchema } from "./decoding-evidence.js";
+import { safeTransferActivityPageSchema } from "./safe-transfer-activity.js";
 
 export const IMPORT_JOB_LIMITS = Object.freeze({
   ttlMs: 600_000,
@@ -13,7 +14,11 @@ export const IMPORT_JOB_LIMITS = Object.freeze({
 export const importJobScopeSchema = safeImportQuerySchema.pick({ chainId: true, safe: true });
 export type ImportJobScope = z.infer<typeof importJobScopeSchema>;
 /** Omission preserves the ordinary bounded full capture. */
-export const importJobPurposeSchema = z.literal("visible-pending-refresh");
+export const importJobPurposeSchema = z.enum([
+  "visible-pending-refresh",
+  "visible-incoming-transfers",
+]);
+export type ImportJobPurpose = z.infer<typeof importJobPurposeSchema>;
 export const importJobCreateSchema = importJobScopeSchema.extend({
   purpose: importJobPurposeSchema.optional(),
 });
@@ -66,6 +71,16 @@ export const importJobPageResponseSchema = status
       context.addIssue({ code: "custom", message: "Import job page scope disagrees" });
   });
 export type ImportJobPageResponse = z.infer<typeof importJobPageResponseSchema>;
+export const importJobTransferResponseSchema = status
+  .extend({ page: safeTransferActivityPageSchema.optional() })
+  .superRefine((value, context) => {
+    if (
+      value.page &&
+      (value.page.chainId !== value.scope.chainId || value.page.safe !== value.scope.safe)
+    )
+      context.addIssue({ code: "custom", message: "Import job transfer scope disagrees" });
+  });
+export type ImportJobTransferResponse = z.infer<typeof importJobTransferResponseSchema>;
 export const importJobExplanationQuerySchema = z.strictObject({ hash });
 export const importJobExplanationResponseSchema = status
   .extend({

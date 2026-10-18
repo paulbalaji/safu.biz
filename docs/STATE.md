@@ -3,23 +3,41 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #83](https://github.com/paulbalaji/safu.biz/pull/83),
-source `6f5eb88ffad9958a74e5a5272161ba4ef4cc746a`, Worker
-`67a142a0-74b4-4ba5-9d0f-c0b6699d9ba3`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #84](https://github.com/paulbalaji/safu.biz/pull/84),
+source `b744c23d48c7c2f15b2dad3005762c8e185c3e08`, Worker
+`ae8e961f-e4a2-4452-b1e0-ce45cbab5a9a`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. This release adds canonical Solidity Error/Panic explanations for validated
-simulation reverts. It retains the shared audit timeline, guided same-nonce
-rejection, owner/threshold settings and denser primary-action Review from PR #81.
-Prior Overview, parser, queued-approval, Contacts and inbox improvements remain.
-[PR #82](https://github.com/paulbalaji/safu.biz/pull/82) added immutable caching for
-fingerprinted assets while HTML revalidates and API responses remain uncached;
-real Chromium/WebKit warm revisits transferred zero JavaScript/CSS bytes on the
-verified production rollouts. Worker invocation savings were not measured.
+secret. Returning to a selected saved Safe's Overview or Queue now checks pending
+page zero for fifteen-minute freshness, with no timer or whole-account scan.
+The release retains canonical Error/Panic explanations, the shared audit timeline,
+guided same-nonce rejection, owner/threshold settings and denser primary-action
+Review. Prior Overview, parser, queued-approval, Contacts and inbox improvements remain.
+Immutable fingerprinted assets are cached while HTML revalidates and API responses
+remain uncached; real Chromium/WebKit warm revisits transferred zero JavaScript/CSS
+bytes on this rollout. Worker invocation savings were not measured.
 Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
+
+## Local incoming History
+
+Incoming native/ERC-20 History is implemented locally through the existing paced
+private import jobs. It observes one newest-eight source page, shows three rows
+initially and keeps further rows/raw data in local disclosures. The thirty-second
+acquisition uses a bounded tab-memory cache, fifteen-minute successful freshness
+and one-minute failure cooldown; chooser/navigation/Clear cancellation and scope
+fences preserve prior observations. Source records never establish balances,
+approval or checked execution. Core/service/app tests, eighteen Chromium/WebKit
+contexts and an owned Worker/SQLite restart/cancellation fixture passed locally.
+Independent boundary, integration, corrective and final assembly review passed.
+The reviewed changes were integrated onto current main without runtime differences;
+the complete local pipeline passed with 1,444 core, 947 app, 712 service, 141 CLI
+and 208 contract tests. Empty pages preserve partial coverage when records were
+omitted; the regression and independent precedence controls passed. Protected PR
+and exact-main checks, merge and rollout remain. This is separate from retained-archive qualification
+and does not retain incoming observations. See [the reader](incoming-transfers.md).
 
 ## Held backend qualification
 
@@ -37,7 +55,16 @@ because it incorrectly assigned each deployment version to one phase: 151 older
 admission-object observations arrived during later workload phases. An independent
 row replay found no other row-level violation. The original collector status was
 not saved before validation, so this attempt cannot be retroactively qualified.
-Correct attribution and persist status before a newly reviewed, fresh campaign.
+The attribution correction and original-status persistence passed independent
+review before the next fresh campaign. That later baseline completed 232 seed
+and 10 persistence-readback requests, then failed on cleanup request 98 of 105
+near the fixed 180-second product deadline. No final CPU export exists for that
+failed attempt.
+Its driver opened a fresh process and TLS connection for each request; the safe
+failure category did not establish the exact transport cause. A bounded connection
+reuse correction and better sanitized failure evidence are being tested locally,
+with the workload, request counts, sequential cleanup semantics, CPU and deadlines
+unchanged. There is no blind retry or qualification from incomplete evidence.
 New deployments do not prove that every remote object restarted; native process
 restart evidence remains separate. The metadata-heavy remote campaign is still held.
 
@@ -66,8 +93,10 @@ activate the backend.
   and 208 contract tests passed. Actual workerd/SQLite controls verified one pending
   source read, no continuation, cancelled payload removal and an unchanged normal
   job. The owned Anvil/Worker/browser import flow passed two source/84 RPC reads
-  and one checked development execution. Protected CI and rollout remain; retained
-  backend composition/activation and physical/public-chain proofs remain separate.
+  and one checked development execution. PR #84 passed all seven PR and exact-main
+  checks and deployed in the verified rollout above. Both native engines also
+  passed the exact 40/206 fixture in CI. Retained backend composition/activation
+  and physical/public-chain proofs remain separate.
 
 - Guided on-chain rejection is built for unconsumed Queue proposals. It prepares a
   separate canonical zero-value, empty-data Safe self-call at the same nonce;

@@ -72,8 +72,15 @@ the 24 browser cases now include zero, dust and large native balances.
       observations, maximum 188 ms, but failed the version/phase evidence oracle.
       Independent replay isolated 151 older admission-version rows in later
       phases; the missing original status snapshot prevents retro-qualification.
-      Cleanup and eight independent deletion/routing GETs passed. Correct the
-      oracle with refusal coverage and preserve every gate before fresh campaigns.
+      Cleanup and eight independent deletion/routing GETs passed. The corrected
+      evidence oracle and status persistence passed independent review. The next
+      fresh baseline attempted 340 of 347 requests and failed near its unchanged
+      product deadline, without a final CPU export; cleanup and independent
+      deletion/routing and production checks passed. Replace the driver's fresh
+      process/TLS connection per product request with bounded connection reuse,
+      preserving exact workloads, sequential cleanup, every cap and deadline.
+      Qualify that transport locally and independently before another campaign;
+      metadata remains held and failed attempts stay failed.
 - [ ] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
@@ -231,6 +238,21 @@ the 24 browser cases now include zero, dust and large native balances.
       duplicate/multiple logs, reorg/block mismatch, spam metadata, self-transfers,
       unavailable/partial pages and account-change races; never invent approval
       events or claim complete history. Modules and NFTs remain distinct later types.
+      The [initial incoming reader](incoming-transfers.md) is implemented locally
+      through the existing paced private jobs. Three of at most eight rows are
+      visible initially; acquisition, cancellation, scope, cache and responsive
+      controls passed locally. Independent boundary, integration and corrective
+      review, final main integration and the empty-partial regression passed.
+      The final local pipeline passed 1,444 core, 947 app, 712 service, 141 CLI
+      and 208 contract tests. Protected PR/exact-main checks, merge and rollout remain.
+- [ ] Unify incoming transfers and multisig executions in chronological History
+      after the separately typed incoming reader is delivered. Reuse compact date
+      groups and row disclosures, distinguish transaction/log/trace identity from
+      Safe proposal identity, and preserve source dates and partial coverage. Do
+      not make users scan separate long lists or imply complete account history.
+      Include multiple transfers in one transaction, self-transfers, equal dates,
+      missing dates, conflicting observations and stable direct links. Keep module
+      executions and NFTs separate until their own bounded readers exist.
 - [x] Release the mixed batch composer: two to eight native, token, raw and scalar
       ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
       per-action review. Independent review corrected nested summary path binding;
@@ -312,7 +334,7 @@ the 24 browser cases now include zero, dust and large native balances.
       mixed signatures and persistence semantics. Implement usable automatic
       verification in selected Review/import only with explicit RPC budgets and
       fresh mixed-quorum checks; avoid a manual status-only check button.
-- [ ] Refresh the selected visible Safe's pending queue automatically after
+- [x] Refresh the selected visible Safe's pending queue automatically after
       fifteen minutes on entry or foreground. The [bounded design](visible-queue-refresh.md)
       is implemented and independently reviewed: pending page zero only, recent
       known-page reuse, immutable normal jobs and a separate capability-bound
@@ -323,7 +345,10 @@ the 24 browser cases now include zero, dust and large native balances.
       wallet-chooser omission, including in-flight cancellation. Chromium/WebKit
       passed 40 contexts/206 API calls with the original cases/caps unchanged;
       integrated full checks/tests/build, actual workerd/SQLite and owned Anvil
-      execution passed. Protected CI and rollout remain. Retained public-capture
+      execution passed. PR #84 passed all seven PR/exact-main checks and deployed
+      as Worker `ae8e961f-e4a2-4452-b1e0-ce45cbab5a9a`. Both origins serve matching
+      assets; live Safe/draft/token, protected-runtime and warm-cache checks passed.
+      Retained public-capture
       composition is a separate held backend gate.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
