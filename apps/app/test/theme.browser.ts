@@ -278,32 +278,39 @@ async function installFixture(
           return originalSet.call(this, key, value);
         };
       }
-      const record = () => {
-        const theme = document.documentElement?.dataset.theme;
-        if ((theme !== "dark" && theme !== "light") || Reflect.has(window, "__safuThemeFirst"))
+      const themeObserver = new MutationObserver((_records, observer) => {
+        const root = document.documentElement;
+        const theme = root?.dataset.theme;
+        if (
+          !root ||
+          (theme !== "dark" && theme !== "light") ||
+          Reflect.has(window, "__safuThemeFirst")
+        )
           return;
         Reflect.set(window, "__safuThemeFirst", {
           theme,
           appPresent: document.querySelector(".app") !== null,
           rootPresent: document.getElementById("root") !== null,
-          colorScheme: document.documentElement.style.colorScheme,
+          colorScheme: root.style.colorScheme,
         });
-      };
-      const observe = () => {
-        const root = document.documentElement;
-        if (!root) return false;
-        new MutationObserver(record).observe(root, {
-          attributes: true,
-          attributeFilter: ["data-theme"],
+        observer.disconnect();
+      });
+      themeObserver.observe(document, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+        childList: true,
+        subtree: true,
+      });
+      const root = document.documentElement;
+      const theme = root?.dataset.theme;
+      if (root && (theme === "dark" || theme === "light")) {
+        Reflect.set(window, "__safuThemeFirst", {
+          theme,
+          appPresent: document.querySelector(".app") !== null,
+          rootPresent: document.getElementById("root") !== null,
+          colorScheme: root.style.colorScheme,
         });
-        record();
-        return true;
-      };
-      if (!observe()) {
-        const rootObserver = new MutationObserver(() => {
-          if (observe()) rootObserver.disconnect();
-        });
-        rootObserver.observe(document, { childList: true });
+        themeObserver.disconnect();
       }
       Reflect.set(window, "ethereum", {
         async request(input: { method?: unknown }) {
