@@ -459,6 +459,10 @@ jobs:
         run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
       - name: Run app:recovery-evidence
         run: SAFU_RECOVERY_SCREENSHOTS="$RUNNER_TEMP/safu-recovery-evidence" pnpm app:recovery-evidence
+      - name: Explain ownership and role requests from canonical bytes
+        env:
+          SAFU_ADMIN_RETAINED_BROWSER: "1"
+        run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions-3:
@@ -547,10 +551,6 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium webkit
       - name: Recover cold transaction links from retained public evidence
         run: SAFU_RETAINED_REPORT="$RUNNER_TEMP/safu-retained/report.json" pnpm app:retained-imports
-      - name: Explain ownership and role requests from canonical bytes
-        env:
-          SAFU_ADMIN_RETAINED_BROWSER: "1"
-        run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
       - name: Explain upgrade and timelock requests without interpreting opaque payloads
         env:
           SAFU_ADMIN_RETAINED_BROWSER: "1"
