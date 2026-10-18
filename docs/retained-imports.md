@@ -212,14 +212,15 @@ existing source-import and file paths available.
    Independently confirm preview/collector resources deleted and existing
    production routing and behavior unchanged after each campaign. Those readbacks
    precede activation; they are not activated-runtime acceptance.
-4. Freeze every manual deployment from main after this source merges until both
-   profiles and independent readbacks pass. The activating archive/admission
-   bindings are already declared; an unrelated production deploy would activate
-   them too. Routine release tooling must refuse those bindings. Bare `cf deploy`
-   remains capable of activation and must not bypass this hold. Use a separately
-   reviewed qualified activation release, then verify automatic import and cold
-   recovery against the deployed runtime. Check any hosted build/deploy integration
-   before merging; absence of a repo deploy job alone does not establish that.
+4. Keep retained resources disabled by default. Only a separately reviewed
+   qualified activation build may set `SAFU_RETAINED_IMPORTS=1`, which declares
+   both the archive and admission exports and their bindings together. Routine UI
+   releases omit the flag and must continue to prove those resources absent;
+   routine release tooling must still refuse any flag-enabled output. Bare
+   `cf deploy` with the flag remains capable of activation and must not bypass this
+   hold. After the qualified activation release, verify automatic import and cold
+   recovery against the deployed runtime. Check any hosted build/deploy integration;
+   absence of a repo deploy job alone does not establish that.
 5. Add separately versioned, exact-hash-bound selector/ABI sidecars and finite
    enrichment alarms. They must not replace canonical proposal bytes, block
    source import, start network work from GET, or become authority.
