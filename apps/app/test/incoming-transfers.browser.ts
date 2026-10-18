@@ -5,12 +5,15 @@ import { createServer } from "node:http";
 import { extname, relative, resolve } from "node:path";
 import { chromium, webkit, type Page, type Route } from "playwright";
 import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
-import { safeImportPageSchema } from "@safu/core/safe-import";
+import { createProposal } from "@safu/core";
+import { zeroAddress, encodeFunctionData, erc20Abi } from "viem";
+import { safeImportPageSchema, safeImportRowSchema } from "@safu/core/safe-import";
 
 const dist = resolve(import.meta.dirname, "../dist");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
 const sender = "0x2222222222222222222222222222222222222222";
-const now = Date.parse("2026-10-18T12:00:00Z");
+// Keep relative source dates and job TTLs on the native clock in every document.
+const now = Date.now();
 const transfer = safeTransferActivityPageSchema.parse({
   schemaVersion: "safu.safe-transfer-activity.v1",
   ...scope,
@@ -101,10 +104,154 @@ const storedPages = (["pending", "history"] as const).map((kind) =>
     hasMore: false,
   }),
 );
+const otherScope = { ...scope, safe: "0x4444444444444444444444444444444444444444" as const };
+const sharedHash = `0x${"ab".repeat(32)}` as const;
+const unifiedTransfer = safeTransferActivityPageSchema.parse({
+  ...transfer,
+  sourceCount: 4,
+  examined: 3,
+  hasMore: true,
+  partial: true,
+  rows: [
+    {
+      ...denseTransfer.rows[0],
+      value: "1234567",
+      token: {
+        address: "0x3333333333333333333333333333333333333333",
+        metadata: {
+          source: "safe-transaction-service",
+          name: "Synthetic USD",
+          symbol: "SUSD",
+          decimals: 6,
+        },
+      },
+      transactionHash: sharedHash,
+      executionDate: new Date(now - 60_000).toISOString(),
+      identity: { kind: "log", logIndex: 0 },
+    },
+    {
+      ...denseTransfer.rows[1],
+      transactionHash: sharedHash,
+      executionDate: new Date(now - 180_000).toISOString(),
+      identity: { kind: "log", logIndex: 1 },
+    },
+    {
+      ...transfer.rows[0],
+      transactionHash: sharedHash,
+      executionDate: new Date(now - 300_000).toISOString(),
+      from: scope.safe,
+    },
+  ],
+});
+const unifiedHistoryRows = [0, 1, 2].map((index) =>
+  safeImportRowSchema.parse({
+    proposal: createProposal({
+      ...scope,
+      transaction: {
+        to: sender,
+        value: index === 0 ? "1" : "0",
+        data: index === 0 ? "0x" : "0x12345678",
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+        nonce: String(7 + index),
+      },
+    }),
+    approvalCandidates: [],
+    examinedApprovals: 0,
+    invalidApprovals: 0,
+    unsupportedApprovals: 0,
+    source: {
+      isExecuted: true,
+      isSuccessful: true,
+      transactionHash: sharedHash,
+      blockNumber: "42",
+      submissionDate: new Date(now - 1).toISOString(),
+      executionDate:
+        index === 2 ? null : new Date(now - (index === 0 ? 120_000 : 240_000)).toISOString(),
+    },
+  }),
+);
+const unifiedHistory = safeImportPageSchema.parse({
+  ...storedPages[1],
+  examined: 2,
+  rows: unifiedHistoryRows.slice(0, 2),
+  hasMore: true,
+  nextOffset: 2,
+});
+const unifiedHistoryTail = safeImportPageSchema.parse({
+  ...storedPages[1],
+  offset: 2,
+  examined: 1,
+  rows: unifiedHistoryRows.slice(2),
+});
+const firstHistoryRow = unifiedHistory.rows[0];
+assert.ok(firstHistoryRow);
+const tokenHistory = safeImportPageSchema.parse({
+  ...unifiedHistory,
+  rows: [
+    {
+      ...firstHistoryRow,
+      proposal: createProposal({
+        ...scope,
+        transaction: {
+          ...firstHistoryRow.proposal.transaction,
+          to: "0x3333333333333333333333333333333333333333",
+          value: "0",
+          data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [sender, 1n] }),
+        },
+      }),
+    },
+    ...unifiedHistory.rows.slice(1),
+  ],
+});
+const incomingPath = (identity: string) =>
+  `${base}/transactions/history/incoming/${sharedHash}/${identity}`;
+function installIncomingWalletProbe() {
+  if (Reflect.has(window, "safuFixtureIncomingWalletCalls")) return;
+  const calls: string[] = [];
+  Reflect.set(window, "safuFixtureIncomingWalletCalls", calls);
+  Reflect.set(window, "ethereum", {
+    async request({ method }: { method: string }) {
+      calls.push(method);
+      const prefix = "safu.fixture.incoming-wallet-call:";
+      if (!window.name.startsWith(prefix))
+        window.name =
+          prefix +
+          JSON.stringify([typeof method === "string" ? method.slice(0, 128) : "invalid method"]);
+      const report: unknown = Reflect.get(window, "fixtureWalletRequest");
+      if (typeof report === "function") await report(method);
+      if (method === "eth_accounts") return [];
+      throw new Error(`Unexpected wallet ${method}`);
+    },
+  });
+}
+
+async function assertNoIncomingWalletCalls(page: Page) {
+  assert.deepEqual(
+    await page.evaluate(() => Reflect.get(window, "safuFixtureIncomingWalletCalls")),
+    [],
+    "The fixture wallet probe is present and unused in this document",
+  );
+  assert.equal(
+    await page.evaluate(() => window.name.startsWith("safu.fixture.incoming-wallet-call:")),
+    false,
+    "No wallet call was lost across same-origin navigation",
+  );
+}
+
 const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-    const file = resolve(dist, pathname.startsWith("/assets/") ? `.${pathname}` : "index.html");
+    const file = resolve(
+      dist,
+      pathname.startsWith("/assets/") || pathname === "/favicon.svg"
+        ? `.${pathname}`
+        : "index.html",
+    );
     assert.ok(!relative(dist, file).startsWith(".."));
     response.setHeader(
       "Content-Type",
@@ -112,10 +259,23 @@ const server = createServer(async (request, response) => {
         ? "text/javascript"
         : extname(file) === ".css"
           ? "text/css"
-          : "text/html",
+          : extname(file) === ".svg"
+            ? "image/svg+xml"
+            : "text/html",
     );
     response.setHeader("Cache-Control", "no-store");
-    response.end(await readFile(file));
+    const body = await readFile(file);
+    if (extname(file) === ".html") {
+      const html = body.toString();
+      assert.ok(html.includes("<head>"));
+      // Native popups can start their document before Playwright's init scripts attach.
+      response.end(
+        html.replace(
+          "<head>",
+          `<head><script>(${installIncomingWalletProbe.toString()})();</script>`,
+        ),
+      );
+    } else response.end(body);
   } catch {
     response.writeHead(404).end();
   }
@@ -136,6 +296,12 @@ const modes = [
   "held-navigation",
   "density-390",
   "density-1280",
+  "unified-390",
+  "unified-1280",
+  "incoming-missing",
+  "incoming-empty-snapshot",
+  "incoming-positive-cold",
+  "incoming-held-switch",
 ] as const;
 const reports: unknown[] = [];
 async function settle(page: import("playwright").Page) {
@@ -188,21 +354,41 @@ try {
     ] as const
   ).reduce<Promise<void>>(async (previousEngine, [engine, launcher]) => {
     await previousEngine;
-    const browser = await launcher.launch();
+    const browser = await launcher.launch(engine === "chromium" ? { channel: "chromium" } : {});
     try {
       await modes.reduce<Promise<void>>(async (previousMode, mode) => {
         await previousMode;
+        const unified = mode === "unified-390" || mode === "unified-1280";
+        const missing = mode === "incoming-missing" || mode === "incoming-empty-snapshot";
+        const positiveCold = mode === "incoming-positive-cold";
+        const linked = unified || missing || positiveCold || mode === "incoming-held-switch";
+        const jobs = new Map<string, typeof scope | typeof otherScope>();
         const density = mode === "density-390" || mode === "density-1280";
         const context = await browser.newContext(
-          density ? { viewport: { width: mode === "density-390" ? 390 : 1280, height: 900 } } : {},
+          density || unified
+            ? { viewport: { width: mode.endsWith("390") ? 390 : 1280, height: 900 } }
+            : {},
         );
         const ledger: { method: string; path: string }[] = [];
         const errors: string[] = [];
         const external: string[] = [];
+        const wallet: string[] = [];
+        await context.exposeFunction("fixtureWalletRequest", (method: string) => {
+          wallet.push(method);
+        });
+        await context.addInitScript(installIncomingWalletProbe);
         let creates = 0;
         let held: Route | undefined;
         await context.addInitScript(
-          ({ selected, fixtureOrigin, hidden, activityPages, automaticDisabled, contacts }) => {
+          ({
+            selected,
+            second,
+            fixtureOrigin,
+            hidden,
+            activityPages,
+            automaticDisabled,
+            contacts,
+          }) => {
             if (location.origin !== fixtureOrigin) return;
             if (hidden)
               Object.defineProperty(document, "visibilityState", {
@@ -215,7 +401,10 @@ try {
               "safu.saved-safes.v1",
               JSON.stringify({
                 schemaVersion: "safu.saved-safes.v1",
-                safes: [{ ...selected, name: "Treasury" }],
+                safes: [
+                  { ...selected, name: "Treasury" },
+                  ...(second ? [{ ...second, name: "Operations" }] : []),
+                ],
               }),
             );
             localStorage.setItem(
@@ -256,18 +445,23 @@ try {
                   ],
                 }),
               );
-            Reflect.set(window, "ethereum", {
-              async request({ method }: { method: string }) {
-                if (method === "eth_accounts") return [];
-                throw new Error(`Unexpected wallet ${method}`);
-              },
-            });
           },
           {
             selected: scope,
             fixtureOrigin: origin,
             hidden: mode === "hidden" || mode === "wallet-dialog",
-            activityPages: storedPages,
+            activityPages:
+              mode === "incoming-empty-snapshot" || positiveCold
+                ? []
+                : linked
+                  ? [
+                      storedPages[0],
+                      mode === "incoming-missing" ? tokenHistory : unifiedHistory,
+                      unifiedHistoryTail,
+                      ...storedPages.map((item) => ({ ...item, ...otherScope })),
+                    ]
+                  : storedPages,
+            second: mode === "incoming-held-switch" ? otherScope : null,
             automaticDisabled: mode === "automatic-disabled",
             contacts: density,
           },
@@ -285,7 +479,12 @@ try {
           const request = route.request();
           const url = new URL(request.url());
           ledger.push({ method: request.method(), path: url.pathname + url.search });
-          assert.ok(ledger.length <= 12, `${engine}/${mode} API cap`);
+          assert.ok(
+            ledger.length <= (unified ? 18 : missing || positiveCold ? 6 : 12),
+            `${engine}/${mode} API cap`,
+          );
+          const requestedScope =
+            url.searchParams.get("address") === otherScope.safe ? otherScope : scope;
           if (url.pathname === "/api/chains")
             return route.fulfill({
               headers: { "X-Safu-Background-Imports": "1" },
@@ -303,7 +502,7 @@ try {
           if (url.pathname === "/api/safe")
             return route.fulfill({
               json: {
-                ...scope,
+                ...requestedScope,
                 version: "1.5.0",
                 blockNumber: "1",
                 owners: [sender],
@@ -312,20 +511,42 @@ try {
               },
             });
           if (url.pathname === "/api/balance")
-            return route.fulfill({ json: { ...scope, blockNumber: "1", balance: "0" } });
+            return route.fulfill({ json: { ...requestedScope, blockNumber: "1", balance: "0" } });
+          if (mode === "incoming-held-switch" && url.pathname === "/api/token-discovery")
+            return route.fulfill({
+              json: {
+                ...otherScope,
+                source: "alchemy-token-api",
+                retrievedAt: new Date(now).toISOString(),
+                candidates: [],
+                nextPageKey: null,
+                examined: 0,
+                skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+                labelsIncomplete: false,
+              },
+            });
           if (url.pathname === "/api/import-jobs") {
             assert.equal(request.method(), "POST");
-            assert.deepEqual(request.postDataJSON(), {
-              ...scope,
+            const body: unknown = request.postDataJSON();
+            const jobScope =
+              typeof body === "object" &&
+              body !== null &&
+              "safe" in body &&
+              body.safe === otherScope.safe
+                ? otherScope
+                : scope;
+            assert.deepEqual(body, {
+              ...jobScope,
               purpose: "visible-incoming-transfers",
             });
             creates += 1;
+            jobs.set(creates.toString(16).padStart(64, "0"), jobScope);
             return route.fulfill({
               status: 201,
               json: {
                 jobId: creates.toString(16).padStart(64, "0"),
                 capability: "11111111-1111-4111-8111-111111111111",
-                scope,
+                scope: jobScope,
                 expiresAt: new Date(now + 600_000).toISOString(),
               },
             });
@@ -338,18 +559,28 @@ try {
             );
             if (request.method() === "DELETE") return route.fulfill({ status: 204 });
             assert.equal(url.pathname, `/api/import-jobs/${match[1]}/transfers`);
-            if ((mode === "held-navigation" || mode === "held-wallet-dialog") && !held) {
+            if (
+              (mode === "held-navigation" ||
+                mode === "held-wallet-dialog" ||
+                mode === "incoming-held-switch") &&
+              !held
+            ) {
               held = route;
               return;
             }
+            const jobScope = jobs.get(match[1] ?? "");
+            assert.ok(jobScope);
+            const resultPage = linked ? unifiedTransfer : density ? denseTransfer : transfer;
             return route.fulfill({
               json: {
                 schemaVersion: "safu.import-job.v1",
-                scope,
+                scope: jobScope,
                 state: "complete",
                 expiresAt: new Date(now + 600_000).toISOString(),
                 page: {
-                  ...(density ? denseTransfer : transfer),
+                  ...resultPage,
+                  ...jobScope,
+                  rows: resultPage.rows.map((row) => ({ ...row, to: jobScope.safe })),
                   retrievedAt: new Date(now + creates).toISOString(),
                 },
               },
@@ -360,9 +591,14 @@ try {
         });
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
-        await page.clock.install({ time: now });
         const route =
-          mode === "queue" ? `${base}/transactions/queue` : `${base}/transactions/history`;
+          mode === "queue"
+            ? `${base}/transactions/queue`
+            : missing
+              ? incomingPath("log/99")
+              : mode === "incoming-held-switch" || positiveCold
+                ? incomingPath("log/0")
+                : `${base}/transactions/history`;
         await page.goto(origin + route);
         await page
           .getByTestId("safe-context")
@@ -374,7 +610,272 @@ try {
             );
           });
         await settle(page);
-        if (mode === "queue" || mode === "automatic-disabled") assert.equal(creates, 0);
+        if (unified) {
+          assert.equal(
+            await page.getByTestId("activity-tab-history").locator("span").innerText(),
+            "3 multisig",
+          );
+          await page.getByTestId("incoming-transfer-row").first().waitFor();
+          const order = await page
+            .locator(
+              '[data-testid="safe-activity-history"] .safe-activity-list > li:not(.safe-activity-date-divider)',
+            )
+            .evaluateAll((rows) =>
+              rows.map((row) =>
+                row.matches('[data-testid="incoming-transfer-row"]') ? "incoming" : "multisig",
+              ),
+            );
+          assert.deepEqual(order, [
+            "incoming",
+            "multisig",
+            "incoming",
+            "multisig",
+            "incoming",
+            "multisig",
+          ]);
+          assert.match(
+            await page.getByTestId("safe-activity-history").innerText(),
+            /Execution date unavailable/,
+          );
+          assert.match(
+            await page.locator(".incoming-transfers-status").innerText(),
+            /Partial source page/,
+          );
+          const before = ledger.length;
+          assert.equal(before, 6);
+          const firstDetails = page.getByTestId("incoming-transfer-row").first().locator("details");
+          const firstSummary = firstDetails.locator(":scope > summary");
+          await firstSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(
+            await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
+            true,
+          );
+          assert.match(await firstDetails.innerText(), /Exact raw value/);
+          await page.keyboard.press("Enter");
+          assert.equal(
+            await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
+            false,
+          );
+          await firstSummary.locator(".incoming-transfer-chevron").click();
+          assert.equal(
+            await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
+            true,
+          );
+          await firstSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(
+            await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
+            false,
+          );
+          assert.equal(new URL(page.url()).pathname, `${base}/transactions/history`);
+          assert.equal(ledger.length, before, "native row disclosure makes no request");
+          const link = page.locator(
+            `[data-testid="open-incoming-transfer"][href="${incomingPath("log/1")}"]`,
+          );
+          await link.focus();
+          await page.keyboard.press("Enter");
+          await page.waitForURL(origin + incomingPath("log/1"));
+          await page.waitForFunction(() =>
+            document.activeElement?.matches(".incoming-transfer-details > summary"),
+          );
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 1);
+          assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 1/);
+          assert.equal(await page.getByTestId("transaction-review").count(), 0);
+          assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+          await assertNoHorizontalOverflow(page, `${engine}/${mode}/detail`);
+          await page.goBack();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          await page.waitForFunction(
+            (href) => document.activeElement?.getAttribute("href") === href,
+            incomingPath("log/1"),
+          );
+          await page.goForward();
+          await page.waitForURL(origin + incomingPath("log/1"));
+          assert.equal(ledger.length, before, "incoming navigation reuses the source observation");
+          await page.reload();
+          await page.getByTestId("incoming-transfer-row").waitFor();
+          assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 1/);
+          assert.equal(creates, 2, "cold reload performs only the ordinary newest-page read");
+          await page.getByRole("link", { name: "← All History", exact: true }).click();
+          await page.waitForURL(origin + `${base}/transactions/history`);
+          await page.evaluate((href) => {
+            document.addEventListener(
+              "click",
+              (event) => {
+                const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+                if (anchor?.getAttribute("href") !== href) return;
+                Reflect.set(window, "safuFixtureIncomingClick", {
+                  ctrl: event.ctrlKey,
+                  shift: event.shiftKey,
+                  meta: event.metaKey,
+                  button: event.button,
+                  trusted: event.isTrusted,
+                  prevented: event.defaultPrevented,
+                });
+              },
+              { once: true },
+            );
+          }, incomingPath("trace/root"));
+          const popupReady = context.waitForEvent("page");
+          void popupReady.catch(() => undefined);
+          let popup: Page;
+          let popupStage = "native-click";
+          try {
+            await page
+              .locator(
+                `[data-testid="open-incoming-transfer"][href="${incomingPath("trace/root")}"]`,
+              )
+              .click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+            popupStage = "acquisition";
+            popup = await popupReady;
+            popup.setDefaultTimeout(10000);
+            const popupDeadline = Date.now() + 10_000;
+            await popup.bringToFront();
+            popupStage = "document-ready";
+            await popup.waitForLoadState("domcontentloaded", {
+              timeout: Math.max(1, popupDeadline - Date.now()),
+            });
+            popupStage = "content-ready";
+            await popup.getByTestId("incoming-transfer-row").waitFor({
+              timeout: Math.max(1, popupDeadline - Date.now()),
+            });
+          } catch (error) {
+            let diagnosticTimer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              const diagnostic = await Promise.race([
+                page.evaluate(() => ({
+                  path: location.pathname.slice(0, 650),
+                  visibility: document.visibilityState,
+                  focused: document.hasFocus(),
+                  click: Reflect.get(window, "safuFixtureIncomingClick"),
+                })),
+                new Promise<null>((done) => {
+                  diagnosticTimer = setTimeout(done, 1000, null);
+                }),
+              ]);
+              console.error(
+                JSON.stringify({
+                  fixture: "incoming-native-popup",
+                  engine,
+                  mode,
+                  stage: popupStage,
+                  diagnostic,
+                  pages: context
+                    .pages()
+                    .slice(0, 4)
+                    .map((candidate) => new URL(candidate.url()).pathname.slice(0, 650)),
+                }),
+              );
+            } catch {
+              console.error(
+                JSON.stringify({
+                  fixture: "incoming-native-popup",
+                  engine,
+                  mode,
+                  stage: popupStage,
+                  diagnostic: "unavailable",
+                }),
+              );
+            } finally {
+              clearTimeout(diagnosticTimer);
+            }
+            throw error;
+          }
+          assert.deepEqual(
+            await page.evaluate(() => Reflect.get(window, "safuFixtureIncomingClick")),
+            {
+              ctrl: process.platform !== "darwin",
+              shift: false,
+              meta: process.platform === "darwin",
+              button: 0,
+              trusted: true,
+              prevented: false,
+            },
+            "The actual link receives an unprevented native modified click",
+          );
+          assert.equal(new URL(popup.url()).pathname, incomingPath("trace/root"));
+          assert.match(await popup.getByTestId("incoming-transfer-row").innerText(), /Root trace/);
+          assert.equal(await popup.getByTestId("incoming-transfer-row").count(), 1);
+          assert.equal(creates, 3);
+          assert.equal(ledger.length, 18);
+          assert.deepEqual(wallet, []);
+          await assertNoIncomingWalletCalls(popup);
+          await assertNoIncomingWalletCalls(page);
+          await popup.close();
+          await assertNoHorizontalOverflow(page, `${engine}/${mode}/merged`);
+          await page.screenshot({
+            path: `/tmp/safu-unified-history-compact-${engine}-${mode.slice(8)}.png`,
+            fullPage: true,
+          });
+        } else if (positiveCold) {
+          await page.getByTestId("incoming-transfer-row").waitFor();
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 1);
+          assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 0/);
+          assert.equal(await page.getByTestId("incoming-unavailable").count(), 0);
+          assert.match(
+            await page.locator(".incoming-transfers-status").innerText(),
+            /Partial source page/,
+          );
+          assert.doesNotMatch(
+            await page.getByTestId("safe-activity").innerText(),
+            /Transactions not imported|This category was not imported|invalid source|duplicate source|No multisig records/,
+          );
+          assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+          assert.equal(await page.getByTestId("continue-safe-activity-history").count(), 0);
+          assert.equal(creates, 1);
+          assert.equal(ledger.length, 6);
+        } else if (missing) {
+          await page.waitForFunction(() =>
+            document
+              .querySelector(".incoming-transfers-status")
+              ?.textContent?.includes("Partial source page"),
+          );
+          assert.match(
+            await page.getByTestId("incoming-unavailable").innerText(),
+            /not in the newest observed source page/,
+          );
+          assert.match(await page.getByTestId("incoming-unavailable").innerText(), /log\/99/);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 0);
+          assert.equal(await page.getByTestId("continue-safe-activity-history").count(), 0);
+          assert.equal(ledger.length, 6);
+        } else if (mode === "incoming-held-switch") {
+          if (!held) await page.waitForRequest((request) => request.url().endsWith("/transfers"));
+          assert.ok(held);
+          const aborted = page.waitForEvent("requestfailed", (request) =>
+            request.url().endsWith("/transfers"),
+          );
+          await page.getByRole("button", { name: "Open Operations", exact: true }).click();
+          await aborted;
+          await page.waitForFunction(
+            (safe) =>
+              document.querySelector('[data-testid="safe-activity"]')?.getAttribute("data-safe") ===
+              safe,
+            otherScope.safe,
+          );
+          await held
+            .fulfill({
+              json: {
+                schemaVersion: "safu.import-job.v1",
+                scope,
+                state: "complete",
+                expiresAt: new Date(now + 600_000).toISOString(),
+                page: unifiedTransfer,
+              },
+            })
+            .catch(() => {});
+          await settle(page);
+          assert.equal(await page.getByTestId("incoming-transfer-row").count(), 0);
+          await page.getByTestId("account-transactions-nav").click();
+          await page.getByTestId("activity-tab-history").click();
+          await page.getByTestId("incoming-transfer-row").first().waitFor();
+          assert.equal(
+            await page.getByTestId("safe-activity").getAttribute("data-safe"),
+            otherScope.safe,
+          );
+          assert.equal(creates, 2);
+          assert.equal(ledger.length, 12);
+        } else if (mode === "queue" || mode === "automatic-disabled") assert.equal(creates, 0);
         else if (mode === "hidden") {
           assert.equal(creates, 0);
           await page.evaluate(() => {
@@ -445,7 +946,7 @@ try {
           );
           assert.equal(
             initialVisibility.filter(Boolean).length,
-            3,
+            8,
             `${engine}/${mode} initially visible rows`,
           );
           assert.equal(
@@ -466,7 +967,7 @@ try {
           assert.equal(await rows.nth(1).locator("strong").first().innerText(), "Unknown units");
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/collapsed`);
           const beforeExpand = ledger.length;
-          await page.locator(".incoming-transfer-more > summary").click();
+          await page.getByTestId("incoming-source-details").locator("summary").click();
           await settle(page);
           const expandedVisibility = await Promise.all(
             Array.from({ length: 8 }, (_, index) => rows.nth(index).isVisible()),
@@ -475,7 +976,8 @@ try {
           assert.equal(ledger.length, beforeExpand, `${engine}/${mode} disclosure fetch`);
           assert.equal(creates, 1);
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/expanded`);
-          await rows.nth(0).locator(".incoming-transfer-details > summary").click();
+          await rows.nth(0).locator(".incoming-transfer-details > summary").focus();
+          await page.keyboard.press("Enter");
           assert.match(
             await rows.nth(0).innerText(),
             new RegExp(`Exact raw value\\s+${maxUint256}`),
@@ -495,8 +997,13 @@ try {
         } else {
           await page.getByTestId("incoming-transfer-row").waitFor();
           const row = await page.getByTestId("incoming-transfer-row").innerText();
-          assert.match(row, /^1 ETH\nReceived from\n0x2222…2222\n/);
-          assert.match(row, /\nDetails$/);
+          assert.match(row, /^1 ETH\nReceived from\s+0x2222…2222\n/);
+          assert.equal(
+            await page
+              .locator(".incoming-transfer-record details")
+              .evaluate((details) => (details as HTMLDetailsElement).open),
+            false,
+          );
           await page.getByTestId("activity-tab-pending").click();
           await page.getByTestId("activity-tab-history").click();
           await settle(page);
@@ -507,9 +1014,33 @@ try {
           assert.equal(jobCalls.filter((entry) => entry.method === "POST").length, creates);
           assert.equal(jobCalls.filter((entry) => entry.method === "DELETE").length, creates);
         }
+        await assertNoIncomingWalletCalls(page);
+        if (linked) assert.deepEqual(wallet, []);
         assert.deepEqual(external, []);
         assert.deepEqual(errors, []);
-        reports.push({ engine, mode, creates, ledger });
+        const geometry = unified
+          ? await page.evaluate(() =>
+              Object.fromEntries(
+                [
+                  ["source", ".incoming-transfers"],
+                  ["row", ".incoming-transfer-record"],
+                  ["summary", ".incoming-transfer-summary"],
+                ].map(([key, selector]) => {
+                  const rect = document.querySelector(selector ?? "")?.getBoundingClientRect();
+                  return [
+                    key,
+                    rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
+                  ];
+                }),
+              ),
+            )
+          : undefined;
+        if (geometry)
+          assert.ok(
+            geometry.summary && geometry.summary.height >= 44,
+            "native summary target height",
+          );
+        reports.push({ engine, mode, creates, ledger, wallet, ...(geometry ? { geometry } : {}) });
         await context.close();
       }, Promise.resolve());
     } finally {

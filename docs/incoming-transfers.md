@@ -4,17 +4,21 @@ Opening History for a saved Safe automatically observes one recent page of incom
 native and ERC-20 transfers. This is separate from imported multisig proposals and
 executions. It does not create approvals, establish balances or prove finality.
 
-The compact Received section shows three rows initially, with the remaining rows
-behind a local disclosure. Expanding it makes no request. Amounts use observed
+History interleaves the at-most-eight incoming transfers with existing multisig
+execution records, newest first within source-reported date groups. Missing and
+future execution dates remain explicit; submission dates do not replace them.
+Each incoming row expands locally without another request. Amounts use observed
 units; missing token decimals remain unknown. Token names, symbols and decimals
 are source-reported metadata. Exact values, contract addresses, transaction hashes,
-log or native-trace identities, dates and block numbers remain in Details.
+log or native-trace identities, dates and block numbers remain in the disclosure.
 
 ## Automatic reads and limits
 
 The reader runs only for selected, readable History with automatic imports enabled.
 Queue, individual proposal pages, Review, hidden tabs, busy states and open wallet
-or account dialogs do not start it. Leaving that context cancels its observer and
+or account dialogs do not start it. Exact incoming-transfer links use the same
+bounded incoming observation without starting an ordinary multisig import or
+unrelated token-metadata reads. Leaving that context cancels its observer and
 discards late results. Clearing automatic imports suppresses incoming reads too;
 the existing explicit resume control restores eligibility.
 
@@ -48,10 +52,21 @@ remain distinct; conflicting records are omitted, and advisory metadata conflict
 cannot change the underlying transfer. Unsupported, unavailable, empty and partial
 observations have different states. Source retrieval time is not execution time.
 
-This first slice is a separate recent section. Unified chronological History and
-stable incoming-transfer detail URLs remain follow-ups. Older transfers, NFTs and
-module executions are outside this reader. No missing record means zero activity,
-and no source claim replaces a checked onchain receipt.
+Incoming links identify the exact chain, Safe, transaction and log or native trace:
+
+```text
+/safes/<chain>/<safe>/transactions/history/incoming/<transaction-hash>/log/<index>
+/safes/<chain>/<safe>/transactions/history/incoming/<transaction-hash>/trace/root
+/safes/<chain>/<safe>/transactions/history/incoming/<transaction-hash>/trace/0,1
+```
+
+Reload, native new tabs and Back/Forward preserve that identity. Multiple logs,
+self-transfers and a multisig execution sharing one transaction hash remain
+separate records. Incoming references never become Safe proposal hashes or
+approval targets. A stable link does not guarantee retrieval: only the newest
+source page is searched, and an unavailable exact transfer has an explicit state.
+Older transfers, NFTs and module executions are outside this reader. No missing
+record means zero activity, and no source claim replaces a checked onchain receipt.
 
 ## Local verification
 

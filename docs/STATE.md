@@ -3,9 +3,9 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #84](https://github.com/paulbalaji/safu.biz/pull/84),
-source `b744c23d48c7c2f15b2dad3005762c8e185c3e08`, Worker
-`ae8e961f-e4a2-4452-b1e0-ce45cbab5a9a`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #85](https://github.com/paulbalaji/safu.biz/pull/85),
+source `9644b5ec76935ab1011b10e666434084b075426b`, Worker
+`b27a0a16-6615-4111-a5a3-1fe5146e6215`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
@@ -21,25 +21,66 @@ Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
 
-## Local incoming History
+## Released incoming History
 
-Incoming native/ERC-20 History is implemented locally through the existing paced
-private import jobs. It observes one newest-eight source page, shows three rows
-initially and keeps further rows/raw data in local disclosures. The thirty-second
-acquisition uses a bounded tab-memory cache, fifteen-minute successful freshness
-and one-minute failure cooldown; chooser/navigation/Clear cancellation and scope
-fences preserve prior observations. Source records never establish balances,
-approval or checked execution. Core/service/app tests, eighteen Chromium/WebKit
-contexts and an owned Worker/SQLite restart/cancellation fixture passed locally.
+The initial incoming native/ERC-20 reader shipped through PR #85 using the
+existing paced private import jobs. It observes one newest-eight source page,
+shows three rows initially and keeps further rows/raw data in local disclosures.
+The thirty-second acquisition uses a bounded tab-memory cache, fifteen-minute
+successful freshness and one-minute failure cooldown; chooser/navigation/Clear
+cancellation and scope fences preserve prior observations. Source records never
+establish balances, approval or checked execution.
+
 Independent boundary, integration, corrective and final assembly review passed.
-The reviewed changes were integrated onto current main without runtime differences;
-the complete local pipeline passed with 1,444 core, 947 app, 712 service, 141 CLI
-and 208 contract tests. Empty pages preserve partial coverage when records were
-omitted; the regression and independent precedence controls passed. Protected PR
-and exact-main checks, merge and rollout remain. This is separate from retained-archive qualification
-and does not retain incoming observations. See [the reader](incoming-transfers.md).
+The complete local release pipeline passed with 1,444 core, 947 app, 712 service,
+141 CLI and 208 contract tests, plus eighteen Chromium/WebKit contexts and an owned
+Worker/SQLite restart/cancellation fixture. All seven PR and exact-main checks,
+merge, deployment and protected readback passed. A five-request live acquisition
+returned eight valid transfer records from a source count of eleven, retaining
+multiple log identities in the same transaction and explicit partial coverage.
+Its temporary job acknowledged deletion. Empty pages preserve partial coverage
+when records were omitted; the regression and independent precedence controls
+passed. Incoming observations are not retained by the separately held proposal
+archive. See [the reader](incoming-transfers.md) and the local follow-up below.
+
+## Local unified History and incoming links
+
+The follow-up History view interleaves the existing multisig execution pages and
+at-most-eight incoming records by source-reported execution date. Unknown and
+future dates remain explicit; records sharing a transaction hash retain their
+separate log, trace or Safe proposal identities. Incoming rows have compact native
+disclosures and exact account/transaction/log-or-trace links. A cold link checks
+only the newest incoming page and never initiates an unrelated multisig import,
+token lookup or proposal action. Missing exact records have an explicit state.
+
+The original eighteen incoming-browser request ledgers remain unchanged; additional
+Chromium/WebKit journeys cover chronology, native links, reload, Back/Forward,
+new tabs, keyboard disclosure and held Safe-switch cancellation. The compact
+390px incoming rows measure about 68px, with source details behind a local
+disclosure and coverage status still visible. Full current-main local checks,
+tests and builds passed. Independent review found unrelated multisig empty-state
+copy on successful cold incoming links; five scoped display guards and positive
+cold-link regressions passed corrective review. The final app suite has 975 tests;
+thirty browser contexts use 234 API calls, preserving the previous 28-context
+222-call and original eighteen-context 102-call ledgers. Protected CI, merge,
+deployment and live readback remain separate.
+
+Native-popup qualification also reproduced a fixture document missing its injected
+clock and wallet probe. Incoming fixtures now anchor relative dates and job TTLs
+to the native clock and install an idempotent wallet probe in served HTML before
+app startup. Both engines retain the original request limits and native link
+clicks; negative controls catch calls made before the Node binding. Historical
+CI failures waiting for a new page remain recorded without a proven common cause.
 
 ## Held backend qualification
+
+Independent source-graph review found that the previous retained qualification
+producer exercised exact archive/admission components while omitting the full
+production Worker initialization graph and public Hono read handlers. Those runs
+remain component evidence. A final-source producer must retain the complete
+production graph and route existing public read cases through the real handlers,
+without increasing any workload, CPU or deadline limit. Production automatic
+retention and cold recovery require their separate live acceptance checks.
 
 The integrated workflow runtime passed both local 347-request retained archive
 profiles, including 21 critical operations, two process restarts and physical

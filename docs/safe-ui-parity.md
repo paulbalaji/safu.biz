@@ -49,8 +49,8 @@ compatibility or public-chain execution.
 | Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                                         | NFT holdings/transfers and position accounting                                                                   |
 | Contacts                        | Released local chain-aware address book                                                        | Shared/team book and cross-device synchronization                                                                |
 | Queue                           | Released imported proposals, audit timeline, inline details and visible queue freshness        | Arbitrary competing replacement workflow                                                                         |
-| History                         | Released imported multisig history with dates                                                  | Incoming transfers, module activity and broader history coverage                                                 |
-| Transaction and signature links | Released exact account/hash/owner routes                                                       | Independent cold retrieval is built but storage activation remains held                                          |
+| History                         | Released multisig and recent incoming history; locally built unified sequence and disclosures  | Unified release, module/NFT activity and broader history coverage                                                |
+| Transaction and signature links | Released account/hash/owner routes; locally built incoming log/trace links                     | Incoming-link release and independently retained cold retrieval                                                  |
 | Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input                       | Complex ABI argument authoring                                                                                   |
 | Batch builder                   | Released mixed two-to-eight-call composition and Builder import                                | Reusable payment/batch templates                                                                                 |
 | Approval collection             | Released EOA signing, checked file exchange and current quorum                                 | Durable multi-device coordination and automatic approved-hash/contract-owner support                             |
@@ -74,6 +74,14 @@ Worker `110d013b-38ca-4f40-8dc1-855d589e7d3c`, with protected readback recorded 
 `ae8e961f-e4a2-4452-b1e0-ce45cbab5a9a`, retaining PR #83 revert interpretation.
 All seven PR/exact-main checks and both-origin asset, live Safe/draft/token,
 protected runtime and warm-cache readbacks passed.
+PR #85 ships the initial incoming reader on source
+`9644b5ec76935ab1011b10e666434084b075426b`, Worker
+`b27a0a16-6615-4111-a5a3-1fe5146e6215`, after all seven PR/exact-main checks.
+A live bounded job returned eight valid records with distinct same-transaction
+logs and partial coverage, then acknowledged deletion. Both-origin assets and
+live Safe/draft/token, protected-runtime and warm-cache checks passed. Unified
+chronological presentation and incoming links have local and independent-review
+evidence; their own protected CI and rollout remain.
 
 The next core workflow gaps include durable coordination, simulation effects and
 useful position views. Each milestone needs a complete representative journey: initial state, successful action, refusal,

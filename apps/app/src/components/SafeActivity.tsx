@@ -18,16 +18,21 @@ import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.j
 import { useActivityEvidence, activityEvidenceKey } from "../use-activity-evidence.js";
 import { summarizeTransaction } from "../transaction-summary.js";
 import { useActivityDateNow } from "../use-activity-date-now.js";
-import {
-  historyDateRows,
-  sourceDate,
-  sourceDateDetails,
-  submissionAge,
-} from "../activity-dates.js";
+import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
 import { SafeActivityDetails } from "./SafeActivityDetails.js";
 import { TransactionTimeline } from "./TransactionTimeline.js";
 import { Icon } from "../Icon.js";
-import { IncomingTransfers } from "./IncomingTransfers.js";
+import {
+  IncomingTransfersView,
+  IncomingTransferRow,
+  useIncomingTransfers,
+} from "./IncomingTransfers.js";
+import { historyFeed, matchesIncomingReference, type HistoryRecord } from "../history-feed.js";
+import { incomingRoute } from "../account-routes.js";
+import {
+  safeTransferActivityReferenceKey,
+  type SafeTransferActivityReference,
+} from "@safu/core/safe-transfer-activity";
 import type { IncomingTransferLoader } from "../incoming-transfers.js";
 import "./SafeActivity.css";
 
@@ -46,6 +51,8 @@ interface Props {
   selectedKind?: TransactionKind | undefined;
   selectedHash?: SafeImportRow["proposal"]["safeTxHash"] | undefined;
   selectedOwner?: SafeImportPage["safe"] | undefined;
+  selectedIncoming?: SafeTransferActivityReference | undefined;
+  onSelectIncoming?(reference: SafeTransferActivityReference): void;
   tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
   onSelectKind?(kind: TransactionKind): void;
   onSelectTransaction?(
@@ -107,6 +114,8 @@ function ScopedSafeActivity({
   selectedKind: routedKind,
   selectedHash,
   selectedOwner,
+  selectedIncoming,
+  onSelectIncoming,
   tokenSnapshots,
   onSelectKind,
   onSelectTransaction,
@@ -132,9 +141,46 @@ function ScopedSafeActivity({
   incomingTransfersActive = true,
 }: Props) {
   const tabsId = useId();
-  const hasTabs = layout === "transactions" && selectedHash === undefined;
+  const hasTabs =
+    layout === "transactions" && selectedHash === undefined && selectedIncoming === undefined;
   const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
   const selectedKind = routedKind ?? localKind;
+  const incomingState = useIncomingTransfers({
+    scope,
+    load: incomingTransfers,
+    active:
+      layout === "transactions" &&
+      active &&
+      incomingTransfersActive &&
+      selectedKind === "history" &&
+      !selectedHash &&
+      !busy &&
+      !importing &&
+      !paused,
+  });
+  const incomingRows =
+    incomingState.kind === "ready" && incomingState.page.status === "ok"
+      ? incomingState.page.rows
+      : [];
+  const incomingKey =
+    selectedIncoming &&
+    selectedIncoming.chainId === scope.chainId &&
+    selectedIncoming.safe === scope.safe
+      ? safeTransferActivityReferenceKey(selectedIncoming)
+      : undefined;
+  const priorIncoming = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!incomingKey && priorIncoming.current) {
+      const target = Array.from(
+        document.querySelectorAll<HTMLAnchorElement>("[data-incoming-key]"),
+      ).find((link) => link.dataset.incomingKey === priorIncoming.current);
+      target?.focus();
+    }
+    priorIncoming.current = selectedIncoming
+      ? buildRoute(incomingRoute(selectedIncoming))
+      : undefined;
+  }, [incomingKey, selectedIncoming]);
+
   const dateNow = useActivityDateNow(
     active && layout === "transactions",
     selectedKind === "pending" && selectedHash === undefined,
@@ -161,6 +207,7 @@ function ScopedSafeActivity({
       importing ||
       paused ||
       selectedHash !== undefined ||
+      selectedIncoming !== undefined ||
       !onAutoContinue ||
       typeof IntersectionObserver === "undefined"
     )
@@ -214,6 +261,7 @@ function ScopedSafeActivity({
     layout,
     selectedKind,
     selectedHash,
+    selectedIncoming,
   ]);
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
   const localPage =
@@ -378,7 +426,7 @@ function ScopedSafeActivity({
           <code>{selectedHash}</code>
         </div>
       )}
-      {layout === "transactions" && !selectedHash && (
+      {layout === "transactions" && !selectedHash && !selectedIncoming && (
         <div className="safe-activity-tabs" role="tablist" aria-label="Transaction categories">
           {(["pending", "history"] as const).map((kind) => (
             <button
@@ -413,9 +461,10 @@ function ScopedSafeActivity({
             >
               {kind === "pending" ? "Queue" : "History"}
               <span
-                aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained records`}
+                aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained multisig records`}
               >
                 {displayed.filter((item) => item.page.kind === kind).length}
+                {kind === "history" ? " multisig" : ""}
               </span>
             </button>
           ))}
@@ -450,11 +499,25 @@ function ScopedSafeActivity({
                   : left.row.proposal.safeTxHash.localeCompare(right.row.proposal.safeTxHash)
               : 0,
           );
-        const datedRows =
+        const feed =
           kind === "history" && layout === "transactions" && !selectedHash
-            ? historyDateRows(orderedRows, ({ row }) => row.source.executionDate, dateNow)
-            : orderedRows.map((row) => ({ row, group: "", heading: "" }));
-        const rows = datedRows.map((item) => item.row);
+            ? historyFeed(
+                selectedIncoming ? [] : orderedRows,
+                incomingRows.filter(
+                  (transfer) =>
+                    !selectedIncoming ||
+                    (incomingKey !== undefined &&
+                      matchesIncomingReference(scope, transfer, selectedIncoming)),
+                ),
+                dateNow,
+              )
+            : orderedRows.map(({ row, page }) => ({
+                row: { kind: "multisig", row, page } satisfies HistoryRecord,
+                group: "",
+                heading: "",
+              }));
+        const rows = orderedRows;
+        const datedRows = feed;
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
         const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
         const next = failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0);
@@ -475,7 +538,13 @@ function ScopedSafeActivity({
             <div
               className={layout === "transactions" ? "sr-only" : "safe-activity-category-heading"}
             >
-              <h3>{kind === "pending" ? "Imported proposals" : "Recent multisig history"}</h3>
+              <h3>
+                {kind === "pending"
+                  ? "Imported proposals"
+                  : layout === "transactions"
+                    ? "Recent History"
+                    : "Recent multisig history"}
+              </h3>
               <span className="quiet-badge">
                 {kind === "pending" ? "Pending when imported" : "Source reports"}
               </span>
@@ -483,53 +552,129 @@ function ScopedSafeActivity({
             {kind === "history" &&
               layout === "transactions" &&
               !selectedHash &&
-              incomingTransfers && (
-                <IncomingTransfers
+              (incomingTransfers || selectedIncoming) && (
+                <IncomingTransfersView
+                  state={incomingState}
                   scope={scope}
-                  active={
-                    active &&
-                    incomingTransfersActive &&
-                    selectedKind === "history" &&
-                    !busy &&
-                    !importing &&
-                    !paused
-                  }
-                  load={incomingTransfers}
                   currency={currency}
+                  hideRows
                 />
               )}
-            {failure && failure.status !== "ok" && (
+            {kind === "history" && selectedIncoming && (
+              <>
+                <a
+                  href={buildRoute(safeRoute(scope, "transactions", "history"))}
+                  onClick={(event) => {
+                    if (
+                      !onSelectTransaction ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    onSelectTransaction("history");
+                  }}
+                >
+                  ← All History
+                </a>
+                {feed.length === 0 && (
+                  <div
+                    className="transaction-unavailable"
+                    data-testid="incoming-unavailable"
+                    role="status"
+                  >
+                    <h3>
+                      {incomingState.kind === "loading"
+                        ? "Looking in the newest incoming page…"
+                        : "Incoming transfer not available here"}
+                    </h3>
+                    <p>
+                      {incomingState.kind === "ready" && incomingState.page.status === "ok"
+                        ? "This exact transfer is not in the newest observed source page. Older pages are not searched."
+                        : "No matching source observation is available yet. Only the newest incoming page is checked when this context is eligible."}
+                    </p>
+                    <code>{buildRoute(incomingRoute(selectedIncoming))}</code>
+                  </div>
+                )}
+              </>
+            )}
+            {!selectedIncoming && failure && failure.status !== "ok" && (
               <p className="safe-activity-status" role="status">
                 {unavailable[failure.status]}
               </p>
             )}
-            {!latest && (
+            {!selectedIncoming && !latest && (
               <p className="safe-activity-status">
-                {failure ? "This category was not imported." : "Transactions not imported."}
+                {kind === "history"
+                  ? "Multisig history not imported."
+                  : failure
+                    ? "This category was not imported."
+                    : "Transactions not imported."}
               </p>
             )}
-            {rejected > 0 && (
+            {!selectedIncoming && rejected > 0 && (
               <p className="safe-activity-status">
                 {rejected} invalid source {rejected === 1 ? "record was" : "records were"} omitted.
               </p>
             )}
-            {duplicates > 0 && (
+            {!selectedIncoming && duplicates > 0 && (
               <p className="safe-activity-status">
                 {duplicates} duplicate source {duplicates === 1 ? "record was" : "records were"}{" "}
                 omitted.
               </p>
             )}
-            {latest && rows.length === 0 && (
+            {!selectedIncoming && latest && rows.length === 0 && (
               <p className="safe-activity-status">
                 No {kind === "pending" ? "proposals" : "multisig records"} in the retained source
                 pages.
               </p>
             )}
-            {layout === "transactions" && rows.length > 0 && !selectedHash && (
+            {layout === "transactions" && feed.length > 0 && !selectedHash && (
               <p className="safe-activity-date-note">Source dates · local time</p>
             )}
             <ol className="safe-activity-list">
-              {rows.flatMap(({ row, page }, rowIndex) => {
+              {feed.flatMap(({ row: record, group: dateGroup, heading }, rowIndex) => {
+                if (record.kind === "incoming") {
+                  const transfer = record.transfer;
+                  const element = (
+                    <IncomingTransferRow
+                      key={`incoming:${transfer.transactionHash}:${transfer.identity.kind}:${transfer.identity.kind === "log" ? transfer.identity.logIndex : transfer.identity.traceAddress.join(",")}`}
+                      row={transfer}
+                      scope={scope}
+                      currency={currency}
+                      selected={selectedIncoming !== undefined}
+                      onSelect={(reference, event) => {
+                        if (
+                          !onSelectIncoming ||
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        )
+                          return;
+                        event.preventDefault();
+                        onSelectIncoming(reference);
+                      }}
+                    />
+                  );
+                  return heading && dateGroup !== datedRows[rowIndex - 1]?.group
+                    ? [
+                        <li
+                          key={`date-${dateGroup}`}
+                          className="safe-activity-date-divider"
+                          role="presentation"
+                        >
+                          <h3>{heading}</h3>
+                        </li>,
+                        element,
+                      ]
+                    : [element];
+                }
+                const { row, page } = record;
                 const feedback =
                   reviewFeedback?.chainId === scope.chainId &&
                   reviewFeedback.safe === scope.safe &&
@@ -918,20 +1063,23 @@ function ScopedSafeActivity({
               })}
             </ol>
             <div className="safe-activity-page-actions">
-              {!selectedHash && next !== null && failure?.status !== "unsupported" && (
-                <button
-                  ref={(button) => {
-                    moreButtons.current[kind] = button;
-                  }}
-                  className="text-button"
-                  data-testid={`continue-safe-activity-${kind}`}
-                  disabled={busy || importing || paused}
-                  onClick={() => onContinue(kind, next)}
-                >
-                  {latest ? "More" : "Import"}{" "}
-                  {kind === "pending" ? "proposals" : "multisig history"}
-                </button>
-              )}
+              {!selectedHash &&
+                !selectedIncoming &&
+                next !== null &&
+                failure?.status !== "unsupported" && (
+                  <button
+                    ref={(button) => {
+                      moreButtons.current[kind] = button;
+                    }}
+                    className="text-button"
+                    data-testid={`continue-safe-activity-${kind}`}
+                    disabled={busy || importing || paused}
+                    onClick={() => onContinue(kind, next)}
+                  >
+                    {latest ? "More" : "Import"}{" "}
+                    {kind === "pending" ? "proposals" : "multisig history"}
+                  </button>
+                )}
               {latest?.hasMore && latest.nextOffset === null && (
                 <p className="safe-activity-status">
                   More records exist. The {SAFE_IMPORT_LIMITS.pages}-page import limit has been

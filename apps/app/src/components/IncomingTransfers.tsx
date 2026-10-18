@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { formatUnits } from "viem";
-import type {
-  SafeTransferActivityPage,
-  SafeTransferActivityQuery,
-  SafeTransferActivityRow,
+import {
+  safeTransferActivityReferenceSchema,
+  type SafeTransferActivityReference,
+  type SafeTransferActivityPage,
+  type SafeTransferActivityQuery,
+  type SafeTransferActivityRow,
 } from "@safu/core/safe-transfer-activity";
+import { buildRoute, incomingRoute } from "../account-routes.js";
 import { assetBalanceLabel } from "../asset-format.js";
 import { IncomingTransferController, type IncomingTransferLoader } from "../incoming-transfers.js";
+import { Icon } from "../Icon.js";
 import { AddressIdentity } from "./AddressIdentity.js";
 import "./IncomingTransfers.css";
 
@@ -24,7 +28,7 @@ export interface IncomingTransfersProps {
   transactionUrl?(transactionHash: string): string | undefined;
 }
 
-type ViewState =
+export type IncomingTransferViewState =
   | { kind: "idle" | "loading" | "error" }
   | { kind: "ready"; page: SafeTransferActivityPage; stale: boolean; refreshing: boolean };
 
@@ -90,37 +94,69 @@ function sourceTime(date: string) {
   }).format(Date.parse(date));
 }
 
-function IncomingTransferRow({
+export function IncomingTransferRow({
   row,
   scope,
   currency,
   transactionUrl,
+  selected = false,
+  onSelect,
 }: {
   row: SafeTransferActivityRow;
   scope: SafeTransferActivityQuery;
   currency?: NativeCurrency | undefined;
   transactionUrl?: IncomingTransfersProps["transactionUrl"];
+  selected?: boolean;
+  onSelect?(reference: SafeTransferActivityReference, event: MouseEvent<HTMLAnchorElement>): void;
 }) {
+  const reference = safeTransferActivityReferenceSchema.safeParse({
+    chainId: scope.chainId,
+    safe: scope.safe,
+    transactionHash: row.transactionHash,
+    identity: row.identity,
+  });
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (selected) details.current?.querySelector("summary")?.focus();
+  }, [selected]);
   const selectedCurrency = currency?.chainId === scope.chainId ? currency : undefined;
   const amount = displayAmount(row, selectedCurrency);
   const exact = exactAmount(row, selectedCurrency);
   const link = safeTransactionUrl(transactionUrl, row.transactionHash);
   const self = row.from === scope.safe;
   return (
-    <li data-testid="incoming-transfer-row">
-      <div className="incoming-transfer-summary">
-        <strong>{amount}</strong>
-        <span>{self ? "Self-transfer" : "Received from"}</span>
-        <AddressIdentity
-          chainId={scope.chainId}
-          address={row.from}
-          compact
-          testId="incoming-transfer-sender"
-        />
-        <time dateTime={row.executionDate}>{sourceTime(row.executionDate)}</time>
-      </div>
-      <details className="incoming-transfer-details">
-        <summary>Details</summary>
+    <li className="incoming-transfer-record" data-testid="incoming-transfer-row">
+      <details className="incoming-transfer-details" ref={details} open={selected || undefined}>
+        <summary className="incoming-transfer-summary">
+          <strong>
+            {reference.success ? (
+              <a
+                href={buildRoute(incomingRoute(reference.data))}
+                data-testid="open-incoming-transfer"
+                data-incoming-key={buildRoute(incomingRoute(reference.data))}
+                aria-label={`Received ${amount}; ${row.identity.kind === "log" ? `log ${row.identity.logIndex}` : `trace ${row.identity.traceAddress.join(",") || "root"}`}`}
+                onClick={(event) => onSelect?.(reference.data, event)}
+              >
+                {amount}
+              </a>
+            ) : (
+              amount
+            )}
+          </strong>
+          <span className="incoming-transfer-from">
+            <span>{self ? "Self-transfer" : "Received from"}</span>
+            <AddressIdentity
+              chainId={scope.chainId}
+              address={row.from}
+              compact
+              testId="incoming-transfer-sender"
+            />
+          </span>
+          <time dateTime={row.executionDate}>{sourceTime(row.executionDate)}</time>
+          <span className="incoming-transfer-chevron" aria-hidden="true">
+            <Icon name="chevronDown" />
+          </span>
+        </summary>
         {exact && <p>{exact}</p>}
         <p>
           Exact raw value <code>{row.value}</code>
@@ -131,6 +167,12 @@ function IncomingTransferRow({
           </p>
         )}
         <p>Source-reported block {row.blockNumber}</p>
+        <p>
+          Source-reported execution: <time dateTime={row.executionDate}>{row.executionDate}</time>
+        </p>
+        <p>
+          Recipient <code>{row.to}</code>
+        </p>
         <p>
           {row.identity.kind === "log"
             ? `Log index ${row.identity.logIndex}`
@@ -162,18 +204,16 @@ function IncomingTransferRow({
   );
 }
 
-export function IncomingTransfers(props: IncomingTransfersProps) {
-  return <ScopedIncomingTransfers key={`${props.scope.chainId}:${props.scope.safe}`} {...props} />;
-}
-
-function ScopedIncomingTransfers({
+export function useIncomingTransfers({
   scope,
   active,
   load,
-  currency,
-  transactionUrl,
-}: IncomingTransfersProps) {
-  const [state, setState] = useState<ViewState>({ kind: "idle" });
+}: {
+  scope: SafeTransferActivityQuery;
+  active: boolean;
+  load?: IncomingTransferLoader | undefined;
+}): IncomingTransferViewState {
+  const [state, setState] = useState<IncomingTransferViewState>({ kind: "idle" });
   const [foreground, setForeground] = useState(
     () => typeof document === "undefined" || document.visibilityState !== "hidden",
   );
@@ -193,7 +233,7 @@ function ScopedIncomingTransfers({
   }, []);
 
   useEffect(() => {
-    if (!active || !foreground) return;
+    if (!active || !foreground || !load) return;
     let closed = false;
     const query = { chainId: scope.chainId, safe: scope.safe };
     const current = controller.current.current(query);
@@ -223,14 +263,7 @@ function ScopedIncomingTransfers({
     };
   }, [active, foreground, load, scope.chainId, scope.safe]);
 
-  return (
-    <IncomingTransfersView
-      state={state}
-      scope={scope}
-      currency={currency}
-      transactionUrl={transactionUrl}
-    />
-  );
+  return state;
 }
 
 export function IncomingTransfersView({
@@ -238,41 +271,90 @@ export function IncomingTransfersView({
   scope,
   currency,
   transactionUrl,
+  hideRows = false,
 }: {
-  state: ViewState;
+  hideRows?: boolean;
+  state: IncomingTransferViewState;
   scope: SafeTransferActivityQuery;
   currency?: NativeCurrency | undefined;
   transactionUrl?: IncomingTransfersProps["transactionUrl"];
 }) {
   const page = state.kind === "ready" ? state.page : undefined;
   const rows = page?.status === "ok" ? page.rows : [];
-  return (
-    <section className="incoming-transfers" aria-labelledby="incoming-transfers-heading">
-      <div className="incoming-transfers-heading">
-        <h3 id="incoming-transfers-heading">Received</h3>
-        <span className="quiet-badge">Source · newest 8</span>
-      </div>
-      <p className="incoming-transfers-status" role="status" aria-live="polite">
-        {state.kind === "loading"
+  const status =
+    state.kind === "idle"
+      ? "Incoming transfers have not been observed in this context."
+      : state.kind === "loading"
+        ? "Loading incoming transfers…"
+        : state.kind === "error"
+          ? "Incoming transfers are unavailable. Existing History is unchanged."
+          : state.kind === "ready" && state.refreshing
+            ? "Showing the last source page while checking for a newer observation."
+            : state.kind === "ready" && state.stale
+              ? "Showing the last successful source page; a recent refresh did not complete."
+              : page?.status !== undefined && page.status !== "ok"
+                ? sourceStatus[page.status]
+                : page?.partial
+                  ? "This source page is partial; some rows were omitted or more records exist."
+                  : page?.status === "ok" && rows.length === 0
+                    ? "No incoming native or ERC-20 transfers in this bounded source page."
+                    : "";
+  const compactStatus =
+    state.kind === "ready"
+      ? state.refreshing
+        ? "Incoming · Previous page; updating"
+        : state.stale
+          ? "Incoming · Previous page; refresh incomplete"
+          : state.page.status !== "ok"
+            ? sourceStatus[state.page.status]
+            : state.page.partial
+              ? "Incoming · Partial source page"
+              : state.page.rows.length === 0
+                ? "Incoming · None in newest source page"
+                : "Incoming · Newest source page"
+      : state.kind === "idle"
+        ? "Incoming not yet observed"
+        : state.kind === "loading"
           ? "Loading incoming transfers…"
-          : state.kind === "error"
-            ? "Incoming transfers are unavailable. Existing History is unchanged."
-            : state.kind === "ready" && state.refreshing
-              ? "Showing the last source page while checking for a newer observation."
-              : state.kind === "ready" && state.stale
-                ? "Showing the last successful source page; a recent refresh did not complete."
-                : page?.status !== undefined && page.status !== "ok"
-                  ? sourceStatus[page.status]
-                  : page?.partial
-                    ? "This source page is partial; some rows were omitted or more records exist."
-                    : page?.status === "ok" && rows.length === 0
-                      ? "No incoming native or ERC-20 transfers in this bounded source page."
-                      : ""}
+          : "Incoming source unavailable";
+  return (
+    <section
+      className={`incoming-transfers${hideRows ? " incoming-transfers-compact" : ""}`}
+      aria-label={hideRows ? "Incoming source" : undefined}
+      aria-labelledby={hideRows ? undefined : "incoming-transfers-heading"}
+    >
+      {!hideRows && (
+        <div className="incoming-transfers-heading">
+          <h3 id="incoming-transfers-heading">Received</h3>
+          <span className="quiet-badge">Source · newest 8</span>
+        </div>
+      )}
+      <p className="incoming-transfers-status" role="status" aria-live="polite">
+        {hideRows ? compactStatus : status}
       </p>
-      {rows.length > 0 && (
+      {page && (
+        <details className="incoming-transfer-details" data-testid="incoming-source-details">
+          <summary>{hideRows ? "Source" : "Source observation"}</summary>
+          {hideRows && status && <p>{status}</p>}
+          <p>
+            Newest source page · retrieved{" "}
+            <time dateTime={page.retrievedAt}>{page.retrievedAt}</time>
+          </p>
+          <p>
+            {page.examined} examined · {page.rejected} rejected · {page.unsupported} unsupported ·{" "}
+            {page.duplicates} duplicates · {page.conflicts} conflicts
+          </p>
+          <p>
+            {page.hasMore
+              ? "More incoming source records exist; older incoming pages are not fetched."
+              : "No further records reported for this observation."}
+          </p>
+        </details>
+      )}
+      {!hideRows && rows.length > 0 && (
         <>
           <ul className="incoming-transfer-list" aria-label="Recent incoming transfers">
-            {rows.slice(0, 3).map((row) => (
+            {rows.map((row) => (
               <IncomingTransferRow
                 key={transferKey(row)}
                 row={row}
@@ -282,22 +364,6 @@ export function IncomingTransfersView({
               />
             ))}
           </ul>
-          {rows.length > 3 && (
-            <details className="incoming-transfer-more">
-              <summary>Show all {rows.length} received transfers</summary>
-              <ul className="incoming-transfer-list" aria-label="Additional incoming transfers">
-                {rows.slice(3).map((row) => (
-                  <IncomingTransferRow
-                    key={transferKey(row)}
-                    row={row}
-                    scope={scope}
-                    currency={currency}
-                    transactionUrl={transactionUrl}
-                  />
-                ))}
-              </ul>
-            </details>
-          )}
         </>
       )}
     </section>
