@@ -66,7 +66,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       experience. Users should discover proposals, approvals and history
       automatically; portable files also bootstrap another instance. Build on the
       existing full-payload publication/discovery path and retained evidence work,
-      preserving their activation gates. An empty independent instance must recover
+      preserving their activation gates. The first remote retained profile passed
+      with CPU at most 215 ms. The metadata profile completed all 347 requests but
+      failed the unchanged 250 ms CPU gate: fourteen observations exceeded it,
+      peaking at 1,165 ms. Both runs cleaned up and left production unchanged.
+      Replace full-archive reads with bounded selected-record projections and
+      metadata-only deletion before requalification; activation remains held.
+      An empty independent instance must recover
       the same published proposal/signature bytes from public chain data without
       the original Safu server, browser or private database; a verified export can
       accelerate that rebuild. Prove cursor/reorg recovery, restart/resume,

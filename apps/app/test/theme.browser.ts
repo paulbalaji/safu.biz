@@ -108,6 +108,51 @@ const apiReads: ApiRead[] = [];
 const walletCalls: Array<{ engine: string; scenario: string; method: string }> = [];
 const errors: string[] = [];
 const results: unknown[] = [];
+const expectedDiagnostics: Array<{ scenario: string; kind: string }> = [];
+const screenshotPages = new WeakSet<Page>();
+const screenshotCspCounts = new WeakMap<Page, number>();
+const screenshotCspMessage =
+  "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.";
+
+function observeConsole(page: Page, scenario: string) {
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    const location = message.location();
+    if (
+      text === "Failed to load resource: the server responded with a status of 404 (Not Found)" &&
+      location.url.startsWith(`${origin}/api/token-discovery?`)
+    ) {
+      const url = new URL(location.url);
+      if (
+        url.searchParams.size === 2 &&
+        url.searchParams.get("chainId") === "31337" &&
+        url.searchParams.get("safe") === safe
+      ) {
+        assert.ok(expectedDiagnostics.length < 128);
+        expectedDiagnostics.push({ scenario, kind: "controlled-unsupported-token-discovery" });
+        return;
+      }
+    }
+    // Playwright 1.63 WebKit injects literal `body {}` to synchronize screenshots.
+    // The unchanged production CSP blocks it. Assert and record exactly one such
+    // diagnostic per screenshot; stylesheet failures elsewhere remain fatal.
+    if (
+      page.context().browser()?.browserType().name() === "webkit" &&
+      screenshotPages.has(page) &&
+      text === screenshotCspMessage &&
+      location.url === page.url() &&
+      location.lineNumber === 0 &&
+      location.columnNumber === 0
+    ) {
+      assert.ok(expectedDiagnostics.length < 128);
+      expectedDiagnostics.push({ scenario, kind: "playwright-webkit-screenshot-style-blocked" });
+      screenshotCspCounts.set(page, (screenshotCspCounts.get(page) ?? 0) + 1);
+      return;
+    }
+    errors.push(`${scenario}: console ${text.slice(0, 300)}`);
+  });
+}
 
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -169,22 +214,41 @@ async function assertInsideViewport(page: Page, label: string, locators: readonl
 
 async function screenshot(page: Page, name: string) {
   await twoFrames(page);
-  await page.screenshot({ path: resolve(outputDirectory, `${name}.png`), fullPage: true });
+  const before = screenshotCspCounts.get(page) ?? 0;
+  screenshotPages.add(page);
+  try {
+    await page.screenshot({ path: resolve(outputDirectory, `${name}.png`), fullPage: true });
+    await twoFrames(page);
+  } finally {
+    screenshotPages.delete(page);
+  }
+  assert.equal(
+    (screenshotCspCounts.get(page) ?? 0) - before,
+    page.context().browser()?.browserType().name() === "webkit" ? 1 : 0,
+    "Only WebKit's one known screenshot synchronization stylesheet is blocked",
+  );
 }
 
 async function focusThemeToggle(page: Page) {
-  const anchor = page.locator(".header-about");
+  const anchor = page.getByTestId("connect-wallet");
+  assert.equal(await anchor.isVisible(), true);
   await anchor.focus();
   assert.equal(
     await anchor.evaluate((element) => document.activeElement === element),
     true,
-    "The preceding header link is the deliberate keyboard navigation anchor",
+    "The visible next header control is the deliberate keyboard navigation anchor",
   );
-  await page.keyboard.press("Tab");
+  // macOS WebKit uses Option+Tab for all-control navigation with its default
+  // preferences: https://developer.apple.com/documentation/webkit/wkpreferences/tabfocuseslinks
+  const key =
+    process.platform === "darwin" && page.context().browser()?.browserType().name() === "webkit"
+      ? "Alt+Shift+Tab"
+      : "Shift+Tab";
+  await page.keyboard.press(key);
   assert.equal(
     await page.evaluate(() => document.activeElement?.classList.contains("theme-toggle") ?? false),
     true,
-    "One native Tab from the preceding header link reaches the theme control",
+    "One native backward keyboard traversal reaches the theme control",
   );
   assert.equal(
     await page.locator(".theme-toggle").evaluate((element) => element.matches(":focus-visible")),
@@ -442,10 +506,7 @@ async function primaryCase(browser: Browser, engine: string, width: number) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(`${scenario}: ${error.message}`));
-  page.on("console", (message) => {
-    if (message.type() === "error")
-      errors.push(`${scenario}: console ${message.text().slice(0, 300)}`);
-  });
+  observeConsole(page, scenario);
   try {
     const bootstrapResponse = page.waitForResponse((response) =>
       response.url().endsWith("/assets/theme.js"),
@@ -555,6 +616,7 @@ async function blockedStorageCase(browser: Browser, engine: string) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(`${scenario}: ${error.message}`));
+  observeConsole(page, scenario);
   try {
     await page.goto(origin);
     assert.equal((await firstTheme(page)).theme, "dark");
@@ -617,6 +679,7 @@ try {
         themeAssetRequests: assetRequests.filter((path) => path === "/assets/theme.js").length,
         externalRequests: 0,
         errors,
+        expectedDiagnostics,
       },
       null,
       2,
