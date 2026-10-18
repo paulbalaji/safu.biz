@@ -51,6 +51,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
+      Compare Overview, Queue/History, expanded transaction details, Review,
+      audit timelines, account switching, dialogs and mobile states against
+      current public Safe captures and upstream workflow documentation. Record
+      screenshot-backed gaps and prioritize a coherent spacing, typography,
+      surface, focus, hover and disclosure system. The reported claimRewards
+      view needs compact address controls, bounded raw-byte disclosure, stronger
+      summary/action hierarchy and a balanced details/audit layout. Preserve exact
+      signed bytes and evidence access without making them the default reading
+      experience. Use independent model critiques where available, then verify
+      the implemented journey at desktop/mobile sizes in both themes and browser
+      engines. Existing source inventory is not rendered parity acceptance.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
