@@ -330,7 +330,10 @@ export function TrackedTokens({
           </div>
         </td>
         <td>
-          <div className="tracked-token-balance" data-testid="native-asset-balance">
+          <div
+            className={`tracked-token-balance${nativeSnapshot ? "" : " token-balance-status"}`}
+            data-testid="native-asset-balance"
+          >
             {nativeSnapshot
               ? `${assetBalanceLabel(nativeSnapshot.balance, nativeAsset.currency.nativeCurrencyDecimals)} ${nativeAsset.currency.nativeCurrencySymbol}`
               : nativeAsset.status === "loading"
@@ -545,7 +548,7 @@ export function TrackedTokens({
                     </td>
                     <td>
                       <div
-                        className="tracked-token-balance"
+                        className={`tracked-token-balance${usable ? "" : " token-balance-status"}`}
                         data-testid={tracked ? "token-balance" : "suggested-token-balance"}
                       >
                         {snapshot && snapshot.balance !== null && snapshot.decimals !== null

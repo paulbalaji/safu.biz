@@ -1101,6 +1101,11 @@ function ScopedSafeActivity({
                               },
                               now: dateNow,
                             }}
+                          />
+                          <div
+                            className="safe-activity-row-actions"
+                            role="group"
+                            aria-label="Transaction actions"
                           >
                             {sendAgain && (
                               <button
@@ -1130,7 +1135,7 @@ function ScopedSafeActivity({
                                   Reject on-chain
                                 </button>
                               )}
-                          </TransactionTimeline>
+                          </div>
                           {row.approvalCandidates.length > 0 && (
                             <details
                               className="transaction-candidate-details"

@@ -284,7 +284,10 @@ const server = createServer(async (request, response) => {
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
     const file = resolve(
       dist,
-      pathname.startsWith("/assets/") || pathname === "/favicon.svg"
+      pathname.startsWith("/assets/") ||
+        pathname === "/fonts/geist-sans.woff2" ||
+        pathname === "/fonts/geist-mono.woff2" ||
+        pathname === "/favicon.svg"
         ? `.${pathname}`
         : "index.html",
     );
@@ -297,7 +300,9 @@ const server = createServer(async (request, response) => {
           ? "text/css"
           : extname(file) === ".svg"
             ? "image/svg+xml"
-            : "text/html",
+            : extname(file) === ".woff2"
+              ? "font/woff2"
+              : "text/html",
     );
     response.setHeader("Cache-Control", "no-store");
     const body = await readFile(file);

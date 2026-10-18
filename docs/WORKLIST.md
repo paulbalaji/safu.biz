@@ -51,17 +51,62 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Remove redundant approximation prefixes from portfolio values, balances
+- [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
+      Compare Overview, Queue/History, expanded transaction details, Review,
+      audit timelines, account switching, dialogs and mobile states against
+      current public Safe captures and upstream workflow documentation. Record
+      screenshot-backed gaps and prioritize a coherent spacing, typography,
+      surface, focus, hover and disclosure system. The reported claimRewards
+      view needs compact address controls, bounded raw-byte disclosure, stronger
+      summary/action hierarchy and a balanced details/audit layout. Preserve exact
+      signed bytes and evidence access without making them the default reading
+      experience. Use independent model critiques where available, then verify
+      the implemented journey at desktop/mobile sizes in both themes and browser
+      engines. Existing source inventory is not rendered parity acceptance.
+      Four independent model critiques are now recorded, alongside loaded public
+      Safe captures of desktop Overview, Queue, History, Assets and Settings,
+      expanded claimRewards details and mobile Overview. The attempted mobile
+      Queue screenshot caught a loading splash and is excluded from parity proof.
+      The candidate bounds long decoded values behind exact-data disclosures and
+      separates transaction actions from Activity's audit timeline. Next compare
+      Review's sharing/publication controls, disclosure names, History filters
+      and submission-panel density while preserving warnings and primary actions.
+- [ ] Keep the shell stable when switching saved Safes. Preserve the header,
+      sidebar, navigation and workspace geometry while the new account loads;
+      update identity and content without a whole-page loading flash. Keep old
+      account data non-actionable, cancel superseded reads, preserve approval-loss
+      confirmation and prove rapid switching, Back/Forward and failed reads.
+      The candidate keeps the shell mounted and clears account-specific content
+      while new reads settle. Both browser engines passed rapid switching,
+      Back/Forward and failure cases. Global submitted-transaction references
+      remain visible with their original account and network after switching;
+      governance, automatic execution and the owned Anvil/Worker smoke passed.
+      Release and live verification remain pending in PR #103.
+- [x] Remove unused local Safu worktrees without losing unfinished source.
+      Removed 250 inactive trees and retained nine active or qualification-bound
+      trees. Recovery refs preserve every removed head; verified binary patches
+      and untracked-source backups preserve all eleven dirty trees under
+      `/Users/pbio/.local/share/safu/worktree-cleanup/2026-10-18-inactive`.
+      Independent restoration and final inventory checks passed. The separate
+      original `/Users/pbio/work/safu` repository was left intact.
+- [x] Remove redundant approximation prefixes from portfolio values, balances
       and compact transaction amounts. Keep the estimated-value label and exact
       amounts in existing details and signed fields, plus meaningful tiny-value
-      limits. Implemented locally with dark mode; browser checks and release pending.
-- [ ] Add dark mode as the default, retaining the current Safu palette as an
+      limits. PR #102 is deployed as Worker
+      `29c3f0a9-0213-420b-8aa9-15b5456f3827`; all sixteen PR/main checks,
+      controlled theme/Overview cases and both-engine live checks passed.
+- [x] Add dark mode as the default, retaining the current Safu palette as an
       explicit light mode. Persist the user's choice, apply it before first paint
       without a light flash, and keep the control accessible and compact. Verify
       both palettes across Overview, Assets, Queue/History, Review, Settings,
       dialogs, wallet icons, loading/error states and mobile navigation, including
       contrast, keyboard focus and unavailable browser storage. Coordinate with
       the open-font styling pass; neither theme changes transaction semantics.
+      PR #102 shipped the palettes and compact header control. Ten controlled
+      theme cases and the existing 58 Overview cases passed; live Chromium and
+      WebKit confirmed default dark, persisted light and request-free toggles.
+      Fingerprinted JavaScript/CSS remained zero-transfer on warm visits; the
+      stable theme bootstrap revalidated. Font selection remains separate.
 - [ ] Make Safu's own independently rebuildable index the normal coordination
       experience. Users should discover proposals, approvals and history
       automatically; portable files also bootstrap another instance. Build on the
@@ -72,6 +117,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       peaking at 1,165 ms. Both runs cleaned up and left production unchanged.
       Replace full-archive reads with bounded selected-record projections and
       metadata-only deletion before requalification; activation remains held.
+      Keep archive/admission resources absent on routine releases until that
+      qualification passes. Before the first activation, review the durable
+      default-on config and corresponding release-guard change together. After
+      independent live acceptance, commit that activated state before unfreezing
+      routine releases; an unset shell variable must never hide retained data on
+      a later release. Rollback must preserve namespace identities and evidence.
       An empty independent instance must recover
       the same published proposal/signature bytes from public chain data without
       the original Safu server, browser or private database; a verified export can
@@ -797,6 +848,11 @@ the 24 browser cases now include zero, dust and large native balances.
       branch-shared browser cache; evaluate a trusted immutable Depot snapshot
       only through a separately reviewed miss/hit experiment. See
       [Depot CI cost and setup](depot-costs.md).
+      PR #102 passed in 289 seconds; exact main took 469 seconds, including one
+      253-second WebKit download. Prepare a trusted versioned browser image with
+      exact Playwright revisions and strict local inventory checks, preserving
+      all 61 commands and 69 gates. Prove writer isolation and measure cold/warm
+      startup, total runner seconds and storage before replacing download steps.
 
 ## Cost controls and typography
 
@@ -825,6 +881,15 @@ the 24 browser cases now include zero, dust and large native balances.
       controls. Check O/0, I/l/1, exact addresses/amounts, tabular figures, disabled
       code ligatures, fallback coverage, loading shifts and transferred bytes in
       both browser engines. Keep third-party licenses and exact upstream pins.
+      The current-dark-theme Geist candidate self-hosts the two unmodified OFL
+      fonts, replaces remaining Arial shorthands and improves heading weights and
+      small-label readability. All 1,147 App tests, full checks and seven builds
+      pass. Actual Chromium/WebKit theme and 58-case Overview campaigns passed;
+      the two font responses matched the pinned bytes. Three affected fixture
+      server campaigns also passed after serving local WOFF2 correctly. The cold
+      font pair adds 141,356 bytes. Whole-hydration layout shifts were observed,
+      with no font-causal or performance improvement claim; live cache behavior
+      and release remain pending. This candidate is not deployed.
 - [ ] Refine the common styling with readable small type, consistent weights,
       focus/hover states and clearer interactive borders while preserving Safu's
       green/cream/lime identity. Fix undefined font tokens and hardcoded font

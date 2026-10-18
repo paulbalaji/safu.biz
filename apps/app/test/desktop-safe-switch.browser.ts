@@ -73,6 +73,28 @@ const accepted = JSON.stringify({
   transactionHash: numberToHex(777, { size: 32 }),
 });
 const requests: { scenario: string; path: string; address: string | null }[] = [];
+interface HeldSafeRead {
+  address: string;
+  started: Promise<void>;
+  release(): void;
+}
+const heldSafeReads = new Map<
+  string,
+  HeldSafeRead & { markStarted(): void; wait: Promise<void> }
+>();
+function holdSafeRead(scenario: string, address: string): HeldSafeRead {
+  let markStarted = () => {};
+  let release = () => {};
+  const started = new Promise<void>((done) => {
+    markStarted = done;
+  });
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  const held = { address, started, release, markStarted, wait };
+  heldSafeReads.set(scenario, held);
+  return held;
+}
 const wallet: unknown[] = [],
   external: string[] = [],
   errors: string[] = [];
@@ -192,7 +214,15 @@ async function start(name: string, width = 1280): Promise<Fixture> {
       owners: [alice.address, bob.address],
       threshold: 2,
     };
-    if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+    if (url.pathname === "/api/safe") {
+      const held = heldSafeReads.get(name);
+      if (held?.address === state.safe) {
+        heldSafeReads.delete(name);
+        held.markStarted();
+        await held.wait;
+      }
+      return route.fulfill({ json: state });
+    }
     if (url.pathname === "/api/balance")
       return route.fulfill({
         json: {
@@ -411,6 +441,88 @@ async function explicitSwitch() {
     await context.close();
   }
 }
+async function stableTransition() {
+  const scenario = "stable-transition";
+  const { page, context } = await start(scenario);
+  const held = holdSafeRead(scenario, other);
+  try {
+    const geometry = async () => {
+      const [header, sidebarBounds, main] = await Promise.all([
+        page.locator(".app-header").boundingBox(),
+        page.locator(".sidebar").boundingBox(),
+        page.locator(".main-content").boundingBox(),
+      ]);
+      assert.ok(header);
+      assert.ok(sidebarBounds);
+      assert.ok(main);
+      return {
+        header: { x: header.x, y: header.y, width: header.width },
+        sidebar: { x: sidebarBounds.x, y: sidebarBounds.y, width: sidebarBounds.width },
+        main: { x: main.x, y: main.y, width: main.width },
+      };
+    };
+    const before = await geometry();
+    await sidebar(page, "Operations").click();
+    await held.started;
+    await page.getByTestId("account-loading-workspace").waitFor();
+    assert.deepEqual(await geometry(), before, "Account switching keeps the outer workspace fixed");
+    assert.equal(await page.getByTestId("account-switcher").getByText("Operations").count(), 1);
+    assert.equal(await page.getByTestId("safe-context").getByText("0x2222…2222").count(), 1);
+    assert.equal(await page.getByTestId("new-transaction").isDisabled(), true);
+    assert.equal(await page.getByTestId("connect-wallet").isDisabled(), true);
+    assert.equal(await page.getByTestId("safe-nonce").count(), 0);
+    assert.equal(await page.getByTestId("portfolio-usd-value").count(), 0);
+    assert.equal(await page.getByTestId("native-balance").count(), 0);
+    await acceptedRetained(page);
+    assert.equal(
+      await page.getByTestId("submitted-transaction").getByText(safe, { exact: true }).count(),
+      1,
+      "The global submitted transaction keeps its original Safe context while another loads",
+    );
+    assert.equal(
+      await page.getByTestId("account-overview-nav").getAttribute("aria-disabled"),
+      "true",
+    );
+
+    // A second selection wins immediately. The first response is released later and
+    // must never restore its account identity, data, or actions.
+    await sidebar(page, "Treasury").click();
+    await page.getByTestId("account-overview").waitFor();
+    await settleAutomaticAccountReads(page);
+    held.release();
+    await frames(page);
+    assert.equal(await page.getByTestId("account-switcher").getByText("Treasury").count(), 1);
+    assert.equal(await page.getByTestId("safe-context").getByText("0x1111…1111").count(), 1);
+    assert.equal((await page.getByTestId("safe-nonce").textContent())?.trim(), "7");
+    assert.equal(await page.getByTestId("new-transaction").isEnabled(), true);
+    await acceptedRetained(page);
+    assert.deepEqual(
+      requests
+        .filter((request) => request.scenario === scenario && request.path === "/api/safe")
+        .map((request) => request.address),
+      [safe, other, safe],
+      "Each selected scope gets one fresh account read and the last selection wins",
+    );
+
+    await page.goBack();
+    await page.getByTestId("account-switcher").getByText("Operations").waitFor();
+    await page.getByTestId("account-overview").waitFor();
+    await page.goForward();
+    await page.getByTestId("account-switcher").getByText("Treasury").waitFor();
+    await page.getByTestId("account-overview").waitFor();
+    results.push({
+      scenario,
+      heldFirstRead: true,
+      staleResponseIgnored: true,
+      geometryStable: true,
+      backForward: true,
+    });
+  } finally {
+    held.release();
+    heldSafeReads.delete(scenario);
+    await context.close();
+  }
+}
 async function storageChange(mode: "removed" | "unreadable", atConfirmation: boolean) {
   const name = `${mode}-${atConfirmation ? "confirm" : "request"}`;
   const { page, context } = await start(name);
@@ -566,6 +678,7 @@ const scenarios = {
   current: sameAccount,
   stay: cancellation,
   confirm: explicitSwitch,
+  "stable-transition": stableTransition,
   "removed-request": () => storageChange("removed", false),
   "removed-confirm": () => storageChange("removed", true),
   "unreadable-request": () => storageChange("unreadable", false),

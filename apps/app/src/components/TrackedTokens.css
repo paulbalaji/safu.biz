@@ -121,11 +121,13 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.tracked-token-balance.token-balance-status {
+  font-family: var(--sans);
+  overflow-wrap: normal;
+}
 .tracked-token-balance small {
   display: block;
-  font:
-    10px/1.6 Arial,
-    sans-serif;
+  font: 11px/1.6 var(--sans);
   color: var(--muted);
 }
 .tracked-token-fiat {

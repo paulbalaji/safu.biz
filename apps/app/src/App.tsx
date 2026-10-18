@@ -60,7 +60,15 @@ import {
   type SafeGovernanceChange,
   type SafeGovernancePlan,
 } from "@safu/core";
-import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
+import {
+  decodeFunctionData,
+  erc20Abi,
+  formatUnits,
+  getAddress,
+  zeroAddress,
+  type Address,
+  type EIP1193Provider,
+} from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import { callProposal, downloadJson, safeAddress, type CallDraft } from "./proposals.js";
 import { verifyProposalApprovalHandoff } from "./proposal-approval-handoff.js";
@@ -216,6 +224,10 @@ interface RetainedLookup {
   evidence?: RetainedTransaction | undefined;
   fence?: ActivityFence;
 }
+interface AccountDisplayScope {
+  chainId: number;
+  safe: Address;
+}
 type Pending = "safe" | "file" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -243,6 +255,52 @@ interface ConnectionFocus {
   release(): void;
 }
 
+function AccountLoadingWorkspace({ loading }: { loading: boolean }) {
+  return (
+    <div
+      className="overview-workspace"
+      data-testid="account-loading-workspace"
+      aria-busy={loading}
+      aria-label={loading ? "Loading selected Safe account" : "Selected Safe account unavailable"}
+    >
+      <div className="overview-portfolio">
+        <span className="eyebrow">ESTIMATED VALUE</span>
+        <div className="overview-portfolio-value" aria-hidden="true">
+          —
+        </div>
+        <p className="overview-portfolio-note">{loading ? "Loading…" : "Unavailable"}</p>
+        <div className="overview-portfolio-actions">
+          <button className="button button-dark" type="button" disabled>
+            <Icon name="arrowUpRight" size={16} /> Send
+          </button>
+          <button className="button button-light" type="button" disabled>
+            <Icon name="arrowDown" size={16} /> Receive
+          </button>
+          <span className="overview-native-balance">{loading ? "Loading…" : "Unavailable"}</span>
+        </div>
+      </div>
+      <aside className="overview-pending" aria-labelledby="loading-transactions-heading">
+        <div className="overview-section-heading">
+          <h2 id="loading-transactions-heading">
+            Transactions <span className="overview-count">—</span>
+          </h2>
+          <Icon name="transactions" size={18} />
+        </div>
+        <div className="overview-pending-empty">
+          <strong>{loading ? "Loading…" : "Unavailable"}</strong>
+          <p>—</p>
+        </div>
+      </aside>
+      <section className="overview-holdings" aria-labelledby="loading-assets-heading">
+        <div className="tracked-token-heading">
+          <h2 id="loading-assets-heading">Top assets</h2>
+        </div>
+        <p className="overview-portfolio-note">{loading ? "Loading…" : "Unavailable"}</p>
+      </section>
+    </div>
+  );
+}
+
 export function App() {
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
   const trackedTokenPreferences = useTrackedTokenPreferences();
@@ -252,6 +310,14 @@ export function App() {
   const [chainId, setChainId] = useState("");
   const [address, setAddress] = useState("");
   const [safe, setSafe] = useState<SafeStateSnapshot>();
+  const [accountDisplayScope, setAccountDisplayScope] = useState<AccountDisplayScope | undefined>(
+    () => {
+      const route = parseRoute(`${location.pathname}${location.search}${location.hash}`);
+      return route.kind === "account" || route.kind === "compose"
+        ? { chainId: route.chainId, safe: route.safe }
+        : undefined;
+    },
+  );
   const tokenReadCache = useMemo<TokenReadCache>(
     () => ({ results: {} }),
     [safe?.chainId, safe?.safe],
@@ -1118,6 +1184,7 @@ export function App() {
     invalidate(true);
     setView("home");
     setSafe(undefined);
+    setAccountDisplayScope(undefined);
     clearProposal();
     setInspection(undefined);
     setWallet(undefined);
@@ -1133,6 +1200,7 @@ export function App() {
     invalidate(true);
     setView("add");
     setSafe(undefined);
+    setAccountDisplayScope(undefined);
     clearProposal();
     setInspection(undefined);
     setWallet(undefined);
@@ -1733,6 +1801,7 @@ export function App() {
           "Enter a valid Safe address. Mixed-case addresses need the correct checksum.",
         );
       }
+      setAccountDisplayScope({ chainId: targetChain, safe: getAddress(normalized) });
       if (!chains.some((chain) => chain.chainId === targetChain))
         throw new AppError("Choose a configured network first.");
       const accountRoute =
@@ -1766,6 +1835,7 @@ export function App() {
       );
       setActiveId(bookmark?.id);
       setSafe(result);
+      setAccountDisplayScope({ chainId: result.chainId, safe: result.safe });
       setAddress(result.safe);
       setChainId(String(targetChain));
       setSafeName(remember ? (bookmark?.name ?? displayName) : displayName);
@@ -2324,6 +2394,7 @@ export function App() {
           );
           setActiveId(bookmark?.id);
           setSafeName(bookmark?.name ?? `Safe ${short(next.safe)}`);
+          setAccountDisplayScope({ chainId: next.chainId, safe: next.safe });
         }
         setSafe(state);
         setView("review");
@@ -3318,6 +3389,7 @@ export function App() {
       invalidate(true);
       clearProposal();
       setSafe(undefined);
+      setAccountDisplayScope(undefined);
       setInspection(undefined);
       setView("home");
       setRouteInvalid(true);
@@ -3350,6 +3422,7 @@ export function App() {
       return;
     }
     if (safe?.chainId === route.chainId && safe.safe === route.safe) {
+      setAccountDisplayScope({ chainId: safe.chainId, safe: safe.safe });
       invalidate(true);
       clearProposal();
       setInspection(undefined);
@@ -3370,6 +3443,7 @@ export function App() {
     const saved = loadSavedSafes().safes.find(
       (entry) => entry.chainId === route.chainId && entry.safe === route.safe,
     );
+    setActiveId(saved?.id);
     setAddress(route.safe);
     setChainId(String(route.chainId));
     setSafeName(saved?.name ?? `Safe ${short(route.safe)}`);
@@ -3982,6 +4056,16 @@ export function App() {
     view === "batch" ||
     view === "contract" ||
     view === "review";
+  const displayedAccount = pickerVisible
+    ? (accountDisplayScope ?? (safe ? { chainId: safe.chainId, safe: safe.safe } : undefined))
+    : undefined;
+  const accountSafe =
+    safe &&
+    displayedAccount &&
+    safe.chainId === displayedAccount.chainId &&
+    safe.safe === displayedAccount.safe
+      ? safe
+      : undefined;
   const accountNameControl = (
     <>
       <span className="safe-picker-desktop-name">{accountName}</span>
@@ -4245,25 +4329,33 @@ export function App() {
         <button
           className="wallet-button"
           type="button"
-          data-testid={safe ? "connect-wallet" : "discover-wallet"}
+          data-testid={displayedAccount ? "connect-wallet" : "discover-wallet"}
           aria-haspopup="dialog"
           aria-expanded={walletChoice !== undefined}
           aria-label={
             wallet
               ? `Change wallet: ${displayWallet?.name ?? "Wallet"} ${short(wallet.account)}, ${wallet.account}`
-              : !safe && importOwner
+              : !displayedAccount && importOwner
                 ? `${displayWallet?.name ?? "Wallet"} ${short(importOwner.account)}, connected for finding Safes: ${importOwner.account}`
                 : undefined
           }
           onClick={(event) => {
             event.currentTarget.focus();
-            openWalletChooser(safe ? "safe" : "import");
+            if (accountSafe) openWalletChooser("safe");
+            else if (!displayedAccount) openWalletChooser("import");
           }}
           disabled={
-            selectedWallet ? walletChoiceBlocked : walletBusy || busy || (!safe && chainsLoading)
+            selectedWallet
+              ? walletChoiceBlocked || (displayedAccount !== undefined && accountSafe === undefined)
+              : walletBusy ||
+                busy ||
+                (displayedAccount !== undefined && accountSafe === undefined) ||
+                (!displayedAccount && chainsLoading)
           }
         >
-          {safe && <span className={`connection-dot${wallet ? " connected" : ""}`} />}
+          {displayedAccount && (
+            <span className={`connection-dot${wallet && accountSafe ? " connected" : ""}`} />
+          )}
           {displayWallet ? (
             <span className="wallet-choice-identity">
               <span
@@ -4276,7 +4368,7 @@ export function App() {
               <span className="wallet-choice-account">
                 {wallet
                   ? short(wallet.account)
-                  : !safe && importOwner
+                  : !displayedAccount && importOwner
                     ? short(importOwner.account)
                     : "Connect wallet"}
               </span>
@@ -4322,21 +4414,21 @@ export function App() {
           }}
         />
       )}
-      {newTransactionOpen && safe && view === "overview" && (
+      {newTransactionOpen && accountSafe && view === "overview" && (
         <NewTransactionDialog
           accountName={accountName}
           onChoose={chooseTransaction}
           onClose={() => setNewTransactionOpen(false)}
         />
       )}
-      {receiveOpen && safe && selectedChain && view === "overview" && (
+      {receiveOpen && accountSafe && selectedChain && view === "overview" && (
         <ReceiveDialog
-          key={`${safe.chainId}:${safe.safe}`}
+          key={`${accountSafe.chainId}:${accountSafe.safe}`}
           name={accountName}
-          safe={safe.safe}
-          chainId={safe.chainId}
+          safe={accountSafe.safe}
+          chainId={accountSafe.chainId}
           networkName={selectedChain.name}
-          onCopy={() => copyValue(safe.safe)}
+          onCopy={() => copyValue(accountSafe.safe)}
           onClose={() => setReceiveOpen(false)}
         />
       )}
@@ -4361,7 +4453,7 @@ export function App() {
             </span>
             Your Safes <span>{savedSafes.length}</span>
           </button>
-          {safe && pickerVisible && (
+          {displayedAccount && (
             <>
               <button
                 className="sidebar-account-selector"
@@ -4379,7 +4471,7 @@ export function App() {
                 </span>
                 <span>
                   <strong>{accountName}</strong>
-                  <small>{selectedChain?.name ?? `Chain ${safe.chainId}`}</small>
+                  <small>{selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}</small>
                 </span>
                 <Icon name="chevronDown" />
               </button>
@@ -4387,12 +4479,19 @@ export function App() {
                 {accountSections.map((section) => (
                   <a
                     key={section.id}
-                    href={buildRoute(safeRoute(safe, section.id, transactionKind))}
+                    href={buildRoute(safeRoute(displayedAccount, section.id, transactionKind))}
                     data-testid={`account-${section.id}-nav`}
                     aria-current={
                       view === "overview" && accountSection === section.id ? "page" : undefined
                     }
-                    onClick={(event) => accountLink(event, () => showAccountSection(section.id))}
+                    aria-disabled={accountSafe === undefined}
+                    onClick={(event) => {
+                      if (!accountSafe) {
+                        event.preventDefault();
+                        return;
+                      }
+                      accountLink(event, () => showAccountSection(section.id));
+                    }}
                   >
                     <Icon name={section.icon} size={19} />
                     <span>{section.label}</span>
@@ -4469,8 +4568,8 @@ export function App() {
           id="main"
           tabIndex={-1}
           ref={mainElement}
-          className={`main-content view-${view}${safe && pickerVisible ? " account-workspace" : ""}`}
-          data-testid={view === "overview" && safe ? "account-overview" : undefined}
+          className={`main-content view-${view}${displayedAccount ? " account-workspace" : ""}`}
+          data-testid={view === "overview" && accountSafe ? "account-overview" : undefined}
         >
           {routeInvalid && (
             <section className="route-not-found" data-testid="route-not-found">
@@ -4481,20 +4580,7 @@ export function App() {
               </a>
             </section>
           )}
-          {!routeInvalid && !safe && pickerVisible && (
-            <div className="safe-context-bar" data-testid="safe-context">
-              <div className="safe-context-identity">
-                <div>
-                  <h2>{accountNameControl}</h2>
-                  <div className="account-meta">
-                    <span className="chain-tag">{selectedChain?.name ?? `Chain ${chainId}`}</span>
-                    <code>{short(address)}</code>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-          {safe && pickerVisible && (
+          {!routeInvalid && displayedAccount && (
             <div className="safe-context-bar" data-testid="safe-context">
               <div className="safe-context-identity">
                 <span className="safe-icon" aria-hidden="true">
@@ -4504,25 +4590,34 @@ export function App() {
                   <h2>{accountNameControl}</h2>
                   <div className="account-meta">
                     <span className="chain-tag">
-                      {selectedChain?.name ?? `Chain ${safe.chainId}`}
+                      {selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}
                     </span>
                     <button
                       type="button"
                       className="address-copy"
-                      onClick={() => void copyValue(safe.safe)}
+                      onClick={() => void copyValue(displayedAccount.safe)}
                       aria-label="Copy Safe address"
                     >
-                      <code>{short(safe.safe)}</code>
+                      <code>{short(displayedAccount.safe)}</code>
                       <Icon name="copy" />
                     </button>
-                    <span
-                      className="safe-context-threshold"
-                      title={`Current account snapshot at block ${safe.blockNumber}`}
-                    >
-                      {safe.threshold} / {safe.owners.length} owners
-                    </span>
+                    {accountSafe ? (
+                      <span
+                        className="safe-context-threshold"
+                        title={`Current account snapshot at block ${accountSafe.blockNumber}`}
+                      >
+                        {accountSafe.threshold} / {accountSafe.owners.length} owners
+                      </span>
+                    ) : (
+                      <span className="safe-context-threshold">
+                        {pending === "safe" ? "Checking owners…" : "Owners unavailable"}
+                      </span>
+                    )}
                     <span className="safe-context-nonce">
-                      Nonce <span data-testid="safe-nonce">{safe.nonce}</span>
+                      Nonce{" "}
+                      <span data-testid={accountSafe ? "safe-nonce" : undefined}>
+                        {accountSafe?.nonce ?? "—"}
+                      </span>
                     </span>
                   </div>
                 </div>
@@ -4533,7 +4628,7 @@ export function App() {
                 aria-label="New transaction"
                 title="New transaction"
                 data-testid="new-transaction"
-                disabled={busy || walletBusy}
+                disabled={!accountSafe || busy || walletBusy}
                 onClick={(event) => {
                   event.currentTarget.focus();
                   if (view === "overview") setNewTransactionOpen(true);
@@ -5118,7 +5213,10 @@ export function App() {
               </form>
             </section>
           ) : view === "overview" ? (
-            <section data-testid={safe ? "account-section" : "account-loading"}>
+            <section
+              data-testid={accountSafe ? "account-section" : "account-loading"}
+              aria-busy={accountSafe ? undefined : pending === "safe"}
+            >
               <button className="back-link mobile-home" type="button" onClick={goHome}>
                 <Icon name="arrowLeft" /> Your Safes
               </button>
@@ -5130,7 +5228,7 @@ export function App() {
                     ? "Transaction"
                     : accountSections.find((section) => section.id === accountSection)?.label}
                 </h1>
-                {accountSection === "transactions" && transactionHash && safe && (
+                {accountSection === "transactions" && transactionHash && accountSafe && (
                   <button
                     className="text-button"
                     type="button"
@@ -5140,7 +5238,7 @@ export function App() {
                         new URL(
                           buildRoute(
                             safeRoute(
-                              safe,
+                              accountSafe,
                               "transactions",
                               transactionKind,
                               transactionHash,
@@ -5178,15 +5276,15 @@ export function App() {
                   <button className="button button-light">Save name</button>
                 </form>
               )}
-              {safe ? (
+              {accountSafe ? (
                 <>
                   <div
                     className="account-pane"
                     hidden={accountSection !== "overview" && accountSection !== "assets"}
                   >
                     <TrackedTokens
-                      key={`${safe.chainId}:${safe.safe}`}
-                      safe={safe}
+                      key={`${accountSafe.chainId}:${accountSafe.safe}`}
+                      safe={accountSafe}
                       disabled={busy || walletBusy}
                       onSend={startTokenSend}
                       preferences={trackedTokenPreferences}
@@ -5199,7 +5297,7 @@ export function App() {
                       previewLimit={accountSection === "overview" ? 5 : undefined}
                       assetsLink={
                         <a
-                          href={buildRoute(safeRoute(safe, "assets"))}
+                          href={buildRoute(safeRoute(accountSafe, "assets"))}
                           onClick={(event) => {
                             if (
                               event.button ||
@@ -5286,7 +5384,7 @@ export function App() {
                         accountSection === "overview"
                           ? (snapshots) => (
                               <OverviewPending
-                                safe={safe}
+                                safe={accountSafe}
                                 account={currentActivityAccount}
                                 tokens={snapshots}
                                 currency={selectedChain}
@@ -5468,7 +5566,7 @@ export function App() {
                             !safePickerOpen
                           }
                           tokenSnapshots={knownTokenSnapshots}
-                          currentNonce={safe.nonce}
+                          currentNonce={accountSafe.nonce}
                           selectedKind={transactionKind}
                           selectedHash={transactionHash}
                           selectedOwner={approvalOwner}
@@ -5481,9 +5579,9 @@ export function App() {
                             showTransaction(kind, hash, owner)
                           }
                           onSendAgain={startSendAgain}
-                          scope={safe}
+                          scope={accountSafe}
                           account={activityAccounts.find(
-                            (account) => activityScope(account) === activityScope(safe),
+                            (account) => activityScope(account) === activityScope(accountSafe),
                           )}
                           transient={activityTransient}
                           currency={selectedChain}
@@ -5497,7 +5595,12 @@ export function App() {
                           onCancelReview={() => invalidate(true)}
                           onContinue={(kind, offset) =>
                             void queueActivityPages([
-                              { chainId: safe.chainId, safe: safe.safe, kind, offset },
+                              {
+                                chainId: accountSafe.chainId,
+                                safe: accountSafe.safe,
+                                kind,
+                                offset,
+                              },
                             ])
                           }
                           automaticOffsets={automaticActivityOffsets}
@@ -5505,13 +5608,20 @@ export function App() {
                           onAutoContinue={(kind, offset) => {
                             if (!activityControl.current && foreground && !busy && !walletBusy)
                               void queueActivityPages(
-                                [{ chainId: safe.chainId, safe: safe.safe, kind, offset }],
+                                [
+                                  {
+                                    chainId: accountSafe.chainId,
+                                    safe: accountSafe.safe,
+                                    kind,
+                                    offset,
+                                  },
+                                ],
                                 true,
                               );
                           }}
                           onReview={(row, page) => void openActivity(row, page)}
                           onReject={(row, page) => void openActivity(row, page, "reject")}
-                          onClear={() => void clearActivity(safe)}
+                          onClear={() => void clearActivity(accountSafe)}
                           onExportTransient={activityDownloadRequested}
                           incomingTransfers={
                             api.backgroundImportsAvailable() ? api.incomingTransfers : undefined
@@ -5535,7 +5645,7 @@ export function App() {
                       )}
                   </div>
                   <div className="account-pane" hidden={accountSection !== "contacts"}>
-                    <Contacts chainId={safe.chainId} networkName={selectedChain?.name} />
+                    <Contacts chainId={accountSafe.chainId} networkName={selectedChain?.name} />
                     <details className="browser-data-entry">
                       <summary>Export or import browser data</summary>
                       <BrowserDataTransfer
@@ -5549,32 +5659,32 @@ export function App() {
                     <section className="account-details">
                       <div className="section-heading">
                         <h2>Account details</h2>
-                        <span className="quiet-badge">Safe {safe.version}</span>
+                        <span className="quiet-badge">Safe {accountSafe.version}</span>
                       </div>
                       <dl className="account-detail-list">
                         <div>
                           <dt>Address</dt>
                           <dd>
-                            <code>{safe.safe}</code>
+                            <code>{accountSafe.safe}</code>
                           </dd>
                         </div>
                         <div>
                           <dt>Network</dt>
                           <dd>
                             {selectedChain?.name}{" "}
-                            <span className="muted">· Chain {safe.chainId}</span>
+                            <span className="muted">· Chain {accountSafe.chainId}</span>
                           </dd>
                         </div>
                         <div>
                           <dt>Current nonce</dt>
-                          <dd>{safe.nonce}</dd>
+                          <dd>{accountSafe.nonce}</dd>
                         </div>
                       </dl>
                       <SettingsExtensions
                         reference={{
-                          chainId: safe.chainId,
-                          safe: safe.safe,
-                          version: safe.version,
+                          chainId: accountSafe.chainId,
+                          safe: accountSafe.safe,
+                          version: accountSafe.version,
                         }}
                         active={
                           accountSection === "settings" &&
@@ -5588,14 +5698,14 @@ export function App() {
                         }
                       />
                       <SafeGovernance
-                        state={safe}
+                        state={accountSafe}
                         networkName={selectedChain?.name}
                         connectedOwner={wallet?.account}
                         disabled={busy || walletBusy}
                         onReview={reviewGovernanceChange}
                       />
                       <p className="field-note">
-                        Owners, threshold and nonce checked at block {safe.blockNumber}. Safu
+                        Owners, threshold and nonce checked at block {accountSafe.blockNumber}. Safu
                         rechecks them before signing and execution.
                       </p>
                     </section>
@@ -5615,38 +5725,47 @@ export function App() {
                   </div>
                 </>
               ) : (
-                <div className="loading-account">
-                  <p>
-                    {pending === "safe"
-                      ? "Reading your Safe…"
-                      : "This account could not be loaded."}
-                  </p>
+                <>
+                  {accountSection === "overview" ? (
+                    <AccountLoadingWorkspace loading={pending === "safe"} />
+                  ) : (
+                    <div className="loading-account">
+                      <p>
+                        {pending === "safe"
+                          ? "Reading your Safe…"
+                          : "This account could not be loaded."}
+                      </p>
+                    </div>
+                  )}
                   {!pending && (
-                    <button
-                      className="button button-light"
-                      onClick={() =>
-                        visitRoute(
-                          parseRoute(`${location.pathname}${location.search}${location.hash}`),
-                        )
-                      }
-                    >
-                      Try again
-                    </button>
+                    <div className="loading-account">
+                      {accountSection !== "overview" && <p>This account could not be loaded.</p>}
+                      <button
+                        className="button button-light"
+                        onClick={() =>
+                          visitRoute(
+                            parseRoute(`${location.pathname}${location.search}${location.hash}`),
+                          )
+                        }
+                      >
+                        Try again
+                      </button>
+                      {activeId && (
+                        <button
+                          className="text-button remove-button"
+                          data-testid="remove-saved-safe"
+                          type="button"
+                          onClick={forget}
+                        >
+                          Remove from this browser
+                        </button>
+                      )}
+                    </div>
                   )}
-                  {activeId && (
-                    <button
-                      className="text-button remove-button"
-                      data-testid="remove-saved-safe"
-                      type="button"
-                      onClick={forget}
-                    >
-                      Remove from this browser
-                    </button>
-                  )}
-                </div>
+                </>
               )}
             </section>
-          ) : view === "batch" && safe && selectedChain ? (
+          ) : view === "batch" && accountSafe && selectedChain ? (
             <section>
               <button
                 className="back-link"
@@ -5661,26 +5780,26 @@ export function App() {
                 From {accountName} <span className="chain-tag">{selectedChain.name}</span>
               </p>
               <BatchComposer
-                key={`${safe.chainId}:${safe.safe}`}
+                key={`${accountSafe.chainId}:${accountSafe.safe}`}
                 draft={
-                  batchDraftScope === `${safe.chainId}:${safe.safe}`
+                  batchDraftScope === `${accountSafe.chainId}:${accountSafe.safe}`
                     ? batchDraft
                     : initialBatchDraft()
                 }
-                safe={safe}
+                safe={accountSafe}
                 cache={tokenReadCache}
                 tokenRevision={`${balanceRevision}:0`}
                 currency={selectedChain}
                 networkName={selectedChain.name}
                 disabled={busy || walletBusy}
                 onChange={(next, expected) =>
-                  changeBatchDraft(next, expected, `${safe.chainId}:${safe.safe}`)
+                  changeBatchDraft(next, expected, `${accountSafe.chainId}:${accountSafe.safe}`)
                 }
                 onReview={reviewNativeBatch}
                 reviewError={nativeBatchError}
               />
             </section>
-          ) : view === "contract" && safe ? (
+          ) : view === "contract" && accountSafe ? (
             <section>
               <button
                 className="back-link"
@@ -5695,8 +5814,8 @@ export function App() {
                 From {accountName} <span className="chain-tag">{selectedChain?.name}</span>
               </p>
               <ContractInteraction
-                key={`${safe.chainId}:${safe.safe}`}
-                safe={safe}
+                key={`${accountSafe.chainId}:${accountSafe.safe}`}
+                safe={accountSafe}
                 networkName={selectedChain?.name}
                 draft={contractDraft}
                 disabled={busy || walletBusy}
@@ -5803,9 +5922,9 @@ export function App() {
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  {safe && (
+                  {accountSafe && (
                     <ContactPickerButton
-                      chainId={safe.chainId}
+                      chainId={accountSafe.chainId}
                       networkName={selectedChain?.name}
                       disabled={busy || walletBusy}
                       testId="choose-send-contact"
@@ -5899,7 +6018,7 @@ export function App() {
                   ref={sendReviewButton}
                   data-testid="compose-proposal"
                   aria-describedby={sendError ? "send-review-error" : undefined}
-                  disabled={busy || !safe || !draft.to || !draft.amount}
+                  disabled={busy || !accountSafe || !draft.to || !draft.amount}
                 >
                   Review transaction{" "}
                   <span>
@@ -6052,7 +6171,7 @@ export function App() {
                 <code className="review-safe-address">{proposal.safe}</code>
                 <div className="approval-rule">
                   <span>
-                    {safe?.threshold ?? "?"} of {safe?.owners.length ?? "?"}
+                    {accountSafe?.threshold ?? "?"} of {accountSafe?.owners.length ?? "?"}
                   </span>
                   <p>owner approvals required</p>
                 </div>

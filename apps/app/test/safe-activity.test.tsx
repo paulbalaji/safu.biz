@@ -1184,3 +1184,55 @@ it("retains a returned page when its lock deadline expires, without making an un
   expect(result.discarded).toBeUndefined();
   expect(storage.setItem).toHaveBeenCalledTimes(1);
 });
+
+describe("Activity action placement", () => {
+  it.each([
+    { kind: "pending", currentNonce: "6", success: null, busy: false, action: "prepare-rejection" },
+    { kind: "pending", currentNonce: "7", success: null, busy: true, action: "prepare-rejection" },
+    { kind: "pending", currentNonce: "8", success: null, busy: false, action: undefined },
+    { kind: "pending", currentNonce: undefined, success: null, busy: false, action: undefined },
+    { kind: "history", currentNonce: "8", success: true, busy: false, action: "send-again" },
+    { kind: "history", currentNonce: "8", success: false, busy: false, action: undefined },
+  ] as const)(
+    "keeps $kind/$currentNonce/$success actions outside evidence with existing guards",
+    ({ kind, currentNonce, success, busy, action }) => {
+      const record = row();
+      record.source = { ...record.source, isExecuted: kind === "history", isSuccessful: success };
+      const observed = page({ kind, rows: [record] });
+      const html = renderToStaticMarkup(
+        <SafeActivity
+          layout="transactions"
+          selectedKind={kind}
+          selectedHash={record.proposal.safeTxHash}
+          scope={{ chainId: 1, safe }}
+          account={{ chainId: 1, safe, pages: [observed] }}
+          busy={busy}
+          paused={false}
+          currentNonce={currentNonce}
+          currency={{ chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+          onSendAgain={() => {}}
+          onReject={() => {}}
+        />,
+      );
+      const timeline = html.indexOf('data-testid="transaction-timeline"');
+      const end = html.indexOf("</section>", timeline);
+      const footer = html.indexOf('class="safe-activity-row-actions"');
+      expect(timeline).toBeGreaterThan(0);
+      expect(footer).toBeGreaterThan(end);
+      expect(html.slice(timeline, end)).not.toContain('data-testid="send-again"');
+      expect(html.slice(timeline, end)).not.toContain('data-testid="prepare-rejection"');
+      if (action) {
+        expect(html.indexOf(`data-testid="${action}"`)).toBeGreaterThan(footer);
+        expect(html).toContain('aria-label="Transaction actions"');
+        if (busy) expect(html).toMatch(/data-testid="prepare-rejection"[^>]*disabled=""/);
+      } else {
+        expect(html).not.toContain('data-testid="send-again"');
+        expect(html).not.toContain('data-testid="prepare-rejection"');
+      }
+    },
+  );
+});

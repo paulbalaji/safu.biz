@@ -218,15 +218,21 @@ existing source-import and file paths available.
    releases omit the flag and must continue to prove those resources absent;
    routine release tooling must still refuse any flag-enabled output. Bare
    `cf deploy` with the flag remains capable of activation and must not bypass this
-   hold. After the qualified activation release, verify automatic import and cold
-   recovery against the deployed runtime. Check any hosted build/deploy integration;
-   absence of a repo deploy job alone does not establish that.
+   hold. Before the first activation, prepare the committed default-on state and
+   its matching release-guard change. Freeze routine deployments during activation
+   and live automatic-import/cold-recovery acceptance. After independent live
+   acceptance, merge the reviewed durable state and guard together, proving the
+   default generated config equals the live resource set before unfreezing
+   releases. A later unset variable must never hide retained evidence. Rollback
+   must preserve namespace identities and data. Check any hosted build/deploy
+   integration; absence of a repo deploy job alone does not establish safety.
 5. Add separately versioned, exact-hash-bound selector/ABI sidecars and finite
    enrichment alarms. They must not replace canonical proposal bytes, block
    source import, start network work from GET, or become authority.
 
-This slice adds no D1 database, global index or automatic ABI work. Its production
-deployment would provision archive and admission resources. D1 should follow an
+This slice adds no D1 database, global index or automatic ABI work. Only a
+qualified flag-enabled activation would provision archive and admission resources.
+D1 should follow an
 actual cross-Safe query consumer, rather than be a prerequisite for individual
 Safe pages or transaction links.
 

@@ -34,6 +34,7 @@
   line-height: 1.15;
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .overview-portfolio-note,
 .overview-section-note,

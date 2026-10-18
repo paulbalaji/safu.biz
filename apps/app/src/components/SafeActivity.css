@@ -324,18 +324,19 @@
   color: var(--muted);
   font-size: 12px;
 }
-.transaction-approval-candidates details {
+.transaction-candidate-details,
+.transaction-candidate-details details {
   padding: 10px 0;
 }
-.transaction-approval-candidates summary {
+.transaction-candidate-details summary {
   font: 12px var(--mono);
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.transaction-approval-candidates summary a {
+.transaction-candidate-details summary a {
   display: inline;
 }
-.transaction-approval-candidates details code {
+.transaction-candidate-details code {
   margin-top: 12px;
 }
 .transaction-back {
@@ -507,10 +508,11 @@
 .transaction-approval-candidates > p {
   margin: 0 0 8px;
 }
-.transaction-approval-candidates details {
+.transaction-candidate-details,
+.transaction-candidate-details details {
   padding: 4px 0;
 }
-.transaction-approval-candidates summary {
+.transaction-candidate-details summary {
   min-height: 44px;
   align-content: center;
 }
@@ -600,4 +602,21 @@
 /* Incoming rows share chronological placement, not the proposal action grid. */
 .safe-activity-transactions .safe-activity-list > li.incoming-transfer-record {
   display: block;
+}
+
+/* Audit controls own their layout; approval-file styles must not stretch them. */
+.safe-activity-expanded .transaction-timeline summary {
+  min-height: 44px;
+  align-content: center;
+}
+.safe-activity-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  margin-top: 0;
+  border-top: 1px solid var(--line);
+}
+.safe-activity-row-actions:empty {
+  display: none;
 }

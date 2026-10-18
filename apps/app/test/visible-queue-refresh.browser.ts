@@ -67,7 +67,14 @@ const history = { ...pageZero(), kind: "history", rows: [], examined: 0 };
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
-    const file = resolve(dist, path.startsWith("/assets/") ? `.${path}` : "index.html");
+    const file = resolve(
+      dist,
+      path.startsWith("/assets/") ||
+        path === "/fonts/geist-sans.woff2" ||
+        path === "/fonts/geist-mono.woff2"
+        ? `.${path}`
+        : "index.html",
+    );
     assert.ok(!relative(dist, file).startsWith(".."));
     response.setHeader(
       "Content-Type",
@@ -75,7 +82,9 @@ const server = createServer(async (request, response) => {
         ? "text/javascript"
         : extname(file) === ".css"
           ? "text/css"
-          : "text/html",
+          : extname(file) === ".woff2"
+            ? "font/woff2"
+            : "text/html",
     );
     response.end(await readFile(file));
   } catch {
