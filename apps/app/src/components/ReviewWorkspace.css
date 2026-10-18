@@ -69,13 +69,6 @@
   align-content: start;
   gap: 12px;
 }
-.review-page .review-actions > .review-approval-status {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  background: #edf1e2;
-  font: 11px/1.6 var(--mono);
-}
 .review-page .review-actions .owner-approval,
 .review-page .review-actions .approval-collection,
 .review-page .review-actions .execution-actions,
@@ -124,6 +117,27 @@
   width: 28px;
   height: 28px;
   flex-basis: 28px;
+}
+.review-page .review-actions > .transaction-timeline {
+  padding: 14px;
+}
+.review-page .transaction-timeline > .review-approval-status {
+  margin-top: 2px;
+}
+.review-page .transaction-timeline > .execution-actions {
+  margin-top: 14px;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+.review-page .transaction-timeline > .owner-approval-disclosure {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.review-page .transaction-timeline > .owner-approval-disclosure > .owner-approval {
+  padding: 14px 0 0;
+  border: 0;
 }
 .review-page .review-main > .transaction-explanation,
 .review-page .review-main .exact-fields {
