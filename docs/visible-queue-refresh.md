@@ -1,7 +1,8 @@
 # Automatic queue freshness
 
-This milestone is implemented and independently reviewed locally. It is not
-released behavior; protected CI and rollout remain.
+This milestone shipped in [PR #84](https://github.com/paulbalaji/safu.biz/pull/84).
+All seven PR and exact-main checks passed; the verified production rollout is
+recorded in [STATE](STATE.md).
 Initial import and continuation already run automatically. Previously, any retained
 page suppressed another automatic import of that kind, so returning to an account
 could show an old pending queue indefinitely.

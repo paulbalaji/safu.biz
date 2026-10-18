@@ -42,37 +42,38 @@ needs implementation, qualification or rollout. Refer to [STATE](STATE.md) for t
 exact deployed source and evidence; local acceptance does not prove physical-wallet
 compatibility or public-chain execution.
 
-| Workflow                        | Present capability                                                                               | Remaining work                                                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Find, import and switch Safes   | Released address/owner discovery, explicit selection, aliases and picker                         | Partial index coverage; no shared cross-device account list                                                      |
-| Overview                        | Released compact mobile shell, structured counterparties, portfolio estimates and nonce ordering | Concrete protocol positions; bounded automatic queue freshness awaits PR #84 release                             |
-| Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                                           | NFT holdings/transfers and position accounting                                                                   |
-| Contacts                        | Released local chain-aware address book                                                          | Shared/team book and cross-device synchronization                                                                |
-| Queue                           | Released imported proposals, compact audit timeline, nonce ordering and inline details           | Automatic visible queue freshness in PR #84; arbitrary competing replacement workflow                            |
-| History                         | Released imported multisig history with dates                                                    | Incoming transfers, module activity and broader history coverage                                                 |
-| Transaction and signature links | Released exact account/hash/owner routes                                                         | Independent cold retrieval is built but storage activation remains held                                          |
-| Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input                         | Complex ABI argument authoring                                                                                   |
-| Batch builder                   | Released mixed two-to-eight-call composition and Builder import                                  | Reusable payment/batch templates                                                                                 |
-| Approval collection             | Released EOA signing, checked file exchange and current quorum                                   | Durable multi-device coordination and automatic approved-hash/contract-owner support                             |
-| Transaction audit log           | Released compact timeline in Queue/History and Review                                            | Publication and replacement events after those workflows exist; retained multi-observation dates remain separate |
-| Simulation                      | Released unsigned-draft/quorum previews and canonical Error/Panic explanations                   | Nested calls, custom errors and attributable asset effects                                                       |
-| Execution and recovery          | Released explicit fee-payer submission and checked outcome monitoring                            | Production publication/discovery and independent reconstruction activation                                       |
-| Reject/cancel/replace           | Released guided same-nonce rejection through ordinary Review                                     | Arbitrary replacements and broader conflict resolution                                                           |
-| Owners and threshold            | Released policy reads and guided owner/threshold changes                                         | Guided advanced administration with independent authority review                                                 |
-| Advanced settings               | Generic calls and decoded administration intents                                                 | Guided upgrades, modules, guards and fallback handlers with authority review                                     |
-| Permissions                     | Existing quorum-based actions                                                                    | Spending-limit/delegated policies and their revocation                                                           |
-| Connected applications          | Existing proposal import                                                                         | Scoped WalletConnect requests, session permissions/revocation and Safe Apps                                      |
-| Messages and nested owners      | Transaction EOA signatures only                                                                  | Distinct message domain, EIP-1271 and mixed contract-owner verification                                          |
-| Account creation                | Import-first product                                                                             | Verified factory/setup/deployment and multi-chain creation                                                       |
-| Shared operations               | Local saved state and in-page feedback                                                           | Opt-in notifications, shared roles and confidential transaction context                                          |
+| Workflow                        | Present capability                                                                             | Remaining work                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Find, import and switch Safes   | Released address/owner discovery, explicit selection, aliases and picker                       | Partial index coverage; no shared cross-device account list                                                      |
+| Overview                        | Released compact mobile shell, counterparties, portfolio estimates and visible queue freshness | Concrete protocol positions; cross-device coordination                                                           |
+| Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                                         | NFT holdings/transfers and position accounting                                                                   |
+| Contacts                        | Released local chain-aware address book                                                        | Shared/team book and cross-device synchronization                                                                |
+| Queue                           | Released imported proposals, audit timeline, inline details and visible queue freshness        | Arbitrary competing replacement workflow                                                                         |
+| History                         | Released imported multisig history with dates                                                  | Incoming transfers, module activity and broader history coverage                                                 |
+| Transaction and signature links | Released exact account/hash/owner routes                                                       | Independent cold retrieval is built but storage activation remains held                                          |
+| Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input                       | Complex ABI argument authoring                                                                                   |
+| Batch builder                   | Released mixed two-to-eight-call composition and Builder import                                | Reusable payment/batch templates                                                                                 |
+| Approval collection             | Released EOA signing, checked file exchange and current quorum                                 | Durable multi-device coordination and automatic approved-hash/contract-owner support                             |
+| Transaction audit log           | Released compact timeline in Queue/History and Review                                          | Publication and replacement events after those workflows exist; retained multi-observation dates remain separate |
+| Simulation                      | Released unsigned-draft/quorum previews and canonical Error/Panic explanations                 | Nested calls, custom errors and attributable asset effects                                                       |
+| Execution and recovery          | Released explicit fee-payer submission and checked outcome monitoring                          | Production publication/discovery and independent reconstruction activation                                       |
+| Reject/cancel/replace           | Released guided same-nonce rejection through ordinary Review                                   | Arbitrary replacements and broader conflict resolution                                                           |
+| Owners and threshold            | Released policy reads and guided owner/threshold changes                                       | Guided advanced administration with independent authority review                                                 |
+| Advanced settings               | Generic calls and decoded administration intents                                               | Guided upgrades, modules, guards and fallback handlers with authority review                                     |
+| Permissions                     | Existing quorum-based actions                                                                  | Spending-limit/delegated policies and their revocation                                                           |
+| Connected applications          | Existing proposal import                                                                       | Scoped WalletConnect requests, session permissions/revocation and Safe Apps                                      |
+| Messages and nested owners      | Transaction EOA signatures only                                                                | Distinct message domain, EIP-1271 and mixed contract-owner verification                                          |
+| Account creation                | Import-first product                                                                           | Verified factory/setup/deployment and multi-chain creation                                                       |
+| Shared operations               | Local saved state and in-page feedback                                                         | Opt-in notifications, shared roles and confidential transaction context                                          |
 
 The audit timeline, guided cancellation, owner/threshold governance and dense
 Overview are live in PR #81 source `5f6b60d9f1da657c311bbf89908e27ae9d48e491`,
 Worker `110d013b-38ca-4f40-8dc1-855d589e7d3c`, with protected readback recorded in
-[STATE](STATE.md). Queue freshness remains pending in PR #84. PR #83 revert
-interpretation is deployed as `6f5eb88ffad9958a74e5a5272161ba4ef4cc746a`, Worker
-`67a142a0-74b4-4ba5-9d0f-c0b6699d9ba3`; all seven exact-main checks and both-origin
-asset, live Safe/draft/token, protected runtime and warm-cache readbacks passed.
+[STATE](STATE.md). PR #84 adds visible queue freshness on source
+`b744c23d48c7c2f15b2dad3005762c8e185c3e08`, Worker
+`ae8e961f-e4a2-4452-b1e0-ce45cbab5a9a`, retaining PR #83 revert interpretation.
+All seven PR/exact-main checks and both-origin asset, live Safe/draft/token,
+protected runtime and warm-cache readbacks passed.
 
 The next core workflow gaps include durable coordination, simulation effects and
 useful position views. Each milestone needs a complete representative journey: initial state, successful action, refusal,

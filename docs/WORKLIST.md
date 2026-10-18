@@ -242,8 +242,9 @@ the 24 browser cases now include zero, dust and large native balances.
       through the existing paced private jobs. Three of at most eight rows are
       visible initially; acquisition, cancellation, scope, cache and responsive
       controls passed locally. Independent boundary, integration and corrective
-      review, the complete repository pipeline and the empty-partial regression
-      passed. Exact-main integration, protected CI and rollout remain.
+      review, final main integration and the empty-partial regression passed.
+      The final local pipeline passed 1,444 core, 947 app, 712 service, 141 CLI
+      and 208 contract tests. Protected PR/exact-main checks, merge and rollout remain.
 - [ ] Unify incoming transfers and multisig executions in chronological History
       after the separately typed incoming reader is delivered. Reuse compact date
       groups and row disclosures, distinguish transaction/log/trace identity from
@@ -333,7 +334,7 @@ the 24 browser cases now include zero, dust and large native balances.
       mixed signatures and persistence semantics. Implement usable automatic
       verification in selected Review/import only with explicit RPC budgets and
       fresh mixed-quorum checks; avoid a manual status-only check button.
-- [ ] Refresh the selected visible Safe's pending queue automatically after
+- [x] Refresh the selected visible Safe's pending queue automatically after
       fifteen minutes on entry or foreground. The [bounded design](visible-queue-refresh.md)
       is implemented and independently reviewed: pending page zero only, recent
       known-page reuse, immutable normal jobs and a separate capability-bound
@@ -344,7 +345,10 @@ the 24 browser cases now include zero, dust and large native balances.
       wallet-chooser omission, including in-flight cancellation. Chromium/WebKit
       passed 40 contexts/206 API calls with the original cases/caps unchanged;
       integrated full checks/tests/build, actual workerd/SQLite and owned Anvil
-      execution passed. Protected CI and rollout remain. Retained public-capture
+      execution passed. PR #84 passed all seven PR/exact-main checks and deployed
+      as Worker `ae8e961f-e4a2-4452-b1e0-ce45cbab5a9a`. Both origins serve matching
+      assets; live Safe/draft/token, protected-runtime and warm-cache checks passed.
+      Retained public-capture
       composition is a separate held backend gate.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
