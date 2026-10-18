@@ -941,7 +941,7 @@ describe("explicit source import work", () => {
 });
 
 describe("generation-fenced snapshot repair", () => {
-  it("hydrates valid v1 without writes, then preserves every page in stable legacy v3", async () => {
+  it("hydrates valid v1 without writes, then preserves every page in stable legacy v4", async () => {
     const { storage, data } = memory();
     bookmarks(storage, [
       { chainId: 1, safe },
@@ -962,7 +962,7 @@ describe("generation-fenced snapshot repair", () => {
     const result = await saveSafeActivityPage(loaded.accounts, page({ kind: "history" }), options);
     expect(result.persisted).toBe(true);
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null")).toEqual({
-      schemaVersion: "safu.safe-activity.v3",
+      schemaVersion: "safu.safe-activity.v4",
       generation: "legacy",
       scopes: [],
       pages: [original[0], page({ kind: "history" }), original[1]],

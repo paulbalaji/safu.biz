@@ -1,3 +1,4 @@
+import { VisibleQueueRefresh } from "./visible-queue-refresh.js";
 import {
   useCallback,
   useEffect,
@@ -379,6 +380,8 @@ export function App() {
   const activityRevision = useRef(0);
   const activityStopReason = useRef<"pause" | "cancel" | undefined>(undefined);
   const activityAutomation = useMemo(() => new ActivityAutomation(), []);
+  const visibleQueueRefresh = useMemo(() => new VisibleQueueRefresh(), []);
+  const visibleQueueControl = useRef<AbortController | undefined>(undefined);
   const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
   const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
   const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
@@ -567,6 +570,7 @@ export function App() {
         activityAutomation.cancel();
         if (activityControl.current) activityStopReason.current = "cancel";
       }
+      visibleQueueControl.current?.abort();
       activityRevision.current++;
       activityPreflight.current?.abort();
       if (reason === "pause" && activityQueueRef.current.length === 0)
@@ -723,6 +727,7 @@ export function App() {
       controller.current?.abort();
       outcomeController.current?.abort();
       activityControl.current?.abort();
+      visibleQueueControl.current?.abort();
       activityPreflight.current?.abort();
       activityCleanup.current?.abort();
       activityRevision.current++;
@@ -753,6 +758,7 @@ export function App() {
     const changed = (event: StorageEvent) => {
       if (event.key !== SAFE_ACTIVITY_KEY && event.key !== SAVED_SAFES_KEY && event.key !== null)
         return;
+      visibleQueueControl.current?.abort();
       const current = loadSafeActivity();
       const previousGeneration = activityGenerationRef.current;
       setActivityUnreadable(current.unreadable);
@@ -1051,6 +1057,7 @@ export function App() {
     batch: SafeImportQuery[],
     automatic?: readonly ActivityAutomationTask[],
   ) {
+    visibleQueueControl.current?.abort();
     if (
       activityControl.current ||
       activityRetentionRef.current?.needsDownload ||
@@ -3113,6 +3120,7 @@ export function App() {
         bookmarks.safes.some((entry) => activityScope(entry) === activityScope(safe))
       )
         activityAutomation.enqueueInitial([safe], loadSafeActivity());
+      if (visibleQueueControl.current) return;
       const tasks = activityAutomation.take();
       if (tasks.length)
         void runActivityBatch(
@@ -3137,6 +3145,74 @@ export function App() {
     activityProtected,
     activityUnreadable,
     activityQueue,
+  ]);
+  useEffect(() => {
+    if (
+      !safe ||
+      view !== "overview" ||
+      !foreground ||
+      busy ||
+      walletBusy ||
+      activityBusy ||
+      activityControl.current ||
+      activityProtected ||
+      activityUnreadable ||
+      sessionBookmarks.current ||
+      walletChoice !== undefined ||
+      newTransactionOpen ||
+      receiveOpen ||
+      safePickerOpen ||
+      !(
+        accountSection === "overview" ||
+        (accountSection === "transactions" && transactionKind === "pending" && !transactionHash)
+      )
+    )
+      return;
+    const control = new AbortController();
+    visibleQueueControl.current = control;
+    void visibleQueueRefresh
+      .run(safe, {
+        signal: control.signal,
+        known: api.knownPendingPage,
+        acquire: api.refreshPendingPage,
+      })
+      .then((result) => {
+        if (control.signal.aborted || !result || result.discarded) return;
+        rememberActivityAccounts(result.accounts);
+        rememberActivityRetention(
+          result.transient,
+          result.warning !== undefined &&
+            result.transient?.status === "ok" &&
+            result.transient.rows.length > 0,
+        );
+        if (result.warning) setActivityWarning(result.warning);
+      })
+      .catch(() => {
+        // Old successful snapshots remain visible. Cooldown and session latches
+        // suppress repeated automatic refusals; explicit imports remain available.
+      })
+      .finally(() => {
+        if (visibleQueueControl.current === control) visibleQueueControl.current = undefined;
+      });
+    return () => control.abort();
+  }, [
+    safe?.chainId,
+    safe?.safe,
+    view,
+    accountSection,
+    transactionKind,
+    transactionHash,
+    foreground,
+    busy,
+    walletBusy,
+    activityBusy,
+    activityProtected,
+    activityUnreadable,
+    walletChoice,
+    newTransactionOpen,
+    receiveOpen,
+    safePickerOpen,
+    visibleQueueRefresh,
   ]);
   const currentActivityStore = useMemo(
     () => loadSafeActivity(),

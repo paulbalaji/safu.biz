@@ -59,12 +59,15 @@ import {
 
 import {
   readImportJobPage,
+  readKnownPendingPage,
+  refreshPendingPage,
   readImportJobExplanation,
   cancelImportJob,
   getImportJobPersistenceWarning,
 } from "./import-job-client.js";
 
 let backgroundImports = false;
+let importModeKnown = false;
 let assetPrices = false;
 let publications = false;
 const publicationConfigSchema = z.strictObject({
@@ -258,6 +261,31 @@ export const api = {
       throw new AppError("The prices do not match the requested assets.");
     return page;
   },
+  knownPendingPage: (
+    scope: { chainId: number; safe: SafeImportQuery["safe"] },
+    signal: AbortSignal,
+  ) => (backgroundImports ? readKnownPendingPage(scope, signal) : Promise.resolve(undefined)),
+  refreshPendingPage: async (
+    scope: { chainId: number; safe: SafeImportQuery["safe"] },
+    signal: AbortSignal,
+  ) => {
+    if (!importModeKnown) throw new AppError("Wait for the import source configuration.");
+    if (backgroundImports) return refreshPendingPage(scope, signal);
+    const query = safeImportQuerySchema.parse({ ...scope, kind: "pending", offset: 0 });
+    const page = await request(
+      `/api/safe-import?${new URLSearchParams({ chainId: String(query.chainId), safe: query.safe, kind: "pending", offset: "0" })}`,
+      safeImportPageSchema,
+      signal,
+    );
+    if (
+      page.chainId !== query.chainId ||
+      page.safe !== query.safe ||
+      page.kind !== "pending" ||
+      page.offset !== 0
+    )
+      throw new AppError("The imported transactions do not match this Safe or requested page.");
+    return page;
+  },
   safeImport: async (input: SafeImportQuery, signal: AbortSignal) => {
     const query = safeImportQuerySchema.parse(input);
     const page = backgroundImports
@@ -333,6 +361,7 @@ export const api = {
   chains: async (signal: AbortSignal) => {
     return request("/api/chains", configuredChainsSchema, signal, undefined, (response) => {
       backgroundImports = response.headers.get("X-Safu-Background-Imports") === "1";
+      importModeKnown = true;
       assetPrices = response.headers.get("X-Safu-Asset-Prices") === "1";
       publications = response.headers.get("X-Safu-Publications") === "1";
     });

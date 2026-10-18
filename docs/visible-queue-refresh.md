@@ -1,11 +1,12 @@
 # Automatic queue freshness
 
-This is the next bounded implementation milestone. It is not released behavior.
-Initial import and continuation already run automatically, but any retained page
-currently suppresses another automatic import of that kind. Returning to an
-account can therefore show an old pending queue indefinitely.
+This milestone is implemented and independently reviewed locally. It is not
+released behavior; protected CI and rollout remain.
+Initial import and continuation already run automatically. Previously, any retained
+page suppressed another automatic import of that kind, so returning to an account
+could show an old pending queue indefinitely.
 
-## Intended behavior
+## Behavior
 
 On entering a saved Safe's Overview or Queue, and on returning either view to the
 foreground, refresh pending page zero when its Safu-assigned retrieval time is
@@ -20,9 +21,9 @@ results. Imported timestamps do not establish current nonce or signing readiness
 
 The existing private import job is an immutable ten-minute capture. Reading a
 newer cached pending page can reuse it without another upstream request. A stale
-job cannot refresh itself. Add a separate capability-bound, pending-page-zero-only
-job purpose through the existing admission and source-start limits; preserve the
-normal job and its explanations. Delete the ephemeral job after acquisition or
+job cannot refresh itself. A separate capability-bound, pending-page-zero-only
+job uses the existing admission and source-start limits, preserving the normal
+job and its explanations. The ephemeral job is deleted after acquisition or
 cancellation. A normal refresh spends one upstream request; only the existing
 bounded recovery from an actual interrupted Durable Object may spend a second.
 Do not reopen the legacy direct-import route in a jobs-enabled deployment.

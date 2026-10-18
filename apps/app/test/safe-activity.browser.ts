@@ -579,6 +579,18 @@ async function start(
         });
       }
       const result = scopedPage(query.safe, query.kind, query.offset);
+      // These initial-category campaigns observe a page retrieved now, then reuse it.
+      // Keep A's recovery download bytes, event/refusal fields and other scenario clocks.
+      if (
+        (scenario.name === "initial-and-retained" ||
+          scenario.name === "unsupported-categories" ||
+          (scenario.name === "deleted-inflight-retains-other-queue-read-error" &&
+            query.safe === otherSafe) ||
+          (scenario.name === "protected-recovery-other-safe" && query.safe === otherSafe)) &&
+        query.kind === "pending" &&
+        query.offset === 0
+      )
+        result.retrievedAt = new Date().toISOString();
       return route.fulfill({
         json:
           scenario.status === "ok"
@@ -1554,7 +1566,12 @@ try {
         activityKey,
         bookmark,
         otherBookmark,
-        pages: [sourcePage("pending"), scopedPage(otherSafe, "pending")],
+        // This campaign isolates generation/orphan admission, not stale page-zero refresh.
+        // Keep the original source/event evidence and make only retrieval freshness current.
+        pages: [sourcePage("pending"), scopedPage(otherSafe, "pending")].map((page) => ({
+          ...page,
+          retrievedAt: new Date().toISOString(),
+        })),
       },
     );
     const second = await start(orphanContext, scenario, "none");
@@ -2032,7 +2049,7 @@ try {
       Reflect.set(window, "resetWritten", false);
     });
     const unconfirmed = await page.evaluate((key) => localStorage.getItem(key), activityKey);
-    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v3"'));
+    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v4"'));
     assert.equal(await page.getByTestId("activity-storage-repair").count(), 1);
     await fields(page);
     await page.getByTestId("cancel-activity-reset").click();
@@ -3164,7 +3181,16 @@ try {
             input.key,
             JSON.stringify({ schemaVersion: input.key, pages: input.pages }),
           ),
-        { key: activityKey, pages: initialPages },
+        {
+          key: activityKey,
+          // Recovery of a freshly retrieved page is request-free; stale recovery is
+          // covered separately by the visible refresh fixture.
+          pages: initialPages.map((snapshot) =>
+            snapshot.kind === "pending"
+              ? { ...snapshot, retrievedAt: new Date().toISOString() }
+              : snapshot,
+          ),
+        },
       );
       await page.getByTestId("safe-activity-row").first().waitFor();
       await page.getByTestId("safe-activity-warning").waitFor({ state: "detached" });

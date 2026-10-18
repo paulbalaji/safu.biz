@@ -210,7 +210,7 @@ the 24 browser cases now include zero, dust and large native balances.
       sender and explicit overrides, invalidate changed inputs and distinguish
       unavailable effects from zero effects. Qualify a concrete provider capability
       before adding an integration or paid account.
-- [ ] Decode canonical `Error(string)` and `Panic(uint256)` from existing simulation
+- [x] Decode canonical `Error(string)` and `Panic(uint256)` from existing simulation
       return bytes in shared core, with bounded rendering and exact raw disclosure.
       Preserve unknown/custom errors, malformed payloads, truncation and the
       difference between outer success and inner Safe failure. This requires no
@@ -219,7 +219,12 @@ the 24 browser cases now include zero, dust and large native balances.
       reviewed: strict bytes/UTF-8 decoding with canonical re-encoding, original
       raw bytes and unknown/custom errors preserved. Independent 14,008-case
       byte-domain and 1,300-case manual ABI probes, full core tests, repository
-      checks and Chromium/WebKit fixtures passed. Protected CI and rollout remain.
+      checks and Chromium/WebKit fixtures passed. PR #83 passed all seven PR and
+      exact-main checks and deployed as Worker
+      `67a142a0-74b4-4ba5-9d0f-c0b6699d9ba3`; both origins serve matching assets,
+      live Safe/draft/token and protected-runtime checks passed, and warm browser
+      revisits transferred zero JavaScript/CSS bytes. Unknown/custom errors and
+      exact raw bytes remain accessible; no simulated asset-effect proof is claimed.
 - [ ] Include incoming native/ERC-20 transfers in selected-account History through
       a bounded, separately typed activity page. Preserve chain/transaction/log or
       native-trace identity separately from the Safe transaction hash. Cover
@@ -307,22 +312,19 @@ the 24 browser cases now include zero, dust and large native balances.
       mixed signatures and persistence semantics. Implement usable automatic
       verification in selected Review/import only with explicit RPC budgets and
       fresh mixed-quorum checks; avoid a manual status-only check button.
-- [ ] Refresh visible transaction queues automatically without clearing saved
-      snapshots. Source inspection confirms the current finite initial scheduler
-      skips a category whenever any page of that kind is retained, irrespective
-      of age. Initial import is automatic, but newly proposed transactions can
-      remain absent until explicit refresh/reset. Define a bounded freshness
-      window and refresh only the selected visible account's source window;
-      reuse private worker jobs, preserve historical evidence, peer approvals,
-      download/loss guards and generation fences. Keep fresh visits request-free,
-      stop hidden/obsolete work, deduplicate foreground/tab work and avoid retry
-      loops after unavailable/rate-limited responses. Missing or partial source
-      pages must not assert that a proposal was cancelled or no work exists.
-      Qualify fresh/stale/held/error/removal/reimport and activity-changing-during-
-      Review cases with fixed API budgets and no automatic wallet operation.
-      [The bounded design](visible-queue-refresh.md) selects event-driven
-      fifteen-minute pending-page-zero refresh and preserves immutable full jobs;
-      no periodic poll or whole-account scan is proposed.
+- [ ] Refresh the selected visible Safe's pending queue automatically after
+      fifteen minutes on entry or foreground. The [bounded design](visible-queue-refresh.md)
+      is implemented and independently reviewed: pending page zero only, recent
+      known-page reuse, immutable normal jobs and a separate capability-bound
+      one-page job. No timer or whole-account scan. Preserve old success on partial
+      or failed sources, approvals/files/history, exact page/generation/epoch fences,
+      missing-category priority and loss/download guards. Hidden, unreadable, busy
+      and dialog states block refresh. Independent review reproduced and fixed the
+      wallet-chooser omission, including in-flight cancellation. Chromium/WebKit
+      passed 40 contexts/206 API calls with the original cases/caps unchanged;
+      integrated full checks/tests/build, actual workerd/SQLite and owned Anvil
+      execution passed. Protected CI and rollout remain. Retained public-capture
+      composition is a separate held backend gate.
 - [ ] Add checked wallet-specific inbox statuses only after defining a bounded
       current-state consumer. Revalidate exact proposal bytes, current owners,
       quorum, nonce and supported signatures. Distinguish absent approval,
@@ -410,14 +412,14 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #78 and exact-main checks passed; the verified rollout above includes
       this shared analysis. This is local development subset evidence,
       not production latency, cold-start or heap-allocation proof.
-- [ ] Cache successful fingerprinted app JS/CSS immutably. Four bounded public
-      reads already confirm negotiated Brotli for HTML, JS, CSS and chain metadata;
-      the main script transferred 249,051 bytes for 880,031 decoded bytes. Current
-      app asset responses still require revalidation. Preserve HTML revalidation,
-      API no-store, security headers and missing-file/SPA fallback behavior; verify
-      real Worker responses and repeat navigation before rollout. The minimal
-      middleware change is built and independently reviewed; actual local Worker
-      headers and Chromium/WebKit warm revisits pass. Protected release remains.
+- [x] Cache successful fingerprinted app JS/CSS immutably. PR #82 delivered the
+      reviewed middleware, preserved through the protected PR #81 rollout on
+      source `5f6b60d9f1da657c311bbf89908e27ae9d48e491`, Worker
+      `110d013b-38ca-4f40-8dc1-855d589e7d3c`. Actual Chromium/WebKit warm revisits
+      transferred zero JS/CSS bytes on both production origins. HTML revalidates;
+      API no-store, security headers and missing-file/SPA fallbacks are preserved.
+      Public reads also confirmed platform Brotli. Worker invocation savings were
+      not measured; this does not close the broader startup-cost work below.
 - [ ] Measure transfer and startup costs alongside parser computation: record
       raw and transferred JS/CSS/image bytes, cache and content-encoding behavior
       on both production origins, cold/warm route waterfalls and large import/

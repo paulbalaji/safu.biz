@@ -73,11 +73,16 @@ function fixture(
       now = value;
     },
     alarm: () => alarmAt,
-    start: () =>
+    start: (purpose?: string) =>
       controller.fetch(
         new Request("https://job/start", {
           method: "POST",
-          body: JSON.stringify({ scope, capability, prefix: "eth" }),
+          body: JSON.stringify({
+            scope,
+            capability,
+            prefix: "eth",
+            ...(purpose ? { purpose } : {}),
+          }),
         }),
       ),
     page: () =>
@@ -438,21 +443,24 @@ it("does not release another controller's running lease when concurrent acquisit
   expect(f.record()?.state).toBe("running");
 });
 
-it("caps a repeatedly interrupted page at two persisted source attempts", async () => {
-  const fetcher = vi.fn<typeof fetch>();
-  const f = fixture(fetcher);
-  const release = vi.fn(async () => {});
-  f.admission.release = release;
-  await f.start();
-  const saved = f.record();
-  if (!saved) throw new Error("Missing job");
-  await f.storage.write({ ...saved, attempts: 2, lease: { id: crypto.randomUUID(), until: 0 } });
-  await f.controller.alarm();
-  expect(f.record()?.state).toBe("stopped");
-  expect(f.record()?.reason).toBe("interrupted");
-  expect(fetcher).toHaveBeenCalledTimes(0);
-  expect(release).toHaveBeenCalledTimes(1);
-});
+it.each([undefined, "visible-pending-refresh"])(
+  "caps a repeatedly interrupted %s page at two persisted source attempts",
+  async (purpose) => {
+    const fetcher = vi.fn<typeof fetch>();
+    const f = fixture(fetcher);
+    const release = vi.fn(async () => {});
+    f.admission.release = release;
+    await f.start(purpose);
+    const saved = f.record();
+    if (!saved) throw new Error("Missing job");
+    await f.storage.write({ ...saved, attempts: 2, lease: { id: crypto.randomUUID(), until: 0 } });
+    await f.controller.alarm();
+    expect(f.record()?.state).toBe("stopped");
+    expect(f.record()?.reason).toBe("interrupted");
+    expect(fetcher).toHaveBeenCalledTimes(0);
+    expect(release).toHaveBeenCalledTimes(1);
+  },
+);
 it("charges source attempts only after admission and clears retained payloads on explicit cancellation", async () => {
   const f = fixture(async () => Response.json({ count: 1, next: null, results: [sourceRow()] }));
   await f.start();
@@ -470,4 +478,46 @@ it("charges source attempts only after admission and clears retained payloads on
   expect(f.record()?.explanations).toEqual([]);
   expect(f.record()?.state).toBe("cancelled");
   expect(f.record()?.generation).toBe(1);
+});
+
+describe("one-page visible refresh job", () => {
+  it("shares admission but stops after pending zero even when the source advertises continuation", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const next = new URL(String(input));
+      next.searchParams.set("offset", "2");
+      return Response.json({
+        count: 4,
+        next: next.toString(),
+        results: [sourceRow("0"), sourceRow("1")],
+      });
+    });
+    const f = fixture(fetcher);
+    const register = vi.spyOn(f.admission, "register");
+    const source = vi.spyOn(f.admission, "source");
+    expect((await f.start("visible-pending-refresh")).status).toBe(200);
+    expect(f.record()?.queue).toEqual([{ kind: "pending", offset: 0 }]);
+    await f.controller.alarm();
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(f.record()?.queue).toEqual([]);
+    expect(f.record()?.state).toBe("complete");
+    await f.controller.alarm();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await f.start()).status).toBe(409);
+    expect((await f.cancel()).status).toBe(204);
+    expect(await (await f.page()).json()).toMatchObject({
+      state: "cancelled",
+      reason: "cancelled",
+    });
+    expect(f.record()?.pages).toEqual([]);
+    expect(f.record()?.explanations).toEqual([]);
+  });
+  it("refuses unrecognized purposes before admission/source work", async () => {
+    const f = fixture();
+    const register = vi.spyOn(f.admission, "register");
+    expect((await f.start("all-safes")).status).toBe(400);
+    expect(register).not.toHaveBeenCalled();
+    expect(f.record()).toBeUndefined();
+  });
 });

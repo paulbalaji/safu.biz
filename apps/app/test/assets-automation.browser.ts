@@ -30,26 +30,31 @@ const first = tokens[0],
 assert.ok(first && second && zero && unavailable);
 // Transaction-source checks are already observed as unsupported for these saved Safes.
 // Otherwise their paced bootstrap races context teardown and the exact asset-read budget.
+// Fresh retrievals isolate this fixture; source/history event dates stay unchanged.
 const activity = JSON.stringify({
   schemaVersion: "safu.safe-activity.v1",
   pages: [
     { chainId: 1, safe },
     { chainId: 8453, safe: other },
-  ].flatMap((scope) =>
-    ["pending", "history"].map((kind) =>
-      unsupportedSafeImportFixture(
-        new URL(
-          `/api/safe-import?${new URLSearchParams({
-            chainId: String(scope.chainId),
-            safe: scope.safe,
-            kind,
-            offset: "0",
-          })}`,
-          "http://localhost",
+  ]
+    .flatMap((scope) =>
+      ["pending", "history"].map((kind) =>
+        unsupportedSafeImportFixture(
+          new URL(
+            `/api/safe-import?${new URLSearchParams({
+              chainId: String(scope.chainId),
+              safe: scope.safe,
+              kind,
+              offset: "0",
+            })}`,
+            "http://localhost",
+          ),
         ),
       ),
+    )
+    .map((page) =>
+      page.kind === "pending" ? { ...page, retrievedAt: new Date().toISOString() } : page,
     ),
-  ),
 });
 const ledger: {
   name: string;

@@ -77,6 +77,8 @@ describe("durable import HTTP boundary", () => {
     expect(JSON.stringify(result)).not.toMatch(/fixture|127\.0\.0\.1|apiKey/);
   });
   it.each([
+    { ...scope, purpose: "history" },
+    { ...scope, purpose: "visible-pending-refresh", offset: 2 },
     { ...scope, prefix: "attacker" },
     { ...scope, apiKey: "caller-key" },
     { ...scope, url: "https://attacker.invalid" },
@@ -170,4 +172,20 @@ describe("durable import HTTP boundary", () => {
     ).toBe(429);
     expect(fetcher).toHaveBeenCalledTimes(120);
   });
+});
+
+it("forwards the exact refresh purpose through the same bound capability creation route", async () => {
+  const { app, env, fetcher } = fixture();
+  const response = await app.request(
+    "/api/import-jobs",
+    start({ ...scope, purpose: "visible-pending-refresh" }),
+    env,
+  );
+  expect(response.status).toBe(201);
+  expect(await fetcher.mock.calls[0]?.[0].clone().json()).toMatchObject({
+    scope,
+    purpose: "visible-pending-refresh",
+    prefix: "fixture",
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

@@ -340,3 +340,51 @@ it("caps session jobs at 32 exact scopes before any additional creation request"
   );
   expect(creates).toBe(32);
 });
+
+describe("visible refresh capabilities", () => {
+  it("never creates a normal job from a missing known-page lookup", async () => {
+    const f = fixture();
+    expect(
+      await f.client.readKnownPendingPage(scope, new AbortController().signal),
+    ).toBeUndefined();
+    expect(f.ledger).toEqual([]);
+  });
+  it("acquires and deletes only the ephemeral job while preserving the normal handle", async () => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    await f.client.readImportJobPage(query, signal);
+    const saved = f.saved();
+    const ephemeral = { ...f.handle, jobId: "bb".repeat(32) };
+    f.fetcher.mockImplementationOnce(async (_input, init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...scope,
+        purpose: "visible-pending-refresh",
+      });
+      return Response.json(ephemeral, { status: 201 });
+    });
+    expect(await f.client.refreshPendingPage(scope, signal)).toEqual(f.page);
+    expect(f.saved()).toBe(saved);
+    expect(f.ledger.at(-1)?.path).toBe(`/api/import-jobs/${ephemeral.jobId}`);
+    expect(f.ledger.at(-1)?.method).toBe("DELETE");
+    await f.client.readKnownPendingPage(scope, signal);
+    expect(f.ledger.at(-1)?.path).toContain(f.handle.jobId);
+  });
+  it("deletes a capability returned after navigation abort, without polling", async () => {
+    const f = fixture();
+    let release: ((response: Response) => void) | undefined;
+    f.fetcher.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const controller = new AbortController();
+    const pending = f.client.refreshPendingPage(scope, controller.signal);
+    const refused = expect(pending).rejects.toThrow();
+    await vi.waitFor(() => expect(release).toBeDefined());
+    controller.abort();
+    release?.(Response.json(f.handle));
+    await refused;
+    expect(f.ledger.map((entry) => entry.method)).toEqual(["DELETE"]);
+  });
+});

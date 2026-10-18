@@ -3,19 +3,20 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #81](https://github.com/paulbalaji/safu.biz/pull/81),
-source `5f6b60d9f1da657c311bbf89908e27ae9d48e491`, Worker
-`110d013b-38ca-4f40-8dc1-855d589e7d3c`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #83](https://github.com/paulbalaji/safu.biz/pull/83),
+source `6f5eb88ffad9958a74e5a5272161ba4ef4cc746a`, Worker
+`67a142a0-74b4-4ba5-9d0f-c0b6699d9ba3`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. This release includes the shared audit timeline, guided same-nonce
-rejection, owner/threshold settings and the denser primary-action Review layout.
+secret. This release adds canonical Solidity Error/Panic explanations for validated
+simulation reverts. It retains the shared audit timeline, guided same-nonce
+rejection, owner/threshold settings and denser primary-action Review from PR #81.
 Prior Overview, parser, queued-approval, Contacts and inbox improvements remain.
 [PR #82](https://github.com/paulbalaji/safu.biz/pull/82) added immutable caching for
 fingerprinted assets while HTML revalidates and API responses remain uncached;
-real Chromium/WebKit warm revisits transferred zero JavaScript/CSS bytes on both
-production rollouts. Worker invocation savings were not measured.
+real Chromium/WebKit warm revisits transferred zero JavaScript/CSS bytes on the
+verified production rollouts. Worker invocation savings were not measured.
 Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
@@ -48,6 +49,25 @@ request/deadline and cleanup gates; neither available CPU rows nor local tests
 activate the backend.
 
 ## Implemented
+
+- Automatic pending-queue refresh is built and independently reviewed. Entering
+  a selected saved Safe's Overview/Queue or returning it to the foreground checks
+  pending page zero after fifteen minutes; there is no timer or all-account scan.
+  Missing-category imports take priority. Hidden, obsolete, unreadable, protected,
+  busy and dialog states are excluded, including the wallet chooser. A recent
+  known page can be reused; a separate pending-only private job preserves the
+  immutable normal job and its explanations. Exact page/generation/epoch fences
+  protect peer changes; partial and failed responses keep the last successful page.
+  The v4 store still reads v1-v3 and changes no approval or execution authority.
+  Independent review reproduced the wallet-dialog omission, then cleared the guard,
+  dependency and held-request cancellation regressions. Both native engines passed
+  40 contexts/206 API operations; the original 36 records remain structurally
+  identical. Integrated check/build and 1,414 core, 922 app, 679 service, 141 CLI
+  and 208 contract tests passed. Actual workerd/SQLite controls verified one pending
+  source read, no continuation, cancelled payload removal and an unchanged normal
+  job. The owned Anvil/Worker/browser import flow passed two source/84 RPC reads
+  and one checked development execution. Protected CI and rollout remain; retained
+  backend composition/activation and physical/public-chain proofs remain separate.
 
 - Guided on-chain rejection is built for unconsumed Queue proposals. It prepares a
   separate canonical zero-value, empty-data Safe self-call at the same nonce;

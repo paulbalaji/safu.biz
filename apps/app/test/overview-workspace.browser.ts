@@ -435,6 +435,7 @@ try {
               return route.fulfill({
                 json: {
                   ...page,
+                  retrievedAt: new Date(clockNow).toISOString(),
                   status: "ok",
                   rows: pending
                     ? pendingRows.map((pendingProposal) => ({
