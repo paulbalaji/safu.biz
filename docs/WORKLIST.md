@@ -217,6 +217,13 @@ the 24 browser cases now include zero, dust and large native balances.
       Settings instead of offering a fee-payer connection that cannot unblock it.
       Preserve the policy refusal and require a new proposal/inspection. Cover
       connected and disconnected wallets without sending a wallet request.
+- [ ] Share bounded owned-process cleanup across local campaign scripts. Twelve
+      detached launchers currently wait only for the direct child after signaling
+      its group; two bulk fixtures additionally claim all owned children stopped.
+      Require direct close and absent process group, escalate within fixed bounds
+      and cover parent-exit/grandchild-survival. Preserve earlier reports; their
+      product oracles do not independently prove process-group cleanup. Migrate
+      the explicit claimants and new App proof first, then the remaining copies.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,
