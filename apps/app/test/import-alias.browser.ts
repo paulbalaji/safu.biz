@@ -119,8 +119,9 @@ const server = createServer(async (request, response) => {
       ".svg": "image/svg+xml",
       ".woff2": "font/woff2",
     };
+    const content = await readFile(file);
     response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
-    response.end(await readFile(file));
+    response.end(content);
   } catch {
     response.writeHead(404).end();
   }

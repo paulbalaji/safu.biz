@@ -65,6 +65,15 @@ function run(args: string[], ambientKey = true) {
   if (result.error) throw result.error;
   expect(result.stderr).not.toContain("UNEXPECTED_NETWORK");
   expect(result.stdout + result.stderr).not.toContain(`0x${"11".repeat(32)}`);
+  expect(
+    result.signal,
+    `CLI process termination: ${JSON.stringify({
+      status: result.status,
+      signal: result.signal,
+      stderr: result.stderr.slice(-4096),
+      stdoutBytes: Buffer.byteLength(result.stdout),
+    })}`,
+  ).toBeNull();
   return result;
 }
 async function noNetwork() {
@@ -238,6 +247,24 @@ async function methods(): Promise<string[]> {
 }
 
 describe("approval publication CLI boundaries", () => {
+  it("reports a signalled child with bounded stderr without accepting it as a CLI refusal", async () => {
+    await writeFile(
+      preload,
+      "import {writeSync} from 'node:fs'; writeSync(2, 'OMITTED_DIAGNOSTIC_PREFIX' + 'x'.repeat(8192) + 'SYNTHETIC_PROCESS_TERMINATION'); process.kill(process.pid, 'SIGTERM');\n",
+    );
+    let failure: unknown;
+    try {
+      run(["--help"], false);
+    } catch (error) {
+      failure = error;
+    }
+    if (!(failure instanceof Error)) throw new Error("Expected child signal refusal");
+    expect(failure.message).toContain('"status":null,"signal":"SIGTERM"');
+    expect(failure.message).toContain("SYNTHETIC_PROCESS_TERMINATION");
+    expect(failure.message).not.toContain("OMITTED_DIAGNOSTIC_PREFIX");
+    expect(failure.message.length).toBeLessThan(5000);
+    await expect(access(ledger)).rejects.toThrow();
+  });
   it.each(["approval-publication-import", "approval-publication-recover"])(
     "requires --out before reading files or making requests for %s",
     (command) => {

@@ -102,8 +102,9 @@ const server = createServer(async (request, response) => {
       ".svg": "image/svg+xml",
       ".woff2": "font/woff2",
     };
+    const content = await readFile(file);
     response.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" });
-    response.end(await readFile(file));
+    response.end(content);
   } catch {
     response.writeHead(404).end();
   }
@@ -424,6 +425,12 @@ async function geometry(page: Page, complete: boolean) {
 }
 
 try {
+  const missingStatic = await fetch(`${origin}/__safu_missing_static_asset__.js`, {
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
+  });
+  assert.equal(missingStatic.status, 404, "Missing static files return one 404 response");
+  assert.equal(await missingStatic.text(), "");
   browser = await engine.launch();
   const context = await browser.newContext({
     viewport: { width: 390, height: 900 },
