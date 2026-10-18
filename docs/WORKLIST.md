@@ -23,8 +23,28 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Security and performance remain feature-level criteria throughout current
       work; this scheduled pass does not defer those checks.
 
+- [ ] Replace repeated handwritten API client and CLI definitions with a
+      versioned API-spec generation pipeline after the retained milestone. Evaluate
+      [Cloudflare Forge](https://github.com/cloudflare/forge) and its
+      [generation model](https://blog.cloudflare.com/forge-open-source-generation-pipeline/)
+      against Safu's actual HTTP and local-only commands. Start with one generated
+      SDK/CLI consumer and prove reproducible generation, schema/endpoint parity,
+      error and pagination behavior, cancellation, startup/bundle costs and CI
+      drift detection. Preserve shared core validation and local key/signing,
+      simulation and execution boundaries; API generation must not move private
+      keys or signing authority to the service. Cut over callers and delete the
+      obsolete handwritten paths once the replacement passes existing CLI,
+      offline/local-chain and refusal checks. This track is queued, not adopted.
+
 ## Active
 
+- [ ] Add dark mode as the default, retaining the current Safu palette as an
+      explicit light mode. Persist the user's choice, apply it before first paint
+      without a light flash, and keep the control accessible and compact. Verify
+      both palettes across Overview, Assets, Queue/History, Review, Settings,
+      dialogs, wallet icons, loading/error states and mobile navigation, including
+      contrast, keyboard focus and unavailable browser storage. Coordinate with
+      the open-font styling pass; neither theme changes transaction semantics.
 - [ ] Make Safu's own independently rebuildable index the normal coordination
       experience. Users should discover proposals, approvals and history
       automatically; portable files also bootstrap another instance. Build on the
