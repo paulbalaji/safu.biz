@@ -437,3 +437,14 @@ export {
   type DraftSimulationRequest,
   type DraftSimulationResult,
 } from "./draft-simulation.js";
+
+export {
+  safeExtensionsReferenceSchema,
+  safeExtensionsObservationSchema,
+  SAFE_EXTENSIONS_LIMITS,
+  readSafeExtensions,
+  type SafeExtensionsReference,
+  type SafeExtensionsObservation,
+  type SafeExtensionsClient,
+  type SafeExtensionsReadOptions,
+} from "./safe-extensions.js";

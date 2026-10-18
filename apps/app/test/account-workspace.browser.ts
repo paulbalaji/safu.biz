@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -128,6 +129,10 @@ try {
             if (!url.pathname.startsWith("/api/")) return route.continue();
             calls.push(url.pathname);
             assert.ok(calls.length <= 12, "Account navigation has a finite read budget");
+            if (url.pathname === "/api/safe-extensions") {
+              assert.equal(route.request().method(), "GET", "Extension observations are reads");
+              return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+            }
             if (url.pathname === "/api/chains")
               return route.fulfill({
                 json: {
@@ -222,6 +227,11 @@ try {
                   .getByTestId("native-asset-balance")
                   .filter({ hasText: "1 ETH" })
                   .waitFor();
+              if (section === "settings")
+                await page
+                  .getByTestId("settings-extensions")
+                  .getByText(/Extension observations are unavailable/)
+                  .waitFor();
               if (section === "transactions") {
                 await page.getByTestId("activity-tab-history").click();
                 await page
@@ -245,10 +255,11 @@ try {
             },
           );
           assert.equal(
-            calls.length,
+            calls.filter((path) => path !== "/api/safe-extensions").length,
             initialReads,
-            "Section navigation adds no reads to settled snapshots",
+            "Section navigation preserves settled account and activity snapshots",
           );
+          assert.equal(calls.filter((path) => path === "/api/safe-extensions").length, 1);
           await page.getByTestId("account-overview-nav").click();
           const receive = page.getByTestId("receive-transaction");
           await receive.click();
@@ -305,7 +316,11 @@ try {
             true,
             "Backdrop dismissal returns focus to New transaction",
           );
-          assert.equal(calls.length, initialReads, "Dialogs do not make API calls");
+          assert.equal(
+            calls.length,
+            initialReads + 1,
+            "Dialogs add no calls after the one Settings observation",
+          );
           await trigger.click();
           await page.getByTestId("import-proposal-action").click();
           await page.getByTestId("proposal-file").setInputFiles({
@@ -368,6 +383,7 @@ try {
             initialReads,
             totalReads: calls.length,
             sectionNavigationReads: 0,
+            settingsExtensionReads: 1,
             dialogReads: 0,
             backdropDismissals: 4,
             protectedDestinations: 5,

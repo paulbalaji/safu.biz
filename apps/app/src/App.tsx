@@ -159,6 +159,7 @@ import { ContactPickerButton } from "./components/ContactPicker.js";
 import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
 import { SafeGovernance, SafeGovernanceReview } from "./components/SafeGovernance.js";
+import { SettingsExtensions } from "./components/SettingsExtensions.js";
 import {
   TrackedTokens,
   TokenTransferReview,
@@ -5024,6 +5025,23 @@ export function App() {
                           <dd>{safe.nonce}</dd>
                         </div>
                       </dl>
+                      <SettingsExtensions
+                        reference={{
+                          chainId: safe.chainId,
+                          safe: safe.safe,
+                          version: safe.version,
+                        }}
+                        active={
+                          accountSection === "settings" &&
+                          foreground &&
+                          !busy &&
+                          !walletBusy &&
+                          walletChoice === undefined &&
+                          !newTransactionOpen &&
+                          !receiveOpen &&
+                          !safePickerOpen
+                        }
+                      />
                       <SafeGovernance
                         state={safe}
                         networkName={selectedChain?.name}

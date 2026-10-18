@@ -169,13 +169,19 @@ the 24 browser cases now include zero, dust and large native balances.
       comparison, not browser or physical-wallet parity proof. Use Safe as a
       workflow reference; keep Safu's independent implementation and branding.
 - [ ] Show installed execution extensions in Settings through a separate,
-      block-bound read-only observation: guard, fallback handler and at most
+      header-bracketed read-only observation: guard, fallback handler and at most
       sixteen modules with explicit continuation/unavailable states. Keep this
       separate from the proposal authorization snapshot. Prove supported-version
       storage/ABI reads, empty/configured controls and sentinel/cycle/duplicate
       refusals against owned Safe/SafeL2 fixtures. Route/account cancellation,
       compact disclosures and zero wallet/background Overview reads precede
-      release; mutation controls are a separate milestone.
+      release; mutation controls are a separate milestone. Implemented locally
+      with seven RPCs, a five-second deadline, strict 4 KiB response and separate
+      observation DTO. All eight owned Safe/SafeL2 fixtures passed 32 observations;
+      56 Chromium/WebKit mobile/desktop cases passed with 272 API requests and
+      zero wallet or external requests, including a held-read switch between
+      different accounts and reported versions. Required checks and release
+      gates remain. See [the observation boundary](safe-extensions.md).
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,

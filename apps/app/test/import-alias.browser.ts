@@ -1,5 +1,6 @@
 import { openAccountSection } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -192,6 +193,16 @@ async function start(name: string, width = 390, mode: Mode = "good") {
     if (!url.pathname.startsWith("/api/")) return route.continue();
     assert.ok(ledger.length < 128, "Bounded explicit fixture requests");
     ledger.push({ name, path: url.pathname, query: url.search });
+    if (url.pathname === "/api/safe-extensions") {
+      assert.equal(route.request().method(), "GET", "Extension observations are reads");
+      assert.equal(
+        ledger.filter((entry) => entry.name === name && entry.path === "/api/safe-extensions")
+          .length,
+        1,
+        "One completed observation per selected naming scope",
+      );
+      return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+    }
     if (url.pathname === "/api/chains")
       return route.fulfill({
         json: {
@@ -272,7 +283,13 @@ async function snapshotBytes(page: Page) {
 function sourceReads(name: string) {
   return ledger.filter((entry) => entry.name === name && entry.path === "/api/safe-import");
 }
-async function verifyName(page: Page, expected: string) {
+const intendedSettingsScopes = new Set<string>();
+async function verifyName(page: Page, expected: string, name: string) {
+  const before = ledger.filter(
+    (entry) => entry.name === name && entry.path === "/api/safe-extensions",
+  ).length;
+  intendedSettingsScopes.add(name);
+  assert.ok(intendedSettingsScopes.size <= 11);
   await page.getByTestId("account-overview").waitFor();
   await settleAutomaticAccountReads(page);
   assert.equal(
@@ -282,6 +299,15 @@ async function verifyName(page: Page, expected: string) {
     expected,
   );
   await openAccountSection(page, "settings");
+  await page
+    .getByTestId("settings-extensions")
+    .getByText(/Extension observations are unavailable/)
+    .waitFor();
+  assert.equal(
+    ledger.filter((entry) => entry.name === name && entry.path === "/api/safe-extensions").length,
+    Math.max(before, 1),
+    "First Settings entry reads once; returning preserves the completed observation",
+  );
   await page.getByRole("button", { name: "Rename Safe", exact: true }).click();
   assert.equal(
     await page.locator("#rename-safe").inputValue(),
@@ -299,7 +325,7 @@ try {
     await submit(fixture.page);
     await fixture.page.getByTestId("account-overview").waitFor();
     await fixture.page.screenshot({ path: resolve(output, `${name}.png`), fullPage: true });
-    await verifyName(fixture.page, "Family treasury");
+    await verifyName(fixture.page, "Family treasury", name);
     assert.deepEqual(await bookmarks(fixture.page), {
       schemaVersion: "safu.saved-safes.v1",
       safes: saved,
@@ -325,7 +351,7 @@ try {
       scenario.name === "write-unavailable" ? "write-unavailable" : "good",
     );
     await submit(fixture.page, scenario.input);
-    await verifyName(fixture.page, scenario.expected);
+    await verifyName(fixture.page, scenario.expected, scenario.name);
     assert.deepEqual(await bookmarks(fixture.page), {
       schemaVersion: "safu.saved-safes.v1",
       safes: [{ ...saved[0], name: scenario.expected }, saved[1]],
@@ -343,7 +369,7 @@ try {
     const fixture = await start(scenario.name);
     await submit(fixture.page, "", scenario.address, scenario.chain);
     const expected = `Safe ${scenario.address.slice(0, 6)}…${scenario.address.slice(-4)}`;
-    await verifyName(fixture.page, expected);
+    await verifyName(fixture.page, expected, scenario.name);
     await fixture.page.waitForFunction(
       () =>
         document.querySelector('[data-testid="safe-activity"]')?.getAttribute("aria-busy") ===
@@ -382,7 +408,7 @@ try {
       safes: [{ ...saved[0], name: "Renamed in another tab" }, saved[1]],
     });
     fixture.release();
-    await verifyName(fixture.page, "Renamed in another tab");
+    await verifyName(fixture.page, "Renamed in another tab", name);
     assert.deepEqual(await bookmarks(fixture.page), {
       schemaVersion: "safu.saved-safes.v1",
       safes: [{ ...saved[0], name: "Renamed in another tab" }, saved[1]],
@@ -399,10 +425,10 @@ try {
     await fixture.entered;
     await fixture.page.getByRole("button", { name: "Your Safes", exact: true }).click();
     await fixture.page.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
-    await verifyName(fixture.page, "Operations");
+    await verifyName(fixture.page, "Operations", name);
     fixture.release();
     await frames(fixture.page);
-    await verifyName(fixture.page, "Operations");
+    await verifyName(fixture.page, "Operations", name);
     assert.deepEqual(await bookmarks(fixture.page), {
       schemaVersion: "safu.saved-safes.v1",
       safes: saved,
@@ -433,6 +459,14 @@ try {
   assert.deepEqual(wallet, []);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
+  assert.deepEqual(
+    ledger
+      .filter((entry) => entry.path === "/api/safe-extensions")
+      .map((entry) => entry.name)
+      .sort(),
+    [...intendedSettingsScopes].sort(),
+    "Only selected naming scopes request extensions, once each",
+  );
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify({ dist, results, ledger, wallet, external, errors }, null, 2),

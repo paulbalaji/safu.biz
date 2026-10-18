@@ -8,6 +8,7 @@ import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import { zeroAddress } from "viem";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
@@ -232,10 +233,14 @@ try {
           const request = route.request();
           const url = new URL(request.url());
           ledger.push({ path: url.pathname, method: request.method() });
+          const legacyReads = ledger.filter((entry) => entry.path !== "/api/safe-extensions");
+          const settingsReads = ledger.filter((entry) => entry.path === "/api/safe-extensions");
           assert.ok(
-            ledger.length <= (mode === "two-tabs" ? 14 : mode === "review-isolation" ? 12 : 10),
+            legacyReads.length <=
+              (mode === "two-tabs" ? 14 : mode === "review-isolation" ? 12 : 10),
             `${engine}/${mode}: bounded API count`,
           );
+          assert.ok(settingsReads.length <= 1, `${engine}/${mode}: bounded Settings reads`);
           if (url.pathname === "/api/chains")
             return route.fulfill({
               headers: { "X-Safu-Background-Imports": jobs ? "1" : "0" },
@@ -259,6 +264,10 @@ try {
             nonce: "7",
           };
           if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+          if (url.pathname === "/api/safe-extensions") {
+            assert.equal(request.method(), "GET");
+            return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+          }
           if (url.pathname === "/api/balance")
             return route.fulfill({ json: { ...scope, blockNumber: "1", balance: "100" } });
           if (url.pathname === "/api/token-discovery")
@@ -568,9 +577,14 @@ try {
           "review-isolation": 5,
         };
         assert.equal(
-          ledger.length,
+          ledger.filter((entry) => entry.path !== "/api/safe-extensions").length,
           expectedReads[mode],
-          `${engine}/${mode}: exact total API ledger`,
+          `${engine}/${mode}: exact legacy API ledger`,
+        );
+        assert.equal(
+          ledger.filter((entry) => entry.path === "/api/safe-extensions").length,
+          mode === "settings" || mode === "held-navigation" ? 1 : 0,
+          `${engine}/${mode}: exact Settings read ledger`,
         );
         if (mode === "hidden")
           assert.deepEqual(

@@ -20,6 +20,7 @@ import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
 } from "./safe-import-fixture.js";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
 // Built-app lifecycle witness with controlled account reads and real local EOA signatures.
 // Foundry independently proves the same calls against every pinned Safe/SafeL2 release.
@@ -118,6 +119,10 @@ interface Control {
   walletCalls: string[];
 }
 
+const extensionsPath = "/api/safe-extensions";
+const legacyCallCount = (control: Control) =>
+  control.calls.filter((entry) => entry.path !== extensionsPath).length;
+
 function deferredGate(path: string, occurrence: number): Gate {
   let started!: () => void;
   let release!: () => void;
@@ -197,7 +202,8 @@ async function start(context: BrowserContext, walletAccount: string) {
       const path = url.pathname;
       control.counts[path] = (control.counts[path] ?? 0) + 1;
       control.calls.push({ path, mode: control.mode });
-      assert.ok(control.calls.length <= 24, "Scenario API budget");
+      assert.ok(legacyCallCount(control) <= 24, "Scenario legacy API budget");
+      assert.ok((control.counts[extensionsPath] ?? 0) <= 3, "Scenario Settings read budget");
       // A held response keeps the state observed when its read started.
       const safeReply =
         path === "/api/safe"
@@ -224,6 +230,10 @@ async function start(context: BrowserContext, walletAccount: string) {
           },
         });
       if (path === "/api/discovery/chains") return route.fulfill({ json: { chainIds: [] } });
+      if (path === extensionsPath) {
+        assert.equal(route.request().method(), "GET");
+        return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+      }
       if (path === "/api/safe") return route.fulfill({ json: safeReply });
       if (path === "/api/balance")
         return route.fulfill({
@@ -336,6 +346,7 @@ async function start(context: BrowserContext, walletAccount: string) {
   await page.goto(`${origin}/safes/31337/${safe}/settings`);
   await page.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
   await page.waitForLoadState("networkidle");
+  assert.equal(control.counts[extensionsPath], 1, "Settings performs one extension read");
   return { page, control };
 }
 
@@ -381,13 +392,13 @@ try {
     try {
       const { page, control } = await start(context, alice.address);
       assert.deepEqual(control.walletCalls, [], "Passive Settings makes no wallet request");
-      const passive = control.calls.length;
+      const passive = legacyCallCount(control);
       await page.getByRole("button", { name: "Add owner", exact: true }).click();
       await page.getByTestId("governance-contact-picker").click();
       await page.getByTestId("contact-picker-option").filter({ hasText: "Dora" }).click();
       assert.equal(await page.getByTestId("governance-owner-address").inputValue(), dora.address);
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      assert.equal(control.calls.length, passive, "Editing and contacts add no network reads");
+      assert.equal(legacyCallCount(control), passive, "Editing and contacts add no network reads");
 
       await selectRemoval(page);
       const gate = deferredGate("/api/proposal/inspect", 1);
@@ -431,7 +442,7 @@ try {
       await page.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
       assert.equal(control.counts["/api/safe"], 3, "Open plus two explicit preparation refreshes");
       assert.equal(control.counts["/api/proposal/inspect"], 2);
-      results.push({ scenario: "settings-admission", calls: control.calls.length });
+      results.push({ scenario: "settings-admission", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
@@ -449,7 +460,7 @@ try {
       await page.getByTestId("governance-policy-changed").waitFor();
       assert.equal(control.walletCalls.filter((method) => /sign/i.test(method)).length, before);
       assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
-      results.push({ scenario: "before-sign", calls: control.calls.length });
+      results.push({ scenario: "before-sign", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
@@ -473,7 +484,7 @@ try {
         await page.getByRole("heading", { name: /Owner signature verified/ }).count(),
         0,
       );
-      results.push({ scenario: "after-sign", calls: control.calls.length });
+      results.push({ scenario: "after-sign", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
@@ -493,7 +504,7 @@ try {
       gate.release();
       await page.getByTestId("governance-policy-changed").waitFor();
       assert.equal(control.walletCalls.includes("eth_sendTransaction"), false);
-      results.push({ scenario: "first-preparation", calls: control.calls.length });
+      results.push({ scenario: "first-preparation", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
@@ -515,7 +526,7 @@ try {
       gate.release();
       await page.getByTestId("governance-policy-changed").waitFor();
       assert.equal(control.walletCalls.includes("eth_sendTransaction"), false);
-      results.push({ scenario: "second-preparation", calls: control.calls.length });
+      results.push({ scenario: "second-preparation", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
@@ -542,7 +553,7 @@ try {
         control.walletCalls.filter((method) => method === "eth_sendTransaction").length,
         1,
       );
-      results.push({ scenario: "success-readback", calls: control.calls.length });
+      results.push({ scenario: "success-readback", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
@@ -614,11 +625,16 @@ try {
         control.walletCalls.filter((method) => method === "eth_sendTransaction").length,
         1,
       );
+      assert.equal(
+        control.counts[extensionsPath],
+        returnToOriginal ? 3 : 2,
+        "Each visited Settings account performs one extension read",
+      );
       results.push({
         scenario: returnToOriginal
           ? "readback-after-account-reopen"
           : "readback-after-account-navigation",
-        calls: control.calls.length,
+        calls: legacyCallCount(control),
       });
     } finally {
       await context.close();

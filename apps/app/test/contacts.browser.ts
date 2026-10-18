@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -119,6 +120,10 @@ try {
             if (!url.pathname.startsWith("/api/")) return route.continue();
             calls.push({ method: request.method(), path: url.pathname });
             assert.ok(calls.length <= 30, "Contacts acceptance has a finite request budget");
+            if (url.pathname === "/api/safe-extensions") {
+              assert.equal(route.request().method(), "GET", "Extension observations are reads");
+              return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+            }
             if (url.pathname === "/api/chains")
               return route.fulfill({
                 json: {
@@ -216,7 +221,16 @@ try {
           const ownerIdentity = page.getByTestId("owner-address");
           await ownerIdentity.getByText("Operations owner", { exact: true }).waitFor();
           assert.ok((await ownerIdentity.textContent())?.includes(owner));
-          assert.equal(calls.length, beforeContacts, "Advisory owner labels perform no API work");
+          await page
+            .getByTestId("settings-extensions")
+            .getByText(/Extension observations are unavailable/)
+            .waitFor();
+          assert.equal(calls.filter((call) => call.path === "/api/safe-extensions").length, 1);
+          assert.equal(
+            calls.length,
+            beforeContacts + 1,
+            "Owner labels add no work beyond the single Settings observation",
+          );
 
           await page.getByTestId("new-transaction").click();
           await page.getByTestId("interact-with-contract").click();

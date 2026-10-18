@@ -18,6 +18,7 @@ import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, numberToHex, parseAbi, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
 // The built app and native browser history, with synthetic source records and
 // genuine local EOA approvals. No wallet request, external service or EVM write.
@@ -280,7 +281,18 @@ async function run(browser: Browser, engine: string, width: number) {
         method: request.method(),
         account: url.searchParams.get("address") ?? url.searchParams.get("safe"),
       });
-      assert.ok(calls.length <= 100, "Fixed navigation campaign has a finite read budget");
+      assert.ok(
+        calls.filter((call) => call.path !== "/api/safe-extensions").length <= 100,
+        "Original navigation work retains its finite read budget",
+      );
+      assert.ok(
+        calls.filter((call) => call.path === "/api/safe-extensions").length <= 4,
+        "Exactly four Settings visits have a separate bounded observation",
+      );
+      if (url.pathname === "/api/safe-extensions") {
+        assert.equal(route.request().method(), "GET", "Extension observations are reads");
+        return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+      }
       if (url.pathname === "/api/chains")
         return route.fulfill({
           json: {
@@ -399,6 +411,11 @@ async function run(browser: Browser, engine: string, width: number) {
       await page.getByTestId("safe-context").waitFor();
       await settleBalance(page);
       await expectPath(page, path);
+      if (path.endsWith("/settings"))
+        await page
+          .getByTestId("settings-extensions")
+          .getByText(/Extension observations are unavailable/)
+          .waitFor();
       assert.equal(await page.getByTestId("safe-nonce").innerText(), "7");
       if (path.includes("/transactions/0x")) {
         await page.getByTestId("activity-calldata-details").waitFor();
@@ -458,6 +475,11 @@ async function run(browser: Browser, engine: string, width: number) {
       await page.getByTestId("safe-context").waitFor();
       await settleBalance(page);
       await expectPath(page, path);
+      if (path.endsWith("/settings"))
+        await page
+          .getByTestId("settings-extensions")
+          .getByText(/Extension observations are unavailable/)
+          .waitFor();
       if (path.includes("/transactions/0x"))
         await page.getByTestId("activity-calldata-details").waitFor();
     });
@@ -615,6 +637,10 @@ async function run(browser: Browser, engine: string, width: number) {
     // Leave a real Forward entry beyond the detail page, then open Review at
     // the same URL. Forward must use the same approval-loss guard as Back.
     await page.getByTestId("account-settings-nav").click();
+    await page
+      .getByTestId("settings-extensions")
+      .getByText(/Extension observations are unavailable/)
+      .waitFor();
     await page.goBack();
     await expectPath(page, detail);
     allowInspection = true;
@@ -630,6 +656,10 @@ async function run(browser: Browser, engine: string, width: number) {
     await page.getByTestId("review-exit-dialog").waitFor();
     await page.getByTestId("leave-review").click();
     await expectPath(page, `${base}/settings`);
+    await page
+      .getByTestId("settings-extensions")
+      .getByText(/Extension observations are unavailable/)
+      .waitFor();
     assert.equal(await page.getByTestId("transaction-review").count(), 0);
     assert.equal(inspections, 2);
     allowInspection = false;
@@ -816,10 +846,12 @@ async function run(browser: Browser, engine: string, width: number) {
       path: resolve(outputDirectory, `account-routes-${engine}-${width}.png`),
       fullPage: true,
     });
+    assert.equal(calls.filter((call) => call.path === "/api/safe-extensions").length, 4);
     results.push({
       engine,
       width,
       directRoutes: paths.length,
+      settingsExtensionReads: calls.filter((call) => call.path === "/api/safe-extensions").length,
       reloads: paths.length + 1,
       inspectionRequests: inspections,
       nativeNewTab: true,
@@ -1050,8 +1082,20 @@ async function accountRetryScenarios(browser: Browser, engine: string) {
           }
           if (!url.pathname.startsWith("/api/")) return route.continue();
           calls.push(url.pathname);
-          assert.ok(calls.length <= 5, "One explicit retry has a separate five-read budget");
+          assert.ok(
+            calls.filter((path) => path !== "/api/safe-extensions").length <= 5,
+            "One explicit retry retains its five-read budget",
+          );
+          assert.ok(
+            calls.filter((path) => path === "/api/safe-extensions").length <=
+              (scenario.name === "settings" ? 1 : 0),
+            "Only Settings may add one extension observation",
+          );
           assert.equal(request.method(), "GET", "A read retry cannot inspect or submit");
+          if (url.pathname === "/api/safe-extensions") {
+            assert.equal(route.request().method(), "GET", "Extension observations are reads");
+            return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+          }
           if (url.pathname === "/api/chains")
             return route.fulfill({
               json: {
@@ -1118,6 +1162,15 @@ async function accountRetryScenarios(browser: Browser, engine: string) {
         await balanceReady;
         assert.equal(urlPath(page), scenario.path, "Retry preserves the entire destination");
         await page.getByTestId(scenario.visible).waitFor();
+        if (scenario.name === "settings")
+          await page
+            .getByTestId("settings-extensions")
+            .getByText(/Extension observations are unavailable/)
+            .waitFor();
+        assert.equal(
+          calls.filter((path) => path === "/api/safe-extensions").length,
+          scenario.name === "settings" ? 1 : 0,
+        );
         if (scenario.name === "approval")
           await page.locator(`[id='approval-${firstOwnerAddress}']`).waitFor();
         assert.equal(safeReads, 2);

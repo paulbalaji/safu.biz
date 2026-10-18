@@ -49,6 +49,8 @@
     "app:quorum-actions": "tsx apps/app/test/quorum-actions.browser.ts",
     "app:safe-governance": "tsx apps/app/test/safe-governance.browser.ts",
     "app:safe-governance-worker": "tsx scripts/governance-worker-smoke.ts",
+    "app:safe-extensions": "tsx apps/app/test/settings-extensions.browser.ts",
+    "safe:extensions": "tsx scripts/safe-extensions-smoke.ts",
     "app:safe-activity": "tsx apps/app/test/safe-activity.browser.ts",
     "app:safe-activity-details": "tsx apps/app/test/safe-activity-details.browser.ts",
     "app:desktop-safe-switch": "tsx apps/app/test/desktop-safe-switch.browser.ts",
