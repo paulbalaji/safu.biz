@@ -1,0 +1,69 @@
+name: playwright-container-canary
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CI: "true"
+  TURBO_CACHE: local:rw
+  TURBO_TOKEN: ""
+  TURBO_TEAM: ""
+  TURBO_TEAMID: ""
+  TURBO_TELEMETRY_DISABLED: "1"
+  PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+  SAFU_PLAYWRIGHT_CONTAINER_DIGEST: sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7
+jobs:
+  workspace-1-container-canary:
+    name: workspace-1 public container canary
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble-amd64@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Verify pinned public image and record initial browser inventory
+        run: |
+          test "$(id -u)" = 0
+          test "$(uname -m)" = x86_64
+          test "$(node --version)" = v26.10.0
+          test "$(pnpm --version)" = 12.11.2
+          playwright_core=$(node scripts/playwright-container-inventory.mjs resolve-core)
+          node scripts/playwright-container-inventory.mjs create \
+            --browser-root /ms-playwright \
+            --playwright-core "$playwright_core" \
+            --output "$RUNNER_TEMP/safu-playwright-container-inventory.json"
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/app --cache local:rw
+      - name: Run app:dialog-focus
+        run: SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus
+      - name: Run app:account-routes (WebKit)
+        run: SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes-webkit.json" pnpm app:account-routes
+      - name: Run app:desktop-safe-switch
+        run: SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
+      - name: Run app:account-section-race
+        run: SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race
+      - name: Verify browser inventory stayed unchanged
+        run: |
+          playwright_core=$(node scripts/playwright-container-inventory.mjs resolve-core)
+          node scripts/playwright-container-inventory.mjs verify \
+            --browser-root /ms-playwright \
+            --playwright-core "$playwright_core" \
+            --input "$RUNNER_TEMP/safu-playwright-container-inventory.json"
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
