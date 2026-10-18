@@ -219,6 +219,10 @@ try {
             ],
           });
           const context = await browser.newContext({ viewport: { width, height: 900 } });
+          const walletCalls: string[] = [];
+          await context.exposeFunction("__safuOverviewRecordWallet", (method: string) =>
+            walletCalls.push(method),
+          );
           const errors: string[] = [],
             reads: string[] = [];
           const safeName = ["long", "review"].includes(nativeMode)
@@ -235,6 +239,19 @@ try {
               walletProbe,
               activity,
             }) => {
+              if (walletProbe) {
+                const calls: string[] = [];
+                Reflect.set(window, "__safuOverviewWalletCalls", calls);
+                Reflect.set(window, "ethereum", {
+                  async request({ method }: { method: string }) {
+                    calls.push(method);
+                    const report: unknown = Reflect.get(window, "__safuOverviewRecordWallet");
+                    if (typeof report !== "function") throw new Error("Wallet recorder missing");
+                    await report(method);
+                    throw new Error("Unexpected wallet request in Overview fixture");
+                  },
+                });
+              }
               if (location.origin !== expectedOrigin) return;
               document.addEventListener(
                 "click",
@@ -283,16 +300,6 @@ try {
                 },
                 true,
               );
-              if (walletProbe) {
-                const calls: string[] = [];
-                Reflect.set(window, "__safuOverviewWalletCalls", calls);
-                Reflect.set(window, "ethereum", {
-                  request({ method }: { method: string }) {
-                    calls.push(method);
-                    throw new Error("Unexpected wallet request in Overview fixture");
-                  },
-                });
-              }
               localStorage.setItem(
                 "safu.saved-safes.v1",
                 JSON.stringify({
@@ -976,6 +983,7 @@ try {
               [],
               "Passive ordering context does not request a wallet",
             );
+            assert.deepEqual(walletCalls, [], "Ordering records no wallet calls across documents");
             const beforeNavigation = [...reads];
             const popup = await transactionPopup(rows.nth(2), third);
             assert.equal(new URL(popup.url()).pathname, expectedPaths[2]);
@@ -1006,8 +1014,10 @@ try {
               queueContext: queueContextText,
               initialReads: beforeNavigation,
               popupReads,
+              walletCalls,
             });
             await context.close();
+            assert.deepEqual(walletCalls, [], "Ordering remains wallet-free through context close");
             return;
           }
           if (nativeMode === "counterparty") {
@@ -1073,7 +1083,9 @@ try {
             assert.deepEqual(
               await popup.evaluate(() => Reflect.get(window, "__safuOverviewWalletCalls")),
               [],
+              `${engine.name()}/${width}: native popup installs its zero-wallet probe`,
             );
+            assert.deepEqual(walletCalls, [], "Popup records no wallet calls across documents");
             await popup.close();
             await page.bringToFront();
             await row.focus();
@@ -1099,8 +1111,14 @@ try {
               contactReads: 0,
               popupReads,
               reads,
+              walletCalls,
             });
             await context.close();
+            assert.deepEqual(
+              walletCalls,
+              [],
+              "Counterparty remains wallet-free through context close",
+            );
             return;
           }
           if (nativeMode === "clock") {
