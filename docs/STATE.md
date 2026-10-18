@@ -3,21 +3,21 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #98](https://github.com/paulbalaji/safu.biz/pull/98),
-source `ae66972cecfa1074390a4df2c532f7543a7b5984`, Worker
-`045a086c-f736-4c4b-a60b-d4b98cdd07a0`. Immediate unknown CALL children in a
-canonical MultiSend Review receive bounded automatic directory candidates,
-including under a DELEGATECALL parent. Full root/path/bytes binding, ambiguity,
-helper warnings and explicit target ABI precedence remain. Proposal fields and
-signing/execution checks are unchanged. Local acceptance passed eight controlled
-Chromium/WebKit contexts with exactly 52 API calls and no wallet/external/errors.
-All sixteen PR and exact-main checks passed in 4m17s and 4m27s respectively, with
-all 59 behavior commands retained. Both HTTPS origins serve matching built assets;
-31-chain metadata, current Safe/draft/token and eight Settings checks passed.
-Protected readback confirmed 100% deployment, 250 ms CPU, standard usage and the
-private Alchemy binding. Both browser engines passed cold/warm cache checks;
-retained imports and publication remain disabled. These are read-only release and
-controlled display results, not public transaction or billed-CPU qualification.
+The latest app rollout is [PR #99](https://github.com/paulbalaji/safu.biz/pull/99)
+with the Review-exit fixture correction from
+[PR #100](https://github.com/paulbalaji/safu.biz/pull/100), source
+`c42d96cefc6776070ec158020be5f9c724e88b5d`, Worker
+`c45ffb96-e68b-4205-8db2-82c45a6ed4ef`. Owners can exchange one strict proposal
+plus checked approvals file or merge it into the same open Review; fresh Safe,
+hash, ownership and nonce checks remain separate. All sixteen PR and exact-main
+checks passed in 252 and 251 seconds. Both HTTPS origins serve matching built
+JavaScript and CSS; 31-chain metadata, current Safe, canonical draft, token and
+eight Settings checks passed. Protected readback confirmed 100% deployment, the
+250 ms CPU limit, standard usage and the private Alchemy binding. Both browser
+engines passed cold/warm cache checks with zero JavaScript/CSS bytes transferred
+on warm visits. Retained imports and publication remain disabled. This is release
+and read-only behavior evidence, not physical-wallet, public-transaction or billed
+CPU proof.
 
 The preceding app rollout is [PR #96](https://github.com/paulbalaji/safu.biz/pull/96),
 source `8dcf4d9be8f2061d380d81507214d0a23c41fd56`, Worker
@@ -67,9 +67,9 @@ private Alchemy binding; retained imports and publishers remain disabled. The tw
 native browser engines passed cold/warm cache checks. No physical-wallet, public
 transaction, runtime attestation or invocation-saving claim follows.
 
-## Local one-file owner exchange
+## Released one-file owner exchange
 
-The sharing candidate adds a strict `safu.proposal-approvals.v1` file containing
+The App accepts a strict `safu.proposal-approvals.v1` file containing
 one canonical proposal and 1–256 unique-owner approvals. Download transaction
 exports the collection checked for the displayed snapshot; another owner can
 Open transaction or merge it into the same already-open proposal. Fresh account,
@@ -87,7 +87,8 @@ late-cancellation checks passed. Download layout is contained at 320–1280 px,
 and the explicit recovery action announces availability and preserves Cancel
 focus. Physical owned-process cleanup passed. These are controlled browser
 results, not EVM execution, device or deployment evidence. Independent review
-passed; protected CI, merge, rollout and live readback remain pending.
+passed. PR #99 and the PR #100 fixture correction passed protected and exact-main
+checks and shipped in the rollout recorded above.
 
 ## Browser-data portability
 

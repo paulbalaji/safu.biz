@@ -98,6 +98,8 @@ import { SafeActivity, type ActivityReviewFeedback } from "./components/SafeActi
 import { NewTransactionDialog, type TransactionAction } from "./components/NewTransactionDialog.js";
 import { ReceiveDialog } from "./components/ReceiveDialog.js";
 import { recoverActivityInput } from "./activity-input.js";
+import { recoverRetainedTransaction, type RetainedTransaction } from "./retained-import-client.js";
+import { summarizeTransactionAnalysis } from "./transaction-summary.js";
 import { ActivityStorageRepair } from "./components/ActivityStorageRepair.js";
 import {
   type SafeImportPage,
@@ -204,6 +206,14 @@ interface ImportedActivityReview extends TimelineSource {
   invalidApprovals: number;
   unsupportedApprovals: number;
   signatures: OwnerSignature[];
+}
+interface RetainedLookup {
+  key: string;
+  scope: Pick<SafeImportQuery, "chainId" | "safe">;
+  wasSaved: boolean;
+  status: "loading" | "ready" | "unavailable" | "blocked";
+  evidence?: RetainedTransaction | undefined;
+  fence?: ActivityFence;
 }
 type Pending = "safe" | "file" | "inspection" | "wallet" | "signature";
 const initialDraft: CallDraft = { to: "", amount: "", data: "0x" };
@@ -408,9 +418,23 @@ export function App() {
   const activityAutomation = useMemo(() => new ActivityAutomation(), []);
   const visibleQueueRefresh = useMemo(() => new VisibleQueueRefresh(), []);
   const visibleQueueControl = useRef<AbortController | undefined>(undefined);
-  const activityOpening = useRef<{ scope: string; token: number } | undefined>(undefined);
+  const activityOpening = useRef<{ scope: string; token: number; retained?: boolean } | undefined>(
+    undefined,
+  );
   const [activityReviewFeedback, setActivityReviewFeedback] = useState<ActivityReviewFeedback>();
   const [activityReview, setActivityReview] = useState<ImportedActivityReview>();
+  const [retainedReview, setRetainedReview] = useState<{
+    evidence: RetainedTransaction;
+    invalidApprovals: number;
+    unsupportedApprovals: number;
+  }>();
+  const [retainedLookup, setRetainedLookup] = useState<RetainedLookup>();
+  const retainedLookupRef = useRef<RetainedLookup | undefined>(undefined);
+  const retainedControl = useRef<AbortController | undefined>(undefined);
+  const rememberRetainedLookup = useCallback((value: RetainedLookup) => {
+    retainedLookupRef.current = value;
+    setRetainedLookup(value);
+  }, []);
   const [cancellationReview, setCancellationReview] = useState<{
     hash: SafeProposal["safeTxHash"];
     target: SafeProposal;
@@ -679,7 +703,19 @@ export function App() {
     [stopActivity],
   );
 
+  const blockRetainedLookup = useCallback(
+    (scope?: Pick<SafeImportQuery, "chainId" | "safe">) => {
+      const lookup = retainedLookupRef.current;
+      if (!lookup || (scope && activityScope(scope) !== activityScope(lookup.scope))) return;
+      retainedControl.current?.abort();
+      rememberRetainedLookup({ ...lookup, status: "blocked", evidence: undefined });
+      if (activityOpening.current?.scope === activityScope(lookup.scope)) invalidate(true);
+    },
+    [invalidate, rememberRetainedLookup],
+  );
+
   function clearProposal() {
+    setRetainedReview(undefined);
     setCancellationReview(undefined);
     setActivityReview(undefined);
     setRecoveredEvidence(undefined);
@@ -787,6 +823,7 @@ export function App() {
       visibleQueueControl.current?.abort();
       activityPreflight.current?.abort();
       activityCleanup.current?.abort();
+      retainedControl.current?.abort();
       activityRevision.current++;
       outcomeRevision.current++;
       revision.current++;
@@ -818,6 +855,15 @@ export function App() {
       visibleQueueControl.current?.abort();
       const current = loadSafeActivity();
       const previousGeneration = activityGenerationRef.current;
+      const lookup = retainedLookupRef.current;
+      if (
+        lookup &&
+        (current.warning ||
+          current.generation !== previousGeneration ||
+          (lookup.fence &&
+            safeActivityScopeState(current, lookup.scope).epoch !== lookup.fence.scopeEpoch))
+      )
+        blockRetainedLookup();
       setActivityUnreadable(current.unreadable);
       if (current.generation !== undefined) activityGenerationRef.current = current.generation;
       if (current.generation !== undefined && current.generation !== previousGeneration) {
@@ -840,8 +886,9 @@ export function App() {
       const bookmarks = loadSavedSafes();
       if (bookmarks.warning) return;
       const allowed = new Set(bookmarks.safes.map(activityScope));
+      if (lookup?.wasSaved && !allowed.has(activityScope(lookup.scope))) blockRetainedLookup();
       const opening = activityOpening.current;
-      if (opening && !allowed.has(opening.scope)) {
+      if (opening && !opening.retained && !allowed.has(opening.scope)) {
         invalidate(true);
         setFeedback("This Safe was removed. Its imported transaction check was stopped.");
       }
@@ -898,7 +945,13 @@ export function App() {
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [invalidate, stopActivity, rememberActivityRetention, fenceActivityRetention]);
+  }, [
+    invalidate,
+    stopActivity,
+    rememberActivityRetention,
+    fenceActivityRetention,
+    blockRetainedLookup,
+  ]);
 
   useEffect(() => {
     if (!safe) {
@@ -1389,6 +1442,7 @@ export function App() {
   }
   async function clearActivity(scope: Pick<SafeImportQuery, "chainId" | "safe">) {
     setQueueMetadataBlocked(`${activityScope(scope)}:${tokenGeneration}`);
+    blockRetainedLookup(scope);
     stopActivity();
     if (activityOpening.current?.scope === activityScope(scope)) invalidate(true);
     if (activityReviewFeedback && activityScope(activityReviewFeedback) === activityScope(scope))
@@ -1432,6 +1486,7 @@ export function App() {
     } else setActivityWarning(result.warning);
   }
   async function resetActivity(raw: string) {
+    blockRetainedLookup();
     stopActivity();
     activityCleanup.current?.abort();
     if (activityOpening.current) invalidate(true);
@@ -1593,6 +1648,47 @@ export function App() {
               ? failure.message
               : "This imported transaction could not be verified. Its snapshot is unchanged.",
         });
+    } finally {
+      if (activityOpening.current === opening) activityOpening.current = undefined;
+      if (token === revision.current) setPending(undefined);
+    }
+  }
+
+  async function openRetainedTransaction() {
+    const lookup = retainedLookupRef.current;
+    if (lookup?.status !== "ready" || !lookup.evidence || !lookup.fence) return;
+    const { evidence, fence } = lookup;
+    const token = invalidate(true);
+    const signal = requestSignal();
+    const opening = { scope: activityScope(lookup.scope), token, retained: true };
+    activityOpening.current = opening;
+    setPending("inspection");
+    try {
+      await checkSafeActivityFence(lookup.scope, fence, { signal });
+      const recovered = await recoverRetainedTransaction(evidence, signal);
+      signal.throwIfAborted();
+      if (token !== revision.current || retainedLookupRef.current !== lookup) return;
+      await inspect(recovered.proposal, {
+        token,
+        signal,
+        activityFence: fence,
+        retained: {
+          evidence,
+          signatures: recovered.signatures,
+          key: lookup.key,
+          invalidApprovals: recovered.invalidApprovals,
+          unsupportedApprovals: recovered.unsupportedApprovals,
+        },
+      });
+    } catch (failure) {
+      if (token === revision.current)
+        setError(
+          signal.aborted
+            ? "The transaction check was stopped. Retained evidence is unchanged."
+            : failure instanceof AppError
+              ? failure.message
+              : "Retained evidence could not be checked against this Safe.",
+        );
     } finally {
       if (activityOpening.current === opening) activityOpening.current = undefined;
       if (token === revision.current) setPending(undefined);
@@ -2053,6 +2149,13 @@ export function App() {
       approvals?: OwnerSignature[];
       activity?: ImportedActivityReview;
       activityFence?: ActivityFence;
+      retained?: {
+        evidence: RetainedTransaction;
+        signatures: OwnerSignature[];
+        key: string;
+        invalidApprovals: number;
+        unsupportedApprovals: number;
+      };
       cancellationTarget?: SafeProposal;
     },
     feedbackTarget: "global" | "batch" | "send" | "contract" = "global",
@@ -2139,7 +2242,7 @@ export function App() {
         signal.throwIfAborted();
         if (token !== revision.current) return;
         beforeAdmit?.();
-        if (activityAdmission) {
+        if (activityAdmission && !imported?.retained) {
           const bookmarks = loadSavedSafes();
           if (
             bookmarks.warning ||
@@ -2149,6 +2252,21 @@ export function App() {
               "This Safe is no longer saved. Its imported transaction was not opened.",
             );
         }
+        if (imported?.retained) {
+          const lookup = retainedLookupRef.current;
+          const bookmarks = loadSavedSafes();
+          if (
+            lookup?.key !== imported.retained.key ||
+            lookup.status !== "ready" ||
+            lookup.evidence !== imported.retained.evidence ||
+            bookmarks.warning ||
+            (lookup.wasSaved &&
+              !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(next)))
+          )
+            throw new AppError(
+              "This retained transaction context changed. Open the current transaction again.",
+            );
+        }
         // Offline evidence and its historical approvals enter the review together only
         // after the ordinary fresh account/hash/helper checks have succeeded.
         if (imported) {
@@ -2156,7 +2274,7 @@ export function App() {
           setProposalSource(
             imported.cancellationTarget
               ? "cancellation"
-              : imported.activity
+              : imported.activity || imported.retained
                 ? "activity"
                 : "import",
           );
@@ -2166,7 +2284,10 @@ export function App() {
           setNativeBatchReview(undefined);
           setDownloadedApprovals(undefined);
           const importedSignatures =
-            importedApprovals ?? imported.activity?.signatures ?? imported.recovery?.signatures;
+            importedApprovals ??
+            imported.activity?.signatures ??
+            imported.retained?.signatures ??
+            imported.recovery?.signatures;
           setPeerCollection(
             importedSignatures
               ? {
@@ -2180,6 +2301,15 @@ export function App() {
               : undefined,
           );
           setActivityReview(imported.activity);
+          setRetainedReview(
+            imported.retained
+              ? {
+                  evidence: imported.retained.evidence,
+                  invalidApprovals: imported.retained.invalidApprovals,
+                  unsupportedApprovals: imported.retained.unsupportedApprovals,
+                }
+              : undefined,
+          );
           setCancellationReview(
             cancellationTarget ? { hash: next.safeTxHash, target: cancellationTarget } : undefined,
           );
@@ -3418,6 +3548,117 @@ export function App() {
                       ? "Finish the current action first."
                       : undefined));
 
+  const exactRetainedScope =
+    view === "overview" && accountSection === "transactions" && transactionHash && safe
+      ? { chainId: safe.chainId, safe: safe.safe, hash: transactionHash }
+      : undefined;
+  const exactRetainedKey = exactRetainedScope
+    ? `${activityScope(exactRetainedScope)}:${exactRetainedScope.hash}`
+    : undefined;
+  const localExactTransaction =
+    exactRetainedScope &&
+    [
+      ...activityAccounts
+        .filter((account) => activityScope(account) === activityScope(exactRetainedScope))
+        .flatMap((account) => account.pages),
+      ...(activityTransient &&
+      activityScope(activityTransient) === activityScope(exactRetainedScope)
+        ? [activityTransient]
+        : []),
+    ].some((page) => page.rows.some((row) => row.proposal.safeTxHash === exactRetainedScope.hash));
+  const retainedFirst = Boolean(
+    exactRetainedKey &&
+    api.retainedImportsAvailable() &&
+    !localExactTransaction &&
+    (retainedLookup?.key !== exactRetainedKey || retainedLookup.status !== "unavailable"),
+  );
+  const retainedEvidence =
+    retainedFirst &&
+    retainedLookup &&
+    retainedLookup.key === exactRetainedKey &&
+    retainedLookup.status === "ready"
+      ? retainedLookup.evidence
+      : undefined;
+  const retainedAnalysis = useMemo(
+    () => (retainedEvidence ? analyzeTransaction(retainedEvidence.proposal) : undefined),
+    [retainedEvidence],
+  );
+  const retainedSummary = useMemo(
+    () =>
+      retainedAnalysis
+        ? summarizeTransactionAnalysis(retainedAnalysis, {
+            nativeCurrency: chains.find(
+              (chain) => chain.chainId === retainedAnalysis.proposal.chainId,
+            ),
+          })
+        : undefined,
+    [retainedAnalysis, chains],
+  );
+
+  useEffect(() => {
+    if (
+      !exactRetainedScope ||
+      !exactRetainedKey ||
+      !api.retainedImportsAvailable() ||
+      localExactTransaction ||
+      busy
+    )
+      return;
+    if (retainedLookupRef.current?.key === exactRetainedKey) return;
+    const scope = exactRetainedScope;
+    const bookmarks = loadSavedSafes();
+    const stored = loadSafeActivity();
+    let lookup: RetainedLookup = {
+      key: exactRetainedKey,
+      scope,
+      wasSaved: bookmarks.safes.some((entry) => activityScope(entry) === activityScope(scope)),
+      status: "loading",
+    };
+    if (
+      !foreground ||
+      bookmarks.warning ||
+      stored.warning ||
+      !safeActivityScopeState(stored, scope).automatic
+    ) {
+      rememberRetainedLookup({ ...lookup, status: "blocked" });
+      return;
+    }
+    rememberRetainedLookup(lookup);
+    const control = new AbortController();
+    retainedControl.current = control;
+    const signal = AbortSignal.any([control.signal, AbortSignal.timeout(5000)]);
+    void (async () => {
+      const fence = await captureSafeActivityFence(scope, { signal });
+      if (retainedLookupRef.current !== lookup) return;
+      // A queued lock must not adopt a newer clear/reset as this request's starting context.
+      if (
+        fence.generation !== stored.generation ||
+        fence.scopeEpoch !== safeActivityScopeState(stored, scope).epoch
+      ) {
+        rememberRetainedLookup({ ...lookup, status: "blocked" });
+        return;
+      }
+      lookup = { ...lookup, fence };
+      rememberRetainedLookup(lookup);
+      const evidence = await api.retainedTransaction(scope, signal);
+      await checkSafeActivityFence(scope, fence, { signal });
+      signal.throwIfAborted();
+      const currentBookmarks = loadSavedSafes();
+      if (
+        currentBookmarks.warning ||
+        (lookup.wasSaved &&
+          !currentBookmarks.safes.some((entry) => activityScope(entry) === activityScope(scope)))
+      )
+        throw new AppError("This Safe's bookmark changed.");
+      if (retainedLookupRef.current === lookup)
+        rememberRetainedLookup({ ...lookup, status: "ready", evidence });
+    })().catch(() => {
+      if (retainedLookupRef.current === lookup)
+        rememberRetainedLookup({ ...lookup, status: "unavailable" });
+    });
+    return () => control.abort();
+  }, [exactRetainedKey, Boolean(localExactTransaction), foreground, busy, rememberRetainedLookup]);
+
   useEffect(() => {
     if (
       !["overview", "home", "manage", "discover"].includes(view) ||
@@ -3428,6 +3669,7 @@ export function App() {
       activityBusy ||
       activityProtected ||
       activityUnreadable ||
+      retainedFirst ||
       sessionBookmarks.current
     )
       return;
@@ -3466,6 +3708,7 @@ export function App() {
     activityProtected,
     activityUnreadable,
     activityQueue,
+    retainedFirst,
   ]);
   useEffect(() => {
     if (
@@ -3599,6 +3842,7 @@ export function App() {
       !walletBusy &&
       !activityProtected &&
       !activityUnreadable &&
+      !retainedFirst &&
       queueMetadataBlocked !== `${activityScope(safe)}:${tokenGeneration}`
         ? queueTokenTargets.select({
             scope: safe,
@@ -3621,6 +3865,7 @@ export function App() {
       walletBusy,
       activityProtected,
       activityUnreadable,
+      retainedFirst,
       currentActivityAccount,
       activityTransient,
       transactionKind,
@@ -5059,79 +5304,219 @@ export function App() {
                   </div>
                   <div className="account-pane" hidden={accountSection !== "transactions"}>
                     {publications.activity}
-                    <SafeActivity
-                      layout="transactions"
-                      active={accountSection === "transactions"}
-                      automaticEvidence={
-                        foreground &&
-                        !activityUnreadable &&
-                        walletChoice === undefined &&
-                        !newTransactionOpen &&
-                        !receiveOpen &&
-                        !safePickerOpen
-                      }
-                      tokenSnapshots={knownTokenSnapshots}
-                      currentNonce={safe.nonce}
-                      selectedKind={transactionKind}
-                      selectedHash={transactionHash}
-                      selectedOwner={approvalOwner}
-                      selectedIncoming={incomingReference}
-                      selectedHistoryFilter={historyFilter}
-                      onHistoryFilterChange={showHistoryFilter}
-                      onSelectIncoming={showIncoming}
-                      onSelectKind={(kind) => showTransaction(kind)}
-                      onSelectTransaction={(kind, hash, owner) =>
-                        showTransaction(kind, hash, owner)
-                      }
-                      onSendAgain={startSendAgain}
-                      scope={safe}
-                      account={activityAccounts.find(
-                        (account) => activityScope(account) === activityScope(safe),
+                    {retainedFirst && !retainedEvidence && retainedLookup?.status !== "blocked" && (
+                      <p role="status" data-testid="retained-transaction-loading">
+                        Finding this transaction…
+                      </p>
+                    )}
+                    {retainedEvidence && retainedAnalysis && (
+                      <section className="safe-activity" data-testid="retained-transaction">
+                        <div className="section-heading">
+                          <h2>
+                            #{retainedEvidence.proposal.transaction.nonce} ·{" "}
+                            {retainedSummary?.title ?? "Transaction"}
+                          </h2>
+                          <button
+                            className="button button-light"
+                            type="button"
+                            disabled={busy || walletBusy}
+                            title="Check current owners and nonce before signing"
+                            onClick={() => void openRetainedTransaction()}
+                          >
+                            Review for signing
+                          </button>
+                        </div>
+                        <p className="safe-activity-note">
+                          {
+                            new Set(
+                              retainedEvidence.observations.flatMap((entry) =>
+                                entry.record.approvalCandidates.map(
+                                  (candidate) => `${candidate.owner}:${candidate.signature}`,
+                                ),
+                              ),
+                            ).size
+                          }{" "}
+                          imported approval candidates · Check current approvals in Review.
+                        </p>
+                        <TransactionIntentActions
+                          analysis={retainedAnalysis}
+                          currency={selectedChain}
+                        />
+                        {!isAdministrativeIntentKind(retainedAnalysis.intents.actions[0]?.kind) && (
+                          <TransactionExplanation
+                            explanation={retainedAnalysis.explanation}
+                            nativeCurrency={selectedChain}
+                            allowLookups={false}
+                            compact
+                            variant="activity"
+                          />
+                        )}
+                        {retainedEvidence.proposal.transaction.operation === 1 && (
+                          <p className="delegate-note">
+                            Delegatecall runs target code using the Safe’s storage. Review its
+                            target and complete calldata before approving.
+                          </p>
+                        )}
+                        {(retainedEvidence.proposal.transaction.safeTxGas !== "0" ||
+                          retainedEvidence.proposal.transaction.baseGas !== "0" ||
+                          retainedEvidence.proposal.transaction.gasPrice !== "0" ||
+                          retainedEvidence.proposal.transaction.gasToken !== zeroAddress ||
+                          retainedEvidence.proposal.transaction.refundReceiver !== zeroAddress) && (
+                          <p className="review-risk-note" data-testid="retained-refund-warning">
+                            Custom gas or refund settings. Review transaction data before signing.
+                          </p>
+                        )}
+                        <details data-testid="retained-observations">
+                          <summary>Available approvals and source observations</summary>
+                          <p className="safe-activity-note">
+                            Retained source evidence · {retainedEvidence.observations.length}{" "}
+                            observations
+                            {retainedEvidence.nextOffset !== null ? " · Partial view" : ""}
+                          </p>
+                          {retainedEvidence.observations.map((observation) => (
+                            <div
+                              key={`${observation.captureId}:${observation.kind}:${observation.offset}`}
+                            >
+                              <strong>
+                                {observation.kind === "pending"
+                                  ? "Pending when captured"
+                                  : "Execution reported by source"}
+                              </strong>
+                              <p>
+                                {observation.record.approvalCandidates.length} approval candidates ·
+                                Retrieved {new Date(observation.retrievedAt).toLocaleString()}
+                              </p>
+                              {observation.record.approvalCandidates.map((candidate, index) => (
+                                <details key={index}>
+                                  <summary>
+                                    <code>{candidate.owner}</code>
+                                  </summary>
+                                  <textarea
+                                    readOnly
+                                    rows={3}
+                                    value={candidate.signature}
+                                    aria-label={`Candidate signature from ${candidate.owner}`}
+                                  />
+                                </details>
+                              ))}
+                              <p className="muted">
+                                Capture {observation.captureState} · Source page{" "}
+                                {observation.hasMore
+                                  ? "reported more rows"
+                                  : "reported no continuation"}
+                                <br />
+                                {observation.captureId} · Expires{" "}
+                                {new Date(observation.expiresAt).toLocaleString()}
+                              </p>
+                              <pre className="retained-import-json">
+                                {JSON.stringify(observation.record.source, null, 2)}
+                              </pre>
+                            </div>
+                          ))}
+                          <button
+                            className="text-button"
+                            type="button"
+                            onClick={() => void clearActivity(retainedEvidence.scope)}
+                          >
+                            Clear local snapshot
+                          </button>
+                          {retainedEvidence.nextOffset !== null && (
+                            <p>
+                              Only the first two observations are shown. Further retained
+                              observations may contain other approvals.
+                            </p>
+                          )}
+                        </details>
+                        <details className="safe-activity-transaction-data">
+                          <summary>Transaction data</summary>
+                          <p>
+                            <code>{retainedEvidence.proposal.safeTxHash}</code>
+                          </p>
+                          <TransactionFields proposal={retainedEvidence.proposal} />
+                        </details>
+                      </section>
+                    )}
+                    {!retainedEvidence &&
+                      (!retainedFirst ||
+                        (retainedLookup?.status === "blocked" &&
+                          retainedLookup.key === exactRetainedKey)) && (
+                        <SafeActivity
+                          layout="transactions"
+                          active={accountSection === "transactions" && !retainedFirst}
+                          automaticEvidence={
+                            foreground &&
+                            !activityUnreadable &&
+                            walletChoice === undefined &&
+                            !newTransactionOpen &&
+                            !receiveOpen &&
+                            !safePickerOpen
+                          }
+                          tokenSnapshots={knownTokenSnapshots}
+                          currentNonce={safe.nonce}
+                          selectedKind={transactionKind}
+                          selectedHash={transactionHash}
+                          selectedOwner={approvalOwner}
+                          selectedIncoming={incomingReference}
+                          selectedHistoryFilter={historyFilter}
+                          onHistoryFilterChange={showHistoryFilter}
+                          onSelectIncoming={showIncoming}
+                          onSelectKind={(kind) => showTransaction(kind)}
+                          onSelectTransaction={(kind, hash, owner) =>
+                            showTransaction(kind, hash, owner)
+                          }
+                          onSendAgain={startSendAgain}
+                          scope={safe}
+                          account={activityAccounts.find(
+                            (account) => activityScope(account) === activityScope(safe),
+                          )}
+                          transient={activityTransient}
+                          currency={selectedChain}
+                          busy={busy || walletBusy}
+                          importing={activityBusy}
+                          warning={activityWarning}
+                          paused={
+                            activityProtected || accountSection !== "transactions" || retainedFirst
+                          }
+                          reviewFeedback={activityReviewFeedback}
+                          onCancelReview={() => invalidate(true)}
+                          onContinue={(kind, offset) =>
+                            void queueActivityPages([
+                              { chainId: safe.chainId, safe: safe.safe, kind, offset },
+                            ])
+                          }
+                          automaticOffsets={automaticActivityOffsets}
+                          automationEpoch={`${currentActivityStore.generation}:${currentActivityState?.epoch}`}
+                          onAutoContinue={(kind, offset) => {
+                            if (!activityControl.current && foreground && !busy && !walletBusy)
+                              void queueActivityPages(
+                                [{ chainId: safe.chainId, safe: safe.safe, kind, offset }],
+                                true,
+                              );
+                          }}
+                          onReview={(row, page) => void openActivity(row, page)}
+                          onReject={(row, page) => void openActivity(row, page, "reject")}
+                          onClear={() => void clearActivity(safe)}
+                          onExportTransient={activityDownloadRequested}
+                          incomingTransfers={
+                            api.backgroundImportsAvailable() ? api.incomingTransfers : undefined
+                          }
+                          incomingTransfersActive={
+                            !retainedFirst &&
+                            foreground &&
+                            !busy &&
+                            !walletBusy &&
+                            !activityBusy &&
+                            !activityProtected &&
+                            !activityUnreadable &&
+                            !sessionBookmarks.current &&
+                            walletChoice === undefined &&
+                            !newTransactionOpen &&
+                            !receiveOpen &&
+                            !safePickerOpen &&
+                            currentActivityState?.automatic !== false
+                          }
+                        />
                       )}
-                      transient={activityTransient}
-                      currency={selectedChain}
-                      busy={busy || walletBusy}
-                      importing={activityBusy}
-                      warning={activityWarning}
-                      paused={activityProtected || accountSection !== "transactions"}
-                      reviewFeedback={activityReviewFeedback}
-                      onCancelReview={() => invalidate(true)}
-                      onContinue={(kind, offset) =>
-                        void queueActivityPages([
-                          { chainId: safe.chainId, safe: safe.safe, kind, offset },
-                        ])
-                      }
-                      automaticOffsets={automaticActivityOffsets}
-                      automationEpoch={`${currentActivityStore.generation}:${currentActivityState?.epoch}`}
-                      onAutoContinue={(kind, offset) => {
-                        if (!activityControl.current && foreground && !busy && !walletBusy)
-                          void queueActivityPages(
-                            [{ chainId: safe.chainId, safe: safe.safe, kind, offset }],
-                            true,
-                          );
-                      }}
-                      onReview={(row, page) => void openActivity(row, page)}
-                      onReject={(row, page) => void openActivity(row, page, "reject")}
-                      onClear={() => void clearActivity(safe)}
-                      onExportTransient={activityDownloadRequested}
-                      incomingTransfers={
-                        api.backgroundImportsAvailable() ? api.incomingTransfers : undefined
-                      }
-                      incomingTransfersActive={
-                        foreground &&
-                        !busy &&
-                        !walletBusy &&
-                        !activityBusy &&
-                        !activityProtected &&
-                        !activityUnreadable &&
-                        !sessionBookmarks.current &&
-                        walletChoice === undefined &&
-                        !newTransactionOpen &&
-                        !receiveOpen &&
-                        !safePickerOpen &&
-                        currentActivityState?.automatic !== false
-                      }
-                    />
                   </div>
                   <div className="account-pane" hidden={accountSection !== "contacts"}>
                     <Contacts chainId={safe.chainId} networkName={selectedChain?.name} />
@@ -5856,6 +6241,24 @@ export function App() {
                         {activityReview.unsupportedApprovals} unsupported records omitted. Current
                         owner eligibility and nonce are checked separately.
                       </p>
+                    )}
+                    {retainedReview?.evidence.proposal.safeTxHash === proposal.safeTxHash && (
+                      <details data-testid="retained-review-evidence">
+                        <summary>
+                          Retained source observations ·{" "}
+                          {retainedReview.evidence.observations.length}
+                          {retainedReview.evidence.nextOffset !== null ? " · Partial view" : ""}
+                        </summary>
+                        <p>
+                          Source execution claims are unverified. Local EOA recovery omitted{" "}
+                          {retainedReview.invalidApprovals} invalid and{" "}
+                          {retainedReview.unsupportedApprovals} unsupported records. Current owner
+                          eligibility and nonce are checked separately.
+                        </p>
+                        <pre className="retained-import-json">
+                          {JSON.stringify(retainedReview.evidence.observations, null, 2)}
+                        </pre>
+                      </details>
                     )}
                     <TransactionFields proposal={proposal} showDelegateWarning={false} />
                     <div className="review-file-actions">

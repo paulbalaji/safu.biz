@@ -111,6 +111,13 @@ export function summarizeTransaction(
   } catch {
     return { title: "Transaction", qualifiers: ["Invalid proposal"], status: "invalid" };
   }
+  return summarizeTransactionAnalysis(analysis, options);
+}
+
+export function summarizeTransactionAnalysis(
+  analysis: TransactionAnalysis,
+  options: TransactionSummaryOptions = {},
+): TransactionSummary {
   const { proposal, explanation } = analysis;
   const root = explanation.root;
   const candidate = root.candidates[0];

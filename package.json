@@ -41,6 +41,8 @@
     "history:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication-history.ts",
     "draft:demo": "pnpm --filter @safu/core build && pnpm --filter @safu/contracts build && tsx scripts/draft-simulation-smoke.ts",
     "app:draft-simulation": "tsx apps/app/test/draft-simulation.browser.ts",
+    "imports:retained-storage": "tsx apps/service/test/retained-imports.worker-smoke.ts",
+    "imports:retained-objects": "tsx apps/service/test/retained-import-objects.worker-smoke.ts",
     "app:native-batch-worker": "tsx scripts/native-batch-worker-smoke.ts",
     "app:native-batch-feedback": "tsx apps/app/test/native-batch-feedback.browser.ts",
     "app:mixed-batch": "tsx apps/app/test/mixed-batch.browser.ts",
@@ -78,7 +80,8 @@
     "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts",
     "app:access-intents": "tsx apps/app/test/access-intents.browser.ts",
     "app:upgrade-intents": "tsx apps/app/test/upgrade-timelock-intents.browser.ts",
-    "app:queue-token-metadata": "tsx apps/app/test/queue-token-metadata.browser.ts"
+    "app:queue-token-metadata": "tsx apps/app/test/queue-token-metadata.browser.ts",
+    "app:retained-imports": "tsx apps/app/test/retained-import.browser.ts"
   },
   "devDependencies": {
     "@safu/core": "workspace:*",

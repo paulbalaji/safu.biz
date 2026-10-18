@@ -1,0 +1,298 @@
+# Retained public imports
+
+This implementation adds shared schemas, a SQLite-backed archive, fixed global
+admission, source-job retention and a read-only HTTP gateway. Cold transaction
+links have a browser consumer. The deployed app currently has no archive bindings.
+This branch declares them in its production configuration: deploying it would
+provision storage and activate retention. Full qualification and release remain
+held; there is no additional provisioning step after deployment.
+
+The first consumer is restoring imported public Safe proposals and their source
+observations after browser loss or the ten-minute import job expires. An exact
+chain/Safe/transaction-hash read supports the existing transaction URLs. The
+capture/page API also exposes bounded source snapshots; automatic whole-snapshot
+restoration is a follow-up. Neither read
+queries Safe Transaction Service, an RPC, a directory or an ABI provider.
+
+## Records and identity
+
+One archive belongs to one canonical chain ID and Safe address. The gateway must
+select its object using `retainedImportObjectName`; callers cannot select an object
+ID or another storage namespace.
+
+A capture is one immutable import observation, identified by a fresh UUID. Source
+pages retain their category, offset, retrieval time, counts, continuation, approval
+candidates and reported execution fields. Continuation must start at offset zero
+and follow the previous page's exact `nextOffset` within that same capture and
+category. Pages from different captures are never joined into a source snapshot.
+
+Every admitted proposal passes shared canonical validation, including recomputing
+its Safe transaction hash. Canonical proposal bytes are stored once per hash.
+Pages store hash references and their own source claims. An identical page retry
+is read back without another write; changed bytes or claims at an existing page
+coordinate are rejected. Valid raw transaction fields remain unchanged.
+
+The archive accepts the strict public-source import projection only. Aliases,
+local drafts, uploaded approval files, arbitrary descriptions and provider URLs
+have no ingress field. The literal source marker alone is not authentication:
+only the trusted source job may call the internal write operations. Indexed
+signatures, dates and execution claims remain unverified observations. The archive
+cannot authorize signing or execution, and it does not establish that a queue is
+complete or a transaction executed.
+
+## Bounds and lifecycle
+
+- At most two live captures per Safe, each with twenty pages, forty source rows
+  and 2 MiB of normalized source-page bytes.
+- At most eighty canonical proposals across those captures; 8 MiB total retained
+  state per Safe. No earlier live capture is evicted to accept a new one.
+- Requests and responses are bounded at 1 MiB. Exact-hash observation reads return
+  two observations at a time with an explicit offset and continuation.
+- Each capture has a fixed expiry, at most seven days after creation. Reads,
+  retries, page appends, sealing and cancellation never extend it.
+- A persisted alarm removes expired captures and proposal records which have no
+  remaining live observation. Logical reads refuse expired records even if the
+  alarm has not run. This is serving retention and active-record cleanup, not a
+  promise about erasure from platform backups.
+
+SQLite Durable Object values have a [2 MB key/value limit](https://developers.cloudflare.com/durable-objects/platform/limits/).
+The adapter therefore stores a small index, separate capture metadata, immutable
+page observations and deduplicated proposal records, rather than a single 8 MiB
+value. Every individual value is below 1 MiB. The policy maximum is 123 records;
+reads and writes use storage transactions so readers cannot observe a partially
+updated index or capture. Expiry removes the index and all unreferenced records.
+
+Mutation transactions freeze their validated original graph and persist only
+changed shards. Identity reuse is confined to that transaction; no snapshot is
+cached across requests. Complete old/new key sets determine deletion, and a second
+write invalidates the original snapshot. Alarm scheduling reads only the validated
+index and capture metadata. Public page and exact-hash reads still validate their
+selected canonical proposals and approval evidence. Ingress computes a private
+SHA-256 replay digest through native WebCrypto from one normalized UTF-8 JSON
+buffer and reuses its byte length for accounting. Full canonical Safe transaction
+validation and its EIP-712/Keccak hashes remain unchanged. Cancellation and capture
+generation are checked after hashing and before a write. This private digest was
+selected before first production activation; no old production records exist.
+
+The first isolated personal Cloudflare qualification completed source writes and
+redeploy reads, but actual archive CPU peaked at 749 ms against the 250 ms target.
+Its temporary preview and both namespaces were deleted. This failed performance
+gate prompted the persistence changes above. A second run passed 232 seed, ten
+redeploy and 41 expiry/physical-cleanup requests, but maximum-calldata appends still
+peaked at 492 ms. Its preview and both namespaces were also deleted and read back
+as absent. Native replay digests address that measured remaining work; local
+timing improvements alone do not qualify the production runtime. The next actual
+run observed every named critical operation, peaked at 211 ms and had no CPU-budget
+failure. Its redeploy read campaign stopped on a fixture-clock regression: preview
+routing served an older top-level version after a newer one had advanced the test
+clock, correctly triggering the object's monotonic-clock refusal. Its preview and
+both namespaces were deleted and read back as absent. With authenticated fixed
+fixture phases, the complete campaign passed 232 seed, ten redeploy and 41
+expiry/physical-cleanup requests, but maximum CPU was 350 ms. Its preview and both
+namespaces were deleted and read back as absent. The measured cleanup path read
+the full archive twice; reservation validation and deletion now share one atomic
+read, preserving cancellation, exact reservation/expiry fences and the separate
+physical-empty acknowledgment. Independent review, 66 focused tests and actual
+namespace/restart acceptance passed. Exact byte accounting now avoids rebuilding
+validated stored calldata, with independent UTF-8/native-JSON equivalence checks.
+The next Cloudflare run again passed all 232/10/41 functional requests and physical
+cleanup. Its 571 numeric CPU samples peaked at 279 ms, with two over-budget archive
+invocations; three successful critical-operation samples were also missing.
+Named coverage requires the actual successful HTTP 200 invocation, so a stale-write
+409 cannot stand in for a successful append. The isolated preview and both namespaces
+were deleted and verified absent. Activation remains held for measured optimization
+and complete fresh CPU qualification; the 250 ms limit is unchanged.
+Product clocks remain platform time; native three-process
+restart evidence is distinct from hot-object persistence across Cloudflare deploys.
+
+Internal writes require a capture-specific capability in the Authorization header
+and an expected generation. Seal and cancel advance that generation and stop
+further page writes. Previously committed public observations remain readable
+until expiry. Clearing a browser view or cancelling its source job must therefore
+stop future work without pretending to globally erase another capture. Writer
+capabilities and reservation IDs never appear in public read responses.
+
+Capture creation requires global reservation confirmation and the archive's
+deterministic object identity; a valid reservation cannot initialize a second
+object. Missing bindings deny creation. The coordinator admits sixty-four Safes,
+reserving the full 8 MiB allowance per Safe, or 512 MiB total. The coordinator
+binds reservation ID, scope, byte allowance and expiry, fails closed, and never
+releases reservations without confirmed physical cleanup. A lost cross-object
+acknowledgment overcounts until a later successful cleanup acknowledgment. See
+[global admission](retained-import-admission.md) for persisted backoff and bounds.
+
+## Controller operations
+
+These are internal controller paths; they are not production HTTP routes.
+
+| Operation | Path                                                   | Meaning                                                                             |
+| --------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| POST      | `/internal/captures`                                   | Start a reserved capture; scope, ID, write capability, reservation and fixed expiry |
+| POST      | `/internal/captures/:id/pages`                         | Append `{ generation, page }` with the write capability                             |
+| POST      | `/internal/captures/:id/seal`                          | Stop writes and mark the finite capture complete                                    |
+| POST      | `/internal/captures/:id/cancel`                        | Stop writes while retaining already published observations                          |
+| GET       | `/captures?chainId=…&safe=…`                           | List bounded live capture descriptors                                               |
+| GET       | `/captures/:id?chainId=…&safe=…`                       | Read one descriptor                                                                 |
+| GET       | `/captures/:id?chainId=…&safe=…&kind=pending&offset=0` | Read exactly one immutable source page                                              |
+| GET       | `/transactions/:hash?chainId=…&safe=…&offset=0`        | Recover canonical bytes and capture-local source observations                       |
+
+The public gateway mounts only the GET paths, prefixed with
+`/api/retained-imports`. It selects the deterministic archive for a configured
+chain and canonical Safe address, rejects unknown/duplicate query keys, and
+validates the returned scope, capture, page, hash and observation offset. Canonical
+proposal hashes are rechecked before returning evidence. Responses and their
+streams are bounded at 1 MiB and cancelled on timeout. No upstream error body,
+writer capability or arbitrary path is forwarded. Reads do not start import,
+provider, ABI or cleanup work. `X-Safu-Retained-Imports: 1` on `/api/chains` is
+present only when the archive read binding exists; it is absent from the currently
+deployed production app.
+
+Only ordinary full-import jobs (no explicit purpose) create an optional retention
+cursor. Automatic pending-page-zero refreshes and incoming-transfer jobs remain
+private, short-lived source observations and never reserve a seven-day capture
+slot. Frequent refreshes therefore leave the Safe's two retained-capture slots
+available for full imports. The two-capture cap and fixed expiry remain unchanged;
+there is no eviction or extension to accommodate another import.
+
+Controller tests cover a full import, multiple automatic refreshes, a later full
+import and refusal of a third retained full capture while its normal source job
+still succeeds. Absent, refused and timed-out retention leave source results
+unchanged. Full-import cancellation retains committed public pages and fences a
+held seal; deleting an ephemeral refresh only clears its private page. Browser
+cold recovery can still read an existing single pending observation without
+inventing history or automatically starting a source job. These local controls do
+not activate the held backend.
+
+A `complete` capture is sealed against further writes. It means the finite import
+finished, not that the Safe's history, pending proposals or chain coverage is
+complete. Cancelled captures can still contain useful committed public evidence.
+
+## Source jobs and cold links
+
+The source job commits its normal page, structural explanation and next alarm
+before waking one coalesced background archive sink. Its private capability and
+checkpoint stay inside the existing reserved job overhead, outside strict V1
+responses. A job containing no canonical proposal consumes no capture slot.
+Missing bindings, quota refusal and a five-second sink deadline leave source
+pages and completion/reason unchanged. Immutable replay resumes the first
+unacknowledged page; cancellation and exact generation/cursor comparisons reject
+stale work. Completed/stopped jobs with unfinished retention persist a recovery
+alarm within five seconds, bounded by source expiry, so a crash after the final
+source-page commit does not strand the cursor until deletion. GET does not wake
+or extend either job or capture.
+
+When the read capability is advertised, a cold transaction URL tries the exact
+archive hash before automatic index work. The browser validates canonical bytes,
+scope, hash, observation offset and expiry, then shows compact decoded meaning.
+It keeps the first two observations separate in tab memory, discloses partial
+coverage and a continuation, and does not fabricate or persist source pages.
+Automatic whole-snapshot restoration and observation pagination are not included.
+
+Review remains explicit: candidate EOA signatures are recovered locally and
+deduplicated, followed by ordinary fresh Safe inspection and admission checks.
+Source claims cannot establish current owners, nonce, threshold or execution.
+Public links create no bookmarks, aliases or wallet requests. Clear/removal,
+generation/scope-epoch changes, queued native storage locks, navigation and hidden
+visibility fence old reads and review results. An unavailable archive leaves the
+existing source-import and file paths available.
+
+## Remaining activation and enrichment gates
+
+1. Complete local source/runtime qualification, independent review and required
+   PR checks before merging. This does not establish billed Cloudflare CPU.
+2. Merge the reviewed source, pass exact-main checks and bind the remote campaign
+   to its exact merged-main source/compiler receipt. This explicit ordering fixes
+   the receipt/merge dependency. Repository CI has no production deployment step.
+3. Qualify both fresh personal Cloudflare profiles in isolated previews against
+   that receipt. Each must complete all 347 product requests (232 seed, ten restart
+   readbacks and 105 cleanup), all 21 successful critical operations, two restarts,
+   finite storage and physical cleanup. Collect at least 200 distinct numeric CPU
+   observations per profile; every observation, including refused requests, must
+   stay within 250 ms. Preserve every request, byte, storage and deadline cap.
+   Independently confirm preview/collector resources deleted and existing
+   production routing and behavior unchanged after each campaign. Those readbacks
+   precede activation; they are not activated-runtime acceptance.
+4. Freeze every manual deployment from main after this source merges until both
+   profiles and independent readbacks pass. The activating archive/admission
+   bindings are already declared; an unrelated production deploy would activate
+   them too. Routine release tooling must refuse those bindings. Bare `cf deploy`
+   remains capable of activation and must not bypass this hold. Use a separately
+   reviewed qualified activation release, then verify automatic import and cold
+   recovery against the deployed runtime. Check any hosted build/deploy integration
+   before merging; absence of a repo deploy job alone does not establish that.
+5. Add separately versioned, exact-hash-bound selector/ABI sidecars and finite
+   enrichment alarms. They must not replace canonical proposal bytes, block
+   source import, start network work from GET, or become authority.
+
+This slice adds no D1 database, global index or automatic ABI work. Its production
+deployment would provision archive and admission resources. D1 should follow an
+actual cross-Safe query consumer, rather than be a prerequisite for individual
+Safe pages or transaction links.
+
+## Verification
+
+Focused schema/controller tests cover canonical-hash refusal, immutable retry,
+capture-local cursors, exact observation pagination, cancellation and late body
+completion, fixed expiry, oversized/invalid bodies, source-state preservation at
+quota exhaustion, admission refusal and controller reconstruction.
+
+The local native fixture exercises the storage adapter under real workerd with
+SQLite persistence. It stores more than 2 MiB across individually bounded records,
+restarts the Worker twice, recovers exact small and 120 KiB calldata proposals
+after a virtual eleven-minute gap, checks cancellation fencing, refuses reads at
+the fixed seven-day expiry and runs expiry cleanup. Its admission and clock are
+synthetic; it makes no provider, source-index or wallet request.
+
+The object fixture uses the actual source-job constructor, background lifetime,
+archive/admission classes and real namespace calls across six process restarts.
+It proves deterministic identity
+refusal, sixty-four fixed reservations, no quota release after interrupted cleanup
+or lost acknowledgment, persisted backoff, and release of exactly one slot after
+physical emptiness is acknowledged. A held archive write does not delay later
+source pages or their explanations. After job expiry, the public gateway restores
+the exact proposal and separate source observations without another source read.
+A hard process kill after final source completion resumes the same unfinished
+cursor through the native persisted alarm and seals it without source refetching.
+Held-read controller regressions also prove
+that aborted seal/cancel operations leave committed pages and generation intact.
+These are local correctness checks; elapsed request time is not production CPU
+qualification.
+
+The storage adapter validates bounded field grammar and storage key/scope
+consistency. Canonical proposal hashing and full candidate validation remain at
+source admission and selected public page/transaction responses. Revalidating all
+unrelated retained proposals and approval candidates on every operation caused
+measured checksum/hash work which grew with the entire archive.
+
+An owned local workerd/V8 profile with eighty distinct proposals, forty pages,
+two nearly full 2 MiB captures and 123 SQLite records measured the calldata-heavy
+final append at 331 ms before this change and 54 ms afterward. A separate fixture
+with 20,400 distinct source-claimed approval owners measured 960 ms and 135 ms.
+These are wall-clock measurements; sampled non-idle V8 time was similar. A final
+page with two 128 KiB calldata proposals and 256 candidates each completed in
+109 ms without profiling. Corruption tests still refuse selected altered signed
+bytes, invalid candidate signatures/checksums and storage key/scope mismatches;
+healthy neighboring exact evidence remains available. These local measurements
+do not establish Cloudflare billed CPU or production acceptance at 250 ms.
+
+```sh
+pnpm --filter @safu/core build
+pnpm --filter @safu/core exec vitest run src/retained-imports.test.ts
+pnpm --filter @safu/service exec vitest run test/retained-imports.test.ts
+pnpm exec tsx apps/service/test/retained-imports.worker-smoke.ts
+```
+
+Global admission, source-job/browser integration, worst-case production CPU and
+provider budgets, CI, review, deployment/activation and live readback remain
+separate gates. Local fixture wall-clock read timings are not Cloudflare CPU or
+production performance measurements.
+
+Browser acceptance uses `pnpm app:retained-imports`. Its 44 cases cover both
+Chromium and WebKit, cold links, explicit recovery, unavailable and expired
+evidence, cancellation and generation/lock races. Opening raw source and Review
+evidence preserves complete hashes and signatures without extra API calls or
+page overflow at 320px and 390px. Combined controls prove existing exact local
+evidence suppresses archive reads, a native peer same-hash replacement wins with
+its current source metadata, and Safe switching aborts/fences a held lookup.
+These are controlled fixtures, not a live
+archive activation.

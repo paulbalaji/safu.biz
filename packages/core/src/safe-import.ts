@@ -87,7 +87,7 @@ const candidate = z.unknown().transform((input, context) => {
   }
   return parsed.data;
 });
-const approvalMetadata = z.strictObject({
+export const safeImportApprovalMetadataSchema = z.strictObject({
   owner: nonzeroAddress,
   signatureHash: hash,
   submissionDate: date,
@@ -107,7 +107,10 @@ export const safeImportRowSchema = z
       submissionDate: date.nullable(),
       executionDate: date.nullable(),
       proposer: nonzeroAddress.optional(),
-      approvalMetadata: array(approvalMetadata, SAFE_IMPORT_LIMITS.confirmations).optional(),
+      approvalMetadata: array(
+        safeImportApprovalMetadataSchema,
+        SAFE_IMPORT_LIMITS.confirmations,
+      ).optional(),
     }),
   })
   .superRefine((row, context) => {
@@ -246,7 +249,7 @@ export function normalizeSafeImportPage(
           },
         });
         const approvalCandidates: OwnerSignature[] = [];
-        const importedApprovalMetadata: z.infer<typeof approvalMetadata>[] = [];
+        const importedApprovalMetadata: z.infer<typeof safeImportApprovalMetadataSchema>[] = [];
         let invalidApprovals = 0,
           unsupportedApprovals = 0;
         for (const confirmation of rawRow.confirmations) {

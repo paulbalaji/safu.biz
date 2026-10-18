@@ -22,12 +22,21 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       public egress is free; storage, origin operations and Worker queries remain
       metered. Keep private drafts out and prove cache hits, bounded manifests,
       bootstrap/resume and missing-object behavior before activation.
+      A synthetic two-reader experiment measured 39%, 52% and 99% lower warm-read
+      time from persisted derived state than from equally compressed full exports,
+      while cold reads were slower. The run used trusted local derived state in one
+      process; fresh-process restart, end-to-end deadlines and peak memory remain
+      unproved. Public Hyperlane checkpoint/bucket mechanisms were also reviewed,
+      but Safu has no messaging consumer that justifies a protocol dependency.
+      Revisit this consumer only after the retained archive is live.
 - [ ] Study graph-guided indexing and workers/queues: start from user demand and
       known Safe references, deduplicate bounded jobs, prioritize active multisigs
       and resume verified block ranges. Compare Heimdall's architectural concepts
       without copying private code, configuration or operational data. Define
       per-chain/provider concurrency, retry, scan-depth and RPC/cost budgets;
       discovering a wallet or relationship must not trigger an unlimited crawl.
+      Begin only from explicit root Safes, and never create recursive automatic
+      watches from discovered owners or relations.
       Measure actual method/request usage and indexing lag before increasing work.
 - [x] Expand automatic 4byte.directory coverage without another manual lookup
       step. The provider is already deployed; fix selector fallback being blocked
@@ -829,11 +838,11 @@ the 24 browser cases now include zero, dust and large native balances.
       twenty shared lifecycle controls, plus four Effect-only controls. The narrow
       import adds 10,937 gzip bytes without simplifying policy/ownership; retain
       the current implementation for this consumer. No production dependency changed.
-- [ ] Simplify existing verified approval-file sharing with one canonical ordinary
+- [x] Simplify existing verified approval-file sharing with one canonical ordinary
       proposal-plus-approvals handoff. Reuse current validators and deterministic
       merge; qualify fresh-browser exchange, duplicates, conflicts, owner changes,
       storage failure and oversized data without adding wallet requests.
-      The local candidate supports one strict, bounded file for Open transaction
+      The released App supports one strict, bounded file for Open transaction
       and merging into an existing review. Its integrated 1,108 App tests, quality
       checks and build passed. Twenty controlled Chromium/WebKit contexts passed
       with 134 API calls, 112 synthetic wallet calls and zero unexpected requests
@@ -842,8 +851,10 @@ the 24 browser cases now include zero, dust and large native balances.
       without admitting their approvals. Download controls fit at 320–1280 px,
       and held recovery preserves keyboard cancellation. Earlier fixture and
       WebKit focus failures remain recorded; final owned process cleanup passed.
-      Independent source, lifecycle and separate-model review passed. Protected
-      CI, merge, deployment and live readback remain required.
+      Independent source, lifecycle and separate-model review passed. PR #99 and
+      its PR #100 fixture correction passed all sixteen PR and exact-main checks,
+      then deployed as Worker `c45ffb96-e68b-4205-8db2-82c45a6ed4ef` with matching
+      assets and protected runtime, live-read and warm-cache verification.
 - [ ] Add a transaction-only Safe-to-dapp connection after the existing held
       release gates. Pair and approve an explicit origin/chain/account/method,
       bound pending requests, then reuse canonical draft and Review. Preserve

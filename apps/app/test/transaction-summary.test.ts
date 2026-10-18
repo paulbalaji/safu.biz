@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProposal, createSafeCancellationProposal, type SafeTokenSnapshot } from "@safu/core";
+import {
+  analyzeTransaction,
+  createProposal,
+  createSafeCancellationProposal,
+  type SafeTokenSnapshot,
+} from "@safu/core";
 import {
   encodeFunctionData,
   encodePacked,
@@ -9,7 +14,7 @@ import {
   zeroAddress,
   type Hex,
 } from "viem";
-import { summarizeTransaction } from "../src/transaction-summary.js";
+import { summarizeTransaction, summarizeTransactionAnalysis } from "../src/transaction-summary.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const token = "0x2222222222222222222222222222222222222222";
@@ -62,6 +67,19 @@ function transfer(amount = 1234567890123456789n) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("compact canonical transaction summaries", () => {
+  it("keeps retained summaries bound to canonical analysis after caller input changes", () => {
+    const input = proposal(transfer());
+    const analysis = analyzeTransaction(input);
+    input.transaction.data = "0x";
+    expect(summarizeTransactionAnalysis(analysis, { tokens: [metadata] })).toMatchObject({
+      title: "Token transfer",
+      amount: "≈1.2345 LOCAL",
+      target: token,
+      secondary: `To ${recipient}`,
+      status: "candidate",
+    });
+    expect(summarizeTransaction(input).status).toBe("invalid");
+  });
   it("recognizes only the exact canonical zero-value Safe nonce replacement", () => {
     const cancellation = createSafeCancellationProposal(proposal());
     expect(summarizeTransaction(cancellation)).toMatchObject({
