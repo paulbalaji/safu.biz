@@ -263,10 +263,10 @@ export function IncomingTransfersView({
                 ? "Showing the last successful source page; a recent refresh did not complete."
                 : page?.status !== undefined && page.status !== "ok"
                   ? sourceStatus[page.status]
-                  : page?.status === "ok" && rows.length === 0
-                    ? "No incoming native or ERC-20 transfers in this bounded source page."
-                    : page?.partial
-                      ? "This source page is partial; some rows were omitted or more records exist."
+                  : page?.partial
+                    ? "This source page is partial; some rows were omitted or more records exist."
+                    : page?.status === "ok" && rows.length === 0
+                      ? "No incoming native or ERC-20 transfers in this bounded source page."
                       : ""}
       </p>
       {rows.length > 0 && (

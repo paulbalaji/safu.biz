@@ -146,6 +146,20 @@ describe("incoming transfer compact History rows", () => {
     expect(html).not.toContain("No incoming native");
   });
 
+  it.each([
+    { reason: "rejected", sourceCount: 1, examined: 1, rejected: 1 },
+    { reason: "unsupported", sourceCount: 1, examined: 1, unsupported: 1 },
+    { reason: "conflicting", sourceCount: 2, examined: 2, conflicts: 2 },
+    { reason: "more source records", sourceCount: 9, examined: 8, rejected: 8, hasMore: true },
+  ])(
+    "keeps omission evidence when $reason leaves no visible rows",
+    ({ reason: _reason, ...fields }) => {
+      const html = markup(page({ ...fields, rows: [], partial: true }));
+      expect(html).toContain("This source page is partial");
+      expect(html).not.toContain("No incoming native");
+    },
+  );
+
   it("keeps the initial History slice to three rows and discloses the remaining bounded page", () => {
     const initial = page();
     const sourceRow = initial.rows[1];
