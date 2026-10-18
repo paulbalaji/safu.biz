@@ -7,9 +7,18 @@ command inventory, refusal checks, pinned tools and required aggregate gates.
 ## Observed cost
 
 The Depot dashboard showed **$31.93** of account cost on 18 October 2026. That
-number is an account observation, not a per-run Safu measurement. The available
-run evidence does not break it into subscription, included usage, overage,
-storage or tax, so those components must not be inferred from one workflow.
+number is an account observation, not a per-run Safu measurement. A single
+workflow cannot establish its subscription, included usage, overage, storage or
+tax components.
+
+A read-only reconstruction across 357 terminal Safu runs (1,158 timed attempts)
+found 4,023.748 default-runner minutes. Excluding the later 39.45-minute PR run,
+the published Developer fee and allowance give
+`$20 + max(0, 3,984.298 - 2,000) × $0.006 = $31.9058`.
+That closely reconciles the screenshot with a $20 subscription plus roughly
+$11.93 of overage. It is an estimate from attempt elapsed times, not an invoice
+export: screenshot timing, credits, tax, storage and other product usage remain
+unverified. No other organization was queried or billed for Safu.
 
 The first sharded Safu pull-request run gives a narrower reproducible measure:
 

@@ -123,17 +123,27 @@ fixture-only shard estimates; repeated setup adds about 19–32 seconds to each 
 | `composition`  | 195.9 / 199.5                      | about 3 minutes 47 seconds         |
 | `transactions` | 165.9 / 166.3 / 166.5 / 166.8      | about 3 minutes 16 seconds         |
 
-The final two transaction steps were not present in the bounded timing capture;
-their placement uses conservative timings from the closest measured intent and
-selector fixtures. Their real duration is an explicit remote-validation item. The
-predicted workflow critical path is therefore roughly **four minutes**, with a
-target below five minutes. Repeating setup adds about 2 minutes 30 seconds of total
-runner work while reducing wall-clock latency. This is a model, not a measured
-result for the sharded workflow. The first Depot run must establish actual shard
-durations, concurrency and final check conclusions. Fixture scope and required
-check names are unchanged. `checks` and every shard retain the 20-minute limit;
-the family aggregators and `verify` each retain a two-minute limit.
-The separate coordination and secrets jobs retain their ten- and five-minute limits.
+The first sharded pull-request run, [PR #97](https://github.com/paulbalaji/safu.biz/pull/97)
+at `a93880c539d79c8b40c0fbe2f986829334c5db63`, passed all sixteen checks in
+**4 minutes 27 seconds** (17:46:19–17:50:46 UTC on 18 October 2026;
+[Depot workflow](https://depot.dev/orgs/btnr1wk3ww/workflows/mp3xppdt7b)). All nine
+shards started within four seconds. Aggregate job time was **39.45 runner-minutes**,
+compared with **34.8 minutes** for the earlier seven-job main run: wall time fell
+about 65%, while runner work rose about 13%. These are two observed executions,
+not a controlled benchmark or a cost reduction. See [cost and setup](depot-costs.md).
+
+The final-main run at `e5f1c5970279af5e0fbed38c4600acd198484c98` remains a separate
+gate. Its composition shard encountered two browser-download timeouts and then
+completed all fixture commands, but the Depot runner did not report job completion
+after checkout cleanup. A read-only sandbox inspection found no remaining test,
+browser, Anvil or Worker processes. The internal runner completion cause remains
+unproven; no passing exact-main conclusion or sub-five-minute main result follows.
+Preserve that infrastructure attempt separately from any subsequent recovery.
+
+Fixture scope and required check names are unchanged. `checks` and every shard
+retain the 20-minute limit; the family aggregators and `verify` each retain a
+two-minute limit. The separate coordination and secrets jobs retain their ten-
+and five-minute limits.
 
 ## Secret-history scan
 
