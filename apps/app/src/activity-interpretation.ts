@@ -1,5 +1,8 @@
 import {
   decodeContractAbiCandidates,
+  analyzeTransaction,
+  isAdministrativeIntentKind,
+  type TransactionAnalysis,
   decodeFunctionCandidates,
   type ContractAbiCandidates,
   type ContractAbiEvidence,
@@ -11,10 +14,10 @@ import {
   decodeImplementationAbiCandidates,
   type ImplementationAbiEvidence,
 } from "@safu/core/implementation-abi";
-import { keccak256 } from "viem";
+import { keccak256, zeroAddress } from "viem";
 
 export type ActivityCallEvidence =
-  | { kind: "contract"; evidence: ContractAbiEvidence }
+  | { kind: "contract"; evidence: ContractAbiEvidence; directoryEvidence?: FunctionSignatures }
   | { kind: "implementation"; evidence: ImplementationAbiEvidence }
   | { kind: "directory"; evidence: FunctionSignatures }
   | FunctionCandidates;
@@ -78,4 +81,65 @@ export function activityFunctionCandidate(proposal: SafeProposal, evidence?: Act
   return checked?.decoded.complete && checked.decoded.candidates.length === 1
     ? checked.decoded.candidates[0]
     : undefined;
+}
+
+/** Identity of encoded display evidence, not an independently executable proposal. */
+export function nestedCallEvidenceKey(
+  root: Pick<SafeProposal, "chainId" | "safe" | "safeTxHash">,
+  call: TransactionAnalysis["explanation"]["root"],
+): string {
+  return `${root.chainId}:${root.safe}:${root.safeTxHash}:${call.path.join(".")}:${call.operation}:${call.to}:${call.value}:${keccak256(call.data)}`;
+}
+
+/** Only canonical immediate raw CALLs in a complete MultiSend are automatic. */
+export function reviewNestedCalls(input: SafeProposal) {
+  const analysis = analyzeTransaction(input);
+  const { proposal, explanation } = analysis;
+  const root = explanation.root;
+  if (
+    root.status === "incomplete" ||
+    !root.candidates.some((candidate) => candidate.kind === "batch_candidate")
+  )
+    return [];
+  const intents = analysis.intents;
+  return (root.children ?? [])
+    .filter(
+      (call) =>
+        call.path.length === 1 &&
+        call.operation === 0 &&
+        call.to !== zeroAddress &&
+        call.status === "raw" &&
+        call.selector !== null &&
+        call.candidates.length === 0 &&
+        !isAdministrativeIntentKind(
+          intents.actions.find((action) => action.path.join(".") === call.path.join("."))?.kind,
+        ),
+    )
+    .slice(0, 40)
+    .map((call) => ({ call, key: nestedCallEvidenceKey(proposal, call) }));
+}
+
+/** Rebind the packet to the current canonical tree node, including its root/path identity. */
+export function nestedFunctionCandidates(
+  root: Pick<SafeProposal, "chainId" | "safe" | "safeTxHash">,
+  call: TransactionAnalysis["explanation"]["root"],
+  evidence: ReadonlyMap<string, ActivityCallEvidence> | undefined,
+): ActivityFunctionCandidates | undefined {
+  const item = evidence?.get(nestedCallEvidenceKey(root, call));
+  if (!item || !("kind" in item)) return undefined;
+  try {
+    if (item.kind === "directory")
+      return { kind: "directory", decoded: decodeFunctionCandidates(call.data, item.evidence) };
+    if (item.kind === "contract")
+      return {
+        kind: "contract",
+        decoded: decodeContractAbiCandidates(
+          { chainId: root.chainId, address: call.to, data: call.data },
+          item.evidence,
+        ),
+      };
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { decodeFunctionCandidates, type FunctionCandidates } from "@safu/core";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  decodeFunctionCandidates,
+  type FunctionCandidates,
+  type FunctionSignatures,
+} from "@safu/core";
 import type { Hex } from "viem";
 import { AppError } from "../api.js";
 import { readSelectorEvidence } from "../evidence-lookup.js";
@@ -12,11 +16,22 @@ import "./FunctionSignatureCandidates.css";
 export function FunctionSignatureCandidates({
   data,
   automatic = false,
+  evidence,
 }: {
   data: Hex;
   automatic?: boolean;
+  evidence?: FunctionSignatures | undefined;
 }) {
-  const [result, setResult] = useState<FunctionCandidates>();
+  const [manualResult, setResult] = useState<FunctionCandidates>();
+  const result = useMemo(() => {
+    if (manualResult) return manualResult;
+    if (!evidence) return undefined;
+    try {
+      return decodeFunctionCandidates(data, evidence);
+    } catch {
+      return undefined;
+    }
+  }, [manualResult, evidence, data]);
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
@@ -43,9 +58,9 @@ export function FunctionSignatureCandidates({
     setPending(true);
     setError(undefined);
     try {
-      const evidence = await readSelectorEvidence(data.slice(0, 10), controller.signal, refresh);
+      const observed = await readSelectorEvidence(data.slice(0, 10), controller.signal, refresh);
       if (controller.signal.aborted || token !== revision.current) return;
-      const decoded = decodeFunctionCandidates(data, evidence);
+      const decoded = decodeFunctionCandidates(data, observed);
       if (controller.signal.aborted || token !== revision.current) return;
       setResult(decoded);
     } catch (cause) {

@@ -9,6 +9,7 @@ import {
 } from "@safu/core";
 import {
   activityFunctionCandidates,
+  nestedFunctionCandidates,
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
 import { functionArgumentText } from "../function-argument.js";
@@ -99,8 +100,10 @@ export function TransactionIntentActions({
   functionEvidence,
   currency,
   frozenContractEvidence,
+  nestedEvidence,
 }: {
   analysis: TransactionAnalysis;
+  nestedEvidence?: ReadonlyMap<string, ActivityCallEvidence> | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
   currency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
@@ -261,24 +264,45 @@ export function TransactionIntentActions({
         <>
           <p>
             {leaves.length} encoded {leaves.length === 1 ? "action" : "actions"}
-            {analysis.unknownCalls ? ` · ${analysis.unknownCalls} undecoded` : ""}
+            {analysis.unknownCalls
+              ? ` · ${analysis.unknownCalls} ${nestedEvidence?.size ? "without a built-in interpretation" : "undecoded"}`
+              : ""}
             {!analysis.structuralComplete ? " · incomplete expansion" : ""}
           </p>
           <details className="intent-action-list">
             <summary>Action overview</summary>
             <ol>
-              {leaves.map((action) => (
-                <li key={action.path.join(".")}>
-                  <strong>{action.title}</strong>
-                  <p>
-                    {intentText(action, currency) ??
-                      `${action.target} · ${action.value} native base units`}
-                  </p>
-                  {action.qualifiers.map((qualifier) => (
-                    <small key={qualifier}>{qualifier}</small>
-                  ))}
-                </li>
-              ))}
+              {leaves.map((action) => {
+                const call = transaction.explanation.root.children?.find(
+                  (entry) => entry.path.join(".") === action.path.join("."),
+                );
+                const observed = call
+                  ? nestedFunctionCandidates(proposal, call, nestedEvidence)
+                  : undefined;
+                const match =
+                  observed?.decoded.complete && observed.decoded.candidates.length === 1
+                    ? observed.decoded.candidates[0]
+                    : undefined;
+                return (
+                  <li key={action.path.join(".")}>
+                    <strong>{match ? match.signature.split("(")[0] : action.title}</strong>
+                    {match && (
+                      <small>
+                        {observed?.kind === "contract"
+                          ? "Target ABI candidate"
+                          : "Directory candidate"}
+                      </small>
+                    )}
+                    <p>
+                      {intentText(action, currency) ??
+                        `${action.target} · ${action.value} native base units`}
+                    </p>
+                    {action.qualifiers.map((qualifier) => (
+                      <small key={qualifier}>{qualifier}</small>
+                    ))}
+                  </li>
+                );
+              })}
             </ol>
           </details>
         </>

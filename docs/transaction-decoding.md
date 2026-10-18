@@ -304,3 +304,13 @@ links, preserve unsaved-account Review refusal, and enter Review through explici
 canonical proposal import. Setting `SAFU_ADMIN_RETAINED_BROWSER=1` additionally
 runs the original backend cold-recovery cases once that separate archive consumer
 is present. That optional mode does not activate or qualify a production archive.
+
+### Selected Review nested candidates
+
+The local nested Review implementation reuses the same bounded directory scheduler
+for immediate unknown CALL children inside a complete MultiSend encoding, including
+DELEGATECALL parents. Child summaries can show a qualified candidate before expansion;
+opening details adds no automatic read. Existing target ABI evidence takes precedence,
+and full root/child identity is rechecked without changing transaction authority.
+See [nested decoding](nested-decoding.md) for exclusions, shared-generation limits and
+acceptance gates. This local change is not a release claim.
