@@ -169,6 +169,17 @@ function baselineSource() {
 
 const source = await readFile(workflowPath, "utf8");
 const jobs = parseJobs(source);
+const declaredJobs = [
+  "verify",
+  "checks",
+  ...Object.keys(laneCounts),
+  ...Object.entries(laneCounts).flatMap(([lane, count]) =>
+    Array.from({ length: count }, (_, index) => `${lane}-${index + 1}`),
+  ),
+  "coordination",
+  "secrets",
+];
+assert.deepEqual([...jobs.keys()].toSorted(), declaredJobs.toSorted(), "workflow job inventory");
 let gateCases = 0;
 const allCommands = [];
 const fixtureJobs = new Set();

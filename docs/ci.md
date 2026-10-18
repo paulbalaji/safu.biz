@@ -29,9 +29,13 @@ resolves the quality merge base, requires every command from it to remain exactl
 once, permits new unique fixture commands, and verifies every aggregate result
 path. An explicitly provided missing or invalid base is a hard failure; an
 ordinary local run without any base reports that the historical comparison was
-not performed. Fixture commands are accepted only in the declared shard jobs;
-those jobs cannot use conditional or soft-failure workflow controls, and each
-aggregate environment variable must map one-to-one to its corresponding shard.
+not performed. The job inventory is exactly the declared checks, shards,
+aggregates, coordination and secret-scan jobs; adding a shard requires updating
+its count and aggregate gate. Fixture commands are accepted only in those declared
+shard jobs. Those jobs cannot use conditional or soft-failure workflow controls,
+and each aggregate environment variable must map one-to-one to its corresponding
+shard. The command inventory covers the workflow's current single-line fixture
+steps; it is not a general YAML or shell analyzer.
 
 | Job family                          | Work                                                                                                                                                                                 | Local build and tools                                                      |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
