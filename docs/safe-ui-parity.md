@@ -49,8 +49,8 @@ compatibility or public-chain execution.
 | Assets and Receive              | Released native/ERC-20 holdings, bounded discovery, QR                                         | NFT holdings/transfers and position accounting                                                                   |
 | Contacts                        | Released local chain-aware address book                                                        | Shared/team book and cross-device synchronization                                                                |
 | Queue                           | Released imported proposals, audit timeline, inline details and visible queue freshness        | Arbitrary competing replacement workflow                                                                         |
-| History                         | Released multisig and recent incoming history; locally built unified sequence and disclosures  | Unified release, module/NFT activity and broader history coverage                                                |
-| Transaction and signature links | Released account/hash/owner routes; locally built incoming log/trace links                     | Incoming-link release and independently retained cold retrieval                                                  |
+| History                         | Released unified multisig/incoming History with filters and exact links; local observed export | Observed-export release, module/NFT activity and broader history coverage                                        |
+| Transaction and signature links | Released account/hash/owner routes and incoming log/trace links                                | Independently retained cold retrieval                                                                            |
 | Send and contract calls         | Released native/token payments, supported scalar ABI calls and raw input                       | Complex ABI argument authoring                                                                                   |
 | Batch builder                   | Released mixed two-to-eight-call composition and Builder import                                | Reusable payment/batch templates                                                                                 |
 | Approval collection             | Released EOA signing, checked file exchange and current quorum                                 | Durable multi-device coordination and automatic approved-hash/contract-owner support                             |
@@ -59,7 +59,7 @@ compatibility or public-chain execution.
 | Execution and recovery          | Released explicit fee-payer submission and checked outcome monitoring                          | Production publication/discovery and independent reconstruction activation                                       |
 | Reject/cancel/replace           | Released guided same-nonce rejection through ordinary Review                                   | Arbitrary replacements and broader conflict resolution                                                           |
 | Owners and threshold            | Released policy reads and guided owner/threshold changes                                       | Guided advanced administration with independent authority review                                                 |
-| Advanced settings               | Generic calls and decoded administration intents                                               | Guided upgrades, modules, guards and fallback handlers with authority review                                     |
+| Advanced settings               | Released read-only extension observations, generic calls and decoded administration intents    | Guided upgrades, modules, guards and fallback handlers with authority review                                     |
 | Permissions                     | Existing quorum-based actions                                                                  | Spending-limit/delegated policies and their revocation                                                           |
 | Connected applications          | Existing proposal import                                                                       | Scoped WalletConnect requests, session permissions/revocation and Safe Apps                                      |
 | Messages and nested owners      | Transaction EOA signatures only                                                                | Distinct message domain, EIP-1271 and mixed contract-owner verification                                          |
@@ -89,6 +89,13 @@ recovery, exact links, responsive layout and evidence provenance. Do not mark a
 workflow complete merely because the underlying calldata can be entered manually.
 Swap/bridge/staking storefronts and promotions remain lower priority than these
 account-management and transaction workflows.
+
+Every parity milestone must inspect the complete rendered journey: list summary,
+expanded meaning, audit events and primary action, then direct-link detail and
+recovery. Record defaults, successful and refused actions, keyboard/outside-click
+behavior and mobile/desktop density. Check these against the reference before
+implementation and again after rendering. A named component or route is not
+acceptance evidence, and users should not have to supply each missing interaction.
 
 An audit timeline must correlate every imported date with the exact owner and
 signature, preserve unknown dates and distinguish reported source events from

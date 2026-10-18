@@ -26,8 +26,16 @@ import {
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
+import {
+  safeTransferActivityPageSchema,
+  type SafeTransferActivityPage,
+} from "@safu/core/safe-transfer-activity";
 import { keccak256, numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import {
+  OBSERVED_HISTORY_EXPORT_MAX_BYTES,
+  observedHistoryExportSchema,
+} from "../src/history-export.js";
 
 // Actual built app with controlled same-origin API responses and genuine local
 // EOA signatures. Source claims and wallet absence are deliberate; no EVM proof.
@@ -196,6 +204,61 @@ function scopedPage(address: string, kind: "pending" | "history", offset: number
   });
 }
 const initialPages = [sourcePage("pending"), sourcePage("history")];
+function incomingPage(address: string, status: "ok" | "unavailable"): SafeTransferActivityPage {
+  const rows =
+    status === "ok"
+      ? [
+          {
+            type: "erc20" as const,
+            transactionHash: numberToHex(42, { size: 32 }),
+            executionDate: "2026-10-16T01:02:00Z",
+            blockNumber: "43",
+            from: recipient,
+            to: address,
+            value: "7",
+            identity: { kind: "log" as const, logIndex: 0 },
+            token: {
+              address: "0x7777777777777777777777777777777777777777",
+              metadata: {
+                source: "safe-transaction-service" as const,
+                name: "Fixture token",
+                symbol: "FIX",
+                decimals: 6,
+              },
+            },
+          },
+          {
+            type: "native" as const,
+            transactionHash: numberToHex(42, { size: 32 }),
+            executionDate: "2026-10-16T01:00:30Z",
+            blockNumber: "42",
+            from: recipient,
+            to: address,
+            value: "8",
+            identity: { kind: "trace" as const, traceAddress: [0] },
+            token: null,
+          },
+        ]
+      : [];
+  return safeTransferActivityPageSchema.parse({
+    schemaVersion: "safu.safe-transfer-activity.v1",
+    chainId: 31337,
+    safe: address,
+    source: "safe-transaction-service",
+    retrievedAt: "2026-10-16T02:02:00Z",
+    status,
+    coverage: "newest-source-page",
+    sourceCount: status === "ok" ? 3 : null,
+    rows,
+    examined: rows.length,
+    rejected: 0,
+    unsupported: 0,
+    duplicates: 0,
+    conflicts: 0,
+    hasMore: status === "ok",
+    partial: true,
+  });
+}
 const bookmark = { chainId: 31337, safe, name: "Treasury" };
 const otherBookmark = { ...bookmark, safe: otherSafe, name: "Operations" };
 const errors: string[] = [];
@@ -208,6 +271,13 @@ const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
 const expandedWindowReads = new Set<number>();
 const densityScenarios = new Set([390, 1280].map((width) => `review-density-${width}`));
 const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
+const historyExportCaps = new Map([
+  ["history-export-filter-390", 9],
+  ["history-export-empty-390", 9],
+  ["history-export-peer-scope-1280", 18],
+]);
+let incomingJob = 0;
+const incomingJobs = new Map<string, { scenario: Scenario; safe: string; expiresAt: string }>();
 // Each additional context has its own predeclared bound; the original 230/41
 // budgets below exclude only these exact names and remain unchanged.
 const cancellationCaps = new Map<string, number>([
@@ -249,6 +319,7 @@ interface Scenario {
   inspected?: unknown[];
   inspectAborted?: boolean;
   publications?: boolean;
+  incoming?: "partial" | "unavailable";
 }
 const sourceReads = (scenario: Scenario) =>
   ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
@@ -312,6 +383,7 @@ async function start(
   scenario: Scenario,
   seed: "none" | "saved" | "corrupt" = "saved",
   seedPages: SafeImportPage[] = initialPages,
+  automatic = false,
 ) {
   const page = await context.newPage();
   if (scenario.clock !== undefined) await page.clock.install({ time: scenario.clock });
@@ -445,6 +517,23 @@ async function start(
             : 1),
         "Dates add no requests; returning to foreground retains the existing one-balance refresh",
       );
+    } else if (historyExportCaps.has(scenario.name)) {
+      const allowed = [
+        "/api/chains",
+        "/api/safe",
+        "/api/balance",
+        "/api/token-discovery",
+        "/api/import-jobs",
+      ];
+      assert.ok(
+        allowed.some((path) => url.pathname === path || url.pathname.startsWith(`${path}/`)),
+        "Observed-History export uses only existing account and incoming-source reads",
+      );
+      assert.ok(
+        ledger.filter((entry) => entry.scenario === scenario.name).length <
+          (historyExportCaps.get(scenario.name) ?? 0),
+        "Observed-History export keeps its existing source work bounded",
+      );
     } else if (url.pathname === "/api/token-discovery") {
       unsupportedTokenDiscoveryFixture(url); // Exact first-page keys; no cursor or malformed query.
       assert.equal(url.searchParams.get("chainId"), "31337");
@@ -476,6 +565,7 @@ async function start(
           !expandedWindow(entry) &&
           !dateScenarios.has(entry.scenario) &&
           !cancellationCaps.has(entry.scenario) &&
+          !historyExportCaps.has(entry.scenario) &&
           !densityScenarios.has(entry.scenario),
       ).length;
       assert.ok(
@@ -486,7 +576,10 @@ async function start(
     ledger.push({ scenario: scenario.name, path: url.pathname, query: url.search, at: Date.now() });
     if (url.pathname === "/api/chains")
       return route.fulfill({
-        ...(scenario.publications ? { headers: { "X-Safu-Publications": "1" } } : {}),
+        headers: {
+          ...(scenario.publications ? { "X-Safu-Publications": "1" } : {}),
+          ...(scenario.incoming ? { "X-Safu-Background-Imports": "1" } : {}),
+        },
         json: {
           chains: [
             {
@@ -552,6 +645,55 @@ async function start(
       });
     if (url.pathname === "/api/token-discovery")
       return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    if (url.pathname === "/api/import-jobs") {
+      assert.ok(scenario.incoming);
+      assert.equal(route.request().method(), "POST");
+      const input: unknown = route.request().postDataJSON();
+      assert.ok(input && typeof input === "object" && "safe" in input);
+      const requested = String(input.safe);
+      assert.deepEqual(input, {
+        chainId: 31337,
+        safe: requested,
+        purpose: "visible-incoming-transfers",
+      });
+      assert.ok(requested === safe || requested === otherSafe);
+      const jobId = (++incomingJob).toString(16).padStart(64, "0");
+      const expiresAt = new Date(Date.now() + 600_000).toISOString();
+      incomingJobs.set(jobId, { scenario, safe: requested, expiresAt });
+      return route.fulfill({
+        status: 201,
+        json: {
+          jobId,
+          capability: "11111111-1111-4111-8111-111111111111",
+          scope: { chainId: 31337, safe: requested },
+          expiresAt,
+        },
+      });
+    }
+    const incomingMatch = /^\/api\/import-jobs\/([0-9a-f]{64})(?:\/transfers)?$/.exec(url.pathname);
+    if (incomingMatch) {
+      assert.equal(
+        route.request().headers().authorization,
+        "Bearer 11111111-1111-4111-8111-111111111111",
+      );
+      const job = incomingJobs.get(incomingMatch[1] ?? "");
+      assert.ok(job && job.scenario === scenario);
+      if (route.request().method() === "DELETE") return route.fulfill({ status: 204 });
+      assert.equal(url.pathname.endsWith("/transfers"), true);
+      const transfersPage = incomingPage(
+        job.safe,
+        scenario.incoming === "unavailable" ? "unavailable" : "ok",
+      );
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.import-job.v1",
+          scope: { chainId: 31337, safe: job.safe },
+          state: "complete",
+          expiresAt: job.expiresAt,
+          page: transfersPage,
+        },
+      });
+    }
     if (scenario.discovery && url.pathname === "/api/discovery/chains")
       return route.fulfill({ json: { chainIds: [31337] } });
     if (scenario.discovery && url.pathname === "/api/discovery")
@@ -698,15 +840,21 @@ async function start(
                     chainId: input.bookmark.chainId,
                     safe: input.bookmark.safe,
                     epoch: "legacy",
-                    automatic: false,
+                    automatic: input.automatic,
                   },
                 ],
               }),
         );
       },
-      { bookmarkKey, activityKey, bookmark, initialPages: seedPages, seed },
+      { bookmarkKey, activityKey, bookmark, initialPages: seedPages, seed, automatic },
     );
+    const seededChains = automatic
+      ? page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/api/chains" && response.ok(),
+        )
+      : undefined;
     await page.reload();
+    await (await seededChains)?.finished();
   }
   await page.getByTestId("home-view").waitFor();
   await frames(page);
@@ -721,6 +869,38 @@ async function openSaved(page: Page, name = "Treasury") {
   await openActivityCategory(page);
   await page.getByTestId("safe-activity").waitFor();
   await frames(page);
+}
+async function downloadObservedHistory(page: Page, scenario: Scenario) {
+  const before = ledger.filter((entry) => entry.scenario === scenario.name).length;
+  const pending = page.waitForEvent("download");
+  void pending.catch(() => undefined);
+  await page.getByTestId("download-observed-history").click();
+  const outcome = await Promise.race([
+    pending,
+    page
+      .getByTestId("history-export-error")
+      .waitFor()
+      .then(() => undefined),
+  ]);
+  if (!outcome)
+    assert.fail(
+      `History export refused after valid fixture setup: ${await page.getByTestId("history-export-error").innerText()}`,
+    );
+  const path = await outcome.path();
+  assert.ok(path);
+  const text = await readFile(path, "utf8");
+  assert.equal(text.endsWith("\n"), false, "The measured compact JSON is downloaded exactly");
+  assert.ok(
+    Buffer.byteLength(text, "utf8") <= OBSERVED_HISTORY_EXPORT_MAX_BYTES,
+    "The downloaded History export stays within its exact byte bound",
+  );
+  const parsed = observedHistoryExportSchema.parse(JSON.parse(text));
+  assert.equal(
+    ledger.filter((entry) => entry.scenario === scenario.name).length,
+    before,
+    "Downloading observed History adds no API work",
+  );
+  return parsed;
 }
 const timelineScreenshots = new Set<number>();
 async function review(page: Page) {
@@ -3531,6 +3711,257 @@ try {
   } finally {
     await corruptContext.close();
   }
+  await (
+    [
+      { name: "history-export-filter-390", width: 390, incoming: "partial" },
+      { name: "history-export-empty-390", width: 390, incoming: "unavailable" },
+      { name: "history-export-peer-scope-1280", width: 1280, incoming: "partial" },
+    ] as const
+  ).reduce<Promise<void>>(async (step, input) => {
+    await step;
+    const context = await activeBrowser.newContext({
+      acceptDownloads: true,
+      viewport: { width: input.width, height: 900 },
+    });
+    try {
+      const scenario: Scenario = {
+        name: input.name,
+        mode: "current",
+        status: input.name === "history-export-empty-390" ? "unavailable" : "ok",
+        incoming: input.incoming,
+      };
+      const retrievedAt = new Date().toISOString();
+      const initialCurrentPages = initialPages.map((page) => ({
+        ...page,
+        retrievedAt,
+        ...(page.kind === "pending"
+          ? { hasMore: false, nextOffset: null }
+          : input.name === "history-export-empty-390"
+            ? { examined: 2, rejected: 1, hasMore: true, nextOffset: 2 }
+            : {}),
+      }));
+      const currentPages =
+        input.name === "history-export-empty-390"
+          ? [
+              ...initialCurrentPages,
+              safeImportPageSchema.parse({
+                ...sourcePage("history"),
+                offset: 2,
+                retrievedAt,
+                status: "unavailable",
+                rows: [],
+                examined: 0,
+                nextOffset: null,
+                hasMore: false,
+              }),
+            ]
+          : initialCurrentPages;
+      const page = await start(context, scenario, "saved", currentPages, true);
+      await openSaved(page);
+      assert.equal(
+        await page.getByTestId("download-observed-history").count(),
+        0,
+        "Queue never offers a History export",
+      );
+      await openActivityCategory(page, "history");
+      if (input.name === "history-export-empty-390") {
+        await page.getByTestId("safe-activity-history").getByTestId("safe-activity-row").waitFor();
+        await page
+          .getByTestId("safe-activity-history")
+          .locator(".safe-activity-status")
+          .filter({
+            hasText:
+              "The source could not return this page. Previously imported records are unchanged.",
+          })
+          .waitFor();
+      }
+
+      if (input.incoming === "partial")
+        await page.getByTestId("incoming-transfer-row").first().waitFor();
+      else
+        await page
+          .locator(".incoming-transfers-status")
+          .filter({ hasText: "source is unavailable" })
+          .waitFor();
+      await assertEventually(
+        () =>
+          ledger.filter(
+            (entry) =>
+              entry.scenario === scenario.name && entry.path.startsWith("/api/import-jobs"),
+          ).length === 3,
+      );
+
+      if (input.name === "history-export-filter-390") {
+        await page.getByLabel("History record type").selectOption("incoming");
+        await page.getByText("Showing 2 of 3 observed records.", { exact: true }).waitFor();
+        const downloaded = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(downloaded.filter, { kind: "incoming" });
+        assert.equal(downloaded.coverage.multisigLatestAttempt, null);
+        assert.equal(downloaded.records.length, 2);
+        assert.deepEqual(
+          downloaded.records.map((record) =>
+            record.kind === "incoming" ? record.identity.sourceIdentity.kind : record.kind,
+          ),
+          ["log", "trace"],
+        );
+        assert.deepEqual(downloaded.coverage.incoming, {
+          state: "ready",
+          stale: false,
+          refreshing: false,
+          page: {
+            source: "safe-transaction-service",
+            retrievedAt: "2026-10-16T02:02:00Z",
+            status: "ok",
+            coverage: "newest-source-page",
+            sourceCount: 3,
+            examined: 2,
+            rejected: 0,
+            unsupported: 0,
+            duplicates: 0,
+            conflicts: 0,
+            hasMore: true,
+            partial: true,
+          },
+        });
+        assert.equal(JSON.stringify(downloaded).includes("approvalCandidates"), false);
+        assert.equal(downloaded.completeAccountHistory, false);
+        assert.equal(downloaded.browserExportedAtAuthority, "untrusted-browser-clock");
+        await page.getByLabel("History record type").selectOption("multisig");
+        await page.getByText("Showing 1 of 3 observed records.", { exact: true }).waitFor();
+        await page
+          .getByTestId("safe-activity-history")
+          .getByTestId("safe-activity-row")
+          .first()
+          .locator(".safe-activity-nonce")
+          .click();
+        await page.locator(".transaction-back").waitFor();
+        assert.equal(
+          await page.getByTestId("download-observed-history").count(),
+          0,
+          "Transaction details never offers the list export",
+        );
+      } else if (input.name === "history-export-empty-390") {
+        await page.getByLabel("History record type").selectOption("incoming");
+        await page.getByText("Showing 0 of 1 observed records.", { exact: true }).waitFor();
+        const downloaded = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(downloaded.records, []);
+        assert.deepEqual(downloaded.filter, { kind: "incoming" });
+        assert.deepEqual(
+          downloaded.coverage.multisig.map(({ offset, status, hasMore, nextOffset }) => ({
+            offset,
+            status,
+            hasMore,
+            nextOffset,
+          })),
+          [
+            { offset: 0, status: "ok", hasMore: true, nextOffset: 2 },
+            { offset: 2, status: "unavailable", hasMore: false, nextOffset: null },
+          ],
+        );
+        assert.equal(downloaded.coverage.multisigLatestAttempt, null);
+        assert.deepEqual(downloaded.coverage.incoming, {
+          state: "ready",
+          stale: false,
+          refreshing: false,
+          page: {
+            source: "safe-transaction-service",
+            retrievedAt: "2026-10-16T02:02:00Z",
+            status: "unavailable",
+            coverage: "newest-source-page",
+            sourceCount: null,
+            examined: 0,
+            rejected: 0,
+            unsupported: 0,
+            duplicates: 0,
+            conflicts: 0,
+            hasMore: false,
+            partial: true,
+          },
+        });
+      } else {
+        const peer = await context.newPage();
+        await peer.goto(`${origin}/blank`);
+        await peer.evaluate(
+          (value) => {
+            localStorage.setItem(
+              value.bookmarkKey,
+              JSON.stringify({
+                schemaVersion: value.bookmarkKey,
+                safes: [value.bookmark, value.otherBookmark],
+              }),
+            );
+            localStorage.setItem(
+              value.activityKey,
+              JSON.stringify({
+                schemaVersion: "safu.safe-activity.v3",
+                generation: "legacy",
+                pages: [...value.initialPages, ...value.otherPages],
+                scopes: [
+                  {
+                    chainId: value.bookmark.chainId,
+                    safe: value.bookmark.safe,
+                    epoch: "legacy",
+                    automatic: true,
+                  },
+                  {
+                    chainId: value.otherBookmark.chainId,
+                    safe: value.otherBookmark.safe,
+                    epoch: "legacy",
+                    automatic: true,
+                  },
+                ],
+              }),
+            );
+          },
+          {
+            bookmarkKey,
+            activityKey,
+            bookmark,
+            otherBookmark,
+            initialPages: currentPages,
+            otherPages: [scopedPage(otherSafe, "pending"), scopedPage(otherSafe, "history")].map(
+              (activityPage) => ({ ...activityPage, retrievedAt }),
+            ),
+          },
+        );
+        await peer.close();
+        await page.getByTestId("account-switcher").click();
+        await page
+          .locator(`[data-testid=safe-picker-option][data-safe-address="${otherSafe}"]`)
+          .click();
+        await page.waitForURL((url) => url.pathname.includes(otherSafe));
+        await openActivityCategory(page, "history");
+        await page.getByTestId("incoming-transfer-row").first().waitFor();
+        await assertEventually(
+          () =>
+            ledger.filter(
+              (entry) =>
+                entry.scenario === scenario.name && entry.path.startsWith("/api/import-jobs"),
+            ).length === 6,
+        );
+        const downloaded = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(downloaded.scope, { chainId: 31337, safe: otherSafe });
+        assert.equal(downloaded.records.length, 3);
+        assert.ok(
+          downloaded.records.every((record) =>
+            record.kind === "multisig"
+              ? record.proposal.safe === otherSafe
+              : record.transfer.to === otherSafe,
+          ),
+        );
+        assert.equal(JSON.stringify(downloaded).includes(safe), false);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), input.width);
+      measurements.push({
+        scenario: scenario.name,
+        engine,
+        width: input.width,
+        requests: ledger.filter((entry) => entry.scenario === scenario.name).length,
+      });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
   const tabsContext = await activeBrowser.newContext();
   try {
     const scenario: Scenario = { name: "cross-tab", mode: "current", status: "ok" };
