@@ -1,5 +1,19 @@
+@font-face {
+  font-family: "Geist Sans";
+  src: url("/fonts/geist-sans.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
 :root {
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--sans);
   color: var(--ink);
   background: var(--canvas);
   color-scheme: dark;
@@ -121,7 +135,8 @@
   --inverse-text: #102018;
   --selection-border: #d6f28f;
   --surface-hover-gentle: #203128;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sans: "Geist Sans", Arial, Helvetica, sans-serif;
+  --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -291,21 +306,34 @@ p {
 h1 {
   font-size: 36px;
   line-height: 1.13;
-  letter-spacing: -1.4px;
-  font-weight: 500;
+  letter-spacing: -0.038em;
+  font-weight: 560;
   margin-bottom: 12px;
 }
 h2 {
   font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.4px;
+  font-weight: 560;
+  letter-spacing: -0.018em;
 }
 h3 {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 560;
+}
+code,
+pre,
+kbd,
+samp,
+input[spellcheck="false"],
+textarea {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0,
+    "tnum" 1;
 }
 code {
-  font-family: var(--mono);
   overflow-wrap: anywhere;
 }
 .retained-import-json {
@@ -342,9 +370,9 @@ button {
   gap: 8px;
   align-items: center;
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 640;
   font-size: 33px;
-  letter-spacing: -2px;
+  letter-spacing: -0.055em;
 }
 .brand img {
   margin-right: 3px;
@@ -354,8 +382,8 @@ button {
   margin-left: -7px;
 }
 .header-label {
-  font: 9px var(--mono);
-  letter-spacing: 1.2px;
+  font: 10px var(--mono);
+  letter-spacing: 0.1em;
   border-left: 1px solid var(--header-line);
   padding-left: 25px;
   color: var(--header-muted);
@@ -441,8 +469,8 @@ button {
   background: var(--surface-selected);
 }
 .sidebar-caption {
-  font: 8px var(--mono);
-  letter-spacing: 0.7px;
+  font: 10px var(--mono);
+  letter-spacing: 0.08em;
   color: var(--muted);
   margin: 14px 12px 6px;
 }
@@ -526,8 +554,8 @@ button {
   margin-inline: auto;
 }
 .eyebrow {
-  font: 9px/1.5 var(--mono);
-  letter-spacing: 1.1px;
+  font: 10px/1.45 var(--mono);
+  letter-spacing: 0.1em;
   color: var(--muted);
   margin-bottom: 12px;
 }
@@ -913,19 +941,13 @@ select {
   overflow-wrap: anywhere;
 }
 .balance-amount > span {
-  font:
-    17px Arial,
-    Helvetica,
-    sans-serif;
+  font: 17px var(--sans);
   letter-spacing: 0;
   color: var(--muted);
   margin-left: 10px;
 }
 .balance-amount.unavailable {
-  font:
-    27px Arial,
-    Helvetica,
-    sans-serif;
+  font: 27px var(--sans);
   letter-spacing: -0.7px;
 }
 .balance-caption {
@@ -945,10 +967,7 @@ select {
   margin-bottom: 15px;
 }
 .quorum-number > span {
-  font:
-    16px Arial,
-    Helvetica,
-    sans-serif;
+  font: 16px var(--sans);
   margin-left: 10px;
   color: var(--muted);
   letter-spacing: 0;
@@ -1306,7 +1325,7 @@ summary {
 }
 .signed-fields dt > span {
   display: block;
-  font: 8px var(--mono);
+  font: 9px var(--mono);
   color: var(--text-field-muted);
   margin-top: 5px;
 }
@@ -1599,7 +1618,7 @@ summary {
     padding-inline: 8px;
   }
   .sidebar-caption {
-    font-size: 7px;
+    font-size: 9px;
     margin-inline: 10px;
   }
   .sidebar-safe {
@@ -1671,7 +1690,7 @@ summary {
     font-size: 10px;
   }
   .owners-list .quiet-badge {
-    font-size: 7px;
+    font-size: 9px;
   }
   .flow-surface {
     padding: 25px;
@@ -2483,10 +2502,7 @@ summary {
   letter-spacing: -0.4px;
 }
 .queue-summary-count > span {
-  font:
-    13px/1.5 Arial,
-    Helvetica,
-    sans-serif;
+  font: 13px/1.5 var(--sans);
   letter-spacing: 0;
   margin-left: 10px;
 }

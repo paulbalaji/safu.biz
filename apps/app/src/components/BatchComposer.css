@@ -258,10 +258,7 @@
 /* Native review rules load later; keep the mixed summaries compact regardless of module order. */
 .native-batch-review .batch-review-meaning strong {
   margin: 0;
-  font:
-    600 12px/1.4 Arial,
-    Helvetica,
-    sans-serif;
+  font: 600 12px/1.4 var(--sans);
 }
 .native-batch-review .batch-review-meaning code {
   margin: 0;

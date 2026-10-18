@@ -123,9 +123,7 @@
 }
 .tracked-token-balance small {
   display: block;
-  font:
-    10px/1.6 Arial,
-    sans-serif;
+  font: 11px/1.6 var(--sans);
   color: var(--muted);
 }
 .tracked-token-fiat {

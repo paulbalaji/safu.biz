@@ -843,6 +843,10 @@ the 24 browser cases now include zero, dust and large native balances.
       controls. Check O/0, I/l/1, exact addresses/amounts, tabular figures, disabled
       code ligatures, fallback coverage, loading shifts and transferred bytes in
       both browser engines. Keep third-party licenses and exact upstream pins.
+      The current-dark-theme Geist candidate self-hosts the two unmodified OFL
+      fonts, replaces remaining Arial shorthands and improves heading weights and
+      small-label readability. All 1,134 App tests and full checks pass. Native
+      comparison, final review and release remain pending; this is not deployed.
 - [ ] Refine the common styling with readable small type, consistent weights,
       focus/hover states and clearer interactive borders while preserving Safu's
       green/cream/lime identity. Fix undefined font tokens and hardcoded font

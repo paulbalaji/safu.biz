@@ -41,7 +41,7 @@
   padding: 5px 7px;
   border: 1px solid var(--border-chip);
   color: var(--ink);
-  font: 8px/1.2 var(--mono);
+  font: 9px/1.2 var(--mono);
   letter-spacing: 0.4px;
   white-space: nowrap;
 }
