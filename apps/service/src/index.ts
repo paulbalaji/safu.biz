@@ -42,6 +42,7 @@ import {
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
 import { mountPublicationRoutes, localPublicationDeployments } from "./publication-routes.js";
+import { mountRetainedImportRoutes } from "./retained-import-routes.js";
 import { assetPricesRequestSchema } from "@safu/core/asset-prices";
 import { createAssetPriceLookup, AssetPricesError } from "./asset-prices.js";
 import { tokenDiscoveryQuerySchema } from "@safu/core/token-discovery";
@@ -80,6 +81,8 @@ export interface ServiceBindings {
   SAFU_RPC_URLS_JSON?: string;
   ASSETS?: Assets;
   SAFE_IMPORT_JOBS?: DurableObjectNamespace;
+  SAFE_IMPORT_ARCHIVES?: DurableObjectNamespace;
+  SAFE_IMPORT_ARCHIVE_ADMISSION?: DurableObjectNamespace;
   SAFU_LOCAL_PUBLICATIONS_JSON?: string;
   PUBLICATION_ARCHIVE?: R2Bucket;
   PUBLICATION_DISCOVERY?: DurableObjectNamespace;
@@ -723,6 +726,12 @@ export function createApp(options: AppOptions = {}) {
       ),
   });
 
+  mountRetainedImportRoutes(app, {
+    isRequestError: (error) => error instanceof ApiError,
+    chain: selectedChain,
+    run: (context, action) => withRead(context, action, "job"),
+  });
+
   app.get("/api/health", (context) => context.json({ status: "ok" }));
   app.get("/api/function-signatures", async (context) => {
     return context.json(
@@ -760,6 +769,7 @@ export function createApp(options: AppOptions = {}) {
   app.get("/api/chains", (context) => {
     const chains = configuredChains(context.env).map(publicMetadata);
     if (context.env.SAFE_IMPORT_JOBS) context.header("X-Safu-Background-Imports", "1");
+    if (context.env.SAFE_IMPORT_ARCHIVES) context.header("X-Safu-Retained-Imports", "1");
     if (localPublicationDeployments(context.env).length) context.header("X-Safu-Publications", "1");
     if (context.env.ALCHEMY_API_KEY) context.header("X-Safu-Asset-Prices", "1");
     return context.json(configuredChainsSchema.parse({ chains }));

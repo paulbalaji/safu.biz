@@ -98,6 +98,10 @@ jobs:
         run: pnpm history:demo
       - name: Preview unsigned drafts without persistent state changes on an owned chain
         run: SAFU_DRAFT_REPORT="$RUNNER_TEMP/safu-draft-simulation.json" pnpm draft:demo
+      - name: Recover retained source evidence across SQLite Worker restarts
+        run: pnpm imports:retained-storage
+      - name: Enforce global archive quota and physical cleanup acknowledgments
+        run: SAFU_RETAINED_OBJECTS_REPORT="$RUNNER_TEMP/safu-retained-objects.json" pnpm imports:retained-objects
       - name: Verify CI partition coverage and aggregate gates
         run: node scripts/check-ci-partitions.mjs
       - name: Verify accepted manifests and locks stayed unchanged
@@ -455,6 +459,10 @@ jobs:
         run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
       - name: Run app:recovery-evidence
         run: SAFU_RECOVERY_SCREENSHOTS="$RUNNER_TEMP/safu-recovery-evidence" pnpm app:recovery-evidence
+      - name: Explain ownership and role requests from canonical bytes
+        env:
+          SAFU_ADMIN_RETAINED_BROWSER: "1"
+        run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions-3:
@@ -541,9 +549,11 @@ jobs:
         run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/cli --filter=@safu/contracts --cache local:rw
       - name: Install the pinned browsers
         run: pnpm exec playwright install --with-deps chromium webkit
-      - name: Explain ownership and role requests from canonical bytes
-        run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
+      - name: Recover cold transaction links from retained public evidence
+        run: SAFU_RETAINED_REPORT="$RUNNER_TEMP/safu-retained/report.json" pnpm app:retained-imports
       - name: Explain upgrade and timelock requests without interpreting opaque payloads
+        env:
+          SAFU_ADMIN_RETAINED_BROWSER: "1"
         run: SAFU_UPGRADE_INTENTS_REPORT="$RUNNER_TEMP/safu-upgrade-intents/report.json" pnpm app:upgrade-intents
       - name: Check bounded Settings observations and cancellation in both browsers
         run: SAFU_SETTINGS_REPORT="$RUNNER_TEMP/safu-settings-extensions" pnpm app:safe-extensions

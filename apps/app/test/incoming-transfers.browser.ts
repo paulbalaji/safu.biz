@@ -338,6 +338,7 @@ const modes = [
   "incoming-empty-snapshot",
   "incoming-positive-cold",
   "incoming-held-switch",
+  "incoming-retained-cold",
 ] as const;
 const reports: unknown[] = [];
 async function settle(page: import("playwright").Page) {
@@ -396,7 +397,7 @@ try {
         await previousMode;
         const unified = mode === "unified-390" || mode === "unified-1280";
         const missing = mode === "incoming-missing" || mode === "incoming-empty-snapshot";
-        const positiveCold = mode === "incoming-positive-cold";
+        const positiveCold = mode === "incoming-positive-cold" || mode === "incoming-retained-cold";
         const linked = unified || missing || positiveCold || mode === "incoming-held-switch";
         const jobs = new Map<string, typeof scope | typeof otherScope>();
         const density = mode === "density-390" || mode === "density-1280";
@@ -599,7 +600,10 @@ try {
             url.searchParams.get("address") === otherScope.safe ? otherScope : scope;
           if (url.pathname === "/api/chains")
             return route.fulfill({
-              headers: { "X-Safu-Background-Imports": "1" },
+              headers: {
+                "X-Safu-Background-Imports": "1",
+                ...(mode === "incoming-retained-cold" ? { "X-Safu-Retained-Imports": "1" } : {}),
+              },
               json: {
                 chains: [
                   {
@@ -1046,12 +1050,16 @@ try {
           );
           assert.doesNotMatch(
             await page.getByTestId("safe-activity").innerText(),
-            /Transactions not imported|This category was not imported|invalid source|duplicate source|No multisig records/,
+            /Transactions not imported|Multisig history not imported|This category was not imported|invalid source|duplicate source|No multisig records/,
           );
           assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
           assert.equal(await page.getByTestId("continue-safe-activity-history").count(), 0);
           assert.equal(creates, 1);
           assert.equal(ledger.length, 6);
+          if (mode === "incoming-retained-cold") {
+            assert.equal(await page.getByTestId("retained-transaction-loading").count(), 0);
+            assert.equal(await page.getByTestId("retained-transaction").count(), 0);
+          }
         } else if (missing) {
           await page.waitForFunction(() =>
             document

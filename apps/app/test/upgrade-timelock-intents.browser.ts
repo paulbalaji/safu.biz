@@ -271,10 +271,12 @@ async function run(
           observations: [
             {
               captureId: "11111111-1111-4111-8111-111111111111",
+              captureState: "complete",
               expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
               kind: "pending",
               offset: page.offset,
               retrievedAt: page.retrievedAt,
+              hasMore: page.hasMore,
               record: { ...row, proposal: call.proposal.safeTxHash },
             },
           ],
