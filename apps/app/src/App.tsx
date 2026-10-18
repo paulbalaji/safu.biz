@@ -515,6 +515,7 @@ export function App() {
         setBalanceRevision((value) => value + 1);
       }
       if (!visible) {
+        retainedControl.current?.abort();
         preparationAutomation.pause();
         submissionMonitor.pause();
       }
