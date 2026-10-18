@@ -8,7 +8,7 @@
 .safe-activity-details-refusal {
   margin: 0;
   padding: 12px;
-  color: #8c5737;
+  color: var(--text-danger);
   font-size: 12px;
   line-height: 1.5;
 }

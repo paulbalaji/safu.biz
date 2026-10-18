@@ -83,7 +83,7 @@
 }
 .tracked-token-table .tracked-token-details-cell {
   padding: 14px 16px;
-  background: #eef1e5;
+  background: var(--surface-row);
 }
 .tracked-token-contract {
   min-width: 0;
@@ -205,7 +205,7 @@
 .token-review {
   padding: 20px;
   border-bottom: 1px solid var(--line);
-  background: #eef1e5;
+  background: var(--surface-row);
 }
 .token-review h2 {
   margin-block: 8px 14px;

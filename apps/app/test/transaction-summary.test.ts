@@ -73,7 +73,7 @@ describe("compact canonical transaction summaries", () => {
     input.transaction.data = "0x";
     expect(summarizeTransactionAnalysis(analysis, { tokens: [metadata] })).toMatchObject({
       title: "Token transfer",
-      amount: "≈1.2345 LOCAL",
+      amount: "1.2345 LOCAL",
       target: token,
       secondary: `To ${recipient}`,
       status: "candidate",
@@ -119,7 +119,7 @@ describe("compact canonical transaction summaries", () => {
     vi.stubGlobal("fetch", fetcher);
     expect(summarizeTransaction(input, { tokens: [metadata] })).toMatchObject({
       title: "Token transfer",
-      amount: "≈1.2345 LOCAL",
+      amount: "1.2345 LOCAL",
       target: token,
       secondary: `To ${recipient}`,
       counterparty: { address: recipient, role: "recipient", basis: "calldata" },
@@ -155,7 +155,7 @@ describe("compact canonical transaction summaries", () => {
     expect(
       summarizeTransaction(proposal(transfer()), { tokens: [{ ...metadata, symbol: null }] })
         .amount,
-    ).toBe("≈1.2345 tokens");
+    ).toBe("1.2345 tokens");
   });
   it("retains approve and transferFrom fungible/nonfungible ambiguity despite metadata", () => {
     const approve = encodeFunctionData({
@@ -247,7 +247,7 @@ describe("compact canonical transaction summaries", () => {
       summarizeTransaction(proposal("0x", "1000000000000000001"), { nativeCurrency: currency }),
     ).toMatchObject({
       title: "Native transfer",
-      amount: "≈1 ETH",
+      amount: "1 ETH",
       counterparty: { address: token, role: "recipient", basis: "transaction" },
     });
     expect(summarizeTransaction(proposal()).counterparty).toEqual({
@@ -259,8 +259,8 @@ describe("compact canonical transaction summaries", () => {
       nativeCurrency: currency,
       tokens: [metadata],
     });
-    expect(result.amount).toBe("≈1.2345 LOCAL");
-    expect(result.qualifiers).toContain("Attached native value: ≈1 ETH");
+    expect(result.amount).toBe("1.2345 LOCAL");
+    expect(result.qualifiers).toContain("Attached native value: 1 ETH");
   });
   it("never describes delegatecall value as a forwarded asset transfer", () => {
     const result = summarizeTransaction(proposal(transfer(), "1000000000000000001", 1), {
@@ -269,7 +269,7 @@ describe("compact canonical transaction summaries", () => {
     });
     expect(result).toMatchObject({
       title: "Delegatecall",
-      amount: "Raw value: ≈1 ETH",
+      amount: "Raw value: 1 ETH",
       secondary: "0xa9059cbb",
       counterparty: { address: token, role: "target", basis: "delegatecall" },
     });

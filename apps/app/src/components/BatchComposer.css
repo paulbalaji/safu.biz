@@ -271,7 +271,7 @@
   padding-block: 10px;
 }
 .batch-critical-warning {
-  color: #765b22;
+  color: var(--text-warning-strong);
   font-size: 10px;
   line-height: 1.4;
 }

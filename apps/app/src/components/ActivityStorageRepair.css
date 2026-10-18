@@ -23,7 +23,7 @@
   line-height: 1.7;
 }
 .activity-reset-dialog::backdrop {
-  background: #183b3066;
+  background: var(--popup-shadow);
 }
 .activity-reset-actions {
   display: flex;

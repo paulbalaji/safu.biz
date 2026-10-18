@@ -27,17 +27,34 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       versioned API-spec generation pipeline after the retained milestone. Evaluate
       [Cloudflare Forge](https://github.com/cloudflare/forge) and its
       [generation model](https://blog.cloudflare.com/forge-open-source-generation-pipeline/)
-      against Safu's actual HTTP and local-only commands. Start with one generated
-      SDK/CLI consumer and prove reproducible generation, schema/endpoint parity,
-      error and pagination behavior, cancellation, startup/bundle costs and CI
-      drift detection. Preserve shared core validation and local key/signing,
-      simulation and execution boundaries; API generation must not move private
-      keys or signing authority to the service. Cut over callers and delete the
-      obsolete handwritten paths once the replacement passes existing CLI,
-      offline/local-chain and refusal checks. This track is queued, not adopted.
+      against Safu's actual HTTP and local-only commands. Make the agent workflow
+      API-first: callers submit canonical proposals and approvals for server
+      validation, persistence, indexing and discovery. Signing is caller-managed
+      and provider-agnostic: an EOA, wallet, Turnkey, HSM or other key manager can
+      produce supported signatures. Safu validates bytes and Safe signature
+      semantics without requiring a signing SDK, custody model or provider. Expose
+      decoding, current readiness, simulation, execution preparation and explicit
+      submission through the API wherever practical, with request identity,
+      idempotency, bounded work and useful status/audit responses. Signing and
+      custody remain under caller control; storing signatures must not itself
+      execute a Safe. Extend the existing inspection and simulation endpoints
+      with coordination through the same API. Generate
+      SDKs, CLI surfaces and docs from a versioned contract. Thin optional signer
+      adapters call shared core and participate in the same command/help metadata;
+      callers can also submit signatures produced entirely outside Safu. Prove a
+      useful submit-to-discover agent roundtrip, reproducible generation,
+      schema/endpoint parity, refusal/error/pagination behavior, cancellation,
+      startup/bundle costs and CI drift detection. Preserve fresh Safe
+      authorization and separately budget any gas-paying relay. Cut over callers
+      and delete obsolete handwritten paths once the replacement passes existing
+      CLI, offline/local-chain and refusal checks. This track is queued, not adopted.
 
 ## Active
 
+- [ ] Remove redundant approximation prefixes from portfolio values, balances
+      and compact transaction amounts. Keep the estimated-value label and exact
+      amounts in existing details and signed fields, plus meaningful tiny-value
+      limits. Implemented locally with dark mode; browser checks and release pending.
 - [ ] Add dark mode as the default, retaining the current Safu palette as an
       explicit light mode. Persist the user's choice, apply it before first paint
       without a light flash, and keep the control accessible and compact. Verify
@@ -49,7 +66,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       experience. Users should discover proposals, approvals and history
       automatically; portable files also bootstrap another instance. Build on the
       existing full-payload publication/discovery path and retained evidence work,
-      preserving their activation gates. An empty independent instance must recover
+      preserving their activation gates. The first remote retained profile passed
+      with CPU at most 215 ms. The metadata profile completed all 347 requests but
+      failed the unchanged 250 ms CPU gate: fourteen observations exceeded it,
+      peaking at 1,165 ms. Both runs cleaned up and left production unchanged.
+      Replace full-archive reads with bounded selected-record projections and
+      metadata-only deletion before requalification; activation remains held.
+      An empty independent instance must recover
       the same published proposal/signature bytes from public chain data without
       the original Safu server, browser or private database; a verified export can
       accelerate that rebuild. Prove cursor/reorg recovery, restart/resume,

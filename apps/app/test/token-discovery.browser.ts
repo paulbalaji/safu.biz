@@ -299,7 +299,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await page.keyboard.press("Enter");
     await row(primary)
       .getByTestId("token-balance")
-      .filter({ hasText: /^≈1\.2345$/ })
+      .filter({ hasText: /^1\.2345$/ })
       .waitFor();
     assert.equal(
       await page

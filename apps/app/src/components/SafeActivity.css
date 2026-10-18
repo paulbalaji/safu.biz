@@ -128,7 +128,7 @@
   overflow-wrap: anywhere;
 }
 .safe-activity-review-error {
-  color: #8c5737;
+  color: var(--text-danger);
 }
 .safe-activity-review-pending {
   color: var(--muted);
@@ -168,7 +168,7 @@
 }
 .safe-activity-tabs > button > span {
   padding: 2px 6px;
-  background: #e9efdc;
+  background: var(--surface-highlight);
   font: 11px/1.5 var(--mono);
 }
 .history-filter {
@@ -393,12 +393,12 @@
 }
 .safe-activity-transactions .safe-activity-list > li:focus-within,
 .safe-activity-transactions .safe-activity-list > li[data-expanded="true"] {
-  border-color: #a3b18e;
+  border-color: var(--border-focus-hover);
 }
 @media (hover: hover) {
   .safe-activity-transactions .safe-activity-list > li:hover {
-    background: #f3f4eb;
-    border-color: #b8c2aa;
+    background: var(--surface-popup);
+    border-color: var(--border-muted);
   }
 }
 .safe-activity-transactions .safe-activity-details-toggle {
@@ -419,7 +419,7 @@
 }
 .safe-activity-details-toggle:hover {
   color: var(--ink);
-  background: #e9efdc;
+  background: var(--surface-highlight);
 }
 .safe-activity-details-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { QueueTokenTargets } from "./queue-token-metadata.js";
 import { Icon } from "./Icon.js";
+import { currentTheme, selectTheme, type Theme } from "./theme.js";
 import { usePublicationWorkspace } from "./use-publication-workspace.js";
 import { useReviewFeedbackScroll } from "./use-review-feedback-scroll.js";
 import { useAccountNavigation } from "./account-navigation.js";
@@ -243,6 +244,7 @@ interface ConnectionFocus {
 }
 
 export function App() {
+  const [theme, setTheme] = useState<Theme>(() => currentTheme());
   const trackedTokenPreferences = useTrackedTokenPreferences();
   const [chains, setChains] = useState<ConfiguredChains["chains"]>([]);
   const [chainsLoading, setChainsLoading] = useState(true);
@@ -4227,6 +4229,19 @@ export function App() {
         <a className="header-about" href="https://safu.biz/security/">
           Security <Icon name="arrowUpRight" />
         </a>
+        <button
+          className="theme-toggle"
+          type="button"
+          aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+          title={`Use ${theme === "dark" ? "light" : "dark"} theme`}
+          onClick={() => {
+            const next = theme === "dark" ? "light" : "dark";
+            selectTheme(next);
+            setTheme(next);
+          }}
+        >
+          <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
+        </button>
         <button
           className="wallet-button"
           type="button"

@@ -50,10 +50,10 @@
   border-top: 1px solid var(--line);
 }
 .inbox-row:hover {
-  background: var(--surface-hover, #f4f6f2);
+  background: var(--surface-hover-gentle);
 }
 .inbox-row:focus-visible {
-  outline: 2px solid var(--accent, #437c49);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -127,7 +127,7 @@
   flex-wrap: wrap;
 }
 .inbox-meaning .inbox-conflict {
-  color: #846126;
+  color: var(--text-warning-strong);
 }
 .inbox-observation {
   display: flex;

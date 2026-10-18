@@ -65,8 +65,8 @@ describe("observed Safe asset table", () => {
     expect(html).toContain(
       '<table class="tracked-token-table" aria-label="Observed asset balances">',
     );
-    expect(html).toContain('data-testid="native-asset-balance">≈1 ETH');
-    expect(html).toContain('data-testid="token-balance">≈1.2345');
+    expect(html).toContain('data-testid="native-asset-balance">1 ETH');
+    expect(html).toContain('data-testid="token-balance">1.2345');
     expect(html).toContain("1000000000000000001 base units");
     expect(html).toContain("1234567 base units.");
     expect(html).toContain(`aria-label="Details for LOCAL ${token}"`);
@@ -167,8 +167,8 @@ describe("asset balance display", () => {
     ["0", 18, "0"],
     ["1", 18, "<0.000001"],
     ["1000000000000", 18, "0.000001"],
-    ["1234567890123456789", 18, "≈1.2345"],
-    ["589695323984173189158981", 18, "≈589,695.323"],
+    ["1234567890123456789", 18, "1.2345"],
+    ["589695323984173189158981", 18, "589,695.323"],
     [
       "123456789012345678901234567890000000000000000000000000000000000000000000000000",
       18,

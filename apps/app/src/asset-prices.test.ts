@@ -22,11 +22,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("indicative asset values", () => {
   it("multiplies exact base units and decimal prices before truncating cents", () => {
-    expect(assetUsdLabel("1234567890123456789", 18, quote, now)).toBe("≈$3.08");
-    expect(assetUsdLabel("999999999999999999", 18, { ...quote, usd: "1" }, now)).toBe("≈$0.99");
+    expect(assetUsdLabel("1234567890123456789", 18, quote, now)).toBe("$3.08");
+    expect(assetUsdLabel("999999999999999999", 18, { ...quote, usd: "1" }, now)).toBe("$0.99");
     expect(assetUsdLabel("1", 18, quote, now)).toBe("<$0.01");
-    expect(assetUsdLabel("0", 18, quote, now)).toBe("≈$0.00");
-    expect(assetUsdLabel("1000000", 0, { ...quote, usd: "1.234567" }, now)).toBe("≈$1.23M");
+    expect(assetUsdLabel("0", 18, quote, now)).toBe("$0.00");
+    expect(assetUsdLabel("1000000", 0, { ...quote, usd: "1.234567" }, now)).toBe("$1.23M");
     expect(assetUsdLabel(String(2n ** 256n - 1n), 0, quote, now)).toBe("≥$1,000T");
   });
 

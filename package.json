@@ -77,6 +77,7 @@
     "app:contacts": "tsx apps/app/test/contacts.browser.ts",
     "app:inbox": "tsx apps/app/test/cross-safe-inbox.browser.ts",
     "app:overview": "tsx apps/app/test/overview-workspace.browser.ts",
+    "app:theme": "tsx apps/app/test/theme.browser.ts",
     "app:account-section-race": "tsx apps/app/test/account-section-race.browser.ts",
     "app:access-intents": "tsx apps/app/test/access-intents.browser.ts",
     "app:upgrade-intents": "tsx apps/app/test/upgrade-timelock-intents.browser.ts",

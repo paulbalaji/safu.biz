@@ -370,11 +370,11 @@ try {
                 await page.waitForTimeout(250);
                 assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 2);
               } else if (mode === "direct") {
-                await row.getByText("≈1.5 UNIT", { exact: true }).waitFor();
+                await row.getByText("1.5 UNIT", { exact: true }).waitFor();
                 assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 1);
               } else {
                 if (mode === "normal" || mode === "overview")
-                  await row.getByText("≈1.5 UNIT", { exact: true }).waitFor();
+                  await row.getByText("1.5 UNIT", { exact: true }).waitFor();
                 await until(
                   () => ledger.filter((path) => path.startsWith("/api/token?")).length >= 8,
                 );

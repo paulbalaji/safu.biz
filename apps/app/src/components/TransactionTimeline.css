@@ -43,7 +43,7 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #e7edd9;
+  background: var(--surface-positive-timeline);
   color: var(--ink);
 }
 .transaction-timeline-content {
@@ -104,13 +104,13 @@
   margin: 0;
   padding: 10px;
   border: 1px solid var(--line);
-  background: #edf1e2;
+  background: var(--surface-info);
   font-size: 11px;
   line-height: 1.6;
 }
 .timeline-failure .transaction-timeline-marker {
-  background: #f3e3dc;
-  color: #8c4237;
+  background: var(--surface-danger);
+  color: var(--text-danger-strong);
 }
 
 .review-page .transaction-timeline .transaction-timeline-event.approval-success {
