@@ -343,14 +343,14 @@ try {
                 : mode === "queue" || mode === "review-isolation"
                   ? `${base}/transactions/queue`
                   : base;
-        const balance =
-          mode === "hidden"
-            ? undefined
-            : tab.waitForResponse(
-                (response) => new URL(response.url()).pathname === "/api/balance",
-              );
+        const accountReady = [
+          "/api/balance",
+          ...(route === base && mode !== "hidden" ? ["/api/token-discovery"] : []),
+        ].map((path) =>
+          tab.waitForResponse((response) => new URL(response.url()).pathname === path),
+        );
         await tab.goto(origin + route);
-        if (balance) await (await balance).finished();
+        await Promise.all((await Promise.all(accountReady)).map((response) => response.finished()));
         await tab.getByTestId("safe-context").waitFor();
         await settle(tab);
         if (mode === "foreground" || mode === "dialog" || mode === "wallet-dialog") {
@@ -370,6 +370,9 @@ try {
             document.dispatchEvent(new Event("visibilitychange"));
           });
           await settle(tab);
+          const foregroundAssetsReady = ["/api/balance", "/api/token-discovery"].map((path) =>
+            tab.waitForResponse((response) => new URL(response.url()).pathname === path),
+          );
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {
               configurable: true,
@@ -379,6 +382,9 @@ try {
             });
             document.dispatchEvent(new Event("visibilitychange"));
           });
+          await Promise.all(
+            (await Promise.all(foregroundAssetsReady)).map((response) => response.finished()),
+          );
         }
         if (mode === "dialog" || mode === "wallet-dialog") {
           await settle(tab);
@@ -396,7 +402,12 @@ try {
             await tab.getByTestId("transaction-review").waitFor();
             const before = await tab.getByTestId("transaction-review").innerText();
             const peer = await context.newPage();
+            const peerChains = peer.waitForResponse(
+              (response) => new URL(response.url()).pathname === "/api/chains",
+              { timeout: 10000 },
+            );
             await peer.goto(origin + "/fixture-empty");
+            await (await peerChains).finished();
             await peer.evaluate(
               ({ key, replacement }) => {
                 const stored = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -449,14 +460,15 @@ try {
           if (mode === "peer-replace" || mode === "two-tabs") {
             const peer = await context.newPage();
             await peer.clock.install({ time: now });
-            const peerAccountReady =
+            const peerAccountReady = (
               mode === "two-tabs"
-                ? ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].map((path) =>
-                    peer.waitForResponse((response) => new URL(response.url()).pathname === path, {
-                      timeout: 10000,
-                    }),
-                  )
-                : [];
+                ? ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"]
+                : ["/api/chains"]
+            ).map((path) =>
+              peer.waitForResponse((response) => new URL(response.url()).pathname === path, {
+                timeout: 10000,
+              }),
+            );
             await peer.goto(origin + (mode === "two-tabs" ? base : "/fixture-empty"));
             await Promise.all(
               (await Promise.all(peerAccountReady)).map((response) => response.finished()),
