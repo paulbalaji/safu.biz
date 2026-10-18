@@ -59,11 +59,13 @@ const activity = JSON.stringify({
 const ledger: {
   name: string;
   path: string;
+  method: string;
   safe: string;
   token: string;
   tokens: string[];
   native: boolean;
 }[] = [];
+const explicitReviewRefreshes = new Set<(typeof ledger)[number]>();
 const foregroundBudgets: {
   engine: string;
   mode: string;
@@ -226,6 +228,7 @@ async function start(
     ledger.push({
       name,
       path: url.pathname,
+      method: route.request().method(),
       safe: address,
       token: url.searchParams.get("token") ?? "",
       tokens: url.searchParams.getAll("token"),
@@ -813,6 +816,7 @@ try {
             await row.getByTestId("send-suggested-token").click();
             await page.getByTestId("transaction-to").fill(recipient);
             await page.getByTestId("transaction-value").fill("1.2");
+            const beforeReview = fixture.reads().length;
             await page.getByTestId("compose-proposal").click();
             const expected = createProposal({
               chainId: 1,
@@ -837,6 +841,22 @@ try {
               },
             });
             await verifyReview(page, expected);
+            const reviewRequests = fixture.reads().slice(beforeReview);
+            assert.deepEqual(
+              reviewRequests.map(({ path, method, safe: requestSafe }) => ({
+                path,
+                method,
+                safe: requestSafe,
+              })),
+              [
+                { path: "/api/safe", method: "GET", safe },
+                { path: "/api/proposal/inspect", method: "POST", safe },
+              ],
+              "Explicit transfer Review refreshes this Safe exactly once before inspection",
+            );
+            const refresh = reviewRequests[0];
+            assert.ok(refresh);
+            explicitReviewRefreshes.add(refresh);
             assert.equal(
               await page.evaluate(() => localStorage.getItem("safu.tracked-tokens.v1")),
               preferences,
@@ -1152,9 +1172,15 @@ try {
     "Foreground enables only the current asset revision, without old-revision starts",
   );
   assert.equal(
-    ledger.filter((entry) => !entry.name.includes("-prices")).length,
+    explicitReviewRefreshes.size,
+    8,
+    "Each engine's four explicit transfer Reviews perform one witnessed fresh account read",
+  );
+  assert.equal(
+    ledger.filter((entry) => !entry.name.includes("-prices") && !explicitReviewRefreshes.has(entry))
+      .length,
     242,
-    "The bounded 20-case campaign includes one explicit native refresh per engine",
+    "The original 20-case asset-read ledger remains unchanged outside explicit Review refreshes",
   );
   assert.equal(
     ledger.filter((entry) => !entry.name.includes("-prices") && entry.path === "/api/asset-prices")

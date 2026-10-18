@@ -129,6 +129,13 @@ Worker/Anvil browser smoke suite passed under the unchanged admission policy.
 Its initial missing generated-contract-output failure was resolved through the
 documented build before rerunning only that fixture. Full actual-main assembly
 checks, tests and builds passed; protected CI, merge and rollout remain separate.
+CI also found an asset-fixture total that omitted the eight intentional fresh
+Review reads. Its corrected 32-case Chromium/WebKit campaign witnesses each exact
+Safe-read/inspection pair while preserving the original 242-request non-price
+projection and 512-request global cap. Independent corrective review passed.
+The real Worker/Anvil token-discovery consumer also passed with unchanged bounded
+metadata admission. The original failed CI head remains failed; the correction
+requires its own protected checks.
 
 ## Held backend qualification
 
