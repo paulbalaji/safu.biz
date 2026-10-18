@@ -56,6 +56,14 @@ for (const [label, mutated, pattern] of [
     /failure-path evidence steps/u,
   ],
   [
+    "upload before verification",
+    workflow.replace(
+      /(      - name: Require complete canary evidence[\s\S]*?artifact-inventory\.json[^\n]*\n)(      - name: Upload bounded canary evidence[\s\S]*?compression-level: 0\n)/u,
+      "$2$1",
+    ),
+    /evidence verified before upload/u,
+  ],
+  [
     "missing final refusal",
     workflow.replace(/      - name: Verify accepted manifests[\s\S]*$/u, ""),
     /canary final manifest refusal/u,

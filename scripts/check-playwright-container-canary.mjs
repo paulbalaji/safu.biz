@@ -101,6 +101,11 @@ function checkWorkflow(workflow, ci) {
     "evidence collection",
   );
   assert.equal(count(workflow, "playwright-container-evidence.mjs verify"), 1, "evidence check");
+  assert(
+    workflow.indexOf("playwright-container-evidence.mjs verify") <
+      workflow.indexOf(`actions/upload-artifact@${uploadArtifactSha}`),
+    "evidence verified before upload",
+  );
   assert.equal(count(workflow, "if: always()"), 3, "failure-path evidence steps");
   assert.equal(count(workflow, "retention-days: 1"), 1, "finite evidence retention");
   assert.equal(count(workflow, "if-no-files-found: error"), 1, "missing evidence refusal");

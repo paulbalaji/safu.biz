@@ -13,10 +13,10 @@ import {
   rename,
   rm,
 } from "node:fs/promises";
-import { basename, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 
-const schema = "safu-playwright-container-evidence/v1";
+const schema = "safu-playwright-container-evidence/v2";
 const limits = Object.freeze({
   maxFiles: 128,
   maxFileBytes: 8 * 1024 * 1024,
@@ -92,7 +92,7 @@ async function copyFileBounded(source, destination, state, sourceLabel, relative
   assert(allowedExtensions.has(extension), `evidence file type refused: ${sourceLabel}`);
   state.files += 1;
   state.bytes += stat.size;
-  assert(state.files <= limits.maxFiles, "evidence file-count limit");
+  assert(state.files < limits.maxFiles, "evidence file-count limit");
   assert(state.bytes <= limits.maxTotalBytes, "evidence total-byte limit");
   await validateContent(source, extension, stat);
   const sourceSha256 = await hashFile(source, stat);
@@ -144,12 +144,37 @@ async function copyFixtureDirectory(runnerTemp, output, directory, state) {
   return true;
 }
 
-async function writeInventory(path, record) {
+function sameKeys(value, keys) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).toSorted().join("\0") === keys.toSorted().join("\0")
+  );
+}
+
+function serializeInventory(record, payloadBytes) {
+  let bytes = payloadBytes;
+  let text = "";
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    record.bytes = bytes;
+    text = `${JSON.stringify(record, null, 2)}\n`;
+    const next = payloadBytes + Buffer.byteLength(text);
+    if (next === bytes) break;
+    bytes = next;
+  }
+  assert.equal(record.bytes, payloadBytes + Buffer.byteLength(text), "artifact byte accounting");
+  assert(Buffer.byteLength(text) <= limits.maxFileBytes, "artifact inventory file limit");
+  assert(record.bytes <= limits.maxTotalBytes, "evidence total-byte limit");
+  return text;
+}
+
+async function writeInventory(path, text) {
   const temporary = `${path}.tmp-${process.pid}`;
   await rm(temporary, { force: true });
   const handle = await open(temporary, "wx", 0o444);
   try {
-    await handle.writeFile(`${JSON.stringify(record, null, 2)}\n`, "utf8");
+    await handle.writeFile(text, "utf8");
     await handle.sync();
   } finally {
     await handle.close();
@@ -196,12 +221,12 @@ async function collectEvidence(options) {
       sources: [...fixtureDirectories, browserInventory],
       complete: missingSources.length === 0,
       missingSources,
-      files: state.files,
-      bytes: state.bytes,
+      files: state.files + 1,
+      bytes: 0,
       exportElapsedMs: Math.ceil(performance.now() - started),
       entries: state.entries.toSorted((left, right) => left.path.localeCompare(right.path)),
     };
-    await writeInventory(join(output, evidenceInventory), record);
+    await writeInventory(join(output, evidenceInventory), serializeInventory(record, state.bytes));
     return record;
   } catch (error) {
     await rm(output, { force: true, recursive: true });
@@ -210,18 +235,132 @@ async function collectEvidence(options) {
 }
 
 async function verifyEvidence(path) {
+  assert.equal(basename(path), evidenceInventory, "artifact inventory name");
+  const output = dirname(resolve(path));
+  const outputStat = await lstat(output);
+  assert(outputStat.isDirectory() && !outputStat.isSymbolicLink(), "artifact directory");
   const stat = await lstat(path);
   assert(stat.isFile() && !stat.isSymbolicLink(), "artifact inventory regular file");
-  assert(stat.size > 0 && stat.size <= 1024 * 1024, "artifact inventory size");
+  assert(stat.size > 0 && stat.size <= limits.maxFileBytes, "artifact inventory size");
   const record = JSON.parse((await readFile(path)).toString("utf8"));
+  const afterRead = await lstat(path);
+  assert(afterRead.isFile() && !afterRead.isSymbolicLink(), "artifact inventory changed type");
+  assert.equal(afterRead.dev, stat.dev, "artifact inventory changed device");
+  assert.equal(afterRead.ino, stat.ino, "artifact inventory changed inode");
+  assert.equal(afterRead.size, stat.size, "artifact inventory changed size");
+  assert(
+    sameKeys(record, [
+      "bounds",
+      "bytes",
+      "complete",
+      "entries",
+      "exportElapsedMs",
+      "files",
+      "missingSources",
+      "schema",
+      "sources",
+    ]),
+    "artifact inventory fields",
+  );
   assert.equal(record.schema, schema, "artifact inventory schema");
+  assert.deepEqual(record.bounds, limits, "artifact evidence bounds");
+  assert.deepEqual(record.sources, [...fixtureDirectories, browserInventory], "artifact sources");
   assert.equal(record.complete, true, "artifact evidence complete");
   assert.deepEqual(record.missingSources, [], "artifact missing sources");
-  assert(Number.isSafeInteger(record.files) && record.files > 0, "artifact evidence files");
   assert(
-    Array.isArray(record.entries) && record.entries.length === record.files,
-    "artifact entries",
+    Number.isSafeInteger(record.exportElapsedMs) && record.exportElapsedMs >= 0,
+    "artifact export elapsed time",
   );
+  assert(Array.isArray(record.entries) && record.entries.length > 0, "artifact entries");
+  assert.equal(record.files, record.entries.length + 1, "artifact evidence files");
+  assert(record.files <= limits.maxFiles, "artifact file-count limit");
+
+  const verified = await record.entries.reduce(
+    async (previous, entry) => {
+      const state = await previous;
+      assert(sameKeys(entry, ["bytes", "path", "sha256", "source"]), "artifact entry fields");
+      assert(typeof entry.path === "string" && entry.path.length > 0, "artifact entry path");
+      assert.equal(entry.source, entry.path, "artifact entry source");
+      assert(!state.seen.has(entry.path), "duplicate artifact entry");
+      state.seen.add(entry.path);
+      const entryPath = resolve(output, entry.path);
+      assert(entryPath.startsWith(`${output}${sep}`), "artifact entry outside output");
+      assert(relative(output, entryPath) === entry.path, "artifact entry outside output");
+      const parts = entry.path.split("/");
+      const isInventory = parts.length === 1 && entry.path === browserInventory;
+      const isFixture =
+        parts.length === 2 &&
+        fixtureDirectories.includes(parts[0]) &&
+        parts[1] === basename(parts[1]);
+      assert(isInventory || isFixture, "artifact entry path shape");
+      assert(allowedExtensions.has(extname(entry.path).toLowerCase()), "artifact entry extension");
+      assert(Number.isSafeInteger(entry.bytes) && entry.bytes > 0, "artifact entry bytes");
+      assert(entry.bytes <= limits.maxFileBytes, "artifact entry file limit");
+      assert.match(entry.sha256, /^[0-9a-f]{64}$/u, "artifact entry hash");
+      const entryStat = await lstat(entryPath);
+      assert(
+        entryStat.isFile() && !entryStat.isSymbolicLink(),
+        `artifact entry regular file: ${entry.path}`,
+      );
+      assert.equal(entryStat.size, entry.bytes, `artifact entry size: ${entry.path}`);
+      await validateContent(entryPath, extname(entry.path).toLowerCase(), entryStat);
+      assert.equal(
+        await hashFile(entryPath, entryStat),
+        entry.sha256,
+        `artifact entry hash: ${entry.path}`,
+      );
+      state.payloadBytes += entry.bytes;
+      return state;
+    },
+    Promise.resolve({ seen: new Set(), payloadBytes: 0 }),
+  );
+  const { seen, payloadBytes } = verified;
+  assert.deepEqual(
+    record.entries.map((entry) => entry.path),
+    record.entries.map((entry) => entry.path).toSorted(),
+    "artifact entry order",
+  );
+  assert(seen.has(browserInventory), "artifact browser inventory");
+  for (const directory of fixtureDirectories) {
+    assert(
+      [...seen].some((entry) => entry.startsWith(`${directory}/`)),
+      `${directory} evidence`,
+    );
+  }
+  assert(
+    [...seen].some((entry) => entry.endsWith(".png")),
+    "artifact screenshot evidence",
+  );
+
+  const expectedRootEntries = [
+    ...fixtureDirectories,
+    browserInventory,
+    evidenceInventory,
+  ].toSorted();
+  assert.deepEqual(
+    (await readdir(output)).toSorted(),
+    expectedRootEntries,
+    "artifact root entries",
+  );
+  await fixtureDirectories.reduce(async (previous, directory) => {
+    await previous;
+    const directoryPath = join(output, directory);
+    const directoryStat = await lstat(directoryPath);
+    assert(
+      directoryStat.isDirectory() && !directoryStat.isSymbolicLink(),
+      `${directory} artifact directory`,
+    );
+    assert.deepEqual(
+      (await readdir(directoryPath)).toSorted(),
+      [...seen]
+        .filter((entry) => entry.startsWith(`${directory}/`))
+        .map((entry) => basename(entry))
+        .toSorted(),
+      `${directory} artifact entries`,
+    );
+  }, Promise.resolve());
+  assert.equal(record.bytes, payloadBytes + stat.size, "artifact evidence bytes");
+  assert(record.bytes <= limits.maxTotalBytes, "artifact total-byte limit");
   return record;
 }
 
