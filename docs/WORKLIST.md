@@ -6,6 +6,24 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Expand automatic 4byte.directory coverage without another manual lookup
+      step. The provider is already deployed; fix selector fallback being blocked
+      by the two-ABI-target limit and include visible History proposals through
+      the same bounded, foreground-aware consumer. Keep incoming records separate,
+      exact filters, full-calldata binding, collisions, incomplete coverage and
+      current six-start/shared minute and per-generation attempt bounds. Focused
+      controls cover the reported `0x5d0b5205` / `claimRewards(address,address,bytes)`;
+      eight built-app contexts pass with 52 exact API calls and zero wallet or
+      external requests. Independent final review and release gates remain open.
+- [ ] Plan bounded automatic decoding for nested unknown calls using the existing
+      action tree. Send only selectors to the directory, retain call/delegatecall
+      context, exact bytes and ambiguity, and avoid multiplying external work per
+      batch. Keep unsupported interpretations explicit.
+- [ ] Design explicit expiry/recovery of transient selector/ABI misses. Existing
+      automatic attempts remain spent per imported generation; tab/filter changes
+      must not farm a fresh request budget. Reuse successful evidence and preserve
+      foreground cancellation and shared rate/byte/CPU limits.
+
 - [x] Rebuild Overview around estimated portfolio value, compact top assets and
       decoded pending transactions, with Send/Receive beside the balance. Reuse
       current observations and quotes without duplicate reads, mark partial

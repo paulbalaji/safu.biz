@@ -140,6 +140,26 @@ No account-wide automatic shutdown is configured. Safu keeps its 250 ms Worker
 CPU budget and bounded job admission/work/retention; a measured provider comparison
 and explicit spend-enforcement design remain open. See [storage costs](storage-costs.md).
 
+## Local automatic selector coverage
+
+The deployed service already reads 4byte.directory. A bounded live selector-only
+read confirmed the reported `0x5d0b5205` returns
+`claimRewards(address,address,bytes)`; this establishes provider availability,
+not that any target implements it. The local follow-up fixes the activity
+scheduler so the two-ABI-target limit no longer blocks remaining selector work,
+and adds filtered visible History proposals to the same foreground-aware evidence
+consumer. Incoming records remain separate, and every displayed candidate is
+rebound to complete calldata. No request cap or approval/execution predicate changes.
+
+The activity attempt limits are per imported generation, with a separate shared
+six-start/minute admission limit. Opening History does not reset spent Queue
+capacity, and nested unknown calls still require their separate lookup path.
+Focused controller/component/core/service controls pass. Eight built-app Chromium
+and WebKit contexts at 390px and 1280px pass with 52 exact API calls, physical
+cancellation before release, unchanged source pages and zero wallet/external
+requests. Independent final review, CI, merge, rollout and live asset proof remain
+pending for this consumer enhancement. See [decoding](transaction-decoding.md).
+
 ## Released incoming History
 
 The initial incoming native/ERC-20 reader shipped through PR #85 using the

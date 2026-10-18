@@ -43,6 +43,26 @@ beforeEach(() => {
 });
 
 describe("bounded unverified function candidates", () => {
+  it("decodes the public claimRewards selector against independently laid-out full calldata", () => {
+    // Public directory record 1187006, observed 2026-10-18. ABI words are laid out
+    // explicitly so the consumer is not tested only against its own encoder.
+    const data: Hex = `0x5d0b5205${word(BigInt(address))}${word(2)}${word(96)}${word(2)}1234${"00".repeat(30)}`;
+    const evidence = packet("0x5d0b5205", ["claimRewards(address,address,bytes)"]);
+    const decoded = decodeFunctionCandidates(data, evidence);
+    expect(decoded.complete).toBe(true);
+    expect(decoded.calldataHash).toBe(keccak256(data));
+    expect(decoded.candidates[0]?.arguments.map(({ value }) => value)).toEqual([
+      address,
+      "0x0000000000000000000000000000000000000002",
+      "0x1234",
+    ]);
+    expect(decoded.candidates).toHaveLength(1);
+    expect(decodeFunctionCandidates(`${data}00`, evidence).candidates).toEqual([]);
+    expect(decodeFunctionCandidates(data.slice(0, -2), evidence).candidates).toEqual([]);
+    expect(decodeFunctionCandidates(data, { ...evidence, complete: false }).complete).toBe(false);
+    expect(() => decodeFunctionCandidates(data, { ...evidence, selector: "0x12345678" })).toThrow();
+  });
+
   it("preserves two real selector collisions which both fit the complete independent calldata", () => {
     const evidence = packet("0xa9059cbb", [
       "transfer(address,uint256)",

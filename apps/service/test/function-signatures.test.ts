@@ -18,6 +18,32 @@ afterEach(() => {
 });
 
 describe("optional selector-only function lookup", () => {
+  it("preserves the public claimRewards record through the actual selector route", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      page([
+        {
+          id: 1187006,
+          text_signature: "claimRewards(address,address,bytes)",
+          hex_signature: "0x5d0b5205",
+        },
+      ]),
+    );
+    const clientFactory = vi.fn();
+    const app = createApp({ functionSignaturesFetch: fetcher, clientFactory, now: () => 0 });
+    const response = await app.request("/api/function-signatures?selector=0x5d0b5205", {}, env);
+    expect(response.status).toBe(200);
+    expect(functionSignaturesSchema.parse(await response.json())).toMatchObject({
+      selector: "0x5d0b5205",
+      complete: true,
+      signatures: [{ signature: "claimRewards(address,address,bytes)", sourceRecordId: "1187006" }],
+    });
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://www.4byte.directory/api/v1/signatures/?hex_signature=0x5d0b5205",
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(clientFactory).not.toHaveBeenCalled();
+  });
+
   it("fetches only the exact selector from a fixed origin without credentials, redirects or RPC", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(page());
     const clientFactory = vi.fn();

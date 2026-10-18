@@ -328,6 +328,48 @@ describe("bounded activity ABI evidence", () => {
     expect(activityFunctionCandidate(row, supplied)).toBeUndefined();
   });
 
+  it("uses remaining selector budget for claimRewards beyond the two ABI targets", async () => {
+    const signature = "claimRewards(address,address,bytes)";
+    const data = encodeFunctionData({
+      abi: parseAbi([`function ${signature}`]),
+      functionName: "claimRewards",
+      args: [target, another, "0x1234"],
+    });
+    expect(data.slice(0, 10)).toBe("0x5d0b5205");
+    const rows = [
+      proposal(toFunctionSelector("first()")),
+      proposal(toFunctionSelector("second()"), "1", another),
+      proposal(data, "2", third),
+      proposal(`${data}00`, "3", third),
+    ];
+    const calls = lookups({
+      contract: async (_chainId, address) =>
+        contractEvidence(address, [address === target ? "first()" : "second()"]),
+      directory: async (selector) => directory(selector, [signature]),
+    });
+    const publish = vi.fn();
+    const controller = new ActivityEvidence(calls);
+    controller.update(input(rows), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).not.toHaveBeenCalled();
+    expect(calls.directory).toHaveBeenCalledExactlyOnceWith("0x5d0b5205", expect.any(AbortSignal));
+    const claim = rows[2];
+    const malformed = rows[3];
+    if (!claim || !malformed) throw new Error("Missing claim fixtures");
+    const result = publish.mock.lastCall?.[0];
+    expect(activityFunctionCandidate(claim, result.get(activityEvidenceKey(claim)))).toMatchObject({
+      signature,
+      arguments: [{ value: target }, { value: another }, { value: "0x1234" }],
+    });
+    expect(
+      activityFunctionCandidate(malformed, result.get(activityEvidenceKey(malformed))),
+    ).toBeUndefined();
+    controller.update(input(rows), publish);
+    await advance();
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+  });
+
   it("caps each generation at two targets, four ABI starts and two directory starts", async () => {
     const rows = ([target, another, third] as const).map((address, index) =>
       proposal(toFunctionSelector(`unknown${index}()`), String(index), address),
@@ -396,6 +438,113 @@ describe("bounded activity ABI evidence", () => {
     await advance();
     expect(publish).toHaveBeenCalledTimes(count);
     expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(second))?.kind).toBe("contract");
+  });
+
+  it("shares the generation budget across visible tab selections and aborts a paused selector", async () => {
+    const first = proposal(toFunctionSelector("first()"));
+    const second = proposal(toFunctionSelector("second()"), "1", another);
+    const history = proposal(toFunctionSelector("unknown()"), "2", third);
+    const held = deferred<FunctionSignatures>();
+    const calls = lookups({
+      contract: async (_chainId, address) =>
+        contractEvidence(address, [address === target ? "first()" : "second()"]),
+      directory: () => held.promise,
+    });
+    const publish = vi.fn();
+    const controller = new ActivityEvidence(calls);
+    controller.update(input([first, second]), publish);
+    await advance();
+    controller.update(input([history]), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    const signal = calls.directory.mock.calls[0]?.[1];
+    controller.update(input([history], { active: false }), publish);
+    expect(signal?.aborted).toBe(true);
+    expect(publish.mock.lastCall?.[0].size).toBe(0);
+    const count = publish.mock.calls.length;
+    held.resolve(directory(history.transaction.data.slice(0, 10), ["unknown()"]));
+    await advance();
+    expect(publish).toHaveBeenCalledTimes(count);
+    controller.update(input([history]), publish);
+    await advance();
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(publish.mock.lastCall?.[0].size).toBe(0);
+  });
+
+  it("cancels a held hidden-row lookup on selection change without extending its deadline", async () => {
+    const first = proposal(toFunctionSelector("first()"));
+    const second = proposal(toFunctionSelector("second()"), "1", another);
+    const held = deferred<ContractAbiEvidence>();
+    const nextHeld = deferred<ContractAbiEvidence>();
+    const calls = lookups({
+      contract: (_chainId, address) => (address === target ? held.promise : nextHeld.promise),
+    });
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    controller.update(input([first]), publish);
+    await advance(20_000);
+    const oldSignal = calls.contract.mock.calls[0]?.[2];
+    controller.update(input([second]), publish);
+    expect(oldSignal?.aborted).toBe(true);
+    await advance(0);
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    const newSignal = calls.contract.mock.calls[1]?.[2];
+    await advance(5_000);
+    expect(newSignal?.aborted).toBe(true);
+    const count = publish.mock.calls.length;
+    held.resolve(contractEvidence(target, ["first()"]));
+    nextHeld.resolve(contractEvidence(another, ["second()"]));
+    await advance();
+    expect(publish).toHaveBeenCalledTimes(count);
+    expect(calls.implementation).not.toHaveBeenCalled();
+    expect(calls.directory).not.toHaveBeenCalled();
+  });
+
+  it("remounts with a new active deadline but never replenishes generation attempts", async () => {
+    const first = proposal(toFunctionSelector("first()"));
+    const second = proposal(toFunctionSelector("second()"), "1", another);
+    const oldHeld = deferred<ContractAbiEvidence>();
+    const newHeld = deferred<ContractAbiEvidence>();
+    const calls = lookups({
+      contract: (_chainId, address) => (address === target ? oldHeld.promise : newHeld.promise),
+      directory: async (selector) => directory(selector, []),
+    });
+    const contexts: NonNullable<ConstructorParameters<typeof ActivityEvidence>[1]> = new Map();
+    const admission = { starts: [] as number[] };
+    const oldPublish = vi.fn();
+    const oldController = new ActivityEvidence(calls, contexts, admission);
+    oldController.update(input([first]), oldPublish);
+    await advance(20_000);
+    oldController.stop();
+    expect(calls.contract.mock.calls[0]?.[2].aborted).toBe(true);
+    const oldCount = oldPublish.mock.calls.length;
+    await advance(120_000);
+    const current = new ActivityEvidence(calls, contexts, admission);
+    const publish = vi.fn();
+    current.update(input([second]), publish);
+    await advance(5_000);
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.contract.mock.calls[1]?.[2].aborted).toBe(false);
+    oldHeld.resolve(contractEvidence(target, ["first()"]));
+    await advance(0);
+    expect(oldPublish).toHaveBeenCalledTimes(oldCount);
+    await advance(20_000);
+    expect(calls.contract.mock.calls[1]?.[2].aborted).toBe(true);
+    current.stop();
+    newHeld.resolve(contractEvidence(another, ["second()"]));
+    await advance(0);
+    const next = new ActivityEvidence(calls, contexts, admission);
+    const rows = ["third()", "fourth()", "fifth()"].map((signature, index) =>
+      proposal(toFunctionSelector(signature), String(index + 2), third),
+    );
+    next.update(input(rows), vi.fn());
+    await advance();
+    // Both ABI targets stay spent; remaining selector capacity still works later.
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).not.toHaveBeenCalled();
   });
 
   it("aborts a held lookup at the finite session deadline and starts no queued work", async () => {
