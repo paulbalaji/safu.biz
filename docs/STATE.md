@@ -3,14 +3,12 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #94](https://github.com/paulbalaji/safu.biz/pull/94),
-source `5f83d28a421a689e3a78d47f5a61aaf98ce59160`, Worker
-`85279ee7-fd59-4810-baaa-25f518971f25`. It refines completed-quorum status copy
-and retains observed History export and browser-data portability.
-All seven reviewed PR and final
-exact-main checks passed. The earlier failed main was not deployed; its static
-response failure was reproduced and fixed, while a CLI child's missing exit
-status remains unexplained and now has bounded diagnostics.
+The latest app rollout is [PR #95](https://github.com/paulbalaji/safu.biz/pull/95),
+source `edf3de790c3196bed358dcf62c1e25784109aca4`, Worker
+`c11e8fc6-d0a5-49b7-b036-fbcafae2e7f1`. It unifies the Review audit timeline,
+current readiness and primary action while keeping source records and signature
+checks distinct. It retains observed History export and browser-data portability.
+All seven reviewed PR and final exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
@@ -139,6 +137,26 @@ alerts are informational, exclude fixed subscriptions and do not cap charges.
 No account-wide automatic shutdown is configured. Safu keeps its 250 ms Worker
 CPU budget and bounded job admission/work/retention; a measured provider comparison
 and explicit spend-enforcement design remain open. See [storage costs](storage-costs.md).
+
+## Local automatic selector coverage
+
+The deployed service already reads 4byte.directory. A bounded live selector-only
+read confirmed the reported `0x5d0b5205` returns
+`claimRewards(address,address,bytes)`; this establishes provider availability,
+not that any target implements it. The local follow-up fixes the activity
+scheduler so the two-ABI-target limit no longer blocks remaining selector work,
+and adds filtered visible History proposals to the same foreground-aware evidence
+consumer. Incoming records remain separate, and every displayed candidate is
+rebound to complete calldata. No request cap or approval/execution predicate changes.
+
+The activity attempt limits are per imported generation, with a separate shared
+six-start/minute admission limit. Opening History does not reset spent Queue
+capacity, and nested unknown calls still require their separate lookup path.
+Focused controller/component/core/service controls pass. Eight built-app Chromium
+and WebKit contexts at 390px and 1280px pass with 52 exact API calls, physical
+cancellation before release, unchanged source pages and zero wallet/external
+requests. Independent final review, CI, merge, rollout and live asset proof remain
+pending for this consumer enhancement. See [decoding](transaction-decoding.md).
 
 ## Released incoming History
 

@@ -4963,6 +4963,14 @@ export function App() {
                     <SafeActivity
                       layout="transactions"
                       active={accountSection === "transactions"}
+                      automaticEvidence={
+                        foreground &&
+                        !activityUnreadable &&
+                        walletChoice === undefined &&
+                        !newTransactionOpen &&
+                        !receiveOpen &&
+                        !safePickerOpen
+                      }
                       tokenSnapshots={knownTokenSnapshots}
                       currentNonce={safe.nonce}
                       selectedKind={transactionKind}

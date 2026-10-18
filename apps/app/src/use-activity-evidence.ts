@@ -180,7 +180,16 @@ export class ActivityEvidence {
         continue;
       }
     }
-    if (this.session?.scope !== scope || this.session.context !== context) {
+    const sameContext = this.session?.scope === scope && this.session.context === context;
+    const selectionChanged =
+      sameContext &&
+      this.session?.candidates.map(({ key }) => key).join(";") !==
+        candidates.map(({ key }) => key).join(";");
+    if (!this.session || !sameContext || selectionChanged) {
+      // A tab/filter/detail change cancels work for rows no longer selected. It
+      // keeps both the generation's attempt budget and the existing deadline.
+      const deadline =
+        sameContext && this.session ? this.session.deadline : Date.now() + SESSION_DEADLINE_MS;
       this.stop();
       const controller = new AbortController();
       this.session = {
@@ -190,8 +199,8 @@ export class ActivityEvidence {
         controller,
         publish,
         running: false,
-        deadline: Date.now() + SESSION_DEADLINE_MS,
-        deadlineTimer: setTimeout(() => controller.abort(), SESSION_DEADLINE_MS),
+        deadline,
+        deadlineTimer: setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now())),
       };
     } else {
       this.session.candidates = candidates;
@@ -286,18 +295,18 @@ export class ActivityEvidence {
   private next(session: Session): Work | undefined {
     for (const candidate of session.candidates) {
       let target = session.context.targets.get(candidate.targetKey);
-      if (!target) {
-        if (
-          session.context.targets.size >= MAX_TARGETS ||
-          session.context.abiStarts >= MAX_ABI_STARTS
-        )
-          continue;
+      if (
+        !target &&
+        session.context.targets.size < MAX_TARGETS &&
+        session.context.abiStarts < MAX_ABI_STARTS
+      ) {
         target = {};
         session.context.targets.set(candidate.targetKey, target);
       }
-      if (target.direct === undefined && session.context.abiStarts < MAX_ABI_STARTS)
+      if (target && target.direct === undefined && session.context.abiStarts < MAX_ABI_STARTS)
         return { kind: "contract", candidate, target };
       if (
+        target &&
         target.direct !== undefined &&
         (target.direct === "miss" || !this.directSupports(candidate, target.direct)) &&
         target.implementation === undefined &&
@@ -305,11 +314,12 @@ export class ActivityEvidence {
       )
         return { kind: "implementation", candidate, target };
       if (
-        target.direct !== undefined &&
-        (target.direct === "miss" || !this.directSupports(candidate, target.direct)) &&
-        (target.implementation === "miss" ||
-          (target.implementation !== undefined &&
-            !this.implementationSupports(candidate, target.implementation))) &&
+        (!target?.direct ||
+          target.direct === "miss" ||
+          !this.directSupports(candidate, target.direct)) &&
+        (!target?.implementation ||
+          target.implementation === "miss" ||
+          !this.implementationSupports(candidate, target.implementation)) &&
         !session.context.directories.has(candidate.selector) &&
         session.context.directoryStarts < MAX_DIRECTORY_STARTS
       )
@@ -405,7 +415,7 @@ export class ActivityEvidence {
 const browserContexts = new Map<string, Context>();
 const browserAdmission = { starts: [] as number[] };
 
-/** Available only with background imports; historical/offline review never starts a lookup. */
+/** Available only with background imports; inactive/offline views never start a lookup. */
 export function useActivityEvidence(input: ActivityEvidenceInput): ActivityEvidenceMap {
   const [controller] = useState(
     () => new ActivityEvidence(browserLookups, browserContexts, browserAdmission),

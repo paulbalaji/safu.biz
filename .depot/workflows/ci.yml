@@ -286,6 +286,8 @@ jobs:
         run: SAFU_AUTO_ASSETS_SCREENSHOTS="$RUNNER_TEMP/safu-auto-assets" pnpm app:assets-automation
       - name: Run app:automatic-lookup
         run: pnpm app:automatic-lookup
+      - name: Decode visible History and later selector targets in both browsers
+        run: SAFU_SELECTOR_COVERAGE_REPORT="$RUNNER_TEMP/safu-selector-coverage" pnpm app:selector-coverage
       - name: Decode clone implementation calls automatically across Overview, Queue and Review
         run: SAFU_CLONE_AUTO_REPORT="$RUNNER_TEMP/safu-clone-abi-automatic" pnpm app:clone-abi-automatic
       - name: Run app:automatic-execution

@@ -63,10 +63,28 @@ Online Review automatically looks up the direct ABI for an unresolved root CALL
 once its context settles. If no complete-calldata-compatible candidate is found,
 it may query 4byte.directory with exactly the four-byte selector. It never sends
 full calldata to that directory. Known standard candidates do not trigger this
-fallback. Nested calls, delegatecalls, implementation resolution and offline
-Details do not start automatic external enrichment. Refresh/Retry remain explicit;
+fallback. Nested calls, delegatecalls and offline Details do not start automatic
+external enrichment. Refresh/Retry remain explicit;
 frozen composition evidence is reused. Cache scope, source and inspected block
 remain visible, and late results cannot attach to another call.
+
+The automatic activity consumer also examines visible Overview, Queue and History
+proposal rows. History uses the current date ordering and type/search filters or the exact
+selected proposal; incoming-only records never become proposal candidates.
+Foreground, account, tab, filter and modal changes cancel work no longer selected.
+The two-contract limit applies to target-associated ABI work; a later target may
+still use remaining selector capacity. Results are rebound to each complete
+calldata before rendering, and stronger matching target evidence keeps precedence.
+
+Per imported Safe generation, the activity consumer retains at most two ABI
+targets, four ABI starts and two directory starts. A shared admission window allows
+six starts per minute and each session has a 25-second deadline. Changing tabs or
+filters does not replenish those attempt counters. Queue may therefore consume
+capacity before History; failed attempts remain spent until a new generation or
+fresh browser context. This bounded enhancement does not promise all transaction
+rows will resolve. Additional nested-call coverage and controlled refresh of
+transient misses remain separate work. No new signing or execution authority is
+inferred from a displayed method name.
 
 The separate shared `decodeFunctionCandidates(data, evidence)` function validates
 the `safu.function-signatures.v1` packet, recomputes each possible signature's

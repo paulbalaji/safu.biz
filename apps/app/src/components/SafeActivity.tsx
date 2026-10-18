@@ -55,6 +55,7 @@ export interface ActivityReviewFeedback {
 interface Props {
   layout?: "embedded" | "transactions";
   active?: boolean | undefined;
+  automaticEvidence?: boolean | undefined;
   currentNonce?: string | undefined;
   selectedKind?: TransactionKind | undefined;
   selectedHash?: SafeImportRow["proposal"]["safeTxHash"] | undefined;
@@ -121,6 +122,7 @@ export function SafeActivity(props: Props) {
 function ScopedSafeActivity({
   layout = "embedded",
   active = true,
+  automaticEvidence = false,
   currentNonce,
   selectedKind: routedKind,
   selectedHash,
@@ -331,16 +333,42 @@ function ScopedSafeActivity({
       ),
     [displayed],
   );
-  const evidenceProposals = useMemo(
-    () =>
-      displayed
-        .filter(({ page }) => page.kind === "pending")
-        .slice(0, 40)
-        .map(({ row }) => row.proposal),
-    [displayed],
-  );
+  const evidenceProposals = useMemo(() => {
+    if (selectedIncoming) return [];
+    const rows = displayed.filter(({ row, page }) =>
+      selectedHash ? row.proposal.safeTxHash === selectedHash : page.kind === selectedKind,
+    );
+    const records =
+      selectedKind === "history" && !selectedHash
+        ? historyFeed(rows, [], dateNow).map(({ row }) => row)
+        : rows.map(({ row, page }): HistoryRecord => ({ kind: "multisig", row, page }));
+    // The same exact filter as the rendered feed: hidden incoming-only/search
+    // results must not consume display lookup work. Incoming identities are never proposals.
+    return filterHistoryRecords(
+      records,
+      selectedKind === "history" ? selectedHistoryFilter : undefined,
+      contacts,
+    )
+      .flatMap((record) => (record.kind === "multisig" ? [record.row.proposal] : []))
+      .slice(0, 40);
+  }, [
+    displayed,
+    selectedKind,
+    selectedHash,
+    selectedIncoming,
+    selectedHistoryFilter,
+    contacts,
+    dateNow,
+  ]);
   const functionEvidence = useActivityEvidence({
-    active: active && layout === "transactions" && selectedKind === "pending",
+    active:
+      active &&
+      automaticEvidence &&
+      layout === "transactions" &&
+      !busy &&
+      !importing &&
+      !paused &&
+      evidenceProposals.length > 0,
     scope,
     generation: automationEpoch ?? "initial",
     proposals: evidenceProposals,
