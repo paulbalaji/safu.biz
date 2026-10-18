@@ -34,6 +34,15 @@
   border-top: 1px solid var(--line);
   background: var(--paper);
 }
+.incoming-transfer-more {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.incoming-transfer-more > summary {
+  width: fit-content;
+  cursor: pointer;
+}
 .incoming-transfer-summary {
   display: grid;
   grid-template-columns: minmax(9rem, auto) auto minmax(0, 1fr) auto;

@@ -91,6 +91,12 @@ function fixture(
           headers: { authorization: `Bearer ${capability}` },
         }),
       ),
+    transfers: () =>
+      controller.fetch(
+        new Request("https://job/transfers", {
+          headers: { authorization: `Bearer ${capability}` },
+        }),
+      ),
     cancel: () =>
       controller.fetch(
         new Request("https://job/", {
@@ -443,7 +449,7 @@ it("does not release another controller's running lease when concurrent acquisit
   expect(f.record()?.state).toBe("running");
 });
 
-it.each([undefined, "visible-pending-refresh"])(
+it.each([undefined, "visible-pending-refresh", "visible-incoming-transfers"])(
   "caps a repeatedly interrupted %s page at two persisted source attempts",
   async (purpose) => {
     const fetcher = vi.fn<typeof fetch>();
@@ -519,5 +525,56 @@ describe("one-page visible refresh job", () => {
     expect((await f.start("all-safes")).status).toBe(400);
     expect(register).not.toHaveBeenCalled();
     expect(f.record()).toBeUndefined();
+  });
+});
+
+describe("one-page visible incoming transfer job", () => {
+  it("shares admission, retains only the transfer page and clears it on cancellation", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ count: 0, next: null, previous: null, results: [] }),
+    );
+    const f = fixture(fetcher);
+    const register = vi.spyOn(f.admission, "register");
+    const source = vi.spyOn(f.admission, "source");
+    expect((await f.start("visible-incoming-transfers")).status).toBe(200);
+    expect(f.record()?.queue).toEqual([{ kind: "incoming-transfers" }]);
+    await f.controller.alarm();
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain(
+      "/incoming-transfers/?limit=8&offset=0&erc721=false",
+    );
+    expect(f.record()).toMatchObject({
+      state: "complete",
+      queue: [],
+      pages: [],
+      explanations: [],
+      transferPage: { status: "ok", rows: [] },
+    });
+    expect(await (await f.transfers()).json()).toMatchObject({
+      state: "complete",
+      page: { status: "ok", rows: [] },
+    });
+    expect((await f.page()).status).toBe(200);
+    await f.cancel();
+    expect(f.record()?.transferPage).toBeUndefined();
+    expect(f.record()?.pages).toEqual([]);
+    expect(f.record()?.explanations).toEqual([]);
+  });
+
+  it("does not expose transfer payloads through ordinary jobs or accept query injection", async () => {
+    const f = fixture();
+    await f.start();
+    expect((await f.transfers()).status).toBe(404);
+    expect(
+      (
+        await f.controller.fetch(
+          new Request("https://job/transfers?url=https://evil", {
+            headers: { authorization: `Bearer ${capability}` },
+          }),
+        )
+      ).status,
+    ).toBe(404);
   });
 });

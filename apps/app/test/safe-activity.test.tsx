@@ -815,7 +815,7 @@ describe("source page boundary and presentation", () => {
     expect(markup).toContain("not a checked receipt");
     expect(markup).toContain("Snapshots may be stale or incomplete");
     expect(markup).toContain("Saved in this browser");
-    expect(markup).toContain("Incoming transfers and module activity are not included");
+    expect(markup).toContain("Incoming transfers are a separate recent source observation");
   });
   it("hides a neighboring account and exposes rejected/unsupported/unknown status without readiness claims", async () => {
     const source = page({

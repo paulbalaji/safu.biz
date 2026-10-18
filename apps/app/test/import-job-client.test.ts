@@ -387,4 +387,44 @@ describe("visible refresh capabilities", () => {
     await refused;
     expect(f.ledger.map((entry) => entry.method)).toEqual(["DELETE"]);
   });
+
+  it("reads and deletes a transfer-only capability without persisting or replacing normal work", async () => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    await f.client.readImportJobPage(query, signal);
+    const saved = f.saved();
+    const ephemeral = { ...f.handle, jobId: "cc".repeat(32) };
+    const transferPage = {
+      schemaVersion: "safu.safe-transfer-activity.v1",
+      ...scope,
+      source: "safe-transaction-service",
+      retrievedAt: new Date().toISOString(),
+      status: "ok",
+      coverage: "newest-source-page",
+      sourceCount: 0,
+      rows: [],
+      examined: 0,
+      rejected: 0,
+      unsupported: 0,
+      duplicates: 0,
+      conflicts: 0,
+      hasMore: false,
+      partial: false,
+    };
+    f.fetcher.mockImplementationOnce(async (_input, init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...scope,
+        purpose: "visible-incoming-transfers",
+      });
+      return Response.json(ephemeral, { status: 201 });
+    });
+    f.fetcher.mockImplementationOnce(async (input) => {
+      expect(String(input)).toBe(`/api/import-jobs/${ephemeral.jobId}/transfers`);
+      return Response.json({ ...f.status, expiresAt: ephemeral.expiresAt, page: transferPage });
+    });
+    expect(await f.client.readIncomingTransferPage(scope, signal)).toEqual(transferPage);
+    expect(f.saved()).toBe(saved);
+    expect(f.ledger.at(-1)?.method).toBe("DELETE");
+    expect(f.ledger.some((entry) => entry.path.includes("/pages?kind=history"))).toBe(false);
+  });
 });

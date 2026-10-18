@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { getAddress } from "viem";
+import { getAddress, numberToHex } from "viem";
 import {
   safeTransferActivityPageSchema,
   type SafeTransferActivityPage,
@@ -79,7 +79,7 @@ function page(overrides: Partial<SafeTransferActivityPage> = {}) {
 function markup(input = page(), transactionUrl?: (hash: string) => string) {
   return renderToStaticMarkup(
     <IncomingTransfersView
-      state={{ kind: "ready", page: input }}
+      state={{ kind: "ready", page: input, stale: false, refreshing: false }}
       scope={scope}
       currency={{ chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
       transactionUrl={transactionUrl}
@@ -144,5 +144,27 @@ describe("incoming transfer compact History rows", () => {
     const html = markup(unavailable);
     expect(html).toContain("source is unavailable");
     expect(html).not.toContain("No incoming native");
+  });
+
+  it("keeps the initial History slice to three rows and discloses the remaining bounded page", () => {
+    const initial = page();
+    const sourceRow = initial.rows[1];
+    if (sourceRow?.type !== "erc20") throw new Error("Missing ERC-20 fixture");
+    const extra = Array.from({ length: 5 }, (_, index) => ({
+      ...sourceRow,
+      transactionHash: numberToHex(index + 65, { size: 32 }),
+      identity: { kind: "log" as const, logIndex: index + 20 },
+    }));
+    const html = markup(
+      page({
+        sourceCount: 8,
+        rows: [...initial.rows, ...extra],
+        examined: 8,
+      }),
+    );
+    expect(html).toContain("Show all 8 received transfers");
+    const firstList = /aria-label="Recent incoming transfers">([\s\S]*?)<\/ul>/.exec(html)?.[1];
+    expect(firstList?.match(/data-testid="incoming-transfer-row"/g)).toHaveLength(3);
+    expect(html.match(/data-testid="incoming-transfer-row"/g)).toHaveLength(8);
   });
 });

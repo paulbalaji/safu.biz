@@ -6,6 +6,7 @@ import {
   importJobHandleSchema,
   importJobPageResponseSchema,
   importJobExplanationResponseSchema,
+  importJobTransferResponseSchema,
   importJobPageQuerySchema,
 } from "../src/import-job.js";
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" };
@@ -96,6 +97,9 @@ it("accepts only the exact one-page refresh purpose without weakening ordinary j
   expect(
     importJobCreateSchema.parse({ ...scope, purpose: "visible-pending-refresh" }).purpose,
   ).toBe("visible-pending-refresh");
+  expect(
+    importJobCreateSchema.parse({ ...scope, purpose: "visible-incoming-transfers" }).purpose,
+  ).toBe("visible-incoming-transfers");
   for (const data of [
     { purpose: "history" },
     { purpose: "visible-pending-refresh", offset: 2 },
@@ -103,4 +107,29 @@ it("accepts only the exact one-page refresh purpose without weakening ordinary j
     { purpose: null },
   ])
     expect(importJobCreateSchema.safeParse({ ...scope, ...data }).success).toBe(false);
+});
+
+it("binds an incoming transfer page to the exact job scope", () => {
+  const page = {
+    schemaVersion: "safu.safe-transfer-activity.v1",
+    ...scope,
+    source: "safe-transaction-service",
+    retrievedAt: status.expiresAt,
+    status: "ok",
+    coverage: "newest-source-page",
+    sourceCount: 0,
+    rows: [],
+    examined: 0,
+    rejected: 0,
+    unsupported: 0,
+    duplicates: 0,
+    conflicts: 0,
+    hasMore: false,
+    partial: false,
+  };
+  expect(importJobTransferResponseSchema.safeParse({ ...status, page }).success).toBe(true);
+  expect(
+    importJobTransferResponseSchema.safeParse({ ...status, page: { ...page, chainId: 10 } })
+      .success,
+  ).toBe(false);
 });

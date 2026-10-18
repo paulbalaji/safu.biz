@@ -4729,6 +4729,23 @@ export function App() {
                       onReject={(row, page) => void openActivity(row, page, "reject")}
                       onClear={() => void clearActivity(safe)}
                       onExportTransient={activityDownloadRequested}
+                      incomingTransfers={
+                        api.backgroundImportsAvailable() ? api.incomingTransfers : undefined
+                      }
+                      incomingTransfersActive={
+                        foreground &&
+                        !busy &&
+                        !walletBusy &&
+                        !activityBusy &&
+                        !activityProtected &&
+                        !activityUnreadable &&
+                        !sessionBookmarks.current &&
+                        walletChoice === undefined &&
+                        !newTransactionOpen &&
+                        !receiveOpen &&
+                        !safePickerOpen &&
+                        currentActivityState?.automatic !== false
+                      }
                     />
                   </div>
                   <div className="account-pane" hidden={accountSection !== "contacts"}>

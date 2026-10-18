@@ -134,6 +134,7 @@ export const safeTransferActivityPageSchema = z
       page.rows.length + omitted !== page.examined ||
       page.partial !== expectedPartial ||
       new Set(page.rows.map(identityKey)).size !== page.rows.length ||
+      page.rows.some((row) => row.to !== page.safe) ||
       (page.status === "ok" &&
         (page.sourceCount === null ||
           page.sourceCount < page.examined ||

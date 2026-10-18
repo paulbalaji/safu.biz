@@ -26,7 +26,7 @@ export interface IncomingTransfersProps {
 
 type ViewState =
   | { kind: "idle" | "loading" | "error" }
-  | { kind: "ready"; page: SafeTransferActivityPage };
+  | { kind: "ready"; page: SafeTransferActivityPage; stale: boolean; refreshing: boolean };
 
 const sourceStatus = {
   unsupported: "Incoming transfers are not available on this network.",
@@ -90,6 +90,78 @@ function sourceTime(date: string) {
   }).format(Date.parse(date));
 }
 
+function IncomingTransferRow({
+  row,
+  scope,
+  currency,
+  transactionUrl,
+}: {
+  row: SafeTransferActivityRow;
+  scope: SafeTransferActivityQuery;
+  currency?: NativeCurrency | undefined;
+  transactionUrl?: IncomingTransfersProps["transactionUrl"];
+}) {
+  const selectedCurrency = currency?.chainId === scope.chainId ? currency : undefined;
+  const amount = displayAmount(row, selectedCurrency);
+  const exact = exactAmount(row, selectedCurrency);
+  const link = safeTransactionUrl(transactionUrl, row.transactionHash);
+  const self = row.from === scope.safe;
+  return (
+    <li data-testid="incoming-transfer-row">
+      <div className="incoming-transfer-summary">
+        <strong>{amount}</strong>
+        <span>{self ? "Self-transfer" : "Received from"}</span>
+        <AddressIdentity
+          chainId={scope.chainId}
+          address={row.from}
+          compact
+          testId="incoming-transfer-sender"
+        />
+        <time dateTime={row.executionDate}>{sourceTime(row.executionDate)}</time>
+      </div>
+      <details className="incoming-transfer-details">
+        <summary>Details</summary>
+        {exact && <p>{exact}</p>}
+        <p>
+          Exact raw value <code>{row.value}</code>
+        </p>
+        {row.type === "erc20" && (
+          <p>
+            Token <code>{row.token.address}</code>
+          </p>
+        )}
+        <p>Source-reported block {row.blockNumber}</p>
+        <p>
+          {row.identity.kind === "log"
+            ? `Log index ${row.identity.logIndex}`
+            : row.identity.traceAddress.length === 0
+              ? "Root trace"
+              : `Trace ${row.identity.traceAddress.join(" › ")}`}
+        </p>
+        <label>
+          Transaction hash
+          <input
+            aria-label="Incoming transfer transaction hash. Select to copy."
+            value={row.transactionHash}
+            readOnly
+            spellCheck={false}
+            onFocus={(event) => event.currentTarget.select()}
+            onClick={(event) => event.currentTarget.select()}
+          />
+        </label>
+        {link && (
+          <a href={link} target="_blank" rel="noopener noreferrer">
+            View transaction
+          </a>
+        )}
+        <p className="incoming-transfer-source-note">
+          Source-reported transfer details are not a checked receipt, balance or finality proof.
+        </p>
+      </details>
+    </li>
+  );
+}
+
 export function IncomingTransfers(props: IncomingTransfersProps) {
   return <ScopedIncomingTransfers key={`${props.scope.chainId}:${props.scope.safe}`} {...props} />;
 }
@@ -106,7 +178,6 @@ function ScopedIncomingTransfers({
     () => typeof document === "undefined" || document.visibilityState !== "hidden",
   );
   const controller = useRef(new IncomingTransferController());
-  const attempted = useRef(false);
 
   useEffect(() => {
     const visibility = () => {
@@ -122,32 +193,33 @@ function ScopedIncomingTransfers({
   }, []);
 
   useEffect(() => {
-    if (!active || !foreground || attempted.current) return;
-    attempted.current = true;
+    if (!active || !foreground) return;
     let closed = false;
-    let settled = false;
-    setState({ kind: "loading" });
+    const query = { chainId: scope.chainId, safe: scope.safe };
+    const current = controller.current.current(query);
+    setState(
+      current ? { kind: "ready", ...current, refreshing: current.stale } : { kind: "loading" },
+    );
     void controller.current.read({ chainId: scope.chainId, safe: scope.safe }, load).then(
-      (page) => {
+      (observation) => {
         if (closed) return;
-        if (page) {
-          settled = true;
-          setState({ kind: "ready", page });
-        } else {
-          attempted.current = false;
-          setState({ kind: "idle" });
-        }
+        if (observation) setState({ kind: "ready", ...observation, refreshing: false });
+        else
+          setState(current ? { kind: "ready", ...current, refreshing: false } : { kind: "idle" });
       },
       () => {
         if (closed) return;
-        settled = true;
-        setState({ kind: "error" });
+        const retained = controller.current.current(query);
+        setState(
+          retained
+            ? { kind: "ready", ...retained, stale: true, refreshing: false }
+            : { kind: "error" },
+        );
       },
     );
     return () => {
       closed = true;
       controller.current.cancel();
-      if (!settled) attempted.current = false;
     };
   }, [active, foreground, load, scope.chainId, scope.safe]);
 
@@ -185,84 +257,48 @@ export function IncomingTransfersView({
           ? "Loading incoming transfers…"
           : state.kind === "error"
             ? "Incoming transfers are unavailable. Existing History is unchanged."
-            : page?.status !== undefined && page.status !== "ok"
-              ? sourceStatus[page.status]
-              : page?.status === "ok" && rows.length === 0
-                ? "No incoming native or ERC-20 transfers in this bounded source page."
-                : page?.partial
-                  ? "This source page is partial; some rows were omitted or more records exist."
-                  : ""}
+            : state.kind === "ready" && state.refreshing
+              ? "Showing the last source page while checking for a newer observation."
+              : state.kind === "ready" && state.stale
+                ? "Showing the last successful source page; a recent refresh did not complete."
+                : page?.status !== undefined && page.status !== "ok"
+                  ? sourceStatus[page.status]
+                  : page?.status === "ok" && rows.length === 0
+                    ? "No incoming native or ERC-20 transfers in this bounded source page."
+                    : page?.partial
+                      ? "This source page is partial; some rows were omitted or more records exist."
+                      : ""}
       </p>
       {rows.length > 0 && (
-        <ul className="incoming-transfer-list" aria-label="Recent incoming transfers">
-          {rows.map((row) => {
-            const amount = displayAmount(
-              row,
-              currency?.chainId === scope.chainId ? currency : undefined,
-            );
-            const exact = exactAmount(
-              row,
-              currency?.chainId === scope.chainId ? currency : undefined,
-            );
-            const link = safeTransactionUrl(transactionUrl, row.transactionHash);
-            const self = row.from === scope.safe;
-            return (
-              <li key={transferKey(row)} data-testid="incoming-transfer-row">
-                <div className="incoming-transfer-summary">
-                  <strong>{amount}</strong>
-                  <span>{self ? "Self-transfer" : "Received from"}</span>
-                  <AddressIdentity
-                    chainId={scope.chainId}
-                    address={row.from}
-                    compact
-                    testId="incoming-transfer-sender"
+        <>
+          <ul className="incoming-transfer-list" aria-label="Recent incoming transfers">
+            {rows.slice(0, 3).map((row) => (
+              <IncomingTransferRow
+                key={transferKey(row)}
+                row={row}
+                scope={scope}
+                currency={currency}
+                transactionUrl={transactionUrl}
+              />
+            ))}
+          </ul>
+          {rows.length > 3 && (
+            <details className="incoming-transfer-more">
+              <summary>Show all {rows.length} received transfers</summary>
+              <ul className="incoming-transfer-list" aria-label="Additional incoming transfers">
+                {rows.slice(3).map((row) => (
+                  <IncomingTransferRow
+                    key={transferKey(row)}
+                    row={row}
+                    scope={scope}
+                    currency={currency}
+                    transactionUrl={transactionUrl}
                   />
-                  <time dateTime={row.executionDate}>{sourceTime(row.executionDate)}</time>
-                </div>
-                <details className="incoming-transfer-details">
-                  <summary>Details</summary>
-                  {exact && <p>{exact}</p>}
-                  <p>
-                    Exact raw value <code>{row.value}</code>
-                  </p>
-                  {row.type === "erc20" && (
-                    <p>
-                      Token <code>{row.token.address}</code>
-                    </p>
-                  )}
-                  <p>Source-reported block {row.blockNumber}</p>
-                  <p>
-                    {row.identity.kind === "log"
-                      ? `Log index ${row.identity.logIndex}`
-                      : row.identity.traceAddress.length === 0
-                        ? "Root trace"
-                        : `Trace ${row.identity.traceAddress.join(" › ")}`}
-                  </p>
-                  <label>
-                    Transaction hash
-                    <input
-                      aria-label="Incoming transfer transaction hash. Select to copy."
-                      value={row.transactionHash}
-                      readOnly
-                      spellCheck={false}
-                      onFocus={(event) => event.currentTarget.select()}
-                      onClick={(event) => event.currentTarget.select()}
-                    />
-                  </label>
-                  {link && (
-                    <a href={link} target="_blank" rel="noopener noreferrer">
-                      View transaction
-                    </a>
-                  )}
-                  <p className="incoming-transfer-source-note">
-                    Source-reported transfer details are not a checked receipt, balance or finality
-                    proof.
-                  </p>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
       )}
     </section>
   );

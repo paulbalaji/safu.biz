@@ -117,6 +117,7 @@ describe("durable import HTTP boundary", () => {
     "/pages?kind=pending&kind=history",
     "/pages?kind=pending&url=https://attacker.invalid",
     "/explanations?hash=0x1234",
+    "/transfers?url=https://attacker.invalid",
   ])("refuses malformed reads before namespace access: %s", async (suffix) => {
     const { app, env, namespace } = fixture();
     const response = await app.request(
@@ -139,6 +140,20 @@ describe("durable import HTTP boundary", () => {
     expect(request?.url).toBe("https://import-job.internal/pages?kind=history&offset=18");
     expect(request?.headers.get("Authorization")).toBe(`Bearer ${capability}`);
     expect(request?.url).not.toContain(capability);
+  });
+  it("forwards the transfer observation with no caller-controlled query", async () => {
+    const { app, env, fetcher } = fixture();
+    const response = await app.request(
+      `/api/import-jobs/${jobId}/transfers`,
+      {
+        headers: { Authorization: `Bearer ${capability}` },
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    const request = fetcher.mock.calls[0]?.[0];
+    expect(request?.url).toBe("https://import-job.internal/transfers?");
+    expect(request?.headers.get("Authorization")).toBe(`Bearer ${capability}`);
   });
   it("refuses missing capabilities and never forwards the admission path", async () => {
     const { app, env, namespace } = fixture();
@@ -174,18 +189,17 @@ describe("durable import HTTP boundary", () => {
   });
 });
 
-it("forwards the exact refresh purpose through the same bound capability creation route", async () => {
-  const { app, env, fetcher } = fixture();
-  const response = await app.request(
-    "/api/import-jobs",
-    start({ ...scope, purpose: "visible-pending-refresh" }),
-    env,
-  );
-  expect(response.status).toBe(201);
-  expect(await fetcher.mock.calls[0]?.[0].clone().json()).toMatchObject({
-    scope,
-    purpose: "visible-pending-refresh",
-    prefix: "fixture",
-  });
-  expect(fetcher).toHaveBeenCalledTimes(1);
-});
+it.each(["visible-pending-refresh", "visible-incoming-transfers"])(
+  "forwards the exact %s purpose through the same bound capability creation route",
+  async (purpose) => {
+    const { app, env, fetcher } = fixture();
+    const response = await app.request("/api/import-jobs", start({ ...scope, purpose }), env);
+    expect(response.status).toBe(201);
+    expect(await fetcher.mock.calls[0]?.[0].clone().json()).toMatchObject({
+      scope,
+      purpose,
+      prefix: "fixture",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  },
+);

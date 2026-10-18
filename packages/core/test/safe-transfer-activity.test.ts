@@ -120,6 +120,12 @@ describe("Safe incoming transfer activity", () => {
       partial: false,
     });
     expect(safeTransferActivityPageSchema.parse(page)).toEqual(page);
+    expect(
+      safeTransferActivityPageSchema.safeParse({
+        ...page,
+        rows: page.rows.map((row, index) => (index === 0 ? { ...row, to: sender } : row)),
+      }).success,
+    ).toBe(false);
   });
 
   it("preserves self-transfers, a root trace, uint256 values, and distinct logs in one transaction", () => {

@@ -64,7 +64,9 @@ import {
   readImportJobExplanation,
   cancelImportJob,
   getImportJobPersistenceWarning,
+  readIncomingTransferPage,
 } from "./import-job-client.js";
+import type { SafeTransferActivityQuery } from "@safu/core/safe-transfer-activity";
 
 let backgroundImports = false;
 let importModeKnown = false;
@@ -371,6 +373,10 @@ export const api = {
       ? cancelImportJob({ chainId: scope.chainId, safe: scope.safe }, signal)
       : Promise.resolve(),
   backgroundImportsAvailable: () => backgroundImports,
+  incomingTransfers: (input: SafeTransferActivityQuery, signal: AbortSignal) => {
+    if (!backgroundImports) throw new AppError("Background imports are unavailable.");
+    return readIncomingTransferPage(input, signal);
+  },
   activityImportWarning: () => (backgroundImports ? getImportJobPersistenceWarning() : undefined),
   importedExplanation: async (input: CanonicalProposal, signal: AbortSignal) => {
     const proposal = parseProposal(input);

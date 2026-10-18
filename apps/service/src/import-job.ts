@@ -10,8 +10,10 @@ import {
   importJobPageQuerySchema,
   importJobExplanationQuerySchema,
   type ImportJobScope,
+  type ImportJobPurpose,
   type ImportJobPageResponse,
   type ImportJobExplanationResponse,
+  type ImportJobTransferResponse,
 } from "@safu/core/import-job";
 import {
   safeImportPageSchema,
@@ -19,6 +21,11 @@ import {
   type SafeImportPage,
 } from "@safu/core/safe-import";
 import { readSafeImportPage } from "./safe-import.js";
+import {
+  safeTransferActivityPageSchema,
+  type SafeTransferActivityPage,
+} from "@safu/core/safe-transfer-activity";
+import { readSafeTransferActivityPage } from "./safe-transfer-activity.js";
 
 export interface ImportJobEnv {
   SAFE_API_KEY?: string;
@@ -28,7 +35,7 @@ type State = ImportJobPageResponse["state"];
 type Reason = ImportJobPageResponse["reason"];
 export interface ImportJobRecord {
   scope: ImportJobScope;
-  purpose?: "visible-pending-refresh" | undefined;
+  purpose?: ImportJobPurpose | undefined;
   capability: string;
   prefix: string;
   expires: number;
@@ -36,8 +43,9 @@ export interface ImportJobRecord {
   attempts: number;
   state: State;
   reason?: Reason;
-  queue: { kind: SafeImportQuery["kind"]; offset: number }[];
+  queue: ({ kind: SafeImportQuery["kind"]; offset: number } | { kind: "incoming-transfers" })[];
   pages: SafeImportPage[];
+  transferPage?: SafeTransferActivityPage | undefined;
   explanations: { hash: string; explanation?: ProposalExplanation }[];
   nextStart: number;
   lease?: { id: string; until: number };
@@ -153,10 +161,12 @@ export class ImportJobController {
             queue:
               start.purpose === "visible-pending-refresh"
                 ? [{ kind: "pending", offset: 0 }]
-                : [
-                    { kind: "pending", offset: 0 },
-                    { kind: "history", offset: 0 },
-                  ],
+                : start.purpose === "visible-incoming-transfers"
+                  ? [{ kind: "incoming-transfers" }]
+                  : [
+                      { kind: "pending", offset: 0 },
+                      { kind: "history", offset: 0 },
+                    ],
             pages: [],
             explanations: [],
             nextStart: this.now(),
@@ -197,6 +207,7 @@ export class ImportJobController {
             reason: "cancelled",
             queue: [],
             pages: [],
+            transferPage: undefined,
             explanations: [],
             attempts: 0,
           });
@@ -223,6 +234,16 @@ export class ImportJobController {
           (item) => item.kind === query.kind && item.offset === query.offset,
         );
         return json({ ...status(job), ...(page ? { page } : {}) });
+      }
+      if (url.pathname === "/transfers") {
+        if (job.purpose !== "visible-incoming-transfers")
+          return new Response(null, { status: 404 });
+        if ([...url.searchParams.keys()].length !== 0) return new Response(null, { status: 400 });
+        const output: ImportJobTransferResponse = {
+          ...status(job),
+          ...(job.transferPage ? { page: job.transferPage } : {}),
+        };
+        return json(output);
       }
       if (url.pathname === "/explanations") {
         if (
@@ -349,16 +370,28 @@ export class ImportJobController {
       this.active = controller;
       await this.storage.alarm(Math.min(leased.lease?.until ?? leased.expires, leased.expires));
       controller.signal.throwIfAborted();
-      const page = safeImportPageSchema.parse(
-        await readSafeImportPage({
-          query: { ...leased.scope, ...next },
-          prefix: leased.prefix,
-          signal: controller.signal,
-          fetcher: this.fetcher,
-          retrievedAt: new Date(this.now()).toISOString(),
-          ...(this.env.SAFE_API_KEY ? { apiKey: this.env.SAFE_API_KEY } : {}),
-        }),
-      );
+      const transfer = next.kind === "incoming-transfers";
+      const page = transfer
+        ? safeTransferActivityPageSchema.parse(
+            await readSafeTransferActivityPage({
+              query: leased.scope,
+              prefix: leased.prefix,
+              signal: controller.signal,
+              fetcher: this.fetcher,
+              retrievedAt: new Date(this.now()).toISOString(),
+              ...(this.env.SAFE_API_KEY ? { apiKey: this.env.SAFE_API_KEY } : {}),
+            }),
+          )
+        : safeImportPageSchema.parse(
+            await readSafeImportPage({
+              query: { ...leased.scope, ...next },
+              prefix: leased.prefix,
+              signal: controller.signal,
+              fetcher: this.fetcher,
+              retrievedAt: new Date(this.now()).toISOString(),
+              ...(this.env.SAFE_API_KEY ? { apiKey: this.env.SAFE_API_KEY } : {}),
+            }),
+          );
       if (controller.signal.aborted) return;
       const after = await this.storage.read();
       if (
@@ -370,15 +403,17 @@ export class ImportJobController {
       )
         return;
       const explanations: ImportJobRecord["explanations"] = [];
-      for (const row of page.rows) {
-        controller.signal.throwIfAborted();
-        try {
-          explanations.push({
-            hash: row.proposal.safeTxHash,
-            explanation: parseDecodingEvidence(decodeProposal(row.proposal)),
-          });
-        } catch {
-          explanations.push({ hash: row.proposal.safeTxHash });
+      if (page.schemaVersion === "safu.safe-import.v1") {
+        for (const row of page.rows) {
+          controller.signal.throwIfAborted();
+          try {
+            explanations.push({
+              hash: row.proposal.safeTxHash,
+              explanation: parseDecodingEvidence(decodeProposal(row.proposal)),
+            });
+          } catch {
+            explanations.push({ hash: row.proposal.safeTxHash });
+          }
         }
       }
       await this.storage.atomic(async (values) => {
@@ -398,6 +433,7 @@ export class ImportJobController {
         }
         const queue = latest.queue.slice(1);
         if (
+          page.schemaVersion === "safu.safe-import.v1" &&
           latest.purpose !== "visible-pending-refresh" &&
           page.status === "ok" &&
           page.nextOffset !== null &&
@@ -416,7 +452,11 @@ export class ImportJobController {
                   : undefined;
         const record: ImportJobRecord = {
           ...rest,
-          pages: [...latest.pages, page],
+          pages:
+            page.schemaVersion === "safu.safe-import.v1" ? [...latest.pages, page] : latest.pages,
+          ...(page.schemaVersion === "safu.safe-transfer-activity.v1"
+            ? { transferPage: page }
+            : {}),
           attempts: 0,
           queue: reason ? [] : queue,
           state: reason ? "stopped" : queue.length ? "running" : "complete",
