@@ -65,6 +65,13 @@ thirty browser contexts use 234 API calls, preserving the previous 28-context
 222-call and original eighteen-context 102-call ledgers. Protected CI, merge,
 deployment and live readback remain separate.
 
+Native-popup qualification also reproduced a fixture document missing its injected
+clock and wallet probe. Incoming fixtures now anchor relative dates and job TTLs
+to the native clock and install an idempotent wallet probe in served HTML before
+app startup. Both engines retain the original request limits and native link
+clicks; negative controls catch calls made before the Node binding. Historical
+CI failures waiting for a new page remain recorded without a proven common cause.
+
 ## Held backend qualification
 
 Independent source-graph review found that the previous retained qualification
