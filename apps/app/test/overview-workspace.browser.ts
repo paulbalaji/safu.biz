@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Locator } from "playwright";
+import { chromium, webkit, type Locator, type Page } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
@@ -71,6 +71,37 @@ const orderingProposals = [
     },
   }),
 ];
+// Both bootstrap paths share the same per-document ledger; a later native init
+// must not erase a call already observed by the fixture HTML before app startup.
+function installOverviewWalletProbe() {
+  if (Reflect.has(window, "__safuOverviewWalletCalls")) return;
+  const calls: string[] = [];
+  Reflect.set(window, "__safuOverviewWalletCalls", calls);
+  Reflect.set(window, "ethereum", {
+    async request({ method }: { method: string }) {
+      calls.push(method);
+      // Retain the first call across documents even before Playwright's binding exists.
+      // Storage failure must reject the call; no best-effort or clearing path exists.
+      const key = "safu.fixture.overview-wallet-call";
+      if (localStorage.getItem(key) === null)
+        localStorage.setItem(
+          key,
+          JSON.stringify([typeof method === "string" ? method.slice(0, 128) : "invalid method"]),
+        );
+      const report: unknown = Reflect.get(window, "__safuOverviewRecordWallet");
+      if (typeof report === "function") await report(method);
+      throw new Error("Unexpected wallet request in Overview fixture");
+    },
+  });
+}
+async function assertNoStoredOverviewWalletCall(page: Page) {
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("safu.fixture.overview-wallet-call")),
+    null,
+    "Overview records no wallet call across documents, including before native binding",
+  );
+}
+let serveWalletProbe = false;
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -85,7 +116,19 @@ const server = createServer(async (request, response) => {
           ".svg": "image/svg+xml",
         }[extname(file)] ?? "application/octet-stream",
     });
-    response.end(await readFile(file));
+    const body = await readFile(file);
+    if (serveWalletProbe && extname(file) === ".html") {
+      const html = body.toString();
+      assert.ok(html.includes("<head>"));
+      // A native popup can request its first document before Playwright attaches.
+      // Install the fixture probe before app modules even when native init is missed.
+      response.end(
+        html.replace(
+          "<head>",
+          `<head><script>(${installOverviewWalletProbe.toString()})();</script>`,
+        ),
+      );
+    } else response.end(body);
   } catch {
     response.writeHead(404).end();
   }
@@ -126,6 +169,7 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
 }
 try {
   await serial(nativeModes, async (nativeMode) => {
+    serveWalletProbe = ["counterparty", "ordering"].includes(nativeMode);
     const nativeBalance =
       nativeMode === "dust" ? "1" : nativeMode === "large" ? "1000000000000000000000" : "0";
     await serial([chromium, webkit], async (engine) => {
@@ -228,6 +272,8 @@ try {
           const safeName = ["long", "review"].includes(nativeMode)
             ? "Treasury for Research, Operations and Community Grants"
             : "Treasury";
+          const walletProbe = ["counterparty", "ordering"].includes(nativeMode);
+          if (walletProbe) await context.addInitScript(installOverviewWalletProbe);
           await context.addInitScript(
             ({
               origin: expectedOrigin,
@@ -236,22 +282,8 @@ try {
               name,
               warning,
               hash,
-              walletProbe,
               activity,
             }) => {
-              if (walletProbe) {
-                const calls: string[] = [];
-                Reflect.set(window, "__safuOverviewWalletCalls", calls);
-                Reflect.set(window, "ethereum", {
-                  async request({ method }: { method: string }) {
-                    calls.push(method);
-                    const report: unknown = Reflect.get(window, "__safuOverviewRecordWallet");
-                    if (typeof report !== "function") throw new Error("Wallet recorder missing");
-                    await report(method);
-                    throw new Error("Unexpected wallet request in Overview fixture");
-                  },
-                });
-              }
               if (location.origin !== expectedOrigin) return;
               document.addEventListener(
                 "click",
@@ -335,7 +367,6 @@ try {
               name: safeName,
               warning: nativeMode === "warning",
               hash: proposal.safeTxHash,
-              walletProbe: ["counterparty", "ordering"].includes(nativeMode),
               activity: nativeMode === "ordering" ? orderingActivity : undefined,
             },
           );
@@ -985,7 +1016,9 @@ try {
             );
             assert.deepEqual(walletCalls, [], "Ordering records no wallet calls across documents");
             const beforeNavigation = [...reads];
+            await assertNoStoredOverviewWalletCall(page);
             const popup = await transactionPopup(rows.nth(2), third);
+            await assertNoStoredOverviewWalletCall(popup);
             assert.equal(new URL(popup.url()).pathname, expectedPaths[2]);
             assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
             const popupReads = reads.slice(beforeNavigation.length);
@@ -1016,6 +1049,7 @@ try {
               popupReads,
               walletCalls,
             });
+            await assertNoStoredOverviewWalletCall(page);
             await context.close();
             assert.deepEqual(walletCalls, [], "Ordering remains wallet-free through context close");
             return;
@@ -1071,7 +1105,9 @@ try {
             });
             const path = `/safes/1/${safe}/transactions/${proposal.safeTxHash}`;
             assert.equal(await row.getAttribute("href"), path);
+            await assertNoStoredOverviewWalletCall(page);
             const popup = await transactionPopup(row, first);
+            await assertNoStoredOverviewWalletCall(popup);
             assert.equal(new URL(popup.url()).pathname, path);
             assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}`);
             const popupReads = reads.slice(beforeContacts.length);
@@ -1113,6 +1149,7 @@ try {
               reads,
               walletCalls,
             });
+            await assertNoStoredOverviewWalletCall(page);
             await context.close();
             assert.deepEqual(
               walletCalls,
