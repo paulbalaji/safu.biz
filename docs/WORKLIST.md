@@ -6,6 +6,17 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Make Safu's own independently rebuildable index the normal coordination
+      experience. Users should discover proposals, approvals and history
+      automatically; portable files also bootstrap another instance. Build on the
+      existing full-payload publication/discovery path and retained evidence work,
+      preserving their activation gates. An empty independent instance must recover
+      the same published proposal/signature bytes from public chain data without
+      the original Safu server, browser or private database; a verified export can
+      accelerate that rebuild. Prove cursor/reorg recovery, restart/resume,
+      overlapping imports, source identity and explicit coverage gaps. A hash or
+      index entry alone cannot recover an unpublished or unavailable payload.
+      Index observations never replace fresh Safe authorization checks.
 - [x] Expand automatic 4byte.directory coverage without another manual lookup
       step. The provider is already deployed; fix selector fallback being blocked
       by the two-ABI-target limit and include visible History proposals through
