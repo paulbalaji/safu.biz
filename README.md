@@ -126,6 +126,9 @@ downloaded. Back/Edit and the Your Safes, Import and Manage sidebar actions ask
 before clearing those approvals too. Ordinary links and browser unload remain
 outside this confirmation; download before leaving or reloading.
 Selecting the current account preserves its open review without additional reads.
+Manage Safes and Contacts offer [browser-data export and import](docs/browser-data.md)
+for named bookmarks and Contacts. Import previews additions and name conflicts
+before an explicit Apply; proposals, approvals and wallet sessions are excluded.
 Its account overview reads the native balance, owners, and threshold. A guided
 Settings flow prepares [owner and threshold changes](docs/safe-governance.md)
 as normal reviewed Safe transactions, with explicit requested policy and drift
@@ -230,6 +233,7 @@ SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes.json pnpm app:account-routes
 SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT=/tmp/safu-account-routes-webkit.json pnpm app:account-routes
 SAFU_ACCOUNT_SCREENSHOTS=/tmp/safu-account-workspace pnpm app:account-workspace
 SAFU_CONTACTS_REPORT=/tmp/safu-contacts pnpm app:contacts
+SAFU_BROWSER_DATA_REPORT=/tmp/safu-browser-data pnpm exec tsx apps/app/test/browser-data.browser.ts
 SAFU_ACCOUNT_RACE_REPORT=/tmp/safu-account-section-race.json pnpm app:account-section-race
 pnpm app:native-batch-worker
 SAFU_ACTIVITY_SCREENSHOTS=/tmp/safu-activity-screens pnpm app:safe-activity

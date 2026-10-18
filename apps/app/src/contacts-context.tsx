@@ -31,6 +31,7 @@ interface ContactsValue extends ContactStoreResult {
   remove(expected: Contact): void;
   retry(): void;
   reset(): void;
+  reload(): void;
 }
 
 const unavailable = () => {
@@ -45,6 +46,7 @@ const emptyValue: ContactsValue = {
   remove: unavailable,
   retry: unavailable,
   reset: unavailable,
+  reload: unavailable,
 };
 const ContactsContext = createContext<ContactsValue>(emptyValue);
 
@@ -57,21 +59,24 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
   const sessionDirty = useRef(false);
   stateRef.current = state;
 
+  const reload = useCallback(() => {
+    const current = loadContacts();
+    sessionOnly.current = current.warning !== undefined;
+    sessionDirty.current = false;
+    if (!current.warning) baseline.current = current.contacts;
+    const next = current.warning ? { ...current, contacts: stateRef.current.contacts } : current;
+    stateRef.current = next;
+    setState(next);
+  }, []);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.key !== CONTACTS_KEY && event.key !== null) return;
       if (sessionOnly.current && sessionDirty.current) return;
-      const current = loadContacts();
-      sessionOnly.current = current.warning !== undefined;
-      sessionDirty.current = false;
-      if (!current.warning) baseline.current = current.contacts;
-      const next = current.warning ? { ...current, contacts: stateRef.current.contacts } : current;
-      stateRef.current = next;
-      setState(next);
+      reload();
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, []);
+  }, [reload]);
 
   const mutate = useCallback((operation: (contacts: readonly Contact[]) => Contact[]) => {
     const result = updateContacts(
@@ -125,8 +130,9 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
       remove,
       retry,
       reset,
+      reload,
     }),
-    [state, add, edit, remove, retry, reset],
+    [state, add, edit, remove, retry, reset, reload],
   );
   return <ContactsContext.Provider value={value}>{children}</ContactsContext.Provider>;
 }

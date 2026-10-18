@@ -54,11 +54,25 @@ function storedFields(safes: readonly SavedSafe[]) {
   return safes.map(({ chainId, safe, name }) => ({ chainId, safe, name }));
 }
 
-function currentSafes(safes: readonly SavedSafe[]): SavedSafe[] {
-  const parsed = bookmarksSchema.safeParse(storedFields(safes));
+export function validateSavedSafes(safes: unknown): SavedSafe[] {
+  const parsed = bookmarksSchema.safeParse(safes);
   if (!parsed.success)
     throw new AppError("Saved Safe details are invalid. Reload and import the Safe again.");
   return deduplicate(parsed.data);
+}
+
+function currentSafes(safes: readonly SavedSafe[]): SavedSafe[] {
+  return validateSavedSafes(storedFields(safes));
+}
+
+export function encodeSavedSafes(safes: readonly SavedSafe[]) {
+  const records = storedFields(currentSafes(safes));
+  const text = JSON.stringify(
+    storedSafesSchema.parse({ schemaVersion: SAVED_SAFES_KEY, safes: records }),
+  );
+  if (new TextEncoder().encode(text).byteLength > MAX_SAVED_SAFES_BYTES)
+    throw new AppError("These Safe bookmarks are too large to save in this browser.");
+  return { safes: validateSavedSafes(records), text };
 }
 
 /** Bookmarks identify accounts to load; they contain no authority or cached account state. */
@@ -161,13 +175,7 @@ export function saveSavedSafes(
 ): SavedSafesWriteResult {
   let text: string;
   try {
-    const records = storedFields(currentSafes(safes));
-    text = JSON.stringify(
-      storedSafesSchema.parse({ schemaVersion: "safu.saved-safes.v1", safes: records }),
-    );
-    if (new TextEncoder().encode(text).byteLength > MAX_SAVED_SAFES_BYTES) {
-      return { warning: "These Safe bookmarks are too large to save in this browser." };
-    }
+    text = encodeSavedSafes(safes).text;
   } catch {
     return { warning: "Safe bookmarks were not saved because their details are invalid." };
   }

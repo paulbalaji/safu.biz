@@ -134,6 +134,8 @@ jobs:
         run: SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
       - name: Run app:contacts
         run: SAFU_CONTACTS_REPORT="$RUNNER_TEMP/safu-contacts" pnpm app:contacts
+      - name: Verify browser-data export and import in Chromium and WebKit
+        run: SAFU_BROWSER_DATA_REPORT="$RUNNER_TEMP/safu-browser-data" pnpm exec tsx apps/app/test/browser-data.browser.ts
       - name: Run app:inbox
         run: SAFU_INBOX_OUTPUT="$RUNNER_TEMP/safu-inbox" pnpm app:inbox
       - name: Run app:overview
