@@ -2784,7 +2784,7 @@ summary {
     grid-template-columns: 34px minmax(0, 1fr) auto;
     gap: 2px 8px;
     padding-bottom: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
   }
   .account-workspace .safe-context-identity,
   .account-workspace .safe-context-identity > div {

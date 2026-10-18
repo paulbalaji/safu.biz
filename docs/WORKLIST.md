@@ -51,6 +51,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Keep the shell stable when switching saved Safes. Preserve the header,
+      sidebar, navigation and workspace geometry while the new account loads;
+      update identity and content without a whole-page loading flash. Keep old
+      account data non-actionable, cancel superseded reads, preserve approval-loss
+      confirmation and prove rapid switching, Back/Forward and failed reads.
 - [x] Remove redundant approximation prefixes from portfolio values, balances
       and compact transaction amounts. Keep the estimated-value label and exact
       amounts in existing details and signed fields, plus meaningful tiny-value
