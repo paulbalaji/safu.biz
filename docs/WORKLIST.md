@@ -17,6 +17,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       overlapping imports, source identity and explicit coverage gaps. A hash or
       index entry alone cannot recover an unpublished or unavailable payload.
       Index observations never replace fresh Safe authorization checks.
+      Qualify a [public read API and cacheable object/snapshot surface](public-evidence-access.md)
+      so independent operators can fetch the same records cheaply. R2 Standard's
+      public egress is free; storage, origin operations and Worker queries remain
+      metered. Keep private drafts out and prove cache hits, bounded manifests,
+      bootstrap/resume and missing-object behavior before activation.
 - [x] Expand automatic 4byte.directory coverage without another manual lookup
       step. The provider is already deployed; fix selector fallback being blocked
       by the two-ABI-target limit and include visible History proposals through
@@ -850,6 +855,14 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Research informing the backlog
 
+- [ ] Study public Hyperlane protocol and validator storage mechanisms for Safu's
+      independently rebuildable index: signed checkpoints, domain separation,
+      discovery, mirrored offchain buckets, progress and reorg/finality handling.
+      Compare these mechanisms with actual cross-chain messaging consumers before
+      adopting dependencies. Distinguish authenticity, completeness, freshness and
+      availability; storage/index attestations grant no Safe owner authority.
+      Use public docs and repositories only, preserving personal-project
+      infrastructure and credential independence.
 - Safe UX: dense account workspace, actionable queue ordering, meaningful rows,
   collapsible transaction details and direct transaction/approval links.
 - Heimdall/Bifrost design study: structured versioned action trees, deterministic
