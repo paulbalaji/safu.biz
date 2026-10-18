@@ -197,7 +197,8 @@ the 24 browser cases now include zero, dust and large native balances.
       passed with zero transfer API/wallet/external/error activity. Peer edits
       invalidate preview before any write and clear the file input for re-review;
       partial storage failures report actual per-store outcomes without rollback.
-      Independent review, integrated CI, release and live proof remain open.
+      Independent review completed with corrective validation-copy and export
+      recovery checks; integrated CI, release and live proof remain open.
 - [ ] Export an honest snapshot of already observed History without new fetches.
       Include exact record identities, source dates/status, retrieval context and
       partial/unavailable coverage. Keep incoming log/trace identities separate

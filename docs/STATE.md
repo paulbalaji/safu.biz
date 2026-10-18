@@ -52,7 +52,9 @@ results without rollback. Proposals, signatures and wallet sessions are excluded
 The 25 focused controls and full 1,051-test App suite passed, along with full
 checks and the App build. Chromium/WebKit at 390/1280 passed four journeys with
 zero transfer API calls, wallet requests, external traffic or page errors.
-Independent review, integrated checks, release and live readback remain open.
+Independent lifecycle and boundary reviews, including a separate model family,
+completed; their validation-copy and recovery-export findings were corrected and
+rechecked. Protected CI, release and live readback remain open.
 See [format, behavior and limits](browser-data.md).
 
 ## Released incoming History
