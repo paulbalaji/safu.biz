@@ -14,11 +14,16 @@ const buildCommands = Object.freeze({
 const terminalResults = ["success", "failure", "cancelled", "skipped", "unknown", undefined];
 
 function parseJobs(source) {
+  const lines = source.split("\n");
+  const jobsIndex = lines.findIndex((line) => line === "jobs:");
+  assert(jobsIndex >= 0, "workflow jobs section missing");
   const jobs = new Map();
   let current;
-  for (const line of source.split("\n")) {
+  for (const line of lines.slice(jobsIndex + 1)) {
+    if (/^\S/u.test(line)) break;
     const job = /^  ([a-z0-9_-]+):$/.exec(line)?.[1];
     if (job !== undefined) {
+      assert(!jobs.has(job), `duplicate workflow job: ${job}`);
       current = [];
       jobs.set(job, current);
     } else if (current !== undefined) {
@@ -66,15 +71,12 @@ function requireBaselineCommands(before, after, lane) {
     );
 }
 
-function strictGate(results, dependencies) {
-  return dependencies.every((dependency) => results[dependency] === "success");
-}
-
-function exerciseShellGate(block, label) {
+function exerciseShellGate(block, label, expectedVariables) {
   const variables = block.flatMap((line) => {
     const variable = /^          (SAFU_[A-Z0-9_]+_RESULT):/.exec(line)?.[1];
     return variable === undefined ? [] : [variable];
   });
+  assert.deepEqual(variables.toSorted(), expectedVariables.toSorted(), `${label} result variables`);
   const runIndex = block.indexOf("        run: |");
   assert(runIndex >= 0, `${label} gate script missing`);
   const shell = block
@@ -107,30 +109,38 @@ function exerciseShellGate(block, label) {
   return 1 + variables.length * (terminalResults.length - 1);
 }
 
-function requireAggregate(jobs, lane, shardIds) {
+function requireAggregate(jobs, lane, bindings) {
   const block = jobs.get(lane);
   assert(block, `missing ${lane} aggregate`);
   const text = block.join("\n");
+  const shardIds = Object.values(bindings);
   assert(text.includes(`    needs: [${shardIds.join(", ")}]`), `${lane} needs every shard`);
   assert(text.includes("    if: ${{ always() }}"), `${lane} runs after every shard result`);
-  for (const shard of shardIds)
-    assert(text.includes(`\${{ needs.${shard}.result }}`), `${lane} reads the ${shard} result`);
-  assert.equal(
-    (text.match(/!= "success"/g) ?? []).length,
-    shardIds.length,
-    `${lane} refuses every nonsuccess result`,
+  const actualBindings = block.flatMap((line) => {
+    const binding = /^          (SAFU_[A-Z0-9_]+_RESULT): (.+)$/.exec(line);
+    return binding === null ? [] : [[binding[1], binding[2]]];
+  });
+  const expectedBindings = Object.entries(bindings).map(([variable, shard]) => [
+    variable,
+    `\${{ needs.${shard}.result }}`,
+  ]);
+  assert.deepEqual(
+    actualBindings.toSorted(),
+    expectedBindings.toSorted(),
+    `${lane} result bindings`,
   );
-
-  const allSuccess = Object.fromEntries(shardIds.map((shard) => [shard, "success"]));
-  assert.equal(strictGate(allSuccess, shardIds), true);
-  for (const shard of shardIds)
-    for (const result of terminalResults.slice(1))
-      assert.equal(
-        strictGate({ ...allSuccess, [shard]: result }, shardIds),
-        false,
-        `${lane} must refuse ${shard}=${String(result)}`,
-      );
-  return exerciseShellGate(block, lane);
+  const runIndex = block.indexOf("        run: |");
+  assert(runIndex >= 0, `${lane} gate script missing`);
+  const conditionVariables = block
+    .slice(runIndex + 1)
+    .flatMap((line) => [...line.matchAll(/"\$(SAFU_[A-Z0-9_]+_RESULT)" != "success"/g)])
+    .map((match) => match[1]);
+  assert.deepEqual(
+    conditionVariables.toSorted(),
+    Object.keys(bindings).toSorted(),
+    `${lane} success conditions`,
+  );
+  return exerciseShellGate(block, lane, Object.keys(bindings));
 }
 
 function baselineSource() {
@@ -161,14 +171,20 @@ const source = await readFile(workflowPath, "utf8");
 const jobs = parseJobs(source);
 let gateCases = 0;
 const allCommands = [];
+const fixtureJobs = new Set();
 const fixtureCounts = {};
 for (const [lane, count] of Object.entries(laneCounts)) {
   const shards = Array.from({ length: count }, (_, index) => `${lane}-${index + 1}`);
-  gateCases += requireAggregate(jobs, lane, shards);
+  const resultBindings = Object.fromEntries(
+    shards.map((shard, index) => [`SAFU_${lane.toUpperCase()}_${index + 1}_RESULT`, shard]),
+  );
+  gateCases += requireAggregate(jobs, lane, resultBindings);
   const commands = shards.flatMap((shard) => {
+    fixtureJobs.add(shard);
     const block = jobs.get(shard);
     assert(block, `missing ${shard}`);
     const text = block.join("\n");
+    assert(!/^\s+(?:if|continue-on-error):/mu.test(text), `${shard} cannot skip or soft-fail`);
     for (const pin of [
       "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "persist-credentials: false",
@@ -207,14 +223,16 @@ assert.equal(
   true,
   "fixture commands unique across every lane",
 );
+for (const [job, block] of jobs)
+  if (fixtureRuns(block).length > 0)
+    assert(fixtureJobs.has(job), `fixture-bearing job is outside the required shard graph: ${job}`);
 
-const verify = jobs.get("verify");
-assert(verify, "missing verify aggregate");
-const verifyText = verify.join("\n");
-assert(verifyText.includes("    needs: [checks, workspace, composition, transactions]"));
-assert(verifyText.includes("    if: ${{ always() }}"));
-assert.equal((verifyText.match(/!= "success"/g) ?? []).length, 4);
-gateCases += exerciseShellGate(verify, "verify");
+gateCases += requireAggregate(jobs, "verify", {
+  SAFU_CHECKS_RESULT: "checks",
+  SAFU_WORKSPACE_RESULT: "workspace",
+  SAFU_COMPOSITION_RESULT: "composition",
+  SAFU_TRANSACTIONS_RESULT: "transactions",
+});
 
 const previous = baselineSource();
 if (previous !== undefined) {
