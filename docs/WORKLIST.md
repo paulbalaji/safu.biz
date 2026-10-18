@@ -51,6 +51,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Remove redundant approximation prefixes from portfolio values, balances
+      and compact transaction amounts. Keep the estimated-value label and exact
+      amounts in existing details and signed fields, plus meaningful tiny-value
+      limits. Implemented locally with dark mode; browser checks and release pending.
 - [ ] Add dark mode as the default, retaining the current Safu palette as an
       explicit light mode. Persist the user's choice, apply it before first paint
       without a light flash, and keep the control accessible and compact. Verify
