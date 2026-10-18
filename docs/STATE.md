@@ -3,13 +3,14 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #85](https://github.com/paulbalaji/safu.biz/pull/85),
-source `9644b5ec76935ab1011b10e666434084b075426b`, Worker
-`b27a0a16-6615-4111-a5a3-1fe5146e6215`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #86](https://github.com/paulbalaji/safu.biz/pull/86),
+source `15478d3c3897a64e02290344b054c20f021e5beb`, Worker
+`5d63a8fe-3af5-47a3-aa8e-1594cd298bc9`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. Returning to a selected saved Safe's Overview or Queue now checks pending
+secret. History now interleaves incoming and multisig records with exact incoming
+log/trace links. Returning to a selected saved Safe's Overview or Queue checks pending
 page zero for fifteen-minute freshness, with no timer or whole-account scan.
 The release retains canonical Error/Panic explanations, the shared audit timeline,
 guided same-nonce rejection, owner/threshold settings and denser primary-action
@@ -41,9 +42,9 @@ multiple log identities in the same transaction and explicit partial coverage.
 Its temporary job acknowledged deletion. Empty pages preserve partial coverage
 when records were omitted; the regression and independent precedence controls
 passed. Incoming observations are not retained by the separately held proposal
-archive. See [the reader](incoming-transfers.md) and the local follow-up below.
+archive. See [the reader](incoming-transfers.md) and the released presentation below.
 
-## Local unified History and incoming links
+## Released unified History and incoming links
 
 The follow-up History view interleaves the existing multisig execution pages and
 at-most-eight incoming records by source-reported execution date. Unknown and
@@ -62,8 +63,10 @@ tests and builds passed. Independent review found unrelated multisig empty-state
 copy on successful cold incoming links; five scoped display guards and positive
 cold-link regressions passed corrective review. The final app suite has 975 tests;
 thirty browser contexts use 234 API calls, preserving the previous 28-context
-222-call and original eighteen-context 102-call ledgers. Protected CI, merge,
-deployment and live readback remain separate.
+222-call and original eighteen-context 102-call ledgers. PR #86 passed all seven
+PR and exact-main checks and deployed in the verified rollout above. These links
+still retrieve only the newest incoming source page; durable older-event retrieval
+is a separate milestone.
 
 Native-popup qualification also reproduced a fixture document missing its injected
 clock and wallet probe. Incoming fixtures now anchor relative dates and job TTLs
@@ -79,7 +82,8 @@ Queue and exact incoming-detail routes reject it. Filtering reuses the current
 multisig and incoming observations, keeps source coverage notices outside the
 result set and does not schedule API, RPC or wallet work. Focused route/filter
 tests and 390/1280 Chromium/WebKit fixture evidence passed with the existing
-30-context, 234-request ledger unchanged; review, protected CI, merge, rollout
+30-context, 234-request ledger unchanged; independent corrective review passed.
+Protected CI, merge, rollout
 and live readback remain pending.
 
 A separate local-only follow-up adds **Send again** to expanded, source-reported
@@ -98,8 +102,9 @@ external requests and page errors remain zero. Independent review reproduced
 strict-schema token re-review and native Back/Forward draft regressions; the
 correction projects only Safe state fields and clears untouched copied drafts on
 navigation. Exact History links also retain their action after native navigation.
-The browser regression now runs in the composition CI job. Corrective review,
-protected CI, merge, rollout and public or physical-wallet proof remain pending.
+Independent corrective review passed. The browser regression now runs in the
+composition CI job. Protected CI, merge, rollout and public or physical-wallet
+proof remain pending.
 
 ## Held backend qualification
 

@@ -304,7 +304,7 @@ the 24 browser cases now include zero, dust and large native balances.
       One bounded live incoming job returned eight valid records with explicit
       partial coverage and distinct same-transaction logs, then acknowledged
       deletion. The unified presentation and incoming links below remain separate.
-- [ ] Unify incoming transfers and multisig executions in chronological History
+- [x] Unify incoming transfers and multisig executions in chronological History
       after the separately typed incoming reader is delivered. Reuse compact date
       groups and row disclosures, distinguish transaction/log/trace identity from
       Safe proposal identity, and preserve source dates and partial coverage. Do
@@ -317,14 +317,20 @@ the 24 browser cases now include zero, dust and large native balances.
       regression passed; thirty Chromium/WebKit contexts use 234 API calls,
       retaining all prior ledgers and adding two exact-six-call cold-link cases.
       Compact incoming rows are about 68px at 390px, with native keyboard
-      disclosures and source coverage visible. Protected CI and release remain.
+      disclosures and source coverage visible. PR #86 passed all seven PR and
+      exact-main checks and deployed as Worker
+      `5d63a8fe-3af5-47a3-aa8e-1594cd298bc9`; both origins serve matching assets,
+      live Safe/draft/token and protected runtime checks passed, and warm native
+      browser revisits transferred zero JS/CSS bytes. Durable retrieval remains
+      separate.
 - [ ] Add compact, URL-backed filters over the already observed unified History.
       Built locally: exact record type, `#nonce`, canonical transaction hash,
       observed address or saved contact filters add no API/RPC/wallet read. Source
       coverage and distinct incoming log/trace identities remain visible; Queue
       and exact incoming-detail routes have no filter state. Focused tests and
       390/1280 Chromium/WebKit evidence passed locally with the existing 30-context,
-      234-request ledger unchanged. Review, protected CI and release remain.
+      234-request ledger unchanged. Independent corrective review passed;
+      protected CI and release remain.
 - [ ] Add **Send again** for simple successful native and ERC-20 History rows.
       Populate the existing composer from canonical observed fields, then require
       the normal fresh Review checks; do not infer arbitrary calldata intent.
@@ -337,7 +343,7 @@ the 24 browser cases now include zero, dust and large native balances.
       approvals and fee fields are never copied. Independent review reproduced
       token re-review and native navigation regressions; the corrections pass
       expanded four-case Chromium/WebKit controls with zero wallet calls and run
-      in the composition CI job. Corrective review, protected CI, merge, rollout
+      in the composition CI job. Corrective review passed; protected CI, merge, rollout
       and wallet/public-transaction proof remain.
 - [ ] Add a separately reviewed bulk execution flow for two to eight already
       approved, consecutive Queue transactions in one explicit wallet transaction.
