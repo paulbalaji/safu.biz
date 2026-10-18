@@ -140,7 +140,13 @@ Send → Review → Approval prepares a single call. Preparation and inspection
 errors stay beside Review, retain inputs, and clear on editing or retry. Advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests
 an EIP-712 signature from a connected EOA owner wallet. It exports the same proposal
-and signature JSON used by the CLI. Owners can approve imported current or future
+and signature JSON used by the CLI. **Download transaction** combines the proposal
+and checked approvals into one file for another owner's **Open transaction** flow.
+The same file can merge into an already open review. If received approvals no
+longer match the current Safe, explicit proposal-only recovery runs a fresh check
+without importing them. Proposal-only and approvals-only files remain available.
+See [owner exchange](docs/browser-handoff.md).
+Owners can approve imported current or future
 nonces; consumed nonces are refused. Queued approvals use current ownership and
 do not apply earlier transactions, which can change owners or threshold. Simulation
 and execution still require the current nonce. Import other owners’ approval files to verify,
