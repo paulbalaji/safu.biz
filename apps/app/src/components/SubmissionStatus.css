@@ -171,10 +171,13 @@
   line-height: 1.5;
 }
 .submission-reference .submission-context {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
   margin-top: 8px;
 }
 .submission-reference .submission-context > div {
-  grid-template-columns: 78px minmax(0, 1fr);
+  grid-template-columns: 70px minmax(0, 1fr);
   gap: 8px;
   padding: 4px 0;
 }
@@ -190,6 +193,8 @@
   line-height: 1.5;
 }
 .submission-reference .submission-actions {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   margin-top: 6px;
   gap: 4px 12px;
 }
@@ -203,10 +208,21 @@
   line-height: 1.5;
   text-align: left;
 }
+.submission-reference-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
 .submission-reference-details {
+  flex: 0 0 auto;
+  max-width: 100%;
   font-size: 11px;
   line-height: 1.5;
   color: var(--muted);
+}
+.submission-reference-details[open] {
+  flex-basis: 100%;
 }
 .submission-reference-details > summary {
   display: list-item;
@@ -221,22 +237,27 @@
   overflow-wrap: anywhere;
 }
 .submission-reference .submission-footnote {
-  margin-top: 0;
+  flex: 1 1 120px;
+  margin: 0;
   font-size: 11px;
   line-height: 1.5;
 }
-@media (max-width: 360px) {
-  .submission-reference .submission-context > div {
+@media (max-width: 900px) {
+  .submission-reference .submission-context {
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
   }
 }
-.submission-reference .submission-context > div:first-child {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-}
-@media (max-width: 360px) {
+@media (max-width: 600px) {
   .submission-reference .submission-context .submission-hash {
     height: 54px;
+  }
+  .submission-reference .submission-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+  }
+  .submission-reference .submission-actions .button,
+  .submission-reference .submission-actions .text-button {
+    min-width: 0;
+    white-space: normal;
   }
 }

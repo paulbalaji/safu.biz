@@ -47,8 +47,9 @@ describe("compact submitted transaction reference", () => {
     expect(visible).toContain('data-testid="check-submission"');
     expect(visible).toContain('data-testid="acknowledge-submission"');
     expect(visible).toContain("I have saved this hash; clear this reference");
-    expect(visible).toContain("Inclusion is not finality; the chain can reorganize.");
-    expect(visible).toContain("Status checks never resubmit the transaction.");
+    expect(visible).toContain("Inclusion is not final. Status checks never resubmit.");
+    expect(markup).toContain("Inclusion is not finality; the chain can reorganize.");
+    expect(markup).toContain("Status checks never resubmit the transaction.");
     expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
   });
 

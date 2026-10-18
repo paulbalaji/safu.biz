@@ -157,16 +157,19 @@ export function SubmissionStatus({
           </a>
         )}
       </div>
-      <details className="submission-reference-details">
-        <summary>Reference details</summary>
-        {outcome.summary && <p>{outcome.detail}</p>}
-        {routineMessage && <p>{message}</p>}
-        <p>This reference stays with its original Safe and network when you switch accounts.</p>
-      </details>
-      <p className="submission-footnote">
-        Inclusion is not finality; the chain can reorganize. Keep this hash for follow-up. Status
-        checks never resubmit the transaction.
-      </p>
+      <div className="submission-reference-footer">
+        <details className="submission-reference-details">
+          <summary>Reference details</summary>
+          {outcome.summary && <p>{outcome.detail}</p>}
+          {routineMessage && <p>{message}</p>}
+          <p>This reference stays with its original Safe and network when you switch accounts.</p>
+          <p>
+            Inclusion is not finality; the chain can reorganize. Keep this hash for follow-up.
+            Status checks never resubmit the transaction.
+          </p>
+        </details>
+        <p className="submission-footnote">Inclusion is not final. Status checks never resubmit.</p>
+      </div>
     </section>
   );
 }
