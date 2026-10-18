@@ -63,11 +63,32 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       experience. Use independent model critiques where available, then verify
       the implemented journey at desktop/mobile sizes in both themes and browser
       engines. Existing source inventory is not rendered parity acceptance.
+      Four independent model critiques are now recorded, alongside loaded public
+      Safe captures of desktop Overview, Queue, History, Assets and Settings,
+      expanded claimRewards details and mobile Overview. The attempted mobile
+      Queue screenshot caught a loading splash and is excluded from parity proof.
+      The candidate bounds long decoded values behind exact-data disclosures and
+      separates transaction actions from Activity's audit timeline. Next compare
+      Review's sharing/publication controls, disclosure names, History filters
+      and submission-panel density while preserving warnings and primary actions.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
       account data non-actionable, cancel superseded reads, preserve approval-loss
       confirmation and prove rapid switching, Back/Forward and failed reads.
+      The candidate keeps the shell mounted and clears account-specific content
+      while new reads settle. Both browser engines passed rapid switching,
+      Back/Forward and failure cases. Global submitted-transaction references
+      remain visible with their original account and network after switching;
+      governance, automatic execution and the owned Anvil/Worker smoke passed.
+      Release and live verification remain pending in PR #103.
+- [x] Remove unused local Safu worktrees without losing unfinished source.
+      Removed 250 inactive trees and retained nine active or qualification-bound
+      trees. Recovery refs preserve every removed head; verified binary patches
+      and untracked-source backups preserve all eleven dirty trees under
+      `/Users/pbio/.local/share/safu/worktree-cleanup/2026-10-18-inactive`.
+      Independent restoration and final inventory checks passed. The separate
+      original `/Users/pbio/work/safu` repository was left intact.
 - [x] Remove redundant approximation prefixes from portfolio values, balances
       and compact transaction amounts. Keep the estimated-value label and exact
       amounts in existing details and signed fields, plus meaningful tiny-value
@@ -862,7 +883,7 @@ the 24 browser cases now include zero, dust and large native balances.
       both browser engines. Keep third-party licenses and exact upstream pins.
       The current-dark-theme Geist candidate self-hosts the two unmodified OFL
       fonts, replaces remaining Arial shorthands and improves heading weights and
-      small-label readability. All 1,134 App tests, full checks and seven builds
+      small-label readability. All 1,147 App tests, full checks and seven builds
       pass. Actual Chromium/WebKit theme and 58-case Overview campaigns passed;
       the two font responses matched the pinned bytes. Three affected fixture
       server campaigns also passed after serving local WOFF2 correctly. The cold
