@@ -21,26 +21,40 @@ pnpm/action-setup v6, the action pin is the peeled commit
 `0977fd99725f1db4007ccb2928dbb4e90d06cc86`, rather than the annotated tag object.
 The Foundry action is independently pinned from the installed Foundry version.
 
-Four independent jobs run in parallel. Every existing behavior command runs once;
-the workflow is the complete command inventory, including explicit WebKit variants.
-Each browser command has its own step so failures and durations can be attributed
-without parsing one long shell log.
+The complete `checks` job and nine browser-fixture shards run independently. Every
+existing behavior command still runs exactly once, including explicit WebKit
+variants. Each browser command remains its own step so failures and durations can
+be attributed without parsing one long shell log. A checked-in structural test
+resolves the quality merge base, requires every command from it to remain exactly
+once, permits new unique fixture commands, and verifies every aggregate result
+path. An explicitly provided missing or invalid base is a hard failure; an
+ordinary local run without any base reports that the historical comparison was
+not performed. The job inventory is exactly the declared checks, shards,
+aggregates, coordination and secret-scan jobs; adding a shard requires updating
+its count and aggregate gate. Fixture commands are accepted only in those declared
+shard jobs. Those jobs cannot use conditional or soft-failure workflow controls,
+and each aggregate environment variable must map one-to-one to its corresponding
+shard. The command inventory covers the workflow's current single-line fixture
+steps; it is not a general YAML or shell analyzer.
 
-| Job            | Work                                                                                                                                                                                 | Local build and tools                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `checks`       | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
-| `workspace`    | Twelve route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit and picker commands                                                   | App and core; Chromium and WebKit; no Foundry                              |
-| `composition`  | Fifteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                            | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
-| `transactions` | Seventeen recovery, quorum, activity, source-import and automation commands, including clone ABI, WebKit activity and SQLite/Worker fixtures                                         | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
+| Job family                          | Work                                                                                                                                                                                 | Local build and tools                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
+| `workspace-1` … `workspace-3`       | Fifteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data and picker commands                                    | App and core; Chromium and WebKit; no Foundry                              |
+| `composition-1` … `composition-2`   | Sixteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                            | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
+| `transactions-1` … `transactions-4` | Twenty-seven recovery, governance, Settings, activity, source-import, intent and automation commands, including WebKit activity and SQLite/Worker fixtures                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
-Each job checks out the same workflow revision without persisted credentials and
-installs frozen JavaScript dependencies. Browser jobs build their prerequisites
+Each shard checks out the same workflow revision without persisted credentials and
+installs frozen JavaScript dependencies. Browser shards build their prerequisites
 in their own sandbox; no artifacts or mutable caches are transferred between jobs.
 Only `checks` needs full history for the quality ratchet; the independent secret
 scan also retains full history. Every build job checks that manifests, locks and
 the quality baseline remained unchanged in its own checkout.
 
-The required `verify` job waits for all four jobs with `needs` and `always()`.
+The `workspace`, `composition` and `transactions` jobs are small, strict
+aggregators. Each uses `needs` and `always()` and succeeds only when every shard in
+its family reports exactly `success`. The required `verify` job then waits for
+`checks` and those three stable aggregate names with the same strict rule.
 It has no checkout, dependency install or browser work. Its shell gate succeeds
 only when every named dependency result is exactly `success`; failure, cancellation,
 skipping, a missing result or an unknown result fails the gate. Cancelling the gate
@@ -97,13 +111,28 @@ on 17 October 2026
 The unchanged browser command list occupied most of that path; route, focus and
 navigation checks alone took about six minutes in its log.
 
-The split is expected to bring the critical path to roughly **six to eight minutes**
-when four runners can start together, at the cost of repeated dependency/browser setup in separate
-sandboxes. This is an estimate from the previous serial run, not a measured result
-for the new workflow. The first Depot run must establish actual job durations,
-runner concurrency and final check conclusions. Fixture scope and required checks
-are unchanged. The `checks` job retains its 20-minute limit; each new browser job
-also has a 20-minute limit and the small aggregation job has a two-minute limit.
+At `8dcf4d9`, remote logs measured `checks` at about 3 minutes 40 seconds,
+`workspace` at 9 minutes 43 seconds, `composition` at 7 minutes 14 seconds and
+the `transactions` critical path at about 12 minutes 46 seconds; `verify` completed
+at about 12 minutes 48 seconds. Longest-processing-time allocation gives the following
+fixture-only shard estimates; repeated setup adds about 19–32 seconds to each shard.
+
+| Family         | Measured fixture seconds per shard | Predicted longest shard with setup |
+| -------------- | ---------------------------------- | ---------------------------------- |
+| `workspace`    | 184.8 / 184.3 / 184.2              | about 3 minutes 25 seconds         |
+| `composition`  | 195.9 / 199.5                      | about 3 minutes 47 seconds         |
+| `transactions` | 165.9 / 166.3 / 166.5 / 166.8      | about 3 minutes 16 seconds         |
+
+The final two transaction steps were not present in the bounded timing capture;
+their placement uses conservative timings from the closest measured intent and
+selector fixtures. Their real duration is an explicit remote-validation item. The
+predicted workflow critical path is therefore roughly **four minutes**, with a
+target below five minutes. Repeating setup adds about 2 minutes 30 seconds of total
+runner work while reducing wall-clock latency. This is a model, not a measured
+result for the sharded workflow. The first Depot run must establish actual shard
+durations, concurrency and final check conclusions. Fixture scope and required
+check names are unchanged. `checks` and every shard retain the 20-minute limit;
+the family aggregators and `verify` each retain a two-minute limit.
 The separate coordination and secrets jobs retain their ten- and five-minute limits.
 
 ## Secret-history scan

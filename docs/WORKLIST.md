@@ -6,7 +6,7 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Expand automatic 4byte.directory coverage without another manual lookup
+- [x] Expand automatic 4byte.directory coverage without another manual lookup
       step. The provider is already deployed; fix selector fallback being blocked
       by the two-ABI-target limit and include visible History proposals through
       the same bounded, foreground-aware consumer. Keep incoming records separate,
@@ -14,11 +14,17 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       current six-start/shared minute and per-generation attempt bounds. Focused
       controls cover the reported `0x5d0b5205` / `claimRewards(address,address,bytes)`;
       eight built-app contexts pass with 52 exact API calls and zero wallet or
-      external requests. Independent final review and release gates remain open.
-- [ ] Plan bounded automatic decoding for nested unknown calls using the existing
-      action tree. Send only selectors to the directory, retain call/delegatecall
-      context, exact bytes and ambiguity, and avoid multiplying external work per
-      batch. Keep unsupported interpretations explicit.
+      external requests. Independent review, all seven PR and final-main checks
+      passed. PR #96 deployed as Worker `dd9f4c94-bb5d-41cc-8c54-21d712b5dffe`;
+      both HTTPS origins, protected runtime, current Safe/draft/token/Settings reads
+      and Chromium/WebKit warm-cache checks passed.
+- [ ] Ship bounded automatic decoding for immediate unknown CALL children in
+      Review's existing action tree, including DELEGATECALL MultiSend parents.
+      Shared directory budgets, exact path/bytes/context, ambiguity and manual ABI
+      precedence passed independent review, focused tests and eight real browser
+      contexts with exactly 52 API calls and no wallet/external requests. Source is
+      local only; actual-main integration, CI and rollout remain. Nested Queue/
+      History, deeper recursion and retry policy remain separate follow-ups.
 - [ ] Design explicit expiry/recovery of transient selector/ABI misses. Existing
       automatic attempts remain spent per imported generation; tab/filter changes
       must not farm a fresh request budget. Reuse successful evidence and preserve
@@ -734,6 +740,59 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Implement passkey/hardware contract-owner signing and mixed-owner recovery
       only with pinned released contracts and independent device/domain tests.
 - [ ] Keep production publication disabled until its qualification gates pass.
+
+## New research tracks (2026-10-18)
+
+- [ ] Reduce CI/CD latency toward a sub-five-minute required-check path.
+      Measure exact job and command durations, setup/build repetition, cache hits
+      and runner allocation before changing the graph. Partition slow browser and
+      execution fixtures without dropping any command, assertion or comparison
+      baseline; keep all shards required by the strict aggregate. Measure both
+      end-to-end wall time and runner work/cost, and preserve untrusted-PR secret
+      isolation and separate exact-main/deployment/live verification gates.
+- [x] Investigate [Ethereum Attestation Service](https://attest.org/) for portable
+      review statements, analysis provenance and transaction-context attestations.
+      Compare onchain and offchain forms, revocation/expiry, chain/domain binding,
+      availability, privacy and cost with existing hashes and signatures. Test a
+      small local experiment before adoption. Attestations cannot substitute for
+      Safe owner approvals, current quorum or execution verification. Initial
+      [source assessment](eas-research.md) recommends an optional reviewer-statement
+      experiment only when an interoperable consumer justifies it.
+- [x] Investigate [Effect](https://effect.website/) against Safu's current bounded
+      asynchronous work: cancellation, deadlines, resource cleanup, typed failures,
+      concurrency and observability. Verify current release/runtime support and
+      measure bundle/CPU costs. Select one real consumer for a reversible isolated
+      comparison; preserve shared schemas and existing refusal semantics. The
+      [initial assessment](effect-research.md) selects shared evidence-request
+      ownership for an isolated differential experiment; adoption is unproven.
+- [x] Audit [Eternal Safe](https://github.com/eternalsafe/wallet) at pinned source
+      and release revisions. Compare import, sharing, concurrent signature merging,
+      decoding, custom RPCs, self-hosting, offline recovery and dense mobile/desktop
+      review. Produce a source-backed parity/gap matrix with reproducible tasks,
+      clicks, request/latency budgets and failure-recovery checks. Separate shipped
+      Safu behavior from local-only work and planned improvements; prioritize
+      measurable advantages without copying incompatible licensed code. The
+      [initial comparison](eternal-safe-research.md) prioritizes portable evidence
+      sharing, an independent browser recovery path and bounded offline decoding.
+
+- [x] Run the isolated Effect shared-request lifecycle experiment described in
+      [the assessment](effect-research.md). Compare the same cancellation, timeout,
+      ignored-abort, sharing and TTL traces, plus exact dependency/bundle costs,
+      before deciding whether to add an application dependency. Both variants passed
+      twenty shared lifecycle controls, plus four Effect-only controls. The narrow
+      import adds 10,937 gzip bytes without simplifying policy/ownership; retain
+      the current implementation for this consumer. No production dependency changed.
+- [ ] Simplify existing verified approval-file sharing with one canonical ordinary
+      proposal-plus-approvals handoff. Reuse current validators and deterministic
+      merge; qualify fresh-browser exchange, duplicates, conflicts, owner changes,
+      storage failure and oversized data without adding wallet requests.
+- [ ] Qualify a static read-only browser recovery shell using installed assets and
+      an explicitly entered independent RPC. Separate coordinator/indexer outages
+      from RPC outage and completely offline operation; preserve fresh authority
+      checks, bounded work and provider-credential privacy.
+- [ ] Compare optional content-addressed offline selector shards against current
+      online lookup. Preserve all candidate collisions, full-calldata validation,
+      explicit incomplete coverage and bounded transfer/decompression/cache costs.
 
 ## Research informing the backlog
 
