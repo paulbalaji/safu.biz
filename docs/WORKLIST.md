@@ -153,6 +153,13 @@ the 24 browser cases now include zero, dust and large native balances.
       proposal. Cover advancement during both composition and inspection, plus
       navigation and account changes while the read is pending. Send again's
       scoped fresh-read work does not establish delivery of this general change.
+      Built locally: ordinary native/token Review shares one bounded fresh read,
+      invalid inputs stay local, and second advancement during inspection never
+      rewrites a proposal. Independent source/fixture reviews, 38 two-engine cases
+      (328 calls), four Send-again cases (48 calls), affected-consumer regressions
+      and actual Worker/Anvil execution smoke passed under existing admission caps.
+      Full current-main assembly checks/tests/build passed. Protected CI, merge
+      and rollout remain.
 - [x] Complete a source inventory against Safe's useful account and transaction
       workflows. Compared Overview, assets, Queue/History, transaction details,
       approval/execution, Settings, Contacts and import/recovery against public
@@ -323,18 +330,21 @@ the 24 browser cases now include zero, dust and large native balances.
       live Safe/draft/token and protected runtime checks passed, and warm native
       browser revisits transferred zero JS/CSS bytes. Durable retrieval remains
       separate.
-- [ ] Add compact, URL-backed filters over the already observed unified History.
-      Built locally: exact record type, `#nonce`, canonical transaction hash,
+- [x] Add compact, URL-backed filters over the already observed unified History.
+      Exact record type, `#nonce`, canonical transaction hash,
       observed address or saved contact filters add no API/RPC/wallet read. Source
       coverage and distinct incoming log/trace identities remain visible; Queue
       and exact incoming-detail routes have no filter state. Focused tests and
       390/1280 Chromium/WebKit evidence passed locally with the existing 30-context,
-      234-request ledger unchanged. Independent corrective review passed;
-      protected CI and release remain.
-- [ ] Add **Send again** for simple successful native and ERC-20 History rows.
+      234-request ledger unchanged. Independent corrective review passed.
+      PR #87 passed all seven PR and exact-main checks and deployed as Worker
+      `c2f4beab-b2cb-4623-81d4-690fb95c033d`; both HTTPS origins serve matching
+      assets, live Safe/draft/token and protected settings passed, and native
+      browser warm revisits transferred zero JS/CSS bytes.
+- [x] Add **Send again** for simple successful native and ERC-20 History rows.
       Populate the existing composer from canonical observed fields, then require
       the normal fresh Review checks; do not infer arbitrary calldata intent.
-      Built locally: expanded successful History rows admit only positive native
+      Expanded successful History rows admit only positive native
       transfers or one exact `transfer(address,uint256)` candidate. The existing
       composer preserves exact raw units and observed token-decimal provenance;
       explicit Review reads fresh Safe state before constructing and inspecting a
@@ -343,8 +353,9 @@ the 24 browser cases now include zero, dust and large native balances.
       approvals and fee fields are never copied. Independent review reproduced
       token re-review and native navigation regressions; the corrections pass
       expanded four-case Chromium/WebKit controls with zero wallet calls and run
-      in the composition CI job. Corrective review passed; protected CI, merge, rollout
-      and wallet/public-transaction proof remain.
+      in the composition CI job. Corrective review passed; PR #87 passed all seven
+      PR and exact-main checks and deployed in the verified rollout above.
+      Wallet-device and public-transaction proof remain separate.
 - [ ] Add a separately reviewed bulk execution flow for two to eight already
       approved, consecutive Queue transactions in one explicit wallet transaction.
       Recheck every nonce, owner set, threshold and signature in one coherent

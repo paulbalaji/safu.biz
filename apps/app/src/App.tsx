@@ -2205,48 +2205,50 @@ export function App() {
 
   async function compose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!safe || !selectedChain) return;
+    if (!safe || !selectedChain || busy || walletBusy) return;
     setSendError(undefined);
     let asynchronous: { token: number; signal: AbortSignal } | undefined;
     try {
-      if (sendAgainPrefill) {
-        if (!hasCurrentSendAgainSource(sendAgainPrefill))
-          throw new AppError(
-            "This History snapshot changed. Return to History and choose the current record.",
-          );
-        const marker = sendAgainPrefill;
-        const token = invalidate(true);
-        const signal = requestSignal();
-        asynchronous = { token, signal };
-        setPending("safe");
-        const current = await api.safe(safe.chainId, safe.safe, signal);
-        signal.throwIfAborted();
-        if (token !== revision.current) return;
-        if (
-          current.chainId !== marker.prefill.candidate.chainId ||
-          current.safe !== marker.prefill.candidate.safe
-        )
-          throw new AppError("The fresh account check does not match this History prefill.");
-        if (!hasCurrentSendAgainSource(marker))
-          throw new AppError(
-            "This History snapshot changed. Return to History and choose the current record.",
-          );
-        const next = buildSendProposal(current, selectedChain);
-        assertSendAgainCall(marker.prefill, next);
-        setSendProposalContext(next);
-        await inspect(next, undefined, "send", undefined, () => {
-          if (hasCurrentSendAgainSource(marker)) return;
-          clearProposal();
-          setInspection(undefined);
-          throw new AppError(
-            "This History snapshot changed. Return to History and choose the current record.",
-          );
-        });
-        return;
-      }
-      const next = buildSendProposal(safe, selectedChain);
+      const marker = sendAgainPrefill;
+      if (marker && !hasCurrentSendAgainSource(marker))
+        throw new AppError(
+          "This History snapshot changed. Return to History and choose the current record.",
+        );
+      // Refuse invalid input locally before starting the explicit account refresh.
+      const prepared = buildSendProposal(safe, selectedChain);
+      const token = invalidate(true);
+      const signal = requestSignal();
+      asynchronous = { token, signal };
+      setPending("safe");
+      const current = await api.safe(safe.chainId, safe.safe, signal);
+      signal.throwIfAborted();
+      if (token !== revision.current) return;
+      if (current.chainId !== safe.chainId || current.safe !== safe.safe)
+        throw new AppError("The fresh account check does not match the selected Safe.");
+      if (marker && !hasCurrentSendAgainSource(marker))
+        throw new AppError(
+          "This History snapshot changed. Return to History and choose the current record.",
+        );
+      const next =
+        current.nonce === safe.nonce ? prepared : buildSendProposal(current, selectedChain);
+      if (marker) assertSendAgainCall(marker.prefill, next);
       setSendProposalContext(next);
-      void inspect(next, undefined, "send");
+      await inspect(
+        next,
+        undefined,
+        "send",
+        undefined,
+        marker
+          ? () => {
+              if (hasCurrentSendAgainSource(marker)) return;
+              clearProposal();
+              setInspection(undefined);
+              throw new AppError(
+                "This History snapshot changed. Return to History and choose the current record.",
+              );
+            }
+          : undefined,
+      );
     } catch (failure) {
       if (
         asynchronous &&
@@ -2256,16 +2258,21 @@ export function App() {
             asynchronous.signal.reason.name === "AbortError"))
       )
         return;
-      invalidate(true);
-      setSendError(
-        sendAgainPrefill && failure instanceof AppError
+      const message = asynchronous
+        ? asynchronous.signal.aborted
+          ? "The account refresh took too long. Your input is unchanged."
+          : failure instanceof AppError
+            ? failure.message
+            : "Could not refresh this Safe. Your input is unchanged."
+        : sendAgainPrefill && failure instanceof AppError
           ? failure.message
           : sendToken
             ? "Check the token recipient and amount. Use a positive plain decimal within the observed token precision; mixed-case addresses need a valid checksum."
             : failure instanceof AppError
               ? failure.message
-              : "Check the transaction fields.",
-      );
+              : "Check the transaction fields.";
+      invalidate(true);
+      setSendError(message);
     }
   }
 

@@ -304,7 +304,7 @@ try {
             }
             if (!url.pathname.startsWith("/api/")) return route.continue();
             ledger.push({ method: request.method(), path: url.pathname + url.search });
-            assert.ok(ledger.length <= 12, `${engine}/${width} bounded API calls`);
+            assert.ok(ledger.length <= 13, `${engine}/${width} bounded API calls`);
             if (url.pathname === "/api/chains")
               return route.fulfill({
                 json: {
@@ -506,8 +506,19 @@ try {
           assert.equal(BigInt(`0x${edited.transaction.data.slice(-64)}`), 2000001n);
           assert.equal(
             ledger.length,
-            setupCalls + 3,
-            "Edited token Review adds only the ordinary inspection",
+            setupCalls + 4,
+            "Edited token Review adds one fresh Safe read and the ordinary inspection",
+          );
+          assert.deepEqual(
+            ledger.slice(setupCalls + 2).map((entry) => ({
+              method: entry.method,
+              path: new URL(entry.path, origin).pathname,
+            })),
+            [
+              { method: "GET", path: "/api/safe" },
+              { method: "POST", path: "/api/proposal/inspect" },
+            ],
+            "Editing removes source binding but keeps the one-read ordinary Review contract",
           );
           await page.getByTestId("edit-transaction").click();
           await page.getByTestId("cancel-transaction").click();
@@ -614,7 +625,7 @@ try {
           assert.equal(await page.getByTestId("send-again-provenance").count(), 0);
           assert.equal(
             ledger.length,
-            setupCalls + (width === 390 ? 6 : 8),
+            setupCalls + (width === 390 ? 7 : 9),
             "Only the explicit Review and scope-guard controls add API work",
           );
 
