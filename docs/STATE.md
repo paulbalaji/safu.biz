@@ -3,10 +3,10 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #93](https://github.com/paulbalaji/safu.biz/pull/93),
-source `1c50e1d42c4e7a286a8a18d7b901f976415ff208`, Worker
-`d3b26c2f-8b80-4eef-88bd-b630a50dc7e3`. It adds observed History export to
-browser-data portability from PR #91 and its fixture repair PR #92.
+The latest app rollout is [PR #94](https://github.com/paulbalaji/safu.biz/pull/94),
+source `5f83d28a421a689e3a78d47f5a61aaf98ce59160`, Worker
+`85279ee7-fd59-4810-baaa-25f518971f25`. It refines completed-quorum status copy
+and retains observed History export and browser-data portability.
 All seven reviewed PR and final
 exact-main checks passed. The earlier failed main was not deployed; its static
 response failure was reproduced and fixed, while a CLI child's missing exit
@@ -95,7 +95,7 @@ Both origins match built assets; live reads, eight Settings checks, protected
 runtime and both-engine cold/warm cache checks passed. Controlled local export
 journeys establish behavior; release asset equality establishes deployed lineage.
 
-## Local Review status refinement
+## Released Review status refinement
 
 A full-quorum Review calls its secondary collection section Approval files and
 omits the repeated automatic-status paragraph when the only next step is connecting
@@ -108,8 +108,37 @@ The full 1,064-test App suite, checks and build passed after integration. Both
 each, zero wallet/external/error activity and unchanged request budgets. The audit
 panel starts near 758/759 px on desktop and 1226 px on mobile, about 54 px earlier;
 these are panel positions, not first-screen action guarantees. A cohesive audit
-and action rail remains a separate workflow improvement. Protected CI, merge,
-deployment and live readback remain open for this refinement.
+and action rail remains a separate workflow improvement. PR #94 passed all seven
+PR/exact-main checks and the verified rollout above, including eight Settings
+GETs and both-engine zero-byte warm JS/CSS transfers.
+
+## Local unified audit and action rail
+
+Review combines its compact Audit, current block/threshold readiness and primary
+owner or execution action. Routine source labels move into actor disclosures;
+material exclusions and outcome warnings remain visible. Full-quorum recovered
+History-unverified evidence precedes execution; incomplete and queued Reviews
+retain the owner-action-before-evidence order. Secondary approval files and
+publication remain separate from authority.
+
+The integrated tree passes 1,070 App tests, full checks and build. Earlier
+both-engine activity campaigns passed 43 measurements / 389 API requests each.
+Corrective recovery Worker/Anvil execution, both-engine draft simulation and
+Chromium incomplete-owner layout campaigns passed with their original budgets.
+Independent corrective review found no P0–P2, conditional on source equality;
+root matched all twelve source files and sixteen built assets to those reports.
+Audit appears sooner, while the mobile primary action can appear later than its
+previous panel position. No first-screen action guarantee follows. CI, merge,
+deployment and live proof remain pending for this rail.
+
+## Account spend monitoring
+
+A $50 account-wide usage-spend email alert was created and read back on
+2026-10-18; the pre-existing $10 warning remains enabled. Cloudflare budget
+alerts are informational, exclude fixed subscriptions and do not cap charges.
+No account-wide automatic shutdown is configured. Safu keeps its 250 ms Worker
+CPU budget and bounded job admission/work/retention; a measured provider comparison
+and explicit spend-enforcement design remain open. See [storage costs](storage-costs.md).
 
 ## Released incoming History
 

@@ -81,6 +81,11 @@ async function reviewLayout(page: Page, proposal: SafeProposal) {
         execution &&
         evidence.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING,
       ),
+      ownerBeforeEvidence: Boolean(
+        owner &&
+        evidence &&
+        owner.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
       signedFieldsBeforeExecution: transactionFields.every((field) => {
         const element = document.querySelector(`[data-testid="review-${field}"]`);
         return Boolean(
@@ -295,8 +300,17 @@ export async function runRecoveryEvidenceWorkerBrowser(
       "Review transaction",
     );
     const approvalStatus = (await first.getByTestId("review-approval-status").textContent()) ?? "";
-    assert.match(approvalStatus, /2\s*\/\s*2/);
+    assert.match(approvalStatus, /current threshold is reached/i);
     assert.match(approvalStatus, /block/i);
+    assert.equal(
+      (
+        await first
+          .getByTestId("transaction-timeline")
+          .getByLabel("2 of 2 current-owner approvals")
+          .textContent()
+      )?.trim(),
+      "2/2",
+    );
     const optionalApproval = first.getByTestId("owner-approval-disclosure");
     const beforeOptional = api.length;
     await optionalApproval.locator("summary").click();
@@ -494,10 +508,16 @@ export async function runRecoveryEvidenceWorkerBrowser(
     await future.getByTestId("approval-queued").waitFor();
     assert.equal(await future.getByTestId("sign-proposal").isDisabled(), true);
     assert.equal(await future.getByTestId("simulate-execution").isDisabled(), true);
+    const futureLayout = await reviewLayout(future, input.futureEvidence.proposal);
     assert.equal(
-      (await reviewLayout(future, input.futureEvidence.proposal)).executionBeforeCollection,
+      futureLayout.executionBeforeCollection,
       false,
       "A historical quorum at a future nonce does not promote execution",
+    );
+    assert.equal(
+      futureLayout.ownerBeforeEvidence,
+      true,
+      "A queued proposal keeps its primary owner action before historical evidence",
     );
     assert.equal((await future.getByTestId("review-nonce").textContent())?.trim(), "1");
     await future.close();
@@ -510,10 +530,16 @@ export async function runRecoveryEvidenceWorkerBrowser(
     assert.ok((await excluded.textContent())?.includes(input.removedOwner));
     assert.match((await excluded.textContent()) ?? "", /Not a current owner; excluded/);
     assert.equal(await removed.getByTestId("simulate-execution").isDisabled(), true);
+    const removedLayout = await reviewLayout(removed, input.futureEvidence.proposal);
     assert.equal(
-      (await reviewLayout(removed, input.futureEvidence.proposal)).executionBeforeCollection,
+      removedLayout.executionBeforeCollection,
       false,
       "A matching nonce with an excluded former owner retains the owner-first flow",
+    );
+    assert.equal(
+      removedLayout.ownerBeforeEvidence,
+      true,
+      "An incomplete current quorum keeps its primary owner action before historical evidence",
     );
     assert.equal((await removed.getByTestId("review-nonce").textContent())?.trim(), "1");
     const currentDownload = removed.waitForEvent("download");

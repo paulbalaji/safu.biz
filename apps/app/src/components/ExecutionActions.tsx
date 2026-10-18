@@ -20,6 +20,7 @@ export interface ExecutionActionsProps {
   canExecute: boolean;
   busy: boolean;
   automatic?: boolean;
+  compact?: boolean | undefined;
   onSimulate: () => void;
   onExecute: () => void;
 }
@@ -35,6 +36,7 @@ export function ExecutionActions({
   canExecute,
   busy,
   automatic = false,
+  compact = false,
   onSimulate,
   onExecute,
 }: ExecutionActionsProps) {
@@ -48,7 +50,7 @@ export function ExecutionActions({
 
   return (
     <section
-      className="execution-actions"
+      className={`execution-actions${compact ? " execution-actions-compact" : ""}`}
       data-testid="execution-actions"
       aria-labelledby="execution-heading"
       aria-busy={busy || checking || waiting}
@@ -58,9 +60,11 @@ export function ExecutionActions({
           <p className="eyebrow">SUBMIT TRANSACTION</p>
           <h2 id="execution-heading">Execute with collected approvals</h2>
         </div>
-        <span className="execution-step">
-          {automatic ? "Automatic checks" : "Check, then submit"}
-        </span>
+        {!compact && (
+          <span className="execution-step">
+            {automatic ? "Automatic checks" : "Check, then submit"}
+          </span>
+        )}
       </div>
       {!automatic && (
         <p className="execution-description">

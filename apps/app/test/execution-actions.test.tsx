@@ -35,6 +35,19 @@ describe("automatic execution status", () => {
     expect(markup).not.toContain('data-testid="automatic-execution-status"');
   });
 
+  it("keeps the exact refusal and action while omitting the embedded automatic label", () => {
+    const markup = render({
+      compact: true,
+      disabledReason: "Connect a wallet to pay network fees. It does not need to be a Safe owner.",
+      onConnectWallet: connectWallet,
+    });
+
+    expect(markup).toContain("execution-actions-compact");
+    expect(markup).toContain("Connect a wallet to pay network fees.");
+    expect(markup).toContain("Connect wallet for fees");
+    expect(markup).not.toContain("Automatic checks");
+  });
+
   it.each([
     [
       "partial",

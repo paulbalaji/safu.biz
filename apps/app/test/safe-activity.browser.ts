@@ -922,6 +922,14 @@ async function review(page: Page) {
     ["2026-10-16T01:00:00Z", "2026-10-16T01:00:01.000Z", "2026-10-16T01:00:02.000Z"],
   );
   assert.equal(await timeline.getByText("Approval reported", { exact: true }).count(), 0);
+  assert.equal(await timeline.getByTestId("execution-actions").count(), 1);
+  assert.equal(await timeline.getByTestId("owner-approval").count(), 0);
+  assert.match(await timeline.getByTestId("review-approval-status").innerText(), /block 123/);
+  assert.match(
+    await timeline.getByTestId("review-approval-status").innerText(),
+    /current threshold is reached/,
+  );
+  assert.doesNotMatch(await timeline.getByTestId("review-approval-status").innerText(), /2 \/ 2/);
   assert.equal(
     await timeline.getByTitle(alice.address, { exact: true }).count(),
     2,
@@ -1166,6 +1174,12 @@ try {
               /Earlier transactions may change owners or the threshold/,
             );
             assert.equal(await page.getByTestId("approval-queued").count(), 1);
+            assert.match(
+              await timeline.getByTestId("review-approval-status").innerText(),
+              /is queued behind current Safe nonce/,
+            );
+            assert.equal(await timeline.getByTestId("owner-approval").count(), 1);
+            assert.equal(await timeline.getByTestId("execution-actions").count(), 0);
           }
           await revealExactTransactionFields(page);
           await Object.entries(cancellation.transaction).reduce<Promise<void>>(
@@ -1318,11 +1332,13 @@ try {
         const actions = document.querySelector("[data-testid=execution-actions]");
         const timeline = document.querySelector("[data-testid=transaction-timeline]");
         const publication = document.querySelector("[data-testid=publication-controls]");
-        if (!status || !meaning || !actions || !timeline || !publication)
+        const primary = document.querySelector("[data-testid=execution-connect-wallet]");
+        if (!status || !meaning || !actions || !timeline || !publication || !primary)
           throw new Error("Missing review regions");
         return {
           meaningY: meaning.getBoundingClientRect().top + scrollY,
           actionY: actions.getBoundingClientRect().top + scrollY,
+          primaryY: primary.getBoundingClientRect().top + scrollY,
           timelineY: timeline.getBoundingClientRect().top + scrollY,
           publicationY: publication.getBoundingClientRect().top + scrollY,
           statusBeforeAction: Boolean(
@@ -1331,28 +1347,29 @@ try {
           actionBeforePublication: Boolean(
             actions.compareDocumentPosition(publication) & Node.DOCUMENT_POSITION_FOLLOWING,
           ),
+          timelineContainsAction: timeline.contains(actions),
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       });
       assert.equal(geometry.overflow, false);
       assert.equal(geometry.statusBeforeAction, true);
       assert.equal(geometry.actionBeforePublication, true);
+      assert.equal(geometry.timelineContainsAction, true);
       assert.ok(
         geometry.actionY < geometry.publicationY,
         "The primary Safe action precedes auxiliary onchain publication",
       );
       assert.ok(
-        geometry.actionY < geometry.timelineY,
-        "Next action precedes the detailed audit log",
+        geometry.timelineY < geometry.actionY,
+        "Audit and readiness precede the primary action in one panel",
       );
-      if (width === 390)
-        assert.ok(
-          geometry.actionY < 1000,
-          "Default complete-quorum panel is above the previous 1413px baseline",
-        );
       assert.ok(
-        geometry.timelineY <= (width === 390 ? 1245 : 780),
-        "The eligible no-wallet status does not repeat the next step above the audit log",
+        geometry.timelineY <= (width === 390 ? 900 : 470),
+        "Audit begins next to the reviewed transaction before secondary controls",
+      );
+      assert.ok(
+        geometry.primaryY <= (width === 390 ? 1325 : 900),
+        "The primary action remains close to the audit evidence",
       );
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
@@ -1399,6 +1416,15 @@ try {
       assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
       assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
       assert.equal(
+        await page.getByTestId("transaction-timeline").getByTestId("owner-approval").count(),
+        1,
+      );
+      assert.equal(
+        await page.getByTestId("transaction-timeline").getByTestId("execution-actions").count(),
+        0,
+      );
+      assert.match(await page.getByTestId("review-approval-status").innerText(), /1 more/);
+      assert.equal(
         await page.getByRole("button", { name: "Simulate draft", exact: true }).isVisible(),
         true,
       );
@@ -1413,6 +1439,10 @@ try {
         1,
       );
       assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
+      assert.equal(
+        await page.getByTestId("transaction-timeline").getByTestId("execution-actions").count(),
+        1,
+      );
       assert.equal(
         await page.getByTestId("approval-files").isVisible(),
         true,

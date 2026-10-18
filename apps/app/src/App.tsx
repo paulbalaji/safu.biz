@@ -3802,6 +3802,18 @@ export function App() {
       />
     ) : null
   ) : null;
+  const reviewReadiness =
+    proposal && matchingInspection
+      ? approvalNonceRelation === "queued"
+        ? `Owner set checked at block ${matchingInspection.blockNumber}. Proposal nonce ${proposal.transaction.nonce} is queued behind current Safe nonce ${matchingInspection.nonce}.`
+        : approvalNonceRelation === "stale"
+          ? `Owner set checked at block ${matchingInspection.blockNumber}. Proposal nonce ${proposal.transaction.nonce} has been consumed; the Safe is at nonce ${matchingInspection.nonce}.`
+          : !matchingInspection.nonceMatches
+            ? `Owner set checked at block ${matchingInspection.blockNumber}. The account check reports inconsistent nonce evidence; refresh before execution.`
+            : quorumCollected
+              ? `Owner set checked at block ${matchingInspection.blockNumber}. The current threshold is reached.`
+              : `Owner set checked at block ${matchingInspection.blockNumber}. ${matchingInspection.threshold - executionSignatures.length} more current-owner ${matchingInspection.threshold - executionSignatures.length === 1 ? "approval is" : "approvals are"} required.`
+      : "Current owner approvals are not checked. Refresh the account check.";
   const collectionPanel = proposal ? (
     <ApprovalCollection
       key={proposal.safeTxHash}
@@ -3824,6 +3836,7 @@ export function App() {
       key="execution-actions"
       phase={executionPhase}
       automatic
+      compact
       disabledReason={executionBlocked}
       error={executionError}
       sender={wallet?.account}
@@ -5742,22 +5755,9 @@ export function App() {
                   aria-label="Transaction approvals and execution"
                   data-testid="review-actions"
                 >
-                  <p className="review-approval-status" data-testid="review-approval-status">
-                    {matchingInspection
-                      ? `${executionSignatures.length} / ${matchingInspection.threshold} current-owner approvals collected at block ${matchingInspection.blockNumber}.`
-                      : "Current owner approvals are not checked. Refresh the account check."}
-                    {matchingInspection &&
-                      !quorumCollected &&
-                      approvalNonceRelation === "queued" &&
-                      " This queued proposal cannot execute until its nonce is current."}
-                    {matchingInspection &&
-                      approvalNonceRelation === "stale" &&
-                      " This proposal's nonce has been consumed."}
-                  </p>
                   {quorumCollected ? recoveryPanel : null}
-                  {quorumCollected ? executionPanel : ownerPanel}
-                  {!quorumCollected ? recoveryPanel : null}
                   <TransactionTimeline
+                    compact
                     input={{
                       proposal,
                       source: activityReview,
@@ -5775,7 +5775,13 @@ export function App() {
                           }
                         : undefined
                     }
-                  />
+                  >
+                    <p className="review-approval-status" data-testid="review-approval-status">
+                      {reviewReadiness}
+                    </p>
+                    {quorumCollected ? executionPanel : ownerPanel}
+                  </TransactionTimeline>
+                  {!quorumCollected ? recoveryPanel : null}
                   {quorumCollected ? ownerPanel : null}
                   {collectionPanel}
                   {!quorumCollected ? executionPanel : null}

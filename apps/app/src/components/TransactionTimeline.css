@@ -135,7 +135,8 @@
 .transaction-timeline-actor > summary::-webkit-details-marker {
   display: none;
 }
-.transaction-timeline-actor > code {
+.transaction-timeline-actor > code,
+.transaction-timeline-actor > .transaction-timeline-actor-detail {
   display: block;
   overflow-wrap: anywhere;
   font-size: 10px;
@@ -143,4 +144,16 @@
 }
 .transaction-timeline-actor[open] > summary > .ui-icon {
   transform: rotate(180deg);
+}
+.transaction-timeline-compact > header {
+  margin-bottom: 10px;
+}
+.transaction-timeline-compact .transaction-timeline-event {
+  padding-bottom: 6px;
+}
+.transaction-timeline-compact .transaction-timeline-content {
+  gap: 0;
+}
+.transaction-timeline-compact .transaction-timeline-actor > summary {
+  min-height: 20px;
 }

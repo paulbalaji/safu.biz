@@ -14,15 +14,21 @@ const exactEventTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", tim
 export function TransactionTimeline({
   input,
   progress,
+  compact = false,
   children,
 }: {
   input: TimelineInput;
   progress?: { collected: number; threshold: number } | undefined;
+  compact?: boolean | undefined;
   children?: ReactNode;
 }) {
   const heading = useId();
   const events = transactionTimeline(input);
   function event(entry: TimelineEvent) {
+    const compactActorDetail =
+      compact &&
+      entry.actor !== undefined &&
+      (entry.detail === "Source record" || entry.detail === "Signature checked");
     const ownLabel =
       entry.ownApproval && entry.actor
         ? `Owner signature verified for ${entry.actor.slice(0, 6)}…${entry.actor.slice(-4)}.`
@@ -71,9 +77,19 @@ export function TransactionTimeline({
                 <Icon name="chevronDown" size={12} />
               </summary>
               <code>{entry.actor}</code>
+              {compactActorDetail && (
+                <small
+                  className="transaction-timeline-actor-detail"
+                  data-testid="compact-timeline-provenance"
+                >
+                  {entry.detail}
+                </small>
+              )}
             </details>
           )}
-          {entry.detail && <small className="transaction-timeline-detail">{entry.detail}</small>}
+          {entry.detail && !compactActorDetail && (
+            <small className="transaction-timeline-detail">{entry.detail}</small>
+          )}
           {entry.transactionHash && (
             <details className="transaction-timeline-hash">
               <summary>Transaction hash</summary>
@@ -86,7 +102,7 @@ export function TransactionTimeline({
   }
   return (
     <section
-      className="transaction-timeline"
+      className={`transaction-timeline${compact ? " transaction-timeline-compact" : ""}`}
       aria-labelledby={heading}
       data-testid="transaction-timeline"
     >

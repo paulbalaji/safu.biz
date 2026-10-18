@@ -204,15 +204,24 @@ the 24 browser cases now include zero, dust and large native balances.
       guards. Inspection found the completed-import Cancel capture was taken
       before the finally-state update; it does not establish a persistent bug.
       Publication visibility in that fixture does not establish production activation.
-      A local refinement removes the redundant no-wallet automatic-status paragraph
+      PR #94 removes the redundant no-wallet automatic-status paragraph
       and uses Approval files for a completed collection. Both engines passed all
       43 activity contexts with unchanged 389-call ledgers; the audit panel moves
       about 54 px earlier. The full 1,064-test App suite, checks and build passed.
-      Release gates and a cohesive audit/action rail remain open.
+      All seven PR/exact-main checks and both-origin asset, live-read, protected
+      runtime and two-engine warm-cache readbacks passed on source `5f83d28`,
+      Worker `85279ee7-fd59-4810-baaa-25f518971f25`. A cohesive audit/action rail
+      remains a separate improvement.
 - [ ] Consolidate Review's audit trail, readiness and primary action into one
       compact rail, with secondary file management and publication disclosed.
       Preserve natural mobile DOM order, all refusals and exact-data access.
-      Compare partial/full/queued/submitted/error journeys and keyboard recovery.
+      The integrated rail passes 1,070 App tests and full checks/build. Both-engine
+      activity fixtures cover 43 measurements / 389 requests each; corrective
+      recovery Worker/Anvil, draft simulation and incomplete-owner layout checks
+      passed. Independent review found and corrected recovery-warning ordering.
+      Root verified all twelve authored source and sixteen built asset hashes.
+      Audit now precedes the primary action; this moves the mobile action later,
+      so no first-screen action claim follows. CI, release and live proof remain.
 - [ ] When owner policy changes during Review, make the primary action return to
       Settings instead of offering a fee-payer connection that cannot unblock it.
       Preserve the policy refusal and require a new proposal/inspection. Cover
@@ -656,6 +665,38 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
+
+## Cost controls and typography
+
+- [x] Configure and read back a $50 account-wide Cloudflare usage-spend email
+      alert, preserving the existing $10 warning. These are informational alerts
+      per billing cycle, excluding fixed subscriptions; they do not enforce a
+      $50 total bill or suspend usage. No automatic account shutdown is active.
+- [ ] Measure Safu's actual usage and amplification before changing database
+      providers: job/admission requests, SQLite row reads/writes and alarms,
+      object-active duration, retained bytes, R2 operations and Worker CPU.
+      Compare current bounded consumers with PlanetScale Postgres PS-5 under
+      representative backfills and concurrency, including primary capacity,
+      connections, regional latency, backups, egress and failure recovery.
+      Safu currently uses SQLite-backed Durable Objects, not D1; their row rates
+      match D1, so this distinction does not eliminate metering risk. Do not claim
+      savings without a measured billable workload. See [storage costs](storage-costs.md).
+- [ ] Design a bounded Safu spend circuit breaker with an explicit accounting
+      scope, stale-metering policy and preserved offline recovery. Keep SQL work,
+      job admission, CPU and retention limits; include denied-request overhead
+      and other account products when assessing the $50 target. Budget email
+      notifications alone are not enforcement. Avoid disabling unrelated personal
+      projects as a side effect of a Safu safeguard.
+- [ ] Compare self-hosted open-font specimens on real Overview, Queue and Review
+      layouts before selecting a family. Initial licensed candidates are Geist
+      Sans/Mono and IBM Plex Sans/Mono; include current-font and accessibility
+      controls. Check O/0, I/l/1, exact addresses/amounts, tabular figures, disabled
+      code ligatures, fallback coverage, loading shifts and transferred bytes in
+      both browser engines. Keep third-party licenses and exact upstream pins.
+- [ ] Refine the common styling with readable small type, consistent weights,
+      focus/hover states and clearer interactive borders while preserving Safu's
+      green/cream/lime identity. Fix undefined font tokens and hardcoded font
+      shorthands through actual consumers, with dense mobile/desktop render checks.
 
 ## Onchain coordination and recovery
 
