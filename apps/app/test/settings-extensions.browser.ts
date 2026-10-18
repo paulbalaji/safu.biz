@@ -36,6 +36,7 @@ const modes = [
   "partial",
   "unavailable",
   "unsupported",
+  "version-mismatch",
   "error",
   "wrong-scope",
   "overview",
@@ -289,6 +290,15 @@ try {
                       reason: "unsupported_version",
                     },
                   });
+                if (mode === "version-mismatch")
+                  return route.fulfill({
+                    json: {
+                      ...identity,
+                      reportedVersion: "1.4.1",
+                      status: "unsupported",
+                      reason: "version_mismatch",
+                    },
+                  });
                 if (mode === "wrong-scope")
                   return route.fulfill({ json: { ...observation, safe: owner } });
                 return route.fulfill({ json: observation });
@@ -392,12 +402,18 @@ try {
               await panel.getByText("Extension check unavailable.").waitFor();
               assert(!(await panel.innerText()).includes("secret-provider-detail"));
               assert.equal(await panel.getByText("None observed", { exact: true }).count(), 0);
-            } else if (mode === "unavailable" || mode === "unsupported") {
+            } else if (
+              mode === "unavailable" ||
+              mode === "unsupported" ||
+              mode === "version-mismatch"
+            ) {
               await panel
                 .getByText(
                   mode === "unavailable"
                     ? /Extension observations are unavailable/
-                    : /reported layout is unsupported/,
+                    : mode === "version-mismatch"
+                      ? /different version.*Reload the account/
+                      : /reported layout is unsupported/,
                 )
                 .waitFor();
               assert.equal(await panel.getByText("None observed", { exact: true }).count(), 0);

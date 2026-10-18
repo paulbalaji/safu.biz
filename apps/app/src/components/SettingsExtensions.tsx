@@ -132,7 +132,9 @@ export function SettingsExtensions({
       )}
       {observation?.status === "unsupported" && (
         <p className="field-note">
-          This Safe’s reported layout is unsupported. No extension values are shown.
+          {observation.reason === "version_mismatch"
+            ? "This Safe now reports a different version. Reload the account before checking extensions."
+            : "This Safe’s reported layout is unsupported. No extension values are shown."}
         </p>
       )}
       {observation?.status === "unavailable" && (

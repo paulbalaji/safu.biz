@@ -32,6 +32,8 @@ pending work. Late responses cannot replace a different Safe or a newer read.
 A completed attempt is not repeated when a picker closes; explicit Refresh
 requests another observation. A failed refresh preserves the previous observation
 and labels it accordingly. Opening Overview does not request these fields.
+If the reported version differs from the loaded account, Settings withholds
+extension values and asks the user to reload the account state.
 
 After `pnpm build`, run `pnpm app:safe-extensions` for Chromium/WebKit checks at
 390 and 1280 pixels. `pnpm safe:extensions /tmp/safu-extensions.json` uses pinned

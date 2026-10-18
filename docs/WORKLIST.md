@@ -178,7 +178,7 @@ the 24 browser cases now include zero, dust and large native balances.
       release; mutation controls are a separate milestone. Implemented locally
       with seven RPCs, a five-second deadline, strict 4 KiB response and separate
       observation DTO. All eight owned Safe/SafeL2 fixtures passed 32 observations;
-      52 Chromium/WebKit mobile/desktop cases passed with 256 API requests and
+      56 Chromium/WebKit mobile/desktop cases passed with 272 API requests and
       zero wallet or external requests, including a held-read switch between
       different accounts and reported versions. Required checks and release
       gates remain. See [the observation boundary](safe-extensions.md).
