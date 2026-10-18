@@ -4,68 +4,14 @@ import { MAX_CALLDATA_BYTES, createProposal, type OwnerSignature } from "@safu/c
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import {
   RETAINED_IMPORT_LIMITS,
+  parseRetainedImportPageWithDigest,
   retainedPageReferenceSchema,
   type RetainedPageReference,
 } from "@safu/core/retained-imports";
-import { getAddress, zeroAddress, type Hex } from "viem";
+import { bytesToHex, getAddress, zeroAddress, type Hex } from "viem";
 import { retainedImportStorage } from "../src/retained-import-storage.js";
 import { RetainedImportController } from "../src/retained-imports.js";
-
-// Model the native storage API's generic reads; records intentionally remain
-// unknown so tests can exercise corrupt persisted data through the real adapter.
-class MemoryTransaction implements DurableObjectTransaction {
-  readonly records = new Map<string, unknown>();
-  readonly reads: string[][] = [];
-  readonly writes: string[][] = [];
-  transformRead: ((key: string, value: unknown) => unknown) | undefined;
-  alarm: number | null = null;
-  private readValue(key: string): unknown {
-    const value: unknown = structuredClone(this.records.get(key));
-    return this.transformRead ? this.transformRead(key, value) : value;
-  }
-  get<T>(key: string): Promise<T | undefined>;
-  get<T>(keys: string[]): Promise<Map<string, T>>;
-  async get<T>(key: string | string[]): Promise<T | undefined | Map<string, T>> {
-    this.reads.push(typeof key === "string" ? [key] : [...key]);
-    if (typeof key === "string") return this.readValue(key) as T | undefined;
-    return new Map(
-      key
-        .filter((entry) => this.records.has(entry))
-        .map((entry) => [entry, this.readValue(entry) as T]),
-    );
-  }
-  async list<T>(): Promise<Map<string, T>> {
-    return new Map([...this.records].map(([key, value]) => [key, structuredClone(value) as T]));
-  }
-  put<T>(key: string, value: T): Promise<void>;
-  put<T>(entries: Record<string, T>): Promise<void>;
-  async put(key: string | Record<string, unknown>, value?: unknown): Promise<void> {
-    this.writes.push(typeof key === "string" ? [key] : Object.keys(key));
-    for (const [entry, stored] of typeof key === "string" ? [[key, value]] : Object.entries(key)) {
-      if (typeof entry !== "string") throw new Error("Invalid fixture key");
-      this.records.set(entry, structuredClone(stored));
-    }
-  }
-  delete(key: string): Promise<boolean>;
-  delete(keys: string[]): Promise<number>;
-  async delete(key: string | string[]): Promise<boolean | number> {
-    return typeof key === "string"
-      ? this.records.delete(key)
-      : key.filter((entry) => this.records.delete(entry)).length;
-  }
-  rollback(): void {
-    throw new Error("Unexpected fixture rollback");
-  }
-  async getAlarm(): Promise<number | null> {
-    return this.alarm;
-  }
-  async setAlarm(at: number | Date): Promise<void> {
-    this.alarm = Number(at);
-  }
-  async deleteAlarm(): Promise<void> {
-    this.alarm = null;
-  }
-}
+import { MemoryRetainedDatabase, legacyStorage } from "./retained-import-storage-memory.js";
 
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" } as const;
 const now = Date.parse("2026-10-17T00:00:00Z");
@@ -173,8 +119,8 @@ function corruptCandidate(candidate: OwnerSignature, corruption: "signature" | "
 }
 
 async function fixture(sourcePage = page) {
-  const database = new MemoryTransaction();
-  const storage = retainedImportStorage({
+  const database = new MemoryRetainedDatabase();
+  const productStorage = retainedImportStorage({
     transaction: async (action) => {
       const before = structuredClone(database.records);
       try {
@@ -188,8 +134,9 @@ async function fixture(sourcePage = page) {
     setAlarm: (at) => database.setAlarm(at),
     deleteAlarm: () => database.deleteAlarm(),
   });
+  const storage = legacyStorage(database, productStorage);
   const controller = new RetainedImportController(
-    storage,
+    productStorage,
     { confirm: async () => true },
     () => now,
   );
@@ -223,6 +170,122 @@ async function fixture(sourcePage = page) {
   return { database, storage, post, read };
 }
 
+const encodedBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+function indexWithByteTotal<T extends Record<string, unknown>>(projection: T, recordBytes: number) {
+  let storedBytes = 1;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const next = encodedBytes({ ...projection, storedBytes }) + recordBytes;
+    if (next === storedBytes) return { ...projection, storedBytes };
+    storedBytes = next;
+  }
+  throw new Error("Test byte ledger did not converge");
+}
+
+async function installPageReadView(
+  database: MemoryRetainedDatabase,
+  key: string,
+  transformed: unknown,
+  accepted: boolean,
+) {
+  const storedCaptureKey = `retained-imports:capture:${captureId}`,
+    originalCapture = await database.get<Record<string, unknown>>(storedCaptureKey),
+    originalIndex = await database.get<Record<string, unknown>>("retained-imports:index:v2");
+  if (!originalCapture || !originalIndex) throw new Error("Missing transformed read fixture");
+  const pages = originalCapture.pages;
+  if (!Array.isArray(pages)) throw new Error("Missing transformed page metadata");
+  const nextPages = pages.map(async (entry) => {
+    if (!entry || typeof entry !== "object" || entry.kind !== "pending" || entry.offset !== 0)
+      return entry;
+    const next = { ...entry, recordBytes: encodedBytes(transformed) };
+    if (!accepted) return next;
+    const reference = retainedPageReferenceSchema.parse(transformed),
+      proposals = new Map(
+        [selected, neighbor].map(
+          (savedProposal) => [savedProposal.safeTxHash, savedProposal] as const,
+        ),
+      );
+    const referenceDigest = bytesToHex(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(reference))),
+      ),
+    );
+    return parseRetainedImportPageWithDigest({
+      ...reference,
+      rows: reference.rows.map((row) => {
+        const savedProposal = proposals.get(row.proposal);
+        if (!savedProposal) throw new Error("Missing transformed proposal fixture");
+        return { ...row, proposal: savedProposal };
+      }),
+    }).then(({ digest, byteLength }) => ({
+      ...next,
+      digest,
+      referenceDigest,
+      pageBytes: byteLength,
+    }));
+  });
+  const resolvedPages = await Promise.all(nextPages),
+    nextCapture = { ...originalCapture, pages: resolvedPages },
+    captures = originalIndex.captures;
+  if (!Array.isArray(captures)) throw new Error("Missing transformed capture index");
+  const nextCaptures = captures.map((entry) =>
+    entry && typeof entry === "object" && entry.captureId === captureId
+      ? {
+          ...entry,
+          recordBytes: encodedBytes(nextCapture),
+          pageRecordsBytes: resolvedPages.reduce(
+            (total, pageMetadata) =>
+              total +
+              (pageMetadata &&
+              typeof pageMetadata === "object" &&
+              typeof pageMetadata.recordBytes === "number"
+                ? pageMetadata.recordBytes
+                : 0),
+            0,
+          ),
+        }
+      : entry,
+  );
+  const projection = {
+      schemaVersion: originalIndex.schemaVersion,
+      scope: originalIndex.scope,
+      captures: nextCaptures,
+      proposals: originalIndex.proposals,
+    },
+    proposals = Array.isArray(originalIndex.proposals) ? originalIndex.proposals : [],
+    recordBytes =
+      nextCaptures.reduce(
+        (total, entry) =>
+          total +
+          (entry && typeof entry === "object" && typeof entry.recordBytes === "number"
+            ? entry.recordBytes
+            : 0) +
+          (entry && typeof entry === "object" && typeof entry.pageRecordsBytes === "number"
+            ? entry.pageRecordsBytes
+            : 0),
+        0,
+      ) +
+      proposals.reduce(
+        (total, entry) =>
+          total +
+          (entry && typeof entry === "object" && typeof entry.proposalBytes === "number"
+            ? entry.proposalBytes
+            : 0) +
+          (entry && typeof entry === "object" && typeof entry.observationsBytes === "number"
+            ? entry.observationsBytes
+            : 0),
+        0,
+      ),
+    nextIndex = indexWithByteTotal(projection, recordBytes);
+  database.transformRead = (recordKey, value) =>
+    recordKey === key
+      ? transformed
+      : recordKey === storedCaptureKey
+        ? nextCapture
+        : recordKey === "retained-imports:index:v2"
+          ? nextIndex
+          : value;
+}
+
 function calldataSamples(): Hex[] {
   let seed = 0x7a31c45d;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
@@ -240,53 +303,83 @@ function candidateCases() {
     candidate = { owner: "0xaBcDefabcdefABcDefabcdefabCdefABcDef1234", signature };
   let seed = 0x9e3779b9;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
-  const cases: { name: string; value(): unknown; accepted: boolean }[] = Array.from(
-    { length: 257 },
-    (_, count) => {
-      const candidates = Array.from({ length: count }, () => ({
-        owner: `0x${next().toString(16).padStart(40, "0")}`,
-        signature,
-      }));
-      return { name: `count-${count}`, value: () => structuredClone(candidates), accepted: true };
-    },
+  const cases: {
+    name: string;
+    value(): unknown;
+    snapshotAccepted: boolean;
+    publicAccepted: boolean;
+  }[] = Array.from({ length: 257 }, (_, count) => {
+    const candidates = Array.from({ length: count }, () => ({
+      owner: `0x${next().toString(16).padStart(40, "0")}`,
+      signature,
+    }));
+    return {
+      name: `count-${count}`,
+      value: () => structuredClone(candidates),
+      snapshotAccepted: true,
+      publicAccepted: true,
+    };
+  });
+  const add = (
+    name: string,
+    value: () => unknown,
+    snapshotAccepted = true,
+    publicAccepted = snapshotAccepted,
+  ) => cases.push({ name, value: () => [value()], snapshotAccepted, publicAccepted });
+  add("mixed owner case", () => ({ ...candidate }), true, false);
+  add(
+    "uppercase signature",
+    () => ({
+      ...candidate,
+      signature: signature.toUpperCase().replace("0X", "0x"),
+    }),
+    true,
+    false,
   );
-  const add = (name: string, value: () => unknown, accepted = true) =>
-    cases.push({ name, value: () => [value()], accepted });
-  add("mixed owner case", () => ({ ...candidate }));
-  add("uppercase signature", () => ({
-    ...candidate,
-    signature: signature.toUpperCase().replace("0X", "0x"),
-  }));
-  add("reversed keys", () => ({ signature, owner: candidate.owner }));
-  add("hidden toJSON", () =>
-    Object.defineProperty({ ...candidate }, "toJSON", { value: () => "💩" }),
+  add("reversed keys", () => ({ signature, owner: candidate.owner }), true, false);
+  add(
+    "hidden toJSON",
+    () => Object.defineProperty({ ...candidate }, "toJSON", { value: () => "💩" }),
+    true,
+    false,
   );
   add("enumerable toJSON", () => ({ ...candidate, toJSON: () => "💩" }), false);
-  add("symbol key", () => ({ ...candidate, [Symbol("hidden")]: "💩" }));
-  add("accessor", () =>
-    Object.defineProperties(
-      {},
-      {
-        owner: { get: () => candidate.owner, enumerable: true },
-        signature: { value: signature, enumerable: true },
-      },
-    ),
+  add("symbol key", () => ({ ...candidate, [Symbol("hidden")]: "💩" }), true, false);
+  add(
+    "accessor",
+    () =>
+      Object.defineProperties(
+        {},
+        {
+          owner: { get: () => candidate.owner, enumerable: true },
+          signature: { value: signature, enumerable: true },
+        },
+      ),
+    true,
+    false,
   );
-  add("hidden owner", () =>
-    Object.defineProperty({ ...candidate }, "owner", { enumerable: false }),
+  add(
+    "hidden owner",
+    () => Object.defineProperty({ ...candidate }, "owner", { enumerable: false }),
+    true,
+    false,
   );
-  add("frozen", () => Object.freeze({ ...candidate }));
-  add("null prototype", () => Object.assign(Object.create(null), candidate));
+  add("frozen", () => Object.freeze({ ...candidate }), true, false);
+  add("null prototype", () => Object.assign(Object.create(null), candidate), true, false);
   add(
     "inherited toJSON",
     () => Object.assign(Object.create({ toJSON: () => "💩" }), candidate),
     false,
   );
-  add("hidden inherited toJSON", () =>
-    Object.assign(
-      Object.create(Object.defineProperty({}, "toJSON", { value: () => "💩" })),
-      candidate,
-    ),
+  add(
+    "hidden inherited toJSON",
+    () =>
+      Object.assign(
+        Object.create(Object.defineProperty({}, "toJSON", { value: () => "💩" })),
+        candidate,
+      ),
+    true,
+    false,
   );
   add("extra key", () => ({ ...candidate, extra: "💩" }), false);
   add("zero owner", () => ({ ...candidate, owner: zeroAddress }), false);
@@ -317,7 +410,8 @@ function candidateCases() {
   cases.push({
     name: "too many",
     value: () => Array.from({ length: 257 }, () => ({ ...candidate })),
-    accepted: false,
+    snapshotAccepted: false,
+    publicAccepted: false,
   });
   cases.push({
     name: "aliased",
@@ -325,7 +419,8 @@ function candidateCases() {
       const shared = { ...candidate };
       return [shared, shared];
     },
-    accepted: true,
+    snapshotAccepted: true,
+    publicAccepted: false,
   });
   return cases;
 }
@@ -338,13 +433,17 @@ function metadataCases() {
   };
   let seed = 0x4c31a29f;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
-  const cases: { name: string; value(): unknown; accepted: boolean }[] = [0, 1, 255, 256].map(
-    (count) => ({
-      name: `count-${count}`,
-      value: () => Array.from({ length: count }, () => ({ ...canonical })),
-      accepted: true,
-    }),
-  );
+  const cases: {
+    name: string;
+    value(): unknown;
+    snapshotAccepted: boolean;
+    publicAccepted: boolean;
+  }[] = [0, 1, 255, 256].map((count) => ({
+    name: `count-${count}`,
+    value: () => Array.from({ length: count }, () => ({ ...canonical })),
+    snapshotAccepted: true,
+    publicAccepted: true,
+  }));
   for (let index = 0; index < 80; index++) {
     const owner = `0x${Array.from({ length: 5 }, () => next().toString(16).padStart(8, "0")).join("")}`,
       signatureHash = `0x${next().toString(16).padStart(64, "0")}`;
@@ -358,11 +457,17 @@ function metadataCases() {
             index % 2 === 0 ? "2026-10-17T05:30:00+05:30" : "2026-10-16T16:00:00-08:00",
         },
       ],
-      accepted: true,
+      snapshotAccepted: true,
+      publicAccepted: true,
     });
   }
-  const add = (name: string, value: () => unknown, accepted = true) =>
-    cases.push({ name, value: () => [value()], accepted });
+  const add = (name: string, value: () => unknown, snapshotAccepted = true) =>
+    cases.push({
+      name,
+      value: () => [value()],
+      snapshotAccepted,
+      publicAccepted: snapshotAccepted,
+    });
   add("uppercase hash", () => ({
     ...canonical,
     signatureHash: canonical.signatureHash.toUpperCase().replace("0X", "0x"),
@@ -403,26 +508,44 @@ function metadataCases() {
   cases.push({
     name: "too many",
     value: () => Array.from({ length: 257 }, () => ({ ...canonical })),
-    accepted: false,
+    snapshotAccepted: false,
+    publicAccepted: false,
   });
   return cases;
 }
 
 describe("retained proposal storage validation boundaries", () => {
-  it.each(candidateCases())("matches the unchanged public reader for $name", async (test) => {
+  it("records the intentional hard-cut from snapshot candidate tolerance to the public schema", () => {
+    expect(
+      candidateCases()
+        .filter(({ snapshotAccepted, publicAccepted }) => snapshotAccepted !== publicAccepted)
+        .map(({ name }) => name),
+    ).toEqual([
+      "mixed owner case",
+      "uppercase signature",
+      "reversed keys",
+      "hidden toJSON",
+      "symbol key",
+      "accessor",
+      "hidden owner",
+      "frozen",
+      "null prototype",
+      "hidden inherited toJSON",
+      "aliased",
+    ]);
+    expect(
+      metadataCases().filter(
+        ({ snapshotAccepted, publicAccepted }) => snapshotAccepted !== publicAccepted,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each(candidateCases())("matches the shared public reader for $name", async (test) => {
     const f = await fixture(pageWithApprovals),
       key = `retained-imports:page:${captureId}:pending:0`;
-    const frozen = (value: unknown) => {
-      if (value && typeof value === "object") {
-        expect(Object.isFrozen(value)).toBe(true);
-        for (const child of Object.values(value)) frozen(child);
-      }
-    };
-    f.database.transformRead = (recordKey, value) => {
-      if (recordKey !== key) return value;
-      const stored = retainedPageReferenceSchema.parse(value),
-        candidates = test.value();
-      return {
+    const stored = retainedPageReferenceSchema.parse(await f.database.get(key)),
+      candidates = test.value(),
+      transformed = {
         ...stored,
         rows: stored.rows.map((row, index) =>
           index === 0
@@ -433,73 +556,48 @@ describe("retained proposal storage validation boundaries", () => {
               }
             : row,
         ),
-      };
-    };
-    const result = async (atomic: boolean) => {
-      try {
-        const state = atomic
-          ? await f.storage.atomic((values) => values.read())
-          : await f.storage.read();
-        if (atomic) frozen(state);
-        const json = JSON.stringify({ state, label: 'é中💩\ud800\n"\\' });
-        expect(new TextEncoder().encode(json).byteLength).toBe(Buffer.byteLength(json));
-        return { accepted: true, json };
-      } catch {
-        return { accepted: false };
-      }
-    };
-    const reference = await result(false),
-      snapshot = await result(true);
-    expect(reference.accepted, test.name).toBe(test.accepted);
-    expect(snapshot, test.name).toEqual(reference);
+      },
+      expected = retainedPageReferenceSchema.safeParse(transformed).success;
+    expect(expected, `${test.name} explicit public acceptance`).toBe(test.publicAccepted);
+    await installPageReadView(f.database, key, transformed, expected);
+    const result = await f.read(`/captures/${captureId}?kind=pending&offset=0`);
+    expect(result.ok, test.name).toBe(expected);
   });
 
   it.each(metadataCases())("matches full public metadata validation for $name", async (test) => {
     const f = await fixture(pageWithMetadata),
       key = `retained-imports:page:${captureId}:pending:0`;
-    f.database.transformRead = (recordKey, value) => {
-      if (recordKey !== key) return value;
-      const stored = retainedPageReferenceSchema.parse(value),
-        metadata = test.value();
-      return {
+    const stored = retainedPageReferenceSchema.parse(await f.database.get(key)),
+      metadata = test.value(),
+      transformed = {
         ...stored,
         rows: stored.rows.map((row, index) =>
           index === 0 ? { ...row, source: { ...row.source, approvalMetadata: metadata } } : row,
         ),
       };
-    };
-    const result = async (atomic: boolean) => {
-      try {
-        const state = atomic
-          ? await f.storage.atomic((values) => values.read())
-          : await f.storage.read();
-        const json = JSON.stringify(state);
-        return { accepted: true, json };
-      } catch {
-        return { accepted: false };
-      }
-    };
-    const reference = await result(false),
-      snapshot = await result(true);
-    expect(reference.accepted, test.name).toBe(test.accepted);
-    expect(snapshot, test.name).toEqual(reference);
+    const expected = retainedPageReferenceSchema.safeParse(transformed).success;
+    expect(expected, `${test.name} explicit public acceptance`).toBe(test.publicAccepted);
+    await installPageReadView(f.database, key, transformed, expected);
+    const result = await f.read(`/captures/${captureId}?kind=pending&offset=0`);
+    expect(result.ok, test.name).toBe(expected);
   });
 
   it("keeps strict source validation on the optimized snapshot path", async () => {
     const f = await fixture(pageWithMetadata),
       key = `retained-imports:page:${captureId}:pending:0`;
-    f.database.transformRead = (recordKey, value) => {
-      if (recordKey !== key) return value;
-      const stored = retainedPageReferenceSchema.parse(value);
-      return {
+    const stored = retainedPageReferenceSchema.parse(await f.database.get(key));
+    await installPageReadView(
+      f.database,
+      key,
+      {
         ...stored,
         rows: stored.rows.map((row, index) =>
           index === 0 ? { ...row, source: { ...row.source, extra: true } } : row,
         ),
-      };
-    };
-    await expect(f.storage.read()).rejects.toThrow();
-    await expect(f.storage.atomic((values) => values.read())).rejects.toThrow();
+      },
+      false,
+    );
+    expect((await f.read(`/captures/${captureId}?kind=pending&offset=0`)).ok).toBe(false);
   });
 
   it.each(["owner", "hash", "date", "toJSON"])(
@@ -527,46 +625,26 @@ describe("retained proposal storage validation boundaries", () => {
     },
   );
 
-  it("normalizes changed lowercase metadata and preserves the exact aggregate limit", async () => {
-    const f = await fixture(pageWithMetadata);
-    await f.storage.atomic(async (values) => {
-      const state = await values.read(),
-        changed = structuredClone(state),
-        entry = changed?.captures[0]?.pages[0]?.page.rows[0]?.source.approvalMetadata?.[0];
-      if (!changed || !entry) throw new Error("Missing changed metadata fixture");
-      entry.owner = metadataOwner.toLowerCase() as typeof entry.owner;
-      await values.write(changed);
+  it("normalizes incoming lowercase metadata and rejects byte-ledger drift", async () => {
+    const input = structuredClone(pageWithMetadata),
+      entry = input.rows[0]?.source.approvalMetadata?.[0];
+    if (!entry) throw new Error("Missing metadata fixture");
+    entry.owner = metadataOwner.toLowerCase() as typeof entry.owner;
+    const f = await fixture(input),
+      response = await f.read(`/captures/${captureId}?kind=pending&offset=0`),
+      body = (await response.json()) as { page?: typeof input };
+    expect(response.status).toBe(200);
+    expect(body.page?.rows[0]?.source.approvalMetadata?.[0]?.owner).toBe(metadataOwner);
+    const index = await f.database.get<Record<string, unknown>>("retained-imports:index:v2");
+    if (!index || typeof index.storedBytes !== "number") throw new Error("Missing byte ledger");
+    f.database.records.set("retained-imports:index:v2", {
+      ...index,
+      storedBytes: index.storedBytes + 1,
     });
-    expect(
-      (await f.storage.read())?.captures[0]?.pages[0]?.page.rows[0]?.source.approvalMetadata?.[0]
-        ?.owner,
-    ).toBe(metadataOwner);
-    await f.storage.atomic(async (values) => {
-      const state = await values.read();
-      if (!state) throw new Error("Missing aggregate metadata fixture");
-      const remaining =
-        RETAINED_IMPORT_LIMITS.storedBytes -
-        Buffer.byteLength(JSON.stringify({ ...state, padding: "" }));
-      const exact = { ...state, padding: "x".repeat(remaining) };
-      expect(Buffer.byteLength(JSON.stringify(exact))).toBe(RETAINED_IMPORT_LIMITS.storedBytes);
-      await values.write(exact);
-    });
-    const before = structuredClone(f.database.records);
-    await expect(
-      f.storage.atomic(async (values) => {
-        const state = await values.read();
-        if (!state) throw new Error("Missing aggregate metadata fixture");
-        const remaining =
-          RETAINED_IMPORT_LIMITS.storedBytes -
-          Buffer.byteLength(JSON.stringify({ ...state, padding: "" }));
-        const oversized = { ...state, padding: "x".repeat(remaining + 1) };
-        await values.write(oversized);
-      }),
-    ).rejects.toThrow("storage limit");
-    expect(f.database.records).toEqual(before);
+    expect((await f.read(`/captures/${captureId}`)).ok).toBe(false);
   });
 
-  it("isolates a snapshot from candidate arrays shared across batch Map page values", async () => {
+  it("serializes aliased candidate arrays into an isolated public response", async () => {
     const f = await fixture(pageWithApprovals),
       history = {
         ...pageWithApprovals,
@@ -587,10 +665,9 @@ describe("retained proposal storage validation boundaries", () => {
       return [shared, shared];
     };
     let shared = candidates();
-    f.database.transformRead = (key, value) => {
-      if (!key.startsWith("retained-imports:page:")) return value;
-      const stored = retainedPageReferenceSchema.parse(value);
-      return {
+    const key = `retained-imports:page:${captureId}:pending:0`,
+      stored = retainedPageReferenceSchema.parse(await f.database.get(key)),
+      transformed = {
         ...stored,
         rows: stored.rows.map((row) => ({
           ...row,
@@ -598,24 +675,17 @@ describe("retained proposal storage validation boundaries", () => {
           examinedApprovals: shared.length,
         })),
       };
-    };
-    const reference = JSON.stringify(await f.storage.read());
-    shared = candidates();
-    const snapshot = await f.storage.atomic((values) => values.read()),
-      before = JSON.stringify(snapshot),
-      row = snapshot?.captures[0]?.pages[0]?.page.rows[0],
-      candidate = row?.approvalCandidates[0];
-    if (!snapshot || !row || !candidate) throw new Error("Missing aliased snapshot");
-    expect(before).toBe(reference);
-    expect(Object.isFrozen(row.approvalCandidates)).toBe(true);
-    expect(Object.isFrozen(candidate)).toBe(true);
-    expect(() => {
-      candidate.signature = "0x";
-    }).toThrow();
-    shared.splice(0, shared.length, { ...candidate, owner: neighbor.transaction.to });
-    expect(JSON.stringify(snapshot)).toBe(before);
+    await installPageReadView(f.database, key, transformed, true);
+    const response = await f.read(`/captures/${captureId}?kind=pending&offset=0`),
+      before = await response.text();
+    expect(response.status).toBe(200);
+    const candidate = shared[0];
+    if (!candidate) throw new Error("Missing aliased candidate");
+    const laterOwner = "0x3333333333333333333333333333333333333333";
+    shared.splice(0, shared.length, { ...candidate, owner: laterOwner });
+    expect(before).toContain(candidate.owner);
+    expect(before).not.toContain(laterOwner);
     expect(Buffer.byteLength(before)).toBe(new TextEncoder().encode(before).byteLength);
-    expect(f.database.records.size).toBe(6);
   });
 
   it("reads only selected validated metadata for the write preflight", async () => {
@@ -630,14 +700,14 @@ describe("retained proposal storage validation boundaries", () => {
       state: "partial",
     });
     expect(f.database.reads).toEqual([
-      ["retained-imports:index:v1"],
+      ["retained-imports:index:v2"],
       [`retained-imports:capture:${captureId}`],
     ]);
     expect(f.database.writes).toEqual([]);
     expect(f.database.records).toEqual(before);
     f.database.reads.length = 0;
     expect(await f.storage.captureFence("00000000-0000-4000-8000-000000000099")).toBeUndefined();
-    expect(f.database.reads).toEqual([["retained-imports:index:v1"]]);
+    expect(f.database.reads).toEqual([["retained-imports:index:v2"]]);
   });
 
   it.each(["key", "scope", "generation", "state", "expiry", "missing", "index"])(
@@ -649,7 +719,7 @@ describe("retained proposal storage validation boundaries", () => {
       if (!metadata) throw new Error("Missing fence metadata fixture");
       if (corruption === "missing") f.database.records.delete(key);
       else if (corruption === "index")
-        f.database.records.set("retained-imports:index:v1", { malformed: true });
+        f.database.records.set("retained-imports:index:v2", { malformed: true });
       else
         f.database.records.set(key, {
           ...metadata,
@@ -664,9 +734,9 @@ describe("retained proposal storage validation boundaries", () => {
       f.database.writes.length = 0;
       expect(
         (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page })).status,
-      ).toBe(["key", "scope", "missing"].includes(corruption) ? 503 : 400);
+      ).toBe(corruption === "index" ? 400 : 503);
       expect(f.database.reads.flat()).toEqual(
-        corruption === "index" ? ["retained-imports:index:v1"] : ["retained-imports:index:v1", key],
+        corruption === "index" ? ["retained-imports:index:v2"] : ["retained-imports:index:v2", key],
       );
       expect(f.database.writes).toEqual([]);
       expect(f.database.records).toEqual(before);
@@ -688,7 +758,7 @@ describe("retained proposal storage validation boundaries", () => {
     f.database.writes.length = 0;
     expect(
       (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page })).status,
-    ).toBe(400);
+    ).toBe(503);
     expect(f.database.reads.flat()).toContain(`retained-imports:proposal:${selected.safeTxHash}`);
     expect(f.database.writes).toEqual([]);
     expect(f.database.records).toEqual(before);
@@ -715,11 +785,9 @@ describe("retained proposal storage validation boundaries", () => {
     },
   );
 
-  it.each(
-    ["empty", "maximum"].flatMap((calldata) => ["x", "💩"].map((unit) => ({ calldata, unit }))),
-  )(
-    "preserves the exact aggregate byte boundary with $calldata calldata and $unit padding",
-    async ({ calldata, unit }) => {
+  it.each(["empty", "maximum"])(
+    "rejects byte-ledger drift with $calldata calldata",
+    async (calldata) => {
       const canonical = createProposal({
         ...scope,
         transaction: {
@@ -733,39 +801,14 @@ describe("retained proposal storage validation boundaries", () => {
           index === 0 ? { ...row, proposal: canonical } : row,
         ),
       });
-      await f.storage.atomic(async (values) => {
-        const state = await values.read();
-        if (!state) throw new Error("Missing aggregate limit fixture");
-        const remaining =
-          RETAINED_IMPORT_LIMITS.storedBytes -
-          Buffer.byteLength(JSON.stringify({ ...state, padding: "" }));
-        const unitBytes = Buffer.byteLength(unit);
-        const padding =
-          unit.repeat(Math.floor(remaining / unitBytes)) + "x".repeat(remaining % unitBytes);
-        const exact = { ...state, padding };
-        expect(Buffer.byteLength(JSON.stringify(exact))).toBe(RETAINED_IMPORT_LIMITS.storedBytes);
-        await values.write(exact);
+      const index = await f.database.get<Record<string, unknown>>("retained-imports:index:v2");
+      if (!index || typeof index.storedBytes !== "number") throw new Error("Missing byte ledger");
+      expect(index.storedBytes).toBeLessThanOrEqual(RETAINED_IMPORT_LIMITS.storedBytes);
+      f.database.records.set("retained-imports:index:v2", {
+        ...index,
+        storedBytes: index.storedBytes + 1,
       });
-      const before = structuredClone(f.database.records);
-      await expect(
-        f.storage.atomic(async (values) => {
-          const state = await values.read();
-          if (!state) throw new Error("Missing aggregate limit fixture");
-          const remaining =
-            RETAINED_IMPORT_LIMITS.storedBytes -
-            Buffer.byteLength(JSON.stringify({ ...state, padding: "" }));
-          const unitBytes = Buffer.byteLength(unit);
-          const padding =
-            unit.repeat(Math.floor(remaining / unitBytes)) +
-            "x".repeat((remaining % unitBytes) + 1);
-          const oversized = { ...state, padding };
-          expect(Buffer.byteLength(JSON.stringify(oversized))).toBe(
-            RETAINED_IMPORT_LIMITS.storedBytes + 1,
-          );
-          await values.write(oversized);
-        }),
-      ).rejects.toThrow("storage limit");
-      expect(f.database.records).toEqual(before);
+      expect((await f.read(`/transactions/${canonical.safeTxHash}`)).ok).toBe(false);
     },
   );
 
@@ -826,10 +869,7 @@ describe("retained proposal storage validation boundaries", () => {
     expect((await f.read(`/transactions/${selected.safeTxHash}`)).ok).toBe(false);
   });
 
-  it("still normalizes valid write calldata and rejects invalid write address checksums", async () => {
-    const f = await fixture();
-    const state = await f.storage.read();
-    if (!state) throw new Error("Missing write validation fixture");
+  it("still normalizes valid incoming calldata and rejects invalid write address checksums", async () => {
     const mixedCase = getAddress("0xabcdefabcdefabcdefabcdefabcdefabcdef1234");
     const valid = createProposal({
       ...scope,
@@ -841,25 +881,25 @@ describe("retained proposal storage validation boundaries", () => {
         data: "0xabcdef",
       },
     });
-    await f.storage.write({
-      ...state,
-      proposals: [{ ...valid, transaction: { ...valid.transaction, data: "0xABCDEF" } }],
-    });
-    expect((await f.storage.read())?.proposals).toEqual([valid]);
+    const validPage = structuredClone(page);
+    const validRow = validPage.rows[0];
+    if (!validRow) throw new Error("Missing valid write row");
+    validRow.proposal = { ...valid, transaction: { ...valid.transaction, data: "0xABCDEF" } };
+    const f = await fixture(validPage);
+    expect((await f.read(`/transactions/${valid.safeTxHash}`)).status).toBe(200);
     const invalid = structuredClone(valid);
     const candidate = { owner: mixedCase, signature: "0x" } satisfies OwnerSignature;
     corruptCandidate(candidate, "checksum");
     invalid.transaction.to = candidate.owner;
-    const before = structuredClone(f.database.records);
-    await expect(f.storage.write({ ...state, proposals: [invalid] })).rejects.toThrow();
-    expect(f.database.records).toEqual(before);
-    await expect(
-      f.storage.atomic(async (values) => {
-        const original = await values.read();
-        if (!original) throw new Error("Missing changed checksum fixture");
-        await values.write({ ...original, proposals: [invalid] });
-      }),
-    ).rejects.toThrow();
+    const before = structuredClone(f.database.records),
+      invalidPage = structuredClone(page);
+    const invalidRow = invalidPage.rows[0];
+    if (!invalidRow) throw new Error("Missing invalid write row");
+    invalidRow.proposal = invalid;
+    expect(
+      (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page: invalidPage }))
+        .status,
+    ).toBe(400);
     expect(f.database.records).toEqual(before);
   });
 
@@ -870,10 +910,13 @@ describe("retained proposal storage validation boundaries", () => {
     expect((await f.post(`/internal/captures/${captureId}/seal`, { generation: 0 })).status).toBe(
       200,
     );
-    expect(f.database.writes.flat()).toEqual([`retained-imports:capture:${captureId}`]);
-    // Authorization loads the graph once; subsequent scheduling only reads metadata.
+    expect(f.database.writes.flat()).toEqual([
+      `retained-imports:capture:${captureId}`,
+      "retained-imports:index:v2",
+    ]);
+    // Sealing does not load immutable page or proposal bodies.
     const shardReads = f.database.reads.flat().filter((key) => /:(page|proposal):/.test(key));
-    expect(shardReads).toHaveLength(3);
+    expect(shardReads).toHaveLength(0);
     expect((await f.read(`/transactions/${selected.safeTxHash}`)).status).toBe(200);
   });
 
@@ -890,8 +933,11 @@ describe("retained proposal storage validation boundaries", () => {
         .status,
     ).toBe(200);
     expect(f.database.writes.flat()).toEqual([
-      `retained-imports:capture:${captureId}`,
       `retained-imports:page:${captureId}:history:0`,
+      `retained-imports:observations:${selected.safeTxHash}`,
+      `retained-imports:observations:${neighbor.safeTxHash}`,
+      `retained-imports:capture:${captureId}`,
+      "retained-imports:index:v2",
     ]);
     f.database.writes.length = 0;
     expect(
@@ -917,23 +963,26 @@ describe("retained proposal storage validation boundaries", () => {
     expect(f.database.records).toEqual(before);
   });
 
-  it("writes cloned changed shards even when their storage key is unchanged", async () => {
+  it("writes a new observation shard without mutating the existing page", async () => {
     const f = await fixture(pageWithApprovals);
     f.database.writes.length = 0;
-    await f.storage.atomic(async (values) => {
-      const state = await values.read();
-      if (!state) throw new Error("Missing state");
-      const next = structuredClone(state),
-        candidate = next.captures[0]?.pages[0]?.page.rows[0]?.approvalCandidates[0];
-      if (!candidate) throw new Error("Missing candidate");
-      candidate.owner = neighbor.transaction.to;
-      await values.write(next);
-    });
-    expect(f.database.writes.flat()).toContain(`retained-imports:page:${captureId}:pending:0`);
+    const history = {
+      ...pageWithApprovals,
+      kind: "history" as const,
+      rows: pageWithApprovals.rows.map((row) => ({
+        ...row,
+        source: { ...row.source, isExecuted: true },
+      })),
+    };
+    expect(
+      (await f.post(`/internal/captures/${captureId}/pages`, { generation: 0, page: history }))
+        .status,
+    ).toBe(200);
+    expect(f.database.writes.flat()).not.toContain(`retained-imports:page:${captureId}:pending:0`);
     const result = await f.read(`/transactions/${selected.safeTxHash}`);
     expect(result.status).toBe(200);
-    expect(await result.json()).toMatchObject({
-      observations: [{ record: { approvalCandidates: [{ owner: neighbor.transaction.to }] } }],
+    expect((await result.json()) as { observations: unknown[] }).toMatchObject({
+      observations: [{ kind: "pending" }, { kind: "history" }],
     });
   });
 
@@ -943,7 +992,7 @@ describe("retained proposal storage validation boundaries", () => {
     f.database.reads.length = 0;
     expect(await f.storage.nextExpiry()).toBe(Date.parse("2026-10-24T00:00:00Z"));
     expect(f.database.reads.flat()).toEqual([
-      "retained-imports:index:v1",
+      "retained-imports:index:v2",
       `retained-imports:capture:${captureId}`,
     ]);
     expect((await f.read(`/transactions/${selected.safeTxHash}`)).ok).toBe(false);
@@ -954,7 +1003,7 @@ describe("retained proposal storage validation boundaries", () => {
       ...metadata,
       scope: { ...scope, chainId: 2 },
     });
-    await expect(f.storage.nextExpiry()).rejects.toThrow("scope disagrees");
+    await expect(f.storage.nextExpiry()).rejects.toThrow("identity disagrees");
   });
 
   it("does not reuse a previous transaction snapshot after persisted corruption", async () => {
@@ -966,27 +1015,60 @@ describe("retained proposal storage validation boundaries", () => {
     await expect(f.storage.atomic((values) => values.read())).rejects.toThrow("missing");
   });
 
-  it("rolls back changed shard writes and removes every physical shard when cleared", async () => {
+  it("propagates corruption from a demanded observation continuation", async () => {
     const f = await fixture(),
-      before = structuredClone(f.database.records);
-    await expect(
-      f.storage.atomic(async (values) => {
-        const state = await values.read();
-        if (!state) throw new Error("Missing state");
-        await values.write({
-          ...state,
-          captures: state.captures.map((capture) => ({ ...capture, state: "complete" })),
-        });
-        throw new Error("Synthetic transaction failure");
-      }),
-    ).rejects.toThrow("Synthetic transaction failure");
-    expect(f.database.records).toEqual(before);
-    await f.storage.atomic(async (values) => {
-      await values.read();
-      await values.write(undefined);
-    });
-    expect(f.database.records.size).toBe(0);
-    expect(await f.storage.nextExpiry()).toBeUndefined();
+      observationsKey = `retained-imports:observations:${selected.safeTxHash}`,
+      pageKey = `retained-imports:page:${captureId}:pending:0`,
+      observations = structuredClone(f.database.records.get(observationsKey)) as {
+        references: unknown[];
+      },
+      index = structuredClone(f.database.records.get("retained-imports:index:v2")) as {
+        captures: { recordBytes: number; pageRecordsBytes: number }[];
+        proposals: {
+          safeTxHash: string;
+          proposalBytes: number;
+          observationsBytes: number;
+        }[];
+        storedBytes: number;
+      };
+    const reference = observations.references[0];
+    if (!reference) throw new Error("Missing observation continuation fixture");
+    const expanded = { ...observations, references: Array(17).fill(reference) };
+    const proposalEntry = index.proposals.find(
+      ({ safeTxHash }) => safeTxHash === selected.safeTxHash,
+    );
+    if (!proposalEntry) throw new Error("Missing observation index fixture");
+    proposalEntry.observationsBytes = encodedBytes(expanded);
+    const projection = {
+      schemaVersion: "safu.retained-import-index.v2",
+      scope,
+      captures: index.captures,
+      proposals: index.proposals,
+    };
+    const recordBytes =
+      projection.captures.reduce(
+        (total, entry) => total + entry.recordBytes + entry.pageRecordsBytes,
+        0,
+      ) +
+      index.proposals.reduce(
+        (total, entry) => total + entry.proposalBytes + entry.observationsBytes,
+        0,
+      );
+    index.storedBytes = indexWithByteTotal(projection, recordBytes).storedBytes;
+    f.database.records.set(observationsKey, expanded);
+    f.database.records.set("retained-imports:index:v2", index);
+    let observationsLoaded = false,
+      selectedReads = 0;
+    f.database.transformRead = (key, value) => {
+      if (key === observationsKey) observationsLoaded = true;
+      if (observationsLoaded && key === pageKey) {
+        selectedReads += 1;
+        if (selectedReads === 17) return { malformed: true };
+      }
+      return value;
+    };
+    await expect(f.storage.read()).rejects.toThrow();
+    expect(selectedReads).toBe(17);
   });
 
   it("invalidates the original snapshot after a write in the same transaction", async () => {
@@ -1036,7 +1118,7 @@ describe("retained proposal storage validation boundaries", () => {
   );
 
   it.each(["signature", "checksum"] as const)(
-    "refuses a corrupt selected approval %s without preventing unrelated exact reads",
+    "refuses a corrupt selected approval %s for every observation sharing that page",
     async (corruption) => {
       const f = await fixture(pageWithApprovals);
       const pagePath = `/captures/${captureId}?kind=pending&offset=0`;
@@ -1049,7 +1131,7 @@ describe("retained proposal storage validation boundaries", () => {
       f.database.records.set(key, stored);
       expect((await f.read(`/transactions/${selected.safeTxHash}`)).ok).toBe(false);
       expect((await f.read(pagePath)).ok).toBe(false);
-      expect((await f.read(`/transactions/${neighbor.safeTxHash}`)).status).toBe(200);
+      expect((await f.read(`/transactions/${neighbor.safeTxHash}`)).status).toBe(503);
     },
   );
 
@@ -1103,7 +1185,7 @@ describe("retained proposal storage validation boundaries", () => {
       const f = await fixture(pageWithApprovals),
         key =
           field === "captures" || field === "proposals"
-            ? "retained-imports:index:v1"
+            ? "retained-imports:index:v2"
             : field === "pages"
               ? `retained-imports:capture:${captureId}`
               : `retained-imports:page:${captureId}:pending:0`,

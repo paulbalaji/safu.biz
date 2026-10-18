@@ -1,10 +1,7 @@
 import { z } from "zod";
-import { type SafeProposal } from "@safu/core";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
-  parseRetainedImportPage,
   parseRetainedImportPageWithDigest,
-  retainedCaptureDescriptorSchema,
   retainedCaptureFenceSchema,
   retainedCaptureIdSchema,
   retainedCaptureListSchema,
@@ -12,7 +9,6 @@ import {
   retainedCaptureStartSchema,
   retainedImportScopeSchema,
   retainedPageQuerySchema,
-  retainedPageReferenceSchema,
   retainedPageWriteSchema,
   retainedProposalHashSchema,
   retainedTransactionQuerySchema,
@@ -20,35 +16,60 @@ import {
   type RetainedCaptureDescriptor,
   type RetainedCaptureStart,
   type RetainedImportScope,
-  type RetainedPageReference,
 } from "@safu/core/retained-imports";
 import type { SafeImportPage } from "@safu/core/safe-import";
-import { retainedArchiveByteLength } from "./retained-import-bytes.js";
 
-interface StoredPage {
-  digest: string;
-  bytes: number;
-  page: RetainedPageReference;
-}
-export interface RetainedCapture extends RetainedCaptureStart {
-  startedAt: string;
+export type CaptureFence = Pick<RetainedCaptureStart, "capability" | "expiresAt"> & {
   generation: number;
   state: RetainedCaptureDescriptor["state"];
-  bytes: number;
-  pages: StoredPage[];
-}
-export interface RetainedImportArchive {
+};
+export interface CaptureResult {
   scope: RetainedImportScope;
-  captures: RetainedCapture[];
-  proposals: SafeProposal[];
+  capture: RetainedCaptureDescriptor;
 }
-interface Values {
-  read(): Promise<RetainedImportArchive | undefined>;
-  write(value: RetainedImportArchive | undefined): Promise<void>;
-}
-type CaptureFence = Pick<RetainedCapture, "capability" | "expiresAt" | "generation" | "state">;
-export interface RetainedImportStorage extends Values {
-  atomic<T>(action: (values: Values) => Promise<T>): Promise<T>;
+export interface RetainedImportStorage {
+  create(
+    input: RetainedCaptureStart,
+    now: () => number,
+    signal: AbortSignal,
+  ): Promise<RetainedCaptureDescriptor>;
+  append(input: {
+    captureId: string;
+    generation: number;
+    authorization: string | null;
+    now: () => number;
+    page: SafeImportPage;
+    digest: string;
+    pageBytes: number;
+    signal: AbortSignal;
+  }): Promise<CaptureResult>;
+  finish(input: {
+    captureId: string;
+    generation: number;
+    authorization: string | null;
+    now: () => number;
+    cancel: boolean;
+    signal: AbortSignal;
+  }): Promise<CaptureResult>;
+  list(scope: RetainedImportScope, now: number): Promise<z.input<typeof retainedCaptureListSchema>>;
+  capture(
+    scope: RetainedImportScope,
+    captureId: string,
+    selected: z.input<typeof retainedPageQuerySchema> | undefined,
+    now: number,
+  ): Promise<z.input<typeof retainedCaptureReadSchema>>;
+  transaction(
+    scope: RetainedImportScope,
+    hash: string,
+    offset: number,
+    now: number,
+  ): Promise<z.input<typeof retainedTransactionReadSchema>>;
+  cleanupReservation(
+    reservation: Pick<RetainedCaptureStart, "scope" | "reservationId" | "expiresAt">,
+    now: number,
+    signal: AbortSignal,
+  ): Promise<boolean>;
+  expire(now: number): Promise<void>;
   /** Validated selected capture metadata only; never authority to commit a write. */
   captureFence(captureId: string): Promise<CaptureFence | undefined>;
   /** Earliest validated capture expiry; no proposal or observation payload reads. */
@@ -62,7 +83,7 @@ export interface RetainedImportAdmission {
     signal: AbortSignal,
   ): Promise<boolean>;
 }
-class ArchiveFailure extends Error {
+export class ArchiveFailure extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
@@ -84,8 +105,6 @@ function assertCaptureFence(
     throw new ArchiveFailure(409, "retained_generation_conflict");
 }
 const encoder = new TextEncoder();
-const sameScope = (a: RetainedImportScope, b: RetainedImportScope) =>
-  a.chainId === b.chainId && a.safe === b.safe;
 function response(value: unknown, status = 200): Response {
   const body = JSON.stringify(value);
   if (encoder.encode(body).byteLength > LIMITS.responseBytes)
@@ -93,47 +112,6 @@ function response(value: unknown, status = 200): Response {
   return new Response(body, {
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
-  });
-}
-function descriptor(capture: RetainedCapture): RetainedCaptureDescriptor {
-  return retainedCaptureDescriptorSchema.parse({
-    captureId: capture.captureId,
-    startedAt: capture.startedAt,
-    expiresAt: capture.expiresAt,
-    generation: capture.generation,
-    state: capture.state,
-    pages: capture.pages.map(({ page }) => ({
-      kind: page.kind,
-      offset: page.offset,
-      retrievedAt: page.retrievedAt,
-      status: page.status,
-      rows: page.rows.length,
-      hasMore: page.hasMore,
-    })),
-  });
-}
-function live(state: RetainedImportArchive, now: number): RetainedImportArchive {
-  const captures = state.captures.filter((capture) => Date.parse(capture.expiresAt) > now);
-  const retained = new Set(
-    captures.flatMap((capture) =>
-      capture.pages.flatMap(({ page }) => page.rows.map((row) => row.proposal)),
-    ),
-  );
-  return {
-    ...state,
-    captures,
-    proposals: state.proposals.filter((proposal) => retained.has(proposal.safeTxHash)),
-  };
-}
-function hydrate(page: RetainedPageReference, state: RetainedImportArchive): SafeImportPage {
-  const proposals = new Map(state.proposals.map((proposal) => [proposal.safeTxHash, proposal]));
-  return parseRetainedImportPage({
-    ...page,
-    rows: page.rows.map((row) => {
-      const proposal = proposals.get(row.proposal);
-      if (!proposal) throw new ArchiveFailure(503, "retained_evidence_unavailable");
-      return { ...row, proposal };
-    }),
   });
 }
 function query(url: URL, allowed: readonly string[]) {
@@ -268,51 +246,15 @@ export class RetainedImportController {
       deadline,
     );
     if (!admitted) throw new ArchiveFailure(429, "retained_admission_required");
-    const capture = await this.storage.atomic(async (values) => {
-      signal.throwIfAborted();
-      const previous = await values.read();
-      if (previous && !sameScope(previous.scope, input.scope))
-        throw new ArchiveFailure(409, "retained_scope_conflict");
-      const state = previous
-        ? live(previous, this.now())
-        : { scope: input.scope, captures: [], proposals: [] };
-      const existing = state.captures.find((entry) => entry.captureId === input.captureId);
-      if (existing) {
-        if (
-          JSON.stringify({
-            scope: existing.scope,
-            captureId: existing.captureId,
-            capability: existing.capability,
-            reservationId: existing.reservationId,
-            expiresAt: existing.expiresAt,
-          }) !== JSON.stringify(input)
-        )
-          throw new ArchiveFailure(409, "retained_capture_conflict");
-        return existing;
-      }
-      if (expires <= this.now() || state.captures.length >= LIMITS.captures)
-        throw new ArchiveFailure(409, "retained_capture_limit");
-      const created: RetainedCapture = {
-        ...input,
-        startedAt: new Date(this.now()).toISOString(),
-        generation: 0,
-        state: "partial",
-        bytes: 0,
-        pages: [],
-      };
-      const next = { ...state, captures: [...state.captures, created] };
-      if (retainedArchiveByteLength(next, next.proposals, next.captures) > LIMITS.storedBytes)
-        throw new ArchiveFailure(413, "retained_storage_limit");
-      signal.throwIfAborted();
-      await values.write(next);
-      return created;
-    });
+    signal.throwIfAborted();
+    const capture = await this.storage.create(input, this.now, signal);
+    signal.throwIfAborted();
     await this.schedule();
     return response(
       {
         schemaVersion: "safu.retained-capture.v1",
         scope: input.scope,
-        capture: descriptor(capture),
+        capture,
       },
       201,
     );
@@ -332,110 +274,45 @@ export class RetainedImportController {
       byteLength: pageBytes,
     } = await parseRetainedImportPageWithDigest(parsed.page);
     request.signal.throwIfAborted();
-    const retained = await this.storage.atomic(async (values) => {
-      request.signal.throwIfAborted();
-      const { state, capture } = await this.authorize(
-        values,
-        captureId,
-        parsed.generation,
-        request,
-      );
-      if (!sameScope(state.scope, page)) throw new ArchiveFailure(409, "retained_scope_conflict");
-      const existing = capture.pages.find(
-        ({ page: saved }) => saved.kind === page.kind && saved.offset === page.offset,
-      );
-      if (existing) {
-        if (existing.digest !== digest) throw new ArchiveFailure(409, "retained_page_conflict");
-        return capture;
-      }
-      const previousOffset = capture.pages
-        .filter(({ page: saved }) => saved.kind === page.kind)
-        .at(-1)?.page;
-      if (
-        (!previousOffset && page.offset !== 0) ||
-        (previousOffset && previousOffset.nextOffset !== page.offset)
-      )
-        throw new ArchiveFailure(409, "retained_cursor_conflict");
-      if (
-        capture.pages.length >= LIMITS.pagesPerCapture ||
-        capture.pages.reduce((count, saved) => count + saved.page.rows.length, 0) +
-          page.rows.length >
-          LIMITS.rowsPerCapture
-      )
-        throw new ArchiveFailure(409, "retained_row_limit");
-      if (capture.bytes + pageBytes > LIMITS.captureBytes)
-        throw new ArchiveFailure(413, "retained_capture_bytes");
-      const proposals = new Map(state.proposals.map((proposal) => [proposal.safeTxHash, proposal]));
-      for (const row of page.rows) {
-        const existingProposal = proposals.get(row.proposal.safeTxHash);
-        if (existingProposal && JSON.stringify(existingProposal) !== JSON.stringify(row.proposal))
-          throw new ArchiveFailure(409, "retained_proposal_conflict");
-        if (!existingProposal) proposals.set(row.proposal.safeTxHash, row.proposal);
-      }
-      const reference = retainedPageReferenceSchema.parse({
-        ...page,
-        rows: page.rows.map((row) => ({ ...row, proposal: row.proposal.safeTxHash })),
-      });
-      const updated = {
-        ...capture,
-        bytes: capture.bytes + pageBytes,
-        pages: [...capture.pages, { digest, bytes: pageBytes, page: reference }],
-      };
-      const next = {
-        ...state,
-        captures: state.captures.map((entry) => (entry.captureId === captureId ? updated : entry)),
-        proposals: [...proposals.values()],
-      };
-      if (
-        next.proposals.length > LIMITS.proposals ||
-        retainedArchiveByteLength(next, next.proposals, next.captures) > LIMITS.storedBytes
-      )
-        throw new ArchiveFailure(413, "retained_storage_limit");
-      request.signal.throwIfAborted();
-      await values.write(next);
-      return updated;
+    const retained = await this.storage.append({
+      captureId,
+      generation: parsed.generation,
+      authorization: request.headers.get("authorization"),
+      now: this.now,
+      page,
+      digest,
+      pageBytes,
+      signal: request.signal,
     });
+    request.signal.throwIfAborted();
     await this.schedule();
     return response(
       retainedCaptureReadSchema.parse({
         schemaVersion: "safu.retained-capture.v1",
         scope: retained.scope,
-        capture: descriptor(retained),
+        capture: retained.capture,
       }),
     );
   }
 
-  private async authorize(values: Values, captureId: string, generation: number, request: Request) {
-    const previous = await values.read();
-    if (!previous) throw new ArchiveFailure(404, "retained_capture_unavailable");
-    const capture = previous.captures.find((entry) => entry.captureId === captureId);
-    assertCaptureFence(capture, generation, request.headers.get("authorization"), this.now());
-    return { state: live(previous, this.now()), capture };
-  }
-
   private async finish(captureId: string, input: unknown, request: Request, cancel: boolean) {
     const { generation } = retainedCaptureFenceSchema.parse(input);
-    const retained = await this.storage.atomic(async (values) => {
-      request.signal.throwIfAborted();
-      const { state, capture } = await this.authorize(values, captureId, generation, request);
-      const updated: RetainedCapture = {
-        ...capture,
-        state: cancel ? "cancelled" : "complete",
-        generation: capture.generation + 1,
-      };
-      request.signal.throwIfAborted();
-      await values.write({
-        ...state,
-        captures: state.captures.map((entry) => (entry.captureId === captureId ? updated : entry)),
-      });
-      return updated;
+    request.signal.throwIfAborted();
+    const retained = await this.storage.finish({
+      captureId,
+      generation,
+      authorization: request.headers.get("authorization"),
+      now: this.now,
+      cancel,
+      signal: request.signal,
     });
+    request.signal.throwIfAborted();
     await this.schedule();
     return response(
       retainedCaptureReadSchema.parse({
         schemaVersion: "safu.retained-capture.v1",
         scope: retained.scope,
-        capture: descriptor(retained),
+        capture: retained.capture,
       }),
     );
   }
@@ -456,23 +333,10 @@ export class RetainedImportController {
     const scope = scopeQuery(values);
     if (values.offset !== undefined && !/^(0|[1-9][0-9]?)$/.test(values.offset))
       throw new ArchiveFailure(400, "invalid_retained_request");
-    const saved = await this.storage.read();
-    if (!saved || !sameScope(saved.scope, scope))
-      throw new ArchiveFailure(404, "retained_evidence_unavailable");
-    const state = live(saved, this.now());
-    if (!state.captures.length) throw new ArchiveFailure(410, "retained_capture_expired");
     if (url.pathname === "/captures")
-      return response(
-        retainedCaptureListSchema.parse({
-          schemaVersion: "safu.retained-captures.v1",
-          scope,
-          captures: state.captures.map(descriptor),
-        }),
-      );
+      return response(retainedCaptureListSchema.parse(await this.storage.list(scope, this.now())));
     if (capturePath) {
       const captureId = retainedCaptureIdSchema.parse(capturePath[1]);
-      const capture = state.captures.find((entry) => entry.captureId === captureId);
-      if (!capture) throw new ArchiveFailure(404, "retained_capture_unavailable");
       const selected =
         values.kind !== undefined || values.offset !== undefined
           ? retainedPageQuerySchema.parse({
@@ -480,58 +344,20 @@ export class RetainedImportController {
               offset: values.offset === undefined ? undefined : Number(values.offset),
             })
           : undefined;
-      const page = selected
-        ? capture.pages.find(
-            ({ page: savedPage }) =>
-              savedPage.kind === selected.kind && savedPage.offset === selected.offset,
-          )?.page
-        : undefined;
-      if (selected && !page) throw new ArchiveFailure(404, "retained_page_unavailable");
       return response(
-        retainedCaptureReadSchema.parse({
-          schemaVersion: "safu.retained-capture.v1",
-          scope,
-          capture: descriptor(capture),
-          ...(page ? { page: hydrate(page, state) } : {}),
-        }),
+        retainedCaptureReadSchema.parse(
+          await this.storage.capture(scope, captureId, selected, this.now()),
+        ),
       );
     }
     const hash = retainedProposalHashSchema.parse(transactionPath?.[1]);
     const { offset } = retainedTransactionQuerySchema.parse({
       offset: values.offset === undefined ? undefined : Number(values.offset),
     });
-    const proposal = state.proposals.find((entry) => entry.safeTxHash === hash);
-    if (!proposal) throw new ArchiveFailure(404, "retained_transaction_unavailable");
-    const observations = state.captures.flatMap((capture) =>
-      capture.pages.flatMap(({ page }) =>
-        page.rows
-          .filter((row) => row.proposal === hash)
-          .map((record) => ({
-            captureId: capture.captureId,
-            captureState: capture.state,
-            expiresAt: capture.expiresAt,
-            kind: page.kind,
-            offset: page.offset,
-            retrievedAt: page.retrievedAt,
-            hasMore: page.hasMore,
-            record,
-          })),
-      ),
-    );
-    if (offset >= observations.length)
-      throw new ArchiveFailure(404, "retained_observation_unavailable");
     return response(
-      retainedTransactionReadSchema.parse({
-        schemaVersion: "safu.retained-transaction.v1",
-        scope,
-        proposal,
-        offset,
-        observations: observations.slice(offset, offset + LIMITS.observationsPerResponse),
-        nextOffset:
-          offset + LIMITS.observationsPerResponse < observations.length
-            ? offset + LIMITS.observationsPerResponse
-            : null,
-      }),
+      retainedTransactionReadSchema.parse(
+        await this.storage.transaction(scope, hash, offset, this.now()),
+      ),
     );
   }
 
@@ -544,37 +370,13 @@ export class RetainedImportController {
     reservation: Pick<RetainedCaptureStart, "scope" | "reservationId" | "expiresAt">,
     signal: AbortSignal,
   ): Promise<boolean> {
-    const accepted = await this.storage.atomic(async (values) => {
-      signal.throwIfAborted();
-      if (Date.parse(reservation.expiresAt) > this.now()) return false;
-      const state = await values.read();
-      signal.throwIfAborted();
-      if (
-        state &&
-        (!sameScope(state.scope, reservation.scope) ||
-          state.captures.some(
-            (capture) =>
-              capture.reservationId !== reservation.reservationId ||
-              Date.parse(capture.expiresAt) > Date.parse(reservation.expiresAt),
-          ))
-      )
-        return false;
-      // All capture expiries are at or before the expired reservation. Keep the
-      // physical-key acknowledgment in the object; an absent index proves no emptiness.
-      if (state) await values.write(undefined);
-      return true;
-    });
+    const accepted = await this.storage.cleanupReservation(reservation, this.now(), signal);
     if (accepted) await this.schedule();
     return accepted;
   }
 
   async alarm(): Promise<void> {
-    await this.storage.atomic(async (values) => {
-      const state = await values.read();
-      if (!state) return;
-      const retained = live(state, this.now());
-      await values.write(retained.captures.length ? retained : undefined);
-    });
+    await this.storage.expire(this.now());
     await this.schedule();
   }
 }
