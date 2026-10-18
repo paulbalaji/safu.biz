@@ -238,6 +238,7 @@ SAFU_REVIEW_EXIT_SCREENSHOTS=/tmp/safu-review-exit pnpm app:review-exit
 SAFU_PICKER_SEARCH_SCREENSHOTS=/tmp/safu-picker-search pnpm app:picker-search
 SAFU_BATCH_FEEDBACK_SCREENSHOTS=/tmp/safu-batch-feedback pnpm app:native-batch-feedback
 SAFU_SEND_FEEDBACK_SCREENSHOTS=/tmp/safu-send-feedback pnpm app:send-feedback
+SAFU_SEND_AGAIN_REPORT=/tmp/safu-send-again pnpm exec tsx apps/app/test/send-again.browser.ts
 SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max
 SAFU_IMPORT_ALIAS_SCREENSHOTS=/tmp/safu-import-alias pnpm app:import-alias
 SAFU_CONTRACT_FEEDBACK_SCREENSHOTS=/tmp/safu-contract-feedback pnpm app:contract-feedback

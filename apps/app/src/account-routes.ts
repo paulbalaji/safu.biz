@@ -9,6 +9,12 @@ import {
   type SafeProposal,
   type SafeStateSnapshot,
 } from "@safu/core";
+import {
+  buildHistoryFilterQuery,
+  normalizeHistoryFilter,
+  parseHistoryFilterQuery,
+  type HistoryFilter,
+} from "./history-filter.js";
 
 export type AccountSection = "overview" | "assets" | "transactions" | "contacts" | "settings";
 export type TransactionKind = "pending" | "history";
@@ -21,6 +27,7 @@ export interface AccountRoute extends Scope {
   hash?: SafeProposal["safeTxHash"];
   owner?: SafeStateSnapshot["safe"];
   incoming?: SafeTransferActivityReference;
+  historyFilter?: HistoryFilter;
 }
 export interface ComposeRoute extends Scope {
   kind: "compose";
@@ -66,22 +73,39 @@ export function incomingRoute(input: SafeTransferActivityReference): AccountRout
   return { ...safeRoute(incoming, "transactions", "history"), incoming };
 }
 
+export function historyRoute(scope: Scope, filter?: HistoryFilter): AccountRoute {
+  const normalized = normalizeHistoryFilter(filter);
+  return {
+    ...safeRoute(scope, "transactions", "history"),
+    ...(normalized ? { historyFilter: normalized } : {}),
+  };
+}
+
 /** Accept only local, explicit paths. Do not let URL normalization hide invalid input. */
 export function parseRoute(input: string): ParsedRoute {
-  if (
-    input.length > INCOMING_ROUTE_MAX_LENGTH ||
-    input.includes("?") ||
-    input.includes("%") ||
-    input.includes("\\")
-  )
+  if (input.length > Math.max(INCOMING_ROUTE_MAX_LENGTH, 900) || input.includes("\\"))
     return { kind: "invalid" };
   if (input.endsWith("#main") && input.indexOf("#") === input.length - 5)
     return parseRoute(input.slice(0, -5));
-  if (input === "/" || input === "/safes") return { kind: "home" };
-  if (input === "/import") return { kind: "import" };
-  if (input === "/open") return { kind: "open" };
-  if (input === "/manage") return { kind: "manage" };
-  const parts = input.split("/");
+  const queryAt = input.indexOf("?");
+  const query = queryAt === -1 ? "" : input.slice(queryAt);
+  const path = queryAt === -1 ? input : input.slice(0, queryAt);
+  if (path.includes("%") || query.slice(1).includes("?") || query.includes("#"))
+    return { kind: "invalid" };
+  if (query && !path.endsWith("/transactions/history")) return { kind: "invalid" };
+  let historyFilter: HistoryFilter | undefined;
+  if (query) {
+    try {
+      historyFilter = parseHistoryFilterQuery(query);
+    } catch {
+      return { kind: "invalid" };
+    }
+  }
+  if (path === "/" || path === "/safes") return { kind: "home" };
+  if (path === "/import") return { kind: "import" };
+  if (path === "/open") return { kind: "open" };
+  if (path === "/manage") return { kind: "manage" };
+  const parts = path.split("/");
   const chain = parts[2];
   const address = parts[3];
   if (parts[0] !== "" || parts[1] !== "safes" || !chain || !/^[1-9][0-9]*$/.test(chain))
@@ -112,7 +136,7 @@ export function parseRoute(input: string): ParsedRoute {
     });
     return parsed.success ? incomingRoute(parsed.data) : { kind: "invalid" };
   }
-  if (input.length > 512) return { kind: "invalid" };
+  if (path.length > 512) return { kind: "invalid" };
   if (parts.length === 4) return safeRoute(scope, "overview");
   if (parts.length === 5) {
     const section = parts[4];
@@ -125,7 +149,7 @@ export function parseRoute(input: string): ParsedRoute {
   if (parts.length !== 6 || parts[4] !== "transactions") return { kind: "invalid" };
   const detail = parts[5];
   if (detail === "queue") return safeRoute(scope, "transactions");
-  if (detail === "history") return safeRoute(scope, "transactions", "history");
+  if (detail === "history") return historyRoute(scope, historyFilter);
   if (!detail) return { kind: "invalid" };
   const [rawHash, fragment, extra] = detail.split("#");
   if (extra !== undefined) return { kind: "invalid" };
@@ -158,6 +182,7 @@ export function buildRoute(route: AppRoute): string {
       route.transactionKind !== "history" ||
       route.hash !== undefined ||
       route.owner !== undefined ||
+      route.historyFilter !== undefined ||
       reference.chainId !== chainId ||
       reference.safe !== safe
     )
@@ -170,6 +195,14 @@ export function buildRoute(route: AppRoute): string {
   }
   if (!["pending", "history"].includes(route.transactionKind))
     throw new Error("Unknown transaction category.");
+  if (
+    route.historyFilter !== undefined &&
+    (route.section !== "transactions" ||
+      route.transactionKind !== "history" ||
+      route.hash !== undefined ||
+      route.owner !== undefined)
+  )
+    throw new Error("History filters require the History list.");
   if (route.section !== "transactions" && (route.hash !== undefined || route.owner !== undefined))
     throw new Error("Transaction references require the transactions page.");
   if (route.owner !== undefined && route.hash === undefined)
@@ -184,7 +217,7 @@ export function buildRoute(route: AppRoute): string {
       route.owner === undefined ? undefined : safeStateSchema.shape.safe.parse(route.owner);
     return `${base}/transactions/${hash}${owner === undefined ? "" : `#approval-${owner}`}`;
   }
-  return `${base}/transactions/${route.transactionKind === "pending" ? "queue" : "history"}`;
+  return `${base}/transactions/${route.transactionKind === "pending" ? "queue" : "history"}${buildHistoryFilterQuery(route.historyFilter)}`;
 }
 
 export function routesEqual(left: AppRoute, right: AppRoute): boolean {

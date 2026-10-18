@@ -72,6 +72,35 @@ app startup. Both engines retain the original request limits and native link
 clicks; negative controls catch calls made before the Node binding. Historical
 CI failures waiting for a new page remain recorded without a proven common cause.
 
+A compact local-only follow-up filters the accepted unified History records by
+record type and exact `#nonce`, canonical hash, observed address or saved contact.
+Filter state is encoded only on the History list URL, so Back/Forward restores it;
+Queue and exact incoming-detail routes reject it. Filtering reuses the current
+multisig and incoming observations, keeps source coverage notices outside the
+result set and does not schedule API, RPC or wallet work. Focused route/filter
+tests and 390/1280 Chromium/WebKit fixture evidence passed with the existing
+30-context, 234-request ledger unchanged; review, protected CI, merge, rollout
+and live readback remain pending.
+
+A separate local-only follow-up adds **Send again** to expanded, source-reported
+successful History rows only when the canonical call is a positive native transfer
+or one exact `transfer(address,uint256)` candidate. It copies exact raw units into
+the existing composer, labels token decimals by their observed block and makes no
+claim about token identity or contract effects. The action captures and rechecks the
+saved account, activity generation, scope epoch, page and proposal hash; edits,
+source replacement, scope changes and direct compose routes remove that provenance.
+Explicit Review performs one fresh Safe read before constructing a new transaction,
+then uses the ordinary inspection path. It never copies the historical nonce,
+signatures, gas, fee token or refund receiver. The local app suite has 1,016 tests.
+Four Chromium/WebKit cases at 390/1280 use four setup calls and ten/twelve total
+calls respectively, including an explicit edited token re-review; wallet calls,
+external requests and page errors remain zero. Independent review reproduced
+strict-schema token re-review and native Back/Forward draft regressions; the
+correction projects only Safe state fields and clears untouched copied drafts on
+navigation. Exact History links also retain their action after native navigation.
+The browser regression now runs in the composition CI job. Corrective review,
+protected CI, merge, rollout and public or physical-wallet proof remain pending.
+
 ## Held backend qualification
 
 Independent source-graph review found that the previous retained qualification

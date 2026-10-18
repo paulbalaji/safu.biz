@@ -16,6 +16,7 @@ import { useReviewFeedbackScroll } from "./use-review-feedback-scroll.js";
 import { useAccountNavigation } from "./account-navigation.js";
 import {
   buildRoute,
+  historyRoute,
   parseRoute,
   incomingRoute,
   safeRoute,
@@ -25,6 +26,7 @@ import {
   type ParsedRoute,
   type TransactionKind,
 } from "./account-routes.js";
+import type { HistoryFilter } from "./history-filter.js";
 import type { EncodedContractCall } from "@safu/core/contract-call";
 import { requiresNativeBatchRuntime } from "@safu/core/native-batch";
 import { BatchComposer } from "./components/BatchComposer.js";
@@ -59,6 +61,12 @@ import {
 import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import { callProposal, downloadJson, safeAddress, type CallDraft } from "./proposals.js";
+import {
+  assertSendAgainCall,
+  classifySendAgain,
+  prepareSendAgain,
+  type SendAgainPrefill,
+} from "./send-again.js";
 import { signOwnerProposal, walletIdentity, walletMessage, type WalletIdentity } from "./wallet.js";
 
 import {
@@ -256,6 +264,14 @@ export function App() {
     setBatchDraftScope(safe ? `${safe.chainId}:${safe.safe}` : undefined);
   }, [safe?.chainId, safe?.safe]);
   const [sendToken, setSendToken] = useState<SafeTokenSnapshot>();
+  const [sendAgainPrefill, setSendAgainPrefill] = useState<{
+    prefill: SendAgainPrefill;
+    generation: string;
+    epoch: string;
+    page: Pick<SafeImportPage, "kind" | "offset" | "retrievedAt">;
+    source: string;
+  }>();
+  const [sendOrigin, setSendOrigin] = useState<AccountRoute>();
   const [tokenReview, setTokenReview] = useState<{
     hash: string;
     snapshot: SafeTokenSnapshot;
@@ -335,6 +351,7 @@ export function App() {
   const [transactionKind, setTransactionKind] = useState<TransactionKind>("pending");
   const [transactionHash, setTransactionHash] = useState<SafeProposal["safeTxHash"]>();
   const [incomingReference, setIncomingReference] = useState<SafeTransferActivityReference>();
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>();
   const [approvalOwner, setApprovalOwner] = useState<SafeStateSnapshot["safe"]>();
   const [routeInvalid, setRouteInvalid] = useState(false);
   const routeStarted = useRef(false);
@@ -359,6 +376,8 @@ export function App() {
   }>();
   const activityRetentionRef = useRef(activityRetention);
   const activityTransient = activityRetention?.downloadOnly ? undefined : activityRetention?.page;
+  const activityTransientRef = useRef(activityTransient);
+  activityTransientRef.current = activityTransient;
   const activityRecoveryPage = activityRetention?.page;
   const activityProtected = activityRetention?.needsDownload === true;
   const rememberActivityRetention = useCallback(
@@ -939,6 +958,8 @@ export function App() {
   }, [walletBusy, view, provider]);
 
   function changeAccount(nextChain: string, nextAddress: string) {
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     setSendToken(undefined);
     setDraft(initialDraft);
     invalidate(true);
@@ -949,6 +970,7 @@ export function App() {
     setInspection(undefined);
   }
   function changeDraft(next: CallDraft) {
+    setSendAgainPrefill(undefined);
     invalidate(true);
     setDraft(next);
     clearProposal();
@@ -1000,6 +1022,8 @@ export function App() {
     setRouteInvalid(false);
     setSendToken(undefined);
     setDraft(initialDraft);
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     invalidate(true);
     setView("home");
     setSafe(undefined);
@@ -1013,6 +1037,8 @@ export function App() {
     setRouteInvalid(false);
     setSendToken(undefined);
     setDraft(initialDraft);
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     invalidate(true);
     setView("add");
     setSafe(undefined);
@@ -1540,11 +1566,14 @@ export function App() {
     setTransactionKind(destination?.kind === "account" ? destination.transactionKind : "pending");
     setTransactionHash(destination?.kind === "account" ? destination.hash : undefined);
     setIncomingReference(destination?.kind === "account" ? destination.incoming : undefined);
+    setHistoryFilter(destination?.kind === "account" ? destination.historyFilter : undefined);
     setApprovalOwner(destination?.kind === "account" ? destination.owner : undefined);
     setNewTransactionOpen(false);
     setReceiveOpen(false);
     setSendToken(undefined);
     setDraft(initialDraft);
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     const token = invalidate(true);
     setSafe(undefined);
     clearProposal();
@@ -1681,6 +1710,7 @@ export function App() {
     if (next === "overview") {
       setTransactionHash(undefined);
       setIncomingReference(undefined);
+      setHistoryFilter(undefined);
       setApprovalOwner(undefined);
     }
     if (route) navigation.commit(route);
@@ -1695,8 +1725,10 @@ export function App() {
       navigation.commit({ kind: "compose", chainId: safe.chainId, safe: safe.safe, view: next });
     else if (next === "import") navigation.commit({ kind: "open" });
     if (next !== "send") {
-      if (sendToken) setDraft(initialDraft);
+      if (sendToken || sendAgainPrefill) setDraft(initialDraft);
       setSendToken(undefined);
+      setSendAgainPrefill(undefined);
+      setSendOrigin(undefined);
     }
     invalidate(true);
     clearProposal();
@@ -1735,6 +1767,7 @@ export function App() {
       setAccountSection(intent.section);
       setTransactionHash(undefined);
       setIncomingReference(undefined);
+      setHistoryFilter(undefined);
       setApprovalOwner(undefined);
     } else if (intent.kind === "new-transaction") {
       navigate("overview");
@@ -1747,6 +1780,7 @@ export function App() {
       setAccountSection(section);
       setTransactionHash(undefined);
       setIncomingReference(undefined);
+      setHistoryFilter(undefined);
       setApprovalOwner(undefined);
       if (safe) navigation.commit(safeRoute(safe, section, transactionKind));
       setRenaming(false);
@@ -1829,6 +1863,8 @@ export function App() {
     }
   }
   function startNativeSend() {
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     setSendToken(undefined);
     navigate("send");
   }
@@ -1881,6 +1917,8 @@ export function App() {
   }
   function startTokenSend(snapshot: SafeTokenSnapshot) {
     if (!safe || snapshot.chainId !== safe.chainId || snapshot.safe !== safe.safe) return;
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     setSendToken({ ...snapshot });
     setDraft(initialDraft);
     navigate("send");
@@ -1973,6 +2011,7 @@ export function App() {
     },
     feedbackTarget: "global" | "batch" | "send" | "contract" = "global",
     explicitGovernance?: SafeGovernancePlan,
+    beforeAdmit?: () => void,
   ) {
     const governance =
       explicitGovernance ??
@@ -2030,6 +2069,7 @@ export function App() {
       const admit = () => {
         signal.throwIfAborted();
         if (token !== revision.current) return;
+        beforeAdmit?.();
         if (activityAdmission) {
           const bookmarks = loadSavedSafes();
           if (
@@ -2134,48 +2174,97 @@ export function App() {
     }
   }
 
-  function compose(event: FormEvent<HTMLFormElement>) {
+  function buildSendProposal(
+    state: SafeStateSnapshot,
+    currency: ConfiguredChains["chains"][number],
+  ) {
+    return sendToken
+      ? createTokenTransferProposal({
+          safe: governanceSnapshot(state),
+          token: sendToken,
+          recipient: draft.to,
+          amount: draft.amount,
+        })
+      : callProposal(state, draft, currency);
+  }
+
+  function setSendProposalContext(next: SafeProposal) {
+    if (sendToken) {
+      const decoded = decodeFunctionData({ abi: erc20Abi, data: next.transaction.data });
+      if (decoded.functionName !== "transfer")
+        throw new AppError("Could not prepare this token transfer.");
+      setTokenReview({
+        hash: next.safeTxHash,
+        snapshot: { ...sendToken },
+        recipient: decoded.args[0],
+        baseUnits: decoded.args[1].toString(),
+      });
+    } else setTokenReview(undefined);
+    setProposalSource("compose");
+  }
+
+  async function compose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!safe || !selectedChain) return;
     setSendError(undefined);
+    let asynchronous: { token: number; signal: AbortSignal } | undefined;
     try {
-      const next = sendToken
-        ? createTokenTransferProposal({
-            safe: {
-              chainId: safe.chainId,
-              safe: safe.safe,
-              version: safe.version,
-              blockNumber: safe.blockNumber,
-              nonce: safe.nonce,
-              owners: safe.owners,
-              threshold: safe.threshold,
-            },
-            token: sendToken,
-            recipient: draft.to,
-            amount: draft.amount,
-          })
-        : callProposal(safe, draft, selectedChain);
-      if (sendToken) {
-        const decoded = decodeFunctionData({ abi: erc20Abi, data: next.transaction.data });
-        if (decoded.functionName !== "transfer")
-          throw new AppError("Could not prepare this token transfer.");
-        setTokenReview({
-          hash: next.safeTxHash,
-          snapshot: { ...sendToken },
-          recipient: decoded.args[0],
-          baseUnits: decoded.args[1].toString(),
+      if (sendAgainPrefill) {
+        if (!hasCurrentSendAgainSource(sendAgainPrefill))
+          throw new AppError(
+            "This History snapshot changed. Return to History and choose the current record.",
+          );
+        const marker = sendAgainPrefill;
+        const token = invalidate(true);
+        const signal = requestSignal();
+        asynchronous = { token, signal };
+        setPending("safe");
+        const current = await api.safe(safe.chainId, safe.safe, signal);
+        signal.throwIfAborted();
+        if (token !== revision.current) return;
+        if (
+          current.chainId !== marker.prefill.candidate.chainId ||
+          current.safe !== marker.prefill.candidate.safe
+        )
+          throw new AppError("The fresh account check does not match this History prefill.");
+        if (!hasCurrentSendAgainSource(marker))
+          throw new AppError(
+            "This History snapshot changed. Return to History and choose the current record.",
+          );
+        const next = buildSendProposal(current, selectedChain);
+        assertSendAgainCall(marker.prefill, next);
+        setSendProposalContext(next);
+        await inspect(next, undefined, "send", undefined, () => {
+          if (hasCurrentSendAgainSource(marker)) return;
+          clearProposal();
+          setInspection(undefined);
+          throw new AppError(
+            "This History snapshot changed. Return to History and choose the current record.",
+          );
         });
-      } else setTokenReview(undefined);
-      setProposalSource("compose");
+        return;
+      }
+      const next = buildSendProposal(safe, selectedChain);
+      setSendProposalContext(next);
       void inspect(next, undefined, "send");
     } catch (failure) {
+      if (
+        asynchronous &&
+        (asynchronous.token !== revision.current ||
+          (asynchronous.signal.aborted &&
+            asynchronous.signal.reason instanceof DOMException &&
+            asynchronous.signal.reason.name === "AbortError"))
+      )
+        return;
       invalidate(true);
       setSendError(
-        sendToken
-          ? "Check the token recipient and amount. Use a positive plain decimal within the observed token precision; mixed-case addresses need a valid checksum."
-          : failure instanceof AppError
-            ? failure.message
-            : "Check the transaction fields.",
+        sendAgainPrefill && failure instanceof AppError
+          ? failure.message
+          : sendToken
+            ? "Check the token recipient and amount. Use a positive plain decimal within the observed token precision; mixed-case addresses need a valid checksum."
+            : failure instanceof AppError
+              ? failure.message
+              : "Check the transaction fields.",
       );
     }
   }
@@ -2984,6 +3073,12 @@ export function App() {
     setNewTransactionOpen(false);
     setReceiveOpen(false);
     setReviewExit(undefined);
+    if (sendAgainPrefill) {
+      setDraft(initialDraft);
+      setSendToken(undefined);
+    }
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
     if (route.kind === "invalid") {
       invalidate(true);
       clearProposal();
@@ -3030,6 +3125,7 @@ export function App() {
         setTransactionKind(route.transactionKind);
         setTransactionHash(route.hash);
         setIncomingReference(route.incoming);
+        setHistoryFilter(route.historyFilter);
         setApprovalOwner(route.owner);
         setView("overview");
       } else setView(route.view);
@@ -3064,6 +3160,7 @@ export function App() {
     setTransactionKind(kind);
     setTransactionHash(hash);
     setIncomingReference(undefined);
+    setHistoryFilter(undefined);
     setApprovalOwner(owner);
     navigation.commit(safeRoute(safe, "transactions", kind, hash, owner));
   }
@@ -3075,7 +3172,108 @@ export function App() {
     setTransactionHash(undefined);
     setApprovalOwner(undefined);
     setIncomingReference(reference);
+    setHistoryFilter(undefined);
     navigation.commit(incomingRoute(reference));
+  }
+  function showHistoryFilter(filter: HistoryFilter | undefined) {
+    if (!safe || transactionKind !== "history" || transactionHash || incomingReference) return;
+    const route = historyRoute(safe, filter);
+    navigation.commit(route);
+    setHistoryFilter(route.historyFilter);
+  }
+  function hasCurrentSendAgainSource(marker: NonNullable<typeof sendAgainPrefill>) {
+    if (!safe || activityScope(marker.prefill.candidate) !== activityScope(safe)) return false;
+    const bookmarks = loadSavedSafes();
+    if (
+      bookmarks.warning ||
+      !bookmarks.safes.some((entry) => activityScope(entry) === activityScope(safe))
+    )
+      return false;
+    const stored = loadSafeActivity();
+    if (
+      stored.warning ||
+      stored.generation !== marker.generation ||
+      safeActivityScopeState(stored, safe).epoch !== marker.epoch
+    )
+      return false;
+    const matches = (candidate: SafeImportPage) =>
+      candidate.kind === marker.page.kind &&
+      candidate.offset === marker.page.offset &&
+      candidate.retrievedAt === marker.page.retrievedAt &&
+      candidate.rows.some(
+        (entry) =>
+          entry.proposal.safeTxHash === marker.prefill.candidate.sourceHash &&
+          entry.source.isExecuted &&
+          entry.source.isSuccessful === true &&
+          JSON.stringify(entry.source) === marker.source,
+      );
+    return (
+      stored.accounts.some(
+        (account) => activityScope(account) === activityScope(safe) && account.pages.some(matches),
+      ) ||
+      (activityTransientRef.current !== undefined &&
+        !activityRetentionRef.current?.downloadOnly &&
+        activityScope(activityTransientRef.current) === activityScope(safe) &&
+        matches(activityTransientRef.current))
+    );
+  }
+  function startSendAgain(row: SafeImportRow, page: SafeImportPage) {
+    if (
+      !safe ||
+      !selectedChain ||
+      busy ||
+      walletBusy ||
+      hasUndownloadedApprovals ||
+      proposal ||
+      view !== "overview" ||
+      accountSection !== "transactions" ||
+      (transactionKind !== "history" && transactionHash !== row.proposal.safeTxHash) ||
+      incomingReference ||
+      page.kind !== "history" ||
+      !row.source.isExecuted ||
+      row.source.isSuccessful !== true ||
+      activityScope(page) !== activityScope(safe) ||
+      activityScope(row.proposal) !== activityScope(safe)
+    )
+      return;
+    const candidate = classifySendAgain(row.proposal);
+    const prefill = candidate
+      ? prepareSendAgain(candidate, selectedChain, knownTokenSnapshots)
+      : undefined;
+    const stored = loadSafeActivity();
+    if (!prefill || stored.warning || stored.generation === undefined) return;
+    const marker = {
+      prefill,
+      generation: stored.generation,
+      epoch: safeActivityScopeState(stored, safe).epoch,
+      page: { kind: page.kind, offset: page.offset, retrievedAt: page.retrievedAt },
+      source: JSON.stringify(row.source),
+    };
+    if (!hasCurrentSendAgainSource(marker)) return;
+    const origin =
+      transactionHash === row.proposal.safeTxHash
+        ? safeRoute(safe, "transactions", "history", transactionHash, approvalOwner)
+        : historyRoute(safe, historyFilter);
+    invalidate(true);
+    clearProposal();
+    setInspection(undefined);
+    setDraft({ ...prefill.draft });
+    setSendToken(prefill.token ? { ...prefill.token } : undefined);
+    setSendAgainPrefill(marker);
+    setSendOrigin(origin);
+    navigation.commit({ kind: "compose", chainId: safe.chainId, safe: safe.safe, view: "send" });
+    setView("send");
+  }
+  function leaveSend() {
+    const origin = sendOrigin;
+    if (sendAgainPrefill) {
+      setDraft(initialDraft);
+      setSendToken(undefined);
+    }
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
+    if (origin && safe && activityScope(origin) === activityScope(safe)) visitRoute(origin);
+    else navigate("overview");
   }
   const quorumCollected =
     matchingInspection !== undefined &&
@@ -3239,6 +3437,21 @@ export function App() {
     () => loadSafeActivity(),
     [activityAccounts, activityQueue, activityUnreadable, savedSafes],
   );
+  useEffect(() => {
+    if (sendAgainPrefill && !hasCurrentSendAgainSource(sendAgainPrefill)) {
+      setSendAgainPrefill(undefined);
+      if (view === "send") {
+        invalidate(true);
+        clearProposal();
+        setInspection(undefined);
+        setSendToken(undefined);
+        setDraft(initialDraft);
+        setSendError(
+          "This History snapshot changed. Return to History and choose the current record.",
+        );
+      }
+    }
+  }, [activityAccounts, activityTransient, currentActivityStore, sendAgainPrefill, view]);
   const knownTokenSnapshots = useMemo(
     () =>
       Object.values(tokenResults).flatMap((result) =>
@@ -4719,11 +4932,14 @@ export function App() {
                       selectedHash={transactionHash}
                       selectedOwner={approvalOwner}
                       selectedIncoming={incomingReference}
+                      selectedHistoryFilter={historyFilter}
+                      onHistoryFilterChange={showHistoryFilter}
                       onSelectIncoming={showIncoming}
                       onSelectKind={(kind) => showTransaction(kind)}
                       onSelectTransaction={(kind, hash, owner) =>
                         showTransaction(kind, hash, owner)
                       }
+                      onSendAgain={startSendAgain}
                       scope={safe}
                       account={activityAccounts.find(
                         (account) => activityScope(account) === activityScope(safe),
@@ -4926,7 +5142,7 @@ export function App() {
                 className="back-link"
                 data-testid="cancel-transaction"
                 type="button"
-                onClick={() => navigate("overview")}
+                onClick={leaveSend}
               >
                 <Icon name="arrowLeft" /> {accountName}
               </button>
@@ -4957,6 +5173,7 @@ export function App() {
                         invalidate(true);
                         clearProposal();
                         setInspection(undefined);
+                        setSendAgainPrefill(undefined);
                         setSendToken(selected);
                         setDraft((previous) => ({ to: previous.to, amount: "", data: "0x" }));
                       }}
@@ -4978,6 +5195,32 @@ export function App() {
                     <strong>{sendToken.symbol ?? "Token transfer"}</strong>
                     <code>{sendToken.token}</code>
                   </div>
+                )}
+                {sendAgainPrefill && (
+                  <>
+                    <p className="field-note" data-testid="send-again-provenance">
+                      Prefilled from History. Review creates a new transaction.
+                    </p>
+                    <details className="field-note" data-testid="send-again-units">
+                      <summary>Exact copied units</summary>
+                      <div>
+                        <code>
+                          {sendAgainPrefill.prefill.candidate.kind === "token-shaped"
+                            ? sendAgainPrefill.prefill.candidate.baseUnits
+                            : sendAgainPrefill.prefill.candidate.value}
+                        </code>{" "}
+                        base units
+                        {sendAgainPrefill.prefill.candidate.kind === "token-shaped" &&
+                          sendAgainPrefill.prefill.token && (
+                            <>
+                              {" "}
+                              · observed decimals {sendAgainPrefill.prefill.token.decimals} at block{" "}
+                              {sendAgainPrefill.prefill.token.blockNumber}
+                            </>
+                          )}
+                      </div>
+                    </details>
+                  </>
                 )}
                 <label htmlFor="transaction-to">Recipient address</label>
                 <div className="contact-address-control">

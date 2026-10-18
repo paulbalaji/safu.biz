@@ -95,7 +95,10 @@ the 24 browser cases now include zero, dust and large native balances.
       Independent mutation/deadline/child-cleanup controls and full root checks
       passed. Public-provider/client compatibility, unsigned overrides and
       attributable asset effects remain unqualified; select and bound a concrete
-      product consumer before activation.
+      product consumer before activation. Before exposing a public runnable command,
+      replace the fixture's machine-specific Anvil path with the existing tool
+      resolver, verify pinned Foundry 1.5 before launch, and document disposable
+      loopback state, report limits and child cleanup.
 - [ ] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
@@ -142,6 +145,14 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
+- [ ] Refresh the nonce when a user explicitly reviews a newly composed transfer.
+      The ordinary composer currently starts from the account observation, so an
+      intervening Safe transaction can lead to a correctly refused stale Review.
+      Use one bounded, cancellable read before constructing a new draft; preserve
+      deliberate future nonces and never rewrite an existing reviewed or signed
+      proposal. Cover advancement during both composition and inspection, plus
+      navigation and account changes while the read is pending. Send again's
+      scoped fresh-read work does not establish delivery of this general change.
 - [ ] Complete a route-by-route inventory against Safe's useful account and
       transaction workflows. Record live, built-only and missing behavior, then
       close gaps proactively: overview, assets, queue/history, transaction details,
@@ -278,6 +289,41 @@ the 24 browser cases now include zero, dust and large native balances.
       retaining all prior ledgers and adding two exact-six-call cold-link cases.
       Compact incoming rows are about 68px at 390px, with native keyboard
       disclosures and source coverage visible. Protected CI and release remain.
+- [ ] Add compact, URL-backed filters over the already observed unified History.
+      Built locally: exact record type, `#nonce`, canonical transaction hash,
+      observed address or saved contact filters add no API/RPC/wallet read. Source
+      coverage and distinct incoming log/trace identities remain visible; Queue
+      and exact incoming-detail routes have no filter state. Focused tests and
+      390/1280 Chromium/WebKit evidence passed locally with the existing 30-context,
+      234-request ledger unchanged. Review, protected CI and release remain.
+- [ ] Add **Send again** for simple successful native and ERC-20 History rows.
+      Populate the existing composer from canonical observed fields, then require
+      the normal fresh Review checks; do not infer arbitrary calldata intent.
+      Built locally: expanded successful History rows admit only positive native
+      transfers or one exact `transfer(address,uint256)` candidate. The existing
+      composer preserves exact raw units and observed token-decimal provenance;
+      explicit Review reads fresh Safe state before constructing and inspecting a
+      new zero-fee/refund transaction. Activity generation/page/hash fences, edits,
+      account changes and direct routes clear source provenance. Historical nonce,
+      approvals and fee fields are never copied. Independent review reproduced
+      token re-review and native navigation regressions; the corrections pass
+      expanded four-case Chromium/WebKit controls with zero wallet calls and run
+      in the composition CI job. Corrective review, protected CI, merge, rollout
+      and wallet/public-transaction proof remain.
+- [ ] Add a separately reviewed bulk execution flow for two to eight already
+      approved, consecutive Queue transactions in one explicit wallet transaction.
+      Recheck every nonce, owner set, threshold and signature in one coherent
+      snapshot, with aggregate payload/RPC limits and fresh pre-send preparation.
+      A low-level call can succeed while Safe returns false: require zero Safe gas
+      and refund fields initially, and independently prove whole-batch rollback
+      before describing it as atomic. Both outer wallet value and each helper
+      record value must be zero. Settle a block-bound guard/module policy before
+      implementation: the helper becomes Safe's executor. Keep unsupported shapes
+      in the existing single-transaction flow. Add separate aggregate recovery:
+      the direct-to-Safe reader cannot verify a helper transaction, all ordered
+      outcomes and receipt-block runtime/version/nonce. Owned release-matrix,
+      lifecycle, reentrancy and wallet refusal controls,
+      Worker cost measurement and independent execution review precede release.
 - [ ] Retain separately typed incoming observations for useful cold transfer
       links after the proposal archive is qualified. The current newest-page
       reader cannot recover an older event once it leaves that page. Reuse its
@@ -353,18 +399,17 @@ the 24 browser cases now include zero, dust and large native balances.
       simulated and executed once, checked ExecutionSuccess and read fresh policy.
       PR #81 and exact-main checks passed and the verified rollout above includes
       these controls. Physical-wallet and public-chain proof remain separate.
-- [ ] Investigate native Safe `approveHash` confirmations separately from EOA
-      signature files. Current imports explicitly count unsupported source types;
-      source approval counts need not equal verified EOA quorum. First establish
-      a concrete public/synthetic consumer, then qualify block-bound approved-hash
-      reads, current-owner membership, executor-dependent signature semantics and
-      all-release contract oracles. Do not count unsupported records as votes or
-      infer an onchain approval from a source label.
-      Public pinned sources and owned-Anvil oracles across all eight supported
-      Safe/SafeL2 releases establish tuple encoding, membership, executor bypass,
-      mixed signatures and persistence semantics. Implement usable automatic
-      verification in selected Review/import only with explicit RPC budgets and
-      fresh mixed-quorum checks; avoid a manual status-only check button.
+- [ ] Add bounded native Safe `approveHash` support to selected Review/import.
+      Inspect at most eight distinct source-directed `APPROVED_HASH` owner hints,
+      with at most four mapping calls in flight, twenty ordinary RPC calls total
+      and an optional two-second cutoff inside the existing ten-second inspection.
+      Hints remain untrusted and non-authorizing: require a nonzero mapping value,
+      current ownership, matching chain/Safe/hash/nonce/runtime and fresh v1 checks
+      at both execution preparations. Do not sweep every owner, refetch file-only
+      imports or use the executor shortcut; legacy EOA/file behavior stays intact.
+      Public all-release Anvil oracles already establish the underlying semantics.
+      Refresh schemas, retained payload profiles and qualification before adoption;
+      this implementation plan is not yet built or measured.
 - [x] Refresh the selected visible Safe's pending queue automatically after
       fifteen minutes on entry or foreground. The [bounded design](visible-queue-refresh.md)
       is implemented and independently reviewed: pending page zero only, recent

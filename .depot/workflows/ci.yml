@@ -197,6 +197,8 @@ jobs:
         run: SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
       - name: Run app:send-feedback
         run: SAFU_SEND_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-send-feedback" pnpm app:send-feedback
+      - name: Qualify History Send again and ordinary token re-review
+        run: SAFU_SEND_AGAIN_REPORT="$RUNNER_TEMP/safu-send-again" pnpm exec tsx apps/app/test/send-again.browser.ts
       - name: Run app:send-max
         run: SAFU_SEND_MAX_SCREENSHOTS="$RUNNER_TEMP/safu-send-max" pnpm app:send-max
       - name: Run app:import-alias
