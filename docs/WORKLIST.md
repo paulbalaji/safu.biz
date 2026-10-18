@@ -145,7 +145,17 @@ the 24 browser cases now include zero, dust and large native balances.
 
 ## Next product milestones
 
-- [ ] Refresh the nonce when a user explicitly reviews a newly composed transfer.
+- [ ] Keep the Safe parity audit comprehensive across whole workflows, including
+      row summaries, expanded details, audit events, primary actions, linked detail
+      routes and recovery. Use the pinned upstream source and observed reference
+      layouts to identify gaps before implementation. For each milestone record
+      entry/default state, success, refusal/recovery, keyboard and outside-click
+      behavior, direct links, mobile/desktop density and provenance. Compare the
+      actual rendered journey after implementation; the presence of a route,
+      generic call or component alone does not establish parity. The audit log
+      shipped in PR #81; publication/replacement events remain separate below.
+
+- [x] Refresh the nonce when a user explicitly reviews a newly composed transfer.
       The ordinary composer currently starts from the account observation, so an
       intervening Safe transaction can lead to a correctly refused stale Review.
       Use one bounded, cancellable read before constructing a new draft; preserve
@@ -158,8 +168,9 @@ the 24 browser cases now include zero, dust and large native balances.
       rewrites a proposal. Independent source/fixture reviews, 38 two-engine cases
       (328 calls), four Send-again cases (48 calls), affected-consumer regressions
       and actual Worker/Anvil execution smoke passed under existing admission caps.
-      Full current-main assembly checks/tests/build passed. Protected CI, merge
-      and rollout remain.
+      Full current-main assembly checks/tests/build passed. PR #88 shipped this
+      behavior; the verified PR #91/#92 rollout retains it, with live Safe and
+      draft checks and no rewriting of existing reviewed proposals.
 - [x] Complete a source inventory against Safe's useful account and transaction
       workflows. Compared Overview, assets, Queue/History, transaction details,
       approval/execution, Settings, Contacts and import/recovery against public
@@ -168,7 +179,7 @@ the 24 browser cases now include zero, dust and large native balances.
       portability and useful exports are the next gaps below. This is source
       comparison, not browser or physical-wallet parity proof. Use Safe as a
       workflow reference; keep Safu's independent implementation and branding.
-- [ ] Show installed execution extensions in Settings through a separate,
+- [x] Show installed execution extensions in Settings through a separate,
       header-bracketed read-only observation: guard, fallback handler and at most
       sixteen modules with explicit continuation/unavailable states. Keep this
       separate from the proposal authorization snapshot. Prove supported-version
@@ -180,14 +191,25 @@ the 24 browser cases now include zero, dust and large native balances.
       observation DTO. All eight owned Safe/SafeL2 fixtures passed 32 observations;
       56 Chromium/WebKit mobile/desktop cases passed with 272 API requests and
       zero wallet or external requests, including a held-read switch between
-      different accounts and reported versions. Required checks and release
-      gates remain. See [the observation boundary](safe-extensions.md).
+      different accounts and reported versions. PR #89/#90 shipped the reader;
+      all seven final checks and both-origin live/protected/cache readbacks passed.
+      The current PR #91/#92 release also passes eight live observation/refusal
+      GETs. See [the observation boundary](safe-extensions.md).
+- [ ] Recheck Review density against actual unsigned, partial/full-quorum,
+      queued and submitted renders, including the audit log's position. The latest
+      synthetic desktop full-quorum capture puts its first event near the bottom
+      of a 900 px viewport and leaves the summary column mostly empty below.
+      Reduce duplicate optional collection panels and routine terminal notices;
+      preserve primary actions, safety warnings, exact data, exports and loss
+      guards. A fixture's completed-import banner also retains a Cancel control:
+      inspect operation state before changing it. Publication visibility in that
+      fixture does not establish production activation.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,
       Send again or checked receipt from a module record. Reuse unified ordering
       only after defining stable identity and correction/conflict behavior.
-- [ ] Add explicit local export/import of saved Safes and Contacts. Preview
+- [x] Add explicit local export/import of saved Safes and Contacts. Preview
       conflicts before writing and preserve current chain/checksum/name and
       storage limits. Use a strict versioned format; exclude proposals, approvals,
       activity, submissions and wallet sessions. This is browser-data portability,
@@ -198,12 +220,23 @@ the 24 browser cases now include zero, dust and large native balances.
       invalidate preview before any write and clear the file input for re-review;
       partial storage failures report actual per-store outcomes without rollback.
       Independent review completed with corrective validation-copy and export
-      recovery checks; integrated CI, release and live proof remain open.
+      recovery checks. PR #91 and fixture repair #92 passed all seven PR/final-main
+      checks and deployed as Worker `0fe7ca95-6b74-4a99-90d8-58a8d2113501`.
+      Both origins serve matching built assets; live Safe/draft/token and Settings
+      checks, protected runtime and both-engine warm-cache checks passed.
 - [ ] Export an honest snapshot of already observed History without new fetches.
       Include exact record identities, source dates/status, retrieval context and
       partial/unavailable coverage. Keep incoming log/trace identities separate
       from Safe hashes. Bound bytes/rows and prevent spreadsheet formula injection
       if CSV is offered; never label the result complete account history.
+      Built locally as strict compact JSON for at most 28 displayed records and
+      8 MiB, with exact scoped identities, no raw signature bytes and explicit
+      stale/partial/failure coverage. Six focused tests, full checks/tests/build
+      and both native engines passed; export added zero API or wallet calls.
+      Independent source, boundary, generalist and final-delta review passed.
+      Current-main integration retains the five exact authored App files and
+      passes repository checks, the 1,057-test App suite and the service build.
+      Protected CI, merge, deployment and live readback remain.
 - [ ] Add read-only NFT holdings after a bounded source and stable identities are
       defined. Preserve exact contract/token IDs and ERC-1155 quantities, expose
       partial/unsupported observations and avoid automatic remote media loads.

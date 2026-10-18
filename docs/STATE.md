@@ -3,9 +3,13 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #88](https://github.com/paulbalaji/safu.biz/pull/88),
-source `4bfcaf7bc0185663835f461b1276bfdd179157ab`, Worker
-`7060cead-18ed-4792-aa28-20c1befe3b70`. All seven PR and exact-main checks passed.
+The latest app rollout combines [PR #91](https://github.com/paulbalaji/safu.biz/pull/91)
+and its fixture repair [PR #92](https://github.com/paulbalaji/safu.biz/pull/92),
+source `d7cf5b0446f1a4d9da569f6e64f9339071f0c964`, Worker
+`0fe7ca95-6b74-4a99-90d8-58a8d2113501`. All seven reviewed PR and final
+exact-main checks passed. The earlier failed main was not deployed; its static
+response failure was reproduced and fixed, while a CLI child's missing exit
+status remains unexplained and now has bounded diagnostics.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
@@ -25,24 +29,29 @@ Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
 
-## Settings execution extension observations
+## Released Settings observations
 
-The current local milestone adds compact guard, fallback handler and module
-observations in Settings through a distinct seven-request, five-second reader.
-It preserves unavailable and continuation states, bounds the response to 4 KiB,
-and fences route, account, visibility and modal changes. It does not modify
-authorization snapshots, signing, simulation or execution support. Numeric-height
-reads are bracketed by matching headers; runtime identity is not attested.
+Settings now shows a separate guard, fallback handler and first-sixteen-modules
+observation with explicit unavailable, partial and continuation states. Seven
+bounded RPC calls bracket numeric-height field reads with matching headers;
+reported-version layout does not establish runtime identity or signing authority.
+The strict response is at most 4 KiB, uncached, with a five-second reader deadline.
+All eight owned Safe/SafeL2 fixtures passed 32 observations; 56 Chromium/WebKit
+mobile/desktop cases passed with 272 API calls and zero wallet or external traffic.
+Independent boundary/lifecycle review corrected version-copy and account-switch
+coverage. Older browser fixture ledgers and a page-bound response capture failure
+were corrected without raising original work budgets.
 
-All eight owned Safe/SafeL2 fixtures passed 32 observations with at most three
-RPCs in flight, with the owned process and port subsequently closed. The 56
-Chromium/WebKit mobile/desktop journeys passed with 272 API requests, no wallet
-requests and no external traffic. Required CI, deployment and live readback remain
-open. See [the reader and limits](safe-extensions.md).
+Both HTTPS origins now serve matching released assets. Eight live endpoint checks
+passed: valid observations, version mismatch, repeated and unknown query refusal.
+Protected readback confirmed 100% rollout, 250 ms CPU, standard Paid usage and the
+private Alchemy binding; retained imports and publishers remain disabled. The two
+native browser engines passed cold/warm cache checks. No physical-wallet, public
+transaction, runtime attestation or invocation-saving claim follows.
 
 ## Browser-data portability
 
-The local App implementation adds JSON export/import for saved Safe bookmarks
+The released App adds JSON export/import for saved Safe bookmarks
 and Contacts in Manage Safes and Contacts. A strict 96 KiB envelope preserves
 existing lower store limits; preview shows additions and name conflicts, keeps
 existing names by default and writes only after Apply. Stale previews refuse
@@ -54,8 +63,33 @@ checks and the App build. Chromium/WebKit at 390/1280 passed four journeys with
 zero transfer API calls, wallet requests, external traffic or page errors.
 Independent lifecycle and boundary reviews, including a separate model family,
 completed; their validation-copy and recovery-export findings were corrected and
-rechecked. Protected CI, release and live readback remain open.
+rechecked. PR #91 and fixture-only PR #92 passed all seven reviewed PR and final
+exact-main checks, then deployed in the verified rollout above. Both origins serve
+matching built assets; live Safe/draft/token reads, eight Settings observation/refusal
+checks, protected runtime and two-engine cold/warm cache checks passed. Browser-data
+flows use controlled local fixtures; no cross-tab atomicity or shared-state claim
+follows.
 See [format, behavior and limits](browser-data.md).
+
+## Local observed History export
+
+History's list can download the displayed, filtered records as strict
+`safu.observed-history.v1` compact JSON. It preserves exact Safe/hash and incoming
+log/trace identities, source dates, page coverage and failed attempts separately
+from retained successful pages. Incoming loading/error/partial/stale states remain
+explicit. The file marks its browser clock as untrusted and complete account
+history as false. It excludes raw approval signatures and starts no fetch,
+storage write, route change or wallet request. The limit is 28 records and 8 MiB;
+invalid, foreign, duplicate and unobserved data refuse instead of truncating.
+
+Six focused controls, the complete App suite and repository checks/build passed.
+Both full Chromium/WebKit activity campaigns passed with 389 controlled calls,
+zero wallet/external/error activity and unchanged original subtotal budgets.
+The three new journeys used 8/8/14 setup calls; exports added zero calls. Early
+fixture failures remain failures. Final changes after the native epoch are two
+local identifier renames and cause-neutral error copy, independently reviewed.
+The five authored App files match the current-main integration exactly. Protected
+CI, merge, deployment and live readback remain separate gates for this export.
 
 ## Released incoming History
 
