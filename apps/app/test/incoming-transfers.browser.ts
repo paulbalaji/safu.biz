@@ -663,13 +663,88 @@ try {
           assert.equal(creates, 2, "cold reload performs only the ordinary newest-page read");
           await page.getByRole("link", { name: "← All History", exact: true }).click();
           await page.waitForURL(origin + `${base}/transactions/history`);
+          await page.evaluate((href) => {
+            document.addEventListener(
+              "click",
+              (event) => {
+                const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+                if (anchor?.getAttribute("href") !== href) return;
+                Reflect.set(window, "safuFixtureIncomingClick", {
+                  ctrl: event.ctrlKey,
+                  meta: event.metaKey,
+                  button: event.button,
+                  trusted: event.isTrusted,
+                  prevented: event.defaultPrevented,
+                });
+              },
+              { once: true },
+            );
+          }, incomingPath("trace/root"));
           const popupReady = context.waitForEvent("page");
-          await page
-            .locator(`[data-testid="open-incoming-transfer"][href="${incomingPath("trace/root")}"]`)
-            .click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
-          const popup = await popupReady;
-          popup.setDefaultTimeout(10000);
-          await popup.getByTestId("incoming-transfer-row").waitFor();
+          void popupReady.catch(() => undefined);
+          let popup: Page;
+          let popupStage = "native-click";
+          try {
+            await page
+              .locator(
+                `[data-testid="open-incoming-transfer"][href="${incomingPath("trace/root")}"]`,
+              )
+              .click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+            popupStage = "acquisition";
+            popup = await popupReady;
+            popup.setDefaultTimeout(10000);
+            const popupDeadline = Date.now() + 10_000;
+            await popup.bringToFront();
+            popupStage = "document-ready";
+            await popup.waitForLoadState("domcontentloaded", {
+              timeout: Math.max(1, popupDeadline - Date.now()),
+            });
+            popupStage = "content-ready";
+            await popup.getByTestId("incoming-transfer-row").waitFor({
+              timeout: Math.max(1, popupDeadline - Date.now()),
+            });
+          } catch (error) {
+            let diagnosticTimer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              const diagnostic = await Promise.race([
+                page.evaluate(() => ({
+                  path: location.pathname.slice(0, 650),
+                  visibility: document.visibilityState,
+                  focused: document.hasFocus(),
+                  click: Reflect.get(window, "safuFixtureIncomingClick"),
+                })),
+                new Promise<null>((done) => {
+                  diagnosticTimer = setTimeout(done, 1000, null);
+                }),
+              ]);
+              console.error(
+                JSON.stringify({
+                  fixture: "incoming-native-popup",
+                  engine,
+                  mode,
+                  stage: popupStage,
+                  diagnostic,
+                  pages: context
+                    .pages()
+                    .slice(0, 4)
+                    .map((candidate) => new URL(candidate.url()).pathname.slice(0, 650)),
+                }),
+              );
+            } catch {
+              console.error(
+                JSON.stringify({
+                  fixture: "incoming-native-popup",
+                  engine,
+                  mode,
+                  stage: popupStage,
+                  diagnostic: "unavailable",
+                }),
+              );
+            } finally {
+              clearTimeout(diagnosticTimer);
+            }
+            throw error;
+          }
           assert.equal(new URL(popup.url()).pathname, incomingPath("trace/root"));
           assert.match(await popup.getByTestId("incoming-transfer-row").innerText(), /Root trace/);
           assert.equal(await popup.getByTestId("incoming-transfer-row").count(), 1);
