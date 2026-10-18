@@ -654,6 +654,11 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
               value: "hidden",
             });
             document.dispatchEvent(new Event("visibilitychange"));
+            const reasons: unknown = Reflect.get(window, "safuFixtureArchiveAbortReasons");
+            if (!Array.isArray(reasons) || reasons.length !== 1 || reasons[0] !== "AbortError")
+              throw new Error(
+                `Hiding the document must synchronously abort the retained lookup: ${JSON.stringify(reasons)}`,
+              );
           });
         if (archiveAbort) {
           await archiveAbort;
