@@ -85,10 +85,10 @@ function dollars(cents: bigint, positive: boolean) {
   ] as const) {
     if (cents >= threshold) {
       const scaled = (cents * 100n) / threshold;
-      return `≈$${scaled / 100n}.${String(scaled % 100n).padStart(2, "0")}${suffix}`;
+      return `$${scaled / 100n}.${String(scaled % 100n).padStart(2, "0")}${suffix}`;
     }
   }
-  return `≈$${String(cents / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${String(cents % 100n).padStart(2, "0")}`;
+  return `$${String(cents / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${String(cents % 100n).padStart(2, "0")}`;
 }
 
 /** Indicative value of observed holdings only; no RPC, prices, balances or authority are inferred. */

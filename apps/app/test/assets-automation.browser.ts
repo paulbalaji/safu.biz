@@ -672,7 +672,7 @@ try {
             const row = suggestion(page, second);
             await row
               .getByTestId("suggested-token-balance")
-              .filter({ hasText: /^≈1\.2345$/ })
+              .filter({ hasText: /^1\.2345$/ })
               .waitFor();
             const balanceBox = await row.getByTestId("suggested-token-balance").boundingBox();
             assert.ok(
@@ -872,7 +872,7 @@ try {
             await page
               .locator(`[data-testid="token-row"][data-token="${second}"]`)
               .getByTestId("token-balance")
-              .filter({ hasText: /^≈1\.2345$/ })
+              .filter({ hasText: /^1\.2345$/ })
               .waitFor();
             assert.equal(
               fixture.count(),
@@ -1029,7 +1029,7 @@ try {
               });
               await suggestion(page, second)
                 .getByTestId("suggested-token-balance")
-                .filter({ hasText: /^≈1\.2345$/ })
+                .filter({ hasText: /^1\.2345$/ })
                 .waitFor();
               const before = fixture.count();
               await page.getByTestId("account-overview-nav").click();
@@ -1095,16 +1095,16 @@ try {
               const native = page.getByTestId("native-asset-row");
               await suggestion(page, second)
                 .getByTestId("suggested-token-balance")
-                .filter({ hasText: /^≈1\.2345$/ })
+                .filter({ hasText: /^1\.2345$/ })
                 .waitFor();
               if (mode === "prices") {
                 await native
                   .getByTestId("asset-usd-value")
-                  .filter({ hasText: "≈$2,000.00" })
+                  .filter({ hasText: "$2,000.00" })
                   .waitFor();
                 await suggestion(page, second)
                   .getByTestId("asset-usd-value")
-                  .filter({ hasText: "≈$3.08" })
+                  .filter({ hasText: "$3.08" })
                   .waitFor();
                 assert.equal(
                   await suggestion(page, unavailable).getByTestId("asset-usd-value").count(),
@@ -1124,7 +1124,7 @@ try {
                 await page.getByTestId("saved-safe-card").filter({ hasText: "Operations" }).click();
                 await native
                   .getByTestId("asset-usd-value")
-                  .filter({ hasText: "≈$3,000.00" })
+                  .filter({ hasText: "$3,000.00" })
                   .waitFor();
                 assert.equal(
                   await page.getByTestId("asset-usd-value").count(),

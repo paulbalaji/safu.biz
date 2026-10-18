@@ -12,5 +12,5 @@ export function assetBalanceLabel(units: string, decimals: number) {
     .some((digit) => digit !== "0");
   const visible = fraction.slice(0, digits).replace(/0+$/, "");
   if (truncated && integer === "0" && !visible) return "<0.000001";
-  return `${truncated ? "≈" : ""}${grouped}${visible ? `.${visible}` : ""}`;
+  return `${grouped}${visible ? `.${visible}` : ""}`;
 }

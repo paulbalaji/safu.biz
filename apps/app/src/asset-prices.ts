@@ -49,11 +49,11 @@ export function assetUsdLabel(
   ] as const) {
     if (cents >= threshold) {
       const scaled = (cents * 100n) / threshold;
-      return `≈$${scaled / 100n}.${String(scaled % 100n).padStart(2, "0")}${suffix}`;
+      return `$${scaled / 100n}.${String(scaled % 100n).padStart(2, "0")}${suffix}`;
     }
   }
   const dollars = String(cents / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `≈$${dollars}.${String(cents % 100n).padStart(2, "0")}`;
+  return `$${dollars}.${String(cents % 100n).padStart(2, "0")}`;
 }
 
 export function priceTokenAddresses(tokens: readonly string[]): Address[] {

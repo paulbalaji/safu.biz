@@ -720,7 +720,7 @@ try {
           await page.goto(`${origin}/safes/1/${safe}`);
           await page
             .getByTestId("portfolio-usd-value")
-            .filter({ hasText: nativeMode === "large" ? "≈$10,280.00" : "≈$280.00" })
+            .filter({ hasText: nativeMode === "large" ? "$10,280.00" : "$280.00" })
             .waitFor();
           await page
             .getByText("Partial value · 1 asset without a current price or balance")

@@ -92,8 +92,8 @@ describe("incoming transfer compact History rows", () => {
   it("shows readable amounts and sender context without huge raw values in row summaries", () => {
     const html = markup();
     expect(html.match(/data-testid="incoming-transfer-row"/g)).toHaveLength(3);
-    expect(html).toContain("≈1 ETH");
-    expect(html).toContain("≈1.2345 SUSD");
+    expect(html).toContain("1 ETH");
+    expect(html).toContain("1.2345 SUSD");
     expect(html).toContain("Unknown units");
     expect(html).toContain("Self-transfer");
     expect(html).toContain("Received from");

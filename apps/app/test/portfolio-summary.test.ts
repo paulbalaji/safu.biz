@@ -32,7 +32,7 @@ const input = () => ({
 describe("observed portfolio summary", () => {
   it("sums native and token USD with integer decimal arithmetic", () => {
     expect(summarizePortfolio(input(), now)).toMatchObject({
-      label: "≈$3,003.12",
+      label: "$3,003.12",
       cents: "300312",
       partial: false,
       valuedAssets: 2,
@@ -52,7 +52,7 @@ describe("observed portfolio summary", () => {
     ];
     expect(summarizePortfolio(value, now)).toMatchObject({
       cents: "1",
-      label: "≈$0.01",
+      label: "$0.01",
       partial: false,
     });
   });
@@ -110,7 +110,7 @@ describe("observed portfolio summary", () => {
     value.tokens = [{ token, snapshot: { ...snapshot, balance: "0" } }];
     value.prices.quotes = [];
     expect(summarizePortfolio(value, now)).toMatchObject({
-      label: "≈$0.00",
+      label: "$0.00",
       partial: false,
       cents: "0",
     });

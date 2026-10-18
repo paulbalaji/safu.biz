@@ -2803,7 +2803,7 @@ try {
     const amount = page.locator(
       `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"] .safe-activity-value`,
     );
-    assert.ok((await amount.innerText()).includes("≈1.2345 ETH"));
+    assert.ok((await amount.innerText()).includes("1.2345 ETH"));
     assert.ok(
       (await amount.getAttribute("title"))?.includes("1.23456789 ETH"),
       "Compact rows retain the exact native amount in their accessible value context",
