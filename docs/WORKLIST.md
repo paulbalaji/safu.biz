@@ -113,6 +113,11 @@ the 24 browser cases now include zero, dust and large native balances.
       component evidence. Refresh the producer from final source, exercise actual
       public read handlers and retain every existing workload/CPU/deadline gate;
       automatic production retention and cold recovery need separate live proof.
+      Fresh reviewed V6/V9/V5 local transport campaigns each passed 347 requests,
+      21 critical operations, two persistent restarts and physical cleanup; both
+      interruption controls passed physical group/port/state cleanup. All 314
+      mapped inputs stayed unchanged. Child awaited-SIGINT cleanup, V7 launcher
+      orchestration, exact-main binding and remote billed CPU remain separate.
 - [ ] Turn the owned-local standard `eth_simulateV1` investigation into a reviewed
       simulation capability milestone before choosing a production adapter. Nine
       pinned Anvil/Safe scenarios passed with exact response binding, genuine
