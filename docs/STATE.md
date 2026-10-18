@@ -3,14 +3,15 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #86](https://github.com/paulbalaji/safu.biz/pull/86),
-source `15478d3c3897a64e02290344b054c20f021e5beb`, Worker
-`5d63a8fe-3af5-47a3-aa8e-1594cd298bc9`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #87](https://github.com/paulbalaji/safu.biz/pull/87),
+source `ec0e4b247dd08597ac8511249c7710b33d795c59`, Worker
+`c2f4beab-b2cb-4623-81d4-690fb95c033d`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. History now interleaves incoming and multisig records with exact incoming
-log/trace links. Returning to a selected saved Safe's Overview or Queue checks pending
+secret. History interleaves incoming and multisig records with exact incoming
+log/trace links, compact URL-backed filters and guided Send again for narrowly
+canonical successful native/token transfers. Returning to a selected saved Safe's Overview or Queue checks pending
 page zero for fifteen-minute freshness, with no timer or whole-account scan.
 The release retains canonical Error/Panic explanations, the shared audit timeline,
 guided same-nonce rejection, owner/threshold settings and denser primary-action
@@ -75,7 +76,7 @@ app startup. Both engines retain the original request limits and native link
 clicks; negative controls catch calls made before the Node binding. Historical
 CI failures waiting for a new page remain recorded without a proven common cause.
 
-A compact local-only follow-up filters the accepted unified History records by
+A compact follow-up filters the accepted unified History records by
 record type and exact `#nonce`, canonical hash, observed address or saved contact.
 Filter state is encoded only on the History list URL, so Back/Forward restores it;
 Queue and exact incoming-detail routes reject it. Filtering reuses the current
@@ -83,10 +84,11 @@ multisig and incoming observations, keeps source coverage notices outside the
 result set and does not schedule API, RPC or wallet work. Focused route/filter
 tests and 390/1280 Chromium/WebKit fixture evidence passed with the existing
 30-context, 234-request ledger unchanged; independent corrective review passed.
-Protected CI, merge, rollout
-and live readback remain pending.
+PR #87 passed all seven PR and exact-main checks, merged and deployed in the
+verified rollout above. Both origins, protected settings and native warm-cache
+checks passed.
 
-A separate local-only follow-up adds **Send again** to expanded, source-reported
+A separate follow-up adds **Send again** to expanded, source-reported
 successful History rows only when the canonical call is a positive native transfer
 or one exact `transfer(address,uint256)` candidate. It copies exact raw units into
 the existing composer, labels token decimals by their observed block and makes no
@@ -103,8 +105,9 @@ strict-schema token re-review and native Back/Forward draft regressions; the
 correction projects only Safe state fields and clears untouched copied drafts on
 navigation. Exact History links also retain their action after native navigation.
 Independent corrective review passed. The browser regression now runs in the
-composition CI job. Protected CI, merge, rollout and public or physical-wallet
-proof remain pending.
+composition CI job. PR #87 passed all seven PR and exact-main checks, merged and
+deployed in the verified rollout above. Public transaction and physical-wallet
+proof remain separate.
 
 ## Local transfer Review freshness
 
@@ -176,11 +179,16 @@ the persistence and expiry phases when its collector had latched 22 invalid Tail
 records. It did not qualify. Both deployments passed identity/namespace checks;
 the saved stage label remained stale during version registration. Source and local
 cross-component controls prove that the collector rejected the real public-read
-internal hostname, affecting 21 request shapes. The individual historical invalid
-records were not exported, so the remaining counter cannot be assigned. A separate
-pre-registration stateless-event hazard remains under policy review. New collector
-compatibility and diagnostic work must preserve the existing identity, status,
-CPU, request and deadline gates before another campaign.
+internal hostname. A complete local 232-request seed reproduction observed 460
+Durable Object dispatches: the old collector rejected 22 public reads, while the
+compatibility candidate rejected none. This includes a list read after cancellation
+missed by the earlier 21-shape accounting. Tail identity, time and CPU in this local
+projection are synthetic; the historical records were not exported and cannot be
+individually attributed. A separate pre-registration stateless-event hazard has a
+reviewed narrow correction; every Durable Object event still requires a registered
+version. Collector implementation review and new bounded runner diagnostics remain
+gates. Preserve the identity, status, CPU, request and deadline limits before another
+campaign.
 
 The runner removed its temporary resources. Eight independent authenticated GETs
 confirmed their absence and restored preview routing; protected readback confirmed
