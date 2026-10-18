@@ -81,6 +81,21 @@ the 24 browser cases now include zero, dust and large native balances.
       preserving exact workloads, sequential cleanup, every cap and deadline.
       Qualify that transport locally and independently before another campaign;
       metadata remains held and failed attempts stay failed.
+      Independent source-graph review also found that the previous qualification
+      producer loaded the retained components without the full production Worker
+      initialization graph or public Hono read handlers. Preserve those results as
+      component evidence. Refresh the producer from final source, exercise actual
+      public read handlers and retain every existing workload/CPU/deadline gate;
+      automatic production retention and cold recovery need separate live proof.
+- [ ] Turn the owned-local standard `eth_simulateV1` investigation into a reviewed
+      simulation capability milestone before choosing a production adapter. Nine
+      pinned Anvil/Safe scenarios passed with exact response binding, genuine
+      quorum and nonce refusals, Safe inner versus outer failure, ordered rollback,
+      false-return tokens, installed guards and unchanged persistent state.
+      Independent mutation/deadline/child-cleanup controls and full root checks
+      passed. Public-provider/client compatibility, unsigned overrides and
+      attributable asset effects remain unqualified; select and bound a concrete
+      product consumer before activation.
 - [ ] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
@@ -232,19 +247,23 @@ the 24 browser cases now include zero, dust and large native balances.
       live Safe/draft/token and protected-runtime checks passed, and warm browser
       revisits transferred zero JavaScript/CSS bytes. Unknown/custom errors and
       exact raw bytes remain accessible; no simulated asset-effect proof is claimed.
-- [ ] Include incoming native/ERC-20 transfers in selected-account History through
+- [x] Include incoming native/ERC-20 transfers in selected-account History through
       a bounded, separately typed activity page. Preserve chain/transaction/log or
       native-trace identity separately from the Safe transaction hash. Cover
       duplicate/multiple logs, reorg/block mismatch, spam metadata, self-transfers,
       unavailable/partial pages and account-change races; never invent approval
       events or claim complete history. Modules and NFTs remain distinct later types.
-      The [initial incoming reader](incoming-transfers.md) is implemented locally
-      through the existing paced private jobs. Three of at most eight rows are
-      visible initially; acquisition, cancellation, scope, cache and responsive
-      controls passed locally. Independent boundary, integration and corrective
-      review, final main integration and the empty-partial regression passed.
-      The final local pipeline passed 1,444 core, 947 app, 712 service, 141 CLI
-      and 208 contract tests. Protected PR/exact-main checks, merge and rollout remain.
+      The [initial incoming reader](incoming-transfers.md) shipped in
+      [PR #85](https://github.com/paulbalaji/safu.biz/pull/85), source
+      `9644b5ec76935ab1011b10e666434084b075426b`, Worker
+      `b27a0a16-6615-4111-a5a3-1fe5146e6215`. Independent boundary/integration/
+      corrective review, the complete local pipeline, eighteen browser contexts
+      and actual Worker/SQLite restart/cancellation checks passed. All seven
+      PR/exact-main checks and deployment passed. Both origins serve matching
+      assets; live Safe/draft/token, protected runtime and warm-cache checks passed.
+      One bounded live incoming job returned eight valid records with explicit
+      partial coverage and distinct same-transaction logs, then acknowledged
+      deletion. The unified presentation and incoming links below remain separate.
 - [ ] Unify incoming transfers and multisig executions in chronological History
       after the separately typed incoming reader is delivered. Reuse compact date
       groups and row disclosures, distinguish transaction/log/trace identity from
@@ -253,6 +272,18 @@ the 24 browser cases now include zero, dust and large native balances.
       Include multiple transfers in one transaction, self-transfers, equal dates,
       missing dates, conflicting observations and stable direct links. Keep module
       executions and NFTs separate until their own bounded readers exist.
+      Implementation, current-main assembly and full local checks/tests/build
+      passed. Independent route/lifecycle review and corrected cold-link status
+      regression passed; thirty Chromium/WebKit contexts use 234 API calls,
+      retaining all prior ledgers and adding two exact-six-call cold-link cases.
+      Compact incoming rows are about 68px at 390px, with native keyboard
+      disclosures and source coverage visible. Protected CI and release remain.
+- [ ] Retain separately typed incoming observations for useful cold transfer
+      links after the proposal archive is qualified. The current newest-page
+      reader cannot recover an older event once it leaves that page. Reuse its
+      exact chain/Safe/transaction/log-or-trace identity and source/block evidence;
+      bound scopes, bytes, expiry and correction conflicts. Do not manufacture
+      proposal captures, approvals or checked receipts from incoming records.
 - [x] Release the mixed batch composer: two to eight native, token, raw and scalar
       ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
       per-action review. Independent review corrected nested summary path binding;
