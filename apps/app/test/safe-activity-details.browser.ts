@@ -10,7 +10,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Page } from "playwright";
+import { chromium, type BrowserContext, type Page } from "playwright";
 import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import {
   safeImportPageSchema,
@@ -215,6 +215,20 @@ async function storage(tab: Page) {
     { bookmarkKey, activityKey, submissionKey },
   );
 }
+// Seed before application initialization on both existing page loads. Keeping the
+// reload preserves the two initial chain reads exercised by the request ledger.
+async function seedDetailsContext(context: BrowserContext, activityText: string) {
+  await context.addInitScript(
+    (seed) => {
+      if (location.origin !== seed.origin) return;
+      localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
+      localStorage.setItem(seed.activityKey, seed.activityText);
+      sessionStorage.setItem(seed.submissionKey, seed.submission);
+      localStorage.setItem("safu.details-sentinel", "preserve me");
+    },
+    { origin, bookmarkKey, activityKey, submissionKey, bookmarks, activityText, submission },
+  );
+}
 async function runViewport(width: number) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   await context.exposeFunction("unexpectedDetailsWallet", (input: unknown) => {
@@ -298,16 +312,12 @@ async function runViewport(width: number) {
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
   tab.on("pageerror", (error) => errors.push(error.message));
-  await tab.goto(origin);
-  await tab.evaluate(
-    (seed) => {
-      localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
-      localStorage.setItem(seed.activityKey, seed.activity);
-      sessionStorage.setItem(seed.submissionKey, seed.submission);
-      localStorage.setItem("safu.details-sentinel", "preserve me");
-    },
-    { bookmarkKey, activityKey, submissionKey, bookmarks, activity, submission },
-  );
+  await seedDetailsContext(context, activity);
+  const [initialChains] = await Promise.all([
+    tab.waitForResponse((response) => new URL(response.url()).pathname === "/api/chains"),
+    tab.goto(origin),
+  ]);
+  assert.equal(initialChains.status(), 200);
   await tab.reload();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await settleAutomaticAccountReads(tab);
@@ -852,16 +862,12 @@ async function runEnrichmentViewport(width: number) {
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
   tab.on("pageerror", (error) => errors.push(error.message));
-  await tab.goto(origin);
-  await tab.evaluate(
-    (seed) => {
-      localStorage.setItem(seed.bookmarkKey, seed.bookmarks);
-      localStorage.setItem(seed.activityKey, seed.seededActivity);
-      sessionStorage.setItem(seed.submissionKey, seed.submission);
-      localStorage.setItem("safu.details-sentinel", "preserve me");
-    },
-    { bookmarkKey, activityKey, submissionKey, bookmarks, seededActivity, submission },
-  );
+  await seedDetailsContext(context, seededActivity);
+  const [initialChains] = await Promise.all([
+    tab.waitForResponse((response) => new URL(response.url()).pathname === "/api/chains"),
+    tab.goto(origin),
+  ]);
+  assert.equal(initialChains.status(), 200);
   await tab.reload();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await settleAutomaticAccountReads(tab);
