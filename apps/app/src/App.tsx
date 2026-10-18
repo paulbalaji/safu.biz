@@ -62,6 +62,7 @@ import {
 import { decodeFunctionData, erc20Abi, formatUnits, zeroAddress, type EIP1193Provider } from "viem";
 import { api, AppError, MAX_JSON_BYTES } from "./api.js";
 import { callProposal, downloadJson, safeAddress, type CallDraft } from "./proposals.js";
+import { verifyProposalApprovalHandoff } from "./proposal-approval-handoff.js";
 import {
   assertSendAgainCall,
   classifySendAgain,
@@ -2018,6 +2019,7 @@ export function App() {
       token: number;
       signal: AbortSignal;
       recovery?: TransactionInputRecovery;
+      approvals?: OwnerSignature[];
       activity?: ImportedActivityReview;
       activityFence?: ActivityFence;
       cancellationTarget?: SafeProposal;
@@ -2079,6 +2081,29 @@ export function App() {
         throw new AppError(
           `Safe nonce ${next.transaction.nonce} has already been consumed. No rejection was prepared.`,
         );
+      let importedApprovals: OwnerSignature[] | undefined;
+      if (imported?.approvals) {
+        if (proposalNonceRelation(next.transaction.nonce, state.nonce) === "stale")
+          throw new AppError(
+            `This handoff uses consumed nonce ${next.transaction.nonce}; the Safe is now at nonce ${state.nonce}.`,
+          );
+        try {
+          importedApprovals = await verifyProposalApprovalHandoff(next, imported.approvals, state);
+        } catch {
+          throw new AppError(
+            "This handoff has a duplicate, conflicting, wrong-proposal or non-owner approval.",
+          );
+        }
+        signal.throwIfAborted();
+        if (token !== revision.current) return;
+        const priorForOwner = previousSignature
+          ? importedApprovals.find((entry) => entry.owner === previousSignature.owner)
+          : undefined;
+        if (priorForOwner && priorForOwner.signature !== previousSignature?.signature)
+          throw new AppError(
+            "This handoff conflicts with the approval already held for this owner.",
+          );
+      }
       const admit = () => {
         signal.throwIfAborted();
         if (token !== revision.current) return;
@@ -2109,9 +2134,17 @@ export function App() {
           setContractReview(undefined);
           setNativeBatchReview(undefined);
           setDownloadedApprovals(undefined);
-          const importedSignatures = imported.activity?.signatures ?? imported.recovery?.signatures;
+          const importedSignatures =
+            importedApprovals ?? imported.activity?.signatures ?? imported.recovery?.signatures;
           setPeerCollection(
-            importedSignatures ? { hash: next.safeTxHash, entries: importedSignatures } : undefined,
+            importedSignatures
+              ? {
+                  hash: next.safeTxHash,
+                  entries: previousSignature
+                    ? importedSignatures.filter((entry) => entry.owner !== previousSignature.owner)
+                    : importedSignatures,
+                }
+              : undefined,
           );
           setActivityReview(imported.activity);
           setCancellationReview(
@@ -2343,6 +2376,7 @@ export function App() {
       await inspect(next.proposal, {
         token,
         signal,
+        ...(next.approvals ? { approvals: next.approvals } : {}),
         ...(next.recovery ? { recovery: next.recovery } : {}),
       });
     } catch (failure) {
@@ -5438,8 +5472,8 @@ export function App() {
               </button>
               <h1 tabIndex={-1}>Open transaction</h1>
               <p className="subtitle">
-                Open a proposal or combined approval evidence file. Safu checks the transaction
-                against its account and network before approval.
+                Open a proposal, proposal and approvals handoff, or combined approval evidence file.
+                Safu checks the transaction against its account and network before approval.
               </p>
               <form className="flow-surface" onSubmit={(event) => void importJson(event)}>
                 <label htmlFor="proposal-file">Choose a transaction file</label>
@@ -5453,7 +5487,7 @@ export function App() {
                 <details className="advanced-fields">
                   <summary>Or paste transaction JSON</summary>
                   <label htmlFor="proposal-import">
-                    Proposal or combined approval evidence JSON
+                    Proposal, proposal and approvals handoff, or combined approval evidence JSON
                   </label>
                   <textarea
                     id="proposal-import"
@@ -5475,7 +5509,8 @@ export function App() {
                 </details>
                 <p className="field-note">
                   Files up to 1 MiB. Evidence is recovered locally, then the transaction is sent to
-                  Safu’s RPC service for a fresh account check.
+                  Safu’s RPC service for a fresh account check. Handoff approvals are counted only
+                  after that check confirms their current owners.
                 </p>
                 <button
                   className="button button-dark full-width"

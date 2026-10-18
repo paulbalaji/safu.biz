@@ -16,6 +16,7 @@ import {
 } from "@safu/core";
 import { AppError, MAX_JSON_BYTES } from "../src/api.js";
 import { recoverTransactionInput } from "../src/transaction-input.js";
+import { createProposalApprovalHandoff } from "../src/proposal-approval-handoff.js";
 
 const safe = "0x4444444444444444444444444444444444444444";
 const proposalPublisher = "0x5555555555555555555555555555555555555555";
@@ -191,6 +192,12 @@ describe("local transaction input boundary", () => {
     const result = await recoverTransactionInput(text, options());
     expect(result).toEqual({ proposal });
     expect(result.proposal).toEqual(proposal);
+    expect(result.recovery).toBeUndefined();
+  });
+  it("parses a bounded ordinary handoff without granting current-owner authority", async () => {
+    const handoff = createProposalApprovalHandoff(proposal, [...signatures].reverse());
+    const result = await recoverTransactionInput(JSON.stringify(handoff), options());
+    expect(result).toEqual({ proposal, approvals: handoff.approvals });
     expect(result.recovery).toBeUndefined();
   });
   it("recovers genuine full-domain EOA records and normalized sources without claiming membership/history", async () => {

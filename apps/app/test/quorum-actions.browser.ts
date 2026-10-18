@@ -17,6 +17,7 @@ import {
 } from "@safu/core";
 import { numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { parseProposalApprovalHandoff } from "../src/proposal-approval-handoff.js";
 
 // Built-app presentation/lifecycle witness with real local EOA signatures and
 // controlled API/wallet responses. This does not prove EVM execution or inclusion.
@@ -59,6 +60,9 @@ const signatures = await Promise.all(
     owner: owner.address,
     signature: await owner.signTypedData(safeTypedData(proposal)),
   })),
+);
+const canonicalSignatures = [...signatures].sort((left, right) =>
+  BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
 );
 const packed = await validateAndPackSignatures(
   proposal,
@@ -123,7 +127,7 @@ async function frames(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
-async function start(context: BrowserContext) {
+async function start(context: BrowserContext, transactionInput: unknown = proposal) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => {
@@ -279,18 +283,28 @@ async function start(context: BrowserContext) {
   await page.goto(origin);
   await page.getByTestId("open-transaction-home").click();
   await page.getByTestId("proposal-file").setInputFiles({
-    name: "proposal.json",
+    name: "transaction.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(proposal)),
+    buffer: Buffer.from(JSON.stringify(transactionInput)),
   });
+  const inputText = JSON.stringify(transactionInput);
   await page.waitForFunction(
     (text) =>
       document.querySelector<HTMLTextAreaElement>("[data-testid=proposal-import]")?.value === text,
-    JSON.stringify(proposal),
+    inputText,
   );
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("transaction-review").waitFor();
   return page;
+}
+
+async function downloadHandoff(page: Page) {
+  const pending = page.waitForEvent("download");
+  await page.getByTestId("export-handoff").click();
+  const path = await (await pending).path();
+  assert.ok(path, "Handoff download has a readable local path");
+  const text = await readFile(path, "utf8");
+  return { text, handoff: parseProposalApprovalHandoff(JSON.parse(text)) };
 }
 async function imports(page: Page, count: 1 | 2) {
   await page.getByTestId("approval-files").setInputFiles({
@@ -737,6 +751,122 @@ try {
   } finally {
     await ownerContext.close();
   }
+  account = payer.address;
+  const handoffWalletStart = walletCalls.length;
+  let firstHandoff: Awaited<ReturnType<typeof downloadHandoff>> | undefined;
+  const handoffSourceContext = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  try {
+    const page = await start(handoffSourceContext);
+    await imports(page, 2);
+    await page.evaluate(() => {
+      const original = URL.createObjectURL.bind(URL);
+      Reflect.set(window, "restoreCreateObjectURL", () => {
+        URL.createObjectURL = original;
+      });
+      URL.createObjectURL = () => {
+        throw new Error("Controlled download storage refusal");
+      };
+    });
+    const beforeRefusal = { api: ledger.length, wallet: walletCalls.length };
+    await page.getByTestId("export-handoff").click();
+    await page
+      .getByTestId("approval-error")
+      .filter({ hasText: "checked approvals were kept" })
+      .waitFor();
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeRefusal,
+      "A download storage refusal keeps the collection without external work",
+    );
+    await page.evaluate(() => {
+      const restore: unknown = Reflect.get(window, "restoreCreateObjectURL");
+      if (typeof restore !== "function") throw new Error("Missing createObjectURL restoration");
+      restore();
+      Reflect.deleteProperty(window, "restoreCreateObjectURL");
+    });
+    firstHandoff = await downloadHandoff(page);
+    assert.equal(firstHandoff.handoff.proposal.safeTxHash, proposal.safeTxHash);
+    assert.deepEqual(firstHandoff.handoff.approvals, canonicalSignatures);
+    await page.close();
+  } finally {
+    await handoffSourceContext.close();
+  }
+  if (!firstHandoff) throw new Error("Missing first handoff download");
+  let returnedHandoff: Awaited<ReturnType<typeof downloadHandoff>> | undefined;
+  const handoffPeerContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    acceptDownloads: true,
+  });
+  try {
+    const requestStart = ledger.length;
+    const page = await start(handoffPeerContext, firstHandoff.handoff);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.equal(
+      ledger.slice(requestStart).filter((entry) => entry.path === "/api/proposal/inspect").length,
+      1,
+      "Opening one handoff performs one ordinary fresh proposal inspection",
+    );
+    assert.equal(
+      ledger
+        .slice(requestStart)
+        .every((entry) =>
+          ["/api/chains", "/api/balance", "/api/proposal/inspect"].includes(entry.path),
+        ),
+      true,
+      "Opening a handoff starts no approval-import API",
+    );
+    returnedHandoff = await downloadHandoff(page);
+    assert.equal(returnedHandoff.text, firstHandoff.text, "Peer export is deterministic");
+    await page.close();
+  } finally {
+    await handoffPeerContext.close();
+  }
+  if (!returnedHandoff) throw new Error("Missing returned handoff download");
+  const handoffReturnContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    const page = await start(handoffReturnContext, returnedHandoff.handoff);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    assert.deepEqual(
+      JSON.parse(await page.getByTestId("signature-output").inputValue()),
+      canonicalSignatures,
+      "Returned handoff preserves exact signature records",
+    );
+    await page.close();
+  } finally {
+    await handoffReturnContext.close();
+  }
+  const handoffQuotaContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    const page = await start(handoffQuotaContext);
+    await page.getByTestId("edit-transaction").click();
+    await page.getByRole("heading", { name: "Open transaction", exact: true }).waitFor();
+    const beforeOversize = { api: ledger.length, wallet: walletCalls.length };
+    await page.getByTestId("proposal-file").setInputFiles({
+      name: "oversized-handoff.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({ ...firstHandoff.handoff, padding: "x".repeat(1_048_576) }),
+      ),
+    });
+    await page.getByText("Transaction files must be 1 MiB or smaller", { exact: false }).waitFor();
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeOversize,
+      "Oversized handoff refusal performs no API or wallet work",
+    );
+    await page.close();
+  } finally {
+    await handoffQuotaContext.close();
+  }
+  assert.equal(
+    walletCalls.length,
+    handoffWalletStart,
+    "Two-way handoff and quota refusal never request a wallet",
+  );
   mode = "future";
   const queuedExportContext = await browser.newContext({
     viewport: { width: 390, height: 900 },
