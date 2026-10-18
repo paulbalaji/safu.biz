@@ -113,6 +113,79 @@ describe("shared advisory transaction meanings", () => {
     expect(html).toContain("4byte.directory");
     expect(html).toContain("effects and current authority are unverified");
   });
+  it.each([0, 16, 79, 80, 1024])(
+    "preserves %i decoded bytes with length-aware disclosure",
+    (length) => {
+      const bytes = `0x${"ab".repeat(length)}` as const;
+      const input = proposal(
+        encodeFunctionData({ abi: parseAbi(["function claimRewards(bytes)"]), args: [bytes] }),
+      );
+      const evidence = decodeFunctionCandidates(input.transaction.data, {
+        schemaVersion: "safu.function-signatures.v1",
+        source: "4byte.directory",
+        selector: input.transaction.data.slice(0, 10),
+        retrievedAt: "2026-10-17T00:00:00Z",
+        complete: true,
+        signatures: [{ signature: "claimRewards(bytes)", sourceRecordId: "1" }],
+      });
+      const html = renderToStaticMarkup(
+        <TransactionIntentActions
+          analysis={analyzeTransaction(input)}
+          functionEvidence={evidence}
+        />,
+      );
+      expect(html).toContain(`<pre>${bytes}</pre>`);
+      expect(html).toContain("Directory candidate");
+      if (length >= 80) {
+        expect(html).toContain(
+          `<details class="intent-argument-value"><summary>${length} bytes · Show full value</summary><pre>${bytes}</pre></details>`,
+        );
+        expect(html).not.toContain('class="intent-argument-value" open');
+      } else expect(html).not.toContain('class="intent-argument-value"');
+    },
+  );
+
+  it("retains escaped long string data inside the closed disclosure", () => {
+    const value = `${"text".repeat(50)}\u202e<end>`;
+    const input = proposal(
+      encodeFunctionData({ abi: parseAbi(["function describe(string)"]), args: [value] }),
+    );
+    const evidence = decodeFunctionCandidates(input.transaction.data, {
+      schemaVersion: "safu.function-signatures.v1",
+      source: "4byte.directory",
+      selector: input.transaction.data.slice(0, 10),
+      retrievedAt: "2026-10-17T00:00:00Z",
+      complete: true,
+      signatures: [{ signature: "describe(string)", sourceRecordId: "1" }],
+    });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions analysis={analyzeTransaction(input)} functionEvidence={evidence} />,
+    );
+    expect(html).toContain("206 characters · Show full value");
+    expect(html).toContain(`${"text".repeat(50)}\\u202e&lt;end&gt;`);
+    expect(html).not.toContain("\u202e");
+  });
+
+  it("discloses long arrays without dropping any canonical decoded item", () => {
+    const values = Array.from({ length: 40 }, (_, index) => BigInt(index));
+    const input = proposal(
+      encodeFunctionData({ abi: parseAbi(["function amounts(uint256[])"]), args: [values] }),
+    );
+    const evidence = decodeFunctionCandidates(input.transaction.data, {
+      schemaVersion: "safu.function-signatures.v1",
+      source: "4byte.directory",
+      selector: input.transaction.data.slice(0, 10),
+      retrievedAt: "2026-10-17T00:00:00Z",
+      complete: true,
+      signatures: [{ signature: "amounts(uint256[])", sourceRecordId: "1" }],
+    });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions analysis={analyzeTransaction(input)} functionEvidence={evidence} />,
+    );
+    expect(html).toContain("40 items · Show full value");
+    for (const value of values) expect(html).toContain(`&quot;${value}&quot;`);
+  });
+
   it("rederives argument values from actual bytes instead of trusting supplied candidate values", () => {
     const forged = structuredClone(directory);
     const argument = forged.candidates[0]?.arguments[0];

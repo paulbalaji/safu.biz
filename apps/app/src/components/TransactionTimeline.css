@@ -65,7 +65,7 @@
 }
 .transaction-timeline time,
 .transaction-timeline small {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -77,14 +77,14 @@
   font-size: 11px;
 }
 .transaction-timeline .address-identity code {
-  font-size: 10px;
+  font-size: 11px;
 }
 .transaction-timeline-detail {
   display: block;
 }
 .transaction-timeline-hash {
   min-width: 0;
-  font-size: 10px;
+  font-size: 11px;
 }
 .transaction-timeline-hash summary {
   cursor: pointer;
@@ -92,7 +92,7 @@
 .transaction-timeline-hash code {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 10px;
+  font-size: 11px;
 }
 .transaction-timeline-more > summary {
   min-height: 36px;
@@ -125,6 +125,8 @@
   font-size: 11px;
 }
 .transaction-timeline-actor > summary {
+  width: fit-content;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -139,7 +141,7 @@
 .transaction-timeline-actor > .transaction-timeline-actor-detail {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 10px;
+  font-size: 11px;
   padding: 4px 0;
 }
 .transaction-timeline-actor[open] > summary > .ui-icon {

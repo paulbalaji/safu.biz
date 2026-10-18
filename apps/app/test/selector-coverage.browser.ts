@@ -34,9 +34,10 @@ const owner = "0x2222222222222222222222222222222222222222";
 const first = "0x3333333333333333333333333333333333333333";
 const second = "0x4444444444444444444444444444444444444444";
 const target = "0x5555555555555555555555555555555555555555";
+const claimPayload = `0x${"1234abcd".repeat(256)}` as const;
 const claim = encodeFunctionData({
   abi: parseAbi(["function claimRewards(address,address,bytes)"]),
-  args: [owner, second, "0x1234"],
+  args: [owner, second, claimPayload],
 });
 assert.equal(claim.slice(0, 10), "0x5d0b5205");
 function proposal(to: Address, nonce: string, data: SafeProposal["transaction"]["data"]) {
@@ -85,7 +86,8 @@ function source(kind: "pending" | "history", rows: SafeProposal[], offset: numbe
         isSuccessful: kind === "history" ? true : null,
         transactionHash: null,
         blockNumber: null,
-        submissionDate: null,
+        submissionDate: "2026-10-01T00:00:00Z",
+        proposer: owner,
         executionDate: kind === "history" ? "2026-10-01T00:00:00Z" : null,
       },
     })),
@@ -167,10 +169,12 @@ try {
         await serial([390, 1280], async (width) => {
           await serial(["overview", "history-held"] as const, async (mode) => {
             const context = await browser.newContext({ viewport: { width, height: 900 } });
+            const theme = mode === "overview" ? "dark" : "light";
             const ledger: { method: string; path: string }[] = [];
             const wallet: string[] = [];
             const external: string[] = [];
             let completed = false;
+            let detailMeasurement: unknown;
             let release: (() => void) | undefined;
             let heldResolve: (() => void) | undefined;
             const held = new Promise<void>((resolveHeld) => {
@@ -199,8 +203,14 @@ try {
               throw new Error("Wallet forbidden");
             });
             await context.addInitScript(
-              ({ stored: initialActivity, safe: fixtureSafe, origin: fixtureOrigin }) => {
+              ({
+                stored: initialActivity,
+                safe: fixtureSafe,
+                origin: fixtureOrigin,
+                theme: fixtureTheme,
+              }) => {
                 if (location.origin !== fixtureOrigin) return;
+                localStorage.setItem("safu.theme", fixtureTheme);
                 localStorage.setItem("safu.safe-activity.v1", initialActivity);
                 localStorage.setItem(
                   "safu.saved-safes.v1",
@@ -219,7 +229,7 @@ try {
                   },
                 });
               },
-              { stored, safe, origin },
+              { stored, safe, origin, theme },
             );
             await context.route("**/*", async (route) => {
               try {
@@ -380,6 +390,20 @@ try {
                   .locator(`[data-proposal-hash="${pending[2]?.safeTxHash}"]`)
                   .getByText("claimRewards", { exact: true })
                   .waitFor();
+                const queueRow = page.locator(`[data-proposal-hash="${pending[2]?.safeTxHash}"]`);
+                const beforeQueueDetails = ledger.length;
+                await queueRow.getByTestId("toggle-activity-details").click();
+                await queueRow.getByTestId("transaction-intents").waitFor();
+                const actions = queueRow.getByRole("group", { name: "Transaction actions" });
+                assert.equal(await actions.getByTestId("prepare-rejection").isEnabled(), true);
+                assert.equal(
+                  await queueRow
+                    .getByTestId("transaction-timeline")
+                    .getByTestId("prepare-rejection")
+                    .count(),
+                  0,
+                );
+                assert.equal(ledger.length, beforeQueueDetails, "Queue details adds no API work");
                 await page.getByTestId("activity-tab-history").click();
               } else {
                 await Promise.race([
@@ -407,6 +431,7 @@ try {
                 release?.();
                 await page.getByLabel("History record type").selectOption("all");
               }
+              assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
               const historyRow = page.locator(
                 `[data-testid="safe-activity-history"] [data-proposal-hash="${history.safeTxHash}"]`,
               );
@@ -439,6 +464,81 @@ try {
                 )
                 .waitFor();
               await page.keyboard.press("Enter");
+              const beforeDetails = ledger.length;
+              const argument = historyRow.locator(".intent-arguments > div").nth(2);
+              assert.equal(await argument.locator("pre").textContent(), claimPayload);
+              const fullValue = argument.locator("details.intent-argument-value");
+              assert.equal(await fullValue.getAttribute("open"), null);
+              assert.equal(await fullValue.locator("pre").isVisible(), false);
+              assert.equal(
+                await fullValue.locator("summary").textContent(),
+                "1024 bytes · Show full value",
+              );
+              await fullValue.locator("summary").focus();
+              await page.keyboard.press("Enter");
+              assert.equal(await fullValue.locator("pre").isVisible(), true);
+              assert.equal(await fullValue.locator("pre").textContent(), claimPayload);
+              assert.ok(
+                await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              );
+              await page.screenshot({
+                path: resolve(output, `${engine}-${width}-${mode}-full-value.png`),
+                fullPage: true,
+              });
+              await page.keyboard.press("Enter");
+              assert.equal(await fullValue.locator("pre").isVisible(), false);
+              const actor = timeline.locator(".transaction-timeline-actor").first();
+              const actorTrigger = actor.locator("summary");
+              await actorTrigger.focus();
+              const [argumentBox, actorBox, actorTriggerBox, timelineBox, meaningBox] =
+                await Promise.all([
+                  argument.boundingBox(),
+                  actor.boundingBox(),
+                  actorTrigger.boundingBox(),
+                  timeline.boundingBox(),
+                  historyRow.getByTestId("transaction-intents").boundingBox(),
+                ]);
+              const actorStyle = await actorTrigger.evaluate((element) => ({
+                outlineStyle: getComputedStyle(element).outlineStyle,
+                outlineWidth: getComputedStyle(element).outlineWidth,
+                focusVisible: element.matches(":focus-visible"),
+              }));
+              assert.ok(argumentBox && argumentBox.height <= 96, "Collapsed bytes stay compact");
+              assert.ok(
+                actorTriggerBox && timelineBox && actorTriggerBox.width < timelineBox.width - 50,
+                "Closed actor focus fits its content",
+              );
+              assert.ok(
+                actorTriggerBox.height >= 44,
+                "Activity actor retains its touch target height",
+              );
+              assert.equal(actorStyle.focusVisible, true);
+              assert.notEqual(actorStyle.outlineStyle, "none");
+              detailMeasurement = {
+                payloadBytes: (claimPayload.length - 2) / 2,
+                argumentBox,
+                actorBox,
+                actorTriggerBox,
+                timelineBox,
+                meaningBox,
+                actorStyle,
+              };
+              await page.screenshot({
+                path: resolve(output, `${engine}-${width}-${mode}-expanded.png`),
+                fullPage: true,
+              });
+              await page.keyboard.press("Enter");
+              assert.equal(await actor.locator(":scope > code").textContent(), owner);
+              assert.equal(await actor.locator(":scope > code").isVisible(), true);
+              assert.ok(
+                await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              );
+              await page.keyboard.press("Enter");
+              assert.equal(
+                ledger.length,
+                beforeDetails,
+                "Details and actor disclosure add no reads",
+              );
               const beforeFilter = ledger.length;
               await page.getByLabel("History record type").selectOption("incoming");
               await page
@@ -493,7 +593,17 @@ try {
               });
               completed = true;
             } finally {
-              reports.push({ engine, width, mode, ledger, wallet, external, completed });
+              reports.push({
+                engine,
+                width,
+                mode,
+                theme,
+                ledger,
+                wallet,
+                external,
+                completed,
+                detailMeasurement,
+              });
               release?.();
               await context.close();
             }

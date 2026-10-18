@@ -78,3 +78,20 @@
     gap: 4px;
   }
 }
+
+.intent-argument-value {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.intent-argument-value > summary {
+  padding: 8px 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.intent-argument-value[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.intent-argument-value > pre {
+  padding: 12px;
+}

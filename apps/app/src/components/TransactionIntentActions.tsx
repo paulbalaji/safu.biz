@@ -94,6 +94,27 @@ function intentText(action: IntentAction, currency?: NativeCurrency) {
   }
 }
 
+/** Presentation only: the complete canonical-decoder value is retained unchanged. */
+function ArgumentValue({ argument }: { argument: Parameters<typeof functionArgumentText>[0] }) {
+  const text = functionArgumentText(argument);
+  if (text.length <= 160) return <pre>{text}</pre>;
+  const value = argument.value;
+  const size =
+    argument.type === "bytes" && typeof value === "string" && /^0x(?:[0-9a-fA-F]{2})*$/.test(value)
+      ? `${(value.length - 2) / 2} bytes`
+      : argument.type === "string" && typeof value === "string"
+        ? `${Array.from(value).length} characters`
+        : Array.isArray(value)
+          ? `${value.length} items`
+          : "Long formatted value";
+  return (
+    <details className="intent-argument-value">
+      <summary>{size} · Show full value</summary>
+      <pre>{text}</pre>
+    </details>
+  );
+}
+
 /** Advisory action overlay derived locally from canonical bytes, separate from approval authority. */
 export function TransactionIntentActions({
   analysis: transaction,
@@ -254,7 +275,7 @@ export function TransactionIntentActions({
                 Argument {index + 1} <small>{argument.type}</small>
               </dt>
               <dd>
-                <pre>{functionArgumentText(argument)}</pre>
+                <ArgumentValue argument={argument} />
               </dd>
             </div>
           ))}
@@ -326,7 +347,7 @@ export function TransactionIntentActions({
                   {argument.name} · {argument.type}
                 </dt>
                 <dd>
-                  <pre>{functionArgumentText(argument)}</pre>
+                  <ArgumentValue argument={argument} />
                 </dd>
               </div>
             ))}
@@ -376,7 +397,7 @@ export function TransactionIntentActions({
                         · {argument.type}
                       </dt>
                       <dd>
-                        <pre>{functionArgumentText(argument)}</pre>
+                        <ArgumentValue argument={argument} />
                       </dd>
                     </div>
                   ))}
@@ -406,7 +427,7 @@ export function TransactionIntentActions({
                         {argument.name || `Argument ${index + 1}`} · {argument.type}
                       </dt>
                       <dd>
-                        <pre>{functionArgumentText(argument)}</pre>
+                        <ArgumentValue argument={argument} />
                       </dd>
                     </div>
                   ))}
