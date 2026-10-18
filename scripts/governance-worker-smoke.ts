@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, type BrowserContext, type Page, type Route } from "playwright";
 import {
   createPublicClient,
   createWalletClient,
@@ -560,17 +560,57 @@ async function main() {
 
     const proposerContext = await browser.newContext({ acceptDownloads: true });
     const approverContext = await browser.newContext({ acceptDownloads: true });
+    const extensionMatch = (url: URL) =>
+      url.origin === origin && url.pathname === "/api/safe-extensions";
+    let proposer: Page | undefined;
+    let extensionRoute: ((route: Route) => Promise<void>) | undefined;
+    let extensionCaptureTimer: NodeJS.Timeout | undefined;
     try {
-      const proposer = await instrument(proposerContext, "proposer", 0);
+      proposer = await instrument(proposerContext, "proposer", 0);
       const approver = await instrument(approverContext, "approver", 1);
-      const extensionResponse = proposer.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/api/safe-extensions",
+      const extensionCapture =
+        Promise.withResolvers<z.output<typeof safeExtensionsObservationSchema>>();
+      extensionRoute = async (route) => {
+        const captured = (async () => {
+          const request = route.request();
+          assert.equal(request.method(), "GET");
+          const url = new URL(request.url());
+          assert.equal(url.origin, origin);
+          assert.equal(url.pathname, "/api/safe-extensions");
+          const remaining = deadline - Date.now();
+          assert.ok(remaining > 0, "Extension capture remains within the fixture deadline");
+          const actual = await route.fetch({
+            maxRetries: 0,
+            maxRedirects: 0,
+            timeout: Math.min(12_000, remaining),
+          });
+          const body = await actual.body();
+          assert.equal(actual.status(), 200);
+          assert.ok(body.byteLength <= 4 * 1024, "Extension response byte budget");
+          const observation = safeExtensionsObservationSchema.parse(
+            JSON.parse(body.toString("utf8")),
+          );
+          await route.fulfill({ response: actual, body });
+          return observation;
+        })();
+        void captured.then(extensionCapture.resolve, extensionCapture.reject);
+        await captured;
+      };
+      await proposer.route(extensionMatch, extensionRoute);
+      const captureTimeout = Math.min(12_000, Math.max(1, deadline - Date.now()));
+      extensionCaptureTimer = setTimeout(
+        () => extensionCapture.reject(new Error("Extension response capture timed out")),
+        captureTimeout,
       );
-      await proposer.goto(`${origin}/safes/31337/${safe}/settings`);
+      const [, extensions] = await Promise.all([
+        proposer.goto(`${origin}/safes/31337/${safe}/settings`),
+        extensionCapture.promise,
+      ]);
+      clearTimeout(extensionCaptureTimer);
+      extensionCaptureTimer = undefined;
+      await proposer.unroute(extensionMatch, extensionRoute);
+      extensionRoute = undefined;
       await proposer.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
-      const response = await extensionResponse;
-      assert.equal(response.status(), 200);
-      const extensions = safeExtensionsObservationSchema.parse(await response.json());
       assert(extensions.status === "complete");
       assert.equal(extensions.chainId, 31337);
       assert.equal(extensions.safe, safe);
@@ -918,7 +958,12 @@ async function main() {
         }),
       );
     } finally {
-      await Promise.all([proposerContext.close(), approverContext.close()]);
+      if (extensionCaptureTimer) clearTimeout(extensionCaptureTimer);
+      try {
+        if (proposer && extensionRoute) await proposer.unroute(extensionMatch, extensionRoute);
+      } finally {
+        await Promise.all([proposerContext.close(), approverContext.close()]);
+      }
     }
   } finally {
     if (overallTimer) clearTimeout(overallTimer);
