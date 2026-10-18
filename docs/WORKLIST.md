@@ -51,17 +51,24 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Remove redundant approximation prefixes from portfolio values, balances
+- [x] Remove redundant approximation prefixes from portfolio values, balances
       and compact transaction amounts. Keep the estimated-value label and exact
       amounts in existing details and signed fields, plus meaningful tiny-value
-      limits. Implemented locally with dark mode; browser checks and release pending.
-- [ ] Add dark mode as the default, retaining the current Safu palette as an
+      limits. PR #102 is deployed as Worker
+      `29c3f0a9-0213-420b-8aa9-15b5456f3827`; all sixteen PR/main checks,
+      controlled theme/Overview cases and both-engine live checks passed.
+- [x] Add dark mode as the default, retaining the current Safu palette as an
       explicit light mode. Persist the user's choice, apply it before first paint
       without a light flash, and keep the control accessible and compact. Verify
       both palettes across Overview, Assets, Queue/History, Review, Settings,
       dialogs, wallet icons, loading/error states and mobile navigation, including
       contrast, keyboard focus and unavailable browser storage. Coordinate with
       the open-font styling pass; neither theme changes transaction semantics.
+      PR #102 shipped the palettes and compact header control. Ten controlled
+      theme cases and the existing 58 Overview cases passed; live Chromium and
+      WebKit confirmed default dark, persisted light and request-free toggles.
+      Fingerprinted JavaScript/CSS remained zero-transfer on warm visits; the
+      stable theme bootstrap revalidated. Font selection remains separate.
 - [ ] Make Safu's own independently rebuildable index the normal coordination
       experience. Users should discover proposals, approvals and history
       automatically; portable files also bootstrap another instance. Build on the
@@ -72,6 +79,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       peaking at 1,165 ms. Both runs cleaned up and left production unchanged.
       Replace full-archive reads with bounded selected-record projections and
       metadata-only deletion before requalification; activation remains held.
+      Keep archive/admission resources absent on routine releases until that
+      qualification passes. Before the first activation, review the durable
+      default-on config and corresponding release-guard change together. After
+      independent live acceptance, commit that activated state before unfreezing
+      routine releases; an unset shell variable must never hide retained data on
+      a later release. Rollback must preserve namespace identities and evidence.
       An empty independent instance must recover
       the same published proposal/signature bytes from public chain data without
       the original Safu server, browser or private database; a verified export can
@@ -797,6 +810,11 @@ the 24 browser cases now include zero, dust and large native balances.
       branch-shared browser cache; evaluate a trusted immutable Depot snapshot
       only through a separately reviewed miss/hit experiment. See
       [Depot CI cost and setup](depot-costs.md).
+      PR #102 passed in 289 seconds; exact main took 469 seconds, including one
+      253-second WebKit download. Prepare a trusted versioned browser image with
+      exact Playwright revisions and strict local inventory checks, preserving
+      all 61 commands and 69 gates. Prove writer isolation and measure cold/warm
+      startup, total runner seconds and storage before replacing download steps.
 
 ## Cost controls and typography
 

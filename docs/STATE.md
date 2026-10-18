@@ -3,7 +3,36 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #99](https://github.com/paulbalaji/safu.biz/pull/99)
+The latest app rollout is [PR #102](https://github.com/paulbalaji/safu.biz/pull/102),
+source `a4f16a54c2f289218a7954e6510412a6c340ef25`, Worker
+`29c3f0a9-0213-420b-8aa9-15b5456f3827`. Dark mode is the default; the compact
+header control persists an explicit light or dark choice before React starts.
+Portfolio values, balances and compact transaction amounts omit approximation
+prefixes. Estimated-value labels, meaningful tiny-value limits, exact details and
+signed fields remain. No transaction or authorization semantics changed.
+
+All sixteen PR and exact-main checks passed in 289 and 469 seconds. The longer
+main run included a measured 253-second WebKit binary download; it was not a
+test failure. Ten controlled Chromium/WebKit theme cases and the existing
+58-case Overview campaign passed, covering mobile/desktop palettes, storage
+failure and keyboard focus. Both HTTPS origins serve the matching built assets
+and self-hosted theme bootstrap under the unchanged self-only script/style CSP.
+Live current-Safe, canonical draft, token and eight Settings checks passed.
+Protected readback confirmed 100% deployment, standard usage, the 250 ms CPU
+limit and the private Alchemy binding. Both browser engines verified default
+dark, persisted light and a request-free theme toggle. Warm visits transferred
+zero bytes for fingerprinted main JavaScript and CSS; the stable theme bootstrap
+revalidated with a 300-byte response-header transfer in each engine. Worker
+invocation savings were not measured.
+
+Retained archive and admission resources remain disabled by default; only an
+explicit qualification build enables the pair. The retained backend source from
+[PR #101](https://github.com/paulbalaji/safu.biz/pull/101) is merged, but its remote
+metadata workload exceeded the unchanged CPU budget and activation remains held.
+This release does not establish retained recovery, physical-wallet or public
+transaction acceptance.
+
+The preceding app rollout is [PR #99](https://github.com/paulbalaji/safu.biz/pull/99)
 with the Review-exit fixture correction from
 [PR #100](https://github.com/paulbalaji/safu.biz/pull/100), source
 `c42d96cefc6776070ec158020be5f9c724e88b5d`, Worker
