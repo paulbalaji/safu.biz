@@ -343,6 +343,41 @@ async function runViewport(width: number) {
     await context.close();
     return;
   }
+  const reference = tab.getByTestId("submitted-transaction");
+  const referenceDetails = reference.locator(".submission-reference-details");
+  const referenceSummary = referenceDetails.locator(":scope > summary");
+  assert.equal(
+    await reference.getByTestId("submission-hash").inputValue(),
+    numberToHex(101, { size: 32 }),
+  );
+  assert.equal(await reference.getByText(safe, { exact: true }).count(), 1);
+  assert.equal(await referenceDetails.getAttribute("open"), null);
+  const referenceClosed = await reference.boundingBox();
+  assert.ok(referenceClosed);
+  const referenceTargets = await Promise.all(
+    [
+      referenceSummary,
+      reference.getByTestId("check-submission"),
+      reference.getByTestId("acknowledge-submission"),
+    ].map((control) => control.boundingBox()),
+  );
+  for (const box of referenceTargets)
+    assert.ok(box && box.height >= 44, "Reference actions keep 44px targets");
+  assert.equal(
+    await reference
+      .getByTestId("submission-hash")
+      .evaluate((element) => element.scrollHeight <= element.clientHeight),
+    true,
+    "The complete accepted hash fits its visible field",
+  );
+  await referenceSummary.focus();
+  await tab.keyboard.press("Enter");
+  assert.notEqual(await referenceDetails.getAttribute("open"), null);
+  assert.match(await referenceDetails.innerText(), /Restored reference only/);
+  await tab.keyboard.press("Enter");
+  assert.equal(await referenceDetails.getAttribute("open"), null);
+  assert.equal(ledger.length, requestsBefore, "Reference details issue no request");
+  assert.deepEqual(await storage(tab), before);
   assert.equal(await tab.getByTestId("toggle-activity-details").count(), 6);
   const rowFor = (proposal: SafeProposal) =>
     tab.locator(`[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`);
@@ -651,6 +686,15 @@ async function runViewport(width: number) {
   await tab.getByTestId("safe-activity").waitFor();
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 0);
   assert.equal(await tab.getByTestId("safe-activity-row").count(), 0);
+  assert.equal(
+    await reference.getByTestId("submission-hash").inputValue(),
+    numberToHex(101, { size: 32 }),
+  );
+  assert.equal(
+    await reference.getByText(safe, { exact: true }).count(),
+    1,
+    "Original reference Safe survives account switching",
+  );
   await goHome();
   await tab.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await settleAutomaticAccountReads(tab);
@@ -683,6 +727,12 @@ async function runViewport(width: number) {
   results.push({
     width,
     offlineInteractions: true,
+    submissionReference: {
+      closedHeight: referenceClosed.height,
+      keyboardDetails: true,
+      originalScopeRetained: true,
+      additionalRequests: 0,
+    },
     accountSwitchCloses: true,
     navigationApiRequests: navigation.length,
     rowReplacementRefusal: true,

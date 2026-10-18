@@ -139,3 +139,104 @@
     font-size: 19px;
   }
 }
+
+/* Accepted hashes remain global; only their presentation is compact. The
+   separate wallet-pending attempt keeps its existing recovery layout. */
+.submission-reference {
+  padding: 12px 14px;
+  margin-bottom: 18px;
+}
+.submission-reference .submission-heading {
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.submission-reference .submission-heading h2 {
+  font-size: 16px;
+  line-height: 1.4;
+  letter-spacing: -0.2px;
+}
+.submission-reference .submission-chain {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  font: 11px/1.5 var(--sans);
+  color: var(--muted);
+}
+.submission-reference .submission-detail,
+.submission-reference .submission-message {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.submission-reference .submission-context {
+  margin-top: 8px;
+}
+.submission-reference .submission-context > div {
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 0;
+}
+.submission-reference .submission-context dt {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.submission-reference .submission-context dd {
+  line-height: 1.5;
+}
+.submission-reference .submission-context .submission-hash {
+  height: 44px;
+  line-height: 1.5;
+}
+.submission-reference .submission-actions {
+  margin-top: 6px;
+  gap: 4px 12px;
+}
+.submission-reference .submission-actions .button,
+.submission-reference .submission-actions .text-button,
+.submission-reference .submission-actions a {
+  min-height: 44px;
+}
+.submission-reference .submission-actions .text-button {
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: left;
+}
+.submission-reference-details {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.submission-reference-details > summary {
+  display: list-item;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+.submission-reference-details > p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.submission-reference .submission-footnote {
+  margin-top: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+@media (max-width: 360px) {
+  .submission-reference .submission-context > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+.submission-reference .submission-context > div:first-child {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+@media (max-width: 360px) {
+  .submission-reference .submission-context .submission-hash {
+    height: 54px;
+  }
+}
