@@ -28,16 +28,20 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       [Cloudflare Forge](https://github.com/cloudflare/forge) and its
       [generation model](https://blog.cloudflare.com/forge-open-source-generation-pipeline/)
       against Safu's actual HTTP and local-only commands. Make the agent workflow
-      API-first: a script signs locally, then submits canonical proposals and
-      approvals for server validation, persistence, indexing and discovery. Expose
+      API-first: callers submit canonical proposals and approvals for server
+      validation, persistence, indexing and discovery. Signing is caller-managed
+      and provider-agnostic: an EOA, wallet, Turnkey, HSM or other key manager can
+      produce supported signatures. Safu validates bytes and Safe signature
+      semantics without requiring a signing SDK, custody model or provider. Expose
       decoding, current readiness, simulation, execution preparation and explicit
       submission through the API wherever practical, with request identity,
-      idempotency, bounded work and useful status/audit responses. Signing keys
-      remain with the caller; storing signatures must not itself execute a Safe.
-      Existing inspection and simulation endpoints are the starting point, not a
-      reason to keep coordination or command definitions client-only. Generate
-      SDKs, CLI surfaces and docs from a versioned contract; local signer adapters
-      call shared core and participate in the same command/help metadata. Prove a
+      idempotency, bounded work and useful status/audit responses. Signing and
+      custody remain under caller control; storing signatures must not itself
+      execute a Safe. Extend the existing inspection and simulation endpoints
+      with coordination through the same API. Generate
+      SDKs, CLI surfaces and docs from a versioned contract. Thin optional signer
+      adapters call shared core and participate in the same command/help metadata;
+      callers can also submit signatures produced entirely outside Safu. Prove a
       useful submit-to-discover agent roundtrip, reproducible generation,
       schema/endpoint parity, refusal/error/pagination behavior, cancellation,
       startup/bundle costs and CI drift detection. Preserve fresh Safe
