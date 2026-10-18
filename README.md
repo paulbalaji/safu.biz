@@ -154,6 +154,9 @@ explicitly resumed. Review rechecks the complete proposal, candidate signatures
 and fresh account state. Files and onchain reconstruction remain independent;
 there is no authoritative hosted pending queue. See [transaction import](docs/safe-activity.md)
 and [background jobs](docs/background-imports.md) for coverage and bounds.
+History also observes a bounded recent page of incoming native/ERC-20 transfers
+automatically. A compact Received section keeps source metadata and coverage
+separate from multisig proposals; see [incoming transfers](docs/incoming-transfers.md).
 
 Each imported transaction offers calldata details with every raw signed field.
 Details prefers a known job's versioned explanation and falls back to the shared

@@ -231,6 +231,19 @@ the 24 browser cases now include zero, dust and large native balances.
       duplicate/multiple logs, reorg/block mismatch, spam metadata, self-transfers,
       unavailable/partial pages and account-change races; never invent approval
       events or claim complete history. Modules and NFTs remain distinct later types.
+      The [initial incoming reader](incoming-transfers.md) is implemented locally
+      through the existing paced private jobs. Three of at most eight rows are
+      visible initially; acquisition, cancellation, scope, cache and responsive
+      controls passed locally. Independent final integration review, the complete
+      repository pipeline, protected CI and rollout remain.
+- [ ] Unify incoming transfers and multisig executions in chronological History
+      after the separately typed incoming reader is delivered. Reuse compact date
+      groups and row disclosures, distinguish transaction/log/trace identity from
+      Safe proposal identity, and preserve source dates and partial coverage. Do
+      not make users scan separate long lists or imply complete account history.
+      Include multiple transfers in one transaction, self-transfers, equal dates,
+      missing dates, conflicting observations and stable direct links. Keep module
+      executions and NFTs separate until their own bounded readers exist.
 - [x] Release the mixed batch composer: two to eight native, token, raw and scalar
       ABI CALLs, edit/reorder/duplicate, atomic Builder v1.0 import and compact
       per-action review. Independent review corrected nested summary path binding;

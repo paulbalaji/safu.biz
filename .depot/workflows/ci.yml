@@ -284,6 +284,10 @@ jobs:
         run: SAFU_EXECUTION_AUTO_SCREENSHOTS="$RUNNER_TEMP/safu-auto-execution" pnpm app:automatic-execution
       - name: Check bounded visible-queue freshness in Chromium and WebKit
         run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-visible-queue-refresh.json" pnpm app:visible-queue-refresh
+      - name: Check automatic incoming transfers in Chromium and WebKit
+        run: SAFU_INCOMING_TRANSFERS_REPORT="$RUNNER_TEMP/safu-incoming-transfers.json" pnpm app:incoming-transfers
+      - name: Check incoming transfer jobs in an owned Worker
+        run: SAFU_INCOMING_WORKER_REPORT="$RUNNER_TEMP/safu-incoming-worker.json" pnpm app:incoming-transfers-worker
       - name: Run app:activity-preflight
         run: pnpm app:activity-preflight
       - name: Run app:import-job-worker

@@ -21,6 +21,20 @@ Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
 
+## Local incoming History
+
+Incoming native/ERC-20 History is implemented locally through the existing paced
+private import jobs. It observes one newest-eight source page, shows three rows
+initially and keeps further rows/raw data in local disclosures. The thirty-second
+acquisition uses a bounded tab-memory cache, fifteen-minute successful freshness
+and one-minute failure cooldown; chooser/navigation/Clear cancellation and scope
+fences preserve prior observations. Source records never establish balances,
+approval or checked execution. Core/service/app tests, eighteen Chromium/WebKit
+contexts and an owned Worker/SQLite restart/cancellation fixture passed locally.
+Independent final integration review, the complete repository pipeline, protected
+CI and rollout remain. This is separate from retained-archive qualification and
+does not retain incoming observations. See [the reader](incoming-transfers.md).
+
 ## Held backend qualification
 
 The integrated workflow runtime passed both local 347-request retained archive

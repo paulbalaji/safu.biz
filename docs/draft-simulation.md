@@ -137,6 +137,23 @@ processing. Historical Transfers API results cannot establish hypothetical draft
 effects. Safu's existing ordinary-RPC preview is unaffected; any effects adapter
 needs its own current provider/capability and coverage qualification.
 
+Before adding a provider account, qualify the configured private RPC against
+the standard [`eth_simulateV1` interface](https://ethereum.github.io/execution-apis/api/methods/eth_simulateV1/).
+It supports ordered stateful calls; Geth's optional
+[`traceTransfers`](https://geth.ethereum.org/docs/interacting-with-geth/rpc/ns-eth)
+adds synthetic native-transfer logs alongside contract logs. These logs are
+simulation output, not mined receipts or complete balance differences. Token
+events alone cannot establish balance changes for arbitrary token behavior, and
+the synthetic native-transfer emitter needs a distinct interpretation.
+
+This is a capability investigation, not a selected adapter. First use the pinned
+local chain to test success, Safe inner failure, rollback, false-return tokens,
+guards and unchanged actual state. Then verify one configured provider's method,
+chain, block context, response limits and cancellation. Preserve the existing
+explicit threshold/queued-nonce assumptions. Unsupported methods or incomplete
+effects remain unavailable; do not silently change simulation provider or turn
+historical Transfers API data into a hypothetical result.
+
 A future Tenderly adapter should be Worker mediated with explicitly personal
 credentials. The project currently has no Tenderly configuration. Use a fixed
 server-configured API origin and project, bounded output, no browser access key,
