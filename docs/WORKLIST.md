@@ -201,9 +201,22 @@ the 24 browser cases now include zero, dust and large native balances.
       of a 900 px viewport and leaves the summary column mostly empty below.
       Reduce duplicate optional collection panels and routine terminal notices;
       preserve primary actions, safety warnings, exact data, exports and loss
-      guards. A fixture's completed-import banner also retains a Cancel control:
-      inspect operation state before changing it. Publication visibility in that
-      fixture does not establish production activation.
+      guards. Inspection found the completed-import Cancel capture was taken
+      before the finally-state update; it does not establish a persistent bug.
+      Publication visibility in that fixture does not establish production activation.
+      A local refinement removes the redundant no-wallet automatic-status paragraph
+      and uses Approval files for a completed collection. Both engines passed all
+      43 activity contexts with unchanged 389-call ledgers; the audit panel moves
+      about 54 px earlier. The full 1,064-test App suite, checks and build passed.
+      Release gates and a cohesive audit/action rail remain open.
+- [ ] Consolidate Review's audit trail, readiness and primary action into one
+      compact rail, with secondary file management and publication disclosed.
+      Preserve natural mobile DOM order, all refusals and exact-data access.
+      Compare partial/full/queued/submitted/error journeys and keyboard recovery.
+- [ ] When owner policy changes during Review, make the primary action return to
+      Settings instead of offering a fee-payer connection that cannot unblock it.
+      Preserve the policy refusal and require a new proposal/inspection. Cover
+      connected and disconnected wallets without sending a wallet request.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,
@@ -224,7 +237,7 @@ the 24 browser cases now include zero, dust and large native balances.
       checks and deployed as Worker `0fe7ca95-6b74-4a99-90d8-58a8d2113501`.
       Both origins serve matching built assets; live Safe/draft/token and Settings
       checks, protected runtime and both-engine warm-cache checks passed.
-- [ ] Export an honest snapshot of already observed History without new fetches.
+- [x] Export an honest snapshot of already observed History without new fetches.
       Include exact record identities, source dates/status, retrieval context and
       partial/unavailable coverage. Keep incoming log/trace identities separate
       from Safe hashes. Bound bytes/rows and prevent spreadsheet formula injection
@@ -236,7 +249,10 @@ the 24 browser cases now include zero, dust and large native balances.
       Independent source, boundary, generalist and final-delta review passed.
       Current-main integration retains the five exact authored App files and
       passes repository checks, the 1,057-test App suite and the service build.
-      Protected CI, merge, deployment and live readback remain.
+      PR #93 passed all seven PR/exact-main checks and deployed as Worker
+      `d3b26c2f-8b80-4eef-88bd-b630a50dc7e3`. Both origins serve matching built
+      assets; live reads, Settings refusals, protected runtime and both-engine
+      cold/warm cache checks passed. This does not establish complete history.
 - [ ] Add read-only NFT holdings after a bounded source and stable identities are
       defined. Preserve exact contract/token IDs and ERC-1155 quantities, expose
       partial/unsupported observations and avoid automatic remote media loads.
