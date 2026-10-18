@@ -522,6 +522,7 @@ export function App() {
   }, [copyNotice]);
   const revision = useRef(0);
   const scopeRevision = useRef(0);
+  const handoffRecoveryFocus = useRef<{ revision: number } | undefined>(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
   const walletContext = useRef({ view, importOwner, wallet, pending });
@@ -595,6 +596,21 @@ export function App() {
       mainElement.current?.querySelector("h1")?.focus();
   }, [view, activeId]);
 
+  useEffect(() => {
+    const intent = handoffRecoveryFocus.current;
+    if (!intent) return;
+    if (intent.revision !== revision.current || view !== "import") {
+      handoffRecoveryFocus.current = undefined;
+      return;
+    }
+    if (pending !== "inspection") return;
+    handoffRecoveryFocus.current = undefined;
+    const cancel = mainElement.current?.querySelector<HTMLButtonElement>(
+      '[data-testid="cancel-transaction-input"]',
+    );
+    if (document.activeElement === document.body && cancel && !cancel.disabled) cancel.focus();
+  }, [pending, view]);
+
   const stopActivity = useCallback(
     (reason: "pause" | "cancel" = "cancel") => {
       if (reason === "cancel") {
@@ -627,6 +643,7 @@ export function App() {
     (scopeChanged = false) => {
       stopActivity("pause");
       revision.current++;
+      handoffRecoveryFocus.current = undefined;
       setHandoffProposalRecovery(undefined);
       setReviewExit(undefined);
       if (scopeChanged) {
@@ -2410,6 +2427,7 @@ export function App() {
       return;
     }
     const token = invalidate(true);
+    handoffRecoveryFocus.current = { revision: token };
     const signal = requestSignal();
     void inspect(recovery.proposal, { token, signal });
   }
@@ -5536,7 +5554,7 @@ export function App() {
                 {handoffProposalRecovery?.revision === revision.current &&
                   handoffProposalRecovery.input === importText && (
                     <div className="inline-message" data-testid="handoff-proposal-recovery">
-                      <p>
+                      <p role="status">
                         The proposal is canonical, but these approvals cannot be used for the
                         current Safe. You can open the proposal without them and run a new account
                         check.

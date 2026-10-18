@@ -1118,6 +1118,14 @@ try {
     });
     await page.getByTestId("open-handoff-proposal-only").click();
     await recoveryHold.entered.promise;
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("data-testid") === "cancel-transaction-input",
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+      "cancel-transaction-input",
+      "Proposal-only recovery moves focus to its mounted cancellation control",
+    );
     await page.getByTestId("cancel-transaction-input").click();
     const recoveryFailure = await recoveryFailedRequest;
     assert.match(
