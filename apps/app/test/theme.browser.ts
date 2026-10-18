@@ -173,25 +173,24 @@ async function screenshot(page: Page, name: string) {
 }
 
 async function focusThemeToggle(page: Page) {
-  await page.locator("body").click({ position: { x: 1, y: 1 } });
-  const advance = async (attempt: number): Promise<void> => {
-    if (attempt >= 12) throw new Error("Native Tab navigation did not reach the theme control");
-    await page.keyboard.press("Tab");
-    if (
-      await page.evaluate(() => document.activeElement?.classList.contains("theme-toggle") ?? false)
-    ) {
-      assert.equal(
-        await page
-          .locator(".theme-toggle")
-          .evaluate((element) => element.matches(":focus-visible")),
-        true,
-        "Native Tab navigation exposes the theme control focus ring",
-      );
-      return;
-    }
-    await advance(attempt + 1);
-  };
-  await advance(0);
+  const anchor = page.locator(".header-about");
+  await anchor.focus();
+  assert.equal(
+    await anchor.evaluate((element) => document.activeElement === element),
+    true,
+    "The preceding header link is the deliberate keyboard navigation anchor",
+  );
+  await page.keyboard.press("Tab");
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.classList.contains("theme-toggle") ?? false),
+    true,
+    "One native Tab from the preceding header link reaches the theme control",
+  );
+  assert.equal(
+    await page.locator(".theme-toggle").evaluate((element) => element.matches(":focus-visible")),
+    true,
+    "Native Tab navigation exposes the theme control focus ring",
+  );
 }
 
 async function switchTheme(
