@@ -354,7 +354,7 @@ try {
     ] as const
   ).reduce<Promise<void>>(async (previousEngine, [engine, launcher]) => {
     await previousEngine;
-    const browser = await launcher.launch();
+    const browser = await launcher.launch(engine === "chromium" ? { channel: "chromium" } : {});
     try {
       await modes.reduce<Promise<void>>(async (previousMode, mode) => {
         await previousMode;
