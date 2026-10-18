@@ -560,7 +560,9 @@ try {
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
       "export-proposal",
-      ...[alice.address, bob.address].sort().map((address) => `Show full address for ${address}`),
+      ...[alice.address, bob.address]
+        .sort()
+        .map((auditOwner) => `Show full address for ${auditOwner}`),
       "execution-connect-wallet",
     ];
     await expectedKeyboard.reduce<Promise<void>>(async (previous) => {
