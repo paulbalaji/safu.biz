@@ -97,10 +97,11 @@ describe("incoming transfer compact History rows", () => {
     expect(html).toContain("Self-transfer");
     expect(html).toContain("Received from");
     const summaries = [
-      ...html.matchAll(/<div class="incoming-transfer-summary">([\s\S]*?)<\/div>/g),
+      ...html.matchAll(/<summary class="incoming-transfer-summary">([\s\S]*?)<\/summary>/g),
     ]
       .map((match) => match[1])
       .join("\n");
+    expect(html.match(/<summary class="incoming-transfer-summary">/g)).toHaveLength(3);
     expect(summaries).not.toContain("999999999999999999999999999999999999999999999");
     expect(summaries).not.toContain("Source-reported transfer details");
   });
@@ -160,7 +161,7 @@ describe("incoming transfer compact History rows", () => {
     },
   );
 
-  it("keeps the initial History slice to three rows and discloses the remaining bounded page", () => {
+  it("keeps all eight bounded incoming rows available to chronological History", () => {
     const initial = page();
     const sourceRow = initial.rows[1];
     if (sourceRow?.type !== "erc20") throw new Error("Missing ERC-20 fixture");
@@ -176,9 +177,79 @@ describe("incoming transfer compact History rows", () => {
         examined: 8,
       }),
     );
-    expect(html).toContain("Show all 8 received transfers");
+    expect(html).not.toContain("Show all 8 received transfers");
     const firstList = /aria-label="Recent incoming transfers">([\s\S]*?)<\/ul>/.exec(html)?.[1];
-    expect(firstList?.match(/data-testid="incoming-transfer-row"/g)).toHaveLength(3);
+    expect(firstList?.match(/data-testid="incoming-transfer-row"/g)).toHaveLength(8);
     expect(html.match(/data-testid="incoming-transfer-row"/g)).toHaveLength(8);
   });
+});
+
+it("renders exact incoming detail identity without proposal actions", async () => {
+  const { IncomingTransferRow } = await import("../src/components/IncomingTransfers.js");
+  const row = page().rows[1];
+  if (!row) throw new Error("Missing transfer");
+  const currentSafe = { ...scope, nonce: "7", owners: [sender], threshold: 1 };
+  const html = renderToStaticMarkup(<IncomingTransferRow row={row} scope={currentSafe} selected />);
+  expect(html).toContain(`/transactions/history/incoming/${secondHash}/log/7`);
+  expect(html).toContain('class="incoming-transfer-details" open=""');
+  expect(html).toContain("Log index 7");
+  expect(html).toContain("Source-reported execution");
+  expect(html).not.toContain("open-imported-proposal");
+  expect(html).not.toContain("prepare-rejection");
+});
+
+it("keeps a cold unavailable incoming reference separate from a missing proposal", async () => {
+  const { SafeActivity } = await import("../src/components/SafeActivity.js");
+  const html = renderToStaticMarkup(
+    <SafeActivity
+      layout="transactions"
+      selectedKind="history"
+      scope={scope}
+      selectedIncoming={{
+        ...scope,
+        transactionHash: secondHash,
+        identity: { kind: "log", logIndex: 99 },
+      }}
+      busy={false}
+      paused={false}
+      onContinue={() => {}}
+      onReview={() => {}}
+      onClear={() => {}}
+      onExportTransient={() => {}}
+    />,
+  );
+  expect(html).toContain("incoming-unavailable");
+  expect(html).toContain("No matching source observation is available yet");
+  expect(html).toContain(`/transactions/history/incoming/${secondHash}/log/99`);
+  expect(html).not.toContain("Import its transaction file");
+  expect(html).not.toContain('data-testid="open-imported-proposal"');
+  expect(html).not.toContain('data-testid="continue-safe-activity-history"');
+});
+
+it("keeps partial, stale and failed compact observations visible outside their disclosure", () => {
+  const partial = page({ sourceCount: 4, partial: true, hasMore: true });
+  for (const item of [
+    { stale: false, refreshing: false, expected: "Partial source page" },
+    { stale: true, refreshing: false, expected: "Previous page; refresh incomplete" },
+    { stale: true, refreshing: true, expected: "Previous page; updating" },
+  ]) {
+    const html = renderToStaticMarkup(
+      <IncomingTransfersView
+        scope={scope}
+        hideRows
+        state={{ kind: "ready", page: partial, stale: item.stale, refreshing: item.refreshing }}
+      />,
+    );
+    const visible = /<p class="incoming-transfers-status"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1];
+    expect(visible).toContain(item.expected);
+    expect(html).toContain("3 examined");
+    expect(html).toContain("older incoming pages are not fetched");
+    expect(html).not.toContain('open=""');
+    expect(html).not.toContain("No incoming native");
+  }
+  const failed = renderToStaticMarkup(
+    <IncomingTransfersView scope={scope} hideRows state={{ kind: "error" }} />,
+  );
+  expect(failed).toContain("Incoming source unavailable");
+  expect(failed).not.toContain("None in newest");
 });

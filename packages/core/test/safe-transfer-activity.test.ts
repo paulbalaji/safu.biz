@@ -351,3 +351,68 @@ describe("Safe incoming transfer activity", () => {
     );
   });
 });
+
+describe("public incoming references", () => {
+  it("binds exact scope and separates log, root trace and nested trace identities", async () => {
+    const { safeTransferActivityReferenceSchema: schema, safeTransferActivityReferenceKey: key } =
+      await import("../src/safe-transfer-activity.js");
+    const reference = schema.parse({
+      ...query,
+      transactionHash: `0x${"AB".repeat(32)}`,
+      identity: { kind: "log", logIndex: 0 },
+    });
+    expect(reference.transactionHash).toBe(`0x${"ab".repeat(32)}`);
+    expect(key(reference)).toBe(`${query.chainId}:${safe}:0x${"ab".repeat(32)}:log:0`);
+    const variants = [
+      reference,
+      { ...reference, chainId: 1 },
+      { ...reference, safe: sender },
+      { ...reference, identity: { kind: "trace" as const, traceAddress: [] } },
+      { ...reference, identity: { kind: "trace" as const, traceAddress: [0] } },
+    ];
+    expect(new Set(variants.map((variant) => key(schema.parse(variant)))).size).toBe(5);
+    expect(schema.safeParse({ ...reference, owner: sender }).success).toBe(false);
+  });
+
+  it("uses the real source 512-byte identity boundary, not just trace depth", async () => {
+    const { safeTransferActivityReferenceSchema: schema } =
+      await import("../src/safe-transfer-activity.js");
+    const suffix = [...Array.from({ length: 26 }, () => Number.MAX_SAFE_INTEGER), 99999];
+    const rawId = `i${hash.slice(2)}${suffix.join(",")}`;
+    expect(rawId.length).toBe(512);
+    const page = normalizeSafeTransferActivityPage(
+      source([native({ transferId: rawId })]),
+      query,
+      stamp,
+    );
+    expect(page.rows).toHaveLength(1);
+    expect(
+      schema.safeParse({
+        ...query,
+        transactionHash: hash,
+        identity: { kind: "trace", traceAddress: suffix },
+      }).success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({
+        ...query,
+        transactionHash: hash,
+        identity: { kind: "trace", traceAddress: [...suffix.slice(0, -1), 100000] },
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...query,
+        transactionHash: hash,
+        identity: { kind: "trace", traceAddress: Array(33).fill(0) },
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...query,
+        transactionHash: hash,
+        identity: { kind: "log", logIndex: Number.MAX_SAFE_INTEGER + 1 },
+      }).success,
+    ).toBe(false);
+  });
+});

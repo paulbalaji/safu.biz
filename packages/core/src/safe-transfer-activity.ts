@@ -86,6 +86,32 @@ export const safeTransferActivityIdentitySchema = z.discriminatedUnion("kind", [
 ]);
 export type SafeTransferActivityIdentity = z.infer<typeof safeTransferActivityIdentitySchema>;
 
+/** A public source identity, never a Safe proposal or execution authorization. */
+export const safeTransferActivityReferenceSchema = z
+  .strictObject({
+    ...safeTransferActivityQuerySchema.shape,
+    transactionHash: hash,
+    identity: safeTransferActivityIdentitySchema,
+  })
+  .refine(
+    ({ identity }) =>
+      65 +
+        (identity.kind === "log" ? String(identity.logIndex) : identity.traceAddress.join(","))
+          .length <=
+      SAFE_TRANSFER_ACTIVITY_LIMITS.transferIdBytes,
+    "Reference exceeds the source transfer identity bound",
+  );
+export type SafeTransferActivityReference = z.infer<typeof safeTransferActivityReferenceSchema>;
+
+export function safeTransferActivityReferenceKey(input: SafeTransferActivityReference): string {
+  const reference = safeTransferActivityReferenceSchema.parse(input);
+  return `${reference.chainId}:${reference.safe}:${reference.transactionHash}:${reference.identity.kind}:${
+    reference.identity.kind === "log"
+      ? reference.identity.logIndex
+      : reference.identity.traceAddress.join(",")
+  }`;
+}
+
 const nativeRowSchema = z.strictObject({
   ...commonRow,
   type: z.literal("native"),

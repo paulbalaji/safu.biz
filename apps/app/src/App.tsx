@@ -1,3 +1,4 @@
+import type { SafeTransferActivityReference } from "@safu/core/safe-transfer-activity";
 import { VisibleQueueRefresh } from "./visible-queue-refresh.js";
 import {
   useCallback,
@@ -16,6 +17,7 @@ import { useAccountNavigation } from "./account-navigation.js";
 import {
   buildRoute,
   parseRoute,
+  incomingRoute,
   safeRoute,
   type AccountSection,
   type AccountRoute,
@@ -332,6 +334,7 @@ export function App() {
   const [accountSection, setAccountSection] = useState<AccountSection>("overview");
   const [transactionKind, setTransactionKind] = useState<TransactionKind>("pending");
   const [transactionHash, setTransactionHash] = useState<SafeProposal["safeTxHash"]>();
+  const [incomingReference, setIncomingReference] = useState<SafeTransferActivityReference>();
   const [approvalOwner, setApprovalOwner] = useState<SafeStateSnapshot["safe"]>();
   const [routeInvalid, setRouteInvalid] = useState(false);
   const routeStarted = useRef(false);
@@ -1536,6 +1539,7 @@ export function App() {
     setAccountSection(destination?.kind === "account" ? destination.section : "overview");
     setTransactionKind(destination?.kind === "account" ? destination.transactionKind : "pending");
     setTransactionHash(destination?.kind === "account" ? destination.hash : undefined);
+    setIncomingReference(destination?.kind === "account" ? destination.incoming : undefined);
     setApprovalOwner(destination?.kind === "account" ? destination.owner : undefined);
     setNewTransactionOpen(false);
     setReceiveOpen(false);
@@ -1676,6 +1680,7 @@ export function App() {
     setRouteInvalid(false);
     if (next === "overview") {
       setTransactionHash(undefined);
+      setIncomingReference(undefined);
       setApprovalOwner(undefined);
     }
     if (route) navigation.commit(route);
@@ -1729,6 +1734,7 @@ export function App() {
       navigate("overview", safe ? safeRoute(safe, intent.section, transactionKind) : undefined);
       setAccountSection(intent.section);
       setTransactionHash(undefined);
+      setIncomingReference(undefined);
       setApprovalOwner(undefined);
     } else if (intent.kind === "new-transaction") {
       navigate("overview");
@@ -1740,6 +1746,7 @@ export function App() {
       if (section !== accountSection && activityOpening.current) invalidate(true);
       setAccountSection(section);
       setTransactionHash(undefined);
+      setIncomingReference(undefined);
       setApprovalOwner(undefined);
       if (safe) navigation.commit(safeRoute(safe, section, transactionKind));
       setRenaming(false);
@@ -3022,6 +3029,7 @@ export function App() {
         setAccountSection(route.section);
         setTransactionKind(route.transactionKind);
         setTransactionHash(route.hash);
+        setIncomingReference(route.incoming);
         setApprovalOwner(route.owner);
         setView("overview");
       } else setView(route.view);
@@ -3055,8 +3063,19 @@ export function App() {
     setAccountSection("transactions");
     setTransactionKind(kind);
     setTransactionHash(hash);
+    setIncomingReference(undefined);
     setApprovalOwner(owner);
     navigation.commit(safeRoute(safe, "transactions", kind, hash, owner));
+  }
+  function showIncoming(reference: SafeTransferActivityReference) {
+    if (!safe || reference.chainId !== safe.chainId || reference.safe !== safe.safe) return;
+    if (activityOpening.current) invalidate(true);
+    setAccountSection("transactions");
+    setTransactionKind("history");
+    setTransactionHash(undefined);
+    setApprovalOwner(undefined);
+    setIncomingReference(reference);
+    navigation.commit(incomingRoute(reference));
   }
   const quorumCollected =
     matchingInspection !== undefined &&
@@ -3102,6 +3121,7 @@ export function App() {
   useEffect(() => {
     if (
       !["overview", "home", "manage", "discover"].includes(view) ||
+      (view === "overview" && incomingReference !== undefined) ||
       !foreground ||
       busy ||
       walletBusy ||
@@ -3138,6 +3158,7 @@ export function App() {
     safe?.chainId,
     safe?.safe,
     view,
+    incomingReference,
     foreground,
     busy,
     walletBusy,
@@ -3258,6 +3279,7 @@ export function App() {
       foreground &&
       view === "overview" &&
       accountSection === "transactions" &&
+      !incomingReference &&
       !busy &&
       !walletBusy &&
       !activityProtected &&
@@ -3288,6 +3310,7 @@ export function App() {
       activityTransient,
       transactionKind,
       transactionHash,
+      incomingReference,
     ],
   );
   const importedPendingCount = currentActivityAccount
@@ -4695,6 +4718,8 @@ export function App() {
                       selectedKind={transactionKind}
                       selectedHash={transactionHash}
                       selectedOwner={approvalOwner}
+                      selectedIncoming={incomingReference}
+                      onSelectIncoming={showIncoming}
                       onSelectKind={(kind) => showTransaction(kind)}
                       onSelectTransaction={(kind, hash, owner) =>
                         showTransaction(kind, hash, owner)

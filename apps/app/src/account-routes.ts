@@ -1,4 +1,9 @@
 import {
+  SAFE_TRANSFER_ACTIVITY_LIMITS,
+  safeTransferActivityReferenceSchema,
+  type SafeTransferActivityReference,
+} from "@safu/core/safe-transfer-activity";
+import {
   proposalSchema,
   safeStateSchema,
   type SafeProposal,
@@ -15,6 +20,7 @@ export interface AccountRoute extends Scope {
   transactionKind: TransactionKind;
   hash?: SafeProposal["safeTxHash"];
   owner?: SafeStateSnapshot["safe"];
+  incoming?: SafeTransferActivityReference;
 }
 export interface ComposeRoute extends Scope {
   kind: "compose";
@@ -48,9 +54,26 @@ export function safeRoute(
   };
 }
 
+/** Preserve the actual source identity size: prefix/hash consumes 65 of its 512 bytes. */
+export const INCOMING_ROUTE_MAX_LENGTH =
+  `/safes/${Number.MAX_SAFE_INTEGER}/${"0".repeat(42)}/transactions/history/incoming/${"0".repeat(66)}/trace/`
+    .length +
+  SAFE_TRANSFER_ACTIVITY_LIMITS.transferIdBytes -
+  65;
+
+export function incomingRoute(input: SafeTransferActivityReference): AccountRoute {
+  const incoming = safeTransferActivityReferenceSchema.parse(input);
+  return { ...safeRoute(incoming, "transactions", "history"), incoming };
+}
+
 /** Accept only local, explicit paths. Do not let URL normalization hide invalid input. */
 export function parseRoute(input: string): ParsedRoute {
-  if (input.length > 512 || input.includes("?") || input.includes("%") || input.includes("\\"))
+  if (
+    input.length > INCOMING_ROUTE_MAX_LENGTH ||
+    input.includes("?") ||
+    input.includes("%") ||
+    input.includes("\\")
+  )
     return { kind: "invalid" };
   if (input.endsWith("#main") && input.indexOf("#") === input.length - 5)
     return parseRoute(input.slice(0, -5));
@@ -67,6 +90,29 @@ export function parseRoute(input: string): ParsedRoute {
   const safe = safeStateSchema.shape.safe.safeParse(address);
   if (!chainId.success || !safe.success) return { kind: "invalid" };
   const scope = { chainId: chainId.data, safe: safe.data };
+  if (
+    parts.length === 10 &&
+    parts[4] === "transactions" &&
+    parts[5] === "history" &&
+    parts[6] === "incoming"
+  ) {
+    const raw = parts[9] ?? "";
+    const canonical = /^(0|[1-9][0-9]*)$/;
+    const identity =
+      parts[8] === "log" && canonical.test(raw)
+        ? { kind: "log", logIndex: Number(raw) }
+        : parts[8] === "trace" &&
+            (raw === "root" || raw.split(",").every((part) => canonical.test(part)))
+          ? { kind: "trace", traceAddress: raw === "root" ? [] : raw.split(",").map(Number) }
+          : undefined;
+    const parsed = safeTransferActivityReferenceSchema.safeParse({
+      ...scope,
+      transactionHash: parts[7],
+      identity,
+    });
+    return parsed.success ? incomingRoute(parsed.data) : { kind: "invalid" };
+  }
+  if (input.length > 512) return { kind: "invalid" };
   if (parts.length === 4) return safeRoute(scope, "overview");
   if (parts.length === 5) {
     const section = parts[4];
@@ -104,6 +150,23 @@ export function buildRoute(route: AppRoute): string {
     if (!["send", "batch", "contract", "import"].includes(route.view))
       throw new Error("Unknown account action.");
     return `${base}/${route.view}`;
+  }
+  if (route.incoming !== undefined) {
+    const reference = safeTransferActivityReferenceSchema.parse(route.incoming);
+    if (
+      route.section !== "transactions" ||
+      route.transactionKind !== "history" ||
+      route.hash !== undefined ||
+      route.owner !== undefined ||
+      reference.chainId !== chainId ||
+      reference.safe !== safe
+    )
+      throw new Error("Incoming references require their exact History scope.");
+    const identity =
+      reference.identity.kind === "log"
+        ? `log/${reference.identity.logIndex}`
+        : `trace/${reference.identity.traceAddress.length ? reference.identity.traceAddress.join(",") : "root"}`;
+    return `${base}/transactions/history/incoming/${reference.transactionHash}/${identity}`;
   }
   if (!["pending", "history"].includes(route.transactionKind))
     throw new Error("Unknown transaction category.");

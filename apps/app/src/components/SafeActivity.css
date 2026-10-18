@@ -544,3 +544,8 @@
   color: var(--muted);
   font-size: 11px;
 }
+
+/* Incoming rows share chronological placement, not the proposal action grid. */
+.safe-activity-transactions .safe-activity-list > li.incoming-transfer-record {
+  display: block;
+}
