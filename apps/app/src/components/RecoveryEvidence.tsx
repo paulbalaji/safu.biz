@@ -41,8 +41,8 @@ export function RecoveryEvidence({
       </div>
       <p>
         The proposal and signatures were checked locally. These receipt records do not prove
-        canonical chain history or finality. The account check and approval collection below show
-        current owner eligibility separately.
+        canonical chain history or finality. The account check and approval collection show current
+        owner eligibility separately.
       </p>
       <details data-testid="recovery-evidence-details">
         <summary>

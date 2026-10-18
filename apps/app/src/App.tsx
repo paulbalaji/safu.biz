@@ -5755,6 +5755,7 @@ export function App() {
                   aria-label="Transaction approvals and execution"
                   data-testid="review-actions"
                 >
+                  {quorumCollected ? recoveryPanel : null}
                   <TransactionTimeline
                     compact
                     input={{
@@ -5780,7 +5781,7 @@ export function App() {
                     </p>
                     {quorumCollected ? executionPanel : ownerPanel}
                   </TransactionTimeline>
-                  {recoveryPanel}
+                  {!quorumCollected ? recoveryPanel : null}
                   {quorumCollected ? ownerPanel : null}
                   {collectionPanel}
                   {!quorumCollected ? executionPanel : null}

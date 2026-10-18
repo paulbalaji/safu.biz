@@ -338,7 +338,16 @@ try {
     async function noAuthority() {
       assert.match(
         await page.getByTestId("review-approval-status").innerText(),
-        /^0 \/ 2 current-owner approvals/,
+        /^Owner set checked at block .+\. 2 more current-owner approvals are required\.$/,
+      );
+      assert.equal(
+        (
+          await page
+            .getByTestId("transaction-timeline")
+            .getByLabel("0 of 2 current-owner approvals")
+            .textContent()
+        )?.trim(),
+        "0/2",
       );
       assert.equal(await page.getByTestId("simulation-summary").count(), 0);
       assert.equal(await page.getByTestId("execute-transaction").isEnabled(), false);
