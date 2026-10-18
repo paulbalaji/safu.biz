@@ -522,7 +522,9 @@ export function App() {
   }, [copyNotice]);
   const revision = useRef(0);
   const scopeRevision = useRef(0);
-  const handoffRecoveryFocus = useRef<{ revision: number } | undefined>(undefined);
+  const handoffRecoveryFocus = useRef<
+    { revision: number; previousFocus: Element | null } | undefined
+  >(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
   const walletRequestOpen = useRef(false);
   const walletContext = useRef({ view, importOwner, wallet, pending });
@@ -608,7 +610,13 @@ export function App() {
     const cancel = mainElement.current?.querySelector<HTMLButtonElement>(
       '[data-testid="cancel-transaction-input"]',
     );
-    if (document.activeElement === document.body && cancel && !cancel.disabled) cancel.focus();
+    if (
+      (document.activeElement === document.body ||
+        document.activeElement === intent.previousFocus) &&
+      cancel &&
+      !cancel.disabled
+    )
+      cancel.focus();
   }, [pending, view]);
 
   const stopActivity = useCallback(
@@ -2426,8 +2434,9 @@ export function App() {
       setError("This handoff input changed. Check the complete file again.");
       return;
     }
+    const previousFocus = document.activeElement;
     const token = invalidate(true);
-    handoffRecoveryFocus.current = { revision: token };
+    handoffRecoveryFocus.current = { revision: token, previousFocus };
     const signal = requestSignal();
     void inspect(recovery.proposal, { token, signal });
   }

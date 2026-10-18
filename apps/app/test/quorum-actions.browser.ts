@@ -1113,9 +1113,6 @@ try {
     await page.getByTestId("open-handoff-proposal-only").waitFor();
     const recoveryHold = inspectionHold();
     heldInspection = recoveryHold;
-    const recoveryFailedRequest = page.waitForEvent("requestfailed", {
-      predicate: (request) => new URL(request.url()).pathname === "/api/proposal/inspect",
-    });
     await page.getByTestId("open-handoff-proposal-only").click();
     await recoveryHold.entered.promise;
     await page.waitForFunction(
@@ -1126,6 +1123,9 @@ try {
       "cancel-transaction-input",
       "Proposal-only recovery moves focus to its mounted cancellation control",
     );
+    const recoveryFailedRequest = page.waitForEvent("requestfailed", {
+      predicate: (request) => new URL(request.url()).pathname === "/api/proposal/inspect",
+    });
     await page.getByTestId("cancel-transaction-input").click();
     const recoveryFailure = await recoveryFailedRequest;
     assert.match(
