@@ -31,6 +31,13 @@ import { privateKeyToAccount } from "viem/accounts";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_REVIEW_EXIT_DIST ?? resolve(project, "apps/app/dist"));
 const output = process.env.SAFU_REVIEW_EXIT_SCREENSHOTS;
+const bootstrapControl = process.env.SAFU_REVIEW_EXIT_BOOTSTRAP_CONTROL;
+if (
+  bootstrapControl !== undefined &&
+  bootstrapControl !== "legacy" &&
+  bootstrapControl !== "paused"
+)
+  throw new Error("SAFU_REVIEW_EXIT_BOOTSTRAP_CONTROL must be legacy or paused");
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error(
     "Set SAFU_REVIEW_EXIT_SCREENSHOTS to an absolute scratch directory outside the repo",
@@ -134,43 +141,65 @@ const evidence = contractAbiEvidenceSchema.parse({
     retrievedAt: "2026-10-15T12:00:00Z",
   },
 });
-const activity = JSON.stringify({
-  schemaVersion: "safu.safe-activity.v1",
-  pages: [
-    safeImportPageSchema.parse({
-      schemaVersion: "safu.safe-import.v1",
-      chainId: 31337,
-      safe,
-      kind: "pending",
-      offset: 0,
-      source: "safe-transaction-service",
-      retrievedAt: "2026-10-16T01:00:00Z",
-      status: "ok",
-      coverage: "source-page",
-      rows: [
-        {
-          proposal,
-          approvalCandidates: [],
-          examinedApprovals: 0,
-          invalidApprovals: 0,
-          unsupportedApprovals: 0,
-          source: {
-            isExecuted: false,
-            isSuccessful: null,
-            transactionHash: null,
-            blockNumber: null,
-            submissionDate: null,
-            executionDate: null,
-          },
-        },
-      ],
-      examined: 1,
-      rejected: 0,
-      duplicates: 0,
-      nextOffset: null,
-      hasMore: false,
-    }),
+const activityPage = safeImportPageSchema.parse({
+  schemaVersion: "safu.safe-import.v1",
+  chainId: 31337,
+  safe,
+  kind: "pending",
+  offset: 0,
+  source: "safe-transaction-service",
+  retrievedAt: "2026-10-16T01:00:00Z",
+  status: "ok",
+  coverage: "source-page",
+  rows: [
+    {
+      proposal,
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      invalidApprovals: 0,
+      unsupportedApprovals: 0,
+      source: {
+        isExecuted: false,
+        isSuccessful: null,
+        transactionHash: null,
+        blockNumber: null,
+        submissionDate: null,
+        executionDate: null,
+      },
+    },
   ],
+  examined: 1,
+  rejected: 0,
+  duplicates: 0,
+  nextOffset: null,
+  hasMore: false,
+});
+function activityStore(pages: readonly (typeof activityPage)[]) {
+  return JSON.stringify({
+    schemaVersion: "safu.safe-activity.v4",
+    generation: "legacy",
+    pages,
+    scopes: bookmarks.safes.map(({ chainId, safe: savedSafe }) => ({
+      chainId,
+      safe: savedSafe,
+      epoch: "legacy",
+      automatic: false,
+    })),
+  });
+}
+const pausedActivity = activityStore([]);
+const activity = activityStore([activityPage]);
+interface BootstrapImport {
+  method: string;
+  chainId: string | null;
+  safe: string | null;
+  kind: string | null;
+  offset: string | null;
+}
+const bootstrapImports: BootstrapImport[] = [];
+let resolveBootstrapImport: ((input: BootstrapImport) => void) | undefined;
+const firstBootstrapImport = new Promise<BootstrapImport>((resolveFirst) => {
+  resolveBootstrapImport = resolveFirst;
 });
 type Origin = "import" | "native" | "token" | "batch" | "contract" | "activity";
 let browser: Browser;
@@ -194,6 +223,7 @@ async function start(
   acceptedSeed = true,
   walletMode: "trap" | "reject" | "owner" = "trap",
   asset: Origin = "import",
+  activitySeed: string | null = asset === "activity" ? activity : pausedActivity,
 ): Promise<Fixture> {
   let latest: SafeProposal | undefined;
   const context = await browser.newContext({
@@ -225,7 +255,7 @@ async function start(
             tokens: [{ chainId: 31337, safe: seed.safe, token: seed.tokenAddress }],
           }),
         );
-      if (seed.asset === "activity") localStorage.setItem("safu.safe-activity.v1", seed.activity);
+      if (seed.activity !== null) localStorage.setItem("safu.safe-activity.v1", seed.activity);
       const listeners = new Map<string, Set<(value: unknown) => void>>();
       Reflect.set(window, "ethereum", {
         on(event: string, listener: (value: unknown) => void) {
@@ -272,7 +302,7 @@ async function start(
       asset,
       safe,
       tokenAddress,
-      activity,
+      activity: activitySeed,
     },
   );
   await context.route("**/*", async (route) => {
@@ -285,6 +315,19 @@ async function start(
     if (!url.pathname.startsWith("/api/")) return route.continue();
     assert.ok(requests.length < 512, "Bounded controlled API ledger");
     requests.push({ scenario: name, path: url.pathname, address: url.searchParams.get("address") });
+    if (url.pathname === "/api/safe-import" && bootstrapControl !== undefined) {
+      const input = {
+        method: route.request().method(),
+        chainId: url.searchParams.get("chainId"),
+        safe: url.searchParams.get("safe"),
+        kind: url.searchParams.get("kind"),
+        offset: url.searchParams.get("offset"),
+      };
+      bootstrapImports.push(input);
+      resolveBootstrapImport?.(input);
+      await route.abort("aborted");
+      return;
+    }
     if (url.pathname === "/api/chains")
       return route.fulfill({
         json: {
@@ -385,7 +428,11 @@ async function start(
         },
       });
     }
-    errors.push(`Unexpected API ${url.pathname}`);
+    errors.push(
+      url.pathname === "/api/safe-import"
+        ? `Unexpected API ${url.pathname} scenario=${name} chainId=${url.searchParams.get("chainId")} safe=${url.searchParams.get("safe")} kind=${url.searchParams.get("kind")} offset=${url.searchParams.get("offset")}`
+        : `Unexpected API ${url.pathname}`,
+    );
     return route.fulfill({
       status: 404,
       json: { error: { code: "not_found", message: "Unexpected fixture request" } },
@@ -681,6 +728,82 @@ async function leave(
     http: 0,
     wallet: 0,
   });
+}
+async function wait(milliseconds: number) {
+  await new Promise<void>((resolveWait) => setTimeout(resolveWait, milliseconds));
+}
+async function runBootstrapControl(mode: "legacy" | "paused") {
+  engine = "chromium";
+  browser = await chromium.launch();
+  try {
+    const fixture = await start(
+      `chromium-bootstrap-${mode}`,
+      1280,
+      true,
+      "trap",
+      "import",
+      mode === "legacy" ? null : pausedActivity,
+    );
+    try {
+      if (mode === "legacy") {
+        const timeout = AbortSignal.timeout(2_000);
+        const input = await Promise.race([
+          firstBootstrapImport,
+          new Promise<never>((_resolve, reject) =>
+            timeout.addEventListener(
+              "abort",
+              () => reject(new Error("Legacy Overview did not start its paced activity import")),
+              { once: true },
+            ),
+          ),
+        ]);
+        assert.deepEqual(input, {
+          method: "GET",
+          chainId: "31337",
+          safe,
+          kind: "pending",
+          offset: "0",
+        });
+        assert.equal(bootstrapImports.length, 1);
+      } else {
+        // The first import is deliberately paced by 600 ms. Remaining quiet for
+        // more than that interval proves the paused scope suppresses its start.
+        await wait(1_000);
+        assert.deepEqual(bootstrapImports, []);
+      }
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+      await writeFile(
+        resolve(reportDirectory, "bootstrap-control.json"),
+        JSON.stringify(
+          {
+            mode,
+            observationMilliseconds: mode === "legacy" ? 2_000 : 1_000,
+            bootstrapImports,
+            controlledHttp: requests.length,
+            errors,
+            external,
+          },
+          null,
+          2,
+        ),
+      );
+      console.log(JSON.stringify({ mode, bootstrapImports: bootstrapImports.length }));
+    } finally {
+      await fixture.context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+if (bootstrapControl !== undefined) {
+  try {
+    await runBootstrapControl(bootstrapControl);
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
+  process.exit(0);
 }
 try {
   await Object.entries({ chromium, webkit }).reduce<Promise<void>>(
