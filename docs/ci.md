@@ -25,8 +25,11 @@ The complete `checks` job and nine browser-fixture shards run independently. Eve
 existing behavior command still runs exactly once, including explicit WebKit
 variants. Each browser command remains its own step so failures and durations can
 be attributed without parsing one long shell log. A checked-in structural test
-compares the command multiset with the quality merge base and verifies every
-aggregate result path.
+resolves the quality merge base, requires every command from it to remain exactly
+once, permits new unique fixture commands, and verifies every aggregate result
+path. An explicitly provided missing or invalid base is a hard failure; an
+ordinary local run without any base reports that the historical comparison was
+not performed.
 
 | Job family                          | Work                                                                                                                                                                                 | Local build and tools                                                      |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |

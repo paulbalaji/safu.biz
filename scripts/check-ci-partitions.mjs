@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 
 const workflowPath = ".depot/workflows/ci.yml";
 const laneCounts = Object.freeze({ workspace: 3, composition: 2, transactions: 4 });
-const fixtureCounts = Object.freeze({ workspace: 15, composition: 16, transactions: 27 });
 const buildCommands = Object.freeze({
   workspace: "pnpm exec turbo run build --filter=@safu/app --cache local:rw",
   composition:
@@ -56,6 +55,15 @@ function multiset(values) {
   const result = new Map();
   for (const value of values) result.set(value, (result.get(value) ?? 0) + 1);
   return [...result.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function requireBaselineCommands(before, after, lane) {
+  const current = new Map(multiset(after));
+  for (const [command, occurrences] of multiset(before))
+    assert(
+      (current.get(command) ?? 0) >= occurrences,
+      `${lane} removed baseline command: ${command}`,
+    );
 }
 
 function strictGate(results, dependencies) {
@@ -126,18 +134,34 @@ function requireAggregate(jobs, lane, shardIds) {
 }
 
 function baselineSource() {
-  const argument = process.argv[2];
-  const ref = argument ?? process.env.SAFU_QUALITY_BASE;
-  if (ref === undefined || !/^[0-9a-f]{40}$|^HEAD(?:\^\d*)?$/.test(ref)) return undefined;
-  return execFileSync("git", ["show", `${ref}:${workflowPath}`], {
+  const hasArgument = process.argv.length > 2;
+  const hasEnvironment = Object.hasOwn(process.env, "SAFU_QUALITY_BASE");
+  if (!hasArgument && !hasEnvironment) return undefined;
+  const ref = hasArgument ? process.argv[2] : process.env.SAFU_QUALITY_BASE;
+  assert(ref !== undefined && ref.length > 0, "provided CI partition baseline is empty");
+  const commit = execFileSync(
+    "git",
+    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+    { encoding: "utf8" },
+  ).trim();
+  const mergeBase = execFileSync("git", ["merge-base", "HEAD", commit], {
     encoding: "utf8",
-    maxBuffer: 1024 * 1024,
-  });
+  }).trim();
+  assert(mergeBase.length > 0, `no merge base with CI partition baseline ${ref}`);
+  return {
+    mergeBase,
+    source: execFileSync("git", ["show", `${mergeBase}:${workflowPath}`], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+    }),
+  };
 }
 
 const source = await readFile(workflowPath, "utf8");
 const jobs = parseJobs(source);
 let gateCases = 0;
+const allCommands = [];
+const fixtureCounts = {};
 for (const [lane, count] of Object.entries(laneCounts)) {
   const shards = Array.from({ length: count }, (_, index) => `${lane}-${index + 1}`);
   gateCases += requireAggregate(jobs, lane, shards);
@@ -169,13 +193,20 @@ for (const [lane, count] of Object.entries(laneCounts)) {
       );
     return fixtureRuns(block);
   });
-  assert.equal(commands.length, fixtureCounts[lane], `${lane} fixture command count`);
+  allCommands.push(...commands);
+  fixtureCounts[lane] = commands.length;
+  assert(commands.length > 0, `${lane} fixture commands missing`);
   assert.equal(
     multiset(commands).every(([, occurrences]) => occurrences === 1),
     true,
     `${lane} commands unique`,
   );
 }
+assert.equal(
+  multiset(allCommands).every(([, occurrences]) => occurrences === 1),
+  true,
+  "fixture commands unique across every lane",
+);
 
 const verify = jobs.get("verify");
 assert(verify, "missing verify aggregate");
@@ -187,11 +218,11 @@ gateCases += exerciseShellGate(verify, "verify");
 
 const previous = baselineSource();
 if (previous !== undefined) {
-  const oldJobs = parseJobs(previous);
+  const oldJobs = parseJobs(previous.source);
   for (const [lane, count] of Object.entries(laneCounts)) {
     const before = laneFixtureRuns(oldJobs, lane, count);
     const after = laneFixtureRuns(jobs, lane, count);
-    assert.deepEqual(multiset(after), multiset(before), `${lane} command multiset changed`);
+    requireBaselineCommands(before, after, lane);
   }
 }
 
@@ -201,6 +232,7 @@ process.stdout.write(
     shardCounts: laneCounts,
     fixtureCounts,
     mergeBaseCompared: previous !== undefined,
+    mergeBase: previous?.mergeBase ?? null,
     shellGateCases: gateCases,
   })}\n`,
 );
