@@ -98,10 +98,31 @@ jobs:
         run: pnpm history:demo
       - name: Preview unsigned drafts without persistent state changes on an owned chain
         run: SAFU_DRAFT_REPORT="$RUNNER_TEMP/safu-draft-simulation.json" pnpm draft:demo
+      - name: Verify CI partition coverage and aggregate gates
+        run: node scripts/check-ci-partitions.mjs
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   workspace:
     name: workspace
+    needs: [workspace-1, workspace-2, workspace-3]
+    if: ${{ always() }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every workspace shard to succeed
+        env:
+          SAFU_WORKSPACE_1_RESULT: ${{ needs.workspace-1.result }}
+          SAFU_WORKSPACE_2_RESULT: ${{ needs.workspace-2.result }}
+          SAFU_WORKSPACE_3_RESULT: ${{ needs.workspace-3.result }}
+        run: |
+          printf 'shard-1=%s shard-2=%s shard-3=%s\n' "$SAFU_WORKSPACE_1_RESULT" "$SAFU_WORKSPACE_2_RESULT" "$SAFU_WORKSPACE_3_RESULT"
+          if [[ "$SAFU_WORKSPACE_1_RESULT" != "success" ||
+                "$SAFU_WORKSPACE_2_RESULT" != "success" ||
+                "$SAFU_WORKSPACE_3_RESULT" != "success" ]]; then
+            exit 1
+          fi
+  workspace-1:
+    name: workspace-1
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -126,40 +147,160 @@ jobs:
         run: pnpm exec turbo run build --filter=@safu/app --cache local:rw
       - name: Install the pinned browsers
         run: pnpm exec playwright install --with-deps chromium webkit
-      - name: Run app:account-routes
-        run: SAFU_ACCOUNT_ROUTES_BROWSER=chromium SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes.json" pnpm app:account-routes
+      - name: Run app:dialog-focus
+        run: SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus
       - name: Run app:account-routes (WebKit)
         run: SAFU_ACCOUNT_ROUTES_BROWSER=webkit SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes-webkit.json" pnpm app:account-routes
+      - name: Run app:desktop-safe-switch
+        run: SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
+      - name: Run app:account-section-race
+        run: SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  workspace-2:
+    name: workspace-2
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/app --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Run app:overview
+        run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
+      - name: Run app:picker-search
+        run: SAFU_PICKER_SEARCH_SCREENSHOTS="$RUNNER_TEMP/safu-picker-search" pnpm app:picker-search
+      - name: Run app:desktop-safe-switch (WebKit)
+        run: SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
+      - name: Run app:account-routes
+        run: SAFU_ACCOUNT_ROUTES_BROWSER=chromium SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes.json" pnpm app:account-routes
+      - name: Verify browser-data export and import in Chromium and WebKit
+        run: SAFU_BROWSER_DATA_REPORT="$RUNNER_TEMP/safu-browser-data" pnpm exec tsx apps/app/test/browser-data.browser.ts
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  workspace-3:
+    name: workspace-3
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/app --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Run app:review-exit
+        run: SAFU_REVIEW_EXIT_SCREENSHOTS="$RUNNER_TEMP/safu-review-exit" pnpm app:review-exit
+      - name: Run app:draft-simulation
+        run: SAFU_DRAFT_SCREENSHOTS="$RUNNER_TEMP/safu-draft-simulation" pnpm app:draft-simulation
       - name: Run app:account-workspace
         run: SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
       - name: Run app:contacts
         run: SAFU_CONTACTS_REPORT="$RUNNER_TEMP/safu-contacts" pnpm app:contacts
-      - name: Verify browser-data export and import in Chromium and WebKit
-        run: SAFU_BROWSER_DATA_REPORT="$RUNNER_TEMP/safu-browser-data" pnpm exec tsx apps/app/test/browser-data.browser.ts
       - name: Run app:inbox
         run: SAFU_INBOX_OUTPUT="$RUNNER_TEMP/safu-inbox" pnpm app:inbox
-      - name: Run app:overview
-        run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
-      - name: Run app:draft-simulation
-        run: SAFU_DRAFT_SCREENSHOTS="$RUNNER_TEMP/safu-draft-simulation" pnpm app:draft-simulation
-      - name: Run app:account-section-race
-        run: SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race.json" pnpm app:account-section-race
       - name: Run app:account-section-race (WebKit)
         run: SAFU_ACCOUNT_SECTION_BROWSER=webkit SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race-webkit.json" pnpm app:account-section-race
-      - name: Run app:desktop-safe-switch
-        run: SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch" pnpm app:desktop-safe-switch
-      - name: Run app:desktop-safe-switch (WebKit)
-        run: SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
-      - name: Run app:dialog-focus
-        run: SAFU_DIALOG_FOCUS_SCREENSHOTS="$RUNNER_TEMP/safu-dialog-focus" pnpm app:dialog-focus
-      - name: Run app:review-exit
-        run: SAFU_REVIEW_EXIT_SCREENSHOTS="$RUNNER_TEMP/safu-review-exit" pnpm app:review-exit
-      - name: Run app:picker-search
-        run: SAFU_PICKER_SEARCH_SCREENSHOTS="$RUNNER_TEMP/safu-picker-search" pnpm app:picker-search
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   composition:
     name: composition
+    needs: [composition-1, composition-2]
+    if: ${{ always() }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every composition shard to succeed
+        env:
+          SAFU_COMPOSITION_1_RESULT: ${{ needs.composition-1.result }}
+          SAFU_COMPOSITION_2_RESULT: ${{ needs.composition-2.result }}
+        run: |
+          printf 'shard-1=%s shard-2=%s\n' "$SAFU_COMPOSITION_1_RESULT" "$SAFU_COMPOSITION_2_RESULT"
+          if [[ "$SAFU_COMPOSITION_1_RESULT" != "success" ||
+                "$SAFU_COMPOSITION_2_RESULT" != "success" ]]; then
+            exit 1
+          fi
+  composition-1:
+    name: composition-1
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install pinned Foundry
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+        with:
+          version: v1.5.0
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/contracts --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Run app:send-feedback
+        run: SAFU_SEND_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-send-feedback" pnpm app:send-feedback
+      - name: Run app:send-max
+        run: SAFU_SEND_MAX_SCREENSHOTS="$RUNNER_TEMP/safu-send-max" pnpm app:send-max
+      - name: Run app:contract-abi-worker
+        run: pnpm app:contract-abi-worker
+      - name: Run app:implementation-abi
+        run: SAFU_IMPLEMENTATION_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-implementation-abi" pnpm app:implementation-abi
+      - name: Qualify History Send again and ordinary token re-review
+        run: SAFU_SEND_AGAIN_REPORT="$RUNNER_TEMP/safu-send-again" pnpm exec tsx apps/app/test/send-again.browser.ts
+      - name: Run app:wallets
+        run: pnpm app:wallets
+      - name: Run app:import-alias
+        run: SAFU_IMPORT_ALIAS_SCREENSHOTS="$RUNNER_TEMP/safu-import-alias" pnpm app:import-alias
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  composition-2:
+    name: composition-2
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -191,40 +332,47 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run app:smoke
         run: pnpm app:smoke
-      - name: Run app:review-layout
-        run: SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout
-      - name: Run app:wallets
-        run: pnpm app:wallets
-      - name: Run app:tokens
-        run: SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
-      - name: Run app:send-feedback
-        run: SAFU_SEND_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-send-feedback" pnpm app:send-feedback
-      - name: Qualify History Send again and ordinary token re-review
-        run: SAFU_SEND_AGAIN_REPORT="$RUNNER_TEMP/safu-send-again" pnpm exec tsx apps/app/test/send-again.browser.ts
-      - name: Run app:send-max
-        run: SAFU_SEND_MAX_SCREENSHOTS="$RUNNER_TEMP/safu-send-max" pnpm app:send-max
-      - name: Run app:import-alias
-        run: SAFU_IMPORT_ALIAS_SCREENSHOTS="$RUNNER_TEMP/safu-import-alias" pnpm app:import-alias
-      - name: Run app:contract-abi
-        run: SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
-      - name: Run app:contract-abi-worker
-        run: pnpm app:contract-abi-worker
-      - name: Run app:implementation-abi
-        run: SAFU_IMPLEMENTATION_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-implementation-abi" pnpm app:implementation-abi
-      - name: Run app:contract-feedback
-        run: SAFU_CONTRACT_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-contract-feedback" pnpm app:contract-feedback
-      - name: Run app:token-discovery-worker
-        run: pnpm app:token-discovery-worker
-      - name: Run app:native-batch-worker
-        run: pnpm app:native-batch-worker
-      - name: Run app:native-batch-feedback
-        run: SAFU_BATCH_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-native-batch-feedback" pnpm app:native-batch-feedback
       - name: Compose and import mixed batches with bounded context-safe editors
         run: SAFU_MIXED_BATCH_SCREENSHOTS="$RUNNER_TEMP/safu-mixed-batch" pnpm app:mixed-batch
+      - name: Run app:token-discovery-worker
+        run: pnpm app:token-discovery-worker
+      - name: Run app:contract-feedback
+        run: SAFU_CONTRACT_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-contract-feedback" pnpm app:contract-feedback
+      - name: Run app:native-batch-feedback
+        run: SAFU_BATCH_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-native-batch-feedback" pnpm app:native-batch-feedback
+      - name: Run app:contract-abi
+        run: SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
+      - name: Run app:native-batch-worker
+        run: pnpm app:native-batch-worker
+      - name: Run app:review-layout
+        run: SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout
+      - name: Run app:tokens
+        run: SAFU_TOKEN_SCREENSHOTS="$RUNNER_TEMP/safu-token-send" pnpm app:tokens
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions:
     name: transactions
+    needs: [transactions-1, transactions-2, transactions-3, transactions-4]
+    if: ${{ always() }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every transactions shard to succeed
+        env:
+          SAFU_TRANSACTIONS_1_RESULT: ${{ needs.transactions-1.result }}
+          SAFU_TRANSACTIONS_2_RESULT: ${{ needs.transactions-2.result }}
+          SAFU_TRANSACTIONS_3_RESULT: ${{ needs.transactions-3.result }}
+          SAFU_TRANSACTIONS_4_RESULT: ${{ needs.transactions-4.result }}
+        run: |
+          printf 'shard-1=%s shard-2=%s shard-3=%s shard-4=%s\n' "$SAFU_TRANSACTIONS_1_RESULT" "$SAFU_TRANSACTIONS_2_RESULT" "$SAFU_TRANSACTIONS_3_RESULT" "$SAFU_TRANSACTIONS_4_RESULT"
+          if [[ "$SAFU_TRANSACTIONS_1_RESULT" != "success" ||
+                "$SAFU_TRANSACTIONS_2_RESULT" != "success" ||
+                "$SAFU_TRANSACTIONS_3_RESULT" != "success" ||
+                "$SAFU_TRANSACTIONS_4_RESULT" != "success" ]]; then
+            exit 1
+          fi
+  transactions-1:
+    name: transactions-1
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -254,60 +402,159 @@ jobs:
         run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/cli --filter=@safu/contracts --cache local:rw
       - name: Install the pinned browsers
         run: pnpm exec playwright install --with-deps chromium webkit
-      - name: Run app:recovery-evidence
-        run: SAFU_RECOVERY_SCREENSHOTS="$RUNNER_TEMP/safu-recovery-evidence" pnpm app:recovery-evidence
-      - name: Run app:recovery-evidence-worker
-        run: pnpm app:recovery-evidence-worker
-      - name: Run app:quorum-actions
-        run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
-      - name: Run app:quorum-actions (WebKit)
-        run: SAFU_QUORUM_BROWSER=webkit SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions-webkit" pnpm app:quorum-actions
-      - name: Check guided owner and threshold changes, refusals and readback races
-        run: SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance" pnpm app:safe-governance
-      - name: Check guided governance in WebKit
-        run: SAFU_GOVERNANCE_BROWSER=webkit SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance-webkit" pnpm app:safe-governance
-      - name: Execute guided governance through the browser and Worker on an owned chain
-        run: SAFU_GOVERNANCE_WORKER_REPORT="$RUNNER_TEMP/safu-governance-worker.json" pnpm app:safe-governance-worker
-      - name: Check bounded Settings observations and cancellation in both browsers
-        run: SAFU_SETTINGS_REPORT="$RUNNER_TEMP/safu-settings-extensions" pnpm app:safe-extensions
-      - name: Check extension storage and pagination across all Safe release fixtures
-        run: pnpm safe:extensions "$RUNNER_TEMP/safu-settings-extensions-native.json"
-      - name: Run app:safe-activity
-        run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
       - name: Run app:safe-activity (WebKit)
         run: SAFU_ACTIVITY_BROWSER=webkit SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-webkit" pnpm app:safe-activity
-      - name: Run app:safe-activity-details
-        run: SAFU_ACTIVITY_DETAILS_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-details" pnpm app:safe-activity-details
+      - name: Format visible transaction amounts using bounded token observations
+        run: SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-queue-token-metadata" pnpm app:queue-token-metadata
       - name: Run app:safe-import-worker
         run: pnpm app:safe-import-worker
-      - name: Run app:activity-automation
-        run: pnpm app:activity-automation
-      - name: Run app:assets-automation
-        run: SAFU_AUTO_ASSETS_SCREENSHOTS="$RUNNER_TEMP/safu-auto-assets" pnpm app:assets-automation
-      - name: Run app:automatic-lookup
-        run: pnpm app:automatic-lookup
-      - name: Decode visible History and later selector targets in both browsers
-        run: SAFU_SELECTOR_COVERAGE_REPORT="$RUNNER_TEMP/safu-selector-coverage" pnpm app:selector-coverage
-      - name: Decode clone implementation calls automatically across Overview, Queue and Review
-        run: SAFU_CLONE_AUTO_REPORT="$RUNNER_TEMP/safu-clone-abi-automatic" pnpm app:clone-abi-automatic
-      - name: Run app:automatic-execution
-        run: SAFU_EXECUTION_AUTO_SCREENSHOTS="$RUNNER_TEMP/safu-auto-execution" pnpm app:automatic-execution
-      - name: Check bounded visible-queue freshness in Chromium and WebKit
-        run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-visible-queue-refresh.json" pnpm app:visible-queue-refresh
-      - name: Check automatic incoming transfers in Chromium and WebKit
-        run: SAFU_INCOMING_TRANSFERS_REPORT="$RUNNER_TEMP/safu-incoming-transfers.json" pnpm app:incoming-transfers
       - name: Check incoming transfer jobs in an owned Worker
         run: SAFU_INCOMING_WORKER_REPORT="$RUNNER_TEMP/safu-incoming-worker.json" pnpm app:incoming-transfers-worker
-      - name: Run app:activity-preflight
-        run: pnpm app:activity-preflight
+      - name: Run app:activity-automation
+        run: pnpm app:activity-automation
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  transactions-2:
+    name: transactions-2
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install pinned Foundry
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+        with:
+          version: v1.5.0
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/cli --filter=@safu/contracts --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Run app:safe-activity
+        run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
+      - name: Run app:safe-activity-details
+        run: SAFU_ACTIVITY_DETAILS_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-details" pnpm app:safe-activity-details
+      - name: Check guided owner and threshold changes, refusals and readback races
+        run: SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance" pnpm app:safe-governance
+      - name: Run app:quorum-actions
+        run: SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions" pnpm app:quorum-actions
+      - name: Run app:recovery-evidence
+        run: SAFU_RECOVERY_SCREENSHOTS="$RUNNER_TEMP/safu-recovery-evidence" pnpm app:recovery-evidence
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  transactions-3:
+    name: transactions-3
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install pinned Foundry
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+        with:
+          version: v1.5.0
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/cli --filter=@safu/contracts --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run app:import-job-worker
         run: SAFU_IMPORT_JOB_REPORT="$RUNNER_TEMP/safu-import-job.json" pnpm app:import-job-worker
+      - name: Check automatic incoming transfers in Chromium and WebKit
+        run: SAFU_INCOMING_TRANSFERS_REPORT="$RUNNER_TEMP/safu-incoming-transfers.json" pnpm app:incoming-transfers
+      - name: Run app:automatic-execution
+        run: SAFU_EXECUTION_AUTO_SCREENSHOTS="$RUNNER_TEMP/safu-auto-execution" pnpm app:automatic-execution
+      - name: Run app:assets-automation
+        run: SAFU_AUTO_ASSETS_SCREENSHOTS="$RUNNER_TEMP/safu-auto-assets" pnpm app:assets-automation
+      - name: Check bounded visible-queue freshness in Chromium and WebKit
+        run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-visible-queue-refresh.json" pnpm app:visible-queue-refresh
+      - name: Decode visible History and later selector targets in both browsers
+        run: SAFU_SELECTOR_COVERAGE_REPORT="$RUNNER_TEMP/safu-selector-coverage" pnpm app:selector-coverage
+      - name: Run app:quorum-actions (WebKit)
+        run: SAFU_QUORUM_BROWSER=webkit SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions-webkit" pnpm app:quorum-actions
+      - name: Decode clone implementation calls automatically across Overview, Queue and Review
+        run: SAFU_CLONE_AUTO_REPORT="$RUNNER_TEMP/safu-clone-abi-automatic" pnpm app:clone-abi-automatic
+      - name: Check extension storage and pagination across all Safe release fixtures
+        run: pnpm safe:extensions "$RUNNER_TEMP/safu-settings-extensions-native.json"
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  transactions-4:
+    name: transactions-4
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install pinned Foundry
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+        with:
+          version: v1.5.0
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/cli --filter=@safu/contracts --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
       - name: Explain ownership and role requests from canonical bytes
         run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
       - name: Explain upgrade and timelock requests without interpreting opaque payloads
         run: SAFU_UPGRADE_INTENTS_REPORT="$RUNNER_TEMP/safu-upgrade-intents/report.json" pnpm app:upgrade-intents
-      - name: Format visible transaction amounts using bounded token observations
-        run: SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-queue-token-metadata" pnpm app:queue-token-metadata
+      - name: Check bounded Settings observations and cancellation in both browsers
+        run: SAFU_SETTINGS_REPORT="$RUNNER_TEMP/safu-settings-extensions" pnpm app:safe-extensions
+      - name: Run app:automatic-lookup
+        run: pnpm app:automatic-lookup
+      - name: Run app:recovery-evidence-worker
+        run: pnpm app:recovery-evidence-worker
+      - name: Check guided governance in WebKit
+        run: SAFU_GOVERNANCE_BROWSER=webkit SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance-webkit" pnpm app:safe-governance
+      - name: Execute guided governance through the browser and Worker on an owned chain
+        run: SAFU_GOVERNANCE_WORKER_REPORT="$RUNNER_TEMP/safu-governance-worker.json" pnpm app:safe-governance-worker
+      - name: Run app:activity-preflight
+        run: pnpm app:activity-preflight
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   coordination:
