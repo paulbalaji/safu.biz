@@ -458,8 +458,14 @@ async function geometry(page: Page, complete: boolean) {
     const collection = document.querySelector(".approval-collection");
     const owner = document.querySelector("section[data-testid=owner-approval]");
     const hash = document.querySelector("[data-testid=proposal-hash]");
-    if (!execution || !collection || !owner || !hash) throw new Error("Review regions missing");
+    const primaryDownload = collection?.querySelector("[data-testid=export-handoff]");
+    const secondaryDownload = collection?.querySelector("[data-testid=export-signature]");
+    if (!execution || !collection || !owner || !hash || !primaryDownload || !secondaryDownload)
+      throw new Error("Review regions missing");
     const action = execution.querySelector("button:not(:disabled)") ?? execution;
+    const collectionRect = collection.getBoundingClientRect();
+    const primaryRect = primaryDownload.getBoundingClientRect();
+    const secondaryRect = secondaryDownload.getBoundingClientRect();
     return {
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
@@ -483,6 +489,16 @@ async function geometry(page: Page, complete: boolean) {
         Boolean(hash.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING) &&
         Boolean(hash.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING),
       hashToAction: action.getBoundingClientRect().top - hash.getBoundingClientRect().bottom,
+      downloadControlsInside:
+        primaryRect.left >= collectionRect.left &&
+        primaryRect.right <= collectionRect.right &&
+        secondaryRect.left >= collectionRect.left &&
+        secondaryRect.right <= collectionRect.right,
+      downloadControlsSeparated:
+        primaryRect.right <= secondaryRect.left ||
+        secondaryRect.right <= primaryRect.left ||
+        primaryRect.bottom <= secondaryRect.top ||
+        secondaryRect.bottom <= primaryRect.top,
     };
   });
   measurements.push({ complete, ...result });
@@ -490,6 +506,8 @@ async function geometry(page: Page, complete: boolean) {
   assert.equal(result.fieldsFirst, true);
   assert.equal(result.hashFirst, true);
   assert.equal(result.ownerFirst, true);
+  assert.equal(result.downloadControlsInside, true, "Download controls stay inside the collection");
+  assert.equal(result.downloadControlsSeparated, true, "Download controls do not overlap");
   assert.equal(
     result.executionFirst,
     complete,
@@ -611,6 +629,15 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await frames(page);
       await geometry(page, true);
+      if (width === 390 || width === 1280) {
+        await page.getByTestId("export-handoff").focus();
+        await page.keyboard.press(forwardTab);
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+          "export-signature",
+          `Keyboard order reaches the secondary approval export after the primary handoff at ${width}px`,
+        );
+      }
       assert.equal(
         (await page.locator("body").innerText()).includes("\uFFFD"),
         false,

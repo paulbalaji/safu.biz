@@ -211,10 +211,15 @@ describe("atomic local approval verification", () => {
       mergeApprovalEntries([first], incoming).find((entry) => entry.owner === first.owner),
     ).toBe(first);
   });
-  it("reads all input before any crypto and rejects the entire action on a malformed later file", async () => {
+  it("reads all input before signature recovery and rejects the entire action on a malformed later file", async () => {
+    const changedProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, value: "2" },
+    });
     await expect(
       verifyApprovalFiles(
-        proposal,
+        changedProposal,
         [file([first]), textFile("not JSON", "later.json")],
         owners,
         () => true,
