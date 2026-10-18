@@ -326,12 +326,13 @@ samp,
 input[spellcheck="false"],
 textarea {
   font-family: var(--mono);
-  font-variant-ligatures: none;
-  font-variant-numeric: tabular-nums lining-nums;
+  /* Component font shorthands must not re-enable ligatures in exact identifiers. */
+  font-variant-ligatures: none !important;
+  font-variant-numeric: tabular-nums lining-nums !important;
   font-feature-settings:
     "liga" 0,
     "calt" 0,
-    "tnum" 1;
+    "tnum" 1 !important;
 }
 code {
   overflow-wrap: anywhere;
