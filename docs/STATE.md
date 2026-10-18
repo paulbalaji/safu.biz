@@ -35,8 +35,8 @@ authorization snapshots, signing, simulation or execution support. Numeric-heigh
 reads are bracketed by matching headers; runtime identity is not attested.
 
 All eight owned Safe/SafeL2 fixtures passed 32 observations with at most three
-RPCs in flight, with the owned process and port subsequently closed. The 48
-Chromium/WebKit mobile/desktop journeys passed with 224 API requests, no wallet
+RPCs in flight, with the owned process and port subsequently closed. The 52
+Chromium/WebKit mobile/desktop journeys passed with 256 API requests, no wallet
 requests and no external traffic. Required CI, deployment and live readback remain
 open. See [the reader and limits](safe-extensions.md).
 
