@@ -690,6 +690,12 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
+- [ ] Measure Depot CI wall time, aggregate runner-seconds, repeated setup and
+      account cost after each material workflow change. Keep every verification
+      command and required gate. Do not add a GitHub Actions execution path or a
+      branch-shared browser cache; evaluate a trusted immutable Depot snapshot
+      only through a separately reviewed miss/hit experiment. See
+      [Depot CI cost and setup](depot-costs.md).
 
 ## Cost controls and typography
 
