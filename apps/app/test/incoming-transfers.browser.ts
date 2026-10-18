@@ -5,8 +5,12 @@ import { createServer } from "node:http";
 import { extname, relative, resolve } from "node:path";
 import { chromium, webkit, type Page, type Route } from "playwright";
 import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
-import { createProposal } from "@safu/core";
-import { zeroAddress, encodeFunctionData, erc20Abi } from "viem";
+import { contractAbiEvidenceSchema, createProposal, normalizeContractAbi } from "@safu/core";
+import {
+  EIP1967_IMPLEMENTATION_SLOT,
+  eip1967ImplementationAbiEvidenceSchema,
+} from "@safu/core/implementation-abi";
+import { zeroAddress, encodeFunctionData, erc20Abi, keccak256, type Address } from "viem";
 import { safeImportPageSchema, safeImportRowSchema } from "@safu/core/safe-import";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
@@ -15,6 +19,37 @@ const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" a
 const sender = "0x2222222222222222222222222222222222222222";
 // Keep relative source dates and job TTLs on the native clock in every document.
 const now = Date.now();
+function unmatchedAbi(address: Address) {
+  return contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: 1,
+    address,
+    blockNumber: "1",
+    blockHash: `0x${"ab".repeat(32)}`,
+    runtimeCodeHash: keccak256("0x6000"),
+    ...normalizeContractAbi([]),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: new Date(now).toISOString(),
+    },
+  });
+}
+const implementation = "0x3333333333333333333333333333333333333333";
+const unmatchedImplementation = eip1967ImplementationAbiEvidenceSchema.parse({
+  schemaVersion: "safu.implementation-abi.v1",
+  chainId: 1,
+  target: sender,
+  targetRuntimeCodeHash: keccak256("0x6000"),
+  blockNumber: "1",
+  blockHash: `0x${"ab".repeat(32)}`,
+  slot: EIP1967_IMPLEMENTATION_SLOT,
+  slotWord: `0x${"0".repeat(24)}${implementation.slice(2)}`,
+  implementation,
+  dispatch: "unverified",
+  implementationAbi: unmatchedAbi(implementation),
+});
 const transfer = safeTransferActivityPageSchema.parse({
   schemaVersion: "safu.safe-transfer-activity.v1",
   ...scope,
@@ -371,6 +406,37 @@ try {
             : {},
         );
         const ledger: { method: string; path: string }[] = [];
+        const evidenceLedger: { method: string; path: string }[] = [];
+        const completeEvidence: Array<() => void> = [];
+        const evidenceComplete = [0, 1].map(
+          () => new Promise<void>((resolveComplete) => completeEvidence.push(resolveComplete)),
+        );
+        async function waitForEvidence(epoch: 0 | 1) {
+          const complete = evidenceComplete[epoch];
+          assert.ok(complete);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              complete,
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                  () => reject(new Error("History display evidence did not settle")),
+                  10_000,
+                );
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        const expectedEvidence = [
+          { method: "GET", path: `/api/contract-abi?chainId=1&address=${sender}` },
+          {
+            method: "GET",
+            path: `/api/contract-abi?chainId=1&address=${sender}&mode=implementation`,
+          },
+          { method: "GET", path: "/api/function-signatures?selector=0x12345678" },
+        ];
         const errors: string[] = [];
         const external: string[] = [];
         const wallet: string[] = [];
@@ -479,6 +545,44 @@ try {
         await context.route("**/api/**", async (route) => {
           const request = route.request();
           const url = new URL(request.url());
+          if (url.pathname === "/api/contract-abi" || url.pathname === "/api/function-signatures") {
+            // Newly automatic History enrichment has its own exact finite ledger;
+            // the existing incoming/source request budgets remain unchanged.
+            assert.ok(unified, `${engine}/${mode} has no visible unknown multisig calls`);
+            assert.equal(request.method(), "GET");
+            evidenceLedger.push({ method: request.method(), path: url.pathname + url.search });
+            assert.ok(evidenceLedger.length <= 6, `${engine}/${mode} two-document evidence cap`);
+            if (url.pathname === "/api/contract-abi") {
+              assert.equal(url.searchParams.get("chainId"), "1");
+              assert.equal(url.searchParams.get("address"), sender);
+              assert.deepEqual(
+                [...url.searchParams.keys()].sort(),
+                url.searchParams.has("mode")
+                  ? ["address", "chainId", "mode"]
+                  : ["address", "chainId"],
+              );
+              if (url.searchParams.has("mode"))
+                assert.equal(url.searchParams.get("mode"), "implementation");
+              return route.fulfill({
+                json: url.searchParams.has("mode") ? unmatchedImplementation : unmatchedAbi(sender),
+              });
+            }
+            assert.deepEqual([...url.searchParams], [["selector", "0x12345678"]]);
+            await route.fulfill({
+              json: {
+                schemaVersion: "safu.function-signatures.v1",
+                selector: "0x12345678",
+                source: "4byte.directory",
+                retrievedAt: new Date(now).toISOString(),
+                complete: true,
+                signatures: [],
+              },
+            });
+            const finish = completeEvidence[Math.floor((evidenceLedger.length - 1) / 3)];
+            assert.ok(finish);
+            finish();
+            return;
+          }
           ledger.push({ method: request.method(), path: url.pathname + url.search });
           const legacyReads = ledger.filter(
             (entry) => !entry.path.startsWith("/api/safe-extensions?"),
@@ -623,6 +727,8 @@ try {
           });
         await settle(page);
         if (unified) {
+          await waitForEvidence(0);
+          assert.deepEqual(evidenceLedger, expectedEvidence);
           assert.equal(
             await page.getByTestId("activity-tab-history").locator("span").innerText(),
             "3 multisig",
@@ -809,8 +915,17 @@ try {
           await page.getByTestId("incoming-transfer-row").waitFor();
           assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 1/);
           assert.equal(creates, 2, "cold reload performs only the ordinary newest-page read");
+          assert.deepEqual(
+            evidenceLedger,
+            expectedEvidence,
+            "Reloading an incoming detail makes no multisig lookup",
+          );
           await page.getByRole("link", { name: "← All History", exact: true }).click();
           await page.waitForURL(origin + `${base}/transactions/history`);
+          // The explicit reload above created a new JavaScript context. Its first
+          // visible History visit gets the same three reads; filters did not.
+          await waitForEvidence(1);
+          assert.deepEqual(evidenceLedger, [...expectedEvidence, ...expectedEvidence]);
           await page.evaluate((href) => {
             document.addEventListener(
               "click",
@@ -1137,6 +1252,11 @@ try {
         if (linked) assert.deepEqual(wallet, []);
         assert.deepEqual(external, []);
         assert.deepEqual(errors, []);
+        assert.equal(
+          evidenceLedger.length,
+          unified ? 6 : 0,
+          "Each of the two loaded History documents consumes three display reads",
+        );
         const geometry = unified
           ? await page.evaluate(() =>
               Object.fromEntries(
@@ -1159,7 +1279,15 @@ try {
             geometry.summary && geometry.summary.height >= 44,
             "native summary target height",
           );
-        reports.push({ engine, mode, creates, ledger, wallet, ...(geometry ? { geometry } : {}) });
+        reports.push({
+          engine,
+          mode,
+          creates,
+          ledger,
+          evidenceLedger,
+          wallet,
+          ...(geometry ? { geometry } : {}),
+        });
         await context.close();
       }, Promise.resolve());
     } finally {
