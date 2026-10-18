@@ -36,6 +36,7 @@ import {
   parseProposal,
   safeAbi,
   safeStateSchema,
+  safeExtensionsObservationSchema,
   safeTransactionArgs,
   safeTypedData,
   validateAndPackSignatures,
@@ -562,8 +563,37 @@ async function main() {
     try {
       const proposer = await instrument(proposerContext, "proposer", 0);
       const approver = await instrument(approverContext, "approver", 1);
+      const extensionResponse = proposer.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/safe-extensions",
+      );
       await proposer.goto(`${origin}/safes/31337/${safe}/settings`);
       await proposer.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
+      const response = await extensionResponse;
+      assert.equal(response.status(), 200);
+      const extensions = safeExtensionsObservationSchema.parse(await response.json());
+      assert(extensions.status === "complete");
+      assert.equal(extensions.chainId, 31337);
+      assert.equal(extensions.safe, safe);
+      assert.equal(extensions.version, "1.5.0");
+      assert.deepEqual(extensions.guard, { status: "observed", address: null });
+      assert.deepEqual(extensions.fallbackHandler, { status: "observed", address: null });
+      assert.deepEqual(extensions.modules, {
+        status: "observed",
+        addresses: [],
+        continuation: false,
+      });
+      await proposer
+        .getByTestId("settings-extensions")
+        .getByText("None observed", { exact: true })
+        .first()
+        .waitFor();
+      assert.equal(
+        await proposer
+          .getByTestId("settings-extensions")
+          .getByText("None observed", { exact: true })
+          .count(),
+        3,
+      );
 
       await proposer.getByRole("button", { name: "Change threshold", exact: true }).click();
       assert.equal(await proposer.getByTestId("governance-threshold").inputValue(), "2");
@@ -806,7 +836,22 @@ async function main() {
       );
       assert.deepEqual(browserErrors, []);
       assert.deepEqual(browserExternal, []);
-      assert.ok(apiLedger.length <= 72, "Browser API request budget");
+      const settingsReads = apiLedger.filter((entry) => entry.path === "/api/safe-extensions");
+      assert.deepEqual(
+        settingsReads.map(({ client: clientName, method, status }) => ({
+          client: clientName,
+          method,
+          status,
+        })),
+        [{ client: "proposer", method: "GET", status: 200 }],
+        "The actual Settings consumer performs one bounded extension read",
+      );
+      assert.ok(
+        apiLedger.filter((entry) => entry.path !== "/api/safe-extensions").length <= 72,
+        "Browser legacy API request budget",
+      );
+      assert.ok(apiLedger.length <= 72, "Browser total API request budget");
+      assert.ok(rpcLedger.length <= 192, "Settings reads preserve the Worker RPC budget");
       assert.equal(walletCalls.filter((entry) => entry.method === "eth_sendTransaction").length, 1);
       assert.ok(
         apiLedger.some(
@@ -831,6 +876,7 @@ async function main() {
           "Owned local Osaka Anvil, pristine official Safe 1.5 singleton/proxy, actual Worker/default bounded RPC and built browser app, two real public-dev EOA owner approvals exchanged through exported files, fresh Worker simulation, one explicit wallet submission, actual receipt/ExecutionSuccess, and fresh Worker policy readback. No mocked Safe, inspection, simulation, execution, or receipt endpoint; no public provider, transaction, auth, physical wallet, edge runtime, or production proof.",
         safe,
         initial: initialState,
+        extensions,
         change: expected.change,
         proposal,
         approvals: approvals.map((entry) => entry.owner),

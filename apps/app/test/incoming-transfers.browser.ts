@@ -8,6 +8,7 @@ import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activit
 import { createProposal } from "@safu/core";
 import { zeroAddress, encodeFunctionData, erc20Abi } from "viem";
 import { safeImportPageSchema, safeImportRowSchema } from "@safu/core/safe-import";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
@@ -479,10 +480,17 @@ try {
           const request = route.request();
           const url = new URL(request.url());
           ledger.push({ method: request.method(), path: url.pathname + url.search });
+          const legacyReads = ledger.filter(
+            (entry) => !entry.path.startsWith("/api/safe-extensions?"),
+          );
+          const settingsReads = ledger.filter((entry) =>
+            entry.path.startsWith("/api/safe-extensions?"),
+          );
           assert.ok(
-            ledger.length <= (unified ? 18 : missing || positiveCold ? 6 : 12),
+            legacyReads.length <= (unified ? 18 : missing || positiveCold ? 6 : 12),
             `${engine}/${mode} API cap`,
           );
+          assert.ok(settingsReads.length <= 1, `${engine}/${mode} Settings read cap`);
           const requestedScope =
             url.searchParams.get("address") === otherScope.safe ? otherScope : scope;
           if (url.pathname === "/api/chains")
@@ -510,6 +518,10 @@ try {
                 nonce: "0",
               },
             });
+          if (url.pathname === "/api/safe-extensions") {
+            assert.equal(request.method(), "GET");
+            return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+          }
           if (url.pathname === "/api/balance")
             return route.fulfill({ json: { ...requestedScope, blockNumber: "1", balance: "0" } });
           if (mode === "incoming-held-switch" && url.pathname === "/api/token-discovery")
@@ -1112,6 +1124,11 @@ try {
           assert.equal(creates, 1, "fresh remount uses the tab cache");
         }
         const jobCalls = ledger.filter((entry) => entry.path.startsWith("/api/import-jobs"));
+        assert.equal(
+          ledger.filter((entry) => entry.path.startsWith("/api/safe-extensions?")).length,
+          mode === "held-navigation" ? 1 : 0,
+          `${engine}/${mode} exact Settings read ledger`,
+        );
         if (creates > 0) {
           assert.equal(jobCalls.filter((entry) => entry.method === "POST").length, creates);
           assert.equal(jobCalls.filter((entry) => entry.method === "DELETE").length, creates);

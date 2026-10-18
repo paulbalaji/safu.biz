@@ -1,4 +1,5 @@
 import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -241,6 +242,10 @@ try {
                 assert.equal(url.origin, origin, "No external requests");
                 if (!url.pathname.startsWith("/api/")) return route.continue();
                 ledger.push(url.pathname + url.search);
+                assert.ok(
+                  ledger.filter((path) => path.startsWith("/api/safe-extensions?")).length <= 1,
+                  "Bounded Settings reads",
+                );
                 if (url.pathname === "/api/chains")
                   return route.fulfill({
                     json: {
@@ -282,6 +287,10 @@ try {
                       threshold: 1,
                     },
                   });
+                if (url.pathname === "/api/safe-extensions") {
+                  assert.equal(route.request().method(), "GET");
+                  return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+                }
                 if (url.pathname === "/api/balance")
                   return route.fulfill({
                     json: { chainId: 31337, safe, blockNumber: "123", balance: "0" },
@@ -405,6 +414,11 @@ try {
               assert.equal(
                 ledger.some((path) => /asset-prices|safe-import|proposal\/inspect/.test(path)),
                 false,
+              );
+              assert.equal(
+                ledger.filter((path) => path.startsWith("/api/safe-extensions?")).length,
+                ["normal", "failure", "mismatch", "navigate"].includes(mode) ? 1 : 0,
+                `${engine}/${width}/${mode} exact Settings read ledger`,
               );
               await page.screenshot({
                 path: resolve(output, `${engine}-${width}-${mode}.png`),

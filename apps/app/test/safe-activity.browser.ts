@@ -6,6 +6,7 @@ import {
 } from "./account-ui-fixture.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
+import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -370,6 +371,18 @@ async function start(
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.pathname === "/api/safe-extensions") {
+      assert.equal(route.request().method(), "GET", "Extension observations are reads");
+      assert.equal(scenario.name, "corrupt-store");
+      assert.equal(ledger.filter((entry) => entry.path === "/api/safe-extensions").length, 0);
+      ledger.push({
+        scenario: scenario.name,
+        path: url.pathname,
+        query: url.search,
+        at: Date.now(),
+      });
+      return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
+    }
     const cancellationCap = cancellationCaps.get(scenario.name);
     if (cancellationCap !== undefined) {
       const allowed = [
@@ -459,6 +472,7 @@ async function start(
       const existingClassReads = ledger.filter(
         (entry) =>
           entry.path !== "/api/token-discovery" &&
+          entry.path !== "/api/safe-extensions" &&
           !expandedWindow(entry) &&
           !dateScenarios.has(entry.scenario) &&
           !cancellationCaps.has(entry.scenario) &&
