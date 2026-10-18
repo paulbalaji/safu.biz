@@ -112,7 +112,11 @@ export function BrowserDataTransfer({
         "safu-browser-data.json",
         createBrowserDataTransfer(savedSafes, contacts.contacts),
       );
-      setStatus("Browser-data download requested. Check that the JSON file was saved.");
+      setStatus(
+        importUnavailable
+          ? "Browser-data download requested for the valid entries visible in this tab. Unreadable saved data was not included."
+          : "Browser-data download requested. Check that the JSON file was saved.",
+      );
     } catch (failure) {
       setError(
         failure instanceof Error

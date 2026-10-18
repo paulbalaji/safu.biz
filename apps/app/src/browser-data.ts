@@ -81,7 +81,12 @@ function parseTransfer(input: unknown): BrowserDataTransfer {
   const envelope = transferSchema.safeParse(input);
   if (!envelope.success)
     throw new AppError("Choose a Safu browser-data v1 JSON file with Safes and Contacts.");
-  const safes = validateSavedSafes(envelope.data.safes);
+  let safes: SavedSafe[];
+  try {
+    safes = validateSavedSafes(envelope.data.safes);
+  } catch {
+    throw new AppError("Safes in this browser-data file are invalid. Check addresses and names.");
+  }
   if (safes.length !== envelope.data.safes.length)
     throw new AppError("Each Safe can appear once per chain in a browser-data file.");
   let contacts: Contact[];
@@ -89,7 +94,9 @@ function parseTransfer(input: unknown): BrowserDataTransfer {
     contacts = validateContacts(envelope.data.contacts);
   } catch (failure) {
     throw new AppError(
-      failure instanceof Error ? failure.message : "Browser-data Contacts are invalid.",
+      failure instanceof AppError
+        ? failure.message
+        : "Contacts in this browser-data file are invalid. Check addresses and names.",
     );
   }
   // Exercise the existing per-store byte limits before the transfer reaches preview.
@@ -177,7 +184,14 @@ function mergeContacts(
     if (index < 0) result.push({ ...contact });
     else if (replaceNames && result[index]?.name !== contact.name) result[index] = { ...contact };
   }
-  return validateContacts(result);
+  try {
+    return validateContacts(result);
+  } catch (failure) {
+    if (failure instanceof AppError) throw failure;
+    throw new AppError(
+      "Imported Contacts would exceed 128 total or 64 per network. Remove entries first.",
+    );
+  }
 }
 
 function classify(

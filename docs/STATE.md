@@ -40,6 +40,21 @@ Chromium/WebKit mobile/desktop journeys passed with 272 API requests, no wallet
 requests and no external traffic. Required CI, deployment and live readback remain
 open. See [the reader and limits](safe-extensions.md).
 
+## Browser-data portability
+
+The local App implementation adds JSON export/import for saved Safe bookmarks
+and Contacts in Manage Safes and Contacts. A strict 96 KiB envelope preserves
+existing lower store limits; preview shows additions and name conflicts, keeps
+existing names by default and writes only after Apply. Stale previews refuse
+before either write, and independent storage failures report actual per-store
+results without rollback. Proposals, signatures and wallet sessions are excluded.
+
+The 25 focused controls and full 1,051-test App suite passed, along with full
+checks and the App build. Chromium/WebKit at 390/1280 passed four journeys with
+zero transfer API calls, wallet requests, external traffic or page errors.
+Independent review, integrated checks, release and live readback remain open.
+See [format, behavior and limits](browser-data.md).
+
 ## Released incoming History
 
 The initial incoming native/ERC-20 reader shipped through PR #85 using the

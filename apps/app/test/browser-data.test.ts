@@ -140,6 +140,25 @@ describe("browser-data transfer", () => {
     );
   });
 
+  it("explains invalid file rows without exposing validator internals or storage recovery advice", async () => {
+    await expect(
+      readBrowserDataFile(
+        file({ schemaVersion: BROWSER_DATA_SCHEMA_VERSION, safes: [], contacts: [contact(0)] }),
+        () => true,
+      ),
+    ).rejects.toThrow("Contacts in this browser-data file are invalid. Check addresses and names.");
+    await expect(
+      readBrowserDataFile(
+        file({
+          schemaVersion: BROWSER_DATA_SCHEMA_VERSION,
+          safes: [{ chainId: 1, safe: "invalid", name: "Treasury" }],
+          contacts: [],
+        }),
+        () => true,
+      ),
+    ).rejects.toThrow("Safes in this browser-data file are invalid. Check addresses and names.");
+  });
+
   it("checks declared and actual UTF-8 size and fences a late file read", async () => {
     const valid = transfer();
     const oversizedDeclared = file(valid, MAX_BROWSER_DATA_BYTES + 1);
@@ -210,12 +229,44 @@ describe("browser-data transfer", () => {
     expect(result.contacts.records[0]?.name).toBe("Imported");
   });
 
-  it("refuses a stale preview before either write", () => {
+  it.each([SAVED_SAFES_KEY, CONTACTS_KEY])(
+    "refuses a stale %s preview before either write",
+    (key) => {
+      const storage = new MemoryStorage();
+      storage.seed([saved(1)], [contact(2)]);
+      const preview = previewBrowserData(transfer([saved(3)], [contact(4)]), storage);
+      storage.values.set(
+        key,
+        key === SAVED_SAFES_KEY
+          ? encodeSavedSafes([saved(1), saved(5, "Peer")]).text
+          : encodeContacts([contact(2), contact(5, "Peer")]).text,
+      );
+      expect(() => applyBrowserData(preview, false, storage)).toThrow(BrowserDataPreviewStaleError);
+      expect(storage.writes).toEqual([]);
+    },
+  );
+
+  it("refuses a merged Safe count over 32 without writing either store", () => {
     const storage = new MemoryStorage();
-    storage.seed([saved(1)], [contact(2)]);
-    const preview = previewBrowserData(transfer([saved(3)], [contact(4)]), storage);
-    storage.values.set(CONTACTS_KEY, encodeContacts([contact(2), contact(5, "Peer")]).text);
-    expect(() => applyBrowserData(preview, false, storage)).toThrow(BrowserDataPreviewStaleError);
+    storage.seed(
+      Array.from({ length: 32 }, (_, index) => saved(index + 1)),
+      [],
+    );
+    expect(() => previewBrowserData(transfer([saved(1000)], [contact(2)]), storage)).toThrow(
+      "You can save up to 32 Safes. Remove one before importing another.",
+    );
+    expect(storage.writes).toEqual([]);
+  });
+
+  it("refuses a merged per-chain Contact count over 64 before writing either store", () => {
+    const storage = new MemoryStorage();
+    storage.seed(
+      [],
+      Array.from({ length: 64 }, (_, index) => contact(index + 1)),
+    );
+    expect(() => previewBrowserData(transfer([saved(1)], [contact(1000)]), storage)).toThrow(
+      "Save up to 64 contacts per chain.",
+    );
     expect(storage.writes).toEqual([]);
   });
 
@@ -229,24 +280,34 @@ describe("browser-data transfer", () => {
     );
     expect(() =>
       previewBrowserData(transfer([], [contact(1000, "Overflow", 137)]), storage),
-    ).toThrow(/full|128|large/i);
+    ).toThrow("Imported Contacts would exceed 128 total or 64 per network. Remove entries first.");
     expect(storage.writes).toEqual([]);
   });
 
-  it("reports an exact partial result without rolling back or skipping the other key", () => {
-    const storage = new MemoryStorage();
-    storage.seed([], []);
-    storage.failKeys.add(CONTACTS_KEY);
-    const result = applyBrowserData(
-      previewBrowserData(transfer([saved(1)], [contact(2)]), storage),
-      false,
-      storage,
-    );
-    expect(result).toMatchObject({ safes: { status: "applied" }, contacts: { status: "failed" } });
-    expect(storage.writes).toEqual([SAVED_SAFES_KEY, CONTACTS_KEY]);
-    expect(storage.values.get(SAVED_SAFES_KEY)).toContain(address(1));
-    expect(storage.values.get(CONTACTS_KEY)).not.toContain(address(2));
-  });
+  it.each([[CONTACTS_KEY], [SAVED_SAFES_KEY], [SAVED_SAFES_KEY, CONTACTS_KEY]])(
+    "reports exact write outcomes without rolling back or skipping the other key: %j",
+    (...failKeys) => {
+      const storage = new MemoryStorage();
+      storage.seed([], []);
+      for (const key of failKeys) storage.failKeys.add(key);
+      const result = applyBrowserData(
+        previewBrowserData(transfer([saved(1)], [contact(2)]), storage),
+        false,
+        storage,
+      );
+      expect(result).toMatchObject({
+        safes: { status: failKeys.includes(SAVED_SAFES_KEY) ? "failed" : "applied" },
+        contacts: { status: failKeys.includes(CONTACTS_KEY) ? "failed" : "applied" },
+      });
+      expect(storage.writes).toEqual([SAVED_SAFES_KEY, CONTACTS_KEY]);
+      expect(storage.values.get(SAVED_SAFES_KEY)?.includes(address(1))).toBe(
+        !failKeys.includes(SAVED_SAFES_KEY),
+      );
+      expect(storage.values.get(CONTACTS_KEY)?.includes(address(2))).toBe(
+        !failKeys.includes(CONTACTS_KEY),
+      );
+    },
+  );
 
   it("does not touch unreadable or unavailable stores", () => {
     const storage = new MemoryStorage();

@@ -353,6 +353,24 @@ try {
             beforeMalformed,
             "A refused file leaves both bytes unchanged",
           );
+          const invalidRows = [
+            {
+              file: transfer({ contacts: [{ chainId: 31337, address: "invalid", name: "Bad" }] }),
+              message: "Contacts in this browser-data file are invalid. Check addresses and names.",
+            },
+            {
+              file: transfer({ safes: [{ chainId: 31337, safe: "invalid", name: "Bad" }] }),
+              message: "Safes in this browser-data file are invalid. Check addresses and names.",
+            },
+          ];
+          await invalidRows.reduce(async (previous, invalid) => {
+            await previous;
+            await transferPanel.getByTestId("browser-data-file").setInputFiles(invalid.file);
+            const alert = transferPanel.getByTestId("browser-data-error");
+            await alert.filter({ hasText: invalid.message }).waitFor();
+            assert.equal(await alert.innerText(), invalid.message);
+            assert.deepEqual(await stored(page), beforeMalformed);
+          }, Promise.resolve());
           assert.equal(
             calls.length,
             beforeLocalWork,
@@ -373,6 +391,32 @@ try {
             beforeContacts,
             "Opening browser-data UI performs no API work",
           );
+          const beforeUnreadable = await stored(page);
+          await peer.evaluate((key) => localStorage.setItem(key, "{unreadable"), contactsKey);
+          await page
+            .getByTestId("contacts-page")
+            .getByText(/Saved contacts could not be read/)
+            .waitFor();
+          const recoveryDownload = page.waitForEvent("download");
+          await browserDataDetails.getByRole("button", { name: "Export JSON" }).click();
+          const recoveredPath = await (await recoveryDownload).path();
+          assert.ok(recoveredPath);
+          const recovered: unknown = JSON.parse(await readFile(recoveredPath, "utf8"));
+          assert.ok(typeof recovered === "object" && recovered !== null);
+          const previousContacts: unknown = JSON.parse(beforeUnreadable.contacts ?? "null");
+          assert.ok(typeof previousContacts === "object" && previousContacts !== null);
+          assert.deepEqual(
+            Reflect.get(recovered, "contacts"),
+            Reflect.get(previousContacts, "contacts"),
+          );
+          await browserDataDetails
+            .getByTestId("browser-data-status")
+            .filter({
+              hasText: "Unreadable saved data was not included",
+            })
+            .waitFor();
+          assert.equal((await stored(page)).contacts, "{unreadable");
+          assert.equal(calls.length, beforeContacts, "Recovery export adds no API work");
           assert.equal(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,

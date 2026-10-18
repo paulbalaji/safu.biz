@@ -192,6 +192,12 @@ the 24 browser cases now include zero, dust and large native balances.
       storage limits. Use a strict versioned format; exclude proposals, approvals,
       activity, submissions and wallet sessions. This is browser-data portability,
       not shared-team synchronization or authority.
+      The App-only implementation passed 25 focused controls, the full 1,051-test
+      App suite, checks and build. Four Chromium/WebKit mobile/desktop journeys
+      passed with zero transfer API/wallet/external/error activity. Peer edits
+      invalidate preview before any write and clear the file input for re-review;
+      partial storage failures report actual per-store outcomes without rollback.
+      Independent review, integrated CI, release and live proof remain open.
 - [ ] Export an honest snapshot of already observed History without new fetches.
       Include exact record identities, source dates/status, retrieval context and
       partial/unavailable coverage. Keep incoming log/trace identities separate
