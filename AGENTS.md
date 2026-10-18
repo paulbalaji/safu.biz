@@ -32,6 +32,9 @@ Cloudflare secret; Cloudflare and Depot remain on personal accounts.
   necessary local changes explicit. Do not regenerate lockfiles during normal CI.
 - Bound RPC work, queued tasks, payload sizes, and caches. Keep provider/block
   contexts separate. A timeout must stop avoidable queued work.
+- Treat security and performance as design and review criteria for every feature.
+  Identify affected trust boundaries and abuse paths, preserve resource budgets,
+  and validate relevant latency, CPU, RPC, storage and browser costs with evidence.
 - Keep generated outputs, secrets, local chain state, and AI transcripts out of Git.
 - Run CI from `.depot/workflows/` in the personal `pbio` Depot organization. Do not
   add GitHub Actions execution or Dependabot update jobs. Future container builds

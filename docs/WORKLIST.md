@@ -4,6 +4,25 @@ Updated 2026-10-18. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
+## Scheduled after the next major milestone
+
+- [ ] Run a comprehensive security audit and performance pass after the retained
+      backend milestone is deployed and verified live, before the next major
+      feature expansion. Use parallel, independently reviewed workstreams for
+      contracts/core authorization, proposal/signature and execution workflows,
+      untrusted API/index/provider inputs, browser/wallet boundaries, and backend
+      workers/storage/discovery. Cover provenance, replay/reorgs, stale state,
+      cancellation, privacy, admission abuse and dependency/configuration risks.
+      Profile representative and maximum supported workloads: cold/warm browser
+      rendering and bundles, parser/simulation/signature CPU, RPC usage, queue
+      latency, database/object operations, storage growth and CI duration/cost.
+      Compare exact-head measurements with the merge base and existing budgets;
+      record severity, reproducible evidence and prioritized fixes. Verify fixes
+      with focused refusal/behavior tests, independent review, protected CI and
+      appropriate rollout/live checks. Internal review is not an external audit.
+      Security and performance remain feature-level criteria throughout current
+      work; this scheduled pass does not defer those checks.
+
 ## Active
 
 - [ ] Make Safu's own independently rebuildable index the normal coordination
@@ -22,9 +41,9 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       public egress is free; storage, origin operations and Worker queries remain
       metered. Keep private drafts out and prove cache hits, bounded manifests,
       bootstrap/resume and missing-object behavior before activation.
-      A synthetic two-reader experiment measured 39%, 52% and 99% lower warm-read
-      time from persisted derived state than from equally compressed full exports,
-      while cold reads were slower. The run used trusted local derived state in one
+      A synthetic two-reader experiment measured 39%, 52% and 99% fewer warm-read
+      transfer bytes from persisted derived state than from equally compressed full
+      exports, while cold reads transferred more bytes. The run used trusted local derived state in one
       process; fresh-process restart, end-to-end deadlines and peak memory remain
       unproved. Public Hyperlane checkpoint/bucket mechanisms were also reviewed,
       but Safu has no messaging consumer that justifies a protocol dependency.
