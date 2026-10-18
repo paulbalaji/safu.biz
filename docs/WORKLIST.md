@@ -862,8 +862,13 @@ the 24 browser cases now include zero, dust and large native balances.
       both browser engines. Keep third-party licenses and exact upstream pins.
       The current-dark-theme Geist candidate self-hosts the two unmodified OFL
       fonts, replaces remaining Arial shorthands and improves heading weights and
-      small-label readability. All 1,134 App tests and full checks pass. Native
-      comparison, final review and release remain pending; this is not deployed.
+      small-label readability. All 1,134 App tests, full checks and seven builds
+      pass. Actual Chromium/WebKit theme and 58-case Overview campaigns passed;
+      the two font responses matched the pinned bytes. Three affected fixture
+      server campaigns also passed after serving local WOFF2 correctly. The cold
+      font pair adds 141,356 bytes. Whole-hydration layout shifts were observed,
+      with no font-causal or performance improvement claim; live cache behavior
+      and release remain pending. This candidate is not deployed.
 - [ ] Refine the common styling with readable small type, consistent weights,
       focus/hover states and clearer interactive borders while preserving Safu's
       green/cream/lime identity. Fix undefined font tokens and hardcoded font
