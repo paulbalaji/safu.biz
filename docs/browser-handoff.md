@@ -29,7 +29,13 @@ recomputes the proposal hash, performs a fresh account inspection, and verifies
 every signature against that exact current owner set before admitting either the
 proposal or its collection. A consumed nonce, removed owner, duplicate/conflicting
 entry, changed proposal/hash, oversized file or cancelled check refuses the whole
-handoff. Approval-file collection additionally requires the handoff's complete
+handoff. If the complete file is canonical and the fresh account check matches,
+but its approvals cannot be admitted, **Open proposal without approvals** offers
+an explicit recovery path. It runs another fresh check and imports no approvals
+from the file. A consumed proposal opens read-only; signing and execution remain
+unavailable. Editing, replacing or cancelling the input removes the recovery
+action. Invalid files and unavailable or mismatched account checks do not offer
+this path. Approval-file collection additionally requires the handoff's complete
 canonical proposal and hash to match the proposal already open before any signature
 is counted. The file preserves the complete proposal fields and signature bytes;
 JSON whitespace and input order are canonicalized. Downloading, opening or merging
