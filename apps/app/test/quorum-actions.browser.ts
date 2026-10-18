@@ -17,7 +17,10 @@ import {
 } from "@safu/core";
 import { numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { parseProposalApprovalHandoff } from "../src/proposal-approval-handoff.js";
+import {
+  createProposalApprovalHandoff,
+  parseProposalApprovalHandoff,
+} from "../src/proposal-approval-handoff.js";
 
 // Built-app presentation/lifecycle witness with real local EOA signatures and
 // controlled API/wallet responses. This does not prove EVM execution or inclusion.
@@ -61,6 +64,10 @@ const signatures = await Promise.all(
     signature: await owner.signTypedData(safeTypedData(proposal)),
   })),
 );
+const payerSignature = {
+  owner: payer.address,
+  signature: await payer.signTypedData(safeTypedData(proposal)),
+};
 const canonicalSignatures = [...signatures].sort((left, right) =>
   BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
 );
@@ -74,22 +81,50 @@ const blockHash = numberToHex(123, { size: 32 });
 const sentHash = numberToHex(999, { size: 32 });
 const errors: string[] = [];
 const unexpected: string[] = [];
-const ledger: { path: string; body?: unknown; snapshotMode: string }[] = [];
+const ledger: { path: string; method: string; body?: unknown; snapshotMode: string }[] = [];
 const walletCalls: string[] = [];
 let account = payer.address;
 let chain = 31337;
 let rejectSignature = false;
-let mode: "current" | "future" | "stale" | "unknown" | "removed" | "inconsistent" = "current";
+let mode: "current" | "future" | "stale" | "unknown" | "removed" | "inconsistent" | "three-owner" =
+  "current";
+function inspectionHold() {
+  function deferred() {
+    let complete: (() => void) | undefined;
+    const promise = new Promise<void>((settle) => {
+      complete = settle;
+    });
+    return {
+      promise,
+      resolve() {
+        if (!complete) throw new Error("Deferred inspection control was not initialized");
+        complete();
+      },
+    };
+  }
+  return {
+    entered: deferred(),
+    release: deferred(),
+    finished: deferred(),
+  };
+}
+let heldInspection: ReturnType<typeof inspectionHold> | undefined;
 const snapshot = (next: SafeProposal) => ({
   chainId: next.chainId,
   safe: next.safe,
   version: "1.5.0",
   blockNumber: "123",
   nonce: mode === "future" ? "6" : mode === "stale" || mode === "inconsistent" ? "8" : "7",
-  owners: mode === "removed" ? [alice.address, payer.address] : [alice.address, bob.address],
+  owners:
+    mode === "removed"
+      ? [alice.address, payer.address]
+      : mode === "three-owner"
+        ? [alice.address, bob.address, payer.address]
+        : [alice.address, bob.address],
   threshold: 2,
   contractHash: next.safeTxHash,
-  nonceMatches: mode === "current" || mode === "removed" || mode === "inconsistent",
+  nonceMatches:
+    mode === "current" || mode === "removed" || mode === "inconsistent" || mode === "three-owner",
 });
 const server = createServer(async (request, response) => {
   try {
@@ -191,7 +226,12 @@ async function start(context: BrowserContext, transactionInput: unknown = propos
       if (!url.pathname.startsWith("/api/")) return route.continue();
       const body: unknown = route.request().postDataJSON();
       if (ledger.length >= 128) throw new Error("API request budget exceeded");
-      ledger.push({ path: url.pathname, snapshotMode: mode, ...(body === null ? {} : { body }) });
+      ledger.push({
+        path: url.pathname,
+        method: route.request().method(),
+        snapshotMode: mode,
+        ...(body === null ? {} : { body }),
+      });
       if (url.pathname === "/api/chains")
         return route.fulfill({
           json: {
@@ -228,12 +268,22 @@ async function start(context: BrowserContext, transactionInput: unknown = propos
       if (url.pathname === "/api/proposal/inspect") {
         const next = parseProposal(body);
         assert.equal(next.safeTxHash, proposal.safeTxHash);
-        if (mode === "unknown")
-          return route.fulfill({
-            status: 503,
-            json: { error: { code: "busy", message: "Account check unavailable." } },
-          });
-        return route.fulfill({ json: snapshot(next) });
+        const hold = heldInspection;
+        try {
+          if (hold) {
+            hold.entered.resolve();
+            await hold.release.promise;
+            if (route.request().failure()) return;
+          }
+          if (mode === "unknown")
+            return await route.fulfill({
+              status: 503,
+              json: { error: { code: "busy", message: "Account check unavailable." } },
+            });
+          return await route.fulfill({ json: snapshot(next) });
+        } finally {
+          hold?.finished.resolve();
+        }
       }
       if (url.pathname === "/api/proposal/simulate") {
         const request = browserSimulationRequestSchema.parse(body);
@@ -307,10 +357,19 @@ async function downloadHandoff(page: Page) {
   return { text, handoff: parseProposalApprovalHandoff(JSON.parse(text)) };
 }
 async function imports(page: Page, count: 1 | 2) {
+  const entries = signatures.slice(0, count);
+  return importApprovalPayload(page, entries, entries);
+}
+async function importApprovalPayload(
+  page: Page,
+  payload: unknown,
+  expectedEntries: readonly { owner: string }[],
+) {
+  const count = expectedEntries.length;
   await page.getByTestId("approval-files").setInputFiles({
     name: "approvals.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(signatures.slice(0, count))),
+    buffer: Buffer.from(JSON.stringify(payload)),
   });
   await page.waitForFunction(
     (n) =>
@@ -322,7 +381,7 @@ async function imports(page: Page, count: 1 | 2) {
   assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), count);
   assert.equal(await timeline.locator("time").count(), 0, "Files do not invent signing dates");
   await Promise.all(
-    signatures.slice(0, count).map(async (entry) => {
+    expectedEntries.map(async (entry) => {
       assert.equal(await timeline.getByTitle(entry.owner, { exact: true }).count(), 1);
     }),
   );
@@ -777,6 +836,14 @@ try {
       .filter({ hasText: "checked approvals were kept" })
       .waitFor();
     assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
+    await page.getByTestId("edit-transaction").click();
+    await page.getByTestId("review-exit-dialog").waitFor();
+    await page.getByTestId("stay-on-review").click();
+    assert.equal(
+      (await page.getByTestId("approval-count").textContent())?.trim(),
+      "2 / 2",
+      "A failed handoff download remains protected by the approval-loss guard",
+    );
     assert.deepEqual(
       { api: ledger.length, wallet: walletCalls.length },
       beforeRefusal,
@@ -796,19 +863,32 @@ try {
     await handoffSourceContext.close();
   }
   if (!firstHandoff) throw new Error("Missing first handoff download");
+  const aliceSignature = signatures.find((entry) => entry.owner === alice.address);
+  if (!aliceSignature) throw new Error("Missing Alice handoff approval");
+  const complementHandoff = createProposalApprovalHandoff(proposal, [
+    aliceSignature,
+    payerSignature,
+  ]);
+  const allThreeSignatures = [...signatures, payerSignature].sort((left, right) =>
+    BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+  );
   let returnedHandoff: Awaited<ReturnType<typeof downloadHandoff>> | undefined;
   const handoffPeerContext = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     acceptDownloads: true,
   });
+  mode = "three-owner";
   try {
     const requestStart = ledger.length;
     const page = await start(handoffPeerContext, firstHandoff.handoff);
     assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
-    assert.equal(
-      ledger.slice(requestStart).filter((entry) => entry.path === "/api/proposal/inspect").length,
-      1,
-      "Opening one handoff performs one ordinary fresh proposal inspection",
+    assert.deepEqual(
+      ledger
+        .slice(requestStart)
+        .filter((entry) => entry.path === "/api/proposal/inspect")
+        .map((entry) => entry.method),
+      ["POST"],
+      "Opening one handoff performs one ordinary fresh proposal inspection POST",
     );
     assert.equal(
       ledger
@@ -819,24 +899,68 @@ try {
       true,
       "Opening a handoff starts no approval-import API",
     );
+    const beforeMerge = { api: ledger.length, wallet: walletCalls.length };
+    await importApprovalPayload(page, complementHandoff, allThreeSignatures);
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeMerge,
+      "Merging a second handoff is local and starts no API or wallet work",
+    );
     returnedHandoff = await downloadHandoff(page);
-    assert.equal(returnedHandoff.text, firstHandoff.text, "Peer export is deterministic");
+    assert.deepEqual(returnedHandoff.handoff.approvals, allThreeSignatures);
     await page.close();
   } finally {
+    mode = "current";
     await handoffPeerContext.close();
   }
   if (!returnedHandoff) throw new Error("Missing returned handoff download");
-  const handoffReturnContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const handoffReturnContext = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    acceptDownloads: true,
+  });
+  mode = "three-owner";
   try {
-    const page = await start(handoffReturnContext, returnedHandoff.handoff);
+    const requestStart = ledger.length;
+    const page = await start(handoffReturnContext, complementHandoff);
     assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
     assert.deepEqual(
+      ledger
+        .slice(requestStart)
+        .filter((entry) => entry.path === "/api/proposal/inspect")
+        .map((entry) => entry.method),
+      ["POST"],
+      "Opening the complementary handoff performs one ordinary fresh proposal inspection POST",
+    );
+    assert.equal(
+      ledger
+        .slice(requestStart)
+        .every((entry) =>
+          ["/api/chains", "/api/balance", "/api/proposal/inspect"].includes(entry.path),
+        ),
+      true,
+      "Opening the complementary handoff starts no approval-import API",
+    );
+    const beforeMerge = { api: ledger.length, wallet: walletCalls.length };
+    await importApprovalPayload(page, firstHandoff.handoff, allThreeSignatures);
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      beforeMerge,
+      "Reverse-order handoff merging is local and starts no API or wallet work",
+    );
+    assert.deepEqual(
       JSON.parse(await page.getByTestId("signature-output").inputValue()),
-      canonicalSignatures,
-      "Returned handoff preserves exact signature records",
+      allThreeSignatures,
+      "Either handoff order preserves the same exact signature records",
+    );
+    const reverseHandoff = await downloadHandoff(page);
+    assert.equal(
+      reverseHandoff.text,
+      returnedHandoff.text,
+      "Either merge order exports identically",
     );
     await page.close();
   } finally {
+    mode = "current";
     await handoffReturnContext.close();
   }
   const handoffQuotaContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
@@ -858,8 +982,50 @@ try {
       beforeOversize,
       "Oversized handoff refusal performs no API or wallet work",
     );
+    const hold = inspectionHold();
+    heldInspection = hold;
+    const inputText = JSON.stringify(firstHandoff.handoff);
+    await page.getByTestId("proposal-file").setInputFiles({
+      name: "held-handoff.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(inputText),
+    });
+    await page.waitForFunction(
+      (text) =>
+        document.querySelector<HTMLTextAreaElement>("[data-testid=proposal-import]")?.value ===
+        text,
+      inputText,
+    );
+    const failedRequest = page.waitForEvent("requestfailed", {
+      predicate: (request) => new URL(request.url()).pathname === "/api/proposal/inspect",
+    });
+    await page.getByTestId("import-proposal").click();
+    await hold.entered.promise;
+    await page.getByTestId("cancel-transaction-input").click();
+    const failure = await failedRequest;
+    assert.match(
+      failure.failure()?.errorText ?? "",
+      /abort|cancel/i,
+      "Cancelling a held handoff physically aborts its proposal inspection",
+    );
+    hold.release.resolve();
+    await hold.finished.promise;
+    heldInspection = undefined;
+    await frames(page);
+    assert.equal(
+      await page.getByTestId("transaction-review").count(),
+      0,
+      "A held handoff cannot enter Review after cancellation and late release",
+    );
+    assert.equal(
+      await page.getByTestId("approval-count").count(),
+      0,
+      "A held handoff cannot admit approvals after cancellation and late release",
+    );
     await page.close();
   } finally {
+    heldInspection?.release.resolve();
+    heldInspection = undefined;
     await handoffQuotaContext.close();
   }
   assert.equal(

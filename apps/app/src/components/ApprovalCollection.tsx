@@ -387,28 +387,26 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       <div className="collection-actions">
         <button
           className="button button-dark"
-          data-testid="export-signature"
-          type="button"
-          disabled={disabled || busy || !available || included.length === 0}
-          onClick={() => void exportApprovals("approvals")}
-        >
-          Download {included.length > 1 ? `${included.length} approvals` : "approval"}
-          <Icon name="arrowDown" />
-        </button>
-        <button
-          className="button button-light"
           data-testid="export-handoff"
           type="button"
           disabled={disabled || busy || !available || included.length === 0}
           onClick={() => void exportApprovals("handoff")}
         >
-          Download handoff
+          Download transaction
           <Icon name="arrowDown" />
         </button>
+        <button
+          className="text-button"
+          data-testid="export-signature"
+          type="button"
+          disabled={disabled || busy || !available || included.length === 0}
+          onClick={() => void exportApprovals("approvals")}
+        >
+          Approval files only
+        </button>
         <p>
-          The handoff includes this proposal and the checked approvals. Kept in this tab—download
-          before leaving or reloading. Exports include only owners in this snapshot; ownership can
-          change.
+          Includes this transaction and checked current-owner approvals. Download before leaving;
+          ownership can change.
         </p>
       </div>
       {combined.length > 0 && (

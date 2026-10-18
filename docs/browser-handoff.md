@@ -14,11 +14,13 @@ This accepts Safu's canonical format, not another application's transaction JSON
 The owner preparing a transaction can download its proposal from review. Another
 owner opens that file, checks all signed fields and the Safe transaction hash,
 explicitly connects and approves, then downloads an approval file. The first
-owner imports that approval into the same transaction review. **Download handoff**
+owner imports that approval into the same transaction review. **Download transaction**
 puts the complete proposal and the approvals checked for the displayed owner
 snapshot in one deterministic file, so the next owner can use the same **Open
-transaction** path. Proposal-only and approvals-only files remain available for
-existing CLI and browser flows. There is no invitation service, shared pending
+transaction** path. The same file can also be added to the approval-file collector
+for an already open copy of that exact proposal, allowing independently exchanged
+handoffs to merge locally. Proposal-only and approvals-only files remain available
+for existing CLI and browser flows. There is no invitation service, shared pending
 inbox or automatic exchange.
 
 The handoff is strict JSON, holds one complete canonical proposal and 1–256
@@ -27,9 +29,11 @@ recomputes the proposal hash, performs a fresh account inspection, and verifies
 every signature against that exact current owner set before admitting either the
 proposal or its collection. A consumed nonce, removed owner, duplicate/conflicting
 entry, changed proposal/hash, oversized file or cancelled check refuses the whole
-handoff. The file preserves the complete proposal fields and signature bytes; JSON
-whitespace and input order are canonicalized. Downloading or opening it does not
-connect a wallet, approve, simulate, submit or establish execution.
+handoff. Approval-file collection additionally requires the handoff's complete
+canonical proposal and hash to match the proposal already open before any signature
+is counted. The file preserves the complete proposal fields and signature bytes;
+JSON whitespace and input order are canonicalized. Downloading, opening or merging
+it does not connect a wallet, approve, simulate, submit or establish execution.
 
 Imported EOA approvals may use typed signatures (`v=27/28`) or Safe's personal-sign
 encoding (`v=31/32`) over the raw Safe hash. Safu verifies the correct digest and
