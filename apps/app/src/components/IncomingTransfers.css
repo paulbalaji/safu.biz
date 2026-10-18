@@ -45,11 +45,13 @@
 }
 .incoming-transfer-summary {
   display: grid;
-  grid-template-columns: minmax(9rem, auto) auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 9rem) auto minmax(0, 1fr) auto;
   gap: 8px 12px;
   align-items: baseline;
 }
 .incoming-transfer-summary strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 14px;
   font-weight: 500;
 }
@@ -58,6 +60,8 @@
 }
 .incoming-transfer-details {
   margin-top: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .incoming-transfer-details summary {
   cursor: pointer;
@@ -75,7 +79,9 @@
   margin-top: 8px;
 }
 .incoming-transfer-details input {
+  box-sizing: border-box;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   font: 10px/1.7 var(--mono);
 }

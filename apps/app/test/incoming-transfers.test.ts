@@ -254,7 +254,7 @@ describe("incoming transfer observation controller", () => {
     expect(sourceSignal?.aborted).toBe(true);
   });
 
-  it("starts a new read while cancelled cleanup is held and fences the old late result", async () => {
+  it("keeps a replacement cached when cancelled cleanup settles while it is pending", async () => {
     const cache = new IncomingTransferObservationCache();
     const releases: ((value: SafeTransferActivityPage) => void)[] = [];
     const load = vi.fn(
@@ -268,11 +268,16 @@ describe("incoming transfer observation controller", () => {
     const fresh = cache.read(query, load, new AbortController().signal);
     await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     const newer = page({ retrievedAt: "2026-10-18T02:00:00Z" });
-    releases[1]?.(newer);
-    await expect(fresh).resolves.toEqual({ page: newer, stale: false });
     releases[0]?.(page());
     await Promise.resolve();
+    releases[1]?.(newer);
+    await expect(fresh).resolves.toEqual({ page: newer, stale: false });
     expect(cache.peek(query)).toEqual({ page: newer, stale: false });
+    await expect(cache.read(query, load, new AbortController().signal)).resolves.toEqual({
+      page: newer,
+      stale: false,
+    });
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a thirty-third live scope before starting more source work", async () => {

@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, relative, resolve } from "node:path";
-import { chromium, webkit, type Route } from "playwright";
+import { chromium, webkit, type Page, type Route } from "playwright";
 import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 
@@ -39,6 +39,49 @@ const transfer = safeTransferActivityPageSchema.parse({
   conflicts: 0,
   hasMore: false,
   partial: false,
+});
+const maxUint256 = ((1n << 256n) - 1n).toString();
+const longSymbol = "S".repeat(64);
+const denseTransfer = safeTransferActivityPageSchema.parse({
+  ...transfer,
+  sourceCount: 8,
+  rows: Array.from({ length: 8 }, (_, index) =>
+    index < 2
+      ? {
+          type: "erc20",
+          transactionHash: `0x${(index + 32).toString(16).padStart(2, "0").repeat(32)}`,
+          executionDate: new Date(now - (index + 1) * 60_000).toISOString(),
+          blockNumber: String(100 + index),
+          from: sender,
+          to: scope.safe,
+          value: index === 0 ? maxUint256 : "42",
+          identity: { kind: "log", logIndex: index },
+          token: {
+            address: "0x3333333333333333333333333333333333333333",
+            metadata:
+              index === 0
+                ? {
+                    source: "safe-transaction-service",
+                    name: "Maximum-width token",
+                    symbol: longSymbol,
+                    decimals: 0,
+                  }
+                : null,
+          },
+        }
+      : {
+          type: "native",
+          transactionHash: `0x${(index + 32).toString(16).padStart(2, "0").repeat(32)}`,
+          executionDate: new Date(now - (index + 1) * 60_000).toISOString(),
+          blockNumber: String(100 + index),
+          from: sender,
+          to: scope.safe,
+          value: String(index),
+          identity: { kind: "trace", traceAddress: [index] },
+          token: null,
+        },
+  ),
+  examined: 8,
 });
 const storedPages = (["pending", "history"] as const).map((kind) =>
   safeImportPageSchema.parse({
@@ -91,6 +134,8 @@ const modes = [
   "wallet-dialog",
   "held-wallet-dialog",
   "held-navigation",
+  "density-390",
+  "density-1280",
 ] as const;
 const reports: unknown[] = [];
 async function settle(page: import("playwright").Page) {
@@ -98,6 +143,42 @@ async function settle(page: import("playwright").Page) {
     () =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
+}
+async function assertNoHorizontalOverflow(page: Page, label: string) {
+  const result = await page.evaluate(() => {
+    const root = document.documentElement;
+    const section = document.querySelector<HTMLElement>(".incoming-transfers");
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-testid=incoming-transfer-row]")]
+      .filter((row) => row.getClientRects().length > 0)
+      .map((row) => {
+        const bounds = row.getBoundingClientRect();
+        return {
+          left: bounds.left,
+          right: bounds.right,
+          scrollWidth: row.scrollWidth,
+          clientWidth: row.clientWidth,
+        };
+      });
+    return {
+      viewport: root.clientWidth,
+      page: { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth },
+      section: section
+        ? { scrollWidth: section.scrollWidth, clientWidth: section.clientWidth }
+        : null,
+      rows,
+    };
+  });
+  assert.ok(result.section, `${label} incoming section`);
+  assert.ok(result.page.scrollWidth <= result.page.clientWidth + 1, `${label} page overflow`);
+  assert.ok(
+    result.section.scrollWidth <= result.section.clientWidth + 1,
+    `${label} section overflow`,
+  );
+  assert.ok(result.rows.length > 0, `${label} visible rows`);
+  for (const row of result.rows) {
+    assert.ok(row.left >= -1 && row.right <= result.viewport + 1, `${label} row bounds`);
+    assert.ok(row.scrollWidth <= row.clientWidth + 1, `${label} row overflow`);
+  }
 }
 try {
   await (
@@ -111,14 +192,17 @@ try {
     try {
       await modes.reduce<Promise<void>>(async (previousMode, mode) => {
         await previousMode;
-        const context = await browser.newContext();
+        const density = mode === "density-390" || mode === "density-1280";
+        const context = await browser.newContext(
+          density ? { viewport: { width: mode === "density-390" ? 390 : 1280, height: 900 } } : {},
+        );
         const ledger: { method: string; path: string }[] = [];
         const errors: string[] = [];
         const external: string[] = [];
         let creates = 0;
         let held: Route | undefined;
         await context.addInitScript(
-          ({ selected, fixtureOrigin, hidden, activityPages, automaticDisabled }) => {
+          ({ selected, fixtureOrigin, hidden, activityPages, automaticDisabled, contacts }) => {
             if (location.origin !== fixtureOrigin) return;
             if (hidden)
               Object.defineProperty(document, "visibilityState", {
@@ -158,6 +242,20 @@ try {
                     },
               ),
             );
+            if (contacts)
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  schemaVersion: "safu.contacts.v1",
+                  contacts: [
+                    {
+                      chainId: selected.chainId,
+                      address: "0x2222222222222222222222222222222222222222",
+                      name: "Treasury sender",
+                    },
+                  ],
+                }),
+              );
             Reflect.set(window, "ethereum", {
               async request({ method }: { method: string }) {
                 if (method === "eth_accounts") return [];
@@ -171,6 +269,7 @@ try {
             hidden: mode === "hidden" || mode === "wallet-dialog",
             activityPages: storedPages,
             automaticDisabled: mode === "automatic-disabled",
+            contacts: density,
           },
         );
         context.on("page", (page) => {
@@ -249,7 +348,10 @@ try {
                 scope,
                 state: "complete",
                 expiresAt: new Date(now + 600_000).toISOString(),
-                page: { ...transfer, retrievedAt: new Date(now + creates).toISOString() },
+                page: {
+                  ...(density ? denseTransfer : transfer),
+                  retrievedAt: new Date(now + creates).toISOString(),
+                },
               },
             });
           }
@@ -334,6 +436,62 @@ try {
             await page.getByTestId("incoming-transfer-row").waitFor();
             assert.equal(creates, 2);
           }
+        } else if (density) {
+          await page.getByTestId("incoming-transfer-row").first().waitFor();
+          const rows = page.getByTestId("incoming-transfer-row");
+          assert.equal(await rows.count(), 8);
+          const initialVisibility = await Promise.all(
+            Array.from({ length: 8 }, (_, index) => rows.nth(index).isVisible()),
+          );
+          assert.equal(
+            initialVisibility.filter(Boolean).length,
+            3,
+            `${engine}/${mode} initially visible rows`,
+          );
+          assert.equal(
+            await page
+              .locator(".incoming-transfer-details")
+              .evaluateAll((items) => items.every((item) => !(item as HTMLDetailsElement).open)),
+            true,
+          );
+          await page.getByTestId("incoming-transfer-sender-name").first().waitFor();
+          assert.equal(
+            await page.getByTestId("incoming-transfer-sender-name").first().innerText(),
+            "Treasury sender",
+          );
+          assert.match(
+            await rows.nth(0).locator("strong").first().innerText(),
+            new RegExp(longSymbol),
+          );
+          assert.equal(await rows.nth(1).locator("strong").first().innerText(), "Unknown units");
+          await assertNoHorizontalOverflow(page, `${engine}/${mode}/collapsed`);
+          const beforeExpand = ledger.length;
+          await page.locator(".incoming-transfer-more > summary").click();
+          await settle(page);
+          const expandedVisibility = await Promise.all(
+            Array.from({ length: 8 }, (_, index) => rows.nth(index).isVisible()),
+          );
+          assert.equal(expandedVisibility.filter(Boolean).length, 8);
+          assert.equal(ledger.length, beforeExpand, `${engine}/${mode} disclosure fetch`);
+          assert.equal(creates, 1);
+          await assertNoHorizontalOverflow(page, `${engine}/${mode}/expanded`);
+          await rows.nth(0).locator(".incoming-transfer-details > summary").click();
+          assert.match(
+            await rows.nth(0).innerText(),
+            new RegExp(`Exact raw value\\s+${maxUint256}`),
+          );
+          assert.match(
+            await rows.nth(0).innerText(),
+            /Token\s+0x3333333333333333333333333333333333333333/,
+          );
+          assert.equal(
+            await rows
+              .nth(0)
+              .getByLabel("Incoming transfer transaction hash. Select to copy.")
+              .inputValue(),
+            denseTransfer.rows[0]?.transactionHash,
+          );
+          await assertNoHorizontalOverflow(page, `${engine}/${mode}/details`);
         } else {
           await page.getByTestId("incoming-transfer-row").waitFor();
           const row = await page.getByTestId("incoming-transfer-row").innerText();

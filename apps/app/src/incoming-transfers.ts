@@ -154,6 +154,7 @@ export class IncomingTransferObservationCache {
           if (
             !selected.page &&
             selected.failedAt === undefined &&
+            !selected.pending &&
             this.entries.get(key) === selected
           )
             this.entries.delete(key);
