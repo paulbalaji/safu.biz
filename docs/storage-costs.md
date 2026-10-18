@@ -59,8 +59,11 @@ limit bounds individual invocation CPU, not monthly requests or total spending.
    billing period, freshness and missing access explicitly. Keep private billing
    data outside Git and do not extrapolate an unavailable reading as zero.
    The current CLI login can manage notifications, but both documented billable-
-   usage read endpoints returned 403 on 2026-10-18. Actual usage and savings are
-   therefore unmeasured; this is separate from the successful alert readback.
+   usage read endpoints returned 403 on 2026-10-18. A later owner-provided dashboard
+   snapshot shows low usage and no current cost-driven reason to migrate. It is a
+   selected-products snapshot, not a full invoice or Safu-only attribution; keep
+   those private figures outside Git. Savings remain unmeasured. This is separate
+   from the successful alert readback.
 2. Count job/admission requests, reads, writes, alarm changes, active-object time,
    retained bytes, R2 operations and Worker CPU for normal import, resumed import,
    repeated visits, backfills and adversarial rejected work. Include retries and

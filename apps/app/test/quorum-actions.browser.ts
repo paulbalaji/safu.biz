@@ -558,7 +558,12 @@ try {
     );
     await page.getByTestId("review-data").focus();
     const keyboard: (string | null)[] = [];
-    await [0, 1].reduce<Promise<void>>(async (previous) => {
+    const expectedKeyboard = [
+      "export-proposal",
+      ...[alice.address, bob.address].sort().map((address) => `Show full address for ${address}`),
+      "execution-connect-wallet",
+    ];
+    await expectedKeyboard.reduce<Promise<void>>(async (previous) => {
       await previous;
       await page.keyboard.press(forwardTab);
       keyboard.push(
@@ -573,8 +578,8 @@ try {
     }, Promise.resolve());
     assert.deepEqual(
       keyboard,
-      ["export-proposal", "execution-connect-wallet"],
-      "Keyboard order reaches explicit fee connection after the signed fields and proposal export",
+      expectedKeyboard,
+      "Keyboard order reaches fee connection after signed fields, export and both audit actors",
     );
     mode = "unknown";
     await refresh(page);
