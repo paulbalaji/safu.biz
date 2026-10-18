@@ -536,7 +536,17 @@ async function runViewport(width: number) {
       proposal.transaction.data = "0xdeadbeef";
       localStorage.setItem(
         seed.activityKey,
-        JSON.stringify({ schemaVersion: seed.activityKey, pages }),
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v3",
+          generation: "legacy",
+          pages,
+          scopes: [seed.safe, seed.otherSafe].map((accountAddress) => ({
+            chainId: 31337,
+            safe: accountAddress,
+            epoch: "legacy",
+            automatic: false,
+          })),
+        }),
       );
     },
     { activityKey, initialPages, safe, otherSafe },
@@ -559,7 +569,17 @@ async function runViewport(width: number) {
       pages[0].examined = 0;
       localStorage.setItem(
         seed.activityKey,
-        JSON.stringify({ schemaVersion: seed.activityKey, pages }),
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v3",
+          generation: "legacy",
+          pages,
+          scopes: [seed.safe, seed.otherSafe].map((accountAddress) => ({
+            chainId: 31337,
+            safe: accountAddress,
+            epoch: "legacy",
+            automatic: false,
+          })),
+        }),
       );
     },
     { activityKey, initialPages, safe, otherSafe },
