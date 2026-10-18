@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
-const source = readFileSync(new URL("../public/theme.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../public/assets/theme.js", import.meta.url), "utf8");
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const bootstrap = new Function("document", "window", source);
 
 function runBootstrap(stored: string | null, storageFailure = false) {
@@ -29,6 +30,14 @@ function runBootstrap(stored: string | null, storageFailure = false) {
 }
 
 describe("theme bootstrap", () => {
+  it("loads the same-origin bootstrap before the application module", () => {
+    const bootstrapOffset = html.indexOf('<script src="/assets/theme.js"></script>');
+    const applicationOffset = html.indexOf('<script type="module" src="/src/main.tsx"></script>');
+
+    expect(bootstrapOffset).toBeGreaterThan(-1);
+    expect(applicationOffset).toBeGreaterThan(bootstrapOffset);
+  });
+
   it("sets dark before the app starts when no explicit theme exists", () => {
     const result = runBootstrap(null);
 

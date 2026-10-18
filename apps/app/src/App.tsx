@@ -4240,7 +4240,7 @@ export function App() {
             setTheme(next);
           }}
         >
-          <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
+          <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
         </button>
         <button
           className="wallet-button"
