@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   decodeContractAbiCandidates,
   decodeFunctionCandidates,
@@ -16,7 +16,7 @@ import {
 } from "@safu/core/implementation-abi";
 import { getAddress, keccak256, zeroAddress, type Address } from "viem";
 import { api } from "./api.js";
-import type { ActivityCallEvidence } from "./activity-interpretation.js";
+import { reviewNestedCalls, type ActivityCallEvidence } from "./activity-interpretation.js";
 import {
   readContractEvidence,
   readImplementationEvidence,
@@ -37,6 +37,8 @@ export interface ActivityEvidenceInput {
   /** Change only when the account's import generation changes, not on tab or row selection. */
   generation: string;
   proposals: readonly CanonicalProposal[];
+  /** Internal selected Review consumer: immediate canonical children, directory-only. */
+  nestedReview?: boolean;
 }
 export type ActivityEvidenceMap = ReadonlyMap<string, ActivityCallEvidence>;
 const EMPTY_EVIDENCE: ActivityEvidenceMap = new Map();
@@ -62,6 +64,8 @@ interface Context {
 }
 interface Candidate {
   proposal: CanonicalProposal;
+  call: Pick<CanonicalProposal["transaction"], "to" | "data" | "operation" | "value">;
+  directoryOnly: boolean;
   key: string;
   targetKey: string;
   selector: string;
@@ -121,7 +125,8 @@ export class ActivityEvidence {
       !Number.isSafeInteger(input.scope.chainId) ||
       input.scope.chainId <= 0 ||
       input.generation.length > 256 ||
-      input.proposals.length > MAX_PROPOSALS
+      input.proposals.length > MAX_PROPOSALS ||
+      (input.nestedReview === true && input.proposals.length > 1)
     ) {
       this.stop();
       publish(EMPTY_EVIDENCE);
@@ -157,6 +162,20 @@ export class ActivityEvidence {
       try {
         const proposal = parseProposal(inputProposal);
         if (proposal.chainId !== input.scope.chainId || proposal.safe !== safe) continue;
+        if (input.nestedReview) {
+          for (const { call, key } of reviewNestedCalls(proposal)) {
+            if (call.selector === null) continue;
+            candidates.push({
+              proposal,
+              call,
+              directoryOnly: true,
+              key,
+              targetKey: `${proposal.chainId}:${call.to}`,
+              selector: call.selector,
+            });
+          }
+          continue;
+        }
         const root = decodeProposal(proposal).root;
         if (
           root.path.length !== 0 ||
@@ -171,6 +190,8 @@ export class ActivityEvidence {
           continue;
         candidates.push({
           proposal,
+          call: proposal.transaction,
+          directoryOnly: false,
           key: activityEvidenceKey(proposal),
           targetKey: `${proposal.chainId}:${root.to}`,
           selector: root.selector,
@@ -230,7 +251,7 @@ export class ActivityEvidence {
     const result = new Map<string, ActivityCallEvidence>();
     for (const candidate of session.candidates) {
       const { key, targetKey, selector } = candidate;
-      const target = session.context.targets.get(targetKey);
+      const target = candidate.directoryOnly ? undefined : session.context.targets.get(targetKey);
       if (
         target?.direct &&
         target.direct !== "miss" &&
@@ -261,8 +282,8 @@ export class ActivityEvidence {
         decodeContractAbiCandidates(
           {
             chainId: candidate.proposal.chainId,
-            address: candidate.proposal.transaction.to,
-            data: candidate.proposal.transaction.data,
+            address: candidate.call.to,
+            data: candidate.call.data,
           },
           evidence,
         ).candidates.length > 0
@@ -281,8 +302,8 @@ export class ActivityEvidence {
         decodeImplementationAbiCandidates(
           {
             chainId: candidate.proposal.chainId,
-            address: candidate.proposal.transaction.to,
-            data: candidate.proposal.transaction.data,
+            address: candidate.call.to,
+            data: candidate.call.data,
           },
           evidence,
         ).decoded.candidates.length > 0
@@ -294,6 +315,14 @@ export class ActivityEvidence {
 
   private next(session: Session): Work | undefined {
     for (const candidate of session.candidates) {
+      if (candidate.directoryOnly) {
+        if (
+          !session.context.directories.has(candidate.selector) &&
+          session.context.directoryStarts < MAX_DIRECTORY_STARTS
+        )
+          return { kind: "directory", candidate };
+        continue;
+      }
       let target = session.context.targets.get(candidate.targetKey);
       if (
         !target &&
@@ -361,15 +390,15 @@ export class ActivityEvidence {
         next.target.direct = "miss";
         const evidence = await this.lookups.contract(
           candidate.proposal.chainId,
-          candidate.proposal.transaction.to,
+          candidate.call.to,
           session.controller.signal,
         );
         if (!this.current(session)) return;
         decodeContractAbiCandidates(
           {
             chainId: candidate.proposal.chainId,
-            address: candidate.proposal.transaction.to,
-            data: candidate.proposal.transaction.data,
+            address: candidate.call.to,
+            data: candidate.call.data,
           },
           evidence,
         );
@@ -379,15 +408,15 @@ export class ActivityEvidence {
         next.target.implementation = "miss";
         const evidence = await this.lookups.implementation(
           candidate.proposal.chainId,
-          candidate.proposal.transaction.to,
+          candidate.call.to,
           session.controller.signal,
         );
         if (!this.current(session)) return;
         decodeImplementationAbiCandidates(
           {
             chainId: candidate.proposal.chainId,
-            address: candidate.proposal.transaction.to,
-            data: candidate.proposal.transaction.data,
+            address: candidate.call.to,
+            data: candidate.call.data,
           },
           evidence,
         );
@@ -400,7 +429,7 @@ export class ActivityEvidence {
           session.controller.signal,
         );
         if (!this.current(session)) return;
-        decodeFunctionCandidates(candidate.proposal.transaction.data, evidence);
+        decodeFunctionCandidates(candidate.call.data, evidence);
         session.context.directories.set(candidate.selector, structuredClone(evidence));
       }
       this.publish(session);
@@ -426,7 +455,7 @@ export function useActivityEvidence(input: ActivityEvidenceInput): ActivityEvide
     evidence: ActivityEvidenceMap;
   }>();
   const enabled = input.active && api.backgroundImportsAvailable();
-  const context = `${input.scope.chainId}:${input.scope.safe}:${input.generation}`;
+  const context = `${input.scope.chainId}:${input.scope.safe}:${input.generation}:${input.nestedReview === true ? "nested" : "root"}`;
   const proposals =
     input.proposals.length > MAX_PROPOSALS
       ? "oversized"
@@ -448,4 +477,66 @@ export function useActivityEvidence(input: ActivityEvidenceInput): ActivityEvide
   return enabled && result?.context === context && result.proposals === proposals
     ? result.evidence
     : EMPTY_EVIDENCE;
+}
+
+/** One parent-owned nested Review consumer; manual ABI results override directory display. */
+export function useReviewNestedEvidence(input: {
+  active: boolean;
+  proposal: CanonicalProposal | undefined;
+  generation: string;
+}) {
+  const proposal = input.proposal;
+  const evidence = useActivityEvidence({
+    active: input.active && proposal !== undefined,
+    scope: proposal ?? { chainId: 1, safe: zeroAddress },
+    generation: input.generation,
+    proposals: proposal ? [proposal] : [],
+    nestedReview: true,
+  });
+  const context = proposal ? `${activityEvidenceKey(proposal)}:${input.generation}` : "";
+  const currentContext = useRef(context);
+  currentContext.current = context;
+  const [manual, setManual] = useState<{ context: string; values: ActivityEvidenceMap }>();
+  const recordContract = useCallback(
+    (key: string, value: ContractAbiEvidence | undefined) => {
+      if (!proposal || currentContext.current !== context) return;
+      const selected = reviewNestedCalls(proposal).find((entry) => entry.key === key);
+      if (!selected) return;
+      let accepted: ActivityCallEvidence | undefined;
+      if (value) {
+        try {
+          const decoded = decodeContractAbiCandidates(
+            { chainId: proposal.chainId, address: selected.call.to, data: selected.call.data },
+            value,
+          );
+          if (decoded.candidates.length > 0) accepted = { kind: "contract", evidence: value };
+        } catch {
+          return;
+        }
+      }
+      setManual((previous) => {
+        const values = new Map(previous?.context === context ? previous.values : []);
+        if (accepted) values.set(key, accepted);
+        else values.delete(key);
+        return { context, values };
+      });
+    },
+    [context, proposal],
+  );
+  const combined = new Map(evidence);
+  if (input.active && manual?.context === context)
+    for (const [key, value] of manual.values) {
+      const directory = evidence.get(key);
+      combined.set(
+        key,
+        "kind" in value &&
+          value.kind === "contract" &&
+          directory &&
+          "kind" in directory &&
+          directory.kind === "directory"
+          ? { ...value, directoryEvidence: directory.evidence }
+          : value,
+      );
+    }
+  return { evidence: combined, recordContract };
 }

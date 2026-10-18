@@ -1,3 +1,4 @@
+import { useReviewNestedEvidence } from "./use-activity-evidence.js";
 import type { SafeTransferActivityReference } from "@safu/core/safe-transfer-activity";
 import { VisibleQueueRefresh } from "./visible-queue-refresh.js";
 import {
@@ -3678,6 +3679,22 @@ export function App() {
   );
   const explanation = transactionAnalysis?.explanation;
   const intentAnalysis = transactionAnalysis?.intents;
+  const nestedReview = useReviewNestedEvidence({
+    active:
+      view === "review" &&
+      foreground &&
+      !busy &&
+      !walletBusy &&
+      walletChoice === undefined &&
+      !newTransactionOpen &&
+      !receiveOpen &&
+      !safePickerOpen &&
+      !reviewExit &&
+      !activityUnreadable &&
+      nativeBatchReview?.hash !== proposal?.safeTxHash,
+    proposal: transactionAnalysis?.proposal,
+    generation: `${currentActivityStore.generation}:${proposal ? safeActivityScopeState(currentActivityStore, proposal)?.epoch : ""}`,
+  });
   const administrativeIntent = isAdministrativeIntentKind(intentAnalysis?.actions[0]?.kind);
 
   const ownerPanel = proposal ? (
@@ -5604,6 +5621,7 @@ export function App() {
                     nativeBatchReview?.hash !== proposal.safeTxHash && (
                       <TransactionIntentActions
                         analysis={transactionAnalysis}
+                        nestedEvidence={nestedReview.evidence}
                         currency={proposalChain}
                       />
                     )}
@@ -5641,6 +5659,8 @@ export function App() {
                         key={explanation.safeTxHash}
                         compact
                         explanation={explanation}
+                        nestedEvidence={nestedReview.evidence}
+                        onNestedContract={nestedReview.recordContract}
                         nativeCurrency={proposalChain}
                         frozenContractEvidence={
                           contractReview?.hash === proposal.safeTxHash &&

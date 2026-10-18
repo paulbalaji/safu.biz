@@ -6,6 +6,11 @@ import type { NativeCurrency } from "../proposals.js";
 import "./TransactionExplanation.css";
 import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 import { ContractAbiCandidates } from "./ContractAbiCandidates.js";
+import {
+  nestedCallEvidenceKey,
+  nestedFunctionCandidates,
+  type ActivityCallEvidence,
+} from "../activity-interpretation.js";
 import { AddressIdentity } from "./AddressIdentity.js";
 
 type Explanation = TransactionAnalysis["explanation"];
@@ -13,7 +18,11 @@ type Call = Explanation["root"];
 type Candidate = Call["candidates"][number];
 type Argument = Candidate["arguments"][number];
 
-interface Props {
+interface NestedEvidenceProps {
+  nestedEvidence?: ReadonlyMap<string, ActivityCallEvidence> | undefined;
+  onNestedContract?: ((key: string, evidence: ContractAbiEvidence | undefined) => void) | undefined;
+}
+interface Props extends NestedEvidenceProps {
   explanation: Explanation;
   nativeCurrency?: NativeCurrency | undefined;
   frozenContractEvidence?: ContractAbiEvidence | undefined;
@@ -135,7 +144,9 @@ function BatchCall({
   currency,
   explanation,
   allowLookups,
-}: {
+  nestedEvidence,
+  onNestedContract,
+}: NestedEvidenceProps & {
   child: Call;
   index: number;
   currency: NativeCurrency | undefined;
@@ -143,6 +154,11 @@ function BatchCall({
   allowLookups: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const observed = nestedFunctionCandidates(explanation, child, nestedEvidence);
+  const match =
+    observed?.decoded.complete && observed.decoded.candidates.length === 1
+      ? observed.decoded.candidates[0]
+      : undefined;
   return (
     <li>
       <details
@@ -156,7 +172,12 @@ function BatchCall({
             {index + 1}
           </span>
           <span className="explanation-child-title">
-            <strong>{title(child, currency)}</strong>
+            <strong>{match ? match.signature.split("(")[0] : title(child, currency)}</strong>
+            {match && (
+              <small>
+                {observed?.kind === "contract" ? "Target ABI candidate" : "Directory candidate"}
+              </small>
+            )}
             <AddressIdentity chainId={explanation.chainId} address={child.to} compact />
             {child.value !== "0" && (
               <span className="explanation-attached-value">
@@ -177,6 +198,8 @@ function BatchCall({
               currency={currency}
               explanation={explanation}
               allowLookups={allowLookups}
+              nestedEvidence={nestedEvidence}
+              onNestedContract={onNestedContract}
             />
             <details className="explanation-raw">
               <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
@@ -204,7 +227,9 @@ function CallDetails({
   allowLookups,
   compact = false,
   activity = false,
-}: {
+  nestedEvidence,
+  onNestedContract,
+}: NestedEvidenceProps & {
   call: Call;
   currency: NativeCurrency | undefined;
   explanation: Explanation;
@@ -213,6 +238,7 @@ function CallDetails({
   compact?: boolean;
   activity?: boolean;
 }) {
+  const nested = nestedEvidence?.get(nestedCallEvidenceKey(explanation, call));
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
   const issues = call.issues.filter((issue) => issue.code !== "unverified_candidates");
@@ -234,6 +260,8 @@ function CallDetails({
           currency={currency}
           explanation={explanation}
           allowLookups={allowLookups}
+          nestedEvidence={nestedEvidence}
+          onNestedContract={onNestedContract}
         />
       ))}
     </ol>
@@ -325,7 +353,19 @@ function CallDetails({
         </ul>
       )}
       {allowLookups && call.selector !== null && !automatic && (
-        <FunctionSignatureCandidates key={call.data} data={call.data} />
+        <FunctionSignatureCandidates
+          key={call.data}
+          data={call.data}
+          evidence={
+            nested && "kind" in nested
+              ? nested.kind === "directory"
+                ? nested.evidence
+                : nested.kind === "contract"
+                  ? nested.directoryEvidence
+                  : undefined
+              : undefined
+          }
+        />
       )}
       {allowLookups && call.selector !== null && (
         <ContractAbiCandidates
@@ -334,7 +374,15 @@ function CallDetails({
           call={call}
           allowImplementationLookup={call.path.length === 0 && call.operation === 0}
           frozenEvidence={call.path.length === 0 ? frozenContractEvidence : undefined}
+          observedEvidence={
+            nested && "kind" in nested && nested.kind === "contract" ? nested.evidence : undefined
+          }
           automatic={automatic}
+          onEvidence={
+            call.path.length > 0 && onNestedContract
+              ? (evidence) => onNestedContract(nestedCallEvidenceKey(explanation, call), evidence)
+              : undefined
+          }
         />
       )}
       {activity && call.children !== undefined ? (
@@ -356,6 +404,8 @@ export function TransactionExplanation({
   allowLookups = true,
   compact = false,
   variant = "review",
+  nestedEvidence,
+  onNestedContract,
 }: Props) {
   const call = explanation.root;
   const activity = variant === "activity";
@@ -400,6 +450,8 @@ export function TransactionExplanation({
         explanation={explanation}
         frozenContractEvidence={frozenContractEvidence}
         allowLookups={allowLookups}
+        nestedEvidence={nestedEvidence}
+        onNestedContract={onNestedContract}
         compact={compact}
         activity={activity}
       />

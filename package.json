@@ -62,6 +62,7 @@
     "app:assets-automation": "tsx apps/app/test/assets-automation.browser.ts",
     "app:automatic-lookup": "tsx apps/app/test/automatic-lookup.browser.ts",
     "app:selector-coverage": "tsx apps/app/test/selector-coverage.browser.ts",
+    "app:nested-decoding": "tsx apps/app/test/nested-decoding.browser.ts",
     "app:clone-abi-automatic": "tsx apps/app/test/clone-abi-automatic.browser.ts",
     "app:automatic-execution": "tsx apps/app/test/automatic-execution.browser.ts",
     "app:visible-queue-refresh": "tsx apps/app/test/visible-queue-refresh.browser.ts",

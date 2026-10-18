@@ -22,8 +22,10 @@ interface Props {
   proposalHash: Hex;
   call: TransactionAnalysis["explanation"]["root"];
   frozenEvidence?: ContractAbiEvidence | undefined;
+  observedEvidence?: ContractAbiEvidence | undefined;
   allowImplementationLookup?: boolean;
   automatic?: boolean;
+  onEvidence?: ((evidence: ContractAbiEvidence | undefined) => void) | undefined;
 }
 interface LookupProps {
   chainId: number;
@@ -32,8 +34,10 @@ interface LookupProps {
   nested: boolean;
   operation: 0 | 1;
   frozenEvidence?: ContractAbiEvidence | undefined;
+  observedEvidence?: ContractAbiEvidence | undefined;
   implementationEligible: boolean;
   automatic: boolean;
+  onEvidence?: ((evidence: ContractAbiEvidence | undefined) => void) | undefined;
 }
 interface Result {
   evidence: ContractAbiEvidence;
@@ -47,8 +51,10 @@ export function ContractAbiCandidates({
   proposalHash,
   call,
   frozenEvidence,
+  observedEvidence,
   allowImplementationLookup = false,
   automatic = false,
+  onEvidence,
 }: Props) {
   const implementationEligible =
     allowImplementationLookup &&
@@ -63,12 +69,14 @@ export function ContractAbiCandidates({
   return (
     <ContractAbiLookup
       key={scope}
+      onEvidence={onEvidence}
       chainId={chainId}
       address={call.to}
       data={call.data}
       nested={call.path.length > 0}
       operation={call.operation}
       frozenEvidence={seed}
+      observedEvidence={call.path.length > 0 ? observedEvidence : undefined}
       implementationEligible={implementationEligible}
       automatic={automatic && !seed && call.path.length === 0 && call.operation === 0}
     />
@@ -82,14 +90,17 @@ function ContractAbiLookup({
   nested,
   operation,
   frozenEvidence,
+  observedEvidence,
   implementationEligible,
   automatic,
+  onEvidence,
 }: LookupProps) {
   const [result, setResult] = useState<Result | undefined>(() => {
-    if (!frozenEvidence) return undefined;
+    const initialEvidence = frozenEvidence ?? observedEvidence;
+    if (!initialEvidence) return undefined;
     try {
-      const decoded = decodeContractAbiCandidates({ chainId, address, data }, frozenEvidence);
-      return { evidence: frozenEvidence, decoded };
+      const decoded = decodeContractAbiCandidates({ chainId, address, data }, initialEvidence);
+      return { evidence: initialEvidence, decoded };
     } catch {
       return undefined;
     }
@@ -149,6 +160,7 @@ function ContractAbiLookup({
     setPending(mode);
     if (mode === "direct") {
       setResult(undefined);
+      onEvidence?.(undefined);
       setError(undefined);
     } else {
       setImplementationResult(undefined);
@@ -161,6 +173,7 @@ function ContractAbiLookup({
         const decoded = decodeContractAbiCandidates({ chainId, address, data }, evidence);
         if (controller.signal.aborted || token !== revision.current) return;
         setResult({ evidence, decoded });
+        onEvidence?.(decoded.candidates.length > 0 ? evidence : undefined);
         if (decoded.candidates.length === 0) setDirectoryFallback(true);
       } else {
         const evidence = await readImplementationEvidence(

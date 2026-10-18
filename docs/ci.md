@@ -42,7 +42,7 @@ steps; it is not a general YAML or shell analyzer.
 | `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
 | `workspace-1` … `workspace-3`       | Fifteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data and picker commands                                    | App and core; Chromium and WebKit; no Foundry                              |
 | `composition-1` … `composition-2`   | Sixteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                            | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
-| `transactions-1` … `transactions-4` | Twenty-seven recovery, governance, Settings, activity, source-import, intent and automation commands, including WebKit activity and SQLite/Worker fixtures                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
+| `transactions-1` … `transactions-4` | Twenty-eight recovery, governance, Settings, activity, source-import, intent and automation commands, including WebKit activity and SQLite/Worker fixtures                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
@@ -123,17 +123,33 @@ fixture-only shard estimates; repeated setup adds about 19–32 seconds to each 
 | `composition`  | 195.9 / 199.5                      | about 3 minutes 47 seconds         |
 | `transactions` | 165.9 / 166.3 / 166.5 / 166.8      | about 3 minutes 16 seconds         |
 
-The final two transaction steps were not present in the bounded timing capture;
-their placement uses conservative timings from the closest measured intent and
-selector fixtures. Their real duration is an explicit remote-validation item. The
-predicted workflow critical path is therefore roughly **four minutes**, with a
-target below five minutes. Repeating setup adds about 2 minutes 30 seconds of total
-runner work while reducing wall-clock latency. This is a model, not a measured
-result for the sharded workflow. The first Depot run must establish actual shard
-durations, concurrency and final check conclusions. Fixture scope and required
-check names are unchanged. `checks` and every shard retain the 20-minute limit;
-the family aggregators and `verify` each retain a two-minute limit.
-The separate coordination and secrets jobs retain their ten- and five-minute limits.
+The first sharded pull-request run, [PR #97](https://github.com/paulbalaji/safu.biz/pull/97)
+at `a93880c539d79c8b40c0fbe2f986829334c5db63`, passed all sixteen checks in
+**4 minutes 27 seconds** (17:46:19–17:50:46 UTC on 18 October 2026;
+[Depot workflow](https://depot.dev/orgs/btnr1wk3ww/workflows/mp3xppdt7b)). All nine
+shards started within four seconds. Aggregate job time was **39.45 runner-minutes**,
+compared with **34.8 minutes** for the earlier seven-job main run: wall time fell
+about 65%, while runner work rose about 13%. These are two observed executions,
+not a controlled benchmark or a cost reduction. Those results cover PR #97's
+58-command graph. This nested-decoding change adds one required two-engine
+fixture (59 total commands); its remote timing remains to be measured.
+See [cost and setup](depot-costs.md).
+
+The final-main run at `e5f1c5970279af5e0fbed38c4600acd198484c98` ultimately
+passed all sixteen checks after scoped infrastructure recovery. Its composition
+shard encountered two browser-download timeouts, completed all fixture commands,
+then remained running after checkout cleanup. A read-only sandbox inspection
+found no remaining test, browser, Anvil or Worker processes. After the configured
+20-minute boundary, only that idle job was cancelled. Depot required retrying it
+with its two failed downstream aggregate gates; the other thirteen successful
+results were retained. The internal runner completion cause remains unproven.
+The original cancelled attempt and failed aggregate attempts remain evidence;
+this is not a clean sub-five-minute main result. No test or timeout was weakened.
+
+All predecessor fixture commands and required check names remain. `checks` and every shard
+retain the 20-minute limit; the family aggregators and `verify` each retain a
+two-minute limit. The separate coordination and secrets jobs retain their ten-
+and five-minute limits.
 
 ## Secret-history scan
 

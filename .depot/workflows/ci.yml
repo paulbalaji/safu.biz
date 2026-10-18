@@ -500,6 +500,8 @@ jobs:
         run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-visible-queue-refresh.json" pnpm app:visible-queue-refresh
       - name: Decode visible History and later selector targets in both browsers
         run: SAFU_SELECTOR_COVERAGE_REPORT="$RUNNER_TEMP/safu-selector-coverage" pnpm app:selector-coverage
+      - name: Decode immediate nested Review calls in both browsers
+        run: SAFU_NESTED_DECODING_REPORT="$RUNNER_TEMP/safu-nested-decoding" pnpm app:nested-decoding
       - name: Run app:quorum-actions (WebKit)
         run: SAFU_QUORUM_BROWSER=webkit SAFU_QUORUM_SCREENSHOTS="$RUNNER_TEMP/safu-quorum-actions-webkit" pnpm app:quorum-actions
       - name: Decode clone implementation calls automatically across Overview, Queue and Review

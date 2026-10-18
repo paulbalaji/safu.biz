@@ -285,6 +285,17 @@ production graph and route existing public read cases through the real handlers,
 without increasing any workload, CPU or deadline limit. Production automatic
 retention and cold recovery require their separate live acceptance checks.
 
+A fresh local compatibility sequence on 18 October exercised the frozen V6
+producer and V9 workloads through the actual V5 request transport on Workerd/SQLite.
+Both baseline and distinct-owner metadata campaigns passed 347 requests, 21
+critical operations, two persistent restarts and zero remaining physical storage.
+Both interruption controls proved owned-group absence, reusable ports and removed
+state. Miniflare exits synchronously on SIGINT, so child awaited-cleanup receipts
+were absent; those asynchronous paths are not qualified by the physical receipts.
+All 314 mapped inputs stayed unchanged. This is local transport/runtime evidence,
+separate from V7-to-V5 orchestration, exact-main source binding and billed
+Cloudflare CPU. The remote qualification and activation gates below remain.
+
 The integrated workflow runtime passed both local 347-request retained archive
 profiles, including 21 critical operations, two process restarts and physical
 cleanup. An earlier Cloudflare campaign failed during expiry/cleanup; it remains
