@@ -476,11 +476,6 @@ async function geometry(page: Page, complete: boolean) {
     const primaryRect = primaryDownload.getBoundingClientRect();
     const secondaryRect = secondaryDownload.getBoundingClientRect();
     const noteRect = downloadNote.getBoundingClientRect();
-    const separated = (left: DOMRect, right: DOMRect) =>
-      left.right <= right.left ||
-      right.right <= left.left ||
-      left.bottom <= right.top ||
-      right.bottom <= left.top;
     return {
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
@@ -510,9 +505,18 @@ async function geometry(page: Page, complete: boolean) {
         secondaryRect.left >= collectionRect.left &&
         secondaryRect.right <= collectionRect.right,
       downloadControlsSeparated:
-        separated(primaryRect, secondaryRect) &&
-        separated(primaryRect, noteRect) &&
-        separated(secondaryRect, noteRect),
+        (primaryRect.right <= secondaryRect.left ||
+          secondaryRect.right <= primaryRect.left ||
+          primaryRect.bottom <= secondaryRect.top ||
+          secondaryRect.bottom <= primaryRect.top) &&
+        (primaryRect.right <= noteRect.left ||
+          noteRect.right <= primaryRect.left ||
+          primaryRect.bottom <= noteRect.top ||
+          noteRect.bottom <= primaryRect.top) &&
+        (secondaryRect.right <= noteRect.left ||
+          noteRect.right <= secondaryRect.left ||
+          secondaryRect.bottom <= noteRect.top ||
+          noteRect.bottom <= secondaryRect.top),
       downloadNoteWidth: noteRect.width,
     };
   });
