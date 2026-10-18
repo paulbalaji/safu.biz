@@ -19,6 +19,11 @@ PR #96 at that source was deployed and live-verified on 18 October 2026;
 its unified Review rail was already deployed in PR #95. Local-only publication/
 reconstruction is explicitly distinguished from those deployed capabilities. Neither product's descriptions establish actual chain effects.
 
+The [full workflow inventory and prioritized roadmap](eternal-safe-feature-inventory.md)
+traces all 30 page paths, including dapp connections, custom Apps, NFTs, devices,
+Settings and incomplete or inactive features. Its capability claims are limited
+to reachable source; matched user-task measurements remain a qualification gate.
+
 ## Useful capabilities and concrete gaps
 
 | Workflow                   | Eternal Safe source evidence                                                       | Safu baseline and next useful improvement                                                                                                                                                                                        |

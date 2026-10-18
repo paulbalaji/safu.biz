@@ -23,7 +23,8 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Shared directory budgets, exact path/bytes/context, ambiguity and manual ABI
       precedence passed independent review, focused tests and eight real browser
       contexts with exactly 52 API calls and no wallet/external requests. Source is
-      local only; actual-main integration, CI and rollout remain. Nested Queue/
+      local only; integration includes current main and a required two-engine CI
+      fixture. Final integrated checks, CI and rollout remain. Nested Queue/
       History, deeper recursion and retry policy remain separate follow-ups.
 - [ ] Design explicit expiry/recovery of transient selector/ABI misses. Existing
       automatic attempts remain spent per imported generation; tab/filter changes
@@ -774,6 +775,9 @@ the 24 browser cases now include zero, dust and large native balances.
       measurable advantages without copying incompatible licensed code. The
       [initial comparison](eternal-safe-research.md) prioritizes portable evidence
       sharing, an independent browser recovery path and bounded offline decoding.
+      The [full workflow inventory](eternal-safe-feature-inventory.md) expands this
+      to actual dapp, NFT, hardware/mobile and Settings paths, with explicit
+      acceptance and refusal cases; inactive routes receive no capability credit.
 
 - [x] Run the isolated Effect shared-request lifecycle experiment described in
       [the assessment](effect-research.md). Compare the same cancellation, timeout,
@@ -786,6 +790,16 @@ the 24 browser cases now include zero, dust and large native balances.
       proposal-plus-approvals handoff. Reuse current validators and deterministic
       merge; qualify fresh-browser exchange, duplicates, conflicts, owner changes,
       storage failure and oversized data without adding wallet requests.
+- [ ] Add a transaction-only Safe-to-dapp connection after the existing held
+      release gates. Pair and approve an explicit origin/chain/account/method,
+      bound pending requests, then reuse canonical draft and Review. Preserve
+      request identity through rejection, proposal, submission and inclusion;
+      refuse unsupported methods, stale sessions and account changes without
+      auto-signing. See R4 in the [workflow roadmap](eternal-safe-feature-inventory.md).
+- [ ] Add one selected ERC721 collection/token-ID read and guided send before
+      broad NFT discovery. Bound reads and metadata; verify exact ownership,
+      receiver behavior and drift before signing. ERC1155 is a distinct schema.
+      See R5 in the [workflow roadmap](eternal-safe-feature-inventory.md).
 - [ ] Qualify a static read-only browser recovery shell using installed assets and
       an explicitly entered independent RPC. Separate coordinator/indexer outages
       from RPC outage and completely offline operation; preserve fresh authority

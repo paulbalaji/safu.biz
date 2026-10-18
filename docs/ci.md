@@ -42,7 +42,7 @@ steps; it is not a general YAML or shell analyzer.
 | `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI demo, Safe release matrix, proposal publication, approval publication and history demos | Every workspace; pinned Foundry; full comparison history                   |
 | `workspace-1` … `workspace-3`       | Fifteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data and picker commands                                    | App and core; Chromium and WebKit; no Foundry                              |
 | `composition-1` … `composition-2`   | Sixteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                            | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
-| `transactions-1` … `transactions-4` | Twenty-seven recovery, governance, Settings, activity, source-import, intent and automation commands, including WebKit activity and SQLite/Worker fixtures                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
+| `transactions-1` … `transactions-4` | Twenty-eight recovery, governance, Settings, activity, source-import, intent and automation commands, including WebKit activity and SQLite/Worker fixtures                           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
