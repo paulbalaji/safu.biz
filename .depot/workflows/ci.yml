@@ -266,6 +266,10 @@ jobs:
         run: SAFU_GOVERNANCE_BROWSER=webkit SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance-webkit" pnpm app:safe-governance
       - name: Execute guided governance through the browser and Worker on an owned chain
         run: SAFU_GOVERNANCE_WORKER_REPORT="$RUNNER_TEMP/safu-governance-worker.json" pnpm app:safe-governance-worker
+      - name: Check bounded Settings observations and cancellation in both browsers
+        run: SAFU_SETTINGS_REPORT="$RUNNER_TEMP/safu-settings-extensions" pnpm app:safe-extensions
+      - name: Check extension storage and pagination across all Safe release fixtures
+        run: pnpm safe:extensions "$RUNNER_TEMP/safu-settings-extensions-native.json"
       - name: Run app:safe-activity
         run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
       - name: Run app:safe-activity (WebKit)

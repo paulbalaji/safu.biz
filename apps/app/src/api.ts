@@ -10,6 +10,10 @@ import {
   contractAbiEvidenceSchema,
   proposalInspectionSchema,
   safeStateSchema,
+  safeExtensionsReferenceSchema,
+  safeExtensionsObservationSchema,
+  SAFE_EXTENSIONS_LIMITS,
+  type SafeExtensionsReference,
   safeBalanceSchema,
   safeTokenSnapshotSchema,
   discoveryResponseSchema,
@@ -127,13 +131,13 @@ export class AppError extends Error {
   }
 }
 
-async function readBody(response: Response): Promise<unknown> {
+async function readBody(response: Response, maximumBytes = MAX_JSON_BYTES): Promise<unknown> {
   if (!response.body) throw new AppError("Safu returned an empty response. Try again.");
   const chunks: Uint8Array[] = [];
   let length = 0;
   for await (const chunk of response.body) {
     length += chunk.byteLength;
-    if (length > MAX_JSON_BYTES)
+    if (length > maximumBytes)
       throw new AppError("Safu returned too much data. Try a different Safe.");
     chunks.push(chunk);
   }
@@ -156,6 +160,7 @@ async function request<T>(
   signal: AbortSignal,
   body?: unknown,
   onResponse?: (response: Response) => void,
+  maximumBytes = MAX_JSON_BYTES,
 ): Promise<T> {
   let response: Response;
   try {
@@ -177,7 +182,7 @@ async function request<T>(
       signal.aborted ? "request_cancelled" : "network_unavailable",
     );
   }
-  const data = await readBody(response);
+  const data = await readBody(response, maximumBytes);
   if (!response.ok) {
     const parsed = apiErrorSchema.safeParse(data);
     throw new AppError(
@@ -402,6 +407,25 @@ export const api = {
       safeStateSchema,
       signal,
     ),
+  safeExtensions: async (input: SafeExtensionsReference, signal: AbortSignal) => {
+    const reference = safeExtensionsReferenceSchema.parse(input);
+    const observation = await request(
+      `/api/safe-extensions?${new URLSearchParams({ chainId: String(reference.chainId), address: reference.safe, version: reference.version })}`,
+      safeExtensionsObservationSchema,
+      signal,
+      undefined,
+      undefined,
+      SAFE_EXTENSIONS_LIMITS.responseBytes,
+    );
+    signal.throwIfAborted();
+    if (
+      observation.chainId !== reference.chainId ||
+      observation.safe !== reference.safe ||
+      observation.version !== reference.version
+    )
+      throw new AppError("The extension observation does not match this Safe.");
+    return observation;
+  },
   balance: (chainId: number, address: string, signal: AbortSignal) =>
     request(
       `/api/balance?${new URLSearchParams({ chainId: String(chainId), address })}`,

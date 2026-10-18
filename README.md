@@ -130,6 +130,9 @@ Its account overview reads the native balance, owners, and threshold. A guided
 Settings flow prepares [owner and threshold changes](docs/safe-governance.md)
 as normal reviewed Safe transactions, with explicit requested policy and drift
 checks before signing and execution. It does not update permissions directly.
+Settings also displays [execution extension observations](docs/safe-extensions.md)
+in compact guard, fallback handler and module columns. These bounded reads stay
+separate from authorization and never enable signing or execution.
 Send → Review → Approval prepares a single call. Preparation and inspection
 errors stay beside Review, retain inputs, and clear on editing or retry. Advanced import preserves
 a complete proposal, checks its hash and account state against a pinned block, and requests

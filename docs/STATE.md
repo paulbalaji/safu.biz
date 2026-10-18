@@ -3,13 +3,15 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #87](https://github.com/paulbalaji/safu.biz/pull/87),
-source `ec0e4b247dd08597ac8511249c7710b33d795c59`, Worker
-`c2f4beab-b2cb-4623-81d4-690fb95c033d`. All seven PR and exact-main checks passed.
+The latest app rollout is [PR #88](https://github.com/paulbalaji/safu.biz/pull/88),
+source `4bfcaf7bc0185663835f461b1276bfdd179157ab`, Worker
+`7060cead-18ed-4792-aa28-20c1befe3b70`. All seven PR and exact-main checks passed.
 Both HTTPS origins serve matching built JavaScript and CSS; 31-chain metadata,
 a live Safe read, canonical draft preview and token snapshot passed. The protected
 readback confirmed 100% deployment, the 250 ms CPU limit and the private Alchemy
-secret. History interleaves incoming and multisig records with exact incoming
+secret. Ordinary native/token Review and History Send again refresh current Safe
+state before preparing a proposal, while imported or already reviewed proposals
+retain their exact fields. History interleaves incoming and multisig records with exact incoming
 log/trace links, compact URL-backed filters and guided Send again for narrowly
 canonical successful native/token transfers. Returning to a selected saved Safe's Overview or Queue checks pending
 page zero for fifteen-minute freshness, with no timer or whole-account scan.
@@ -22,6 +24,21 @@ bytes on this rollout. Worker invocation savings were not measured.
 Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
+
+## Settings execution extension observations
+
+The current local milestone adds compact guard, fallback handler and module
+observations in Settings through a distinct seven-request, five-second reader.
+It preserves unavailable and continuation states, bounds the response to 4 KiB,
+and fences route, account, visibility and modal changes. It does not modify
+authorization snapshots, signing, simulation or execution support. Numeric-height
+reads are bracketed by matching headers; runtime identity is not attested.
+
+All eight owned Safe/SafeL2 fixtures passed 32 observations with at most three
+RPCs in flight, with the owned process and port subsequently closed. The 48
+Chromium/WebKit mobile/desktop journeys passed with 224 API requests, no wallet
+requests and no external traffic. Required CI, deployment and live readback remain
+open. See [the reader and limits](safe-extensions.md).
 
 ## Released incoming History
 

@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { safeExtensionsQuerySchema, readSafeExtensionsResponse } from "./safe-extensions.js";
 import { createPublicClient, http } from "viem";
 import { z } from "zod";
 import {
@@ -1162,6 +1163,19 @@ export function createApp(options: AppOptions = {}) {
       );
       return context.json(serializeSafeState(state));
     }),
+  );
+  app.get("/api/safe-extensions", (context) =>
+    withRead(
+      context,
+      async (signal) => {
+        const query = safeExtensionsQuerySchema.parse(context.req.queries());
+        const chain = selectedChain(context, query.chainId);
+        return readSafeExtensionsResponse(query, clientFactory(chain, signal), signal);
+      },
+      "rpc",
+      undefined,
+      5000,
+    ),
   );
   app.get("/api/token", (context) =>
     withRead(context, async (signal) => {
