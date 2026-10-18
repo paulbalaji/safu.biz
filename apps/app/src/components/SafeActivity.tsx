@@ -608,7 +608,11 @@ function ScopedSafeActivity({
             )}
             {!selectedIncoming && !latest && (
               <p className="safe-activity-status">
-                {failure ? "This category was not imported." : "Transactions not imported."}
+                {kind === "history"
+                  ? "Multisig history not imported."
+                  : failure
+                    ? "This category was not imported."
+                    : "Transactions not imported."}
               </p>
             )}
             {!selectedIncoming && rejected > 0 && (

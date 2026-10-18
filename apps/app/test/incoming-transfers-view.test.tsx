@@ -262,7 +262,7 @@ it.each([
     rejected: 0,
     duplicates: 0,
     stored: false,
-    message: "Transactions not imported.",
+    message: "Multisig history not imported.",
   },
   {
     name: "source refusal",
