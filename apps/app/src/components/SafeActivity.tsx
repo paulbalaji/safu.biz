@@ -40,6 +40,7 @@ import {
   normalizeHistoryFilter,
   type HistoryFilter,
 } from "../history-filter.js";
+import { createObservedHistoryExport } from "../history-export.js";
 import { classifySendAgain, prepareSendAgain } from "../send-again.js";
 import "./SafeActivity.css";
 
@@ -161,9 +162,11 @@ function ScopedSafeActivity({
   const contacts = useContacts().forChain(scope.chainId);
   const [historyQueryDraft, setHistoryQueryDraft] = useState(selectedHistoryFilter?.query ?? "");
   const [historyFilterError, setHistoryFilterError] = useState<string>();
+  const [historyExportError, setHistoryExportError] = useState<string>();
   useEffect(() => {
     setHistoryQueryDraft(selectedHistoryFilter?.query ?? "");
     setHistoryFilterError(undefined);
+    setHistoryExportError(undefined);
   }, [selectedHistoryFilter]);
   const applyHistoryFilter = (filter: HistoryFilter | undefined) => {
     let normalized: HistoryFilter | undefined;
@@ -702,14 +705,56 @@ function ScopedSafeActivity({
                       Clear
                     </button>
                   )}
-                  <p className="history-filter-count" role="status">
-                    {selectedHistoryFilter
-                      ? `Showing ${feed.length} of ${unfilteredFeed.length} observed records.`
-                      : `${unfilteredFeed.length} observed records.`}
-                  </p>
+                  <div className="history-filter-export">
+                    <p className="history-filter-count" role="status">
+                      {selectedHistoryFilter
+                        ? `Showing ${feed.length} of ${unfilteredFeed.length} observed records.`
+                        : `${unfilteredFeed.length} observed records.`}
+                    </p>
+                    <button
+                      type="button"
+                      className="text-button"
+                      data-testid="download-observed-history"
+                      onClick={() => {
+                        try {
+                          const snapshot = createObservedHistoryExport({
+                            scope: { chainId: scope.chainId, safe: scope.safe },
+                            filter: selectedHistoryFilter,
+                            browserExportedAt: new Date().toISOString(),
+                            multisigPages: sourcePages,
+                            multisigLatestAttempt:
+                              localPage?.kind === "history" && localPage.status !== "ok"
+                                ? localPage
+                                : undefined,
+                            incomingState,
+                            records: feed.map(({ row }) => row),
+                          });
+                          downloadJson(
+                            `safu-observed-history-${scope.chainId}-${scope.safe}.json`,
+                            snapshot,
+                            0,
+                          );
+                          setHistoryExportError(undefined);
+                        } catch {
+                          setHistoryExportError("Could not download observed History. Try again.");
+                        }
+                      }}
+                    >
+                      Download observed History
+                    </button>
+                    <span>
+                      Exports the rows shown and their source coverage. Not complete account
+                      history.
+                    </span>
+                  </div>
                   {historyFilterError && (
                     <p className="inline-error" role="alert" data-testid="history-filter-error">
                       {historyFilterError}
+                    </p>
+                  )}
+                  {historyExportError && (
+                    <p className="inline-error" role="alert" data-testid="history-export-error">
+                      {historyExportError}
                     </p>
                   )}
                 </form>
