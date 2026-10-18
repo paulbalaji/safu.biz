@@ -828,13 +828,15 @@ the 24 browser cases now include zero, dust and large native balances.
       storage failure and oversized data without adding wallet requests.
       The local candidate supports one strict, bounded file for Open transaction
       and merging into an existing review. Its integrated 1,108 App tests, quality
-      checks and build passed. Initial Chromium acceptance stopped at an existing
-      queued-signing case because the new preceding contexts left a non-owner
-      wallet selected; physical process cleanup passed and WebKit did not run.
-      Correct that fixture state, add explicit proposal-only recovery when received
-      approvals no longer match current ownership, and fix cramped desktop download
-      controls before repeating acceptance. No sharing release or deployment is
-      claimed by these local results.
+      checks and build passed. Twenty controlled Chromium/WebKit contexts passed
+      with 134 API calls, 112 synthetic wallet calls and zero unexpected requests
+      or page errors; the added sharing/recovery cases make no wallet request.
+      Explicit proposal-only recovery handles consumed nonces or removed owners
+      without admitting their approvals. Download controls fit at 320–1280 px,
+      and held recovery preserves keyboard cancellation. Earlier fixture and
+      WebKit focus failures remain recorded; final owned process cleanup passed.
+      Independent source, lifecycle and separate-model review passed. Protected
+      CI, merge, deployment and live readback remain required.
 - [ ] Add a transaction-only Safe-to-dapp connection after the existing held
       release gates. Pair and approve an explicit origin/chain/account/method,
       bound pending requests, then reuse canonical draft and Review. Preserve

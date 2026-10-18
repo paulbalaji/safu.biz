@@ -67,6 +67,28 @@ private Alchemy binding; retained imports and publishers remain disabled. The tw
 native browser engines passed cold/warm cache checks. No physical-wallet, public
 transaction, runtime attestation or invocation-saving claim follows.
 
+## Local one-file owner exchange
+
+The sharing candidate adds a strict `safu.proposal-approvals.v1` file containing
+one canonical proposal and 1–256 unique-owner approvals. Download transaction
+exports the collection checked for the displayed snapshot; another owner can
+Open transaction or merge it into the same already-open proposal. Fresh account,
+hash and owner checks precede admission. Explicit proposal-only recovery runs a
+new check when received approvals cannot be used, importing none of them;
+consumed proposals remain non-signable and non-executable. Original proposal and
+approval formats remain available. No server storage or authority is added.
+
+The integrated 1,108 App tests, quality/type/format checks and seven-package build
+passed. Twenty controlled Chromium/WebKit contexts passed with 134 API calls,
+112 synthetic wallet calls and no unexpected requests or page errors. Added
+sharing/recovery scenarios request no wallet; all original signing/execution
+fixtures remain. Real local EOA signatures, raw-byte export/merge, refusal and
+late-cancellation checks passed. Download layout is contained at 320–1280 px,
+and the explicit recovery action announces availability and preserves Cancel
+focus. Physical owned-process cleanup passed. These are controlled browser
+results, not EVM execution, device or deployment evidence. Independent review
+passed; protected CI, merge, rollout and live readback remain pending.
+
 ## Browser-data portability
 
 The released App adds JSON export/import for saved Safe bookmarks
