@@ -291,14 +291,20 @@ async function installFixture(
       };
       const observe = () => {
         const root = document.documentElement;
-        if (!root) return;
+        if (!root) return false;
         new MutationObserver(record).observe(root, {
           attributes: true,
           attributeFilter: ["data-theme"],
         });
         record();
+        return true;
       };
-      observe();
+      if (!observe()) {
+        const rootObserver = new MutationObserver(() => {
+          if (observe()) rootObserver.disconnect();
+        });
+        rootObserver.observe(document, { childList: true });
+      }
       Reflect.set(window, "ethereum", {
         async request(input: { method?: unknown }) {
           const bridge: unknown = Reflect.get(window, "__safuThemeWallet");
