@@ -3,7 +3,28 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #105](https://github.com/paulbalaji/safu.biz/pull/105),
+The latest rollout is [PR #106](https://github.com/paulbalaji/safu.biz/pull/106),
+source `9c884a92a2f902ae8d4e973bece29b1dcd02a422`, Worker
+`bb026954-37ac-4fa7-9271-b326921a9042`. Review keeps audit, readiness and execution
+in the right rail, with approval files and optional publication below the
+transaction meaning. Idle sharing and owner lists use explicit disclosures;
+active work, errors, warnings and primary actions remain visible.
+
+All sixteen PR and exact-main checks passed; main checks spanned 287 seconds.
+The seven-package build and both-origin exact asset, metadata, Safe/token and
+canonical draft success/refusal checks passed. Protected readback confirmed 100%
+rollout, 250 ms CPU, standard usage, private Alchemy and no archive or publisher
+bindings. Strict live switching passed in Chromium and WebKit with stable shell
+geometry, exact scoped reads, no stale values and zero console/page errors.
+WebKit screenshot capture remains omitted for the independently reproduced
+Playwright/CSP issue below; this is functional proof, not complete visual parity.
+Local layout/quorum and complete both-engine Activity campaigns passed with
+independent source and rendered review. Disclosure-aware App and owned
+coordination smokes passed after their fixture corrections; earlier failed
+fixture epochs remain recorded. Public-chain, physical-wallet, billed-savings
+and retained-backend activation gates remain separate.
+
+The preceding rollout is [PR #105](https://github.com/paulbalaji/safu.biz/pull/105),
 source `87cee94e6f488377d4cecfafb9be64c180de802e`, Worker
 `6c1aca05-4e54-42b3-b17b-256b507b8d92`. Uncached optional discovery and price
 reads wait 250 ms; a bounded 64-entry cache reuses exact chain/token/native-currency
@@ -440,6 +461,27 @@ metadata admission. The original failed CI head remains failed; the correction
 requires its own protected checks.
 
 ## Held backend qualification
+
+The latest complete remote baseline completed 347 requests and 21 critical
+operations, but four of 754 numeric CPU observations exceeded 250 ms, peaking at
+355 ms. It remains failed; metadata was not attempted, and resource deletion and
+unchanged disabled production were independently verified.
+
+The current source candidate removes repeated canonical page validation while
+retaining unchanged shared-core validation at the storage boundary, exact
+references/digests/byte accounting, private parsed values, atomic admission,
+live expiry, cancellation and rollback. Other proposal reads retain canonical
+validation. It changes no schema, cap, dependency, configuration or activation.
+Focused refusal tests and an independent source review passed. A paired local
+comparison preserved all 201 stored values and both response bodies; its timing
+is not billed CPU proof. The fresh native maximum-calldata baseline passed all
+347 requests, 21 critical operations, two restarts and physical cleanup. The
+sequence stopped before the interrupt stage when its offline input verifier hit
+the unchanged 30-second limit; metadata stages did not run. This partial result
+cannot qualify the full sequence. A verifier-only Git batching correction is
+under independent review; original timeouts and failures remain recorded.
+
+The following records preserve earlier qualification attempts and their limits.
 
 Independent source-graph review found that the previous retained qualification
 producer exercised exact archive/admission components while omitting the full

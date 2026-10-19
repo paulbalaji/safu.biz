@@ -119,8 +119,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       first coordination correction exposed a busy-to-idle disclosure race;
       waiting for the existing busy state to settle passed the full coordination
       flow in 63 seconds. Both revisions passed independent review, natural exit
-      and owned-process cleanup; the failed run remains recorded. Fresh protected
-      CI and deployment remain pending.
+      and owned-process cleanup; the failed run remains recorded. PR #106 passed
+      all sixteen PR and exact-main checks and deployed source `9c884a9` as Worker
+      `bb026954-37ac-4fa7-9271-b326921a9042`; main checks spanned 287 seconds.
+      Both-origin assets, live API and protected runtime checks passed, as did
+      strict functional switching in both engines. Full Safe parity remains open.
+      A separate unpublished mobile proposal-context slice passed source review,
+      layout and both-engine quorum checks. It saved 33 px at 390 px with unchanged
+      desktop geometry; its complete Activity/state comparison remains pending.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
@@ -300,6 +306,15 @@ native assets bypassing the preview limit and destination keyboard focus loss;
 the 24 browser cases now include zero, dust and large native balances.
 
 - [ ] Retain imported public evidence independently of the ten-minute import job:
+      Current candidate removes repeated canonical page validation without changing
+      shared-core validation, authority, atomic storage or limits. The most recent
+      complete remote baseline failed four of 754 CPU samples (maximum 355 ms),
+      despite all 347 requests/21 critical operations passing. The fresh candidate's
+      local baseline passes 347/21 with two restarts and physical cleanup; the next
+      stage stopped at an offline verifier's 30-second deadline before native launch.
+      Preserve that partial sequence and all failed epochs. Review the verifier's
+      batched Git checks, then qualify remaining local stages before a fresh remote
+      baseline/metadata sequence. Retention stays off. Earlier history follows:
       use bounded per-Safe SQLite captures, exact-hash retrieval, fixed retention
       and late-write fencing. Earlier Cloudflare campaigns failed full qualification;
       the integrated workflow runtime passed 347 native workerd/SQLite requests,

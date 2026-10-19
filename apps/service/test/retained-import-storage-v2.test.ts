@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createProposal, type SafeProposal } from "@safu/core";
-import { RETAINED_IMPORT_LIMITS as LIMITS } from "@safu/core/retained-imports";
+import {
+  RETAINED_IMPORT_LIMITS as LIMITS,
+  parseRetainedImportPageWithDigest,
+} from "@safu/core/retained-imports";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import { zeroAddress } from "viem";
 import { RetainedImportController } from "../src/retained-imports.js";
@@ -112,6 +115,13 @@ function fixture() {
     },
   };
 }
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
 function assertLedger(records: Map<string, unknown>) {
   const index = structuredClone(records.get(INDEX)) as {
     schemaVersion: string;
@@ -148,6 +158,193 @@ function assertLedger(records: Map<string, unknown>) {
 }
 
 describe("retained import targeted storage", () => {
+  it("derives stored bytes and replay identity from the canonical page, not caller digest fields", async () => {
+    const f = fixture();
+    await f.begin(0);
+    const source = page([proposal(7), proposal(8)]);
+    const expected = await parseRetainedImportPageWithDigest(source);
+    const input = {
+      captureId: captureIds[0],
+      generation: 0,
+      authorization: `Bearer ${capability}`,
+      now: () => started,
+      page: source,
+      signal: new AbortController().signal,
+      digest: `0x${"00".repeat(32)}`,
+      pageBytes: 0,
+    };
+    await f.storage.append(input);
+    const after = structuredClone(f.database.records);
+    const replay = { ...input, digest: `0x${"ff".repeat(32)}`, pageBytes: 1 };
+    await f.storage.append(replay);
+    expect(f.database.records).toEqual(after);
+    const capture = await f.database.get<{ pages: { digest: string; pageBytes: number }[] }>(
+      `retained-imports:capture:${captureIds[0]}`,
+    );
+    expect(capture?.pages[0]).toMatchObject({
+      digest: expected.digest,
+      pageBytes: expected.byteLength,
+    });
+    const response = await f.read(`/captures/${captureIds[0]}?kind=pending&offset=0`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ page: expected.page });
+    expect(
+      JSON.stringify(
+        (await f.storage.capture(scope, captureIds[0], { kind: "pending", offset: 0 }, started))
+          .page,
+      ),
+    ).toBe(JSON.stringify(expected.page));
+    assertLedger(f.database.records);
+  });
+
+  it.each(["hash", "checksum", "last-candidate", "metadata"] as const)(
+    "refuses direct storage admission with invalid %s without writing",
+    async (invalid) => {
+      const f = fixture();
+      await f.begin(0);
+      const source = page([proposal(7), proposal(8)]);
+      const last = source.rows[1];
+      if (!last) throw new Error("Missing second row");
+      const raw = {
+        ...source,
+        rows: [
+          source.rows[0],
+          {
+            ...last,
+            ...(invalid === "hash"
+              ? { proposal: { ...last.proposal, safeTxHash: `0x${"ff".repeat(32)}` } }
+              : {}),
+            ...(invalid === "checksum"
+              ? {
+                  proposal: {
+                    ...last.proposal,
+                    safe: "0x52908400098527886e0F7030069857D2E4169EE7",
+                  },
+                }
+              : {}),
+            ...(invalid === "last-candidate"
+              ? {
+                  examinedApprovals: 1,
+                  approvalCandidates: [{ owner: scope.safe, signature: "0x01" }],
+                }
+              : {}),
+            ...(invalid === "metadata"
+              ? {
+                  source: {
+                    ...last.source,
+                    approvalMetadata: [
+                      {
+                        owner: scope.safe,
+                        signatureHash: "0x01",
+                        submissionDate: new Date(started).toISOString(),
+                      },
+                    ],
+                  },
+                }
+              : {}),
+          },
+        ],
+      };
+      const before = structuredClone(f.database.records);
+      await expect(
+        f.storage.append({
+          captureId: captureIds[0],
+          generation: 0,
+          authorization: `Bearer ${capability}`,
+          now: () => started,
+          page: raw,
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow();
+      expect(f.database.records).toEqual(before);
+    },
+  );
+
+  it("owns the canonical page and admission context before awaiting its digest", async () => {
+    const f = fixture();
+    await f.begin(0);
+    const source = page([proposal(7)]);
+    const expected = await parseRetainedImportPageWithDigest(source);
+    const entered = deferred();
+    const release = deferred();
+    const original = crypto.subtle.digest.bind(crypto.subtle);
+    const digest = vi
+      .spyOn(crypto.subtle, "digest")
+      .mockImplementationOnce(async (algorithm, data) => {
+        entered.resolve();
+        await release.promise;
+        return original(algorithm, data);
+      });
+    const input = {
+      captureId: String(captureIds[0]),
+      generation: 0,
+      authorization: `Bearer ${capability}`,
+      now: () => started,
+      page: source,
+      signal: new AbortController().signal,
+    };
+    const pending = f.storage.append(input);
+    try {
+      await entered.promise;
+      source.rows.length = 0;
+      source.safe = "0x2222222222222222222222222222222222222222";
+      input.captureId = captureIds[1];
+      input.generation = 99;
+      input.authorization = "Bearer different";
+      release.resolve();
+      await pending;
+      const result = await f.storage.capture(
+        scope,
+        captureIds[0],
+        { kind: "pending", offset: 0 },
+        started,
+      );
+      expect(result.page).toEqual(expected.page);
+      assertLedger(f.database.records);
+    } finally {
+      release.resolve();
+      digest.mockRestore();
+    }
+  });
+
+  it.each(["abort", "expiry"] as const)("refuses %s occurring during digest work", async (stop) => {
+    const f = fixture();
+    await f.begin(0);
+    let now = started;
+    const abort = new AbortController();
+    const entered = deferred();
+    const release = deferred();
+    const original = crypto.subtle.digest.bind(crypto.subtle);
+    const digest = vi
+      .spyOn(crypto.subtle, "digest")
+      .mockImplementationOnce(async (algorithm, data) => {
+        entered.resolve();
+        await release.promise;
+        return original(algorithm, data);
+      });
+    const before = structuredClone(f.database.records);
+    const pending = f.storage.append({
+      captureId: captureIds[0],
+      generation: 0,
+      authorization: `Bearer ${capability}`,
+      now: () => now,
+      page: page([proposal(7)]),
+      signal: abort.signal,
+    });
+    const refusal = expect(pending).rejects.toThrow();
+    try {
+      await entered.promise;
+      if (stop === "abort") abort.abort();
+      else now += LIMITS.ttlMs;
+      release.resolve();
+      await refusal;
+      expect(f.database.records).toEqual(before);
+    } finally {
+      release.resolve();
+      digest.mockRestore();
+    }
+  });
+
   it.each(["exact", "above"] as const)(
     "%s declared stored-byte limit is enforced by the actual v2 index reader",
     async (boundary) => {
