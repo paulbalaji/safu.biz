@@ -1352,8 +1352,11 @@ try {
             await page
               .getByText("Partial value · more assets may be available", { exact: true })
               .waitFor();
-            for (const [token] of recoveredSuggestions)
-              assert.equal(await suggestion(page, token).isVisible(), true);
+            await Promise.all(
+              recoveredSuggestions.map(async ([token]) =>
+                assert.equal(await suggestion(page, token).isVisible(), true),
+              ),
+            );
             await page.screenshot({
               path: resolve(output, `${engine}-prices-discovery-busy-recovered-1280.png`),
               fullPage: true,
