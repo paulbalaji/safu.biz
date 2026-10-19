@@ -3,7 +3,19 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #103](https://github.com/paulbalaji/safu.biz/pull/103),
+The latest rollout is [PR #104](https://github.com/paulbalaji/safu.biz/pull/104),
+source `f0748e47e8d07d99eb2e82b37aac0981ba7e6ed9`, Worker
+`dc45ef41-18b3-4915-8856-9c8d01ff394d`. Routine builds keep retained archive and
+admission exports and bindings absent; only the explicit qualification opt-in
+enables both pairs. All sixteen PR and exact-main checks passed; the main checks
+spanned 298 seconds. Both production origins serve the unchanged App's exact
+JavaScript and CSS. Live chain metadata, current Safe, canonical draft refusal
+and success, and token reads passed. Protected readback confirmed 100% rollout,
+250 ms CPU, standard usage, private Alchemy and no archive or publisher bindings.
+No new browser-cache campaign was run for this configuration release. Retained
+activation remains held pending its separate CPU and persistence qualification.
+
+The preceding app rollout is [PR #103](https://github.com/paulbalaji/safu.biz/pull/103),
 source `412328f71f492f71b446a9f1e5df77c68e8840f4`, Worker
 `f095739d-fc44-479f-80f6-ec694bbc888a`. It keeps the account shell mounted while
 switching Safes, with fresh identity and neutral loading content instead of old
@@ -102,6 +114,40 @@ bytes on this rollout. Worker invocation savings were not measured.
 Retained imports and production publication remain disabled. This is read-only
 deployment evidence; physical-wallet and public transaction proof, positions and
 simulated asset effects remain separate.
+
+## Candidate: compact submission reference and optional asset reads
+
+The next UI candidate makes the global submitted-transaction reference compact
+while retaining its full hash, original Safe/network, status checks, deliberate
+clear acknowledgement and critical warnings. Only exact known routine messages
+move into Details; status checks never resubmit. A controlled six-context
+Chromium campaign passed with 68 API reads; measured height was 294 px at 390 px
+and 226 px on desktop. An earlier native-disclosure failure is preserved; the
+unchanged passive diagnostic passed without establishing its historical cause.
+These are local candidate results, not deployed behavior or WebKit acceptance.
+
+Uncached optional token discovery and price reads now wait for a cancelable
+250 ms quiet window. A bounded in-memory cache reuses successful fresh quote
+packets for 60 seconds across Safes only when chain, exact token set and native
+currency match. Explicit refresh invalidates reuse. Failed, stale or mixed-stale
+packets are not cached; ignored-abort responses cannot populate the cache.
+Current Safe and balance reads remain immediate and separately scoped. Service
+budgets and provider mappings are unchanged; there are no automatic retries.
+
+Independent source review and focused 32-test controls passed. The preceding
+source checkpoint passed 1,177 App tests, quality checks and build. The local
+Assets campaign passed 32 contexts across Chromium/WebKit, 464 API reads and
+zero wallet, external or page-error events, preserving the original request
+ledger. The following Overview stage reached its shared 300-second campaign
+deadline and received SIGTERM; its 58-case report is not a clean pass. Desktop
+switch stages did not run. Owned process groups were absent and source/build
+pins remained unchanged. Significant host contention was observed separately;
+it does not establish the exact cause. The runner's exit-only acceptance bug was
+corrected externally to require natural completion without supervisor signals.
+The current-main assembly preserves all twelve code/test files byte-for-byte
+from that checkpoint; 40 focused tests, integration quality checks and the
+seven-package build passed. Fresh CI qualification, final review and release
+remain pending.
 
 ## Released Settings observations
 

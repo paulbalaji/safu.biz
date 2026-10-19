@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-18. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-19. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -51,6 +51,24 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Ship the compact submitted-reference and optional-asset scheduling candidate.
+      Keep the full hash, original account/network and critical warnings visible;
+      disclose only exact routine copy. A local Chromium six-context/68-read
+      campaign measured 294 px at mobile 390 and 226 px on desktop. Preserve the
+      earlier failed disclosure epoch and avoid claiming a proved historical cause.
+      Delay only uncached optional discovery/price starts by 250 ms and reuse
+      fresh exact chain/token/native-currency quote packets for at most 60 seconds
+      in a bounded 64-entry cache. Preserve immediate authority/balance reads,
+      provider separation, explicit refresh, abort fences and all service limits.
+      Independent source review, focused 32 and the earlier full App 1,177 passed.
+      Assets passed both engines: 32 contexts/464 reads, original ledger intact,
+      no wallet/external/errors. The subsequent Overview stage timed out under
+      the shared 300-second campaign deadline; its report is not a pass and
+      desktop-switch stages never ran. Physical cleanup passed. Correct the
+      external runner acceptance and qualify the assembled current-main source
+      in CI before merge/release; do not repeat native on the contended host.
+      The assembly preserves all twelve code/test files byte-for-byte and passed
+      40 focused tests, integration quality checks and the seven-package build.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
@@ -85,8 +103,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       `f095739d-fc44-479f-80f6-ec694bbc888a`. Live Chromium observed both loading
       transitions, the three correctly scoped Safe reads and unchanged shell
       nodes/geometry without stale amounts or nonce. Optional price/discovery
-      reads returned 429; their pacing and unavailable-state behavior are being
-      investigated separately. WebKit live switching remains pending.
+      reads returned 429. Source review identified scoped admission and optional
+      read churn; the separately held scheduling/quote-reuse candidate above
+      addresses avoidable starts without increasing service limits. WebKit live
+      switching remains pending; handled busy responses are not complete happy-path
+      enrichment proof.
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches
@@ -123,7 +144,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Replace full-archive reads with bounded selected-record projections and
       metadata-only deletion before requalification; activation remains held.
       Keep archive/admission resources absent on routine releases until that
-      qualification passes. Before the first activation, review the durable
+      qualification passes. PR #104 deployed the default-off configuration as
+      Worker `dc45ef41-18b3-4915-8856-9c8d01ff394d`; all sixteen PR/main checks and
+      both-origin HTTP/protected readbacks passed. This is not activation or a
+      new browser-cache campaign. Before the first activation, review the durable
       default-on config and corresponding release-guard change together. After
       independent live acceptance, commit that activated state before unfreezing
       routine releases; an unset shell variable must never hide retained data on
