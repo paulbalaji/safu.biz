@@ -338,19 +338,29 @@ function replaceProposalIndex(
     ? [...entries, next]
     : entries.map((entry, index) => (index === position ? next : entry));
 }
-async function loadProposal(database: Database, index: StoredIndex, hash: string) {
+async function loadStoredProposal(database: Database, index: StoredIndex, hash: string) {
   const entry = index.proposals.find(({ safeTxHash }) => safeTxHash === hash);
   if (!entry) throw new Error("Retained proposal index is missing");
-  const structural = storedProposalSchema.parse(
+  const proposal = storedProposalSchema.parse(
     await selectedRecord(database, proposalKey(hash), entry.proposalBytes),
   );
-  const proposal = parseProposal(structural);
+  return proposal;
+}
+function assertProposalIdentity(
+  proposal: SafeImportPage["rows"][number]["proposal"],
+  index: StoredIndex,
+  hash: string,
+) {
   if (
     proposal.safeTxHash !== hash ||
     proposal.chainId !== index.scope.chainId ||
     proposal.safe !== index.scope.safe
   )
     throw new Error("Retained proposal storage identity disagrees");
+}
+async function loadProposal(database: Database, index: StoredIndex, hash: string) {
+  const proposal = parseProposal(await loadStoredProposal(database, index, hash));
+  assertProposalIdentity(proposal, index, hash);
   return proposal;
 }
 async function loadObservations(database: Database, entry: z.infer<typeof proposalIndexSchema>) {
@@ -383,12 +393,18 @@ async function hydratePage(
   )
     throw new Error("Retained page storage identity disagrees");
   const proposals = await Promise.all(
-    reference.rows.map(({ proposal }) => loadProposal(database, index, proposal)),
+    // The complete reconstructed page below performs canonical validation once.
+    reference.rows.map(({ proposal }) => loadStoredProposal(database, index, proposal)),
   );
   const { page, digest, byteLength } = await parseRetainedImportPageWithDigest({
     ...reference,
     rows: reference.rows.map((row, position) => ({ ...row, proposal: proposals[position] })),
   });
+  for (const [position, row] of reference.rows.entries()) {
+    const proposal = page.rows[position]?.proposal;
+    if (!proposal) throw new Error("Retained page proposal is missing");
+    assertProposalIdentity(proposal, index, row.proposal);
+  }
   if (digest !== metadata.digest || byteLength !== metadata.pageBytes)
     throw new Error("Retained page digest disagrees");
   return { page, reference };
@@ -561,10 +577,13 @@ async function create(
   return descriptor(capture);
 }
 
-async function append(
-  database: Database,
-  input: Parameters<RetainedImportStorage["append"]>[0],
-): Promise<CaptureResult> {
+type CanonicalAppend = Omit<Parameters<RetainedImportStorage["append"]>[0], "page"> & {
+  page: SafeImportPage;
+  digest: string;
+  pageBytes: number;
+};
+
+async function append(database: Database, input: CanonicalAppend): Promise<CaptureResult> {
   const index = await readIndex(database);
   input.signal.throwIfAborted();
   if (!index) throw new ArchiveFailure(404, "retained_capture_unavailable");
@@ -635,7 +654,8 @@ async function append(
     } else {
       if (proposals.length >= LIMITS.proposals)
         throw new ArchiveFailure(413, "retained_storage_limit");
-      const proposal = proposalSchema.parse(row.proposal);
+      // The private admission wrapper already used the shared canonical parser.
+      const proposal = row.proposal;
       proposalSize = bytes(proposal);
       writes[proposalKey(hash)] = proposal;
       observations = observationsSchema.parse({
@@ -876,7 +896,29 @@ export function retainedImportStorage(
   return {
     create: (input, now, signal) =>
       storage.transaction((database) => create(database, input, now, signal)),
-    append: (input) => storage.transaction((database) => append(database, input)),
+    append: async ({ captureId, generation, authorization, now, page: rawPage, signal }) => {
+      signal.throwIfAborted();
+      // Parsing clones the untrusted page before its first await. Keep the result
+      // private; neither caller-supplied digests nor mutable proof flags enter storage.
+      const {
+        page,
+        digest,
+        byteLength: pageBytes,
+      } = await parseRetainedImportPageWithDigest(rawPage);
+      signal.throwIfAborted();
+      return storage.transaction((database) =>
+        append(database, {
+          captureId,
+          generation,
+          authorization,
+          now,
+          page,
+          digest,
+          pageBytes,
+          signal,
+        }),
+      );
+    },
     finish: (input) => storage.transaction((database) => finish(database, input)),
     list: (scope, now) => storage.transaction((database) => list(database, scope, now)),
     capture: (scope, captureId, selected, now) =>

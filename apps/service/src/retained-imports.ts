@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   RETAINED_IMPORT_LIMITS as LIMITS,
-  parseRetainedImportPageWithDigest,
   retainedCaptureFenceSchema,
   retainedCaptureIdSchema,
   retainedCaptureListSchema,
@@ -17,7 +16,6 @@ import {
   type RetainedCaptureStart,
   type RetainedImportScope,
 } from "@safu/core/retained-imports";
-import type { SafeImportPage } from "@safu/core/safe-import";
 
 export type CaptureFence = Pick<RetainedCaptureStart, "capability" | "expiresAt"> & {
   generation: number;
@@ -38,9 +36,7 @@ export interface RetainedImportStorage {
     generation: number;
     authorization: string | null;
     now: () => number;
-    page: SafeImportPage;
-    digest: string;
-    pageBytes: number;
+    page: unknown;
     signal: AbortSignal;
   }): Promise<CaptureResult>;
   finish(input: {
@@ -268,20 +264,12 @@ export class RetainedImportController {
     const fence = await this.storage.captureFence(captureId);
     request.signal.throwIfAborted();
     assertCaptureFence(fence, parsed.generation, request.headers.get("authorization"), this.now());
-    const {
-      page,
-      digest,
-      byteLength: pageBytes,
-    } = await parseRetainedImportPageWithDigest(parsed.page);
-    request.signal.throwIfAborted();
     const retained = await this.storage.append({
       captureId,
       generation: parsed.generation,
       authorization: request.headers.get("authorization"),
       now: this.now,
-      page,
-      digest,
-      pageBytes,
+      page: parsed.page,
       signal: request.signal,
     });
     request.signal.throwIfAborted();
