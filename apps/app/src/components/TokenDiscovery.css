@@ -36,3 +36,20 @@
 .token-discovery-controls > p:empty {
   display: none;
 }
+
+.token-discovery:has(> .token-discovery-source) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 18px;
+}
+.token-discovery > .token-discovery-source {
+  margin-top: 0;
+}
+.token-discovery > .token-discovery-source[open],
+.token-discovery > p {
+  flex-basis: 100%;
+}
+.token-discovery-controls:has(> p:empty):not(:has(> button)) {
+  display: none;
+}
