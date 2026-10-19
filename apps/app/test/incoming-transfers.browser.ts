@@ -1,4 +1,3 @@
-import { waitForResponseFinished } from "./response-settlement-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
@@ -1119,13 +1118,8 @@ try {
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 0);
           const discoveryResponse = await discovery;
           assert.equal(discoveryResponse.status(), 200);
-          assert.equal(
-            await waitForResponseFinished(
-              discoveryResponse,
-              "incoming transfer destination discovery",
-            ),
-            null,
-          );
+          // Parsed terminal UI settles this scoped read before navigation;
+          // fulfilled-route transport completion is not a reliable witness.
           await page
             .getByTestId("token-discovery-status")
             .filter({ hasText: "No additional assets found." })

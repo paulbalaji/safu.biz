@@ -1,4 +1,3 @@
-import { waitForResponseFinished } from "./response-settlement-fixture.js";
 import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
@@ -531,13 +530,10 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
         (await page.getByTestId("account-overview").textContent())?.includes(input.otherSafe),
       );
       const discoveryResponse = await discovery;
-      assert.equal(
-        await waitForResponseFinished(
-          discoveryResponse,
-          "native batch destination token discovery",
-        ),
-        null,
-      );
+      assert.equal(discoveryResponse.status(), 502);
+      // The proxy validates the complete error body before fulfilment. The
+      // scoped terminal UI proves consumption; Response.finished() may stay
+      // pending for a fulfilled route even after the app renders that body.
       await page
         .getByTestId("token-discovery-error")
         .filter({ hasText: "Token suggestions are unavailable." })

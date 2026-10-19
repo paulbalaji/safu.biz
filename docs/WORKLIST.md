@@ -89,8 +89,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       a later ABI fixture race: busy UI appeared before the server queued the
       held lookup. Synchronize each held lookup with the existing bounded server
       event before cancellation, scope changes or queue removal. Preserve every
-      original request-count, stale-result and wallet-refusal assertion; targeted
-      and full protected checks for this final correction remain pending.
+      original request-count, stale-result and wallet-refusal assertion. The
+      next targeted Linux run passed the ABI correction, then proved the same
+      transport-completion timeout in native batch after its exact validated
+      error body had appeared in the UI. Replace the remaining four introduced
+      completion waits with their scoped response/status and bounded parsed
+      terminal UI witnesses. Remove the unused completion helper and its six
+      implementation-only controls; preserve all actual browser/refusal cases,
+      original request ledgers and CI step limits. This correction still needs
+      local, targeted Linux and full protected qualification.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
