@@ -514,7 +514,10 @@ try {
     "",
     "Safe/network switch clears the old track-address form",
   );
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page
+    .locator("#track-token-form")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
   await row(token).getByTestId("send-token").waitFor();
   await page.waitForFunction(
     (address) =>

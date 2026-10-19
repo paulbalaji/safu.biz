@@ -1,4 +1,3 @@
-import { waitForResponseFinished } from "./response-settlement-fixture.js";
 import {
   revealDecodingOptions,
   revealExactTransactionFields,
@@ -68,9 +67,10 @@ async function observeUnavailableTokenIndex(page: Page, input: ContractAbiWorker
         );
       });
       assert.equal(response.status(), 502);
-      assert.equal(await waitForResponseFinished(response, "contract ABI token discovery"), null);
       assert.deepEqual(failures, []);
       assert.deepEqual(observed, [input.safe]);
+      // The proxy validated the complete body; this proves the app consumed it.
+      // Playwright's finished() signal can remain pending for this fulfilled 502.
       await page.getByTestId("token-discovery-error").waitFor();
     },
     errors() {
