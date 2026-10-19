@@ -284,7 +284,7 @@
 
 @media (max-width: 620px) {
   .overview-workspace {
-    gap: 10px;
+    gap: 8px;
   }
   .overview-portfolio {
     padding: 12px;
@@ -308,7 +308,7 @@
     padding: 12px;
   }
   .overview-pending-row {
-    padding-block: 10px;
+    padding-block: 8px;
   }
   .overview-queue-link {
     margin-top: 10px;
