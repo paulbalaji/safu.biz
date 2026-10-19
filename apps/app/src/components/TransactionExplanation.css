@@ -74,6 +74,57 @@
   font: inherit;
   overflow-wrap: anywhere;
 }
+.explanation-observed-token-amount {
+  display: grid;
+  gap: 3px;
+}
+.explanation-observed-token-amount > strong {
+  font: inherit;
+  font-weight: 600;
+}
+.explanation-observed-token-amount > small {
+  color: var(--muted);
+  font: 10px/1.5 var(--sans);
+}
+.explanation-observed-token-amount > details {
+  margin-top: 2px;
+}
+.explanation-observed-token-amount > details > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.explanation-observed-token-amount > details > code {
+  display: block;
+  padding-top: 4px;
+  user-select: all;
+}
+.explanation-address > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  list-style: none;
+}
+.explanation-address > summary::-webkit-details-marker {
+  display: none;
+}
+.explanation-address > summary > .ui-icon {
+  flex: 0 0 auto;
+  transition: transform 120ms ease;
+}
+.explanation-address[open] > summary > .ui-icon {
+  transform: rotate(180deg);
+}
+.explanation-address > div {
+  margin-top: 3px;
+}
+.explanation-address .address-identity {
+  min-width: 0;
+}
+.explanation-address .address-identity code {
+  overflow-wrap: anywhere;
+}
 .explanation-evidence {
   font-size: 11px;
   color: var(--muted);

@@ -452,6 +452,14 @@ async function inspect(
         }),
       );
       assert.equal((await page.locator(".review-safe-address").textContent())?.trim(), safe);
+      const safeDisclosure = page.getByTestId("review-safe-address-disclosure");
+      if (mode === "candidate") {
+        assert.equal(await safeDisclosure.count(), 1);
+        assert.equal(
+          await safeDisclosure.locator(":scope > summary").getAttribute("aria-label"),
+          `Safe address ${safe}`,
+        );
+      }
       assert.equal(
         await page.getByTestId("sign-proposal").count(),
         1,
@@ -469,6 +477,63 @@ async function inspect(
       await [320, 390, 768, 1280].reduce<Promise<void>>(async (last, width) => {
         await last;
         await page.setViewportSize({ width, height: 900 });
+        if (mode === "candidate") assert.equal(await safeDisclosure.isVisible(), width <= 600);
+        if (mode === "candidate" && width <= 600) {
+          const before = {
+            api: calls.length,
+            wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+          };
+          const summary = safeDisclosure.locator(":scope > summary");
+          await summary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await safeDisclosure.getAttribute("open"), "");
+          assert.equal(
+            (await page.getByTestId("review-safe-address-exact").textContent())?.trim(),
+            safe,
+          );
+          assert.equal(
+            calls.length,
+            before.api,
+            "Revealing the Safe identity makes no API request",
+          );
+          assert.deepEqual(
+            await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+            before.wallet,
+          );
+          await page.keyboard.press("Enter");
+          assert.equal(await safeDisclosure.getAttribute("open"), null);
+          assert.equal(
+            await summary.evaluate((node) => node === document.activeElement),
+            true,
+            "Closing the Safe identity keeps focus on its disclosure",
+          );
+          if (width === 320) {
+            const longLabelLayout = await page
+              .locator("#review-account-heading")
+              .evaluate((heading, label) => {
+                const original = heading.textContent;
+                heading.textContent = label;
+                const identity = heading.closest<HTMLElement>(
+                  "[data-testid=review-account-summary]",
+                );
+                if (!identity) throw new Error("Review account context is missing");
+                const result = {
+                  documentOverflow: document.documentElement.scrollWidth > innerWidth,
+                  labelOverflow: heading.scrollWidth > heading.clientWidth + 1,
+                  labelRight: heading.getBoundingClientRect().right,
+                  identityRight: identity.getBoundingClientRect().right,
+                };
+                heading.textContent = original;
+                return result;
+              }, "TreasuryOperationsGovernanceAndReservesAccountWorldwide12345");
+            assert.equal(longLabelLayout.documentOverflow, false);
+            assert.equal(longLabelLayout.labelOverflow, false);
+            assert.ok(
+              longLabelLayout.labelRight <= longLabelLayout.identityRight + 1,
+              "The maximum saved-account label remains inside the mobile proposal context",
+            );
+          }
+        }
         const keyboard: (string | null)[] = [];
         await page.getByTestId("review-data").focus();
         await Array.from({ length: mode === "candidate" ? 5 : 4 }).reduce<Promise<void>>(

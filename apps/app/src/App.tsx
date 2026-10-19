@@ -5212,9 +5212,7 @@ export function App() {
               <button className="back-link mobile-home" type="button" onClick={goHome}>
                 <Icon name="arrowLeft" /> Your Safes
               </button>
-              <div
-                className={`account-page-heading${accountSection === "assets" ? " sr-only" : ""}`}
-              >
+              <div className="account-page-heading">
                 <h1 tabIndex={-1}>
                   {transactionHash && accountSection === "transactions"
                     ? "Transaction"
@@ -6157,11 +6155,24 @@ export function App() {
                 aria-labelledby="review-account-heading"
                 data-testid="review-account-summary"
               >
-                <p className="eyebrow">FROM ACCOUNT</p>
+                <p className="eyebrow">From</p>
                 <h2 id="review-account-heading">{accountName}</h2>
                 <span className="chain-tag">{proposalChain?.name}</span>
                 <code className="review-safe-address">{proposal.safe}</code>
-                <div className="approval-rule">
+                <details
+                  className="review-safe-address-disclosure"
+                  data-testid="review-safe-address-disclosure"
+                >
+                  <summary aria-label={`Safe address ${proposal.safe}`}>
+                    <code>{short(proposal.safe)}</code>
+                    <Icon name="chevronDown" size={12} />
+                  </summary>
+                  <code data-testid="review-safe-address-exact">{proposal.safe}</code>
+                </details>
+                <div
+                  className="approval-rule"
+                  aria-label={`${accountSafe?.threshold ?? "?"} of ${accountSafe?.owners.length ?? "?"} owner approvals required`}
+                >
                   <span>
                     {accountSafe?.threshold ?? "?"} of {accountSafe?.owners.length ?? "?"}
                   </span>

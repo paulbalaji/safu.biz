@@ -198,6 +198,6 @@ describe("Addressable transaction evidence", () => {
     expect(html).toContain("2 candidates");
     expect(html).toContain(first);
     expect(html).toContain(second);
-    expect(html).toContain("Imported signatures. Verified in Review.");
+    expect(html).toContain("Imported signature candidates. Verification happens in Review.");
   });
 });

@@ -3,7 +3,40 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #106](https://github.com/paulbalaji/safu.biz/pull/106),
+The latest rollout is [PR #107](https://github.com/paulbalaji/safu.biz/pull/107),
+source `f8e4c0d4d8e94eb3d119dc4cf03e3ebd1f622111`, Worker
+`6fa0e589-22db-47e8-8717-59babe57477a`. Selected retained pages are fully validated
+once at their public response boundary; storage admission privately captures and
+validates its page before asynchronous work. Caller-provided validity, digests or
+byte counts are not trusted. The 1,348 service tests, repository checks and build
+passed, followed by all sixteen PR and exact-main checks; main spanned 284 seconds.
+Both-origin exact assets, live Safe/token and canonical draft success/refusal
+checks passed. Protected readback confirmed 100% rollout, unchanged 250 ms CPU,
+standard usage, private Alchemy and no archive or publisher bindings. App/core
+build outputs were byte-identical to the preceding verified UI release. This is
+a default-off backend optimization, not retained activation or remote CPU proof.
+
+Fresh local workerd qualification of that exact retained producer completed both
+347-request profiles, all 21 critical operations, two persistent restarts per
+profile and zero remaining physical storage. Both interruption campaigns proved
+process, port and local-state cleanup. Independent review confirmed the frozen
+producer/workload inputs and their equality with the 65 affected main inputs.
+A historical verifier timeout and earlier failed CPU measurements remain recorded;
+a batched source verifier passed without increasing any execution budget. A stale
+V7 label remains in the frozen fixture's prose; exact source, runtime and gate
+identities bind the actual producer, and an external addendum records the label
+correction without rewriting results. Fresh remote CPU qualification and durable
+activation remain held.
+
+The current presentation candidate uses Manrope for body/controls, Space Grotesk
+for headings and Geist Mono for exact identifiers. Shared page headings, panel
+radii and control sizing align Contacts, Assets, Overview, Transactions and Review.
+Expanded transfer details reuse scoped observed token units; exact base units,
+addresses and source evidence remain accessible. Mobile Review uses a compact
+account identity disclosure. These presentation changes are in development;
+they have not yet passed their integrated browser and release gates.
+
+The preceding app rollout is [PR #106](https://github.com/paulbalaji/safu.biz/pull/106),
 source `9c884a92a2f902ae8d4e973bece29b1dcd02a422`, Worker
 `bb026954-37ac-4fa7-9271-b326921a9042`. Review keeps audit, readiness and execution
 in the right rail, with approval files and optional publication below the

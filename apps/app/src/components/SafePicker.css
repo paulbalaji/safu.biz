@@ -95,8 +95,13 @@
 .safe-picker-description small,
 .safe-picker-description code {
   margin-top: 5px;
-  font: 10px/1.5 var(--mono);
   color: var(--muted);
+}
+.safe-picker-description small {
+  font: 11px/1.5 var(--sans);
+}
+.safe-picker-description code {
+  font: 10px/1.5 var(--mono);
 }
 .safe-picker-current {
   flex-shrink: 0;

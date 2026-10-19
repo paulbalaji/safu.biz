@@ -96,11 +96,16 @@ license copies are listed in [wallet artwork provenance](apps/app/public/wallets
 Wallet names and logos identify extension announcements visually; they do not
 verify an extension's identity.
 
-## Geist typography
+## App typography
 
-The App self-hosts unmodified Geist Sans and Geist Mono variable WOFF2 fonts
-from the public [Geist repository](https://github.com/vercel/geist-font/tree/e1f671c727f6de7e97c1e1d26dbb44f349c19459).
-Copyright 2024 The Geist Project Authors. These fonts use the **SIL Open Font
-License 1.1**, separately from Safu's MIT license. The retained
-[license](apps/app/public/fonts/OFL.txt) and [exact source/file hashes](apps/app/public/fonts/PROVENANCE.json)
-ship with the assets. No third-party font service is contacted.
+The App self-hosts unmodified Manrope and Space Grotesk variable WOFF2 subsets
+from the official Google Fonts distribution, plus Geist Mono from the public
+[Geist repository](https://github.com/vercel/geist-font/tree/e1f671c727f6de7e97c1e1d26dbb44f349c19459).
+These fonts use the **SIL Open Font License 1.1**, separately from Safu's MIT
+license. Copyright notices and licenses are retained for
+[Manrope](apps/app/public/fonts/manrope-OFL.txt),
+[Space Grotesk](apps/app/public/fonts/space-grotesk-OFL.txt), and
+[Geist Mono](apps/app/public/fonts/OFL.txt).
+[Provenance](apps/app/public/fonts/PROVENANCE.json) records exact distribution
+URLs, source/license revisions, file sizes and hashes. No third-party font
+service is contacted at runtime.

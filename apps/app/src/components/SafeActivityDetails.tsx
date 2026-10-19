@@ -4,6 +4,7 @@ import {
   isAdministrativeIntentKind,
   type SafeProposal,
   type ProposalExplanation,
+  type SafeTokenSnapshot,
   type TransactionAnalysis,
 } from "@safu/core";
 import { api } from "../api.js";
@@ -12,6 +13,7 @@ import {
   activityFunctionCandidate,
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
+import { summarizeTransactionAnalysis } from "../transaction-summary.js";
 import { TransactionIntentActions } from "./TransactionIntentActions.js";
 import { TransactionExplanation } from "./TransactionExplanation.js";
 import { TransactionFields } from "./TransactionFields.js";
@@ -22,11 +24,13 @@ export function SafeActivityDetails({
   proposal,
   currency,
   functionEvidence,
+  tokenSnapshots,
 }: {
   id: string;
   proposal: SafeProposal;
   currency?: NativeCurrency | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
+  tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
 }) {
   // Shape-only snapshots are rebound to canonical bytes before any interpretation.
   const analysis = useMemo(() => {
@@ -42,6 +46,15 @@ export function SafeActivityDetails({
     isAdministrativeIntentKind(intent?.kind) ||
     (canonical && activityFunctionCandidate(canonical, functionEvidence)),
   );
+  const observedTokenAmount = useMemo(() => {
+    if (!analysis || !tokenSnapshots) return undefined;
+    const summary = summarizeTransactionAnalysis(analysis, { tokens: tokenSnapshots });
+    return summary.title === "Token transfer" &&
+      summary.amount !== undefined &&
+      !summary.amount.endsWith(" token base units")
+      ? summary.amount
+      : undefined;
+  }, [analysis, tokenSnapshots]);
   const key = canonical
     ? `${canonical.chainId}:${canonical.safe}:${canonical.safeTxHash}`
     : undefined;
@@ -90,6 +103,7 @@ export function SafeActivityDetails({
           allowLookups={false}
           compact
           variant="activity"
+          observedTokenAmount={observedTokenAmount}
         />
       ) : !loading && !semantic ? (
         <p

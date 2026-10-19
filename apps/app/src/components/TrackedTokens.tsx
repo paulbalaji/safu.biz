@@ -402,7 +402,7 @@ export function TrackedTokens({
       <div className="tracked-token-heading">
         <div>
           <h2 id="tracked-token-heading" ref={heading} tabIndex={-1}>
-            {preview ? "Top assets" : "Assets"}
+            {preview ? "Top assets" : "Balances"}
           </h2>
         </div>
         <div className="tracked-token-tools">
@@ -431,276 +431,280 @@ export function TrackedTokens({
           </button>
         </div>
       </div>
-      {!preview && tokens.length >= MAX_TRACKED_TOKENS && (
-        <p className="field-note">Tracking 8 tokens. Remove one to track another.</p>
-      )}
-      {warning && (
-        <p className="storage-warning" role="status">
-          {warning}
-        </p>
-      )}
-      {adding && !preview && (
-        <form id="track-token-form" className="track-token-form" onSubmit={add}>
-          <label htmlFor="track-token-address">Token contract address</label>
-          <input
-            id="track-token-address"
-            ref={addressInput}
-            data-testid="token-address"
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="0x…"
-          />
-          <div className="track-token-form-actions">
-            <button
-              className="button button-dark"
-              data-testid="track-token"
-              disabled={disabled || !address}
-            >
-              Track token
-            </button>
-            <button
-              className="text-button"
-              type="button"
-              onClick={() => {
-                setAdding(false);
-                setError(undefined);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-          <p className="field-note">
-            Saved for this Safe in this browser. A contract address is not a verified token
-            identity.
+      <div className="tracked-token-surface">
+        {!preview && tokens.length >= MAX_TRACKED_TOKENS && (
+          <p className="field-note">Tracking 8 tokens. Remove one to track another.</p>
+        )}
+        {warning && (
+          <p className="storage-warning" role="status">
+            {warning}
           </p>
-        </form>
-      )}
-      {error && (
-        <p className="inline-error" role="alert" data-testid="token-error">
-          {error}
-        </p>
-      )}
-      {trackingError && (
-        <p className="inline-error" role="alert" data-testid="token-tracking-error">
-          {trackingError}
-        </p>
-      )}
-      {message && (
-        <p className="field-note" role="status">
-          {message}
-        </p>
-      )}
-      {(nativeAsset || observedTokens.length > 0) && (
-        <table className="tracked-token-table" aria-label="Observed asset balances">
-          <thead>
-            <tr>
-              <th scope="col">Asset</th>
-              <th scope="col">Balance</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {displayedAssets.map((entry) => {
-              if (entry === null) return <Fragment key="native">{nativeRows}</Fragment>;
+        )}
+        {adding && !preview && (
+          <form id="track-token-form" className="track-token-form" onSubmit={add}>
+            <label htmlFor="track-token-address">Token contract address</label>
+            <input
+              id="track-token-address"
+              ref={addressInput}
+              data-testid="token-address"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="0x…"
+            />
+            <div className="track-token-form-actions">
+              <button
+                className="button button-dark"
+                data-testid="track-token"
+                disabled={disabled || !address}
+              >
+                Track token
+              </button>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => {
+                  setAdding(false);
+                  setError(undefined);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="field-note">
+              Saved for this Safe in this browser. A contract address is not a verified token
+              identity.
+            </p>
+          </form>
+        )}
+        {error && (
+          <p className="inline-error" role="alert" data-testid="token-error">
+            {error}
+          </p>
+        )}
+        {trackingError && (
+          <p className="inline-error" role="alert" data-testid="token-tracking-error">
+            {trackingError}
+          </p>
+        )}
+        {message && (
+          <p className="field-note" role="status">
+            {message}
+          </p>
+        )}
+        {(nativeAsset || observedTokens.length > 0) && (
+          <table className="tracked-token-table" aria-label="Observed asset balances">
+            <thead>
+              <tr>
+                <th scope="col">Asset</th>
+                <th scope="col">Balance</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {displayedAssets.map((entry) => {
+                if (entry === null) return <Fragment key="native">{nativeRows}</Fragment>;
 
-              const result = results[entry.token];
-              const snapshot = result && "snapshot" in result ? result.snapshot : undefined;
-              const usable =
-                snapshot?.balance !== null && snapshot?.decimals !== null && snapshot !== undefined;
-              const tracked = tokens.some((token) => token.token === entry.token);
-              const candidate = candidates.find((item) => item.token === entry.token);
-              const symbol = snapshot
-                ? (snapshot.symbol ?? short(entry.token))
-                : (candidate?.symbol ?? short(entry.token));
-              return (
-                <Fragment key={entry.token}>
-                  <tr
-                    data-testid={tracked ? "token-row" : "token-suggestion"}
-                    data-token={entry.token}
-                  >
-                    <td>
-                      <div className="tracked-token-identity">
-                        <strong data-testid={tracked ? undefined : "token-suggestion-symbol"}>
-                          {symbol}
-                        </strong>
-                        <button
-                          className="text-button tracked-token-details-trigger"
-                          type="button"
-                          data-testid="asset-details"
-                          aria-label={`Details for ${symbol} ${entry.token}`}
-                          aria-expanded={expanded === entry.token}
-                          aria-controls={`asset-details-${safe.chainId}-${safe.safe}-${entry.token}`}
-                          onClick={() =>
-                            setExpanded(expanded === entry.token ? undefined : entry.token)
-                          }
-                        >
-                          {short(entry.token)} <Icon name="chevronDown" size={12} />
-                        </button>
-                        {!snapshot && (
-                          <span className="tracked-token-observed">
-                            {result && "unavailable" in result
-                              ? result.unavailable
-                              : "Reading token…"}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <div
-                        className={`tracked-token-balance${usable ? "" : " token-balance-status"}`}
-                        data-testid={tracked ? "token-balance" : "suggested-token-balance"}
-                      >
-                        {snapshot && snapshot.balance !== null && snapshot.decimals !== null
-                          ? assetBalanceLabel(snapshot.balance, snapshot.decimals)
-                          : result
-                            ? "Unavailable"
-                            : "Loading…"}
-                        {snapshot && !usable && <small>Balance or decimals unavailable.</small>}
-                      </div>
-                      {snapshot && snapshot.balance !== null && snapshot.decimals !== null && (
-                        <AssetFiat
-                          balance={snapshot.balance}
-                          decimals={snapshot.decimals}
-                          quote={prices.find((quote) => quote.token === entry.token)}
-                        />
-                      )}
-                    </td>
-                    <td>
-                      <div className="tracked-token-actions">
-                        <button
-                          className="button button-light"
-                          type="button"
-                          data-testid={tracked ? "send-token" : "send-suggested-token"}
-                          aria-label={`Send ${snapshot?.symbol ?? "token"} ${entry.token}`}
-                          disabled={disabled || !visible || !usable}
-                          onClick={() => {
-                            if (snapshot && usable) onSend(snapshot);
-                          }}
-                        >
-                          Send <Icon name="arrowUpRight" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr
-                    data-testid="asset-details-row"
-                    data-token={entry.token}
-                    hidden={expanded !== entry.token}
-                  >
-                    <td colSpan={3} className="tracked-token-details-cell">
-                      <div
-                        className="tracked-token-contract"
-                        id={`asset-details-${safe.chainId}-${safe.safe}-${entry.token}`}
-                      >
-                        <code data-testid={tracked ? undefined : "token-suggestion-address"}>
-                          {entry.token}
-                        </code>
-                        {snapshot && (
-                          <>
-                            {snapshot.balance !== null && snapshot.decimals !== null && (
-                              <p data-testid="token-exact-balance">
-                                {formatUnits(BigInt(snapshot.balance), snapshot.decimals)}
-                              </p>
-                            )}
-                            <details className="asset-onchain-details">
-                              <summary>Onchain details</summary>
-                              <p className="tracked-token-observed">
-                                {snapshot.symbol
-                                  ? "Contract-reported symbol."
-                                  : "Symbol unavailable."}{" "}
-                                {snapshot.decimals === null
-                                  ? "Decimals unavailable."
-                                  : `${snapshot.decimals} decimals.`}
-                                {snapshot.balance !== null && (
-                                  <span data-testid="token-base-units">
-                                    {" "}
-                                    {snapshot.balance} base units.
-                                  </span>
-                                )}
-                              </p>
-                              <p>Observed at block {snapshot.blockNumber}</p>
-                            </details>
-                          </>
-                        )}
-                        <div className="tracked-token-management">
-                          {tracked ? (
-                            <button
-                              className="text-button"
-                              type="button"
-                              data-testid="remove-token"
-                              aria-label={`Stop tracking ${entry.token}`}
-                              onClick={() => remove(entry)}
-                              disabled={disabled}
-                            >
-                              Remove
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                className="text-button"
-                                type="button"
-                                data-testid="track-suggested-token"
-                                aria-label={`Track token ${entry.token}`}
-                                disabled={disabled || tokens.length >= MAX_TRACKED_TOKENS}
-                                onClick={() => {
-                                  try {
-                                    mutate((current) => addTrackedToken(current, entry));
-                                    setExpanded(undefined);
-                                    heading.current?.focus();
-                                    setTrackingError(undefined);
-                                    setMessage("Token saved for this Safe.");
-                                  } catch (failure) {
-                                    setTrackingError(
-                                      failure instanceof AppError
-                                        ? failure.message.slice(0, 160)
-                                        : "Could not track this token address.",
-                                    );
-                                  }
-                                }}
-                              >
-                                Track
-                              </button>
-                              <button
-                                className="text-button"
-                                type="button"
-                                data-testid="hide-suggested-token"
-                                disabled={disabled}
-                                aria-label={`Hide ${entry.token} for this visit`}
-                                onClick={() => {
-                                  const next = [
-                                    ...hidden.filter((token) => token !== entry.token),
-                                    entry.token,
-                                  ].slice(-24);
-                                  readCache.hidden = next;
-                                  setHidden(next);
-                                  setExpanded(undefined);
-                                  heading.current?.focus();
-                                }}
-                              >
-                                Hide for this visit
-                              </button>
-                            </>
+                const result = results[entry.token];
+                const snapshot = result && "snapshot" in result ? result.snapshot : undefined;
+                const usable =
+                  snapshot?.balance !== null &&
+                  snapshot?.decimals !== null &&
+                  snapshot !== undefined;
+                const tracked = tokens.some((token) => token.token === entry.token);
+                const candidate = candidates.find((item) => item.token === entry.token);
+                const symbol = snapshot
+                  ? (snapshot.symbol ?? short(entry.token))
+                  : (candidate?.symbol ?? short(entry.token));
+                return (
+                  <Fragment key={entry.token}>
+                    <tr
+                      data-testid={tracked ? "token-row" : "token-suggestion"}
+                      data-token={entry.token}
+                    >
+                      <td>
+                        <div className="tracked-token-identity">
+                          <strong data-testid={tracked ? undefined : "token-suggestion-symbol"}>
+                            {symbol}
+                          </strong>
+                          <button
+                            className="text-button tracked-token-details-trigger"
+                            type="button"
+                            data-testid="asset-details"
+                            aria-label={`Details for ${symbol} ${entry.token}`}
+                            aria-expanded={expanded === entry.token}
+                            aria-controls={`asset-details-${safe.chainId}-${safe.safe}-${entry.token}`}
+                            onClick={() =>
+                              setExpanded(expanded === entry.token ? undefined : entry.token)
+                            }
+                          >
+                            {short(entry.token)} <Icon name="chevronDown" size={12} />
+                          </button>
+                          {!snapshot && (
+                            <span className="tracked-token-observed">
+                              {result && "unavailable" in result
+                                ? result.unavailable
+                                : "Reading token…"}
+                            </span>
                           )}
                         </div>
-                      </div>
-                    </td>
-                  </tr>
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {preview && assetsLink && <div className="overview-all-assets">{assetsLink}</div>}
-      <TokenDiscovery
-        safe={safe}
-        disabled={disabled}
-        revision={revision}
-        visible={visible}
-        onCandidates={candidatesChanged}
-      />
+                      </td>
+                      <td>
+                        <div
+                          className={`tracked-token-balance${usable ? "" : " token-balance-status"}`}
+                          data-testid={tracked ? "token-balance" : "suggested-token-balance"}
+                        >
+                          {snapshot && snapshot.balance !== null && snapshot.decimals !== null
+                            ? assetBalanceLabel(snapshot.balance, snapshot.decimals)
+                            : result
+                              ? "Unavailable"
+                              : "Loading…"}
+                          {snapshot && !usable && <small>Balance or decimals unavailable.</small>}
+                        </div>
+                        {snapshot && snapshot.balance !== null && snapshot.decimals !== null && (
+                          <AssetFiat
+                            balance={snapshot.balance}
+                            decimals={snapshot.decimals}
+                            quote={prices.find((quote) => quote.token === entry.token)}
+                          />
+                        )}
+                      </td>
+                      <td>
+                        <div className="tracked-token-actions">
+                          <button
+                            className="button button-light"
+                            type="button"
+                            data-testid={tracked ? "send-token" : "send-suggested-token"}
+                            aria-label={`Send ${snapshot?.symbol ?? "token"} ${entry.token}`}
+                            disabled={disabled || !visible || !usable}
+                            onClick={() => {
+                              if (snapshot && usable) onSend(snapshot);
+                            }}
+                          >
+                            Send <Icon name="arrowUpRight" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr
+                      data-testid="asset-details-row"
+                      data-token={entry.token}
+                      hidden={expanded !== entry.token}
+                    >
+                      <td colSpan={3} className="tracked-token-details-cell">
+                        <div
+                          className="tracked-token-contract"
+                          id={`asset-details-${safe.chainId}-${safe.safe}-${entry.token}`}
+                        >
+                          <code data-testid={tracked ? undefined : "token-suggestion-address"}>
+                            {entry.token}
+                          </code>
+                          {snapshot && (
+                            <>
+                              {snapshot.balance !== null && snapshot.decimals !== null && (
+                                <p data-testid="token-exact-balance">
+                                  {formatUnits(BigInt(snapshot.balance), snapshot.decimals)}
+                                </p>
+                              )}
+                              <details className="asset-onchain-details">
+                                <summary>Onchain details</summary>
+                                <p className="tracked-token-observed">
+                                  {snapshot.symbol
+                                    ? "Contract-reported symbol."
+                                    : "Symbol unavailable."}{" "}
+                                  {snapshot.decimals === null
+                                    ? "Decimals unavailable."
+                                    : `${snapshot.decimals} decimals.`}
+                                  {snapshot.balance !== null && (
+                                    <span data-testid="token-base-units">
+                                      {" "}
+                                      {snapshot.balance} base units.
+                                    </span>
+                                  )}
+                                </p>
+                                <p>Observed at block {snapshot.blockNumber}</p>
+                              </details>
+                            </>
+                          )}
+                          <div className="tracked-token-management">
+                            {tracked ? (
+                              <button
+                                className="text-button"
+                                type="button"
+                                data-testid="remove-token"
+                                aria-label={`Stop tracking ${entry.token}`}
+                                onClick={() => remove(entry)}
+                                disabled={disabled}
+                              >
+                                Remove
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  className="text-button"
+                                  type="button"
+                                  data-testid="track-suggested-token"
+                                  aria-label={`Track token ${entry.token}`}
+                                  disabled={disabled || tokens.length >= MAX_TRACKED_TOKENS}
+                                  onClick={() => {
+                                    try {
+                                      mutate((current) => addTrackedToken(current, entry));
+                                      setExpanded(undefined);
+                                      heading.current?.focus();
+                                      setTrackingError(undefined);
+                                      setMessage("Token saved for this Safe.");
+                                    } catch (failure) {
+                                      setTrackingError(
+                                        failure instanceof AppError
+                                          ? failure.message.slice(0, 160)
+                                          : "Could not track this token address.",
+                                      );
+                                    }
+                                  }}
+                                >
+                                  Track
+                                </button>
+                                <button
+                                  className="text-button"
+                                  type="button"
+                                  data-testid="hide-suggested-token"
+                                  disabled={disabled}
+                                  aria-label={`Hide ${entry.token} for this visit`}
+                                  onClick={() => {
+                                    const next = [
+                                      ...hidden.filter((token) => token !== entry.token),
+                                      entry.token,
+                                    ].slice(-24);
+                                    readCache.hidden = next;
+                                    setHidden(next);
+                                    setExpanded(undefined);
+                                    heading.current?.focus();
+                                  }}
+                                >
+                                  Hide for this visit
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {preview && assetsLink && <div className="overview-all-assets">{assetsLink}</div>}
+        <TokenDiscovery
+          safe={safe}
+          disabled={disabled}
+          revision={revision}
+          visible={visible}
+          onCandidates={candidatesChanged}
+        />
+      </div>
     </section>
   );
   return (

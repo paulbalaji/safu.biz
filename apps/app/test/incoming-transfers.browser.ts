@@ -285,7 +285,12 @@ const server = createServer(async (request, response) => {
     const file = resolve(
       dist,
       pathname.startsWith("/assets/") ||
-        pathname === "/fonts/geist-sans.woff2" ||
+        [
+          "/fonts/manrope-latin.woff2",
+          "/fonts/manrope-latin-ext.woff2",
+          "/fonts/space-grotesk-latin.woff2",
+          "/fonts/space-grotesk-latin-ext.woff2",
+        ].includes(pathname) ||
         pathname === "/fonts/geist-mono.woff2" ||
         pathname === "/favicon.svg"
         ? `.${pathname}`

@@ -51,6 +51,33 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Complete one consistent presentation pass across Overview, Assets, Contacts,
+      Transactions and Review. Current user screenshots show mismatched page-heading
+      placement, rounded versus square panels, form/table spacing and action sizing.
+      Use shared page-header, panel, control and typography rules in both themes;
+      retain the stable Safe shell, keyboard focus and responsive behavior. The live
+      browser confirms Geist is actually rendering, but the result is too visually
+      subtle. Assess a more distinctive open-font hierarchy with self-hosted assets,
+      license provenance, bounded font bytes and actual rendered-font verification.
+      Compare full-page and component captures at mobile/tablet/desktop widths and
+      verify loading, empty, busy and error states before protected rollout.
+- [ ] Finish expanded Transactions styling alongside the presentation pass. The
+      row already shows a human token amount while the expanded body repeats raw
+      base units and awkward full-address wrapping. Reuse the existing correctly
+      scoped onchain token observation, keep exact values and provenance accessible,
+      compact routine audit rows and remove the empty space caused by their height.
+      Preserve unknown outcomes, exclusions, failures, signature evidence and Review
+      authorization boundaries; add no lookup or wallet work for display changes.
+- [ ] Simplify the ordinary idle incomplete-quorum execution panel after the
+      presentation milestone. Existing mobile captures show roughly 457 px of
+      repeated readiness, fee-payer and disabled-action content. Assess a native
+      disclosure inside the existing ExecutionActions component, using its current
+      readiness/state props and stable component identity. Keep material policy,
+      stale/queued/unknown state, busy, checked, errors and submission outcomes
+      directly visible; never discard a pending plan, focus or recovery state.
+      Opening the disclosure must add no API, wallet or storage work. Keep the
+      source assessment separate from implemented or rendered acceptance.
+
 - [ ] Rebalance transaction CI only when repeated measurements justify a change.
       Exact-main `87cee94` completed all sixteen checks in 277 seconds; its four
       transaction lanes took 236/266/263/261 seconds. The unpublished four-step
@@ -125,8 +152,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Both-origin assets, live API and protected runtime checks passed, as did
       strict functional switching in both engines. Full Safe parity remains open.
       A separate unpublished mobile proposal-context slice passed source review,
-      layout and both-engine quorum checks. It saved 33 px at 390 px with unchanged
-      desktop geometry; its complete Activity/state comparison remains pending.
+      layout, both-engine quorum and complete Activity campaigns. It saved 53 px
+      at 390 px with byte-identical desktop captures before the new typography
+      integration. Those numbers are a baseline, not acceptance for the combined
+      presentation candidate; its integrated browser/release gates remain pending.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
@@ -196,8 +225,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       numeric CPU observations exceeded 250 ms, peaking at 355 ms in page writes
       and reads. Full cleanup, independent eight-request resource/routing readback
       and protected-production readback passed. The metadata profile was not run.
-      Profile and fix these page paths without raising limits before a new source
-      qualification. Before the
+      PR #107 optimized canonical page validation without raising limits and shipped
+      default-off as source `f8e4c0d`, Worker
+      `6fa0e589-22db-47e8-8717-59babe57477a`; all sixteen PR/main checks and live
+      readbacks passed. The frozen producer then passed both complete local
+      347-request/21-operation/two-restart profiles and both interruption/cleanup
+      campaigns. Independent review and main-input equality passed; preserve the
+      earlier verifier timeout and CPU failures. Fresh remote qualification of
+      both profiles remains pending, with activation still held. Before the
       first activation, review the durable default-on config and corresponding
       release-guard change together. After
       independent live acceptance, commit that activated state before unfreezing

@@ -94,6 +94,26 @@ describe("compact transaction timeline", () => {
     expect(markup).toContain('data-testid="compact-timeline-provenance"');
   });
 
+  it("keeps a reported approval unverified while moving its routine instruction into evidence", () => {
+    const markup = renderToStaticMarkup(
+      <TransactionTimeline
+        input={{ proposal, source: { ...source(), candidates: [checked] }, now: 0 }}
+      />,
+    );
+
+    expect(markup).toContain("Approval reported");
+    expect(markup).not.toContain(">Signed</h3>");
+    expect(markup).toContain(`<code>${actor}</code>`);
+    expect(markup.indexOf(`<code>${actor}</code>`)).toBeLessThan(markup.indexOf("Check in Review"));
+    expect(markup.indexOf("Check in Review")).toBeLessThan(
+      markup.indexOf("</details>", markup.indexOf("Check in Review")),
+    );
+    expect(markup).toContain('data-testid="timeline-provenance"');
+    expect(markup).not.toContain(
+      '<small class="transaction-timeline-detail">Check in Review</small>',
+    );
+  });
+
   it.each([
     [false, "Source reports failure"],
     [null, "Outcome not checked"],
