@@ -51,15 +51,16 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Rebalance the existing transaction CI lanes after UI and backend
-      qualification. Exact-main `f0748e4` measured transactions1/2/3/4 at
-      213/286/224/286 seconds. Moving four whole fixtures, with their commands
-      and environment unchanged, predicts about 253/254/246/255 seconds while
-      preserving all setup, runners and aggregate gates. This is a model from
-      one immutable run, not measured speedup or billing savings. Implement,
-      independently review and validate the separate CI change before claiming
-      improvement. The public-image canary remains independent and held pending
-      its current run; this UI slice changes no workflow or image.
+- [ ] Rebalance transaction CI only when repeated measurements justify a change.
+      Exact-main `87cee94` completed all sixteen checks in 277 seconds; its four
+      transaction lanes took 236/266/263/261 seconds. The unpublished four-step
+      reshuffle predicts a 274-second slowest lane on this newer sample, so keep
+      it held. A different four-step model improves the latest maximum by only
+      three seconds; queue it for a coherent CI change rather than extra paid
+      qualification. Preserve all fixture commands, environments and aggregate
+      gates. Models establish neither actual speedup nor billing savings. The
+      public-image canary remains independent and held pending mixed-tool
+      qualification; this UI slice changes no workflow or image.
 - [x] Ship the compact submitted-reference and optional-asset scheduling change.
       PR #105 deployed source `87cee94` as Worker
       `6c1aca05-4e54-42b3-b17b-256b507b8d92`. Full hashes, original account/network,
@@ -114,8 +115,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       checks; two leaf failures exposed smoke fixtures assuming those controls were
       open. The corrected fixtures open collection/owner and idle publication
       disclosures before interacting, preserving existing authority, request-count
-      and publication lifecycle assertions. Independent review passed; corrected
-      runtime campaigns and fresh protected CI remain pending.
+      and publication lifecycle assertions. App smoke passed in 86 seconds. The
+      first coordination correction exposed a busy-to-idle disclosure race;
+      waiting for the existing busy state to settle passed the full coordination
+      flow in 63 seconds. Both revisions passed independent review, natural exit
+      and owned-process cleanup; the failed run remains recorded. Fresh protected
+      CI and deployment remain pending.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
