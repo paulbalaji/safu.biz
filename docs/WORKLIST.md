@@ -166,8 +166,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       producer is deployed default-off, but its first refreshed runner attempt
       refused before authentication because the verified workload proof omitted
       the module path required by its caller. No preview resources or CPU
-      measurements resulted. Restore that path and exercise the actual verified
-      proof-to-loader boundary before another serial preview attempt. Before the
+      measurements resulted. The corrected verifier and actual proof-to-loader
+      boundary then passed for both profiles. The fresh baseline completed all
+      347 requests, 21 critical operations and two restarts, but four of its 754
+      numeric CPU observations exceeded 250 ms, peaking at 355 ms in page writes
+      and reads. Full cleanup, independent eight-request resource/routing readback
+      and protected-production readback passed. The metadata profile was not run.
+      Profile and fix these page paths without raising limits before a new source
+      qualification. Before the
       first activation, review the durable default-on config and corresponding
       release-guard change together. After
       independent live acceptance, commit that activated state before unfreezing
