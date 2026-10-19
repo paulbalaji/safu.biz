@@ -314,6 +314,75 @@ async function run(
     throw new Error(`Unexpected parsing request ${request.method()} ${url.pathname}`);
   });
   const page = await context.newPage();
+  await page.addInitScript({
+    content: `(() => {
+      const key = "__safuAccessInteractionTrace";
+      const describe = (value) => {
+        if (!(value instanceof Element)) return null;
+        const row = value.closest('[data-testid="safe-activity-row"]');
+        return {
+          tag: value.tagName,
+          testId: value.getAttribute("data-testid"),
+          rowHash: row?.getAttribute("data-proposal-hash") ?? null,
+          text: (value.textContent ?? "").trim().replace(/\\s+/g, " ").slice(0, 96),
+        };
+      };
+      const record = (value) => {
+        const trace = Reflect.get(window, key);
+        if (!Array.isArray(trace)) return;
+        trace.push(value);
+        if (trace.length > 24) trace.splice(0, trace.length - 24);
+      };
+      Reflect.set(window, key, []);
+      for (const type of ["pointerdown", "pointerup", "click"])
+        for (const [phase, capture] of [
+          ["capture", true],
+          ["bubble", false],
+        ])
+          document.addEventListener(
+            type,
+            (event) => {
+              const pointer = event instanceof MouseEvent ? event : null;
+              record({
+                kind: "event",
+                type,
+                phase,
+                defaultPrevented: event.defaultPrevented,
+                target: describe(event.target),
+                activeElement: describe(document.activeElement),
+                path: event
+                  .composedPath()
+                  .slice(0, 8)
+                  .map((entry) => describe(entry)),
+                clientX: pointer?.clientX ?? null,
+                clientY: pointer?.clientY ?? null,
+                elementFromPoint: pointer
+                  ? describe(document.elementFromPoint(pointer.clientX, pointer.clientY))
+                  : null,
+                scrollY,
+              });
+            },
+            capture,
+          );
+      new MutationObserver((entries) => {
+        for (const entry of entries) {
+          if (!(entry.target instanceof Element)) continue;
+          record({
+            kind: "mutation",
+            attribute: entry.attributeName,
+            oldValue: entry.oldValue,
+            newValue: entry.target.getAttribute("data-expanded"),
+            target: describe(entry.target),
+          });
+        }
+      }).observe(document, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-expanded"],
+        attributeOldValue: true,
+      });
+    })();`,
+  });
   page.setDefaultTimeout(10_000);
   try {
     await serial(calls, async (call) => {
@@ -330,6 +399,7 @@ async function run(
           : undefined;
       let beforePointer: PointerSnapshot | undefined;
       let afterPointer: PointerSnapshot | undefined;
+      let interactionTrace: { records: unknown[]; events: number; mutations: number } | undefined;
       if (row) {
         await row.waitFor();
         assert.match(
@@ -338,8 +408,26 @@ async function run(
         );
         if (mode === "queue") {
           beforePointer = await pointerSnapshot(page, row);
+          await page.evaluate(() => Reflect.set(window, "__safuAccessInteractionTrace", []));
           await row.getByTestId("toggle-activity-summary").click();
           afterPointer = await pointerSnapshot(page, row);
+          interactionTrace = await page.evaluate(() => {
+            const value = Reflect.get(window, "__safuAccessInteractionTrace");
+            const records = Array.isArray(value) ? value.slice(-24) : [];
+            return {
+              records,
+              events: records.filter(
+                (record) =>
+                  record && typeof record === "object" && Reflect.get(record, "kind") === "event",
+              ).length,
+              mutations: records.filter(
+                (record) =>
+                  record &&
+                  typeof record === "object" &&
+                  Reflect.get(record, "kind") === "mutation",
+              ).length,
+            };
+          });
         }
       }
       const details = row
@@ -359,6 +447,7 @@ async function run(
           hash: call.proposal.safeTxHash,
           beforePointer: beforePointer ?? null,
           afterPointer: afterPointer ?? null,
+          interactionTrace: interactionTrace ?? null,
           originalFailure: failure instanceof Error ? failure.name : "unknown",
           finalUrl: page.url(),
           errorsCount: errors.length,
@@ -420,6 +509,9 @@ async function run(
               hash: call.proposal.safeTxHash,
               beforePointer,
               afterPointer,
+              interactionEvents: interactionTrace?.events ?? 0,
+              interactionMutations: interactionTrace?.mutations ?? 0,
+              interactionTrace: interactionTrace?.records ?? [],
               finalUrl: diagnostic.finalUrl,
               rowExpanded: diagnostic.rowExpanded,
               detailsCount: diagnostic.detailsCount,
