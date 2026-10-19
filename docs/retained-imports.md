@@ -2,10 +2,10 @@
 
 This implementation adds shared schemas, a SQLite-backed archive, fixed global
 admission, source-job retention and a read-only HTTP gateway. Cold transaction
-links have a browser consumer. The deployed app currently has no archive bindings.
-This branch declares them in its production configuration: deploying it would
-provision storage and activate retention. Full qualification and release remain
-held; there is no additional provisioning step after deployment.
+links have a browser consumer. The deployed app currently has no archive bindings,
+and the default production build keeps retained resources disabled. Only the
+separately reviewed flag-enabled activation flow described below may provision
+them. Full qualification and release remain held.
 
 The first consumer is restoring imported public Safe proposals and their source
 observations after browser loss or the ten-minute import job expires. An exact
@@ -28,8 +28,10 @@ category. Pages from different captures are never joined into a source snapshot.
 
 Every admitted proposal passes shared canonical validation, including recomputing
 its Safe transaction hash. Canonical proposal bytes are stored once per hash.
-Pages store hash references and their own source claims. An identical page retry
-is read back without another write; changed bytes or claims at an existing page
+Pages store hash references and their own source claims. A separate bounded
+observation record identifies every capture/page/row which refers to a proposal;
+it does not duplicate the proposal or approval payload. An identical page retry is
+read back without another write; changed bytes or claims at an existing page
 coordinate are rejected. Valid raw transaction fields remain unchanged.
 
 The archive accepts the strict public-source import projection only. Aliases,
@@ -57,22 +59,29 @@ complete or a transaction executed.
 
 SQLite Durable Object values have a [2 MB key/value limit](https://developers.cloudflare.com/durable-objects/platform/limits/).
 The adapter therefore stores a small index, separate capture metadata, immutable
-page observations and deduplicated proposal records, rather than a single 8 MiB
-value. Every individual value is below 1 MiB. The policy maximum is 123 records;
-reads and writes use storage transactions so readers cannot observe a partially
+page observations, deduplicated proposal records and proposal-to-observation
+references, rather than a single 8 MiB value. Every individual value is below
+1 MiB. The policy maximum is 203 values: one index, two captures, forty pages,
+eighty proposals and eighty observation-reference records. The 8 MiB ledger counts
+the exact UTF-8 JSON bytes of all stored values, including the complete index. It
+does not claim to measure key bytes, SQLite overhead or billed platform storage.
+Reads and writes use storage transactions so readers cannot observe a partially
 updated index or capture. Expiry removes the index and all unreferenced records.
 
-Mutation transactions freeze their validated original graph and persist only
-changed shards. Identity reuse is confined to that transaction; no snapshot is
-cached across requests. Complete old/new key sets determine deletion, and a second
-write invalidates the original snapshot. Alarm scheduling reads only the validated
-index and capture metadata. Public page and exact-hash reads still validate their
-selected canonical proposals and approval evidence. Ingress computes a private
-SHA-256 replay digest through native WebCrypto from one normalized UTF-8 JSON
-buffer and reuses its byte length for accounting. Full canonical Safe transaction
-validation and its EIP-712/Keccak hashes remain unchanged. Cancellation and capture
-generation are checked after hashing and before a write. This private digest was
-selected before first production activation; no old production records exist.
+Mutation transactions read the bounded index and capture metadata, then load only
+the proposal and observation records touched by the requested page. The index
+stores each record's measured byte length and converges its own serialized byte
+count before a write. Public page reads load only that page's proposals; exact-hash
+reads load one proposal, its bounded observation references and only the selected
+source pages. Alarm scheduling reads only the validated index and capture metadata,
+while expiry loads observation references without reparsing unrelated pages or
+proposals. Selected public responses still apply the complete shared proposal,
+candidate and source schemas. Ingress computes the private page replay digest
+through native WebCrypto from normalized UTF-8 JSON. Full canonical Safe transaction
+validation and its EIP-712/Keccak hashes remain unchanged. Cancellation, current
+expiry and capture generation are checked at the storage transaction's write
+boundary. This record layout was selected before first production activation; no
+old production records require migration.
 
 The first isolated personal Cloudflare qualification completed source writes and
 redeploy reads, but actual archive CPU peaked at 749 ms against the 250 ms target.
@@ -100,8 +109,12 @@ cleanup. Its 571 numeric CPU samples peaked at 279 ms, with two over-budget arch
 invocations; three successful critical-operation samples were also missing.
 Named coverage requires the actual successful HTTP 200 invocation, so a stale-write
 409 cannot stand in for a successful append. The isolated preview and both namespaces
-were deleted and verified absent. Activation remains held for measured optimization
-and complete fresh CPU qualification; the 250 ms limit is unchanged.
+were deleted and verified absent. A later reviewed baseline profile completed all
+347 requests with maximum CPU 215 ms. The separate metadata profile also completed
+all 347 functional requests and cleanup, but fourteen invocations exceeded the
+limit and the maximum reached 1,165 ms. That failed profile is the direct reason
+for the targeted record layout above. Activation remains held for fresh
+exact-source qualification of both profiles; the 250 ms limit is unchanged.
 Product clocks remain platform time; native three-process
 restart evidence is distinct from hot-object persistence across Cloudflare deploys.
 
@@ -243,12 +256,20 @@ capture-local cursors, exact observation pagination, cancellation and late body
 completion, fixed expiry, oversized/invalid bodies, source-state preservation at
 quota exhaustion, admission refusal and controller reconstruction.
 
-The local native fixture exercises the storage adapter under real workerd with
-SQLite persistence. It stores more than 2 MiB across individually bounded records,
+The prior local native fixture exercised the preceding storage adapter under real
+workerd with SQLite persistence. It stores more than 2 MiB across individually
+bounded records,
 restarts the Worker twice, recovers exact small and 120 KiB calldata proposals
 after a virtual eleven-minute gap, checks cancellation fencing, refuses reads at
 the fixed seven-day expiry and runs expiry cleanup. Its admission and clock are
-synthetic; it makes no provider, source-index or wallet request.
+synthetic; it makes no provider, source-index or wallet request. The new record
+layout has separate fresh qualification: both maximum-calldata and distributed
+metadata workloads passed 347 local workerd/SQLite requests, all 21 critical
+operations, two persistent restarts and zero remaining physical storage. Both
+interruption campaigns also proved process, port and state cleanup. Independent
+review confirmed the exact producer and workload inputs. This is local runtime
+evidence for the changed adapter, not Cloudflare billed CPU, remote orchestration,
+merged-main equivalence or activation. Those gates remain held.
 
 The object fixture uses the actual source-job constructor, background lifetime,
 archive/admission classes and real namespace calls across six process restarts.
@@ -271,16 +292,23 @@ source admission and selected public page/transaction responses. Revalidating al
 unrelated retained proposals and approval candidates on every operation caused
 measured checksum/hash work which grew with the entire archive.
 
-An owned local workerd/V8 profile with eighty distinct proposals, forty pages,
-two nearly full 2 MiB captures and 123 SQLite records measured the calldata-heavy
-final append at 331 ms before this change and 54 ms afterward. A separate fixture
-with 20,400 distinct source-claimed approval owners measured 960 ms and 135 ms.
-These are wall-clock measurements; sampled non-idle V8 time was similar. A final
-page with two 128 KiB calldata proposals and 256 candidates each completed in
-109 ms without profiling. Corruption tests still refuse selected altered signed
-bytes, invalid candidate signatures/checksums and storage key/scope mismatches;
-healthy neighboring exact evidence remains available. These local measurements
-do not establish Cloudflare billed CPU or production acceptance at 250 ms.
+Historical workerd/V8 profiles of the preceding whole-graph adapter used 123 values
+and measured the calldata-heavy final append at 331 ms before its earlier
+optimization and 54 ms afterward. A separate fixture with 20,400 distinct
+source-claimed approval owners measured 960 ms and 135 ms. Those historical
+measurements do not describe the current layout.
+
+For the new layout, a Node in-memory profile reuses the exact frozen public workload
+generator. The distinct-owner metadata shape stores 80 proposals, 40 pages,
+10,640 candidate records, 10,640 metadata records and all 203 values. Its list,
+selected-page and exact-transaction paths read at most three, six and six values.
+The maximum-width shape retains the 128 KiB calldata and
+256-candidate/metadata late rows and reads at most three, six and seven values.
+Corruption tests still refuse selected altered
+signed bytes, invalid candidate signatures/checksums, byte-ledger drift and storage
+key/scope/reference mismatches; healthy neighboring exact evidence remains
+available. These Node wall-clock measurements do not establish workerd behavior,
+Cloudflare billed CPU or production acceptance at 250 ms.
 
 ```sh
 pnpm --filter @safu/core build

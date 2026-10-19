@@ -3,7 +3,34 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest app rollout is [PR #102](https://github.com/paulbalaji/safu.biz/pull/102),
+The latest app rollout is [PR #103](https://github.com/paulbalaji/safu.biz/pull/103),
+source `412328f71f492f71b446a9f1e5df77c68e8840f4`, Worker
+`f095739d-fc44-479f-80f6-ec694bbc888a`. It keeps the account shell mounted while
+switching Safes, with fresh identity and neutral loading content instead of old
+balances, owners or nonce. Submitted hashes remain global and explicitly retain
+their original account/network. The app now self-hosts pinned OFL Geist Sans and
+Mono, uses compact exact-value disclosures and separates Activity actions from
+the audit timeline. Dark/light choices and all authorization boundaries remain.
+
+All sixteen PR and exact-main checks passed. Controlled Chromium/WebKit switching,
+theme, Overview and selector/detail campaigns passed, alongside governance,
+automatic execution, Assets and the owned Worker/Anvil smoke. Both live origins
+serve exact JavaScript, CSS and font bytes. Four live browser contexts verified
+the loaded fonts, default dark and persisted light. Stable font URLs revalidate:
+warm Chromium visits transferred 300 header bytes per font; WebKit reported zero.
+Fingerprint-named main JavaScript/CSS transferred zero warm bytes in both engines.
+These observations do not measure Worker invocations or billing savings.
+
+Live Chromium also observed both loading transitions, the correct three Safe
+reads and unchanged shell nodes/geometry without stale amounts or nonce. The
+strict live journey remains partial: optional price/discovery reads returned 429,
+and their pacing/unavailable states need separate investigation before repeating
+the full both-engine journey. Current-Safe, canonical draft and token reads
+passed; protected readback confirmed 100% rollout, private Alchemy, standard usage,
+CPU 250 ms and no archive or publisher bindings. Physical-wallet, public-chain
+transaction and retained-backend activation acceptance remain separate.
+
+The preceding app rollout is [PR #102](https://github.com/paulbalaji/safu.biz/pull/102),
 source `a4f16a54c2f289218a7954e6510412a6c340ef25`, Worker
 `29c3f0a9-0213-420b-8aa9-15b5456f3827`. Dark mode is the default; the compact
 header control persists an explicit light or dark choice before React starts.

@@ -4,7 +4,8 @@ import { createProposal } from "@safu/core";
 import { retainedImportObjectName } from "@safu/core/retained-imports";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { createApp } from "../src/index.js";
-import { RetainedImportController, type RetainedImportArchive } from "../src/retained-imports.js";
+import { RetainedImportController } from "../src/retained-imports.js";
+import { memoryRetainedStorage } from "./retained-import-storage-memory.js";
 
 const scope = { chainId: 31337, safe: "0x1111111111111111111111111111111111111111" } as const;
 const captureId = "00000000-0000-4000-8000-000000000001";
@@ -65,26 +66,10 @@ const page = safeImportPageSchema.parse({
   hasMore: false,
 });
 async function fixture() {
-  let stored: RetainedImportArchive | undefined;
-  const write = vi.fn(async (next: RetainedImportArchive | undefined) => {
-    stored = next;
-  });
-  const values = { read: async () => stored, write };
-  const alarm = vi.fn(async () => {});
+  const { database, storage } = memoryRetainedStorage();
+  const alarm = vi.spyOn(storage, "alarm");
   const archive = new RetainedImportController(
-    {
-      ...values,
-      captureFence: async (selectedId) =>
-        structuredClone(stored?.captures.find((capture) => capture.captureId === selectedId)),
-      atomic: (action) => action(values),
-      alarm,
-      nextExpiry: async () => {
-        const next = Math.min(
-          ...(stored?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
-        );
-        return Number.isFinite(next) ? next : undefined;
-      },
-    },
+    storage,
     { confirm: async () => true },
     () => started,
   );
@@ -106,7 +91,7 @@ async function fixture() {
     expiresAt: "2026-10-24T00:00:00Z",
   });
   await seed(`/internal/captures/${captureId}/pages`, { generation: 0, page });
-  write.mockClear();
+  database.writes.length = 0;
   alarm.mockClear();
   const fetcher = vi.fn((request: Request) => archive.fetch(request));
   const getByName = vi.fn(() => ({ fetch: fetcher }));
@@ -118,7 +103,7 @@ async function fixture() {
     archive,
     fetcher,
     getByName,
-    write,
+    writes: database.writes,
     alarm,
     source,
   };
@@ -164,7 +149,7 @@ describe("retained public evidence HTTP boundary", () => {
       expect(request.headers.get("Authorization")).toBeNull();
       expect(new URL(request.url).origin).toBe("https://retained.internal");
     }
-    expect(f.write).not.toHaveBeenCalled();
+    expect(f.writes).toEqual([]);
     expect(f.alarm).not.toHaveBeenCalled();
     expect(f.source).not.toHaveBeenCalled();
   });

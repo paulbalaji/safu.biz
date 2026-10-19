@@ -8,11 +8,12 @@ import {
 } from "@safu/core/retained-imports";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import { numberToHex, zeroAddress, type Hex } from "viem";
+import { RetainedImportController } from "../src/retained-imports.js";
 import {
-  RetainedImportController,
-  type RetainedImportArchive,
-  type RetainedImportStorage,
-} from "../src/retained-imports.js";
+  legacyArchive,
+  legacyStorage,
+  memoryRetainedStorage,
+} from "./retained-import-storage-memory.js";
 
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" } as const;
 const other = "0x2222222222222222222222222222222222222222";
@@ -88,46 +89,18 @@ function request(path: string, body?: unknown, capability?: string, signal?: Abo
   });
 }
 function fixture() {
-  let state: RetainedImportArchive | undefined;
   let now = started;
   let alarmAt: number | undefined;
-  const write = vi.fn(async (value: RetainedImportArchive | undefined) => {
-    state = structuredClone(value);
+  const { database, storage: productStorage } = memoryRetainedStorage();
+  const storage = legacyStorage(database, productStorage);
+  const read = vi.spyOn(database, "get");
+  const write = vi.spyOn(database, "put");
+  const fence = vi.spyOn(productStorage, "captureFence");
+  vi.spyOn(productStorage, "alarm").mockImplementation(async (at) => {
+    alarmAt = at;
   });
-  const read = vi.fn(async () => structuredClone(state));
-  const fence = vi.fn(async (captureId: string) =>
-    structuredClone(state?.captures.find((capture) => capture.captureId === captureId)),
-  );
-  const values = { read, write };
-  let serial = Promise.resolve();
-  const storage: RetainedImportStorage = {
-    captureFence: fence,
-    nextExpiry: async () => {
-      const next = Math.min(
-        ...(state?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
-      );
-      return Number.isFinite(next) ? next : undefined;
-    },
-    ...values,
-    atomic: async (action) => {
-      const previous = serial;
-      let release = () => {};
-      serial = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await previous;
-      try {
-        return await action(values);
-      } finally {
-        release();
-      }
-    },
-    alarm: async (at) => {
-      alarmAt = at;
-    },
-  };
   const admission = { confirm: vi.fn(async () => true) };
-  const controller = new RetainedImportController(storage, admission, () => now);
+  const controller = new RetainedImportController(productStorage, admission, () => now);
   const start = (index = 0): RetainedCaptureStart => {
     const captureId = captures[index];
     if (!captureId) throw new Error("Missing capture ID");
@@ -159,7 +132,9 @@ function fixture() {
     );
   return {
     controller,
+    database,
     storage,
+    productStorage,
     admission,
     start,
     sendPage,
@@ -168,7 +143,7 @@ function fixture() {
     write,
     read,
     fence,
-    state: () => structuredClone(state),
+    state: () => structuredClone(legacyArchive(database)),
     alarm: () => alarmAt,
     now: (value: number) => {
       now = value;
@@ -251,7 +226,10 @@ describe("retained public import archive", () => {
     row.proposal.transaction.value = "2";
     expect((await f.sendPage(input, source)).status).toBe(400);
     expect(f.fence).toHaveBeenCalledExactlyOnceWith(input.captureId);
-    expect(f.read).not.toHaveBeenCalled();
+    expect(f.read.mock.calls.flat(2)).toEqual([
+      "retained-imports:index:v2",
+      `retained-imports:capture:${input.captureId}`,
+    ]);
     expect(f.write).not.toHaveBeenCalled();
     expect(f.state()?.proposals).toEqual([]);
   });
@@ -314,7 +292,11 @@ describe("retained public import archive", () => {
       proposal().safeTxHash,
       proposal().safeTxHash,
     ]);
-    const restarted = new RetainedImportController(f.storage, f.admission, () => started + 1000);
+    const restarted = new RetainedImportController(
+      f.productStorage,
+      f.admission,
+      () => started + 1000,
+    );
     const restored = retainedTransactionReadSchema.parse(
       await (
         await restarted.fetch(
@@ -505,16 +487,13 @@ describe("retained public import archive", () => {
       const held = new Promise<void>((resolve) => {
         releaseRead = resolve;
       });
-      const atomic = vi.spyOn(f.storage, "atomic").mockImplementationOnce(async (action) =>
-        action({
-          read: async () => {
-            markReading();
-            await held;
-            return f.storage.read();
-          },
-          write: f.write,
-        }),
-      );
+      let heldOnce = false;
+      f.database.beforeGet = async (keys) => {
+        if (heldOnce || !keys.includes("retained-imports:index:v2")) return;
+        heldOnce = true;
+        markReading();
+        await held;
+      };
       const control = new AbortController();
       const pending = f.controller.fetch(
         request(
@@ -528,7 +507,7 @@ describe("retained public import archive", () => {
       control.abort();
       releaseRead();
       const result = await pending;
-      atomic.mockRestore();
+      f.database.beforeGet = undefined;
       expect(result.ok).toBe(false);
       expect(f.write).toHaveBeenCalledTimes(writes);
       expect(f.state()).toEqual(before);
@@ -645,7 +624,7 @@ describe("retained public import archive", () => {
     expect(f.alarm()).toBeUndefined();
   });
 
-  it("cleans an expired matching reservation with one atomic evidence read", async () => {
+  it("cleans an expired matching reservation with bounded metadata reads", async () => {
     const f = fixture(),
       first = f.start();
     await f.begin(first);
@@ -655,8 +634,14 @@ describe("retained public import archive", () => {
     f.read.mockClear();
     const writes = f.write.mock.calls.length;
     expect(await f.controller.cleanupReservation(first, new AbortController().signal)).toBe(true);
-    expect(f.read).toHaveBeenCalledTimes(1);
-    expect(f.write).toHaveBeenCalledTimes(writes + 1);
+    expect(f.read).toHaveBeenCalledTimes(3);
+    expect(f.read.mock.calls.flat(2)).not.toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^retained-imports:(page|proposal|observations):/),
+      ]),
+    );
+    expect(f.write).toHaveBeenCalledTimes(writes);
+    expect(f.database.deletes).toHaveLength(1);
     expect(f.state()).toBeUndefined();
     expect(f.alarm()).toBeUndefined();
   });
@@ -698,10 +683,12 @@ describe("retained public import archive", () => {
     f.now(Date.parse(first.expiresAt));
     const before = f.state(),
       writes = f.write.mock.calls.length;
-    f.read.mockImplementationOnce(async () => {
+    let heldOnce = false;
+    f.database.beforeGet = async (keys) => {
+      if (heldOnce || !keys.includes("retained-imports:index:v2")) return;
+      heldOnce = true;
       control.abort(new Error("cleanup cancelled"));
-      return before;
-    });
+    };
     await expect(f.controller.cleanupReservation(first, control.signal)).rejects.toThrow(
       "cleanup cancelled",
     );
@@ -789,7 +776,7 @@ describe("retained public import archive", () => {
   it("requires fixed global admission and rejects invalid lifetimes without admitting storage", async () => {
     const f = fixture(),
       capture = f.start();
-    const denied = new RetainedImportController(f.storage, undefined, () => started);
+    const denied = new RetainedImportController(f.productStorage, undefined, () => started);
     expect((await denied.fetch(request("/internal/captures", capture))).status).toBe(429);
     expect(f.state()).toBeUndefined();
     expect(
@@ -860,7 +847,7 @@ describe("retained public import archive", () => {
       };
       const deadline = new AbortController();
       vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-      const controller = new RetainedImportController(f.storage, admission, () => started);
+      const controller = new RetainedImportController(f.productStorage, admission, () => started);
       const waiting = controller.fetch(request("/internal/captures", capture));
       await vi.waitFor(() => expect(admission.confirm).toHaveBeenCalledTimes(1));
       deadline.abort(new Error("deadline"));

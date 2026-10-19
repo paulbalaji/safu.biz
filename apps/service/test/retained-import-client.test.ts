@@ -19,16 +19,13 @@ import {
   type ImportJobRecord,
   type ImportJobStorage,
 } from "../src/import-job.js";
-import {
-  RetainedImportController,
-  type RetainedImportArchive,
-  type RetainedImportStorage,
-} from "../src/retained-imports.js";
+import { RetainedImportController } from "../src/retained-imports.js";
 import {
   retainedImportTransport,
   newRetainedImportCursor,
   type RetainedImportTransport,
 } from "../src/retained-import-client.js";
+import { memoryRetainedStorage, retainedCaptureRecords } from "./retained-import-storage-memory.js";
 
 const started = Date.parse("2026-10-17T00:00:00Z");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" } as const;
@@ -59,7 +56,7 @@ function held<T>() {
 function fixture(enabled = true) {
   let now = started;
   let job: ImportJobRecord | undefined;
-  let archived: RetainedImportArchive | undefined;
+  const { database: archiveDatabase, storage: archiveStorage } = memoryRetainedStorage();
   let alarmAt = now;
   const tasks: Promise<void>[] = [];
   const waitUntil = (task: Promise<void>) => {
@@ -91,25 +88,6 @@ function fixture(enabled = true) {
     clear: async () => {
       job = undefined;
     },
-  };
-  const archiveValues = {
-    read: async () => structuredClone(archived),
-    write: async (value: RetainedImportArchive | undefined) => {
-      archived = structuredClone(value);
-    },
-  };
-  const archiveStorage: RetainedImportStorage = {
-    captureFence: async (captureId) =>
-      structuredClone(archived?.captures.find((capture) => capture.captureId === captureId)),
-    nextExpiry: async () => {
-      const next = Math.min(
-        ...(archived?.captures.map((capture) => Date.parse(capture.expiresAt)) ?? []),
-      );
-      return Number.isFinite(next) ? next : undefined;
-    },
-    ...archiveValues,
-    atomic: (action) => action(archiveValues),
-    alarm: async () => {},
   };
   const archive = new RetainedImportController(
     archiveStorage,
@@ -233,7 +211,10 @@ function fixture(enabled = true) {
     },
     storage,
     transport,
-    archive: () => archived,
+    archive: () =>
+      archiveDatabase.records.size
+        ? { captures: retainedCaptureRecords(archiveDatabase) }
+        : undefined,
     job: () => job,
     fetcher,
     start,

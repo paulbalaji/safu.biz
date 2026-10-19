@@ -81,7 +81,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Back/Forward and failure cases. Global submitted-transaction references
       remain visible with their original account and network after switching;
       governance, automatic execution and the owned Anvil/Worker smoke passed.
-      Release and live verification remain pending in PR #103.
+      PR #103 passed all sixteen PR and main checks and deployed as Worker
+      `f095739d-fc44-479f-80f6-ec694bbc888a`. Live Chromium observed both loading
+      transitions, the three correctly scoped Safe reads and unchanged shell
+      nodes/geometry without stale amounts or nonce. Optional price/discovery
+      reads returned 429; their pacing and unavailable-state behavior are being
+      investigated separately. WebKit live switching remains pending.
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches
@@ -264,6 +269,13 @@ the 24 browser cases now include zero, dust and large native balances.
       interruption controls passed physical group/port/state cleanup. All 314
       mapped inputs stayed unchanged. Child awaited-SIGINT cleanup, V7 launcher
       orchestration, exact-main binding and remote billed CPU remain separate.
+      The targeted-storage correction now has fresh maximum-calldata and
+      distributed-metadata local runtime passes: 347 requests, 21 critical
+      operations, two persistent restarts and zero physical state after cleanup
+      for each profile. Both interruption campaigns passed, and independent
+      review confirmed the exact inputs. Reuse that runtime/workload only after
+      final-main source/compiler equality; refresh binding metadata and run both
+      fresh remote billed-CPU profiles. Default-off production remains unchanged.
 - [ ] Turn the owned-local standard `eth_simulateV1` investigation into a reviewed
       simulation capability milestone before choosing a production adapter. Nine
       pinned Anvil/Safe scenarios passed with exact response binding, genuine
@@ -888,8 +900,13 @@ the 24 browser cases now include zero, dust and large native balances.
       the two font responses matched the pinned bytes. Three affected fixture
       server campaigns also passed after serving local WOFF2 correctly. The cold
       font pair adds 141,356 bytes. Whole-hydration layout shifts were observed,
-      with no font-causal or performance improvement claim; live cache behavior
-      and release remain pending. This candidate is not deployed.
+      with no font-causal performance claim. PR #103 is deployed as Worker
+      `f095739d-fc44-479f-80f6-ec694bbc888a`; all sixteen PR and main checks passed.
+      Both production origins served exact font hashes and WOFF2 types, and four
+      live browser contexts confirmed font loading and dark/light persistence.
+      Stable font URLs revalidate: Chromium reported 300 transfer bytes per warm
+      font, while WebKit reported zero. Main JavaScript/CSS transferred zero warm
+      bytes in both engines. No Worker invocation or billing saving is inferred.
 - [ ] Refine the common styling with readable small type, consistent weights,
       focus/hover states and clearer interactive borders while preserving Safu's
       green/cream/lime identity. Fix undefined font tokens and hardcoded font
