@@ -73,6 +73,19 @@ for (const [label, mutated, pattern] of [
     workflow.replace("persist-credentials: false", "persist-credentials: true"),
     /checkout credential refusal/u,
   ],
+  [
+    "missing container temp assertion",
+    workflow.replace('        run: test "$RUNNER_TEMP" = /github/runner_temp\n', ""),
+    /container RUNNER_TEMP first step/u,
+  ],
+  [
+    "host runner temp upload path",
+    workflow.replace(
+      "path: /github/runner_temp/safu-playwright-container-evidence",
+      "path: ${{ runner.temp }}/safu-playwright-container-evidence",
+    ),
+    /container evidence upload path/u,
+  ],
 ]) {
   assert.throws(() => checkWorkflow(mutated, ci), pattern, label);
   controls += 1;

@@ -28,6 +28,7 @@ const canaryCommands = Object.freeze([
   'SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race/report.json" pnpm app:account-section-race',
 ]);
 const uploadArtifactSha = "ea165f8d65b6e75b540449e92b4886f43607fa02";
+const containerRunnerTemp = "/github/runner_temp";
 const finalManifestRefusal =
   "git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json";
 
@@ -62,6 +63,11 @@ function checkWorkflow(workflow, ci) {
   );
   assert.doesNotMatch(workflow, /\$\{\{\s*secrets\./u, "secret use refused");
   assert.doesNotMatch(workflow, /^\s+credentials:/mu, "registry credentials refused");
+  assert.match(
+    workflow,
+    /^    steps:\n      - name: Verify in-container runner temp\n        run: test "\$RUNNER_TEMP" = \/github\/runner_temp\n      - name: Check out source without persisted credentials$/mu,
+    "container RUNNER_TEMP first step",
+  );
   assert.equal(count(workflow, "pnpm install --frozen-lockfile"), 1, "one frozen install");
   assert.equal(
     count(workflow, "pnpm exec turbo run build --filter=@safu/app --cache local:rw"),
@@ -79,6 +85,17 @@ function checkWorkflow(workflow, ci) {
   assert.equal(count(workflow, "version: 12.11.2"), 1, "pnpm pin");
   assert.equal(count(workflow, 'SAFU_PNPM_VERSION: "12.11.2"'), 1, "pnpm verifier pin");
   assert.equal(count(workflow, "persist-credentials: false"), 1, "checkout credential refusal");
+  assert.equal(
+    count(workflow, `test "$RUNNER_TEMP" = ${containerRunnerTemp}`),
+    1,
+    "container RUNNER_TEMP assertion count",
+  );
+  assert.equal(
+    count(workflow, `path: ${containerRunnerTemp}/safu-playwright-container-evidence`),
+    1,
+    "container evidence upload path",
+  );
+  assert.doesNotMatch(workflow, /\$\{\{\s*runner\.temp\s*\}\}/u, "host runner temp refused");
   assert.equal(
     count(workflow, "playwright-container-inventory.mjs resolve-core"),
     2,

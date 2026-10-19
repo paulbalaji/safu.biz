@@ -52,7 +52,11 @@ Instead, the bounded verifier checks the exact project Playwright package and
 browser manifest, all five image browser directories and executables, and a
 complete `/ms-playwright` inventory before the build/tests. It rehashes the
 inventory afterward. Limits remain 8,192 entries, 512 MiB per file, 2 GiB
-total and 64 KiB hash reads; symlinks and special files fail.
+total and 64 KiB hash reads. Up to 256 relative symlinks with target text no
+longer than 256 bytes are recorded exactly when they resolve to regular files
+inside `/ms-playwright`; absolute, escaping, dangling, directory, special-file
+and cyclic links fail, and directory links are never traversed. Link-target
+bytes count toward the 2 GiB total.
 
 ## Root and Chromium sandbox comparison
 
@@ -108,6 +112,10 @@ available; a final completeness check still fails the job when any named source
 or all screenshots are absent. The staging directory is uploaded for one day
 with `actions/upload-artifact` v4.6.2 pinned
 to commit `ea165f8d65b6e75b540449e92b4886f43607fa02`; missing evidence is an error.
+The first job step requires the container's `RUNNER_TEMP` to be
+exactly `/github/runner_temp`, and the upload action reads the staged evidence
+from that same in-container path. It does not substitute the host runner's
+`${{ runner.temp }}` path.
 
 Depot documents GitHub Actions YAML compatibility and shows
 `actions/upload-artifact` in a Depot CI workflow. Its CI API and CLI both list

@@ -9,16 +9,19 @@ import {
   open,
   readdir,
   readFile,
+  readlink,
   realpath,
   rename,
   rm,
 } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const schema = "safu-playwright-container-inventory/v1";
 const limits = Object.freeze({
   maxEntries: 8_192,
   maxFileBytes: 512 * 1024 * 1024,
+  maxSymlinks: 256,
+  maxSymlinkTargetBytes: 256,
   maxTotalBytes: 2 * 1024 * 1024 * 1024,
   maxJsonBytes: 128 * 1024,
 });
@@ -122,6 +125,7 @@ async function inventoryTree(inputRoot) {
   assert(rootStat.isDirectory() && !rootStat.isSymbolicLink(), "browser root directory");
   const entries = [];
   let totalBytes = 0;
+  let symlinks = 0;
   async function visit(directory) {
     const names = (await readdir(directory)).toSorted();
     await names.reduce(async (previous, name) => {
@@ -130,7 +134,52 @@ async function inventoryTree(inputRoot) {
       const stat = await lstat(path);
       const itemPath = relative(root, path);
       assert(itemPath.length > 0 && !itemPath.startsWith(".."), "inventory relative path");
-      assert(!stat.isSymbolicLink(), `inventory symlink refused: ${itemPath}`);
+      if (stat.isSymbolicLink()) {
+        symlinks += 1;
+        assert(symlinks <= limits.maxSymlinks, "inventory symlink limit");
+        const target = await readlink(path);
+        const targetBytes = Buffer.byteLength(target);
+        assert(targetBytes > 0, `inventory symlink empty target: ${itemPath}`);
+        assert(
+          targetBytes <= limits.maxSymlinkTargetBytes,
+          `inventory symlink target length: ${itemPath}`,
+        );
+        assert(!isAbsolute(target), `inventory symlink absolute target refused: ${itemPath}`);
+        const lexicalTarget = resolve(dirname(path), target);
+        assert(
+          lexicalTarget.startsWith(`${root}${sep}`),
+          `inventory symlink target outside root: ${itemPath}`,
+        );
+        let resolvedTarget;
+        try {
+          resolvedTarget = await realpath(path);
+        } catch {
+          assert.fail(`inventory symlink target unresolved: ${itemPath}`);
+        }
+        assert(
+          resolvedTarget.startsWith(`${root}${sep}`),
+          `inventory symlink resolved target outside root: ${itemPath}`,
+        );
+        const targetStat = await lstat(resolvedTarget);
+        assert(targetStat.isFile(), `inventory symlink target must be a regular file: ${itemPath}`);
+        const after = await lstat(path);
+        assert(after.isSymbolicLink(), `inventory symlink changed type: ${itemPath}`);
+        assert.equal(after.dev, stat.dev, `inventory symlink changed device: ${itemPath}`);
+        assert.equal(after.ino, stat.ino, `inventory symlink changed inode: ${itemPath}`);
+        assert.equal(after.size, stat.size, `inventory symlink changed size: ${itemPath}`);
+        assert.equal(await readlink(path), target, `inventory symlink target changed: ${itemPath}`);
+        totalBytes += targetBytes;
+        assert(totalBytes <= limits.maxTotalBytes, "inventory total bytes");
+        entries.push({
+          path: itemPath,
+          kind: "symlink",
+          target,
+          bytes: targetBytes,
+          mode: stat.mode & 0o777,
+        });
+        assert(entries.length <= limits.maxEntries, "inventory entry limit");
+        return;
+      }
       entries.push({ path: itemPath, kind: stat.isDirectory() ? "directory" : "file" });
       assert(entries.length <= limits.maxEntries, "inventory entry limit");
       if (stat.isDirectory()) {
@@ -256,11 +305,59 @@ function parseInventory(value) {
   const inventory = strictObject(record.inventory, ["entries", "totalBytes"], "file inventory");
   assert(Array.isArray(inventory.entries), "inventory entries array");
   assert(inventory.entries.length <= limits.maxEntries, "stored inventory entry limit");
+  let storedBytes = 0;
+  let storedSymlinks = 0;
+  for (const entry of inventory.entries) {
+    assert(entry !== null && typeof entry === "object" && !Array.isArray(entry), "entry object");
+    assert(typeof entry.path === "string" && entry.path.length > 0, "entry path");
+    assert(!isAbsolute(entry.path), "entry path relative");
+    assert(!entry.path.split(/[\\/]/u).includes(".."), "entry path traversal");
+    if (entry.kind === "directory") {
+      strictObject(entry, ["path", "kind"], "directory entry");
+      continue;
+    }
+    if (entry.kind === "file") {
+      strictObject(entry, ["path", "kind", "bytes", "mode", "sha256"], "file entry");
+      assert(
+        Number.isSafeInteger(entry.bytes) && entry.bytes >= 0 && entry.bytes <= limits.maxFileBytes,
+        "stored file bytes",
+      );
+      assert(
+        Number.isSafeInteger(entry.mode) && entry.mode >= 0 && entry.mode <= 0o777,
+        "file mode",
+      );
+      assert.match(entry.sha256, /^[0-9a-f]{64}$/u, "file SHA-256");
+      storedBytes += entry.bytes;
+      continue;
+    }
+    assert.equal(entry.kind, "symlink", "entry kind");
+    strictObject(entry, ["path", "kind", "target", "bytes", "mode"], "symlink entry");
+    assert(typeof entry.target === "string" && entry.target.length > 0, "symlink target");
+    assert(!isAbsolute(entry.target), "stored symlink target relative");
+    const targetBytes = Buffer.byteLength(entry.target);
+    assert(targetBytes <= limits.maxSymlinkTargetBytes, "stored symlink target length");
+    assert.equal(entry.bytes, targetBytes, "stored symlink target bytes");
+    assert(
+      Number.isSafeInteger(entry.mode) && entry.mode >= 0 && entry.mode <= 0o777,
+      "symlink mode",
+    );
+    storedSymlinks += 1;
+    assert(storedSymlinks <= limits.maxSymlinks, "stored symlink limit");
+    storedBytes += entry.bytes;
+  }
+  const paths = inventory.entries.map((entry) => entry.path);
+  assert.deepEqual(
+    paths,
+    paths.toSorted((a, b) => a.localeCompare(b)),
+    "inventory entry order",
+  );
+  assert.equal(new Set(paths).size, paths.length, "inventory entry paths unique");
   assert(
     Number.isSafeInteger(inventory.totalBytes) && inventory.totalBytes >= 0,
     "stored total bytes",
   );
   assert(inventory.totalBytes <= limits.maxTotalBytes, "stored inventory total bound");
+  assert.equal(inventory.totalBytes, storedBytes, "stored inventory byte ledger");
   return record;
 }
 
@@ -358,7 +455,7 @@ async function main(argv) {
   const record =
     options.mode === "create" ? await createInventory(options) : await verifyInventory(options);
   process.stdout.write(
-    `${JSON.stringify({ schema: record.schema, files: record.inventory.entries.filter((entry) => entry.kind === "file").length, bytes: record.inventory.totalBytes })}\n`,
+    `${JSON.stringify({ schema: record.schema, files: record.inventory.entries.filter((entry) => entry.kind === "file").length, symlinks: record.inventory.entries.filter((entry) => entry.kind === "symlink").length, bytes: record.inventory.totalBytes })}\n`,
   );
 }
 

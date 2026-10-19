@@ -21,6 +21,8 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble-amd64@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7
     steps:
+      - name: Verify in-container runner temp
+        run: test "$RUNNER_TEMP" = /github/runner_temp
       - name: Check out source without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -82,7 +84,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: safu-playwright-container-canary-evidence
-          path: ${{ runner.temp }}/safu-playwright-container-evidence
+          path: /github/runner_temp/safu-playwright-container-evidence
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
