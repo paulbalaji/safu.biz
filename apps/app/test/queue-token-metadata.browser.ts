@@ -1,3 +1,4 @@
+import { waitForResponseFinished } from "./response-settlement-fixture.js";
 import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import assert from "node:assert/strict";
@@ -375,7 +376,10 @@ try {
                   await page.getByTestId("account-overview").filter({ hasText: other }).waitFor();
                   const response = await discovery;
                   assert.equal(response.status(), 200);
-                  assert.equal(await response.finished(), null);
+                  assert.equal(
+                    await waitForResponseFinished(response, "queue token destination discovery"),
+                    null,
+                  );
                   await page
                     .getByTestId("token-discovery-status")
                     .filter({ hasText: "No additional assets found." })
@@ -420,7 +424,10 @@ try {
                   assert.ok(discovery);
                   const response = await discovery;
                   assert.equal(response.status(), 200);
-                  assert.equal(await response.finished(), null);
+                  assert.equal(
+                    await waitForResponseFinished(response, "queue token destination discovery"),
+                    null,
+                  );
                   await page
                     .getByTestId("token-discovery-status")
                     .filter({ hasText: "No additional assets found." })

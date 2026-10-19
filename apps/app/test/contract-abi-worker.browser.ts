@@ -1,3 +1,4 @@
+import { waitForResponseFinished } from "./response-settlement-fixture.js";
 import {
   revealDecodingOptions,
   revealExactTransactionFields,
@@ -67,7 +68,7 @@ async function observeUnavailableTokenIndex(page: Page, input: ContractAbiWorker
         );
       });
       assert.equal(response.status(), 502);
-      assert.equal(await response.finished(), null);
+      assert.equal(await waitForResponseFinished(response, "contract ABI token discovery"), null);
       assert.deepEqual(failures, []);
       assert.deepEqual(observed, [input.safe]);
       await page.getByTestId("token-discovery-error").waitFor();

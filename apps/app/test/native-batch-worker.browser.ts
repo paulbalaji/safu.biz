@@ -1,3 +1,4 @@
+import { waitForResponseFinished } from "./response-settlement-fixture.js";
 import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
@@ -530,7 +531,13 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
         (await page.getByTestId("account-overview").textContent())?.includes(input.otherSafe),
       );
       const discoveryResponse = await discovery;
-      assert.equal(await discoveryResponse.finished(), null);
+      assert.equal(
+        await waitForResponseFinished(
+          discoveryResponse,
+          "native batch destination token discovery",
+        ),
+        null,
+      );
       await page
         .getByTestId("token-discovery-error")
         .filter({ hasText: "Token suggestions are unavailable." })
