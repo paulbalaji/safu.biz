@@ -1286,10 +1286,14 @@ try {
               recoveredSuggestions.map(async ([token, balance]) => {
                 const row = suggestion(page, token);
                 assert.equal(await row.count(), 1, `Recovery renders suggestion ${token} once`);
-                const visibleBalance = row.getByTestId("suggested-token-balance");
-                await visibleBalance.filter({ hasText: balance }).waitFor();
+                await row
+                  .getByText("Reading token…", { exact: true })
+                  .waitFor({ state: "detached" });
+                const balanceNode = row.getByTestId("suggested-token-balance");
+                // Mobile previews intentionally hide later rows; settlement still occurs in the DOM.
+                await balanceNode.filter({ hasText: balance }).waitFor({ state: "attached" });
                 assert.equal(
-                  await visibleBalance.evaluate((element) => element.firstChild?.textContent),
+                  await balanceNode.evaluate((element) => element.firstChild?.textContent),
                   balance,
                   `Recovered suggestion ${token} shows the exact primary balance`,
                 );
@@ -1348,6 +1352,8 @@ try {
             await page
               .getByText("Partial value · more assets may be available", { exact: true })
               .waitFor();
+            for (const [token] of recoveredSuggestions)
+              assert.equal(await suggestion(page, token).isVisible(), true);
             await page.screenshot({
               path: resolve(output, `${engine}-prices-discovery-busy-recovered-1280.png`),
               fullPage: true,
