@@ -1,9 +1,44 @@
 @font-face {
-  font-family: "Geist Sans";
-  src: url("/fonts/geist-sans.woff2") format("woff2");
+  font-family: "Manrope";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 200 800;
   font-display: swap;
+  src: url(/fonts/manrope-latin-ext.woff2) format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url(/fonts/manrope-latin.woff2) format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url(/fonts/space-grotesk-latin-ext.woff2) format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url(/fonts/space-grotesk-latin.woff2) format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
   font-family: "Geist Mono";
@@ -135,8 +170,12 @@
   --inverse-text: #102018;
   --selection-border: #d6f28f;
   --surface-hover-gentle: #203128;
-  --sans: "Geist Sans", Arial, Helvetica, sans-serif;
+  --sans: "Manrope", Arial, Helvetica, sans-serif;
+  --display: "Space Grotesk", "Manrope", Arial, sans-serif;
   --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --radius-chip: 6px;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -288,6 +327,9 @@ button:disabled {
 a {
   color: inherit;
 }
+dialog {
+  border-radius: var(--radius-panel);
+}
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -303,17 +345,22 @@ h3,
 p {
   margin-top: 0;
 }
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+}
 h1 {
   font-size: 36px;
   line-height: 1.13;
-  letter-spacing: -0.038em;
+  letter-spacing: -0.025em;
   font-weight: 560;
   margin-bottom: 12px;
 }
 h2 {
   font-size: 19px;
   font-weight: 560;
-  letter-spacing: -0.018em;
+  letter-spacing: -0.012em;
 }
 h3 {
   font-size: 14px;
@@ -367,13 +414,14 @@ button {
   padding: 0 32px;
 }
 .brand {
+  font-family: var(--display);
   display: flex;
   gap: 8px;
   align-items: center;
   text-decoration: none;
   font-weight: 640;
   font-size: 33px;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.04em;
 }
 .brand img {
   margin-right: 3px;
@@ -395,6 +443,7 @@ button {
   text-decoration: none;
 }
 .theme-toggle {
+  border-radius: var(--radius-control);
   display: inline-grid;
   place-items: center;
   width: 38px;
@@ -412,6 +461,7 @@ button {
   background: var(--header-control-hover);
 }
 .wallet-button {
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -575,6 +625,7 @@ button {
   margin: 8px 0 36px;
 }
 .button {
+  border-radius: var(--radius-control);
   min-height: 45px;
   display: inline-flex;
   align-items: center;
@@ -714,6 +765,7 @@ button {
     background 0.15s;
 }
 .saved-safe-card > .safe-icon {
+  border-radius: var(--radius-control);
   width: 36px;
   height: 36px;
   font-size: 16px;
@@ -765,6 +817,7 @@ button {
   font-size: 29px;
 }
 .chain-tag {
+  border-radius: var(--radius-chip);
   display: inline-block;
   padding: 5px 8px;
   font-size: 10px;
@@ -831,7 +884,7 @@ textarea {
   color: var(--ink);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
-  border-radius: 0;
+  border-radius: var(--radius-control);
   padding: 13px;
   font-size: 13px;
   outline-offset: 2px;
@@ -2258,7 +2311,7 @@ summary {
 .review-approval-status {
   margin: -10px 0 28px;
   color: var(--muted);
-  font: 11px/1.8 var(--mono);
+  font: 12px/1.6 var(--sans);
   overflow-wrap: anywhere;
 }
 .owner-approval-disclosure {
@@ -2389,6 +2442,7 @@ summary {
   margin-block: 8px 2px;
 }
 .account-navigation > :is(button, a) {
+  border-radius: var(--radius-control);
   text-decoration: none;
   display: flex;
   align-items: center;
@@ -2409,7 +2463,7 @@ summary {
   margin-left: auto;
   background: var(--inverse-bg);
   color: var(--inverse-accent);
-  border-radius: 3px;
+  border-radius: var(--radius-chip);
   padding: 2px 5px;
   font: 10px/1.4 var(--mono);
 }
@@ -2833,7 +2887,7 @@ summary {
     align-items: center;
   }
   .account-workspace > [data-testid="account-section"]:has(.overview-workspace) > .mobile-home {
-    margin: 0 0 8px;
+    margin: 0;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
@@ -2842,7 +2896,7 @@ summary {
   .account-workspace
     > [data-testid="account-section"]:has(.overview-workspace)
     > .account-page-heading {
-    margin: 0 0 8px;
+    margin: 0;
     min-height: 44px;
   }
   .account-workspace

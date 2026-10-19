@@ -1087,6 +1087,7 @@ function ScopedSafeActivity({
                           proposal={row.proposal}
                           functionEvidence={functionEvidence.get(activityEvidenceKey(row.proposal))}
                           currency={currency?.chainId === scope.chainId ? currency : undefined}
+                          tokenSnapshots={tokenSnapshots}
                         />
                         <section className="transaction-approval-candidates">
                           <TransactionTimeline
@@ -1148,7 +1149,7 @@ function ScopedSafeActivity({
                                   {approvalGroups(row.approvalCandidates).size}
                                 </span>
                               </h3>
-                              <p>Imported signatures. Verified in Review.</p>
+                              <p>Imported signature candidates. Verification happens in Review.</p>
                               {[...approvalGroups(row.approvalCandidates)].map(
                                 ([owner, candidates]) => (
                                   <details

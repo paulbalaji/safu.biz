@@ -80,6 +80,57 @@ describe("offline imported calldata details", () => {
     expect(JSON.stringify(proposal)).toBe(original);
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it("uses matching observed token metadata while retaining exact transfer base units", () => {
+    const quantity = 22_384_558n;
+    const proposal = make(`0xa9059cbb${addressWord}${word(quantity)}`);
+    const snapshot = {
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      token: proposal.transaction.to,
+      blockNumber: "123",
+      blockHash: `0x${"44".repeat(32)}`,
+      balance: "1",
+      decimals: 3,
+      symbol: "HYPER",
+    } as const;
+    const markup = renderToStaticMarkup(
+      <SafeActivityDetails id="details" proposal={proposal} tokenSnapshots={[snapshot]} />,
+    );
+
+    expect(markup).toContain('data-testid="explanation-observed-token-amount"');
+    expect(markup).toContain("22,384.558 HYPER");
+    expect(markup).toContain("Observed token symbol and decimals");
+    expect(markup).toContain("<summary>Exact base units");
+    expect(markup).toContain(`>${quantity}</code>`);
+
+    const foreign = renderToStaticMarkup(
+      <SafeActivityDetails
+        id="foreign"
+        proposal={proposal}
+        tokenSnapshots={[{ ...snapshot, safe: recipient }]}
+      />,
+    );
+    expect(foreign).not.toContain("HYPER");
+    expect(foreign).not.toContain('data-testid="explanation-observed-token-amount"');
+    expect(foreign).toContain("Quantity (base units)");
+    expect(foreign).toContain(`>${quantity}</code>`);
+  });
+  it("keeps full Review addresses and discloses exact Activity addresses", () => {
+    const explanation = decodeProposal(make());
+    const review = renderToStaticMarkup(<TransactionExplanation explanation={explanation} />);
+    const activity = renderToStaticMarkup(
+      <TransactionExplanation explanation={explanation} variant="activity" />,
+    );
+
+    expect(review).toContain(`<code>${target}</code>`);
+    expect(review).toContain(`<code>${recipient}</code>`);
+    expect(review).not.toContain('class="explanation-address"');
+    for (const address of [target, recipient]) {
+      expect(activity).toContain(`aria-label="Show full address for ${address}"`);
+      expect(activity).toContain(`${address.slice(0, 6)}…${address.slice(-4)}`);
+      expect(activity).toContain(`<code>${address}</code>`);
+    }
+  });
   it("refuses a replaced same-hash proposal while preserving its actual raw fields", () => {
     const original = make();
     expect(render(original)).toContain("Transfer call");

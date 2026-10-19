@@ -167,11 +167,13 @@
   border-bottom-color: var(--ink);
 }
 .safe-activity-tabs > button > span {
+  border-radius: var(--radius-chip);
   padding: 2px 6px;
   background: var(--surface-highlight);
   font: 11px/1.5 var(--mono);
 }
 .history-filter {
+  border-radius: var(--radius-panel);
   display: grid;
   grid-template-columns: max-content minmax(180px, 1fr) max-content max-content;
   align-items: end;
@@ -388,6 +390,7 @@
   gap: 10px 12px;
   padding: 10px 12px;
   border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
 }
 .safe-activity-transactions .safe-activity-list > li[data-kind="history"] {
   grid-template-columns: minmax(0, 1fr) 44px;
@@ -534,6 +537,7 @@
 @container (min-width: 800px) {
   .safe-activity-expanded.has-approvals {
     grid-template-columns: minmax(0, 1fr) minmax(210px, 0.38fr);
+    align-items: start;
   }
   .safe-activity-expanded.has-approvals .transaction-approval-candidates {
     border-top: 0;
@@ -605,9 +609,13 @@
 }
 
 /* Audit controls own their layout; approval-file styles must not stretch them. */
-.safe-activity-expanded .transaction-timeline summary {
+.safe-activity-expanded .transaction-timeline-more > summary,
+.safe-activity-expanded .transaction-timeline-hash > summary {
   min-height: 44px;
   align-content: center;
+}
+.safe-activity-expanded .transaction-timeline-actor > summary {
+  min-height: 44px;
 }
 .safe-activity-row-actions {
   display: flex;

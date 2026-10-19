@@ -25,10 +25,11 @@ export function TransactionTimeline({
   const heading = useId();
   const events = transactionTimeline(input);
   function event(entry: TimelineEvent) {
-    const compactActorDetail =
-      compact &&
+    const routineActorDetail =
       entry.actor !== undefined &&
-      (entry.detail === "Source record" || entry.detail === "Signature checked");
+      (entry.detail === "Source record" ||
+        entry.detail === "Signature checked" ||
+        entry.detail === "Check in Review");
     const ownLabel =
       entry.ownApproval && entry.actor
         ? `Owner signature verified for ${entry.actor.slice(0, 6)}…${entry.actor.slice(-4)}.`
@@ -56,7 +57,30 @@ export function TransactionTimeline({
         </span>
         <div className="transaction-timeline-content">
           <div className="transaction-timeline-title">
-            <h3 aria-label={ownLabel}>{entry.label}</h3>
+            <div className="transaction-timeline-heading">
+              <h3 aria-label={ownLabel}>{entry.label}</h3>
+              {entry.actor && (
+                <details className="transaction-timeline-actor" title={entry.actor}>
+                  <summary aria-label={`Show full address for ${entry.actor}`}>
+                    <AddressIdentity
+                      chainId={input.proposal.chainId}
+                      address={entry.actor}
+                      compact
+                    />
+                    <Icon name="chevronDown" size={12} />
+                  </summary>
+                  <code>{entry.actor}</code>
+                  {routineActorDetail && (
+                    <small
+                      className="transaction-timeline-actor-detail"
+                      data-testid={compact ? "compact-timeline-provenance" : "timeline-provenance"}
+                    >
+                      {entry.detail}
+                    </small>
+                  )}
+                </details>
+              )}
+            </div>
             {entry.date.kind === "known" ? (
               <time
                 dateTime={entry.date.iso}
@@ -70,24 +94,7 @@ export function TransactionTimeline({
               </small>
             )}
           </div>
-          {entry.actor && (
-            <details className="transaction-timeline-actor" title={entry.actor}>
-              <summary aria-label={`Show full address for ${entry.actor}`}>
-                <AddressIdentity chainId={input.proposal.chainId} address={entry.actor} compact />
-                <Icon name="chevronDown" size={12} />
-              </summary>
-              <code>{entry.actor}</code>
-              {compactActorDetail && (
-                <small
-                  className="transaction-timeline-actor-detail"
-                  data-testid="compact-timeline-provenance"
-                >
-                  {entry.detail}
-                </small>
-              )}
-            </details>
-          )}
-          {entry.detail && !compactActorDetail && (
+          {entry.detail && !routineActorDetail && (
             <small className="transaction-timeline-detail">{entry.detail}</small>
           )}
           {entry.transactionHash && (

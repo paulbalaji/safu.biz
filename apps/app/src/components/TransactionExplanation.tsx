@@ -29,6 +29,7 @@ interface Props extends NestedEvidenceProps {
   allowLookups?: boolean;
   compact?: boolean;
   variant?: "review" | "activity";
+  observedTokenAmount?: string | undefined;
 }
 
 function nativeValue(value: string, currency: NativeCurrency | undefined) {
@@ -82,14 +83,41 @@ function argumentLabel(argument: Argument, signature: string, index: number) {
   return labels[argument.name] ?? argument.name;
 }
 
+function AddressValue({
+  chainId,
+  address,
+  disclose,
+}: {
+  chainId: number;
+  address: string;
+  disclose: boolean;
+}) {
+  if (!disclose) return <AddressIdentity chainId={chainId} address={address} />;
+  return (
+    <details className="explanation-address">
+      <summary aria-label={`Show full address for ${address}`}>
+        <AddressIdentity chainId={chainId} address={address} compact />
+        <Icon name="chevronDown" size={12} />
+      </summary>
+      <div>
+        <AddressIdentity chainId={chainId} address={address} />
+      </div>
+    </details>
+  );
+}
+
 function ArgumentValue({
   value,
   type,
   chainId,
+  observedTokenAmount,
+  discloseAddresses,
 }: {
   value: Argument["value"];
   type: Argument["type"];
   chainId: number;
+  observedTokenAmount?: string | undefined;
+  discloseAddresses: boolean;
 }) {
   if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
   if (typeof value !== "string")
@@ -100,7 +128,7 @@ function ArgumentValue({
           {value.map((item, index) => (
             <li key={`${index}:${item}`}>
               {type === "address[]" && typeof item === "string" ? (
-                <AddressIdentity chainId={chainId} address={item} />
+                <AddressValue chainId={chainId} address={item} disclose={discloseAddresses} />
               ) : (
                 <code>{item}</code>
               )}
@@ -116,24 +144,61 @@ function ArgumentValue({
         <code>{value}</code>
       </details>
     );
+  if (observedTokenAmount !== undefined)
+    return (
+      <span className="explanation-observed-token-amount">
+        <strong data-testid="explanation-observed-token-amount">{observedTokenAmount}</strong>
+        <details>
+          <summary>
+            Exact base units <Icon name="chevronDown" size={12} />
+          </summary>
+          <code>{value}</code>
+          <small>Observed token symbol and decimals</small>
+        </details>
+      </span>
+    );
   return type === "address" ? (
-    <AddressIdentity chainId={chainId} address={value} />
+    <AddressValue chainId={chainId} address={value} disclose={discloseAddresses} />
   ) : (
     <code>{value}</code>
   );
 }
 
-function CandidateArguments({ candidate, chainId }: { candidate: Candidate; chainId: number }) {
+function CandidateArguments({
+  candidate,
+  chainId,
+  observedTokenAmount,
+  discloseAddresses,
+}: {
+  candidate: Candidate;
+  chainId: number;
+  observedTokenAmount?: string | undefined;
+  discloseAddresses: boolean;
+}) {
   return (
     <dl className="explanation-arguments">
-      {candidate.arguments.map((argument, index) => (
-        <div key={`${index}:${argument.name}`}>
-          <dt>{argumentLabel(argument, candidate.signature, index)}</dt>
-          <dd>
-            <ArgumentValue value={argument.value} type={argument.type} chainId={chainId} />
-          </dd>
-        </div>
-      ))}
+      {candidate.arguments.map((argument, index) => {
+        const displayAmount =
+          candidate.signature === "transfer(address,uint256)" && index === 1
+            ? observedTokenAmount
+            : undefined;
+        return (
+          <div key={`${index}:${argument.name}`}>
+            <dt>
+              {displayAmount ? "Quantity" : argumentLabel(argument, candidate.signature, index)}
+            </dt>
+            <dd>
+              <ArgumentValue
+                value={argument.value}
+                type={argument.type}
+                chainId={chainId}
+                observedTokenAmount={displayAmount}
+                discloseAddresses={discloseAddresses}
+              />
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -229,6 +294,7 @@ function CallDetails({
   activity = false,
   nestedEvidence,
   onNestedContract,
+  observedTokenAmount,
 }: NestedEvidenceProps & {
   call: Call;
   currency: NativeCurrency | undefined;
@@ -237,6 +303,7 @@ function CallDetails({
   allowLookups: boolean;
   compact?: boolean;
   activity?: boolean;
+  observedTokenAmount?: string | undefined;
 }) {
   const nested = nestedEvidence?.get(nestedCallEvidenceKey(explanation, call));
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
@@ -272,7 +339,7 @@ function CallDetails({
         <div>
           <dt>Target</dt>
           <dd>
-            <AddressIdentity chainId={explanation.chainId} address={call.to} />
+            <AddressValue chainId={explanation.chainId} address={call.to} disclose={activity} />
           </dd>
         </div>
         {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (
@@ -289,7 +356,14 @@ function CallDetails({
             : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}
         </p>
       )}
-      {commonArguments && <CandidateArguments candidate={first} chainId={explanation.chainId} />}
+      {commonArguments && (
+        <CandidateArguments
+          candidate={first}
+          chainId={explanation.chainId}
+          observedTokenAmount={call.path.length === 0 ? observedTokenAmount : undefined}
+          discloseAddresses={activity}
+        />
+      )}
       {first?.signature === "setApprovalForAll(address,bool)" && (
         <p className="explanation-evidence">
           For ERC-721 or ERC-1155, this {first.arguments[1]?.value === true ? "enables" : "revokes"}{" "}
@@ -336,7 +410,11 @@ function CallDetails({
                 <span>{candidate.standard} candidate</span>
                 <code>{candidate.signature}</code>
                 {!commonArguments && (
-                  <CandidateArguments candidate={candidate} chainId={explanation.chainId} />
+                  <CandidateArguments
+                    candidate={candidate}
+                    chainId={explanation.chainId}
+                    discloseAddresses={activity}
+                  />
                 )}
               </li>
             ))}
@@ -406,6 +484,7 @@ export function TransactionExplanation({
   variant = "review",
   nestedEvidence,
   onNestedContract,
+  observedTokenAmount,
 }: Props) {
   const call = explanation.root;
   const activity = variant === "activity";
@@ -454,6 +533,7 @@ export function TransactionExplanation({
         onNestedContract={onNestedContract}
         compact={compact}
         activity={activity}
+        observedTokenAmount={observedTokenAmount}
       />
       {!activity && (
         <p className="explanation-footnote">

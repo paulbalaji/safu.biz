@@ -3,6 +3,7 @@
   padding: 14px;
   border: 1px solid var(--line);
   background: var(--paper);
+  border-radius: var(--radius-panel, 12px);
 }
 .transaction-timeline > header {
   display: flex;
@@ -58,7 +59,14 @@
   justify-content: space-between;
   gap: 3px 8px;
 }
-.transaction-timeline .transaction-timeline-title > h3 {
+.transaction-timeline-heading {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.transaction-timeline .transaction-timeline-heading > h3 {
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
@@ -78,6 +86,7 @@
 }
 .transaction-timeline .address-identity code {
   font-size: 11px;
+  white-space: nowrap;
 }
 .transaction-timeline-detail {
   display: block;
@@ -143,6 +152,9 @@
   overflow-wrap: anywhere;
   font-size: 11px;
   padding: 4px 0;
+}
+.transaction-timeline-actor > code {
+  user-select: all;
 }
 .transaction-timeline-actor[open] > summary > .ui-icon {
   transform: rotate(180deg);

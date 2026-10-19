@@ -70,7 +70,12 @@ const server = createServer(async (request, response) => {
     const file = resolve(
       dist,
       path.startsWith("/assets/") ||
-        path === "/fonts/geist-sans.woff2" ||
+        [
+          "/fonts/manrope-latin.woff2",
+          "/fonts/manrope-latin-ext.woff2",
+          "/fonts/space-grotesk-latin.woff2",
+          "/fonts/space-grotesk-latin-ext.woff2",
+        ].includes(path) ||
         path === "/fonts/geist-mono.woff2"
         ? `.${path}`
         : "index.html",

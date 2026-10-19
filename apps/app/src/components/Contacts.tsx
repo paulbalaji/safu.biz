@@ -143,7 +143,7 @@ export function Contacts({
       )}
       <div className="contacts-list-heading">
         <div>
-          <h3>Contacts</h3>
+          <h2>Saved contacts</h2>
           <span className="muted">
             {contacts.length} of {MAX_CONTACTS_PER_CHAIN}
           </span>
@@ -158,59 +158,61 @@ export function Contacts({
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      {matching.length === 0 ? (
-        <p className="contacts-empty" data-testid="contacts-empty">
-          {contacts.length === 0
-            ? "No contacts saved on this chain."
-            : "No contacts match this search."}
-        </p>
-      ) : (
-        <ul className="contacts-list">
-          {matching.map((contact) => (
-            <li key={contact.address} data-testid="contact-row">
-              <div>
-                <strong>{contact.name}</strong>
-                <code>{contact.address}</code>
-              </div>
-              <div className="contact-row-actions">
-                <button
-                  type="button"
-                  className="text-button"
-                  data-testid="edit-contact"
-                  onClick={() => {
-                    setEditing(contact);
-                    setDraft({ name: contact.name, address: contact.address });
-                    setError(undefined);
-                    requestAnimationFrame(() => addName.current?.focus());
-                  }}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="text-button remove-button"
-                  data-testid="remove-contact"
-                  onClick={() => {
-                    setError(undefined);
-                    try {
-                      book.remove(contact);
-                      if (editing?.address === contact.address) {
-                        setEditing(undefined);
-                        setDraft(emptyDraft);
-                      }
+      <div className="contacts-list-surface">
+        {matching.length === 0 ? (
+          <p className="contacts-empty" data-testid="contacts-empty">
+            {contacts.length === 0
+              ? "No contacts saved on this chain."
+              : "No contacts match this search."}
+          </p>
+        ) : (
+          <ul className="contacts-list">
+            {matching.map((contact) => (
+              <li key={contact.address} data-testid="contact-row">
+                <div>
+                  <strong>{contact.name}</strong>
+                  <code>{contact.address}</code>
+                </div>
+                <div className="contact-row-actions">
+                  <button
+                    type="button"
+                    className="text-button"
+                    data-testid="edit-contact"
+                    onClick={() => {
+                      setEditing(contact);
+                      setDraft({ name: contact.name, address: contact.address });
+                      setError(undefined);
                       requestAnimationFrame(() => addName.current?.focus());
-                    } catch (failure) {
-                      message(failure);
-                    }
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button remove-button"
+                    data-testid="remove-contact"
+                    onClick={() => {
+                      setError(undefined);
+                      try {
+                        book.remove(contact);
+                        if (editing?.address === contact.address) {
+                          setEditing(undefined);
+                          setDraft(emptyDraft);
+                        }
+                        requestAnimationFrame(() => addName.current?.focus());
+                      } catch (failure) {
+                        message(failure);
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

@@ -74,6 +74,67 @@
   font: inherit;
   overflow-wrap: anywhere;
 }
+.explanation-observed-token-amount {
+  display: grid;
+  gap: 3px;
+}
+.explanation-observed-token-amount > strong {
+  font: inherit;
+  font-weight: 600;
+}
+.explanation-observed-token-amount > details > small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font: 10px/1.5 var(--sans);
+}
+.explanation-observed-token-amount > details {
+  margin-top: 2px;
+}
+.explanation-observed-token-amount > details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  list-style: none;
+}
+.explanation-observed-token-amount > details > summary::-webkit-details-marker {
+  display: none;
+}
+.explanation-observed-token-amount > details[open] > summary > .ui-icon {
+  transform: rotate(180deg);
+}
+.explanation-observed-token-amount > details > code {
+  display: block;
+  padding-top: 4px;
+  user-select: all;
+}
+.explanation-address > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  list-style: none;
+}
+.explanation-address > summary::-webkit-details-marker {
+  display: none;
+}
+.explanation-address > summary > .ui-icon {
+  flex: 0 0 auto;
+  transition: transform 120ms ease;
+}
+.explanation-address[open] > summary > .ui-icon {
+  transform: rotate(180deg);
+}
+.explanation-address > div {
+  margin-top: 3px;
+}
+.explanation-address .address-identity {
+  min-width: 0;
+}
+.explanation-address .address-identity code {
+  overflow-wrap: anywhere;
+}
 .explanation-evidence {
   font-size: 11px;
   color: var(--muted);
@@ -360,7 +421,7 @@
 @container (max-width: 360px) {
   .activity-explanation .explanation-call-fields > div,
   .activity-explanation .explanation-arguments > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 8px;
   }
 }

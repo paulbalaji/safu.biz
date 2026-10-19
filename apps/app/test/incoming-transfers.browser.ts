@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, relative, resolve } from "node:path";
+import { dirname, extname, relative, resolve } from "node:path";
 import { chromium, webkit, type Page, type Route } from "playwright";
 import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
 import { contractAbiEvidenceSchema, createProposal, normalizeContractAbi } from "@safu/core";
@@ -15,6 +15,8 @@ import { safeImportPageSchema, safeImportRowSchema } from "@safu/core/safe-impor
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
+const reportPath = process.env.SAFU_INCOMING_TRANSFERS_REPORT;
+const screenshotDirectory = reportPath ? dirname(resolve(reportPath)) : "/tmp";
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
 const sender = "0x2222222222222222222222222222222222222222";
 // Keep relative source dates and job TTLs on the native clock in every document.
@@ -285,7 +287,12 @@ const server = createServer(async (request, response) => {
     const file = resolve(
       dist,
       pathname.startsWith("/assets/") ||
-        pathname === "/fonts/geist-sans.woff2" ||
+        [
+          "/fonts/manrope-latin.woff2",
+          "/fonts/manrope-latin-ext.woff2",
+          "/fonts/space-grotesk-latin.woff2",
+          "/fonts/space-grotesk-latin-ext.woff2",
+        ].includes(pathname) ||
         pathname === "/fonts/geist-mono.woff2" ||
         pathname === "/favicon.svg"
         ? `.${pathname}`
@@ -452,6 +459,24 @@ try {
         await context.addInitScript(installIncomingWalletProbe);
         let creates = 0;
         let held: Route | undefined;
+        const heldWaiters: Array<() => void> = [];
+        const heldEntered = new Promise<void>((resolveEntered) => heldWaiters.push(resolveEntered));
+        async function waitForHeldRoute() {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              heldEntered,
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                  () => reject(new Error("Incoming transfer route was not held")),
+                  10_000,
+                );
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
         await context.addInitScript(
           ({
             selected,
@@ -691,6 +716,7 @@ try {
               !held
             ) {
               held = route;
+              for (const entered of heldWaiters) entered();
               return;
             }
             const jobScope = jobs.get(match[1] ?? "");
@@ -1041,7 +1067,10 @@ try {
           await popup.close();
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/merged`);
           await page.screenshot({
-            path: `/tmp/safu-unified-history-compact-${engine}-${mode.slice(8)}.png`,
+            path: resolve(
+              screenshotDirectory,
+              `safu-unified-history-compact-${engine}-${mode.slice(8)}.png`,
+            ),
             fullPage: true,
           });
         } else if (positiveCold) {
@@ -1080,7 +1109,7 @@ try {
           assert.equal(await page.getByTestId("continue-safe-activity-history").count(), 0);
           assert.equal(ledger.length, 6);
         } else if (mode === "incoming-held-switch") {
-          if (!held) await page.waitForRequest((request) => request.url().endsWith("/transfers"));
+          await waitForHeldRoute();
           assert.ok(held);
           const aborted = page.waitForEvent("requestfailed", (request) =>
             request.url().endsWith("/transfers"),
@@ -1170,6 +1199,7 @@ try {
         } else if (mode === "held-navigation" || mode === "held-wallet-dialog") {
           await page.waitForFunction(() => document.querySelector(".incoming-transfers") !== null);
           await assert.rejects(page.getByTestId("incoming-transfer-row").waitFor({ timeout: 50 }));
+          await waitForHeldRoute();
           assert.ok(held);
           if (mode === "held-navigation") {
             await page.getByTestId("account-settings-nav").click();
@@ -1325,8 +1355,7 @@ try {
       await browser.close();
     }
   }, Promise.resolve());
-  const report = process.env.SAFU_INCOMING_TRANSFERS_REPORT;
-  if (report) await writeFile(report, JSON.stringify(reports, null, 2) + "\n");
+  if (reportPath) await writeFile(reportPath, JSON.stringify(reports, null, 2) + "\n");
   console.log(JSON.stringify(reports));
 } finally {
   await new Promise<void>((done) => server.close(() => done()));

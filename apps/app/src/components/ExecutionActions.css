@@ -27,7 +27,7 @@
 .execution-step {
   flex-shrink: 0;
   padding-top: 3px;
-  font: 10px/1.8 var(--mono);
+  font: 11px/1.8 var(--sans);
   color: var(--muted);
 }
 .execution-description,

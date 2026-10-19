@@ -313,7 +313,10 @@ async function run(
           await row.innerText(),
           new RegExp(call.proposal.transaction.operation === 1 ? "Delegatecall" : call.title),
         );
-        if (mode === "queue") await row.getByTestId("toggle-activity-summary").click();
+        if (mode === "queue") {
+          // Click the visible label: the link's multi-line center can meet the fixed mobile nav.
+          await row.getByTestId("toggle-activity-summary").locator(".safe-activity-kind").click();
+        }
       }
       const details = row
         ? row.getByTestId("transaction-intents")
