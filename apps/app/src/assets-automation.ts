@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SafeTokenReference } from "@safu/core";
 import type { TokenDiscoveryPage, TokenDiscoveryQuery } from "@safu/core/token-discovery";
 import { api, AppError } from "./api.js";
+import { waitForOptionalAssetRead } from "./optional-asset-read.js";
 import { readTrackedTokens, tokenIdentity, tokenScope } from "./tracked-tokens.js";
 import type { TokenReadCache, TokenResult } from "./components/TrackedTokens.js";
 
@@ -20,7 +21,11 @@ interface SuggestionEntry {
 }
 
 /** First-page display evidence only. No persistence, polling or automatic retries. */
-export function createTokenSuggestionCache(read = api.tokenDiscovery, now = Date.now) {
+export function createTokenSuggestionCache(
+  read = api.tokenDiscovery,
+  now = Date.now,
+  wait = waitForOptionalAssetRead,
+) {
   const entries = new Map<string, SuggestionEntry>();
   function invalidate(scope: Scope) {
     const key = tokenScope(scope);
@@ -61,10 +66,10 @@ export function createTokenSuggestionCache(read = api.tokenDiscovery, now = Date
         promise: Promise.resolve().then(async () => {
           controller.signal.throwIfAborted();
           try {
-            const page = await read(
-              scope,
-              AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
-            );
+            const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+            await wait(requestSignal);
+            requestSignal.throwIfAborted();
+            const page = await read(scope, requestSignal);
             controller.signal.throwIfAborted();
             if (page.chainId !== scope.chainId || page.safe !== scope.safe)
               throw new AppError("The assets do not match this Safe. Refresh and try again.");

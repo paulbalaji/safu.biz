@@ -3,9 +3,12 @@ import { getAddress, type Address } from "viem";
 import {
   ASSET_PRICE_LIMITS,
   assetPriceUsdSchema,
+  assetPricesRequestSchema,
+  assetPricesResponseSchema,
   type AssetPricesResponse,
 } from "@safu/core/asset-prices";
-import { api } from "./api.js";
+import { api, AppError } from "./api.js";
+import { waitForOptionalAssetRead } from "./optional-asset-read.js";
 
 export const ASSET_PRICE_MAX_AGE_MS = ASSET_PRICE_LIMITS.maxAgeMs;
 type Quote = AssetPricesResponse["quotes"][number];
@@ -15,6 +18,69 @@ export function freshAssetQuote(quote: Quote, now: number) {
   const age = now - Date.parse(quote.observedAt);
   return Number.isFinite(age) && age >= 0 && age < ASSET_PRICE_MAX_AGE_MS;
 }
+
+export const ASSET_QUOTE_CACHE_TTL_MS = 60_000;
+const MAX_QUOTE_ENTRIES = 64;
+
+/** A fixed reader owns this cache. Quotes have asset identity, never Safe/balance authority. */
+export function createAssetQuoteCache(
+  read = api.assetPrices,
+  now = Date.now,
+  wait = waitForOptionalAssetRead,
+) {
+  const entries = new Map<string, { page: AssetPricesResponse; at: number }>();
+  let invalidation = 0;
+  function invalidate(chainId: number) {
+    invalidation += 1;
+    for (const [key, entry] of entries) if (entry.page.chainId === chainId) entries.delete(key);
+  }
+  async function load(input: Parameters<typeof api.assetPrices>[0], signal: AbortSignal) {
+    signal.throwIfAborted();
+    const parsed = assetPricesRequestSchema.parse(input);
+    const request = { ...parsed, tokens: [...parsed.tokens].sort() };
+    const key = JSON.stringify(request);
+    const cached = entries.get(key);
+    if (cached) {
+      const age = now() - cached.at;
+      if (
+        age >= 0 &&
+        age < ASSET_QUOTE_CACHE_TTL_MS &&
+        cached.page.quotes.every((quote) => quote.usd === null || freshAssetQuote(quote, now()))
+      ) {
+        entries.delete(key);
+        entries.set(key, cached);
+        return cached.page;
+      }
+      entries.delete(key);
+    }
+    const revision = invalidation;
+    await wait(signal);
+    signal.throwIfAborted();
+    const page = assetPricesResponseSchema.parse(await read(request, signal));
+    signal.throwIfAborted();
+    const expected = [...(request.native ? [null] : []), ...request.tokens];
+    if (
+      page.chainId !== request.chainId ||
+      page.quotes.length !== expected.length ||
+      page.quotes.some((quote, index) => quote.token !== expected[index])
+    )
+      throw new AppError("The prices do not match the requested assets.");
+    if (
+      revision === invalidation &&
+      page.quotes.some((quote) => freshAssetQuote(quote, now())) &&
+      page.quotes.every((quote) => quote.usd === null || freshAssetQuote(quote, now()))
+    ) {
+      if (entries.size >= MAX_QUOTE_ENTRIES) {
+        const oldest = entries.keys().next().value;
+        if (oldest !== undefined) entries.delete(oldest);
+      }
+      entries.set(key, { page, at: now() });
+    }
+    return page;
+  }
+  return { load, invalidate };
+}
+export const assetQuotes = createAssetQuoteCache();
 
 /** Indicative display only. Integer arithmetic keeps uint256 balances out of floating point. */
 export function assetUsdLabel(
@@ -96,7 +162,7 @@ export function useAssetPrices(
         await previous;
         if (control.signal.aborted || hidden()) return;
         try {
-          const page = await api.assetPrices(
+          const page = await assetQuotes.load(
             {
               chainId,
               tokens: wanted.slice(offset, offset + ASSET_PRICE_LIMITS.tokens),
