@@ -15,8 +15,8 @@ import { safeImportPageSchema, safeImportRowSchema } from "@safu/core/safe-impor
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
-const report = process.env.SAFU_INCOMING_TRANSFERS_REPORT;
-const screenshotDirectory = report ? dirname(resolve(report)) : "/tmp";
+const reportPath = process.env.SAFU_INCOMING_TRANSFERS_REPORT;
+const screenshotDirectory = reportPath ? dirname(resolve(reportPath)) : "/tmp";
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
 const sender = "0x2222222222222222222222222222222222222222";
 // Keep relative source dates and job TTLs on the native clock in every document.
@@ -1355,7 +1355,7 @@ try {
       await browser.close();
     }
   }, Promise.resolve());
-  if (report) await writeFile(report, JSON.stringify(reports, null, 2) + "\n");
+  if (reportPath) await writeFile(reportPath, JSON.stringify(reports, null, 2) + "\n");
   console.log(JSON.stringify(reports));
 } finally {
   await new Promise<void>((done) => server.close(() => done()));
