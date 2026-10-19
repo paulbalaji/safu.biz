@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Browser, type Locator, type Page } from "playwright";
+import { chromium, webkit, type Browser } from "playwright";
 import { createProposal, parseProposal, safeTransactionSchema, safeTypedData } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { numberToHex, zeroAddress } from "viem";
@@ -167,27 +167,6 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
     await action(value);
   }, Promise.resolve());
 }
-type PointerSnapshot = {
-  href: string | null;
-  ariaExpanded: string | null;
-  rowExpanded: string | null;
-  url: string;
-};
-async function pointerSnapshot(page: Page, row: Locator): Promise<PointerSnapshot> {
-  const summary = row.getByTestId("toggle-activity-summary");
-  return {
-    href: await summary.getAttribute("href"),
-    ariaExpanded: await summary.getAttribute("aria-expanded"),
-    rowExpanded: await row.getAttribute("data-expanded"),
-    url: page.url(),
-  };
-}
-function boundedFailure(failure: unknown) {
-  return (failure instanceof Error ? `${failure.name}: ${failure.message}` : String(failure)).slice(
-    0,
-    512,
-  );
-}
 async function run(
   browser: Browser,
   engine: string,
@@ -314,75 +293,6 @@ async function run(
     throw new Error(`Unexpected parsing request ${request.method()} ${url.pathname}`);
   });
   const page = await context.newPage();
-  await page.addInitScript({
-    content: `(() => {
-      const key = "__safuAccessInteractionTrace";
-      const describe = (value) => {
-        if (!(value instanceof Element)) return null;
-        const row = value.closest('[data-testid="safe-activity-row"]');
-        return {
-          tag: value.tagName,
-          testId: value.getAttribute("data-testid"),
-          rowHash: row?.getAttribute("data-proposal-hash") ?? null,
-          text: (value.textContent ?? "").trim().replace(/\\s+/g, " ").slice(0, 96),
-        };
-      };
-      const record = (value) => {
-        const trace = Reflect.get(window, key);
-        if (!Array.isArray(trace)) return;
-        trace.push(value);
-        if (trace.length > 24) trace.splice(0, trace.length - 24);
-      };
-      Reflect.set(window, key, []);
-      for (const type of ["pointerdown", "pointerup", "click"])
-        for (const [phase, capture] of [
-          ["capture", true],
-          ["bubble", false],
-        ])
-          document.addEventListener(
-            type,
-            (event) => {
-              const pointer = event instanceof MouseEvent ? event : null;
-              record({
-                kind: "event",
-                type,
-                phase,
-                defaultPrevented: event.defaultPrevented,
-                target: describe(event.target),
-                activeElement: describe(document.activeElement),
-                path: event
-                  .composedPath()
-                  .slice(0, 8)
-                  .map((entry) => describe(entry)),
-                clientX: pointer?.clientX ?? null,
-                clientY: pointer?.clientY ?? null,
-                elementFromPoint: pointer
-                  ? describe(document.elementFromPoint(pointer.clientX, pointer.clientY))
-                  : null,
-                scrollY,
-              });
-            },
-            capture,
-          );
-      new MutationObserver((entries) => {
-        for (const entry of entries) {
-          if (!(entry.target instanceof Element)) continue;
-          record({
-            kind: "mutation",
-            attribute: entry.attributeName,
-            oldValue: entry.oldValue,
-            newValue: entry.target.getAttribute("data-expanded"),
-            target: describe(entry.target),
-          });
-        }
-      }).observe(document, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["data-expanded"],
-        attributeOldValue: true,
-      });
-    })();`,
-  });
   page.setDefaultTimeout(10_000);
   try {
     await serial(calls, async (call) => {
@@ -397,9 +307,6 @@ async function run(
               `[data-testid="safe-activity-row"][data-proposal-hash="${call.proposal.safeTxHash}"]`,
             )
           : undefined;
-      let beforePointer: PointerSnapshot | undefined;
-      let afterPointer: PointerSnapshot | undefined;
-      let interactionTrace: { records: unknown[]; events: number; mutations: number } | undefined;
       if (row) {
         await row.waitFor();
         assert.match(
@@ -407,124 +314,14 @@ async function run(
           new RegExp(call.proposal.transaction.operation === 1 ? "Delegatecall" : call.title),
         );
         if (mode === "queue") {
-          beforePointer = await pointerSnapshot(page, row);
-          await page.evaluate(() => Reflect.set(window, "__safuAccessInteractionTrace", []));
-          await row.getByTestId("toggle-activity-summary").click();
-          afterPointer = await pointerSnapshot(page, row);
-          interactionTrace = await page.evaluate(() => {
-            const value = Reflect.get(window, "__safuAccessInteractionTrace");
-            const records = Array.isArray(value) ? value.slice(-24) : [];
-            return {
-              records,
-              events: records.filter(
-                (record) =>
-                  record && typeof record === "object" && Reflect.get(record, "kind") === "event",
-              ).length,
-              mutations: records.filter(
-                (record) =>
-                  record &&
-                  typeof record === "object" &&
-                  Reflect.get(record, "kind") === "mutation",
-              ).length,
-            };
-          });
+          // Click the visible label: the link's multi-line center can meet the fixed mobile nav.
+          await row.getByTestId("toggle-activity-summary").locator(".safe-activity-kind").click();
         }
       }
       const details = row
         ? row.getByTestId("transaction-intents")
         : page.getByTestId("retained-transaction");
-      try {
-        await details.waitFor();
-      } catch (failure) {
-        const diagnosticId = `${engine}-${width}-${mode}-${call.proposal.safeTxHash.slice(2, 10)}`;
-        const captureFailures: string[] = [];
-        const diagnostic: Record<string, unknown> = {
-          schemaVersion: "safu.access-intents.wait-diagnostic.v1",
-          engine,
-          width,
-          mode,
-          key: call.key,
-          hash: call.proposal.safeTxHash,
-          beforePointer: beforePointer ?? null,
-          afterPointer: afterPointer ?? null,
-          interactionTrace: interactionTrace ?? null,
-          originalFailure: failure instanceof Error ? failure.name : "unknown",
-          finalUrl: page.url(),
-          errorsCount: errors.length,
-          existingErrors: errors.slice(-8).map((message) => message.slice(0, 256)),
-          apiLedgerCount: ledger.length,
-        };
-        try {
-          diagnostic.rowExpanded = row ? await row.getAttribute("data-expanded") : null;
-        } catch (captureFailure) {
-          captureFailures.push(`row:${boundedFailure(captureFailure)}`);
-        }
-        try {
-          const detailsCount = await details.count();
-          diagnostic.detailsCount = detailsCount;
-          diagnostic.detailsVisible = detailsCount > 0 ? await details.first().isVisible() : false;
-        } catch (captureFailure) {
-          captureFailures.push(`details:${boundedFailure(captureFailure)}`);
-        }
-        try {
-          diagnostic.fontStatus = await page.evaluate(() => document.fonts.status);
-        } catch (captureFailure) {
-          captureFailures.push(`fonts:${boundedFailure(captureFailure)}`);
-        }
-        try {
-          diagnostic.refusalText = (
-            await page
-              .locator('[role="alert"], .message.error, .activity-review-error, .intent-refusal')
-              .allInnerTexts()
-          )
-            .join("\n")
-            .slice(0, 2048);
-        } catch (captureFailure) {
-          captureFailures.push(`refusal:${boundedFailure(captureFailure)}`);
-        }
-        try {
-          await page.screenshot({
-            path: resolve(outputDirectory, `${diagnosticId}-wait-failure.png`),
-            fullPage: true,
-          });
-        } catch (captureFailure) {
-          captureFailures.push(`screenshot:${boundedFailure(captureFailure)}`);
-        }
-        diagnostic.captureFailures = captureFailures;
-        try {
-          await writeFile(
-            resolve(outputDirectory, `${diagnosticId}-wait-failure.json`),
-            `${JSON.stringify(diagnostic, null, 2)}\n`,
-          );
-        } catch (captureFailure) {
-          captureFailures.push(`write:${boundedFailure(captureFailure)}`);
-        }
-        console.error(
-          JSON.stringify({
-            accessIntentsWaitDiagnostic: {
-              engine,
-              width,
-              mode,
-              key: call.key,
-              hash: call.proposal.safeTxHash,
-              beforePointer,
-              afterPointer,
-              interactionEvents: interactionTrace?.events ?? 0,
-              interactionMutations: interactionTrace?.mutations ?? 0,
-              interactionTrace: interactionTrace?.records ?? [],
-              finalUrl: diagnostic.finalUrl,
-              rowExpanded: diagnostic.rowExpanded,
-              detailsCount: diagnostic.detailsCount,
-              detailsVisible: diagnostic.detailsVisible,
-              fontStatus: diagnostic.fontStatus,
-              errorsCount: diagnostic.errorsCount,
-              apiLedgerCount: diagnostic.apiLedgerCount,
-              captureFailures,
-            },
-          }),
-        );
-        throw failure;
-      }
+      await details.waitFor();
       assert.match(await (row ?? details).innerText(), new RegExp(call.text));
       assert.match(await details.innerText(), new RegExp(call.title));
       assert.doesNotMatch(await details.innerText(), /rather than this Safe/);
