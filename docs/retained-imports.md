@@ -263,8 +263,13 @@ restarts the Worker twice, recovers exact small and 120 KiB calldata proposals
 after a virtual eleven-minute gap, checks cancellation fencing, refuses reads at
 the fixed seven-day expiry and runs expiry cleanup. Its admission and clock are
 synthetic; it makes no provider, source-index or wallet request. The new record
-layout must repeat this qualification before activation; the prior receipt is not
-evidence for the changed storage implementation.
+layout has separate fresh qualification: both maximum-calldata and distributed
+metadata workloads passed 347 local workerd/SQLite requests, all 21 critical
+operations, two persistent restarts and zero remaining physical storage. Both
+interruption campaigns also proved process, port and state cleanup. Independent
+review confirmed the exact producer and workload inputs. This is local runtime
+evidence for the changed adapter, not Cloudflare billed CPU, remote orchestration,
+merged-main equivalence or activation. Those gates remain held.
 
 The object fixture uses the actual source-job constructor, background lifetime,
 archive/admission classes and real namespace calls across six process restarts.
