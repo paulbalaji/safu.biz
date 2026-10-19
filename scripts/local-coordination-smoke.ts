@@ -956,11 +956,16 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   } = { approvals: [] };
   async function publish(page: Page, kind: "proposal" | "approval") {
     const before = sent.length;
-    await page
-      .getByTestId(
-        kind === "proposal" ? "prepare-proposal-publication" : "prepare-approval-publication",
-      )
-      .click();
+    const controls = page.getByTestId("publication-controls");
+    await controls.waitFor();
+    const options = controls.getByTestId("publication-options");
+    if ((await options.count()) > 0 && (await options.getAttribute("open")) === null)
+      await options.locator(":scope > summary").click();
+    const prepare = controls.getByTestId(
+      kind === "proposal" ? "prepare-proposal-publication" : "prepare-approval-publication",
+    );
+    await prepare.waitFor({ state: "visible" });
+    await prepare.click();
     await page.getByTestId("publication-plan").waitFor();
     assert.equal(sent.length, before, "Preparation never asks the wallet to submit");
     await page.getByTestId("confirm-publication").click();
@@ -1057,7 +1062,6 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
     await fields(first.page);
     await connect(first.page);
     await first.page.getByTestId("sign-proposal").click();
-    await first.page.getByTestId("prepare-approval-publication").waitFor({ state: "visible" });
     await publish(first.page, "proposal");
     await publish(first.page, "approval");
     await Promise.all(responseAudits);

@@ -80,11 +80,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       helper controls were removed with their last consumers; all actual browser
       cases and three-minute owned-chain step limits remain.
       Both origins passed exact assets, live Safe/token, canonical draft and
-      protected runtime readback. Chromium passed strict live switching; WebKit
-      passed the exact Safe sequence and layout/loading guards, then failed its
-      zero-console-error gate. Keep that combined result partial until the one
-      unattributed error is diagnosed; no resolution of earlier 429s, cache billing
-      savings or retained-backend activation is claimed.
+      protected runtime readback. Both engines passed corrected strict live switching
+      with exact scoped reads, stable shell/loading geometry, no stale values and
+      zero console/page errors. Four isolated controls traced the initial WebKit
+      error to Playwright screenshot preparation injecting CSP-blocked inline CSS.
+      The corrected journey omits WebKit screenshots; all functional assertions,
+      Chromium captures and product CSP remain. Preserve the initial failed result.
+      Earlier 429s, complete WebKit visual parity, cache billing savings and retained
+      activation remain outside that proof.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
@@ -105,6 +108,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       separates transaction actions from Activity's audit timeline. Next compare
       Review's sharing/publication controls, disclosure names, History filters
       and submission-panel density while preserving warnings and primary actions.
+      PR #106 balances the Review meaning/actions columns and groups secondary
+      sharing controls behind explicit disclosures. Focused quorum, layout and
+      both-engine Activity campaigns passed locally. Its first CI run passed twelve
+      checks; two leaf failures exposed smoke fixtures assuming those controls were
+      open. The corrected fixtures open collection/owner and idle publication
+      disclosures before interacting, preserving existing authority, request-count
+      and publication lifecycle assertions. Independent review passed; corrected
+      runtime campaigns and fresh protected CI remain pending.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
@@ -121,9 +132,9 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       nodes/geometry without stale amounts or nonce. Optional price/discovery
       reads returned 429. Source review identified scoped admission and optional
       read churn; the separately held scheduling/quote-reuse candidate above
-      addresses avoidable starts without increasing service limits. WebKit live
-      switching remains pending; handled busy responses are not complete happy-path
-      enrichment proof.
+      addresses avoidable starts without increasing service limits. PR #105's
+      corrected live journey now passes both engines as recorded above; handled
+      busy responses remain separate from complete happy-path enrichment proof.
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches

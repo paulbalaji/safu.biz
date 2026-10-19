@@ -15,12 +15,16 @@ All sixteen PR and exact-main checks passed; main checks spanned 277 seconds.
 The prebuilt release passed both-origin exact JavaScript/CSS, chain metadata,
 current Safe/token and canonical draft success/refusal checks. Protected readback
 confirmed 100% rollout, 250 ms CPU, standard usage, private Alchemy and no archive
-or publisher bindings. Live Chromium passed strict account switching. WebKit
-passed the same three-read sequence and stable shell/loading assertions, then
-failed the zero-console-error gate. Its one console error remains unattributed;
-the combined live journey is partial, with natural process exit and verified
-cleanup. This does not establish resolution of the preceding optional-read 429s,
-billed savings, physical-wallet or public-transaction acceptance.
+or publisher bindings. Both engines passed the corrected strict live switching
+journey: three scoped Safe reads, stable shell/loading geometry, no stale account
+data and zero console/page errors. The initial WebKit failure came from
+Playwright 1.63's screenshot preparation injecting inline CSS blocked by the
+existing CSP; four isolated local controls reproduced it. The corrected journey
+omits WebKit screenshots and retains all functional assertions and Chromium
+captures. Product code and CSP were unchanged. Both campaigns exited naturally
+with verified cleanup; the original failed result remains recorded. This does
+not qualify earlier optional-read 429s, complete WebKit visual parity, billed
+savings, physical-wallet or public-transaction acceptance.
 
 The preceding rollout is [PR #104](https://github.com/paulbalaji/safu.biz/pull/104),
 source `f0748e47e8d07d99eb2e82b37aac0981ba7e6ed9`, Worker
