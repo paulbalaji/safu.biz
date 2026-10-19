@@ -1085,6 +1085,16 @@ try {
           const aborted = page.waitForEvent("requestfailed", (request) =>
             request.url().endsWith("/transfers"),
           );
+          const discovery = page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+              url.origin === origin &&
+              url.pathname === "/api/token-discovery" &&
+              url.searchParams.get("chainId") === String(otherScope.chainId) &&
+              url.searchParams.get("safe") === otherScope.safe &&
+              response.request().method() === "GET"
+            );
+          });
           await page.getByRole("button", { name: "Open Operations", exact: true }).click();
           await aborted;
           await page.waitForFunction(
@@ -1106,6 +1116,13 @@ try {
             .catch(() => {});
           await settle(page);
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 0);
+          const discoveryResponse = await discovery;
+          assert.equal(discoveryResponse.status(), 200);
+          assert.equal(await discoveryResponse.finished(), null);
+          await page
+            .getByTestId("token-discovery-status")
+            .filter({ hasText: "No additional assets found." })
+            .waitFor();
           await page.getByTestId("account-transactions-nav").click();
           await page.getByTestId("activity-tab-history").click();
           await page.getByTestId("incoming-transfer-row").first().waitFor();

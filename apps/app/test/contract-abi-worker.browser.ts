@@ -55,6 +55,23 @@ async function observeUnavailableTokenIndex(page: Page, input: ContractAbiWorker
   };
   await page.route(pattern, capture);
   return {
+    async settled() {
+      const response = await page.waitForResponse((candidate) => {
+        const url = new URL(candidate.url());
+        return (
+          url.origin === new URL(input.origin).origin &&
+          url.pathname === "/api/token-discovery" &&
+          url.searchParams.get("chainId") === String(input.chainId) &&
+          url.searchParams.get("safe") === input.safe &&
+          candidate.request().method() === "GET"
+        );
+      });
+      assert.equal(response.status(), 502);
+      assert.equal(await response.finished(), null);
+      assert.deepEqual(failures, []);
+      assert.deepEqual(observed, [input.safe]);
+      await page.getByTestId("token-discovery-error").waitFor();
+    },
     errors() {
       assert.deepEqual(failures, []);
       assert.deepEqual(observed, [input.safe], "One automatic first-page attempt for this account");
@@ -167,7 +184,8 @@ export async function runGuidedContractWorkerBrowser(page: Page, input: GuidedCo
     await page.getByTestId("safe-name").fill("Contract fixture treasury");
     await page.getByTestId("chain-select").selectOption(String(input.chainId));
     await page.getByTestId("safe-address").fill(input.safe);
-    await page.getByTestId("load-safe").click();
+    // Settle the expected optional refusal before composition hides Overview.
+    await Promise.all([tokenIndex.settled(), page.getByTestId("load-safe").click()]);
     await page.getByTestId("account-overview").waitFor();
     await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
     const stateResponse = await page.request.get(
@@ -641,7 +659,8 @@ export async function runContractAbiWorkerBrowser(
     await page.getByTestId("safe-name").fill("ABI fixture treasury");
     await page.getByTestId("chain-select").selectOption(String(input.chainId));
     await page.getByTestId("safe-address").fill(input.safe);
-    await page.getByTestId("load-safe").click();
+    // Settle the expected optional refusal before composition hides Overview.
+    await Promise.all([tokenIndex.settled(), page.getByTestId("load-safe").click()]);
     await page.getByTestId("account-overview").waitFor();
     // Read the fixture oracle independently: Chromium may discard an app-fetch
     // response body when the account transition cancels its request context.
