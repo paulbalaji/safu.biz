@@ -2887,7 +2887,7 @@ summary {
     align-items: center;
   }
   .account-workspace > [data-testid="account-section"]:has(.overview-workspace) > .mobile-home {
-    margin: 0 0 8px;
+    margin: 0;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
@@ -2896,7 +2896,7 @@ summary {
   .account-workspace
     > [data-testid="account-section"]:has(.overview-workspace)
     > .account-page-heading {
-    margin: 0 0 8px;
+    margin: 0;
     min-height: 44px;
   }
   .account-workspace

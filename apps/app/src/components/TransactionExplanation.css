@@ -421,7 +421,7 @@
 @container (max-width: 360px) {
   .activity-explanation .explanation-call-fields > div,
   .activity-explanation .explanation-arguments > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 8px;
   }
 }
