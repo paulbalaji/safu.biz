@@ -83,6 +83,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       retrying; the precise cause of the Linux stalls remains unproved.
       The assembly preserves all twelve code/test files byte-for-byte and passed
       40 focused tests, integration quality checks and the seven-package build.
+      Scoped discovery, fulfilled-error observation and manual Cancel targeting
+      corrections passed complete targeted Linux composition runs. The next
+      protected run passed thirteen checks, including composition1, then caught
+      a later ABI fixture race: busy UI appeared before the server queued the
+      held lookup. Synchronize each held lookup with the existing bounded server
+      event before cancellation, scope changes or queue removal. Preserve every
+      original request-count, stale-result and wallet-refusal assertion; targeted
+      and full protected checks for this final correction remain pending.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against

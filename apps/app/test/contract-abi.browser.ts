@@ -11,7 +11,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import {
   createProposal,
   contractAbiEvidenceSchema,
@@ -322,6 +322,12 @@ async function unchanged(page: Page, proposal: SafeProposal) {
   assert.ok(path);
   assert.deepEqual(JSON.parse(await readFile(path, "utf8")), proposal);
 }
+async function clickHeldLookup(button: Locator) {
+  // Busy UI precedes delivery to the fixture server. Observe the actual held
+  // request before canceling, changing scope or taking it from the queue.
+  const observed = once(heldRequests, "held", { signal: AbortSignal.timeout(8000) });
+  await Promise.all([observed, button.click()]);
+}
 async function releaseResponse(page: Page, pending: (typeof held)[number]) {
   const delivered = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/contract-abi",
@@ -524,9 +530,7 @@ try {
   holding = true;
   await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", true));
   await revealDecodingOptions(lookup());
-  const requestHeld = once(heldRequests, "held", { signal: AbortSignal.timeout(8000) });
-  await lookup().click();
-  await requestHeld;
+  await clickHeldLookup(lookup());
   const collapsedAbiOptions = page.getByTestId("abi-decode-options").first();
   const requestsBeforeCollapse = requests.length;
   await collapsedAbiOptions.locator(":scope > summary").click();
@@ -555,7 +559,7 @@ try {
     await openAccount();
     await importProposal(page, initial);
     await revealDecodingOptions(lookup());
-    await lookup().click();
+    await clickHeldLookup(lookup());
     await page.getByTestId("cancel-contract-abi").first().waitFor();
     const pending = held.shift();
     assert.ok(pending);
@@ -572,7 +576,7 @@ try {
   holding = true;
   const cancellationCount = cancelledRequests.length;
   await revealDecodingOptions(lookup());
-  await lookup().click();
+  await clickHeldLookup(lookup());
   await page.getByTestId("cancel-contract-abi").first().waitFor();
   await page.getByTestId("cancel-contract-abi").first().click();
   await page.waitForFunction(
@@ -630,7 +634,7 @@ try {
   await revealDecodingOptions(
     page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi"),
   );
-  await page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi").click();
+  await clickHeldLookup(page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi"));
   await page.locator("[data-call-path='0']").getByTestId("cancel-contract-abi").waitFor();
   const previousPath = held.shift();
   assert.ok(previousPath);
@@ -683,7 +687,7 @@ try {
   holding = true;
   await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", true));
   await page.getByTestId("contract-target").fill(target);
-  await page.getByTestId("lookup-contract-functions").click();
+  await clickHeldLookup(page.getByTestId("lookup-contract-functions"));
   await page.getByTestId("cancel-contract-lookup").waitFor();
   const oldForm = held.shift();
   assert.ok(oldForm);
