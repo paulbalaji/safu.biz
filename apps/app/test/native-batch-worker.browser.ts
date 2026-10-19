@@ -503,6 +503,17 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       await page.getByTestId("safe-name").fill("Other native batch Safe");
       await page.getByTestId("chain-select").selectOption("31337");
       await page.getByTestId("safe-address").fill(input.otherSafe);
+      const discovery = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.request().method() === "GET" &&
+          response.status() === 502 &&
+          url.origin === origin &&
+          url.pathname === "/api/token-discovery" &&
+          url.searchParams.get("chainId") === "31337" &&
+          url.searchParams.get("safe") === input.otherSafe
+        );
+      });
       await page.getByTestId("load-safe").click();
       await page.getByTestId("account-overview").waitFor();
       await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
@@ -518,6 +529,12 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       assert.ok(
         (await page.getByTestId("account-overview").textContent())?.includes(input.otherSafe),
       );
+      const discoveryResponse = await discovery;
+      assert.equal(await discoveryResponse.finished(), null);
+      await page
+        .getByTestId("token-discovery-error")
+        .filter({ hasText: "Token suggestions are unavailable." })
+        .waitFor();
     } finally {
       clearTimeout(inspectTimer);
       releaseInspection?.();
@@ -698,28 +715,10 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     assert.equal(await page.getByTestId("acknowledge-wallet-attempt").isDisabled(), true);
     assert.equal(api.length, exitApi, "Confirmed discard is local");
     assert.equal(methods.length, exitMethods, "Discard preserves the existing submission mutex");
-    const [discoveryResponse] = await Promise.all([
-      page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return (
-          response.request().method() === "GET" &&
-          response.status() === 502 &&
-          url.origin === origin &&
-          url.pathname === "/api/token-discovery" &&
-          url.searchParams.get("chainId") === "31337" &&
-          url.searchParams.get("safe") === input.otherSafe
-        );
-      }),
-      page
-        .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.otherSafe}"]`)
-        .click(),
-    ]);
-    assert.equal(await discoveryResponse.finished(), null);
-    await page.getByTestId("account-overview").waitFor();
     await page
-      .getByTestId("token-discovery-error")
-      .filter({ hasText: "Token suggestions are unavailable." })
-      .waitFor();
+      .locator(`[data-testid="saved-safe-card"][data-safe-address="${input.otherSafe}"]`)
+      .click();
+    await page.getByTestId("account-overview").waitFor();
     releaseHash?.();
     await page.getByTestId("submission-hash").waitFor();
     assert.ok(accepted);
