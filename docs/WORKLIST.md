@@ -60,44 +60,31 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       independently review and validate the separate CI change before claiming
       improvement. The public-image canary remains independent and held pending
       its current run; this UI slice changes no workflow or image.
-- [ ] Ship the compact submitted-reference and optional-asset scheduling candidate.
-      Keep the full hash, original account/network and critical warnings visible;
-      disclose only exact routine copy. A local Chromium six-context/68-read
-      campaign measured 294 px at mobile 390 and 226 px on desktop. Preserve the
-      earlier failed disclosure epoch and avoid claiming a proved historical cause.
-      Delay only uncached optional discovery/price starts by 250 ms and reuse
-      fresh exact chain/token/native-currency quote packets for at most 60 seconds
-      in a bounded 64-entry cache. Preserve immediate authority/balance reads,
-      provider separation, explicit refresh, abort fences and all service limits.
-      Independent source review, focused 32 and the earlier full App 1,177 passed.
-      Assets passed both engines: 32 contexts/464 reads, original ledger intact,
-      no wallet/external/errors. The subsequent Overview stage timed out under
-      the shared 300-second campaign deadline; its report is not a pass and
-      desktop-switch stages never ran. Physical cleanup passed. Correct the
-      external runner acceptance and qualify the assembled current-main source
-      in CI before merge/release. On the recovered host, four affected fixtures
-      passed serial native qualification with their original request ledgers.
-      Twelve CI checks then passed; two local-chain fixture jobs stalled and
-      were canceled to contain cost. Their newly added response-completion waits
-      lack a Playwright timeout. Bound those waits and the two CI steps before
-      retrying; the precise cause of the Linux stalls remains unproved.
-      The assembly preserves all twelve code/test files byte-for-byte and passed
-      40 focused tests, integration quality checks and the seven-package build.
-      Scoped discovery, fulfilled-error observation and manual Cancel targeting
-      corrections passed complete targeted Linux composition runs. The next
-      protected run passed thirteen checks, including composition1, then caught
-      a later ABI fixture race: busy UI appeared before the server queued the
-      held lookup. Synchronize each held lookup with the existing bounded server
-      event before cancellation, scope changes or queue removal. Preserve every
-      original request-count, stale-result and wallet-refusal assertion. The
-      next targeted Linux run passed the ABI correction, then proved the same
-      transport-completion timeout in native batch after its exact validated
-      error body had appeared in the UI. Replace the remaining four introduced
-      completion waits with their scoped response/status and bounded parsed
-      terminal UI witnesses. Remove the unused completion helper and its six
-      implementation-only controls; preserve all actual browser/refusal cases,
-      original request ledgers and CI step limits. This correction still needs
-      local, targeted Linux and full protected qualification.
+- [x] Ship the compact submitted-reference and optional-asset scheduling change.
+      PR #105 deployed source `87cee94` as Worker
+      `6c1aca05-4e54-42b3-b17b-256b507b8d92`. Full hashes, original account/network,
+      critical warnings, immediate authority/balance reads and service limits
+      remain. Uncached optional reads wait 250 ms; at most 64 exact quote packets can
+      be reused for 60 seconds within their original freshness limit. Explicit refresh
+      invalidates reuse and stale/canceled responses cannot populate the cache.
+      Forty focused controls and repository checks/build passed. Compact-card
+      qualification covered six Chromium contexts/68 reads, measuring 294 px on
+      mobile 390 and 226 px on desktop. Assets passed 32 Chromium/WebKit contexts and
+      464 reads with original ledgers and no wallet/external/page errors.
+      Preserve the earlier Overview campaign timeout as a failure; its downstream
+      switch stages never ran. Discovery-navigation, fulfilled-route completion,
+      ambiguous Cancel and held-request fixture corrections preserved original
+      request-count, stale-result and wallet-refusal assertions. Relevant serial
+      native campaigns and complete targeted Linux lanes passed before all sixteen PR
+      and exact-main checks; main checks spanned 277 seconds. Unused transport-completion
+      helper controls were removed with their last consumers; all actual browser
+      cases and three-minute owned-chain step limits remain.
+      Both origins passed exact assets, live Safe/token, canonical draft and
+      protected runtime readback. Chromium passed strict live switching; WebKit
+      passed the exact Safe sequence and layout/loading guards, then failed its
+      zero-console-error gate. Keep that combined result partial until the one
+      unattributed error is diagnosed; no resolution of earlier 429s, cache billing
+      savings or retained-backend activation is claimed.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against

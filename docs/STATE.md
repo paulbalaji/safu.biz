@@ -3,7 +3,26 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #104](https://github.com/paulbalaji/safu.biz/pull/104),
+The latest rollout is [PR #105](https://github.com/paulbalaji/safu.biz/pull/105),
+source `87cee94e6f488377d4cecfafb9be64c180de802e`, Worker
+`6c1aca05-4e54-42b3-b17b-256b507b8d92`. Uncached optional discovery and price
+reads wait 250 ms; a bounded 64-entry cache reuses exact chain/token/native-currency
+quotes for at most 60 seconds within their original freshness limit. Authority
+and balance reads remain immediate. Submitted references are compact while
+preserving the full hash, original account/network and critical warnings.
+
+All sixteen PR and exact-main checks passed; main checks spanned 277 seconds.
+The prebuilt release passed both-origin exact JavaScript/CSS, chain metadata,
+current Safe/token and canonical draft success/refusal checks. Protected readback
+confirmed 100% rollout, 250 ms CPU, standard usage, private Alchemy and no archive
+or publisher bindings. Live Chromium passed strict account switching. WebKit
+passed the same three-read sequence and stable shell/loading assertions, then
+failed the zero-console-error gate. Its one console error remains unattributed;
+the combined live journey is partial, with natural process exit and verified
+cleanup. This does not establish resolution of the preceding optional-read 429s,
+billed savings, physical-wallet or public-transaction acceptance.
+
+The preceding rollout is [PR #104](https://github.com/paulbalaji/safu.biz/pull/104),
 source `f0748e47e8d07d99eb2e82b37aac0981ba7e6ed9`, Worker
 `dc45ef41-18b3-4915-8856-9c8d01ff394d`. Routine builds keep retained archive and
 admission exports and bindings absent; only the explicit qualification opt-in
