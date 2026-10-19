@@ -360,9 +360,27 @@ try {
                     document.dispatchEvent(new Event("visibilitychange"));
                   });
                 } else if (mode === "switch") {
+                  const discovery = page.waitForResponse((response) => {
+                    const url = new URL(response.url());
+                    return (
+                      url.origin === origin &&
+                      url.pathname === "/api/token-discovery" &&
+                      url.searchParams.get("chainId") === "31337" &&
+                      url.searchParams.get("safe") === other &&
+                      response.request().method() === "GET"
+                    );
+                  });
                   await page.getByTestId("safe-picker-trigger").click();
                   await page.getByTestId("safe-picker-option").filter({ hasText: "Other" }).click();
                   await page.getByTestId("account-overview").filter({ hasText: other }).waitFor();
+                  const response = await discovery;
+                  assert.equal(response.status(), 200);
+                  // Wait for the parsed, current-scope terminal UI before
+                  // navigation; fulfilled-route transport completion can stall.
+                  await page
+                    .getByTestId("token-discovery-status")
+                    .filter({ hasText: "No additional assets found." })
+                    .waitFor();
                 } else {
                   await page.getByTestId("account-settings-nav").click();
                 }
@@ -381,12 +399,34 @@ try {
                 assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 8);
                 if (mode !== "normal" && mode !== "overview")
                   assert.match(await row.innerText(), /Token amount unavailable/);
+                const discovery =
+                  mode === "overview"
+                    ? page.waitForResponse((response) => {
+                        const url = new URL(response.url());
+                        return (
+                          url.origin === origin &&
+                          url.pathname === "/api/token-discovery" &&
+                          url.searchParams.get("chainId") === "31337" &&
+                          url.searchParams.get("safe") === safe &&
+                          response.request().method() === "GET"
+                        );
+                      })
+                    : undefined;
                 await page
                   .getByTestId(
                     mode === "overview" ? "account-overview-nav" : "account-settings-nav",
                   )
                   .click();
                 if (mode === "overview") {
+                  assert.ok(discovery);
+                  const response = await discovery;
+                  assert.equal(response.status(), 200);
+                  // Wait for the parsed, current-scope terminal UI before
+                  // navigation; fulfilled-route transport completion can stall.
+                  await page
+                    .getByTestId("token-discovery-status")
+                    .filter({ hasText: "No additional assets found." })
+                    .waitFor();
                   await page.getByTestId("token-balance").first().waitFor();
                 }
                 await page.getByTestId("account-transactions-nav").click();

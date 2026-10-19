@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-18. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-19. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -51,6 +51,53 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Rebalance the existing transaction CI lanes after UI and backend
+      qualification. Exact-main `f0748e4` measured transactions1/2/3/4 at
+      213/286/224/286 seconds. Moving four whole fixtures, with their commands
+      and environment unchanged, predicts about 253/254/246/255 seconds while
+      preserving all setup, runners and aggregate gates. This is a model from
+      one immutable run, not measured speedup or billing savings. Implement,
+      independently review and validate the separate CI change before claiming
+      improvement. The public-image canary remains independent and held pending
+      its current run; this UI slice changes no workflow or image.
+- [ ] Ship the compact submitted-reference and optional-asset scheduling candidate.
+      Keep the full hash, original account/network and critical warnings visible;
+      disclose only exact routine copy. A local Chromium six-context/68-read
+      campaign measured 294 px at mobile 390 and 226 px on desktop. Preserve the
+      earlier failed disclosure epoch and avoid claiming a proved historical cause.
+      Delay only uncached optional discovery/price starts by 250 ms and reuse
+      fresh exact chain/token/native-currency quote packets for at most 60 seconds
+      in a bounded 64-entry cache. Preserve immediate authority/balance reads,
+      provider separation, explicit refresh, abort fences and all service limits.
+      Independent source review, focused 32 and the earlier full App 1,177 passed.
+      Assets passed both engines: 32 contexts/464 reads, original ledger intact,
+      no wallet/external/errors. The subsequent Overview stage timed out under
+      the shared 300-second campaign deadline; its report is not a pass and
+      desktop-switch stages never ran. Physical cleanup passed. Correct the
+      external runner acceptance and qualify the assembled current-main source
+      in CI before merge/release. On the recovered host, four affected fixtures
+      passed serial native qualification with their original request ledgers.
+      Twelve CI checks then passed; two local-chain fixture jobs stalled and
+      were canceled to contain cost. Their newly added response-completion waits
+      lack a Playwright timeout. Bound those waits and the two CI steps before
+      retrying; the precise cause of the Linux stalls remains unproved.
+      The assembly preserves all twelve code/test files byte-for-byte and passed
+      40 focused tests, integration quality checks and the seven-package build.
+      Scoped discovery, fulfilled-error observation and manual Cancel targeting
+      corrections passed complete targeted Linux composition runs. The next
+      protected run passed thirteen checks, including composition1, then caught
+      a later ABI fixture race: busy UI appeared before the server queued the
+      held lookup. Synchronize each held lookup with the existing bounded server
+      event before cancellation, scope changes or queue removal. Preserve every
+      original request-count, stale-result and wallet-refusal assertion. The
+      next targeted Linux run passed the ABI correction, then proved the same
+      transport-completion timeout in native batch after its exact validated
+      error body had appeared in the UI. Replace the remaining four introduced
+      completion waits with their scoped response/status and bounded parsed
+      terminal UI witnesses. Remove the unused completion helper and its six
+      implementation-only controls; preserve all actual browser/refusal cases,
+      original request ledgers and CI step limits. This correction still needs
+      local, targeted Linux and full protected qualification.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
@@ -85,8 +132,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       `f095739d-fc44-479f-80f6-ec694bbc888a`. Live Chromium observed both loading
       transitions, the three correctly scoped Safe reads and unchanged shell
       nodes/geometry without stale amounts or nonce. Optional price/discovery
-      reads returned 429; their pacing and unavailable-state behavior are being
-      investigated separately. WebKit live switching remains pending.
+      reads returned 429. Source review identified scoped admission and optional
+      read churn; the separately held scheduling/quote-reuse candidate above
+      addresses avoidable starts without increasing service limits. WebKit live
+      switching remains pending; handled busy responses are not complete happy-path
+      enrichment proof.
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches
@@ -123,8 +173,24 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Replace full-archive reads with bounded selected-record projections and
       metadata-only deletion before requalification; activation remains held.
       Keep archive/admission resources absent on routine releases until that
-      qualification passes. Before the first activation, review the durable
-      default-on config and corresponding release-guard change together. After
+      qualification passes. PR #104 deployed the default-off configuration as
+      Worker `dc45ef41-18b3-4915-8856-9c8d01ff394d`; all sixteen PR/main checks and
+      both-origin HTTP/protected readbacks passed. This is not activation or a
+      new browser-cache campaign. Activation still requires final-main source
+      qualification and fresh CPU profiles. The corrected
+      producer is deployed default-off, but its first refreshed runner attempt
+      refused before authentication because the verified workload proof omitted
+      the module path required by its caller. No preview resources or CPU
+      measurements resulted. The corrected verifier and actual proof-to-loader
+      boundary then passed for both profiles. The fresh baseline completed all
+      347 requests, 21 critical operations and two restarts, but four of its 754
+      numeric CPU observations exceeded 250 ms, peaking at 355 ms in page writes
+      and reads. Full cleanup, independent eight-request resource/routing readback
+      and protected-production readback passed. The metadata profile was not run.
+      Profile and fix these page paths without raising limits before a new source
+      qualification. Before the
+      first activation, review the durable default-on config and corresponding
+      release-guard change together. After
       independent live acceptance, commit that activated state before unfreezing
       routine releases; an unset shell variable must never hide retained data on
       a later release. Rollback must preserve namespace identities and evidence.

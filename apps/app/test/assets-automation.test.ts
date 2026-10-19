@@ -1,12 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { numberToHex } from "viem";
 import type { TokenDiscoveryPage, TokenDiscoveryQuery } from "@safu/core/token-discovery";
 import { AppError } from "../src/api.js";
 import {
   ASSET_FAILURE_TTL_MS,
   ASSET_READ_TTL_MS,
-  createTokenSuggestionCache,
+  createTokenSuggestionCache as createQuietTokenSuggestionCache,
 } from "../src/assets-automation.js";
+
+// Existing cache/lifecycle vectors isolate transport from the new quiet-window clock.
+const createTokenSuggestionCache = (
+  read?: Parameters<typeof createQuietTokenSuggestionCache>[0],
+  now?: Parameters<typeof createQuietTokenSuggestionCache>[1],
+) => createQuietTokenSuggestionCache(read, now, async () => {});
 
 const scope = { chainId: 1, safe: numberToHex(1, { size: 20 }) };
 const page = (query: TokenDiscoveryQuery): TokenDiscoveryPage => ({
@@ -64,7 +70,7 @@ describe("bounded automatic first-page evidence", () => {
     });
     const control = new AbortController();
     const old = cache.load(scope, "0", control.signal);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(requestSignals).toHaveLength(1));
     control.abort();
     await expect(old).rejects.toThrow();
     expect(requestSignals[0]?.aborted).toBe(true);

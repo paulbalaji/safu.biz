@@ -564,6 +564,16 @@ try {
             await page.getByTestId("cancel-transaction").click();
             await page.getByTestId("safe-picker-trigger").click();
             holdNextAccountSafe = true;
+            const destinationDiscovery = page.waitForResponse((response) => {
+              const url = new URL(response.url());
+              return (
+                response.request().method() === "GET" &&
+                url.origin === origin &&
+                url.pathname === "/api/token-discovery" &&
+                url.searchParams.get("chainId") === "31337" &&
+                url.searchParams.get("safe") === otherSafe
+              );
+            });
             await page.getByTestId("safe-picker-option").filter({ hasText: "Operations" }).click();
             await accountSafeStarted;
             await page.evaluate(() => {
@@ -585,6 +595,8 @@ try {
             await page.getByTestId("account-overview").waitFor();
             assert.match(await page.getByTestId("safe-context").innerText(), /Operations/);
             assert.equal(await page.getByTestId("send-review-error").count(), 0);
+            assert.equal((await destinationDiscovery).status(), 422);
+            await page.getByTestId("token-discovery-error").waitFor();
           } else {
             await page.getByTestId("cancel-transaction").click();
             await tokenRow.waitFor();

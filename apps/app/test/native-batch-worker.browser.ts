@@ -503,6 +503,17 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       await page.getByTestId("safe-name").fill("Other native batch Safe");
       await page.getByTestId("chain-select").selectOption("31337");
       await page.getByTestId("safe-address").fill(input.otherSafe);
+      const discovery = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.request().method() === "GET" &&
+          response.status() === 502 &&
+          url.origin === origin &&
+          url.pathname === "/api/token-discovery" &&
+          url.searchParams.get("chainId") === "31337" &&
+          url.searchParams.get("safe") === input.otherSafe
+        );
+      });
       await page.getByTestId("load-safe").click();
       await page.getByTestId("account-overview").waitFor();
       await page.getByTestId("native-balance").filter({ hasText: "ETH" }).waitFor();
@@ -518,6 +529,15 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
       assert.ok(
         (await page.getByTestId("account-overview").textContent())?.includes(input.otherSafe),
       );
+      const discoveryResponse = await discovery;
+      assert.equal(discoveryResponse.status(), 502);
+      // The proxy validates the complete error body before fulfilment. The
+      // scoped terminal UI proves consumption; Response.finished() may stay
+      // pending for a fulfilled route even after the app renders that body.
+      await page
+        .getByTestId("token-discovery-error")
+        .filter({ hasText: "Token suggestions are unavailable." })
+        .waitFor();
     } finally {
       clearTimeout(inspectTimer);
       releaseInspection?.();

@@ -140,7 +140,12 @@ import {
 } from "./activity-automation.js";
 import { recoverTransactionInput, type TransactionInputRecovery } from "./transaction-input.js";
 import { ExecutionActions, type ExecutionActionsProps } from "./components/ExecutionActions.js";
-import { SubmissionStatus, type SubmissionStatusProps } from "./components/SubmissionStatus.js";
+import {
+  SubmissionStatus,
+  type SubmissionStatusProps,
+  restoredSubmissionMessage,
+  missingSubmissionPlanMessage,
+} from "./components/SubmissionStatus.js";
 import { TransactionTimeline } from "./components/TransactionTimeline.js";
 import type { TimelineSource } from "./transaction-timeline.js";
 import {
@@ -418,8 +423,7 @@ export function App() {
       ? {
           record: restoredSubmission.record,
           status: "unverified",
-          message:
-            "Restored reference only. The original reviewed execution plan is unavailable in this page; check your wallet and transaction details.",
+          message: restoredSubmissionMessage,
         }
       : undefined,
   );
@@ -3163,8 +3167,7 @@ export function App() {
           ...tracked,
           status: "unverified",
           blockNumber: undefined,
-          message:
-            "This saved hash has no original reviewed execution plan in this page. The lookup cannot verify its Safe intent; inspect the transaction in your wallet.",
+          message: missingSubmissionPlanMessage,
         });
         return "unverified";
       }
@@ -4813,40 +4816,29 @@ export function App() {
             </section>
           )}
           {submission?.record.status === "submitted" && (
-            <div>
-              <SubmissionStatus
-                chainName={
-                  chains.find((chain) => chain.chainId === submission.record.chainId)?.name ??
-                  `Chain ${submission.record.chainId}`
-                }
-                transactionHash={submission.record.transactionHash}
-                safe={submission.record.safe}
-                status={submission.status}
-                blockNumber={submission.blockNumber}
-                message={submission.message}
-                checking={checkingSubmission}
-                monitoring={
-                  foreground && (monitorState === "checking" || monitorState === "waiting")
-                }
-                onCheck={() => {
-                  if (!submissionMonitor.retry())
-                    void checkSubmission().catch(() =>
-                      setSubmissionWarning(
-                        "The status check could not start. Keep the accepted transaction hash and try again.",
-                      ),
-                    );
-                }}
-              />
-              <button
-                type="button"
-                className="text-button"
-                data-testid="acknowledge-submission"
-                disabled={walletBusy || checkingSubmission}
-                onClick={acknowledgeSubmission}
-              >
-                I have saved this hash; clear this reference
-              </button>
-            </div>
+            <SubmissionStatus
+              chainName={
+                chains.find((chain) => chain.chainId === submission.record.chainId)?.name ??
+                `Chain ${submission.record.chainId}`
+              }
+              transactionHash={submission.record.transactionHash}
+              safe={submission.record.safe}
+              status={submission.status}
+              blockNumber={submission.blockNumber}
+              message={submission.message}
+              checking={checkingSubmission}
+              monitoring={foreground && (monitorState === "checking" || monitorState === "waiting")}
+              onCheck={() => {
+                if (!submissionMonitor.retry())
+                  void checkSubmission().catch(() =>
+                    setSubmissionWarning(
+                      "The status check could not start. Keep the accepted transaction hash and try again.",
+                    ),
+                  );
+              }}
+              onAcknowledge={acknowledgeSubmission}
+              acknowledgeDisabled={walletBusy || checkingSubmission}
+            />
           )}
           {routeInvalid ? null : home ? (
             <section className="home-view" data-testid="home-view">

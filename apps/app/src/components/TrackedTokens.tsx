@@ -20,7 +20,7 @@ import type { TokenDiscoveryPage } from "@safu/core/token-discovery";
 import type { AssetPricesResponse } from "@safu/core/asset-prices";
 import { AppError } from "../api.js";
 import { assetBalanceLabel } from "../asset-format.js";
-import { assetUsdLabel, useAssetPrices } from "../asset-prices.js";
+import { assetQuotes, assetUsdLabel, useAssetPrices } from "../asset-prices.js";
 import type { NativeCurrency } from "../proposals.js";
 import { Icon } from "../Icon.js";
 import {
@@ -279,6 +279,7 @@ export function TrackedTokens({
   function refreshAssets() {
     nativeAsset?.onRefresh?.();
     tokenSuggestions.invalidate(safe);
+    assetQuotes.invalidate(safe.chainId);
     readCache.results = {};
     setRefresh((value) => value + 1);
     setMessage(undefined);
