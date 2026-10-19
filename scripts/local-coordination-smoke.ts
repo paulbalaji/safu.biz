@@ -957,7 +957,8 @@ export async function runLocalCoordinationSmoke(input: SmokeContext) {
   async function publish(page: Page, kind: "proposal" | "approval") {
     const before = sent.length;
     const controls = page.getByTestId("publication-controls");
-    await controls.waitFor();
+    // Signing renders active disabled controls; wait for its idle disclosure before opening it.
+    await page.locator('[data-testid="publication-controls"][aria-busy="false"]').waitFor();
     const options = controls.getByTestId("publication-options");
     if ((await options.count()) > 0 && (await options.getAttribute("open")) === null)
       await options.locator(":scope > summary").click();
