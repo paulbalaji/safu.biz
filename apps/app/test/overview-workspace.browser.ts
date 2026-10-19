@@ -7,11 +7,9 @@ import { fileURLToPath } from "node:url";
 import { chromium, webkit, type Locator, type Page } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
+import { tokenDiscoveryResponseSchema } from "@safu/core/token-discovery";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
-import {
-  unsupportedSafeImportFixture,
-  unsupportedTokenDiscoveryFixture,
-} from "./safe-import-fixture.js";
+import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
 import { openTransactionAction } from "./account-ui-fixture.js";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
@@ -441,8 +439,27 @@ try {
                   })),
                 },
               });
-            if (url.pathname === "/api/token-discovery")
-              return route.fulfill({ status: 404, json: unsupportedTokenDiscoveryFixture(url) });
+            if (url.pathname === "/api/token-discovery") {
+              assert.equal(route.request().method(), "GET");
+              assert.deepEqual([...url.searchParams.keys()].sort(), ["chainId", "safe"]);
+              assert.equal(url.searchParams.get("chainId"), "1");
+              assert.equal(url.searchParams.get("safe"), safe);
+              return route.fulfill({
+                // This price-coverage case has a complete discovery page; failure/retry coverage
+                // belongs to assets-automation.browser.ts and must not mask the missing price.
+                json: tokenDiscoveryResponseSchema.parse({
+                  chainId: 1,
+                  safe,
+                  source: "alchemy-token-api",
+                  retrievedAt: new Date(clockNow).toISOString(),
+                  candidates: [],
+                  nextPageKey: null,
+                  examined: 0,
+                  skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+                  labelsIncomplete: false,
+                }),
+              });
+            }
             if (nativeMode === "review" && url.pathname === "/api/proposal/inspect") {
               assert.equal(route.request().method(), "POST");
               assert.deepEqual(parseProposal(route.request().postDataJSON()), proposal);
