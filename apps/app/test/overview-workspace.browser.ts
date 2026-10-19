@@ -9,7 +9,10 @@ import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { tokenDiscoveryResponseSchema } from "@safu/core/token-discovery";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
-import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
+import {
+  unsupportedSafeImportFixture,
+  unsupportedTokenDiscoveryFixture,
+} from "./safe-import-fixture.js";
 import { openTransactionAction } from "./account-ui-fixture.js";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
@@ -444,6 +447,9 @@ try {
               assert.deepEqual([...url.searchParams.keys()].sort(), ["chainId", "safe"]);
               assert.equal(url.searchParams.get("chainId"), "1");
               assert.equal(url.searchParams.get("safe"), safe);
+              // Preserve the clock case's original unsupported-source/negative-cache precondition.
+              if (nativeMode === "clock")
+                return route.fulfill({ status: 404, json: unsupportedTokenDiscoveryFixture(url) });
               return route.fulfill({
                 // This price-coverage case has a complete discovery page; failure/retry coverage
                 // belongs to assets-automation.browser.ts and must not mask the missing price.
@@ -740,7 +746,11 @@ try {
             .filter({ hasText: nativeMode === "large" ? "$10,280.00" : "$280.00" })
             .waitFor();
           await page
-            .getByText("Partial value · 1 asset without a current price or balance")
+            .getByText(
+              nativeMode === "clock"
+                ? "Partial value · asset discovery unavailable"
+                : "Partial value · 1 asset without a current price or balance",
+            )
             .waitFor();
           if (nativeMode !== "warning") {
             const primaryRow = page
