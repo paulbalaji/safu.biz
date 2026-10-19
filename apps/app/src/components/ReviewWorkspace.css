@@ -54,10 +54,13 @@
   flex-wrap: wrap;
   gap: 4px 6px;
   margin-left: auto;
+  max-width: none;
   border: 0;
   padding: 0;
 }
 .review-page > .review-identity .approval-rule > span {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 12px;
 }
 .review-page > .review-identity .approval-rule > p {

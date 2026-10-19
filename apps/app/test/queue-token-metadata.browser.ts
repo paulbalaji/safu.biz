@@ -399,6 +399,77 @@ try {
                 assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 8);
                 if (mode !== "normal" && mode !== "overview")
                   assert.match(await row.innerText(), /Token amount unavailable/);
+                if (mode === "normal") {
+                  const settledLedger = [...ledger];
+                  const rowAmount = await row.getByText("1.5 UNIT", { exact: true }).innerText();
+                  const toggle = row.getByTestId("toggle-activity-details");
+                  await toggle.click();
+                  const details = row.getByTestId("activity-calldata-details");
+                  const observedAmount = details.getByTestId("explanation-observed-token-amount");
+                  await observedAmount.waitFor();
+                  assert.equal(await observedAmount.innerText(), rowAmount);
+                  const units = details.locator(".explanation-observed-token-amount > details");
+                  const unitsSummary = units.locator(":scope > summary");
+                  const rawUnits = units.locator(":scope > code");
+                  assert.equal((await unitsSummary.innerText()).trim(), "Exact base units");
+                  assert.equal(await units.getAttribute("open"), null);
+                  assert.equal(await rawUnits.isVisible(), false);
+                  await unitsSummary.focus();
+                  assert.equal(
+                    await unitsSummary.evaluate((node) => node === document.activeElement),
+                    true,
+                  );
+                  await page.keyboard.press("Enter");
+                  assert.equal(await units.getAttribute("open"), "");
+                  assert.equal(await rawUnits.isVisible(), true);
+                  assert.equal(await rawUnits.innerText(), "1500001");
+                  await page.keyboard.press("Enter");
+                  assert.equal(await units.getAttribute("open"), null);
+                  assert.equal(await rawUnits.isVisible(), false);
+                  const recipientField = details
+                    .locator(".explanation-arguments > div")
+                    .filter({ has: page.getByText("Recipient", { exact: true }) });
+                  const recipientAddress = recipientField.locator(".explanation-address");
+                  const recipientSummary = recipientAddress.locator(":scope > summary");
+                  const fullRecipient = recipientAddress.locator(":scope > div code");
+                  assert.equal(
+                    await recipientSummary.getAttribute("aria-label"),
+                    `Show full address for ${recipient}`,
+                  );
+                  assert.equal(
+                    await recipientSummary.locator("code").innerText(),
+                    `${recipient.slice(0, 6)}…${recipient.slice(-4)}`,
+                  );
+                  const recipientTarget = await recipientSummary.boundingBox();
+                  assert.ok(recipientTarget && recipientTarget.height >= 44);
+                  assert.equal(await recipientAddress.getAttribute("open"), null);
+                  assert.equal(await fullRecipient.isVisible(), false);
+                  await recipientSummary.focus();
+                  assert.equal(
+                    await recipientSummary.evaluate((node) => node === document.activeElement),
+                    true,
+                  );
+                  await page.keyboard.press("Enter");
+                  assert.equal(await recipientAddress.getAttribute("open"), "");
+                  assert.equal(await fullRecipient.isVisible(), true);
+                  assert.equal(await fullRecipient.innerText(), recipient);
+                  await page.keyboard.press("Enter");
+                  assert.equal(await recipientAddress.getAttribute("open"), null);
+                  assert.equal(await fullRecipient.isVisible(), false);
+                  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+                  await page.screenshot({
+                    path: resolve(output, `${engine}-${width}-normal-expanded.png`),
+                    fullPage: true,
+                  });
+                  await toggle.click();
+                  await details.waitFor({ state: "detached" });
+                  assert.deepEqual(ledger, settledLedger, "Expanded display makes no API requests");
+                  assert.equal(
+                    await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                    sourceBefore,
+                    "Exact-value disclosures preserve source bytes",
+                  );
+                }
                 const discovery =
                   mode === "overview"
                     ? page.waitForResponse((response) => {
