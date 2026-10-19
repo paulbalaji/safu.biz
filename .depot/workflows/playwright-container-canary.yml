@@ -38,6 +38,8 @@ jobs:
           version: 12.11.2
           run_install: false
           cache: false
+      - name: Record accepted manifests and locks
+        run: node scripts/playwright-protected-manifests.mjs record "$RUNNER_TEMP/safu-playwright-protected-manifests.json"
       - name: Install JavaScript dependencies without changing the lock
         run: pnpm install --frozen-lockfile
       - name: Verify pinned public image and record initial browser inventory
@@ -69,7 +71,7 @@ jobs:
             --playwright-core "$playwright_core" \
             --input "$RUNNER_TEMP/safu-playwright-container-inventory.json"
       - name: Verify accepted manifests and locks stayed unchanged
-        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+        run: node scripts/playwright-protected-manifests.mjs verify "$RUNNER_TEMP/safu-playwright-protected-manifests.json"
       - name: Collect bounded canary evidence
         if: always()
         run: |

@@ -31,6 +31,10 @@ const uploadArtifactSha = "ea165f8d65b6e75b540449e92b4886f43607fa02";
 const containerRunnerTemp = "/github/runner_temp";
 const finalManifestRefusal =
   "git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json";
+const manifestRecord =
+  'node scripts/playwright-protected-manifests.mjs record "$RUNNER_TEMP/safu-playwright-protected-manifests.json"';
+const manifestVerify =
+  'node scripts/playwright-protected-manifests.mjs verify "$RUNNER_TEMP/safu-playwright-protected-manifests.json"';
 
 function sha256(value) {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
@@ -79,7 +83,16 @@ function checkWorkflow(workflow, ci) {
     assert.equal(count(workflow, canaryCommands[index]), 1, `canary command ${index + 1}`);
     assert.equal(count(ci, workspaceCommands[index]), 1, `workspace-1 command ${index + 1}`);
   }
-  assert.equal(count(workflow, finalManifestRefusal), 1, "canary final manifest refusal");
+  assert.equal(count(workflow, manifestRecord), 1, "canary initial manifest record");
+  assert(
+    workflow.indexOf(manifestRecord) < workflow.indexOf("pnpm install --frozen-lockfile"),
+    "manifest record precedes install",
+  );
+  assert.equal(count(workflow, manifestVerify), 1, "canary final manifest refusal");
+  assert(
+    workflow.indexOf(manifestVerify) > workflow.indexOf(canaryCommands.at(-1)),
+    "manifest verification follows fixtures",
+  );
   assert(ci.includes(finalManifestRefusal), "workspace-1 final manifest refusal");
   assert.equal(count(workflow, "node-version-file: .nvmrc"), 1, "Node pin source");
   assert.equal(count(workflow, "version: 12.11.2"), 1, "pnpm pin");
@@ -167,6 +180,8 @@ export {
   checkWorkflow,
   configDigest,
   finalManifestRefusal,
+  manifestRecord,
+  manifestVerify,
   imageDigest,
   canaryCommands,
   uploadArtifactSha,

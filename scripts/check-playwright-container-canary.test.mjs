@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkImageRecords, checkWorkflow } from "./check-playwright-container-canary.mjs";
+import {
+  checkImageRecords,
+  checkWorkflow,
+  manifestRecord,
+  manifestVerify,
+} from "./check-playwright-container-canary.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const [workflow, ci, manifest, config] = await Promise.all([
@@ -67,6 +72,28 @@ for (const [label, mutated, pattern] of [
     "missing final refusal",
     workflow.replace(/      - name: Verify accepted manifests[\s\S]*$/u, ""),
     /canary final manifest refusal/u,
+  ],
+  [
+    "missing initial manifest record",
+    workflow.replace(manifestRecord, "true"),
+    /canary initial manifest record/u,
+  ],
+  [
+    "manifest record after install",
+    workflow
+      .replace(manifestRecord, "true")
+      .replace(
+        "pnpm install --frozen-lockfile",
+        `pnpm install --frozen-lockfile && ${manifestRecord}`,
+      ),
+    /manifest record precedes install/u,
+  ],
+  [
+    "manifest verification before fixtures",
+    workflow
+      .replace(manifestVerify, "true")
+      .replace(manifestRecord, `${manifestRecord} && ${manifestVerify}`),
+    /manifest verification follows fixtures/u,
   ],
   [
     "credential persistence",

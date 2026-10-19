@@ -145,3 +145,24 @@ compute time remain unmeasured until the authorized canary.
 
 No container run, browser launch, image publication, credential use, normal-CI
 change, push, pull request, merge or deployment is part of this preparation.
+
+## Manual qualification observations
+
+The manual run at `9008591` checked out the pushed source without an injected
+patch. All four browser fixtures passed, and the initial/final browser
+inventories matched: 680 regular files, 15 internal file aliases and
+1,315,663,977 bytes. Its bounded evidence artifact was uploaded, downloaded,
+hash-matched and independently verified. The job took 209.305 seconds,
+including a 10.772-second image pull. These are compatibility and timing
+observations, not a passing canary or billed-cost comparison.
+
+The final Git-based manifest check failed because the container workspace was
+not recognized as a Git repository. The cause of that Git state is unproven.
+The candidate now records exact hashes, sizes and modes of the same four
+protected files before dependency installation and verifies them after the
+fixtures. Reads are limited to 2 MiB per regular, nonsymlink source and a
+4 KiB inventory; the record is created exclusively and cannot be replaced.
+Both initial and final records appear in the job log. This check works without
+Git metadata and leaves normal CI unchanged. It needs a new reviewed manual
+run before it can establish final manifest equality. Normal-CI adoption and
+the second-run comparison remain held.
