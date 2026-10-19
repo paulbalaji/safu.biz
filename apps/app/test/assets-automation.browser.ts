@@ -273,7 +273,9 @@ async function start(
             token,
             usd:
               token === null ? (chainId === 1 ? "2000" : "3000") : token === second ? "2.5" : "10",
-            observedAt: new Date(Date.now() - (token === zero ? 16 * 60_000 : 5_000)).toISOString(),
+            observedAt: new Date(
+              Date.now() - (token === zero && mode !== "prices-foreground" ? 16 * 60_000 : 5_000),
+            ).toISOString(),
           })),
         },
       });
@@ -431,6 +433,12 @@ async function foregroundRefresh(browser: Browser, engine: string) {
         "Eight tracked targets settle before the foreground campaign",
       );
       // Both clocks matter: cache TTL uses Date.now; parent refresh uses performance.now.
+      const nativeFiat = page.getByTestId("native-asset-row").getByTestId("asset-usd-value");
+      const retainedQuote = {
+        text: await nativeFiat.textContent(),
+        title: await nativeFiat.getAttribute("title"),
+      };
+      assert.equal(retainedQuote.text, "$2,000.00");
       const beforeAge = fixture.reads().length;
       await page.clock.fastForward(mode === "expired" ? 60_000 : 1_000);
       await frames(page);
@@ -447,9 +455,12 @@ async function foregroundRefresh(browser: Browser, engine: string) {
       await page.clock.fastForward(mode === "expired" ? 120_000 : 1_000);
       await frames(page);
       assert.equal(fixture.reads().length, beforeAge, "Hidden time performs no API work");
-      const prices = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/api/asset-prices",
-      );
+      const prices =
+        mode === "expired"
+          ? page.waitForResponse(
+              (response) => new URL(response.url()).pathname === "/api/asset-prices",
+            )
+          : Promise.resolve();
       const reads =
         mode === "expired"
           ? tokens.slice(0, 8).map((token) =>
@@ -469,6 +480,17 @@ async function foregroundRefresh(browser: Browser, engine: string) {
       });
       await Promise.all([prices, balance, ...reads]);
       await frames(page);
+      if (mode === "warm") {
+        await nativeFiat.waitFor();
+        // Advance beyond the optional quiet window: a mistaken miss must appear in the ledger.
+        await page.clock.fastForward(1000);
+        await frames(page);
+        assert.deepEqual(
+          { text: await nativeFiat.textContent(), title: await nativeFiat.getAttribute("title") },
+          retainedQuote,
+          "Warm foreground retains the exact quote and its observation time",
+        );
+      }
       const requested = fixture.reads().slice(beforeAge);
       const tokenReads = requested.filter((entry) => entry.path === "/api/token");
       const priceReads = requested.filter((entry) => entry.path === "/api/asset-prices");
@@ -543,6 +565,13 @@ async function foregroundCancellation(browser: Browser, engine: string) {
       });
       await Promise.all([held.started, price, balance]);
       await frames(page);
+      const nativeFiat = page.getByTestId("native-asset-row").getByTestId("asset-usd-value");
+      await nativeFiat.waitFor();
+      const retainedQuote = {
+        text: await nativeFiat.textContent(),
+        title: await nativeFiat.getAttribute("title"),
+      };
+      assert.equal(retainedQuote.text, "$2,000.00");
       if (mode === "hide") {
         assert.equal(
           fixture
@@ -571,6 +600,13 @@ async function foregroundCancellation(browser: Browser, engine: string) {
           ),
         );
         await frames(page);
+        await page.clock.fastForward(1000);
+        await frames(page);
+        assert.deepEqual(
+          { text: await nativeFiat.textContent(), title: await nativeFiat.getAttribute("title") },
+          retainedQuote,
+          "Resuming canceled token reads retains the settled quote without another price lookup",
+        );
         const resumed = fixture.reads().slice(beforeResume);
         assert.equal(
           resumed.filter((entry) => entry.path === "/api/token").length,
@@ -582,7 +618,7 @@ async function foregroundCancellation(browser: Browser, engine: string) {
           0,
           "Warm resume preserves the current native refresh",
         );
-        assert.equal(resumed.filter((entry) => entry.path === "/api/asset-prices").length, 1);
+        assert.equal(resumed.filter((entry) => entry.path === "/api/asset-prices").length, 0);
       } else {
         await page
           .locator(`[data-testid="token-row"][data-token="${tokens[7]}"]`)
@@ -1168,7 +1204,7 @@ try {
     foregroundBudgets,
     ["chromium", "webkit"].flatMap((engine) => [
       { engine, mode: "expired", token: 8, balance: 1, prices: 1 },
-      { engine, mode: "warm", token: 0, balance: 0, prices: 1 },
+      { engine, mode: "warm", token: 0, balance: 0, prices: 0 },
     ]),
     "Foreground enables only the current asset revision, without old-revision starts",
   );

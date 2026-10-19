@@ -133,6 +133,25 @@ describe("settled exact asset quote cache", () => {
     await settled(cache.load(request, signal()));
     expect(read).toHaveBeenCalledTimes(2);
   });
+  it("does not cache a mixed packet containing a valid native quote and stale token quote", async () => {
+    const read = vi.fn(async (input: AssetPricesRequest) => ({
+      ...prices(input),
+      quotes: [
+        { token: null, usd: "2000", observedAt: new Date().toISOString() },
+        {
+          token,
+          usd: "2",
+          observedAt: new Date(Date.now() - ASSET_PRICE_MAX_AGE_MS).toISOString(),
+        },
+      ],
+    }));
+    const cache = createAssetQuoteCache(read);
+    const input = { ...request, tokens: [token] };
+    const first = await settled(cache.load(input, signal()));
+    expect(first.quotes[0]?.usd).toBe("2000");
+    await settled(cache.load(input, signal()));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
   it("rejects mismatched chain or quote identity before cache admission", async () => {
     await [
       prices({ ...request, chainId: 8453 }),
