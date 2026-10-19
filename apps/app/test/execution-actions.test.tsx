@@ -14,6 +14,7 @@ function render(overrides: Partial<ExecutionActionsProps> = {}) {
       phase="idle"
       canExecute={false}
       busy={false}
+      deferred={false}
       automatic
       onSimulate={noAction}
       onExecute={noAction}
@@ -76,5 +77,69 @@ describe("automatic execution status", () => {
     ["error", { error: "Execution check failed.", onConnectWallet: connectWallet }],
   ])("keeps the live status for %s state", (_state, overrides) => {
     expect(render(overrides)).toContain('data-testid="automatic-execution-status"');
+  });
+});
+
+describe("deferred execution disclosure", () => {
+  it("collapses only supporting controls while keeping the exact blockers visible", () => {
+    const markup = render({
+      deferred: true,
+      sender: "0x1111111111111111111111111111111111111111",
+      ownerInSnapshot: false,
+      disabledReason: "Collect the current owner quorum before simulating execution.",
+    });
+    const details = markup.indexOf('data-testid="execution-details"');
+
+    expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
+    expect(markup).toContain("Execution becomes available after the current owner quorum");
+    expect(markup.indexOf("Collect the current owner quorum")).toBeLessThan(details);
+    expect(markup.indexOf("It does not need to be a Safe owner.")).toBeLessThan(details);
+    expect(markup.indexOf("From wallet / network fee payer")).toBeGreaterThan(details);
+    expect(markup.indexOf('data-testid="simulate-execution"')).toBeGreaterThan(details);
+  });
+
+  it.each([
+    ["ready", { deferred: false }],
+    ["checking", { deferred: true, phase: "checking" as const }],
+    ["waiting", { deferred: true, phase: "waiting-wallet" as const }],
+    ["checked", { deferred: true, phase: "checked" as const }],
+    [
+      "simulation",
+      {
+        deferred: true,
+        simulation: {
+          blockNumber: "123",
+          blockHash: `0x${"11".repeat(32)}`,
+          gas: "300000",
+          gasPrice: "1",
+          sender: "0x1111111111111111111111111111111111111111",
+        },
+      },
+    ],
+    ["error", { deferred: true, error: "Execution check failed." }],
+  ])("renders %s state expanded", (_state, overrides) => {
+    expect(render(overrides)).toMatch(/<details[^>]*\bopen(?:[ =>])/);
+  });
+
+  it("keeps unrelated busy work deferred while preserving its safety guards", () => {
+    const markup = render({ deferred: true, busy: true });
+
+    expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).toMatch(/data-testid="simulate-execution"[^>]*disabled/);
+    expect(markup).toMatch(/data-testid="execute-transaction"[^>]*disabled/);
+  });
+
+  it("keeps active status and errors outside the disclosure body", () => {
+    const markup = render({
+      deferred: true,
+      error: "Execution check failed.",
+      onConnectWallet: connectWallet,
+    });
+    const details = markup.indexOf('data-testid="execution-details"');
+
+    expect(markup.indexOf('data-testid="automatic-execution-status"')).toBeLessThan(details);
+    expect(markup.indexOf('data-testid="execution-error"')).toBeLessThan(details);
+    expect(markup.indexOf('data-testid="execution-connect-wallet"')).toBeGreaterThan(details);
   });
 });

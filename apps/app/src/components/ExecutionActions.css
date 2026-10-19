@@ -99,6 +99,42 @@
 .execution-actions > .message {
   margin-top: 18px;
 }
+.execution-details {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.execution-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.execution-details > summary::after {
+  content: "+";
+  flex-shrink: 0;
+  color: var(--text);
+}
+.execution-details[open] > summary::after {
+  content: "−";
+}
+.execution-details > summary::-webkit-details-marker {
+  display: none;
+}
+.execution-details-body {
+  min-width: 0;
+  padding-bottom: 1px;
+}
+.execution-details-body > :first-child {
+  margin-top: 8px;
+}
 .execution-buttons {
   display: flex;
   flex-wrap: wrap;
