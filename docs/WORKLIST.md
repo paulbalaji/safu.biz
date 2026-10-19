@@ -116,6 +116,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Chromium captures and product CSP remain. Preserve the initial failed result.
       Earlier 429s, complete WebKit visual parity, cache billing savings and retained
       activation remain outside that proof.
+- [ ] Prevent optional asset-discovery failures from presenting an unknown portfolio as
+      a complete zero. The production Hyper Grants view showed `$0.00` after a bounded
+      discovery read returned `429`, even though a later public read found a HYPER
+      balance worth about $35,133. Preserve known positive values as partial, keep
+      unknown assets out of numeric missing counts, and defer the avoidable initial
+      native-only price request until discovery settles when no tokens are tracked.
+      Qualify failure, retry, pagination, cancellation, refresh and account-switch
+      coverage without raising admission limits or adding automatic retries.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against

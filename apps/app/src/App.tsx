@@ -5330,10 +5330,22 @@ export function App() {
                                 </div>
                                 <p className="overview-portfolio-note">
                                   {portfolio.partial && portfolio.cents !== undefined
-                                    ? `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
+                                    ? portfolio.coverage === "pending"
+                                      ? "Partial value · asset discovery in progress"
+                                      : portfolio.coverage === "partial"
+                                        ? "Partial value · more assets may be available"
+                                        : portfolio.coverage === "unavailable"
+                                          ? "Partial value · asset discovery unavailable"
+                                          : `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
                                     : portfolio.cents !== undefined
                                       ? "Indicative USD value of observed holdings"
-                                      : "Current prices or balances are unavailable"}
+                                      : portfolio.coverage === "pending"
+                                        ? "Asset discovery in progress"
+                                        : portfolio.coverage === "partial"
+                                          ? "More assets may be available"
+                                          : portfolio.coverage === "unavailable"
+                                            ? "Asset discovery unavailable"
+                                            : "Current prices or balances are unavailable"}
                                 </p>
                                 <div className="overview-portfolio-actions">
                                   <button

@@ -119,6 +119,19 @@ async function frames(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function fixtureDeadline<T>(work: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), 8000);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 async function start(
   browser: Browser,
   name: string,
@@ -132,13 +145,17 @@ async function start(
     | "hidden"
     | "visibility"
     | "prices"
+    | "prices-discovery-busy"
     | "prices-mismatch"
     | "prices-foreground" = "normal",
+  openAssets = true,
 ) {
   const context = await browser.newContext({ viewport: { width, height: 1000 } });
   const expectedConsoleErrors: string[] = [];
   const held = gate(),
-    twoStarted = gate();
+    twoStarted = gate(),
+    discoveryHeld = gate(),
+    discoveryStarted = gate();
   let foregroundHold:
     | {
         held: ReturnType<typeof gate>;
@@ -150,7 +167,8 @@ async function start(
   let active = 0,
     maximum = 0,
     count = 0,
-    observations = 0;
+    observations = 0,
+    discoveryRequests = 0;
   await context.exposeFunction("unexpectedAssetsWallet", (input: unknown) => {
     wallet.push(input);
     throw new Error("No wallet action authorized");
@@ -211,9 +229,14 @@ async function start(
       other,
       activity,
       selected:
-        mode === "queue" || mode === "held" || mode === "visibility" || mode === "prices-foreground"
-          ? tokens.slice(0, 8)
-          : [first],
+        mode === "prices-discovery-busy"
+          ? []
+          : mode === "queue" ||
+              mode === "held" ||
+              mode === "visibility" ||
+              mode === "prices-foreground"
+            ? tokens.slice(0, 8)
+            : [first],
       hidden: mode === "hidden",
       synchronizedClock: mode === "prices-foreground",
     },
@@ -283,11 +306,25 @@ async function start(
     if (url.pathname === "/api/safe") return route.fulfill({ json: state });
     if (url.pathname === "/api/balance")
       return route.fulfill({
-        json: { chainId, safe: address, balance: "1000000000000000000", blockNumber: "123" },
+        json: {
+          chainId,
+          safe: address,
+          balance: mode === "prices-discovery-busy" ? "0" : "1000000000000000000",
+          blockNumber: "123",
+        },
       });
     if (url.pathname === "/api/safe-import")
       return route.fulfill({ json: unsupportedSafeImportFixture(url) });
     if (url.pathname === "/api/token-discovery") {
+      discoveryRequests++;
+      if (mode === "prices-discovery-busy" && discoveryRequests === 1) {
+        discoveryStarted.release();
+        await discoveryHeld.promise;
+        return route.fulfill({
+          status: 429,
+          json: { error: { code: "busy", message: "Service is busy. Try again shortly." } },
+        });
+      }
       if (mode === "unsupported" || mode === "prices-foreground")
         return route.fulfill({
           status: 404,
@@ -369,8 +406,9 @@ async function start(
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (
-      (mode === "unsupported" || mode === "prices-foreground") &&
-      /Failed to load resource.*404/.test(message.text())
+      ((mode === "unsupported" || mode === "prices-foreground") &&
+        /Failed to load resource.*404/.test(message.text())) ||
+      (mode === "prices-discovery-busy" && /Failed to load resource.*429/.test(message.text()))
     )
       expectedConsoleErrors.push(message.text());
     else errors.push(message.text());
@@ -378,14 +416,17 @@ async function start(
   await page.goto(origin);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
-  await page.getByTestId("account-assets-nav").click();
+  if (openAssets) await page.getByTestId("account-assets-nav").click();
   return {
     context,
     page,
     release() {
       held.release();
+      discoveryHeld.release();
       foregroundHold?.held.release();
     },
+    discoveryStarted: discoveryStarted.promise,
+    releaseDiscovery: () => discoveryHeld.release(),
     holdTokenReads(token?: string) {
       assert.equal(mode, "prices-foreground");
       assert.equal(foregroundHold, undefined);
@@ -1138,6 +1179,77 @@ try {
             await fixture.context.close();
           }
         }, Promise.resolve());
+        {
+          const fixture = await start(
+            browser,
+            `${engine}-prices-discovery-busy`,
+            1280,
+            "prices-discovery-busy",
+            false,
+          );
+          try {
+            const { page } = fixture;
+            await fixtureDeadline(
+              fixture.discoveryStarted,
+              "Initial discovery did not reach the controlled route",
+            );
+            assert.equal(
+              fixture.reads().filter((entry) => entry.path === "/api/asset-prices").length,
+              0,
+              "A native-only optional price read waits while initial discovery is pending",
+            );
+            await page
+              .getByTestId("portfolio-usd-value")
+              .filter({ hasText: "Loading assets…" })
+              .waitFor();
+            await page.getByText("Asset discovery in progress", { exact: true }).waitFor();
+            fixture.releaseDiscovery();
+            await page
+              .getByTestId("token-discovery-error")
+              .filter({ hasText: "Service is busy" })
+              .waitFor();
+            await page
+              .getByTestId("portfolio-usd-value")
+              .filter({ hasText: "Assets unavailable" })
+              .waitFor();
+            await page.getByText("Asset discovery unavailable", { exact: true }).waitFor();
+            assert.notEqual(
+              (await page.getByTestId("portfolio-usd-value").textContent())?.trim(),
+              "$0.00",
+              "Failed discovery cannot present the unknown portfolio as a complete zero",
+            );
+            await page.getByRole("button", { name: "Try again", exact: true }).click();
+            await page.getByTestId("portfolio-usd-value").filter({ hasText: "$23.08" }).waitFor();
+            await page
+              .getByText("Partial value · more assets may be available", { exact: true })
+              .waitFor();
+            const discovery = fixture
+              .reads()
+              .filter((entry) => entry.path === "/api/token-discovery");
+            assert.equal(discovery.length, 2, "Retry remains an explicit user action");
+            const priceReads = fixture
+              .reads()
+              .filter((entry) => entry.path === "/api/asset-prices");
+            assert.deepEqual(
+              priceReads.at(-1) && {
+                requested: priceReads.at(-1)?.tokens,
+                native: priceReads.at(-1)?.native,
+              },
+              { requested: [first, second, zero, unavailable].sort(), native: true },
+              "Settled discovery batches native and discovered prices",
+            );
+            assert.ok(priceReads.length <= 2, "Failure and retry keep price work bounded");
+            assert.equal(
+              fixture.expectedConsoleErrors.length,
+              1,
+              "Only the deliberate busy response reports HTTP429",
+            );
+            results.push({ engine, mode: "prices-discovery-busy", requests: fixture.reads() });
+          } finally {
+            fixture.release();
+            await fixture.context.close();
+          }
+        }
         await (["prices", "prices-mismatch"] as const).reduce<Promise<void>>(
           async (previous, mode) => {
             await previous;

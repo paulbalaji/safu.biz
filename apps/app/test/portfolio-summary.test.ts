@@ -1,7 +1,7 @@
 import { getAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import type { SafeTokenSnapshot } from "@safu/core";
-import { summarizePortfolio } from "../src/portfolio-summary.js";
+import { summarizePortfolio, type AssetDiscoveryCoverage } from "../src/portfolio-summary.js";
 const safe = getAddress("0x1111111111111111111111111111111111111111");
 const token = getAddress("0x2222222222222222222222222222222222222222");
 const second = getAddress("0x3333333333333333333333333333333333333333");
@@ -19,6 +19,7 @@ const snapshot: SafeTokenSnapshot = {
 const quote = { token, usd: "1.25", observedAt: new Date(now).toISOString() };
 const input = () => ({
   scope: { chainId: 1, safe },
+  coverage: "complete" as AssetDiscoveryCoverage,
   native: {
     snapshot: { chainId: 1, safe, balance: "1000000000000000000", blockNumber: "12" },
     decimals: 18,
@@ -113,6 +114,45 @@ describe("observed portfolio summary", () => {
       label: "$0.00",
       partial: false,
       cents: "0",
+    });
+  });
+  it.each(["pending", "partial", "unavailable"] as const)(
+    "does not represent an incomplete %s asset universe as zero",
+    (coverage) => {
+      const value = input();
+      value.coverage = coverage;
+      value.native.snapshot.balance = "0";
+      value.tokens = [];
+      value.prices.quotes = [];
+      expect(summarizePortfolio(value, now)).toMatchObject({
+        coverage,
+        label:
+          coverage === "pending"
+            ? "Loading assets…"
+            : coverage === "partial"
+              ? "Value unavailable"
+              : "Assets unavailable",
+        partial: true,
+        valuedAssets: 1,
+        missingAssets: 0,
+        totalAssets: 1,
+      });
+      expect(summarizePortfolio(value, now).cents).toBeUndefined();
+      expect(summarizePortfolio(value, now).label).not.toBe("$0.00");
+    },
+  );
+  it("retains a known positive value without inventing missing assets when discovery is unavailable", () => {
+    const value = input();
+    value.coverage = "unavailable";
+    value.native.snapshot.balance = "0";
+    expect(summarizePortfolio(value, now)).toMatchObject({
+      label: "$3.12",
+      cents: "312",
+      coverage: "unavailable",
+      partial: true,
+      valuedAssets: 2,
+      missingAssets: 0,
+      totalAssets: 2,
     });
   });
   it("refuses duplicate asset observations and bounded-work violations", () => {

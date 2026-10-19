@@ -34,7 +34,11 @@ import {
 } from "../tracked-tokens.js";
 import { useContacts } from "../contacts-context.js";
 import { tokenSuggestions, useAssetTokenReads, useAssetsVisible } from "../assets-automation.js";
-import { summarizePortfolio, type PortfolioSummary } from "../portfolio-summary.js";
+import {
+  summarizePortfolio,
+  type AssetDiscoveryCoverage,
+  type PortfolioSummary,
+} from "../portfolio-summary.js";
 import "./TrackedTokens.css";
 import { TokenDiscovery } from "./TokenDiscovery.js";
 
@@ -168,9 +172,11 @@ export function TrackedTokens({
       ? nativeAsset.snapshot
       : undefined;
   const [discovered, setDiscovered] = useState<{
+    scope: string;
     revision: string;
     candidates: TokenDiscoveryPage["candidates"];
-  }>({ revision: "", candidates: [] });
+    coverage: AssetDiscoveryCoverage;
+  }>({ scope: "", revision: "", candidates: [], coverage: "pending" });
   const [hidden, setHidden] = useState<readonly string[]>(() => readCache.hidden ?? []);
   const revision = `${assetsRevision}:${refresh}`;
   const scope = tokenScope(safe);
@@ -193,11 +199,31 @@ export function TrackedTokens({
   );
   const candidatesChanged = useCallback(
     (candidates: TokenDiscoveryPage["candidates"]) => {
-      setDiscovered({ revision, candidates });
+      setDiscovered((current) => ({
+        scope,
+        revision,
+        candidates,
+        coverage:
+          current.scope === scope && current.revision === revision ? current.coverage : "pending",
+      }));
     },
-    [revision],
+    [scope, revision],
   );
-  const candidates = discovered.revision === revision ? discovered.candidates : [];
+  const coverageChanged = useCallback(
+    (coverage: AssetDiscoveryCoverage) => {
+      setDiscovered((current) => ({
+        scope,
+        revision,
+        candidates:
+          current.scope === scope && current.revision === revision ? current.candidates : [],
+        coverage,
+      }));
+    },
+    [scope, revision],
+  );
+  const currentDiscovery = discovered.scope === scope && discovered.revision === revision;
+  const candidates = currentDiscovery ? discovered.candidates : [];
+  const discoveryCoverage = currentDiscovery ? discovered.coverage : "pending";
   const candidateAddresses = candidates
     .filter((candidate) => !hidden.includes(candidate.token))
     .map((candidate) => candidate.token)
@@ -228,7 +254,7 @@ export function TrackedTokens({
     safe.chainId,
     observedTokens.map((entry) => entry.token),
     nativeAsset !== undefined,
-    !disabled && visible,
+    !disabled && visible && (tokens.length > 0 || discoveryCoverage !== "pending"),
     revision,
   );
 
@@ -238,6 +264,7 @@ export function TrackedTokens({
   });
   const portfolio = summarizePortfolio({
     scope: safe,
+    coverage: discoveryCoverage,
     ...(nativeAsset
       ? {
           native: {
@@ -703,6 +730,7 @@ export function TrackedTokens({
           revision={revision}
           visible={visible}
           onCandidates={candidatesChanged}
+          onCoverage={coverageChanged}
         />
       </div>
     </section>
