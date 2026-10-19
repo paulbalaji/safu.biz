@@ -51,6 +51,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Rebalance the existing transaction CI lanes after UI and backend
+      qualification. Exact-main `f0748e4` measured transactions1/2/3/4 at
+      213/286/224/286 seconds. Moving four whole fixtures, with their commands
+      and environment unchanged, predicts about 253/254/246/255 seconds while
+      preserving all setup, runners and aggregate gates. This is a model from
+      one immutable run, not measured speedup or billing savings. Implement,
+      independently review and validate the separate CI change before claiming
+      improvement. The public-image canary remains independent and held pending
+      its current run; this UI slice changes no workflow or image.
 - [ ] Ship the compact submitted-reference and optional-asset scheduling candidate.
       Keep the full hash, original account/network and critical warnings visible;
       disclose only exact routine copy. A local Chromium six-context/68-read
