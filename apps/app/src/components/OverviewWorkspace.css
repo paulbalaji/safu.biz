@@ -1,7 +1,7 @@
 .overview-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
-  gap: 18px;
+  gap: 16px;
   align-items: start;
 }
 .overview-workspace .overview-holdings,
@@ -167,7 +167,7 @@
   font-size: 13px;
 }
 .overview-all-assets {
-  margin-top: 14px;
+  margin-top: 12px;
   font-size: 12px;
 }
 .overview-all-assets a {
@@ -180,7 +180,7 @@
   margin-top: 10px;
 }
 .overview-workspace .tracked-token-table td {
-  padding-block: 5px;
+  padding-block: 3px;
 }
 .overview-workspace .tracked-token-table .button {
   min-height: 44px;
