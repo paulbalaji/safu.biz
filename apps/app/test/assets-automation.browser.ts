@@ -1008,8 +1008,24 @@ try {
             } else if (mode === "held") {
               await fixture.twoStarted;
               await page.getByTestId("token-suggestion").first().waitFor();
-              await page.getByRole("button", { name: "Open Operations", exact: true }).click();
+              await Promise.all([
+                page.waitForResponse((response) => {
+                  const url = new URL(response.url());
+                  return (
+                    response.request().method() === "GET" &&
+                    response.status() === 200 &&
+                    url.pathname === "/api/token-discovery" &&
+                    url.searchParams.get("chainId") === "8453" &&
+                    url.searchParams.get("safe") === other
+                  );
+                }),
+                page.getByRole("button", { name: "Open Operations", exact: true }).click(),
+              ]);
               await page.getByTestId("account-overview").filter({ hasText: other }).waitFor();
+              await page
+                .getByTestId("token-discovery-status")
+                .filter({ hasText: "No additional assets found." })
+                .waitFor();
               fixture.release();
               await frames(page);
               assert.equal(
