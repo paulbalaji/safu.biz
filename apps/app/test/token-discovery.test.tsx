@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { TokenDiscoveryQuery } from "@safu/core/token-discovery";
+import type { TokenDiscoveryPage, TokenDiscoveryQuery } from "@safu/core/token-discovery";
 import { api, AppError } from "../src/api.js";
-import { TokenDiscovery } from "../src/components/TokenDiscovery.js";
+import { TokenDiscovery, tokenDiscoveryCoverage } from "../src/components/TokenDiscovery.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const token = "0x2222222222222222222222222222222222222222";
-const page = {
+const cursor = "opaque +/&?cursor";
+const page: TokenDiscoveryPage = {
   chainId: 1,
   safe,
   source: "alchemy-token-api",
   retrievedAt: "2026-10-15T00:00:00Z",
   candidates: [{ token, symbol: "<img src=x>" }],
-  nextPageKey: "opaque +/&?cursor",
+  nextPageKey: cursor,
   examined: 1,
   skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
   labelsIncomplete: false,
@@ -20,6 +21,69 @@ const page = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("token suggestion boundary", () => {
+  it("distinguishes pending, complete, partial and unavailable discovery coverage", () => {
+    const state = {
+      pages: [] as TokenDiscoveryPage[],
+      pending: false,
+      cancelled: false,
+      failed: false,
+      repeatedCursor: false,
+    };
+    expect(tokenDiscoveryCoverage(state)).toBe("pending");
+    expect(tokenDiscoveryCoverage({ ...state, failed: true })).toBe("unavailable");
+    expect(tokenDiscoveryCoverage({ ...state, cancelled: true })).toBe("unavailable");
+    expect(tokenDiscoveryCoverage({ ...state, failed: true, pending: true })).toBe("pending");
+    expect(tokenDiscoveryCoverage({ ...state, pages: [{ ...page, nextPageKey: null }] })).toBe(
+      "complete",
+    );
+    expect(tokenDiscoveryCoverage({ ...state, pages: [page] })).toBe("partial");
+    expect(
+      tokenDiscoveryCoverage({
+        ...state,
+        pages: [{ ...page, nextPageKey: null }],
+        failed: true,
+      }),
+    ).toBe("partial");
+    expect(
+      tokenDiscoveryCoverage({
+        ...state,
+        pages: [{ ...page, nextPageKey: null }],
+        repeatedCursor: true,
+      }),
+    ).toBe("partial");
+    expect(
+      tokenDiscoveryCoverage({
+        ...state,
+        pages: [{ ...page, nextPageKey: null }],
+        pending: true,
+      }),
+    ).toBe("partial");
+    for (const skipped of [
+      { ...page.skipped, failedBalance: 1 },
+      { ...page.skipped, invalidEntry: 1 },
+    ])
+      expect(
+        tokenDiscoveryCoverage({
+          ...state,
+          pages: [{ ...page, nextPageKey: null, skipped }],
+        }),
+      ).toBe("partial");
+    expect(
+      tokenDiscoveryCoverage({
+        ...state,
+        pages: [
+          { ...page, skipped: { ...page.skipped, failedBalance: 1 } },
+          { ...page, nextPageKey: null },
+        ],
+      }),
+    ).toBe("partial");
+    expect(
+      tokenDiscoveryCoverage({
+        ...state,
+        pages: [{ ...page, nextPageKey: null, labelsIncomplete: true }],
+      }),
+    ).toBe("complete");
+  });
   it("keeps server rendering side-effect-free while exposing the automatic assets region", () => {
     const unexpected = () => {
       throw new Error("Unexpected discovery work");
@@ -38,6 +102,7 @@ describe("token suggestion boundary", () => {
         }}
         disabled={false}
         onCandidates={unexpected}
+        onCoverage={unexpected}
         revision="0:0"
         visible
       />,
@@ -51,12 +116,12 @@ describe("token suggestion boundary", () => {
     const fetch = vi.fn(async () => Response.json(page));
     vi.stubGlobal("fetch", fetch);
     const control = new AbortController();
-    expect(
-      await api.tokenDiscovery({ chainId: 1, safe, pageKey: page.nextPageKey }, control.signal),
-    ).toEqual(page);
+    expect(await api.tokenDiscovery({ chainId: 1, safe, pageKey: cursor }, control.signal)).toEqual(
+      page,
+    );
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledWith(
-      `/api/token-discovery?${new URLSearchParams({ chainId: "1", safe, pageKey: page.nextPageKey })}`,
+      `/api/token-discovery?${new URLSearchParams({ chainId: "1", safe, pageKey: cursor })}`,
       { signal: control.signal },
     );
   });

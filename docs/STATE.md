@@ -3,7 +3,31 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #107](https://github.com/paulbalaji/safu.biz/pull/107),
+The latest app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
+source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
+`f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d`. Manrope UI text, Space Grotesk headings
+and Geist Mono exact values are self-hosted with pinned OFL provenance. Contacts,
+Assets, Overview, Transactions and Review share headings, panel and control rules.
+Expanded transfers reuse correctly scoped token units while retaining exact values
+and evidence. Mobile Review keeps full account identity accessible.
+
+The App suite, repository checks and seven-package build passed, followed by all
+sixteen PR and exact-main checks; main spanned 298 seconds. All 143 App/core build
+outputs matched the qualified candidate. Both production origins serve exact
+assets. Four cold/warm browser contexts loaded all three fonts, with actual custom
+font glyphs confirmed in Chromium. Theme changes added no requests; fingerprinted
+JavaScript/CSS warm transfers were zero. Strict Chromium/WebKit Safe switching
+preserved shell identity and geometry with fresh scoped values and no browser,
+wallet or external errors. A stale switch probe first stopped before browser launch
+on the removed Geist Sans filename; its corrected font manifest passed with every
+functional assertion retained. WebKit screenshot omission for the previously
+reproduced Playwright/CSP issue remains separate from functional proof.
+
+Protected readback confirmed 100% rollout, 250 ms CPU, standard usage, private
+Alchemy and no archive or publisher bindings. Retained activation, physical-wallet
+acceptance and public-chain transaction proof remain separate gates.
+
+The preceding backend rollout is [PR #107](https://github.com/paulbalaji/safu.biz/pull/107),
 source `f8e4c0d4d8e94eb3d119dc4cf03e3ebd1f622111`, Worker
 `6fa0e589-22db-47e8-8717-59babe57477a`. Selected retained pages are fully validated
 once at their public response boundary; storage admission privately captures and
@@ -27,14 +51,6 @@ V7 label remains in the frozen fixture's prose; exact source, runtime and gate
 identities bind the actual producer, and an external addendum records the label
 correction without rewriting results. Fresh remote CPU qualification and durable
 activation remain held.
-
-The current presentation candidate uses Manrope for body/controls, Space Grotesk
-for headings and Geist Mono for exact identifiers. Shared page headings, panel
-radii and control sizing align Contacts, Assets, Overview, Transactions and Review.
-Expanded transfer details reuse scoped observed token units; exact base units,
-addresses and source evidence remain accessible. Mobile Review uses a compact
-account identity disclosure. These presentation changes are in development;
-they have not yet passed their integrated browser and release gates.
 
 The preceding app rollout is [PR #106](https://github.com/paulbalaji/safu.biz/pull/106),
 source `9c884a92a2f902ae8d4e973bece29b1dcd02a422`, Worker

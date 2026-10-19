@@ -7,14 +7,39 @@ import {
 } from "@safu/core/token-discovery";
 import { api, AppError } from "../api.js";
 import { ASSET_READ_TTL_MS, tokenSuggestions } from "../assets-automation.js";
+import type { AssetDiscoveryCoverage } from "../portfolio-summary.js";
 import "./TokenDiscovery.css";
 
 interface Props {
   safe: SafeStateSnapshot;
   disabled: boolean;
   onCandidates(candidates: TokenDiscoveryPage["candidates"]): void;
+  onCoverage(coverage: AssetDiscoveryCoverage): void;
   revision: string;
   visible: boolean;
+}
+
+export function tokenDiscoveryCoverage(input: {
+  pages: readonly TokenDiscoveryPage[];
+  pending: boolean;
+  cancelled: boolean;
+  failed: boolean;
+  repeatedCursor: boolean;
+}): AssetDiscoveryCoverage {
+  const page = input.pages.at(-1);
+  if (page)
+    return page.nextPageKey === null &&
+      !input.pending &&
+      !input.failed &&
+      !input.cancelled &&
+      !input.repeatedCursor &&
+      input.pages.every(
+        (loaded) => loaded.skipped.failedBalance === 0 && loaded.skipped.invalidEntry === 0,
+      )
+      ? "complete"
+      : "partial";
+  if (input.pending) return "pending";
+  return input.failed || input.cancelled ? "unavailable" : "pending";
 }
 
 /** A scope change discards suggestions without changing wallet or proposal state. */
@@ -31,6 +56,7 @@ function ScopedTokenDiscovery({
   safe,
   disabled,
   onCandidates,
+  onCoverage,
   revision: assetsRevision,
   visible,
 }: Props) {
@@ -68,6 +94,17 @@ function ScopedTokenDiscovery({
     onCandidates(candidates);
   }, [candidates, onCandidates]);
   useEffect(() => () => onCandidates([]), [onCandidates]);
+  const coverage = tokenDiscoveryCoverage({
+    pages,
+    pending,
+    cancelled,
+    failed: error !== undefined,
+    repeatedCursor,
+  });
+  useEffect(() => {
+    onCoverage(coverage);
+  }, [coverage, onCoverage]);
+  useEffect(() => () => onCoverage("unavailable"), [onCoverage]);
   useEffect(() => {
     if (cancelled || !visible || disabled) return;
     if (

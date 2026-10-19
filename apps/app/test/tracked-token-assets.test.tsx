@@ -6,6 +6,7 @@ import { TrackedTokens } from "../src/components/TrackedTokens.js";
 import { assetBalanceLabel } from "../src/asset-format.js";
 import { TokenDiscovery } from "../src/components/TokenDiscovery.js";
 import { useAssetsVisible, useAssetTokenReads } from "../src/assets-automation.js";
+import { useAssetPrices } from "../src/asset-prices.js";
 
 vi.mock("../src/assets-automation.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/assets-automation.js")>();
@@ -14,6 +15,10 @@ vi.mock("../src/assets-automation.js", async (importOriginal) => {
 vi.mock("../src/components/TokenDiscovery.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/components/TokenDiscovery.js")>();
   return { ...actual, TokenDiscovery: vi.fn(actual.TokenDiscovery) };
+});
+vi.mock("../src/asset-prices.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/asset-prices.js")>();
+  return { ...actual, useAssetPrices: vi.fn(() => []) };
 });
 const safe = "0x1111111111111111111111111111111111111111";
 const token = "0x2222222222222222222222222222222222222222";
@@ -105,6 +110,14 @@ describe("observed Safe asset table", () => {
     markup();
     expect(vi.mocked(useAssetTokenReads).mock.lastCall?.[4]).toBe(false);
     expect(vi.mocked(TokenDiscovery).mock.lastCall?.[0].visible).toBe(false);
+  });
+  it("defers only an initial native-only price read while discovery coverage is pending", () => {
+    const withoutTracked = props();
+    withoutTracked.preferences = { records: [], warning: undefined, mutate: vi.fn() };
+    markup(withoutTracked);
+    expect(vi.mocked(useAssetPrices).mock.lastCall?.[3]).toBe(false);
+    markup();
+    expect(vi.mocked(useAssetPrices).mock.lastCall?.[3]).toBe(true);
   });
   it.each(["loading", "unavailable"] as const)(
     "never turns %s native observations into a zero balance",

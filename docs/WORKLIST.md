@@ -51,23 +51,28 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Complete one consistent presentation pass across Overview, Assets, Contacts,
-      Transactions and Review. Current user screenshots show mismatched page-heading
-      placement, rounded versus square panels, form/table spacing and action sizing.
-      Use shared page-header, panel, control and typography rules in both themes;
-      retain the stable Safe shell, keyboard focus and responsive behavior. The live
-      browser confirms Geist is actually rendering, but the result is too visually
-      subtle. Assess a more distinctive open-font hierarchy with self-hosted assets,
-      license provenance, bounded font bytes and actual rendered-font verification.
-      Compare full-page and component captures at mobile/tablet/desktop widths and
-      verify loading, empty, busy and error states before protected rollout.
-- [ ] Finish expanded Transactions styling alongside the presentation pass. The
-      row already shows a human token amount while the expanded body repeats raw
-      base units and awkward full-address wrapping. Reuse the existing correctly
-      scoped onchain token observation, keep exact values and provenance accessible,
-      compact routine audit rows and remove the empty space caused by their height.
-      Preserve unknown outcomes, exclusions, failures, signature evidence and Review
-      authorization boundaries; add no lookup or wallet work for display changes.
+- [ ] Refine the Safe header's avatar/name/metadata alignment and spacing between
+      network, address/copy and quorum. Add reliable chain logos and contract-scoped
+      token logos where available, using pinned public assets and consistent
+      accessible fallbacks. Keep full identities and 44px interactive controls.
+- [ ] Refine Overview transaction-card title/amount alignment, inset hover/focus
+      areas, rounded row spacing and dividers. Replace oversized native tooltip
+      prose with concise context while keeping full transaction evidence accessible.
+- [x] Ship consistent page headings, panel/control rules and self-hosted Manrope,
+      Space Grotesk and Geist Mono across account pages. PR #108 is deployed from
+      `ad5f6e9` as Worker `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d` after all sixteen
+      PR/main checks. Both-origin font/cache checks and strict two-engine Safe
+      switching passed; the initial stale font filename in the switch probe remains
+      recorded separately. Physical-wallet and public-chain proof remain distinct.
+- [x] Compact expanded transactions using correctly scoped observed token units,
+      exact-value/address disclosures and shorter audit rows. The same release
+      preserves material warnings, imported approval evidence and Review authority.
+- [ ] Align the Contacts mobile Edit/Remove text baselines without reducing their
+      existing touch targets; the presentation review identified this minor follow-up.
+- [ ] Investigate the measured Chromium mobile-navigation boundary hit-test mismatch.
+      Access-intent fixtures now click the visible label within the same row anchor;
+      all 144 cases passed. This corrects the fixture target and does not establish
+      or fix a compositor/font cause for the original boundary interaction.
 - [ ] Simplify the ordinary idle incomplete-quorum execution panel after the
       presentation milestone. Existing mobile captures show roughly 457 px of
       repeated readiness, fee-payer and disabled-action content. Assess a native
@@ -116,6 +121,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Chromium captures and product CSP remain. Preserve the initial failed result.
       Earlier 429s, complete WebKit visual parity, cache billing savings and retained
       activation remain outside that proof.
+- [ ] Prevent optional asset-discovery failures from presenting an unknown portfolio as
+      a complete zero. The production Hyper Grants view showed `$0.00` after a bounded
+      discovery read returned `429`, even though a later public read found a HYPER
+      balance worth about $35,133. Preserve known positive values as partial, keep
+      unknown assets out of numeric missing counts, and defer the avoidable initial
+      native-only price request until discovery settles when no tokens are tracked.
+      Qualify failure, retry, pagination, cancellation, refresh and account-switch
+      coverage without raising admission limits or adding automatic retries.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
