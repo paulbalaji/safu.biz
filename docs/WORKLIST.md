@@ -477,6 +477,24 @@ the 24 browser cases now include zero, dust and large native balances.
       Root verified all twelve authored source and sixteen built asset hashes.
       Audit now precedes the primary action; this moves the mobile action later,
       so no first-screen action claim follows. CI, release and live proof remain.
+      The current sharing/density candidate keeps approval-file admission ahead
+      of the collapsed owner roster, makes Download transaction primary, and
+      closes idle publication controls while preserving active and error states.
+      Approval files and sharing now occupy the wider meaning column; audit and
+      execution remain in the right rail. On the same full-quorum/disconnected
+      desktop fixture, both engines reduce the page from 1,683 to 1,403 px and
+      move publication from about y1,412 to y1,100 without moving the primary
+      action later. Mobile action position is unchanged; no overflow at390/1280.
+      Repository checks/build, focused sharing controls, actual Review keyboard
+      and quorum fixtures, and both complete Activity engines passed with natural
+      exits and absent owned process groups. Independent source and four-render
+      visual review is clear for this slice. CI and deployment remain pending;
+      these renders do not establish all-state or full Safe feature parity.
+- [ ] Further reduce repeated account/transaction headings and routine evidence
+      copy in mobile Review after the balanced sharing release. Compare unsigned,
+      partial-quorum, complete-quorum and refused states; keep custom/refund,
+      provenance, ownership and submission warnings visible when relevant.
+      Measure the primary action's position rather than page height alone.
 - [ ] When owner policy changes during Review, make the primary action return to
       Settings instead of offering a fee-payer connection that cannot unblock it.
       Preserve the policy refusal and require a new proposal/inspection. Cover
@@ -1070,7 +1088,14 @@ the 24 browser cases now include zero, dust and large native balances.
       bound pending requests, then reuse canonical draft and Review. Preserve
       request identity through rejection, proposal, submission and inclusion;
       refuse unsupported methods, stale sessions and account changes without
-      auto-signing. See R4 in the [workflow roadmap](eternal-safe-feature-inventory.md).
+      auto-signing. First qualify a two-origin, one-CALL Safe Apps SDK experiment
+      with a named app that explicitly accepts local-draft semantics. Returning
+      a Safe proposal hash must not imply queued publication or an EVM receipt;
+      an arbitrary app cannot accept that contract through a host-only warning.
+      Preserve exact origin/window/session fencing and refuse unsupported Gateway
+      lookups. Evaluate current WalletKit licensing, relay/project-ID requirements
+      and EIP-5792 status persistence separately before adding those dependencies.
+      See R4 in the [workflow roadmap](eternal-safe-feature-inventory.md).
 - [ ] Add one selected ERC721 collection/token-ID read and guided send before
       broad NFT discovery. Bound reads and metadata; verify exact ownership,
       receiver behavior and drift before signing. ERC1155 is a distinct schema.
@@ -1090,7 +1115,7 @@ the 24 browser cases now include zero, dust and large native balances.
       production service currently configures Alchemy chains. Prioritize complete
       behavior and cost control on Alchemy-supported chains first; do not start a
       provider abstraction/refactor merely to anticipate other providers.
-- [ ] Study public Hyperlane protocol and validator storage mechanisms for Safu's
+- [x] Study public Hyperlane protocol and validator storage mechanisms for Safu's
       independently rebuildable index: signed checkpoints, domain separation,
       discovery, mirrored offchain buckets, progress and reorg/finality handling.
       Compare these mechanisms with actual cross-chain messaging consumers before
@@ -1098,6 +1123,12 @@ the 24 browser cases now include zero, dust and large native balances.
       availability; storage/index attestations grant no Safe owner authority.
       Use public docs and repositories only, preserving personal-project
       infrastructure and credential independence.
+      The [public checkpoint comparison](public-evidence-access.md#public-checkpoint-design-study)
+      selects an explicit selected-Safe evidence bootstrap through existing core
+      validators. No messaging consumer justifies a Hyperlane dependency. Start
+      with a compressed export; require real restart/cache-corruption evidence
+      and measured reuse before introducing snapshot/tail state. Original-byte
+      availability, scoped completeness and freshness remain separate properties.
 - Safe UX: dense account workspace, actionable queue ordering, meaningful rows,
   collapsible transaction details and direct transaction/approval links.
 - Heimdall/Bifrost design study: structured versioned action trees, deterministic

@@ -60,6 +60,7 @@ function render(options: {
   ownSignature?: OwnerSignature | undefined;
   entries?: OwnerSignature[];
   connectedOwner?: Address | undefined;
+  compact?: boolean;
 }) {
   return renderToStaticMarkup(
     <ApprovalCollection
@@ -68,6 +69,7 @@ function render(options: {
       ownSignature={options.ownSignature}
       entries={options.entries ?? []}
       connectedOwner={options.connectedOwner}
+      compact={options.compact}
       onEntriesChange={() => {
         throw new Error("Rendering must not change the approval collection");
       }}
@@ -76,6 +78,17 @@ function render(options: {
 }
 
 describe("current-owner approval checklist", () => {
+  it("names the collected/required count separately from unavailable ownership", () => {
+    const checked = render({ inspection: snapshot, ownSignature: own });
+    expect(checked).toContain(
+      'role="group" aria-label="Collected current-owner approvals: 1; required: 2"',
+    );
+    expect(checked).toContain("Current owners checked at block 123. Threshold: 2 of 3.");
+    const unknown = render({ ownSignature: own });
+    expect(unknown).toContain('aria-label="Saved approvals: 1; current quorum unknown"');
+    expect(unknown).toContain("current ownership and threshold are unknown");
+    expect(unknown).not.toContain("Current owners checked at block");
+  });
   it("joins the observed owners to collected approvals without counting a connected wallet", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     try {
@@ -97,7 +110,9 @@ describe("current-owner approval checklist", () => {
       expect(row(markup, third.address)).not.toContain("Approval collected");
       expect(row(markup, second.address)).toContain('data-testid="remove-approval"');
       expect(row(markup, first.address)).not.toContain('data-testid="remove-approval"');
-      expect(markup).toContain("block 123. Threshold: 2 of 3.");
+      expect(markup).toContain("Current owners checked at block 123. Threshold: 2 of 3.");
+      expect(markup).toContain('aria-label="Collected current-owner approvals: 2; required: 2"');
+      expect(markup).not.toContain("2 current-owner approvals checked against block");
       expect(markup).toContain("not signatures held elsewhere");
       expect(markup).toContain(
         'class="button button-dark" data-testid="export-handoff" type="button"',
@@ -233,5 +248,47 @@ describe("current-owner approval checklist", () => {
     );
     expect(markup).toContain(`<code>${owners[0]}</code>`);
     expect(markup).toContain(`<code>${owners[255]}</code>`);
+  });
+});
+
+describe("approval file presentation", () => {
+  it.each([false, true])(
+    "keeps exceptional state outside optional management (compact=%s)",
+    (compact) => {
+      const markup = render({
+        inspection: {
+          ...snapshot,
+          nonce: "1",
+          nonceMatches: false,
+          owners: [first.address, third.address],
+        },
+        entries: [peer],
+        connectedOwner: second.address,
+        compact,
+      });
+      const manage = markup.indexOf('data-testid="collection-manage"');
+      for (const id of [
+        "approval-stale",
+        "connected-nonowner",
+        "retained-approvals",
+        "approval-snapshot",
+      ])
+        expect(markup.indexOf(`data-testid="${id}"`)).toBeLessThan(manage);
+      expect(markup).not.toMatch(/data-testid="owner-checklist"[^>]*open=/);
+      expect(markup).toContain("Not a current owner; excluded");
+    },
+  );
+  it("places local file admission ahead of the optional owner roster without changing limits", () => {
+    const markup = render({ inspection: snapshot, entries: [peer] });
+    expect(markup).toContain('<label for="approval-files">Add approval files</label>');
+    expect(markup.indexOf('data-testid="approval-files"')).toBeLessThan(
+      markup.indexOf('data-testid="owner-checklist"'),
+    );
+    expect(markup).toContain("16 files, 1 MiB total and 256 entries");
+    expect(markup).toContain("Simulation shares the proposal and approval quorum");
+    expect(markup.indexOf('data-testid="export-handoff"')).toBeLessThan(
+      markup.indexOf('data-testid="export-signature"'),
+    );
+    expect(markup).not.toMatch(/class="collection-raw"[^>]*open=/);
   });
 });

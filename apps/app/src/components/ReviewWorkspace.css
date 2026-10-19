@@ -49,12 +49,18 @@
 }
 .review-page .review-grid {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-  grid-template-areas: "meaning actions" "preview actions";
-  grid-template-rows: auto 1fr;
+  grid-template-areas: "meaning actions" "secondary actions" "preview actions";
+  grid-template-rows: auto auto 1fr;
   gap: 16px;
 }
 .review-page .review-main {
   grid-area: meaning;
+}
+.review-page .review-secondary {
+  grid-area: secondary;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
 }
 .review-page .review-preview {
   grid-area: preview;
@@ -70,9 +76,10 @@
   gap: 12px;
 }
 .review-page .review-actions .owner-approval,
-.review-page .review-actions .approval-collection,
+.review-page .review-secondary .approval-collection,
 .review-page .review-actions .execution-actions,
-.review-page .review-actions .publication-controls,
+.review-page .review-secondary .execution-actions,
+.review-page .review-secondary .publication-controls,
 .review-page .review-actions .recovery-evidence {
   margin: 0;
   padding: 16px;
@@ -81,16 +88,18 @@
   border: 1px solid var(--line);
 }
 .review-page .review-actions .owner-approval-heading h2,
-.review-page .review-actions .collection-heading h2,
+.review-page .review-secondary .collection-heading h2,
 .review-page .review-actions .execution-heading h2,
-.review-page .review-actions .publication-controls h2,
+.review-page .review-secondary .execution-heading h2,
+.review-page .review-secondary .publication-controls h2,
 .review-page .review-actions .recovery-evidence h2 {
   font-size: 17px;
   letter-spacing: -0.3px;
 }
 .review-page .review-actions .owner-approval-heading .eyebrow,
-.review-page .review-actions .collection-heading .eyebrow,
-.review-page .review-actions .execution-heading .eyebrow {
+.review-page .review-secondary .collection-heading .eyebrow,
+.review-page .review-actions .execution-heading .eyebrow,
+.review-page .review-secondary .execution-heading .eyebrow {
   display: none;
 }
 .review-page .review-actions .owner-approval-buttons > .button {
@@ -153,7 +162,7 @@
 @media (max-width: 1049px) {
   .review-page .review-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "meaning" "actions" "preview";
+    grid-template-areas: "meaning" "actions" "secondary" "preview";
     grid-template-rows: auto;
   }
 }
@@ -168,5 +177,15 @@
   .review-page .review-main > .transaction-explanation,
   .review-page .review-main .exact-fields {
     padding: 14px;
+  }
+}
+
+@media (min-width: 1050px) {
+  .review-page .review-secondary .collection-actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .review-page .review-secondary .collection-actions > p {
+    grid-column: 1 / -1;
   }
 }

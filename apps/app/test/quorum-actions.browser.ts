@@ -578,6 +578,9 @@ try {
     const ownerList = ownerChecklist.getByRole("list", {
       name: "Current owners and approvals collected here",
     });
+    assert.equal(await ownerChecklist.getAttribute("open"), null);
+    await ownerChecklist.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
     assert.equal(await ownerChecklist.getAttribute("open"), "");
     await ownerList.focus();
     await imports(page, 2);

@@ -23,12 +23,10 @@ export function PublicationControls(props: PublicationControlsProps) {
   if (!props.deployment) return null;
   const { plan, attempt, busy } = props;
   const disabled = busy || attempt !== undefined || !props.payer;
-  return (
-    <section className="publication-controls" data-testid="publication-controls" aria-busy={busy}>
-      <div className="publication-controls-heading">
-        <h2>Share onchain</h2>
-        <span className="quiet-badge">Public records</span>
-      </div>
+  const active =
+    busy || plan !== undefined || attempt !== undefined || !!props.error || !!props.message;
+  const content = (
+    <>
       <p>
         Publish this proposal or an existing approval so another client can recover it. Your wallet
         pays the network fee. Publication does not execute the Safe transaction.
@@ -156,6 +154,27 @@ export function PublicationControls(props: PublicationControlsProps) {
         <p className="inline-error" role="alert">
           {props.error}
         </p>
+      )}
+    </>
+  );
+  return (
+    <section className="publication-controls" data-testid="publication-controls" aria-busy={busy}>
+      {active ? (
+        <>
+          <div className="publication-controls-heading">
+            <h2>Share onchain</h2>
+            <span className="quiet-badge">Public records</span>
+          </div>
+          {content}
+        </>
+      ) : (
+        <details className="publication-options" data-testid="publication-options">
+          <summary>
+            <span>Share onchain</span>
+            <span className="quiet-badge">Public records · network fee</span>
+          </summary>
+          <div className="publication-content">{content}</div>
+        </details>
       )}
     </section>
   );

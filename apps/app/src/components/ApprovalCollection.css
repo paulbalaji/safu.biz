@@ -28,7 +28,7 @@
 }
 .collection-context,
 .collection-stale {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.8;
   color: var(--muted);
   margin: 15px 0 0;
@@ -70,30 +70,33 @@
 }
 .collection-owners li span {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.7;
   margin-top: 5px;
 }
 .collection-owners .text-button {
   flex-shrink: 0;
-  font-size: 11px;
+  min-height: 44px;
+  font-size: 12px;
   padding-block: 4px;
 }
 .collection-roster {
-  margin-top: 18px;
+  margin-top: 12px;
   border-top: 1px solid var(--line);
-  padding-top: 14px;
+  padding-top: 0;
 }
 .collection-roster > summary {
   cursor: pointer;
+  min-height: 44px;
+  align-content: center;
   font-size: 12px;
   line-height: 1.8;
 }
 .collection-roster-note,
 .collection-connected-note {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
   margin: 10px 0 0;
   overflow-wrap: anywhere;
@@ -120,7 +123,7 @@
   font: 10px/1.8 var(--mono);
 }
 .collection-retained h3 {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.8;
   margin: 18px 0 0;
   color: var(--text-warning);
@@ -131,20 +134,22 @@
 .collection-dropzone {
   border: 1px dashed var(--border-dashed);
   background: var(--surface-neutral);
-  padding: 18px;
-  margin-top: 20px;
+  padding: 12px;
+  margin-top: 12px;
 }
 .collection-dropzone.dragging {
   background: var(--surface-positive-alt);
   border-color: var(--ink);
 }
-.collection-dropzone p {
+.collection-dropzone > label {
+  display: block;
   font-size: 13px;
-  margin: 0 0 8px;
+  font-weight: 600;
+  margin-bottom: 6px;
 }
 .collection-dropzone > span {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.7;
   color: var(--muted);
 }
@@ -152,20 +157,21 @@
   display: block;
   width: 100%;
   min-width: 0;
-  margin-top: 14px;
-  font-size: 11px;
-  padding: 10px;
+  min-height: 44px;
+  margin-top: 10px;
+  font-size: 12px;
+  padding: 8px;
   background: var(--paper);
 }
 .collection-dropzone .collection-limits {
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 11px;
 }
 .collection-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  margin-top: 20px;
+  margin-top: 12px;
 }
 .collection-actions > .button {
   width: 100%;
@@ -175,22 +181,25 @@
 }
 .collection-actions > .text-button {
   justify-self: start;
+  min-height: 44px;
 }
 .collection-actions p,
 .collection-raw > p {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
   color: var(--muted);
   margin: 0;
 }
 .collection-raw {
-  margin-top: 20px;
-  padding-top: 16px;
+  margin-top: 12px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 .collection-raw > summary {
   cursor: pointer;
-  font-size: 11px;
+  min-height: 44px;
+  align-content: center;
+  font-size: 12px;
   line-height: 1.7;
 }
 .collection-raw > p {
@@ -219,4 +228,15 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+}
+
+.collection-dropzone input::file-selector-button {
+  min-height: 44px;
+  margin-right: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
 }
