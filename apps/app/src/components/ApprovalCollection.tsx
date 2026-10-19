@@ -46,9 +46,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   const { proposal, inspection, ownSignature, disabled = false } = props;
   const current = snapshotFor(proposal, inspection);
   const [expanded, setExpanded] = useState(!props.compact);
-  const [rosterExpanded, setRosterExpanded] = useState(
-    () => !props.compact && (current?.owners.length ?? Number.POSITIVE_INFINITY) <= 8,
-  );
+  const [rosterExpanded, setRosterExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -255,7 +253,16 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
             {quorumCollected ? "Approval files" : "Collect approvals"}
           </h2>
         </div>
-        <span className="collection-count" data-testid="approval-count">
+        <span
+          className="collection-count"
+          role="group"
+          aria-label={
+            available
+              ? `Collected current-owner approvals: ${included.length}; required: ${current.threshold}`
+              : `Saved approvals: ${combined.length}; current quorum unknown`
+          }
+          data-testid="approval-count"
+        >
           {available ? `${included.length} / ${current.threshold}` : `${combined.length} saved`}
         </span>
       </div>
@@ -304,18 +311,48 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           </ul>
         </div>
       )}
+      <p className="collection-context" data-testid="approval-snapshot">
+        {current
+          ? `Current owners checked at block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
+          : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
+      </p>
       <details
         className="collection-manage"
         data-testid="collection-manage"
         open={!props.compact || expanded}
         onToggle={(event) => setExpanded(event.currentTarget.open)}
       >
-        <summary hidden={!props.compact}>Manage owners and approval files</summary>
-        <p className="collection-context" data-testid="approval-snapshot">
-          {current
-            ? `${included.length} current-owner ${included.length === 1 ? "approval" : "approvals"} checked against block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
-            : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
-        </p>
+        <summary hidden={!props.compact}>Add approval files or view owners</summary>
+        <div
+          className={`collection-dropzone${dragging ? " dragging" : ""}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!disabled && !busy && available) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={drop}
+        >
+          <label htmlFor="approval-files">Add approval files</label>
+          <span>Choose or drop JSON files from other owners. Files are checked locally.</span>
+          <input
+            id="approval-files"
+            data-testid="approval-files"
+            type="file"
+            multiple
+            accept=".json,application/json"
+            aria-label="Choose approval JSON files"
+            disabled={disabled || busy || !available}
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              void importFiles(files);
+            }}
+          />
+          <span className="collection-limits">
+            Up to 16 files, 1 MiB total and 256 entries per import. Simulation shares the proposal
+            and approval quorum with Safu’s read service.
+          </span>
+        </div>
         {current && (
           <details
             className="collection-roster"
@@ -341,38 +378,6 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
             </ul>
           </details>
         )}
-        <div
-          className={`collection-dropzone${dragging ? " dragging" : ""}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            if (!disabled && !busy && available) setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={drop}
-        >
-          <p>Import approvals from other owners</p>
-          <span>
-            Choose or drop JSON approval files. Files are read locally; simulation shares the
-            proposal and approval quorum with Safu’s read service.
-          </span>
-          <input
-            id="approval-files"
-            data-testid="approval-files"
-            type="file"
-            multiple
-            accept=".json,application/json"
-            aria-label="Choose approval JSON files"
-            disabled={disabled || busy || !available}
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? []);
-              event.target.value = "";
-              void importFiles(files);
-            }}
-          />
-          <span className="collection-limits">
-            Up to 16 files, 1 MiB total and 256 entries per import.
-          </span>
-        </div>
       </details>
       {error && (
         <p className="message error-message" role="alert" data-testid="approval-error">

@@ -1,3 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  PublicationControls,
+  type PublicationControlsProps,
+} from "../src/components/PublicationControls.js";
 import { describe, expect, it, vi } from "vitest";
 import { createProposal } from "@safu/core";
 import { encodeProposalPublication } from "@safu/core";
@@ -241,4 +247,86 @@ describe("browser publication", () => {
     });
     expect(f.attempt()?.status).toBe("wallet-pending");
   });
+});
+
+describe("optional onchain sharing presentation", () => {
+  function render(overrides: Partial<PublicationControlsProps> = {}) {
+    const noAction = () => {
+      throw new Error("Rendering must not prepare, submit or clear publication");
+    };
+    return renderToStaticMarkup(
+      createElement(PublicationControls, {
+        proposal,
+        deployment,
+        payer,
+        busy: false,
+        onPrepare: noAction,
+        onConfirm: noAction,
+        onCancelPlan: noAction,
+        onCheckAttempt: noAction,
+        onAcknowledgeAttempt: noAction,
+        ...overrides,
+      }),
+    );
+  }
+  it("has no sharing surface without configuration", () => {
+    expect(render({ deployment: undefined })).toBe("");
+  });
+  it("discloses idle sharing and fees without enabling unavailable authority", () => {
+    const markup = render({ payer: undefined });
+    expect(markup).toContain('data-testid="publication-options"');
+    expect(markup).not.toMatch(/data-testid="publication-options"[^>]*open=/);
+    expect(markup).toContain("Public records · network fee");
+    expect(markup).toContain("Publication does not execute the Safe transaction");
+    expect(markup).toContain('disabled="" data-testid="prepare-proposal-publication"');
+    expect(markup).toContain('disabled="" data-testid="prepare-approval-publication"');
+  });
+  it.each([
+    { busy: true },
+    { error: "Account changed; check the original publication." },
+    { message: "Publication checked; this is not Safe execution." },
+  ])("never collapses busy, error or status state: %j", (state) => {
+    const markup = render(state);
+    expect(markup).not.toContain('data-testid="publication-options"');
+    expect(markup).toContain("Share onchain");
+    if (state.error) expect(markup).toContain(state.error);
+    if (state.message) expect(markup).toContain(state.message);
+  });
+  it("keeps the full active fee/privacy plan and confirmation visible", () => {
+    const markup = render({ plan: fixture().plan });
+    expect(markup).not.toContain("<details");
+    expect(markup).toContain('data-testid="publication-plan"');
+    expect(markup).toContain("50000");
+    expect(markup).toContain(deployment.proposalPublisher.address);
+    expect(markup).toContain("A published executable quorum can be used by another executor");
+    expect(markup).toContain("Your wallet shows the network fee before you confirm");
+    expect(markup).toContain('data-testid="confirm-publication"');
+  });
+  it.each(["wallet-pending", "submitted"] as const)(
+    "keeps %s references and recovery actions visible",
+    (status) => {
+      const identity: Omit<PublicationSubmission, "status" | "transactionHash"> = {
+        schemaVersion: "safu.publication-submission.v1",
+        kind: "proposal",
+        chainId: proposal.chainId,
+        safe: proposal.safe,
+        safeTxHash: proposal.safeTxHash,
+        calldataHash: hash,
+        payer,
+        publisher: deployment.proposalPublisher.address,
+      };
+      const attempt: PublicationSubmission =
+        status === "submitted"
+          ? { ...identity, status, transactionHash: hash }
+          : { ...identity, status };
+      const markup = render({ attempt });
+      expect(markup).not.toContain("<details");
+      expect(markup).toContain('data-testid="publication-attempt"');
+      expect(markup).toContain("Check publication");
+      expect(markup).toContain("Acknowledge after checking wallet");
+      expect(markup).not.toContain('data-testid="prepare-proposal-publication"');
+      if (status === "submitted") expect(markup).toContain(hash);
+      else expect(markup).toContain("Safu will not resend it automatically");
+    },
+  );
 });

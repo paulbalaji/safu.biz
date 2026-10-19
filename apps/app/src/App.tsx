@@ -6443,10 +6443,16 @@ export function App() {
                   </TransactionTimeline>
                   {!quorumCollected ? recoveryPanel : null}
                   {quorumCollected ? ownerPanel : null}
+                </aside>
+                <section
+                  className="review-secondary"
+                  aria-label="Approval files and sharing"
+                  data-testid="review-secondary"
+                >
                   {collectionPanel}
                   {!quorumCollected ? executionPanel : null}
                   {publications.controls}
-                </aside>
+                </section>
                 <div className="review-preview">
                   {matchingInspection && (
                     <DraftSimulation

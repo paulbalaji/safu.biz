@@ -551,12 +551,28 @@ async function inspect(
             [
               "export-proposal",
               "sign-proposal",
-              "Current owners (2)",
-              "Current owners and approvals collected here",
               "approval-files",
+              "Current owners (2)",
+              "Simulate draft",
             ],
-            "Tab order follows review, owner action, then collection",
+            "Tab order follows review, owner action, file admission, then the owner disclosure",
           );
+          const roster = page.getByTestId("owner-checklist");
+          assert.equal(await roster.getAttribute("open"), null);
+          const rosterSummary = roster.locator(":scope > summary");
+          await rosterSummary.focus();
+          await page.keyboard.press("Enter");
+          await page.keyboard.press("Tab");
+          assert.equal(
+            await roster
+              .getByRole("list", { name: "Current owners and approvals collected here" })
+              .evaluate((node) => node === document.activeElement),
+            true,
+            "The disclosed current-owner checklist remains keyboard reachable",
+          );
+          await rosterSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await roster.getAttribute("open"), null);
         }
         measurements.push({ mode, scenario: scenario.name, width, keyboard, ...geometry });
         await page.screenshot({

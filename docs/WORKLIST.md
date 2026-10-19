@@ -51,53 +51,44 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Rebalance the existing transaction CI lanes after UI and backend
-      qualification. Exact-main `f0748e4` measured transactions1/2/3/4 at
-      213/286/224/286 seconds. Moving four whole fixtures, with their commands
-      and environment unchanged, predicts about 253/254/246/255 seconds while
-      preserving all setup, runners and aggregate gates. This is a model from
-      one immutable run, not measured speedup or billing savings. Implement,
-      independently review and validate the separate CI change before claiming
-      improvement. The public-image canary remains independent and held pending
-      its current run; this UI slice changes no workflow or image.
-- [ ] Ship the compact submitted-reference and optional-asset scheduling candidate.
-      Keep the full hash, original account/network and critical warnings visible;
-      disclose only exact routine copy. A local Chromium six-context/68-read
-      campaign measured 294 px at mobile 390 and 226 px on desktop. Preserve the
-      earlier failed disclosure epoch and avoid claiming a proved historical cause.
-      Delay only uncached optional discovery/price starts by 250 ms and reuse
-      fresh exact chain/token/native-currency quote packets for at most 60 seconds
-      in a bounded 64-entry cache. Preserve immediate authority/balance reads,
-      provider separation, explicit refresh, abort fences and all service limits.
-      Independent source review, focused 32 and the earlier full App 1,177 passed.
-      Assets passed both engines: 32 contexts/464 reads, original ledger intact,
-      no wallet/external/errors. The subsequent Overview stage timed out under
-      the shared 300-second campaign deadline; its report is not a pass and
-      desktop-switch stages never ran. Physical cleanup passed. Correct the
-      external runner acceptance and qualify the assembled current-main source
-      in CI before merge/release. On the recovered host, four affected fixtures
-      passed serial native qualification with their original request ledgers.
-      Twelve CI checks then passed; two local-chain fixture jobs stalled and
-      were canceled to contain cost. Their newly added response-completion waits
-      lack a Playwright timeout. Bound those waits and the two CI steps before
-      retrying; the precise cause of the Linux stalls remains unproved.
-      The assembly preserves all twelve code/test files byte-for-byte and passed
-      40 focused tests, integration quality checks and the seven-package build.
-      Scoped discovery, fulfilled-error observation and manual Cancel targeting
-      corrections passed complete targeted Linux composition runs. The next
-      protected run passed thirteen checks, including composition1, then caught
-      a later ABI fixture race: busy UI appeared before the server queued the
-      held lookup. Synchronize each held lookup with the existing bounded server
-      event before cancellation, scope changes or queue removal. Preserve every
-      original request-count, stale-result and wallet-refusal assertion. The
-      next targeted Linux run passed the ABI correction, then proved the same
-      transport-completion timeout in native batch after its exact validated
-      error body had appeared in the UI. Replace the remaining four introduced
-      completion waits with their scoped response/status and bounded parsed
-      terminal UI witnesses. Remove the unused completion helper and its six
-      implementation-only controls; preserve all actual browser/refusal cases,
-      original request ledgers and CI step limits. This correction still needs
-      local, targeted Linux and full protected qualification.
+- [ ] Rebalance transaction CI only when repeated measurements justify a change.
+      Exact-main `87cee94` completed all sixteen checks in 277 seconds; its four
+      transaction lanes took 236/266/263/261 seconds. The unpublished four-step
+      reshuffle predicts a 274-second slowest lane on this newer sample, so keep
+      it held. A different four-step model improves the latest maximum by only
+      three seconds; queue it for a coherent CI change rather than extra paid
+      qualification. Preserve all fixture commands, environments and aggregate
+      gates. Models establish neither actual speedup nor billing savings. The
+      public-image canary remains independent and held pending mixed-tool
+      qualification; this UI slice changes no workflow or image.
+- [x] Ship the compact submitted-reference and optional-asset scheduling change.
+      PR #105 deployed source `87cee94` as Worker
+      `6c1aca05-4e54-42b3-b17b-256b507b8d92`. Full hashes, original account/network,
+      critical warnings, immediate authority/balance reads and service limits
+      remain. Uncached optional reads wait 250 ms; at most 64 exact quote packets can
+      be reused for 60 seconds within their original freshness limit. Explicit refresh
+      invalidates reuse and stale/canceled responses cannot populate the cache.
+      Forty focused controls and repository checks/build passed. Compact-card
+      qualification covered six Chromium contexts/68 reads, measuring 294 px on
+      mobile 390 and 226 px on desktop. Assets passed 32 Chromium/WebKit contexts and
+      464 reads with original ledgers and no wallet/external/page errors.
+      Preserve the earlier Overview campaign timeout as a failure; its downstream
+      switch stages never ran. Discovery-navigation, fulfilled-route completion,
+      ambiguous Cancel and held-request fixture corrections preserved original
+      request-count, stale-result and wallet-refusal assertions. Relevant serial
+      native campaigns and complete targeted Linux lanes passed before all sixteen PR
+      and exact-main checks; main checks spanned 277 seconds. Unused transport-completion
+      helper controls were removed with their last consumers; all actual browser
+      cases and three-minute owned-chain step limits remain.
+      Both origins passed exact assets, live Safe/token, canonical draft and
+      protected runtime readback. Both engines passed corrected strict live switching
+      with exact scoped reads, stable shell/loading geometry, no stale values and
+      zero console/page errors. Four isolated controls traced the initial WebKit
+      error to Playwright screenshot preparation injecting CSP-blocked inline CSS.
+      The corrected journey omits WebKit screenshots; all functional assertions,
+      Chromium captures and product CSP remain. Preserve the initial failed result.
+      Earlier 429s, complete WebKit visual parity, cache billing savings and retained
+      activation remain outside that proof.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
@@ -118,6 +109,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       separates transaction actions from Activity's audit timeline. Next compare
       Review's sharing/publication controls, disclosure names, History filters
       and submission-panel density while preserving warnings and primary actions.
+      PR #106 balances the Review meaning/actions columns and groups secondary
+      sharing controls behind explicit disclosures. Focused quorum, layout and
+      both-engine Activity campaigns passed locally. Its first CI run passed twelve
+      checks; two leaf failures exposed smoke fixtures assuming those controls were
+      open. The corrected fixtures open collection/owner and idle publication
+      disclosures before interacting, preserving existing authority, request-count
+      and publication lifecycle assertions. App smoke passed in 86 seconds. The
+      first coordination correction exposed a busy-to-idle disclosure race;
+      waiting for the existing busy state to settle passed the full coordination
+      flow in 63 seconds. Both revisions passed independent review, natural exit
+      and owned-process cleanup; the failed run remains recorded. Fresh protected
+      CI and deployment remain pending.
 - [ ] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
@@ -134,9 +137,9 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       nodes/geometry without stale amounts or nonce. Optional price/discovery
       reads returned 429. Source review identified scoped admission and optional
       read churn; the separately held scheduling/quote-reuse candidate above
-      addresses avoidable starts without increasing service limits. WebKit live
-      switching remains pending; handled busy responses are not complete happy-path
-      enrichment proof.
+      addresses avoidable starts without increasing service limits. PR #105's
+      corrected live journey now passes both engines as recorded above; handled
+      busy responses remain separate from complete happy-path enrichment proof.
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches
@@ -477,6 +480,24 @@ the 24 browser cases now include zero, dust and large native balances.
       Root verified all twelve authored source and sixteen built asset hashes.
       Audit now precedes the primary action; this moves the mobile action later,
       so no first-screen action claim follows. CI, release and live proof remain.
+      The current sharing/density candidate keeps approval-file admission ahead
+      of the collapsed owner roster, makes Download transaction primary, and
+      closes idle publication controls while preserving active and error states.
+      Approval files and sharing now occupy the wider meaning column; audit and
+      execution remain in the right rail. On the same full-quorum/disconnected
+      desktop fixture, both engines reduce the page from 1,683 to 1,403 px and
+      move publication from about y1,412 to y1,100 without moving the primary
+      action later. Mobile action position is unchanged; no overflow at390/1280.
+      Repository checks/build, focused sharing controls, actual Review keyboard
+      and quorum fixtures, and both complete Activity engines passed with natural
+      exits and absent owned process groups. Independent source and four-render
+      visual review is clear for this slice. CI and deployment remain pending;
+      these renders do not establish all-state or full Safe feature parity.
+- [ ] Further reduce repeated account/transaction headings and routine evidence
+      copy in mobile Review after the balanced sharing release. Compare unsigned,
+      partial-quorum, complete-quorum and refused states; keep custom/refund,
+      provenance, ownership and submission warnings visible when relevant.
+      Measure the primary action's position rather than page height alone.
 - [ ] When owner policy changes during Review, make the primary action return to
       Settings instead of offering a fee-payer connection that cannot unblock it.
       Preserve the policy refusal and require a new proposal/inspection. Cover
@@ -1070,7 +1091,14 @@ the 24 browser cases now include zero, dust and large native balances.
       bound pending requests, then reuse canonical draft and Review. Preserve
       request identity through rejection, proposal, submission and inclusion;
       refuse unsupported methods, stale sessions and account changes without
-      auto-signing. See R4 in the [workflow roadmap](eternal-safe-feature-inventory.md).
+      auto-signing. First qualify a two-origin, one-CALL Safe Apps SDK experiment
+      with a named app that explicitly accepts local-draft semantics. Returning
+      a Safe proposal hash must not imply queued publication or an EVM receipt;
+      an arbitrary app cannot accept that contract through a host-only warning.
+      Preserve exact origin/window/session fencing and refuse unsupported Gateway
+      lookups. Evaluate current WalletKit licensing, relay/project-ID requirements
+      and EIP-5792 status persistence separately before adding those dependencies.
+      See R4 in the [workflow roadmap](eternal-safe-feature-inventory.md).
 - [ ] Add one selected ERC721 collection/token-ID read and guided send before
       broad NFT discovery. Bound reads and metadata; verify exact ownership,
       receiver behavior and drift before signing. ERC1155 is a distinct schema.
@@ -1090,7 +1118,7 @@ the 24 browser cases now include zero, dust and large native balances.
       production service currently configures Alchemy chains. Prioritize complete
       behavior and cost control on Alchemy-supported chains first; do not start a
       provider abstraction/refactor merely to anticipate other providers.
-- [ ] Study public Hyperlane protocol and validator storage mechanisms for Safu's
+- [x] Study public Hyperlane protocol and validator storage mechanisms for Safu's
       independently rebuildable index: signed checkpoints, domain separation,
       discovery, mirrored offchain buckets, progress and reorg/finality handling.
       Compare these mechanisms with actual cross-chain messaging consumers before
@@ -1098,6 +1126,12 @@ the 24 browser cases now include zero, dust and large native balances.
       availability; storage/index attestations grant no Safe owner authority.
       Use public docs and repositories only, preserving personal-project
       infrastructure and credential independence.
+      The [public checkpoint comparison](public-evidence-access.md#public-checkpoint-design-study)
+      selects an explicit selected-Safe evidence bootstrap through existing core
+      validators. No messaging consumer justifies a Hyperlane dependency. Start
+      with a compressed export; require real restart/cache-corruption evidence
+      and measured reuse before introducing snapshot/tail state. Original-byte
+      availability, scoped completeness and freshness remain separate properties.
 - Safe UX: dense account workspace, actionable queue ordering, meaningful rows,
   collapsible transaction details and direct transaction/approval links.
 - Heimdall/Bifrost design study: structured versioned action trees, deterministic

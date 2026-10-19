@@ -44,6 +44,8 @@ const dist = resolve(project, "apps/app/dist");
 const output = process.env.SAFU_ACTIVITY_SCREENSHOTS;
 const engine = process.env.SAFU_ACTIVITY_BROWSER ?? "chromium";
 if (engine !== "chromium" && engine !== "webkit") throw new Error("Choose chromium or webkit");
+// Match the quorum fixture: macOS WebKit uses Option-Tab for all clickable controls.
+const forwardTab = engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error(
     "Set SAFU_ACTIVITY_SCREENSHOTS to an absolute scratch directory outside the repo",
@@ -1316,8 +1318,44 @@ try {
           .isVisible(),
         true,
       );
+      // The secondary region follows the primary rail in DOM/tab order at either width.
+      const secondary = page.getByTestId("review-secondary");
+      assert.equal(await secondary.locator(".approval-collection").count(), 1);
+      await secondary.getByTestId("export-handoff").focus();
+      await page.keyboard.press(forwardTab);
+      assert.equal(
+        await secondary
+          .getByTestId("export-signature")
+          .evaluate((node) => node === document.activeElement),
+        true,
+      );
+      await page.keyboard.press(forwardTab);
+      assert.equal(
+        await secondary
+          .locator(".collection-raw > summary")
+          .evaluate((node) => node === document.activeElement),
+        true,
+      );
+      await page.keyboard.press(forwardTab);
+      assert.equal(
+        await secondary
+          .locator(".publication-options > summary")
+          .evaluate((node) => node === document.activeElement),
+        true,
+      );
       const publicationControls = page.getByTestId("publication-controls");
       await publicationControls.waitFor();
+      const publicationOptions = publicationControls.getByTestId("publication-options");
+      assert.equal(await publicationOptions.getAttribute("open"), null);
+      assert.equal(
+        await publicationControls.getByTestId("prepare-proposal-publication").isVisible(),
+        false,
+      );
+      const beforeSharingDisclosure = ledger.length;
+      await publicationOptions.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await publicationOptions.getAttribute("open"), "");
+      assert.equal(ledger.length, beforeSharingDisclosure, "Opening sharing starts no reads");
       assert.equal(
         await publicationControls.getByTestId("prepare-proposal-publication").isVisible(),
         true,
@@ -1333,7 +1371,24 @@ try {
         const timeline = document.querySelector("[data-testid=transaction-timeline]");
         const publication = document.querySelector("[data-testid=publication-controls]");
         const primary = document.querySelector("[data-testid=execution-connect-wallet]");
-        if (!status || !meaning || !actions || !timeline || !publication || !primary)
+        const secondaryRegion = document.querySelector("[data-testid=review-secondary]");
+        const collection = document.querySelector(".approval-collection");
+        const download = document.querySelector("[data-testid=export-handoff]");
+        const snapshot = document.querySelector("[data-testid=approval-snapshot]");
+        const rail = document.querySelector("[data-testid=review-actions]");
+        if (
+          !status ||
+          !meaning ||
+          !actions ||
+          !timeline ||
+          !publication ||
+          !primary ||
+          !secondaryRegion ||
+          !collection ||
+          !download ||
+          !snapshot ||
+          !rail
+        )
           throw new Error("Missing review regions");
         return {
           meaningY: meaning.getBoundingClientRect().top + scrollY,
@@ -1348,6 +1403,19 @@ try {
             actions.compareDocumentPosition(publication) & Node.DOCUMENT_POSITION_FOLLOWING,
           ),
           timelineContainsAction: timeline.contains(actions),
+          secondaryX: secondaryRegion.getBoundingClientRect().left,
+          secondaryY: secondaryRegion.getBoundingClientRect().top + scrollY,
+          secondaryWidth: secondaryRegion.getBoundingClientRect().width,
+          meaningX: meaning.getBoundingClientRect().left,
+          railWidth: rail.getBoundingClientRect().width,
+          railBottom: rail.getBoundingClientRect().bottom + scrollY,
+          secondaryContainsFilesAndSharing:
+            secondaryRegion.contains(collection) && secondaryRegion.contains(publication),
+          railBeforeSecondary: Boolean(
+            rail.compareDocumentPosition(secondaryRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+          downloadHeight: download.getBoundingClientRect().height,
+          snapshotFontSize: Number.parseFloat(getComputedStyle(snapshot).fontSize),
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       });
@@ -1355,6 +1423,25 @@ try {
       assert.equal(geometry.statusBeforeAction, true);
       assert.equal(geometry.actionBeforePublication, true);
       assert.equal(geometry.timelineContainsAction, true);
+      assert.equal(geometry.secondaryContainsFilesAndSharing, true);
+      assert.equal(geometry.railBeforeSecondary, true);
+      assert.ok(geometry.downloadHeight >= 44, "Primary export retains a touch-sized target");
+      assert.ok(geometry.snapshotFontSize >= 12, "Ownership context remains readable");
+      if (width === 1280) {
+        assert.ok(
+          geometry.secondaryWidth > geometry.railWidth,
+          "Files and sharing use the wider column",
+        );
+        assert.ok(
+          Math.abs(geometry.secondaryX - geometry.meaningX) <= 2,
+          "Secondary region aligns with meaning column",
+        );
+      } else {
+        assert.ok(
+          geometry.secondaryY >= geometry.railBottom,
+          "Mobile secondary work follows the primary rail",
+        );
+      }
       assert.ok(
         geometry.actionY < geometry.publicationY,
         "The primary Safe action precedes auxiliary onchain publication",

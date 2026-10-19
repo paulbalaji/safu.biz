@@ -297,6 +297,17 @@ async function importProposal(page: Page, proposal: unknown) {
   await page.getByTestId("import-proposal").click();
 }
 
+async function revealCollectedApprovals(page: Page) {
+  const manage = page.getByTestId("collection-manage");
+  await manage.waitFor();
+  if ((await manage.getAttribute("open")) === null)
+    await manage.locator(":scope > summary").click();
+  const checklist = page.getByTestId("owner-checklist");
+  await checklist.waitFor();
+  if ((await checklist.getAttribute("open")) === null)
+    await checklist.locator(":scope > summary").click();
+}
+
 async function fillCalldata(page: Page, value: string) {
   const data = page.getByTestId("transaction-data");
   if (!(await data.isVisible()))
@@ -2179,6 +2190,7 @@ async function main() {
     // production per-client limits and the original phase's read allowance.
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "198.51.100.74" });
     await page.getByRole("button", { name: "Refresh account check" }).click();
+    await revealCollectedApprovals(page);
     await page
       .getByTestId("collected-approval")
       .filter({ hasText: "Signed in this tab" })
@@ -2198,6 +2210,7 @@ async function main() {
     await connectWallet(page);
     const requestsBeforeRestoringSignature = signingRequests.length;
     await page.getByTestId("sign-proposal").click();
+    await revealCollectedApprovals(page);
     await page
       .getByTestId("collected-approval")
       .filter({ hasText: "Signed in this tab" })
