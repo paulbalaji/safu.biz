@@ -148,10 +148,12 @@ function ArgumentValue({
     return (
       <span className="explanation-observed-token-amount">
         <strong data-testid="explanation-observed-token-amount">{observedTokenAmount}</strong>
-        <small>Observed token symbol and decimals</small>
         <details>
-          <summary>Exact base units</summary>
+          <summary>
+            Exact base units <Icon name="chevronDown" size={12} />
+          </summary>
           <code>{value}</code>
+          <small>Observed token symbol and decimals</small>
         </details>
       </span>
     );

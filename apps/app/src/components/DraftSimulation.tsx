@@ -7,6 +7,7 @@ import {
 } from "@safu/core";
 import { type Address } from "viem";
 import { api, AppError } from "../api.js";
+import { Icon } from "../Icon.js";
 import "./DraftSimulation.css";
 
 interface Props {
@@ -118,24 +119,27 @@ export function DraftSimulation({
         <p>Preview with hypothetical approval. Actual owner approvals are still required.</p>
         <label className="draft-owner">
           Simulated owner
-          <select
-            value={sender ?? ""}
-            disabled={busy || pending}
-            onChange={(event) => {
-              const selected = owners.find((owner) => owner === event.target.value);
-              if (selected) {
-                setSender(selected);
-                setResult(undefined);
-                setError(undefined);
-              }
-            }}
-          >
-            {owners.map((owner) => (
-              <option key={owner} value={owner}>
-                {owner.slice(0, 8)}…{owner.slice(-6)}
-              </option>
-            ))}
-          </select>
+          <span className="draft-owner-control">
+            <select
+              value={sender ?? ""}
+              disabled={busy || pending}
+              onChange={(event) => {
+                const selected = owners.find((owner) => owner === event.target.value);
+                if (selected) {
+                  setSender(selected);
+                  setResult(undefined);
+                  setError(undefined);
+                }
+              }}
+            >
+              {owners.map((owner) => (
+                <option key={owner} value={owner}>
+                  {owner.slice(0, 8)}…{owner.slice(-6)}
+                </option>
+              ))}
+            </select>
+            <Icon name="chevronDown" size={16} />
+          </span>
         </label>
         {queued && (
           <label className="draft-queued-assumption">

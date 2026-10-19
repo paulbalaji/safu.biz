@@ -82,7 +82,9 @@
   font: inherit;
   font-weight: 600;
 }
-.explanation-observed-token-amount > small {
+.explanation-observed-token-amount > details > small {
+  display: block;
+  margin-top: 4px;
   color: var(--muted);
   font: 10px/1.5 var(--sans);
 }
@@ -92,7 +94,15 @@
 .explanation-observed-token-amount > details > summary {
   display: inline-flex;
   align-items: center;
+  gap: 7px;
   min-height: 44px;
+  list-style: none;
+}
+.explanation-observed-token-amount > details > summary::-webkit-details-marker {
+  display: none;
+}
+.explanation-observed-token-amount > details[open] > summary > .ui-icon {
+  transform: rotate(180deg);
 }
 .explanation-observed-token-amount > details > code {
   display: block;

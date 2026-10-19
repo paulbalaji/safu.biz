@@ -100,7 +100,7 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain('data-testid="explanation-observed-token-amount"');
     expect(markup).toContain("22,384.558 HYPER");
     expect(markup).toContain("Observed token symbol and decimals");
-    expect(markup).toContain("<summary>Exact base units</summary>");
+    expect(markup).toContain("<summary>Exact base units");
     expect(markup).toContain(`>${quantity}</code>`);
 
     const foreign = renderToStaticMarkup(

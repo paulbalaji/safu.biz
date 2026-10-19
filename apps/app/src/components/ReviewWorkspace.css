@@ -3,6 +3,8 @@
 .review-page .review-preview,
 .review-page .review-actions > .transaction-timeline,
 .review-page .review-actions > .owner-approval,
+.review-page .review-actions > .execution-actions,
+.review-page .review-secondary > .execution-actions,
 .review-page .review-secondary > .approval-collection,
 .review-page .review-secondary > .publication-controls {
   border-radius: var(--radius-panel);
@@ -180,6 +182,22 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "meaning" "actions" "secondary" "preview";
     grid-template-rows: auto;
+  }
+}
+@media (min-width: 601px) and (max-width: 1000px) {
+  .review-page > .review-identity > h2 {
+    flex: 1 1 120px;
+  }
+  .review-page > .review-identity > .review-safe-address {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .review-page > .review-identity .approval-rule {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  .review-page > .review-identity .approval-rule > p {
+    white-space: nowrap;
   }
 }
 @media (max-width: 600px) {
