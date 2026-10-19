@@ -294,6 +294,7 @@ jobs:
       - name: Run app:send-max
         run: SAFU_SEND_MAX_SCREENSHOTS="$RUNNER_TEMP/safu-send-max" pnpm app:send-max
       - name: Run app:contract-abi-worker
+        timeout-minutes: 3
         run: pnpm app:contract-abi-worker
       - name: Run app:implementation-abi
         run: SAFU_IMPLEMENTATION_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-implementation-abi" pnpm app:implementation-abi
@@ -349,6 +350,7 @@ jobs:
       - name: Run app:contract-abi
         run: SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
       - name: Run app:native-batch-worker
+        timeout-minutes: 3
         run: pnpm app:native-batch-worker
       - name: Run app:review-layout
         run: SAFU_REVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-review-layout" pnpm app:review-layout

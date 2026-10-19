@@ -75,7 +75,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       the shared 300-second campaign deadline; its report is not a pass and
       desktop-switch stages never ran. Physical cleanup passed. Correct the
       external runner acceptance and qualify the assembled current-main source
-      in CI before merge/release; do not repeat native on the contended host.
+      in CI before merge/release. On the recovered host, four affected fixtures
+      passed serial native qualification with their original request ledgers.
+      Twelve CI checks then passed; two local-chain fixture jobs stalled and
+      were canceled to contain cost. Their newly added response-completion waits
+      lack a Playwright timeout. Bound those waits and the two CI steps before
+      retrying; the precise cause of the Linux stalls remains unproved.
       The assembly preserves all twelve code/test files byte-for-byte and passed
       40 focused tests, integration quality checks and the seven-package build.
 - [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
@@ -156,8 +161,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       qualification passes. PR #104 deployed the default-off configuration as
       Worker `dc45ef41-18b3-4915-8856-9c8d01ff394d`; all sixteen PR/main checks and
       both-origin HTTP/protected readbacks passed. This is not activation or a
-      new browser-cache campaign. Before the first activation, review the durable
-      default-on config and corresponding release-guard change together. After
+      new browser-cache campaign. Activation still requires final-main source
+      qualification and fresh CPU profiles. The corrected
+      producer is deployed default-off, but its first refreshed runner attempt
+      refused before authentication because the verified workload proof omitted
+      the module path required by its caller. No preview resources or CPU
+      measurements resulted. Restore that path and exercise the actual verified
+      proof-to-loader boundary before another serial preview attempt. Before the
+      first activation, review the durable default-on config and corresponding
+      release-guard change together. After
       independent live acceptance, commit that activated state before unfreezing
       routine releases; an unset shell variable must never hide retained data on
       a later release. Rollback must preserve namespace identities and evidence.
