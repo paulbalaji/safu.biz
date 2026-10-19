@@ -1203,6 +1203,16 @@ try {
               .filter({ hasText: "Loading assets…" })
               .waitFor();
             await page.getByText("Asset discovery in progress", { exact: true }).waitFor();
+            const nativePriceResponse = page.waitForResponse((response) => {
+              const url = new URL(response.url());
+              return (
+                response.request().method() === "GET" &&
+                response.status() === 200 &&
+                url.pathname === "/api/asset-prices" &&
+                url.searchParams.get("native") === "true" &&
+                url.searchParams.getAll("token").length === 0
+              );
+            });
             fixture.releaseDiscovery();
             await page
               .getByTestId("token-discovery-error")
@@ -1213,16 +1223,84 @@ try {
               .filter({ hasText: "Assets unavailable" })
               .waitFor();
             await page.getByText("Asset discovery unavailable", { exact: true }).waitFor();
+            await nativePriceResponse;
+            await frames(page);
             assert.notEqual(
               (await page.getByTestId("portfolio-usd-value").textContent())?.trim(),
               "$0.00",
               "Failed discovery cannot present the unknown portfolio as a complete zero",
             );
-            await page.getByRole("button", { name: "Try again", exact: true }).click();
+            await page.screenshot({
+              path: resolve(output, `${engine}-prices-discovery-busy-failed-1280.png`),
+              fullPage: true,
+            });
+            const failedReads = fixture.reads().length;
+            await page.setViewportSize({ width: 320, height: 1000 });
+            await frames(page);
+            assert.equal(
+              fixture.reads().length,
+              failedReads,
+              "Resizing the failed discovery state performs no API work",
+            );
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+              true,
+              "The unavailable portfolio state fits the 320px viewport",
+            );
+            await page
+              .getByTestId("portfolio-usd-value")
+              .filter({ hasText: "Assets unavailable" })
+              .waitFor();
+            assert.notEqual(
+              (await page.getByTestId("portfolio-usd-value").textContent())?.trim(),
+              "$0.00",
+              "The mobile unavailable state cannot present the unknown portfolio as zero",
+            );
+            const retry = page.getByRole("button", { name: "Try again", exact: true });
+            const retryBox = await retry.boundingBox();
+            assert.ok(
+              retryBox && retryBox.height >= 44,
+              "The mobile retry control remains 44px tall",
+            );
+            await page.screenshot({
+              path: resolve(output, `${engine}-prices-discovery-busy-failed-320.png`),
+              fullPage: true,
+            });
+            await retry.click();
             await page.getByTestId("portfolio-usd-value").filter({ hasText: "$23.08" }).waitFor();
             await page
               .getByText("Partial value · more assets may be available", { exact: true })
               .waitFor();
+            const recoveredSuggestions = [
+              [first, "2"],
+              [second, "1.2345"],
+              [zero, "0"],
+              [unavailable, "Unavailable"],
+            ] as const;
+            assert.equal(
+              await page.getByTestId("token-suggestion").count(),
+              recoveredSuggestions.length,
+              "Recovery renders exactly the four discovered asset suggestions",
+            );
+            await Promise.all(
+              recoveredSuggestions.map(async ([token, balance]) => {
+                const row = suggestion(page, token);
+                assert.equal(await row.count(), 1, `Recovery renders suggestion ${token} once`);
+                const visibleBalance = row.getByTestId("suggested-token-balance");
+                await visibleBalance.filter({ hasText: balance }).waitFor();
+                assert.equal(
+                  await visibleBalance.evaluate((element) => element.firstChild?.textContent),
+                  balance,
+                  `Recovered suggestion ${token} shows the exact primary balance`,
+                );
+                assert.equal(
+                  await row.getByText("Reading token…", { exact: true }).count(),
+                  0,
+                  `Recovered suggestion ${token} has settled`,
+                );
+              }),
+            );
+            await frames(page);
             const discovery = fixture
               .reads()
               .filter((entry) => entry.path === "/api/token-discovery");
@@ -1244,6 +1322,36 @@ try {
               1,
               "Only the deliberate busy response reports HTTP429",
             );
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+              true,
+              "The recovered portfolio state fits the 320px viewport",
+            );
+            await page.screenshot({
+              path: resolve(output, `${engine}-prices-discovery-busy-recovered-320.png`),
+              fullPage: true,
+            });
+            const recoveredReads = fixture.reads().length;
+            await page.setViewportSize({ width: 1280, height: 1000 });
+            await frames(page);
+            assert.equal(
+              fixture.reads().length,
+              recoveredReads,
+              "Restoring the recovered viewport performs no API work",
+            );
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+              true,
+              "The recovered portfolio state fits the restored viewport",
+            );
+            await page.getByTestId("portfolio-usd-value").filter({ hasText: "$23.08" }).waitFor();
+            await page
+              .getByText("Partial value · more assets may be available", { exact: true })
+              .waitFor();
+            await page.screenshot({
+              path: resolve(output, `${engine}-prices-discovery-busy-recovered-1280.png`),
+              fullPage: true,
+            });
             results.push({ engine, mode: "prices-discovery-busy", requests: fixture.reads() });
           } finally {
             fixture.release();
