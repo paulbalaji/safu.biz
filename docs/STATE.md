@@ -3,7 +3,45 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest presentation rollout is [PR #123](https://github.com/paulbalaji/safu.biz/pull/123),
+The latest presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
+main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
+`9a843ae55bfb3e0028260db1e4a198608032a7d2` and Worker
+`0aa4a84d-7d9b-40ee-a60d-f3f85917d113`. Activity places meaning and audit above
+one full-width raw-data section, with natural mobile DOM order and one mounted
+stateful component. Repository checks, the full build and 1,295 App tests passed.
+Six Chromium contexts passed in 20.605 seconds with 68 reads and 16 captures,
+exact values, unchanged storage, natural Tab order and retained disclosure,
+focus and selection through resize. Both earlier local failures remain recorded;
+the existing compact-height budget was preserved. Independent review passed.
+All sixteen PR checks passed in 281 seconds. Main's transaction shard initially
+ended with exit 137 during near-limit memory use. One scoped retry of that shard
+and its two dependent checks preserved the other thirteen successes and passed;
+the final sixteen-check main result spans 1,044 seconds including recovery.
+Memory pressure is supported by metrics; the killer was not established.
+All 177 outputs matched the qualified build, both origins served 57 exact assets
+through 114 GETs, protected settings and all three namespaces were unchanged,
+and two retained reads preserved the original capture and observation. Strict
+Chromium/WebKit switching passed naturally in 4.545 seconds with stable shell,
+current account scope and no wallet/external requests. Independent live review
+passed. This does not prove every expanded layout in both engines or physical
+wallets, signing, submission or mined execution.
+
+The next Activity slice retains two numeric raw-field columns when the details
+container is at least 320px; narrower panels use one. Addresses remain full-width,
+with unchanged fonts, controls and exact selectable signed values. Repository
+checks, the full build, 1,295 App tests and three build-output controls passed.
+Six Chromium contexts passed in 21.714 seconds with the same 68 reads, 18 captures,
+zero wallet/external calls, unchanged inputs and no overflow. Canonical maximum,
+mixed and zero values remain complete and selectable at four widths; measured
+319px/320px containers use one/two columns. Existing refusal, storage, compact-height
+and resize-state checks remain. The ordinary transfer's signed-field grid at a
+390px viewport measured 295px high versus the prior 442px baseline. This is a
+specific fixture-grid improvement, not a universal page-height claim. Maximum
+values wrap without abbreviation; the long nonce in the summary remains a separate
+presentation opportunity. Source review passed; final review, CI, deployment and
+live verification remain pending.
+
+The preceding presentation rollout is [PR #123](https://github.com/paulbalaji/safu.biz/pull/123),
 main `171ee8d8542f32d73c0c4d83620e4d40fb41057a`, tree
 `beaea3ca40cfd5e6222f3cd7fe5e20710ee1726e` and Worker
 `9c06126e-890b-4a34-87ba-93a0e97856e4`. Interpretation evidence uses labelled
@@ -23,21 +61,6 @@ The first live probe stopped before browser/network work on a checkout-path
 allowlist; its minimal tooling correction and failed epoch remain recorded.
 Independent live review passed. Physical wallets, signing, submission and mined
 Safe execution remain separate unproved gates.
-
-The next Activity layout places semantic content and audit above full-width raw
-data. Mobile uses the same meaning, audit, raw-data DOM order; one stateful details
-component and one native raw disclosure remain mounted through resize. All signed
-fields, guards, source approvals and warnings remain. The existing mobile
-one-column raw-field guard is unchanged; this is not a mobile-height improvement
-or a Review layout change. Repository checks, the full build and 1,295 App tests
-passed. Six Chromium contexts passed in 20.605 seconds with 68 reads, 16 captures,
-exact values, unchanged storage and no wallet/external calls or overflow. They
-check full-width raw geometry, natural Tab order, the same open/focused nodes and
-selection through resize, and a three-approval rail. The existing compact-height
-budget remains: an initial 657.719px failure prompted tighter event gaps, then a
-fixture restore mismatch was corrected without weakening storage equality.
-Both failed epochs remain preserved. Independent source review passed; final
-review, CI, deployment and live verification remain pending.
 
 The preceding accessibility rollout is [PR #122](https://github.com/paulbalaji/safu.biz/pull/122),
 main `ea452c3e1c2c0b890d2c9c7b82542b36ffda3c2c`, tree

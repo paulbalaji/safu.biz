@@ -174,17 +174,38 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
       Retain every signed field, source record and verification distinction.
-- [ ] Reclaim the desktop space beside long raw transaction data. The Activity
-      candidate keeps semantic content and audit above one full-width raw section,
-      with the same natural mobile DOM order and one mounted stateful component.
-      All 1,295 App tests, repository checks and the full build passed. Six Chromium
-      contexts passed with 68 reads and 16 captures, exact values, unchanged storage,
-      no overflow or wallet/external calls, natural Tab order and retained node,
-      open, focus and selection state through resize. A three-source-approval rail
-      retains the existing 650px compact budget after reducing event gaps; the
-      initial height failure and subsequent fixture-restore mismatch remain recorded.
-      Mobile raw-field density and Review composition are separate. Final review,
-      CI, deployment and live verification remain pending.
+- [x] Reclaim the desktop space beside long raw transaction data. PR #124 deployed
+      main `217ec14`, Worker `0aa4a84d-7d9b-40ee-a60d-f3f85917d113`. Meaning and
+      audit precede one full-width raw section with natural mobile order and
+      retained state. Repository checks, build, 1,295 App tests and six Chromium
+      contexts passed with 68 reads, 16 captures, exact values and no overflow or
+      wallet/external calls. Earlier height and fixture-restore failures remain
+      recorded. All sixteen PR/main checks passed in 281/1,044 seconds; main
+      includes one three-job recovery after exit 137, preserving thirteen successes.
+      Exact assets, protected settings, retained continuity and both-engine Safe
+      switching passed independent live review. Mobile density and Review
+      composition remain separate.
+- [ ] Release the mobile Activity raw-field density slice. Keep short numeric fields
+      paired at details widths of at least 320px and identity fields full-width.
+      Full checks/build, 1,295 App tests and three build-output controls passed.
+      Six Chromium contexts passed in 21.714 seconds with the same 68 reads and
+      18 captures, exact maximum/mixed/zero values, selection and containment at
+      four widths, plus measured 319px/320px breakpoints. Existing refusal, storage,
+      compact-height and resize-state checks remain. The ordinary 390px fixture's
+      signed-field grid shrank from 442px to 295px; no universal height claim.
+      Source review passed; final review, CI, deployment and live checks remain.
+- [ ] Bound long nonce presentation in transaction summaries. The maximum-uint
+      fixture exposes a narrow nonce column wrapping into many lines despite zero
+      horizontal overflow. Keep the full nonce accessible and selectable in exact
+      transaction data; make summary identity compact without changing sorting,
+      matching, hashes or authorization. Qualify ordinary and maximum nonces with
+      keyboard access, account scope and unchanged read budgets.
+- [ ] Improve diagnostics for abrupt CI process termination. PR #124's first main
+      transaction shard exited 137 with 99.16% peak memory; the identical-tree PR
+      passed and one scoped retry peaked at 19.32% and passed. The killer remains
+      unproven. Capture bounded per-step process RSS, remaining children and cgroup
+      memory events for a future recurrence without weakening checks, increasing
+      limits or repeating paid campaigns solely to obtain a failure.
 - [x] Keep loading visually quiet. Use neutral first-load skeletons and retain
       same-Safe observations during refresh; never carry another Safe's values
       across a switch. Settled errors must remain explicit and unknown balances
