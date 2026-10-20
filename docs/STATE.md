@@ -3,6 +3,21 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+CI-only PR #129 merged as `09fa014` with all sixteen PR/main checks passing
+without retries in 281/291 seconds. Aggregate runner work was 2,635/2,684 seconds,
+versus the preceding unchanged-allocation main's 287-second span and 2,647 runner
+seconds. The unchanged Details fixture moved between identical-prerequisite
+transaction lanes. Main's transaction lanes were more balanced, but `checks`
+became critical; no reliable overall speedup or billing reduction is established.
+No runtime application deployment was required. See [CI evidence](ci.md).
+
+The [approval-import component baseline](approval-import-performance.md) passed
+six cases per engine locally: small imports settled in about 5–8 ms, while
+256-entry imports/refusals showed 85–100 ms maximum frame gaps. Exact bytes,
+quorum/provenance and zero additional API/wallet calls passed. Remove completed
+after import in every case; this does not establish pending cancellation or
+queued-pointer latency. A bounded scheduling comparison remains unadopted.
+
 The latest rollout is [PR #126](https://github.com/paulbalaji/safu.biz/pull/126):
 main `cbc8d3a45e0a2f7145429099810fde29663dbd70`, tree
 `46b601a863835bfab4e5c3c32a2859f9cbf76bd5`, Worker

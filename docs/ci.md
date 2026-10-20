@@ -40,7 +40,7 @@ steps; it is not a general YAML or shell analyzer.
 | Job family                          | Work                                                                                                                                                                                    | Local build and tools                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI/release/publication/history demos, retained SQLite restart and global quota/cleanup proofs | Every workspace; pinned Foundry; full comparison history                   |
-| `workspace-1` … `workspace-3`       | Fifteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data and picker commands                                       | App and core; Chromium and WebKit; no Foundry                              |
+| `workspace-1` … `workspace-3`       | Sixteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data and picker commands                                       | App and core; Chromium and WebKit; no Foundry                              |
 | `composition-1` … `composition-2`   | Sixteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                               | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
 | `transactions-1` … `transactions-4` | Twenty-nine recovery, governance, Settings, activity, source-import, retained cold-link, intent and automation commands, including WebKit activity and SQLite/Worker fixtures           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
@@ -168,18 +168,56 @@ The unchanged Details step now runs in `transactions-1`, which has the same buil
 and browser prerequisites and uses a separate output directory. This preserves
 every fixture command, case, environment setting, required check and resource
 limit. Applying the earlier 21-second observation to the PR #127 schedule models
-an overall span of about 277 seconds. That is a prediction, not a measured saving
-or a cost claim; the updated allocation still needs CI timing evidence. This
+an overall span of about 277 seconds. Those preparation models were predictions;
+the subsequent normal CI results are recorded below. This
 scheduling change does not address the separate `transactions-3` exit-137 incident
 with near-limit sampled memory use. Its original failure remains evidence, and
 the terminating process or kernel cause remains unconfirmed. Browser-image
 adoption also remains blocked by unresolved immutable-image resolution; no
 image or cache policy changes are included here.
 
+The rebalanced allocation's [PR #129](https://github.com/paulbalaji/safu.biz/pull/129)
+passed all sixteen checks at `2d56457` in **281 seconds**, with **2,635 aggregate
+runner-seconds** (43.92 runner-minutes), compared with 287 seconds and 2,647 seconds
+(44.12 runner-minutes) for unchanged-allocation main `cbc8d3a`.
+Transaction lanes 1–4 took 245/264/248/269 seconds; the moved Details step ran once
+in lane 1. These are normal executions with runner/setup variation, not a controlled
+benchmark or a billing saving. Exact main `09fa014` then passed all sixteen checks in **291 seconds** with
+**2,684 aggregate runner-seconds** (44.73 runner-minutes): transaction lanes took
+250/258/270/262 seconds, while `checks` became critical at 287 seconds. No retries
+were required. The observed PR/main spans straddle the baseline and main used
+more aggregate runner time; these results establish neither a reliable speedup
+nor a cost reduction. The narrower transaction-lane balance is observed, not an
+overall latency guarantee. No extra paid benchmark campaign was launched, and
+this CI/docs-only change requires no runtime application deployment.
+
 All predecessor fixture commands and required check names remain. `checks` and every shard
 retain the 20-minute limit; the family aggregators and `verify` each retain a
 two-minute limit. The separate coordination and secrets jobs retain their ten-
 and five-minute limits.
+
+## Transaction fixture memory observations
+
+The ordinary visible-queue step opts into `SAFU_CI_MEMORY_DIAGNOSTICS=1`.
+Its existing command, serial engine/mode order, cases, request assertions and
+limits remain. A fixture-local observer streams bounded process and cgroup v2
+snapshots with launch, mode and context/browser-close markers, so preceding
+samples survive abrupt fixture termination. It reads numeric PID/parent/start
+identity, sanitized process names, RSS in kernel pages and memory counters from
+the immediate cgroup and at most eight visible ancestors. It never reads process
+arguments/environment, sends signals, writes/reset counters or changes capacity.
+RSS sums can double-count shared pages; this is not an owned-process inventory.
+Unavailable interfaces, races and truncated enumeration/output remain explicit.
+A 250 ms sampling deadline releases fixture boundary waits; timed-out native
+filesystem work remains marked in-flight, prevents overlapping samples and cannot
+start further queued reads. Already-started filesystem operations cannot be cancelled.
+
+Synthetic process/cgroup controls check parser identity, limiting-parent counters,
+missing interfaces and resource bounds. The instrumentation is diagnostic: it
+does not establish the historical allocation owner, OOM killer or capacity fix.
+A parent kill may lose the final sample and last interval. Compare ordinary CI
+samples with stored Depot metrics and `depot ci diagnose` on a future recurrence;
+no paid failure campaign is required.
 
 ## Secret-history scan
 

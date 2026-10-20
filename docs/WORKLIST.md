@@ -42,8 +42,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       baseline measured 64–75 ms for 256 signatures; normal small collections were
       faster. Queued timer and frame callbacks ran after that task.
       These are local core-task measurements, not Worker CPU or actual approval-import
-      responsiveness. Measure the real approval import and its Remove action before
-      choosing a scheduling change. The decoded-value naming correction is locally
+      responsiveness. The [actual component measurement](approval-import-performance.md)
+      now passes twelve Chromium/WebKit contexts: 2-entry settlement was about
+      5–8 ms; 256-entry imports/refusals showed 85–100 ms maximum frame gaps and
+      93–114 ms settlement. Every Remove arrived after import; queued-input latency
+      and pending cancellation remain unmeasured. Exact bytes, quorum, provenance
+      and zero added API/wallet calls passed. Compare bounded intra-file task
+      yielding before adopting a worker or changing cryptography. The decoded-value naming correction is locally
       qualified: eight Chromium/WebKit contexts cover canonical argument positions,
       forward/reverse Tab and exact selection with unchanged bounds. Independent
       source/runtime review passed. PR #122 deployed main `ea452c3`, Worker
@@ -147,20 +152,27 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Attribute process/cgroup peaks across modes before choosing a fixture
       cleanup, process-lifetime or runner-capacity change. A passing retry is not
       a capacity fix; do not remove cases or relax behavior/resource assertions.
+      A bounded process/cgroup observer is now locally qualified for the existing
+      visible-queue step, with unchanged run command and all forty serial cases.
+      Ten synthetic Linux/deadline/sink controls and independent corrective review
+      passed. Both-engine local fixture qualification retained 206 reads excluding `/api/safe-extensions`
+      plus four `/api/safe-extensions` reads; macOS correctly reported Linux observations
+      unavailable. Normal Linux CI readback remains pending; no killer or capacity
+      attribution follows from the instrumentation.
 
-- [ ] Test one measured CI lane rebalance after confirming current main timings.
-      A successful 298-second run had transactions-2 at 289 seconds, including
-      about 239 seconds of fixture work. Move the entire unchanged Details step
-      (about 21 seconds) to transactions-1, which has the same prerequisites and
-      available capacity. The single-run model predicts about 277 seconds total;
-      no saving is measured yet. Preserve all sixteen checks, fixture isolation,
-      artifact paths and coverage controls. Compare real end-to-end time and cost
-      before adopting; this is separate from the runner-memory investigation.
-      The unchanged-allocation wallet main baseline passed in 287 seconds, with
-      only five seconds separating its longest lanes. A prepared two-line move
-      preserves the exact Details command, all 61 fixture commands and sixteen
-      checks; local build/checks and independent source review passed. It is
-      committed locally for the next session, not pushed or measured in CI.
+- [x] Test one measured CI lane rebalance against current main timings.
+      PR #129 moved the entire unchanged Details step from transactions-2 to
+      transactions-1, preserving identical prerequisites, all 61 fixture commands,
+      sixteen checks, isolation, output paths and limits. Local build/checks and
+      independent source review passed. The unchanged-allocation baseline passed
+      in 287 seconds with 2,647 aggregate runner-seconds; its longest transaction
+      lanes differed by only five seconds, limiting the predicted overall gain.
+      PR #129 merged as `09fa014`; all sixteen PR/main checks passed without retries
+      in 281/291 seconds, with 2,635/2,684 aggregate runner-seconds. Main transaction
+      lanes took 250/258/270/262 seconds and `checks` became critical at 287 seconds.
+      The transaction allocation is more balanced, but these ordinary executions
+      establish no reliable overall speedup or cost reduction. No runtime
+      application deployment was needed; latency and memory work remain open.
 
 - [x] Remove 23 unused local Safu worktrees after checking clean source, reachable
       commits, active process/file references and pinned dependency revisions.

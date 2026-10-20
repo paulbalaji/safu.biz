@@ -9,6 +9,7 @@ import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-impor
 import { zeroAddress } from "viem";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
+import { startCiMemoryObservation } from "../../../scripts/ci-memory-observation.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
@@ -139,7 +140,9 @@ async function readPage(page: Page) {
     );
   }, activityKey);
 }
+const memoryObservation = startCiMemoryObservation();
 try {
+  await memoryObservation.mark("fixture:start");
   await (
     [
       ["chromium", chromium],
@@ -147,10 +150,12 @@ try {
     ] as const
   ).reduce<Promise<void>>(async (previousEngine, [engine, launcher]) => {
     await previousEngine;
+    await memoryObservation.mark(`${engine}:launch`);
     const browser = await launcher.launch();
     try {
       await modes.reduce<Promise<void>>(async (previousMode, mode) => {
         await previousMode;
+        await memoryObservation.mark(`${engine}/${mode}:start`);
         const context = await browser.newContext();
         const ledger: { path: string; method: string }[] = [];
         const errors: string[] = [],
@@ -635,15 +640,22 @@ try {
             ["/api/chains", "/api/safe", "/api/balance"],
           );
         reports.push({ engine, mode, ledger, refreshReads, aborted });
+        await memoryObservation.mark(`${engine}/${mode}:end`);
         await context.close();
+        await memoryObservation.mark(`${engine}/${mode}:context-closed`);
       }, Promise.resolve());
     } finally {
       await browser.close();
+      await memoryObservation.mark(`${engine}:browser-closed`);
     }
   }, Promise.resolve());
   const report = process.env.SAFU_VISIBLE_REFRESH_REPORT;
   if (report) await writeFile(report, JSON.stringify(reports, null, 2) + "\n");
   console.log(JSON.stringify(reports));
 } finally {
-  await new Promise<void>((done) => server.close(() => done()));
+  try {
+    await new Promise<void>((done) => server.close(() => done()));
+  } finally {
+    await memoryObservation.stop();
+  }
 }
