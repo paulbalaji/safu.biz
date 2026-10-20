@@ -294,6 +294,12 @@ async function openReview(page: Page) {
   );
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("transaction-review").waitFor();
+  // App focuses the new view's heading in an effect. Wait for that transition
+  // before assigning a keyboard target; visibility alone can precede the focus.
+  await page.waitForFunction(
+    () =>
+      document.activeElement === document.querySelector('[data-testid="transaction-review"] h1'),
+  );
 }
 async function collect(page: Page, scenario: string) {
   await openReview(page);
@@ -301,7 +307,14 @@ async function collect(page: Page, scenario: string) {
     const approvalManage = page.getByTestId("collection-manage");
     assert.equal(await approvalManage.getAttribute("open"), null);
     await approvalManage.locator(":scope > summary").focus();
+    assert.equal(
+      await approvalManage
+        .locator(":scope > summary")
+        .evaluate((node) => node === document.activeElement),
+      true,
+    );
     await page.keyboard.press("Enter");
+    await page.locator('[data-testid="collection-manage"][open]').waitFor();
     assert.equal(await approvalManage.getAttribute("open"), "");
     // Use the native chooser so the same enabled/visible/stable checks apply
     // as when an owner selects approvals; setInputFiles bypasses those checks.
