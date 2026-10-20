@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createProposal, safeTypedData, type OwnerSignature } from "@safu/core";
-import { mnemonicToAccount } from "viem/accounts";
-import { zeroAddress } from "viem";
+import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
+import { numberToHex, zeroAddress } from "viem";
 import {
   mergeApprovalEntries,
   readApprovalFiles,
@@ -286,6 +286,95 @@ describe("atomic local approval verification", () => {
     try {
       await expect(
         verifyApprovalFiles(proposal, [file([first]), last], owners, () => active),
+      ).rejects.toThrow(/no longer active/);
+    } finally {
+      clearTimeout(cancellation);
+    }
+  });
+});
+
+describe("cooperative approval import recovery", () => {
+  const accounts = Array.from({ length: 33 }, (_, index) =>
+    privateKeyToAccount(numberToHex(index + 1, { size: 32 })),
+  );
+  const currentOwners = accounts.map((account) => account.address);
+  let approvals: OwnerSignature[];
+  beforeAll(async () => {
+    approvals = await Promise.all(
+      accounts.map(async (account) => ({
+        owner: account.address,
+        signature: await account.signTypedData(safeTypedData(proposal)),
+      })),
+    );
+  });
+
+  it("keeps small single-file imports free of scheduling timers", async () => {
+    // Warm real recovery before observing scheduler work.
+    await verifyApprovalFiles(proposal, [file([first])], owners, () => true);
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    try {
+      await expect(
+        verifyApprovalFiles(proposal, [file([first, second])], owners, () => true),
+      ).resolves.toHaveLength(2);
+      expect(timer).not.toHaveBeenCalled();
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
+  it.each([16, 17, 32, 33])(
+    "returns only the complete verified collection across the %s-entry boundary",
+    async (count) => {
+      const entries = approvals.slice(0, count).toReversed();
+      const expected = [...entries].sort((left, right) =>
+        BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+      );
+      expect(
+        await verifyApprovalFiles(proposal, [file(entries)], currentOwners, () => true),
+      ).toEqual(expected);
+    },
+  );
+
+  it("refuses late duplicate and wrong-domain approvals across recovery batches", async () => {
+    const firstEntry = approvals[0];
+    const lastAccount = accounts[32];
+    if (!firstEntry || !lastAccount) throw new Error("Missing batch-boundary fixture");
+    await expect(
+      verifyApprovalFiles(
+        proposal,
+        [file([...approvals.slice(0, 32), firstEntry])],
+        currentOwners,
+        () => true,
+      ),
+    ).rejects.toThrow(/duplicate/);
+    const foreign = createProposal({
+      chainId: proposal.chainId + 1,
+      safe: proposal.safe,
+      transaction: proposal.transaction,
+    });
+    const wrong = {
+      owner: lastAccount.address,
+      signature: await lastAccount.signTypedData(safeTypedData(foreign)),
+    };
+    await expect(
+      verifyApprovalFiles(
+        proposal,
+        [file([...approvals.slice(0, 32), wrong], "late-wrong.json")],
+        currentOwners,
+        () => true,
+      ),
+    ).rejects.toThrow(/late-wrong.json has an invalid/);
+  });
+
+  it("services timer cancellation within one file before starting another batch", async () => {
+    await verifyApprovalFiles(proposal, [file([first])], owners, () => true);
+    let active = true;
+    const cancellation = setTimeout(() => {
+      active = false;
+    }, 0);
+    try {
+      await expect(
+        verifyApprovalFiles(proposal, [file(approvals)], currentOwners, () => active),
       ).rejects.toThrow(/no longer active/);
     } finally {
       clearTimeout(cancellation);

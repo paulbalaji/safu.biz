@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   concatHex,
   getAddress,
@@ -8,6 +8,7 @@ import {
   type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import * as ecdsa from "../src/ecdsa.js";
 import {
   createProposal,
   MAX_CALLDATA_BYTES,
@@ -319,5 +320,147 @@ describe("partial EOA approval collections", () => {
         expect(validateOwnerSignatures(changed, [entry], owners)).rejects.toThrow(/does not match/),
       ),
     );
+  });
+});
+
+describe("cooperative owner signature validation", () => {
+  const boundaryAccounts = Array.from({ length: MAX_OWNER_SIGNATURES }, (_, index) =>
+    privateKeyToAccount(
+      `0x${BigInt(index + 1)
+        .toString(16)
+        .padStart(64, "0")}`,
+    ),
+  );
+  const boundaryOwners = boundaryAccounts.map((account) => account.address);
+  let signed: OwnerSignature[];
+  beforeAll(async () => {
+    signed = await Promise.all(boundaryAccounts.map((account) => sign(account)));
+  });
+
+  it.each([0, 1, 2, 15, 16, 17, 31, 32, 33, 255, 256])(
+    "preserves independently signed bytes and default results for %s owners",
+    async (count) => {
+      const input = signed.slice(0, count).toReversed();
+      const before = JSON.stringify(input);
+      const yieldControl = vi.fn(async () => {});
+      const expected = [...input].sort((left, right) =>
+        BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+      );
+      expect(await validateOwnerSignatures(proposal, input, boundaryOwners)).toEqual(expected);
+      expect(await validateOwnerSignatures(proposal, input, boundaryOwners, yieldControl)).toEqual(
+        expected,
+      );
+      expect(yieldControl).toHaveBeenCalledTimes(Math.max(0, Math.ceil(count / 16) - 1));
+      expect(JSON.stringify(input)).toBe(before);
+    },
+  );
+
+  it("refuses global preflight failures before scheduling or recovery", async () => {
+    const first = signed[0];
+    const last = signed[255];
+    expect(first).toBeDefined();
+    expect(last).toBeDefined();
+    if (!first || !last) throw new Error("Missing boundary signatures");
+    const invalid: OwnerSignature[][] = [
+      [...signed.slice(0, 16), first],
+      [...signed.slice(0, 255), first],
+      [...signed.slice(0, 255), { ...last, owner: zeroAddress }],
+      [...signed.slice(0, 255), { ...last, signature: `0x${"00".repeat(65)}` }],
+    ];
+    const recover = vi.spyOn(ecdsa, "recoverSafeEoaSigner");
+    try {
+      await Promise.all(
+        invalid.map(async (entries) => {
+          const yieldControl = vi.fn(async () => {});
+          const ordinary = await validateOwnerSignatures(proposal, entries, boundaryOwners).catch(
+            (failure: unknown) => failure,
+          );
+          expect(ordinary).toBeInstanceOf(Error);
+          if (!(ordinary instanceof Error)) throw new Error("Expected a preflight refusal");
+          await expect(
+            validateOwnerSignatures(proposal, entries, boundaryOwners, yieldControl),
+          ).rejects.toThrow(ordinary.message);
+          expect(yieldControl).not.toHaveBeenCalled();
+        }),
+      );
+      expect(recover).not.toHaveBeenCalled();
+    } finally {
+      recover.mockRestore();
+    }
+  });
+
+  it.each([0, 15, 16, 31, 32, 255])(
+    "refuses a genuinely wrong-domain signature at entry %s after complete preflight",
+    async (index) => {
+      const account = boundaryAccounts[index];
+      if (!account) throw new Error("Missing boundary account");
+      const foreign = createProposal({
+        chainId: proposal.chainId + 1,
+        safe: proposal.safe,
+        transaction: proposal.transaction,
+      });
+      const invalid = [...signed];
+      invalid[index] = await sign(account, foreign);
+      await expect(validateOwnerSignatures(proposal, invalid, boundaryOwners)).rejects.toThrow(
+        /does not match/,
+      );
+      await expect(
+        validateOwnerSignatures(proposal, invalid, boundaryOwners, async () => {}),
+      ).rejects.toThrow(/does not match/);
+    },
+  );
+
+  it("awaits caller control before starting another batch and propagates cancellation", async () => {
+    let release: (() => void) | undefined;
+    let reached: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const entered = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const cancelled = new Error("Synthetic import cancellation");
+    const yieldControl = vi.fn(async () => {
+      reached?.();
+      await held;
+      throw cancelled;
+    });
+    const recover = vi.spyOn(ecdsa, "recoverSafeEoaSigner");
+    try {
+      const pending = validateOwnerSignatures(proposal, signed, boundaryOwners, yieldControl);
+      const refused = expect(pending).rejects.toBe(cancelled);
+      await entered;
+      expect(recover).toHaveBeenCalledTimes(16);
+      await Promise.resolve();
+      expect(recover).toHaveBeenCalledTimes(16);
+      release?.();
+      await refused;
+      expect(recover).toHaveBeenCalledTimes(16);
+      expect(yieldControl).toHaveBeenCalledTimes(1);
+    } finally {
+      release?.();
+      recover.mockRestore();
+    }
+  });
+
+  it("keeps canonical proposal, owners and entries captured before the first yield", async () => {
+    const mutableProposal = { ...proposal, transaction: { ...proposal.transaction } };
+    const mutableOwners = [...boundaryOwners];
+    const mutableEntries = signed.slice(0, 17).map((entry) => ({ ...entry }));
+    const expected = [...mutableEntries].sort((left, right) =>
+      BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+    );
+    const result = await validateOwnerSignatures(
+      mutableProposal,
+      mutableEntries,
+      mutableOwners,
+      async () => {
+        mutableProposal.chainId += 1;
+        mutableProposal.transaction.value = "99";
+        mutableOwners.splice(0);
+        mutableEntries.splice(0);
+      },
+    );
+    expect(result).toEqual(expected);
   });
 });

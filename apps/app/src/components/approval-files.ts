@@ -125,8 +125,13 @@ export async function verifyApprovalFiles(
     ensureCurrent(isCurrent);
     let verified: OwnerSignature[];
     try {
-      verified = await validateOwnerSignatures(proposal, entries, owners);
+      verified = await validateOwnerSignatures(proposal, entries, owners, async () => {
+        ensureCurrent(isCurrent);
+        await new Promise<void>((finished) => setTimeout(finished, 0));
+        ensureCurrent(isCurrent);
+      });
     } catch {
+      ensureCurrent(isCurrent);
       const file = files[index];
       throw new AppError(
         `${file ? displayName(file) : "An approval file"} has an invalid, duplicate, wrong-proposal or non-owner approval. Your approvals were kept.`,

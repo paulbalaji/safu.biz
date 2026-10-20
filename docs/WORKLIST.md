@@ -48,7 +48,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       93–114 ms settlement. Every Remove arrived after import; queued-input latency
       and pending cancellation remain unmeasured. Exact bytes, quorum, provenance
       and zero added API/wallet calls passed. Compare bounded intra-file task
-      yielding before adopting a worker or changing cryptography. The decoded-value naming correction is locally
+      yielding before adopting a worker or changing cryptography. The local
+      opt-in sixteen-recovery candidate passed the same twelve contexts: maximum
+      valid-file frame gaps fell to 28.5/61 ms and both maximum-import Remove
+      actions stopped pending work without partial admission. WebKit valid-file
+      settlement increased from 114 to 151 ms; Chromium stayed about 107 ms.
+      Small imports remained timer-free. Independent differential review and
+      genuine-signature/refusal/cancellation controls passed. CI and deployment
+      remain pending; the remaining gap needs attribution before more optimization. The decoded-value naming correction is locally
       qualified: eight Chromium/WebKit contexts cover canonical argument positions,
       forward/reverse Tab and exact selection with unchanged bounds. Independent
       source/runtime review passed. PR #122 deployed main `ea452c3`, Worker
