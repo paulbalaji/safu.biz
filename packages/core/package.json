@@ -27,6 +27,10 @@
       "types": "./dist/native-batch.d.ts",
       "import": "./dist/native-batch.js"
     },
+    "./native-coordination": {
+      "types": "./dist/native-coordination.d.ts",
+      "import": "./dist/native-coordination.js"
+    },
     "./approval-publication": {
       "types": "./dist/approval-publication.d.ts",
       "import": "./dist/approval-publication.js"
