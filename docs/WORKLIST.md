@@ -68,8 +68,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       checks but the owned-chain governance fixture hit its old 40-call wallet
       limit before any send. Its correction requires exactly 44 calls with fixed
       method counts, unchanged API/RPC/time limits and one explicit send. Failed
-      CI evidence is retained. Corrected governance qualification, CI and release
-      remain pending; real wallets and EVM outcomes remain separate.
+      CI evidence is retained. After rebasing onto the frontend release, checks,
+      full build/tests and the ordinary owned-chain governance fixture passed:
+      exactly 44 wallet calls, 23 API reads, 140 Worker RPCs and one checked
+      governance execution. Provider choice, all 28 two-engine automatic-execution
+      cases and Chromium quorum actions passed again. Updated PR CI and release
+      remain pending; physical wallets and public-chain outcomes remain separate.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No

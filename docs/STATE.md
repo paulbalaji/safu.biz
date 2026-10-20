@@ -56,9 +56,9 @@ Chromium/WebKit switching passed naturally in 4.689 seconds with stable shell,
 current account scope and no wallet/external requests. Independent live review
 passed. No physical-wallet, signing, submission or mined execution proof is claimed.
 
-The pending wallet slice has been rebased onto the frontend release. Its prior
-qualification below is historical; the integrated tree still needs fresh checks
-and native qualification before updating PR #126.
+The pending wallet slice has been rebased onto the frontend release. Its original
+qualification and failed epochs below remain historical. Fresh integrated local
+checks passed; PR CI, release and live verification remain pending.
 The next wallet slice reads chain, accounts, then chain and refuses a network
 mismatch. This detects the reproduced simple interleaving; it cannot establish
 atomic identity or exclude ABA transitions. Existing expected-account checks,
@@ -87,8 +87,21 @@ Its prefix contains twelve complete identity observations and the opening chain
 read of the thirteenth; no send occurred. The correction requires exactly 44
 calls: 26 chain reads, 13 account reads, two permissions, two signatures and one
 explicit send. API/RPC limits, single-send checks and timeouts remain unchanged.
-The failed CI epoch is retained. Corrected governance qualification, CI, deployment
-and live verification remain pending.
+The failed CI epoch is retained.
+
+Fresh qualification on the frontend-integrated source passed repository checks,
+the full build and the complete workspace test command: 1,317 App, 1,613 core,
+1,358 service and 177 CLI tests, plus three App output controls. The ordinary
+owned-chain governance fixture passed in 9.20 seconds with exactly 44 wallet calls,
+23 browser API and 140 Worker RPC requests, within the unchanged limits. Three
+setup transactions and one explicit governance execution produced the checked
+Safe success event and fresh owner/threshold/nonce readback. No browser errors or
+external requests occurred. Provider choice passed in 11.39 seconds; all 28
+automatic-execution cases passed across Chromium/WebKit in 23.69 seconds with
+306 API reads and the exact 528-call method oracle. Chromium quorum actions
+passed in 10.35 seconds with 67 API reads and 79 wallet calls. These local fixture
+results do not establish physical-wallet or public-chain behavior. Updated PR CI,
+deployment and live verification remain pending.
 
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
