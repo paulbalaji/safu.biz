@@ -12,6 +12,10 @@ The source includes the account-route and unified-holdings pass described below.
 Local/native checks, personal Depot CI and production readback remain distinct;
 source support alone does not establish rollout.
 
+The [20 October coordination/backend source recheck](#coordination-and-backend-source-recheck-20-october-2026)
+adds an implementation inventory and the next three backend slices. Older dated
+rollout evidence below remains historical; this research does not relabel it.
+
 ## Reference and method
 
 The official Safe frontend was inspected from an unchanged local checkout at
@@ -269,3 +273,154 @@ persistence.
   merge, main checks, deployment, exact asset readback and live UI proof. Public
   transaction execution, physical-device compatibility and contract audit are
   separate evidence gates.
+
+## Coordination and backend source recheck, 20 October 2026
+
+This inventory compares actual source at Safu
+`a9b320c285e72f25589d40b30b6d4158eec35831` with mature transaction-review and
+coordination consumers. It extends this catalog rather than defining another
+product roadmap. **Present** means an implemented source consumer; **partial**
+means that only the stated bounded workflow exists; **missing** means no such
+consumer was found. These labels do not independently establish release or live
+acceptance. Concurrent header/Overview/Queue/argument and Builder-import followups
+must pass their own qualification; they are not counted as finished here.
+
+The transferable design is shared canonical validation, explicit evidence,
+versioned advisory analysis and finite asynchronous work. Safu should independently
+implement those capabilities with its existing core, Worker and offline handoff
+boundaries. There is no dependency on another project's packages, accounts,
+database, labels, signers, watched-account policy or infrastructure.
+
+### Backend inventory
+
+| Capability and consumer                           | Safu source state                                                                                                                                                                                      | Smallest useful followup and constraint                                                                                                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical transaction identity for every client   | **Present:** [core](../packages/core/src/index.ts) owns all fields, hashes, EOA recovery and signature encoding; App/CLI/service use it.                                                               | Keep one domain implementation. A new wire facade translates through core rather than duplicating validation.                                                                                        |
+| Durable native proposal submission/discovery      | **Missing:** inspection/simulation are not persistence; [retained imports](../apps/service/src/retained-imports.ts) accept trusted public-source projections.                                          | **B2:** explicit canonical proposal/confirmation coordination for agents and another browser. Do not open trusted archive ingress to arbitrary client files.                                         |
+| Native confirmation merging/current quorum        | **Partial:** checked local/file handoff and public publication evidence exist; no general server append/read API.                                                                                      | B2 needs idempotent recovered-owner writes, current-owner observations and competing-proposal handling; storage never broadcasts.                                                                    |
+| Source ingestion with durable job lifecycle       | **Present:** [import jobs](../apps/service/src/import-job.ts) have capabilities, leases, generations, cancellation and ten-minute expiry.                                                              | Extend this owner when needed. Avoid a second generic queue, scheduler or permanent import ledger.                                                                                                   |
+| Cold evidence retention and admission             | **Present:** [archive](../apps/service/src/retained-imports.ts), storage and admission preserve finite seven-day captures with exact scope/expiry.                                                     | Preserve original evidence and quotas. Retained observations are neither native submitted proposals nor complete current history.                                                                    |
+| Proposal/hash/account indexes and pagination      | **Partial:** exact-hash retained observation reads and local activity projections exist.                                                                                                               | B2 needs native indexed discovery, declared filters and real continuation/coverage; API compatibility cannot manufacture counts or complete history.                                                 |
+| Structural parse persistence                      | **Present:** import jobs already persist bounded canonical explanations.                                                                                                                               | Do not rebuild offline decoding or label this missing. **B3** adds explicit analysis-version/reanalysis ownership and optional enrichment.                                                           |
+| Optional enrichment pipeline and reload reuse     | **Partial:** [directory](../apps/service/src/function-signatures.ts)/[ABI](../apps/service/src/contract-abi.ts) lookups and App caches exist; general persisted optional enrichment does not.          | B3 extends the existing job with independent source/enrichment status, finite attempts, context/version identity and cache-only reads.                                                               |
+| Event scan cursors/backfill/replay fences         | **Partial:** [publication jobs](../apps/service/src/publication-job.ts) retain range/cursor/generation/anchor state; public publisher activation remains separately held.                              | Reuse bounded confirmed-range/anchor checks for the next real chain-event consumer. No unbounded genesis scan or adoption of an unrelated event bus.                                                 |
+| Reorg/finality/outcome evidence                   | **Present within supported scope:** [publication history](../packages/core/src/publication-history.ts) and [outcomes](../packages/core/src/execution-outcome.ts) bind chain/block/receipt/log context. | Any broader index needs explicit canonicality, rewind and finality policy. Never replace unknown historical state with latest state.                                                                 |
+| Provider selection and credential isolation       | **Present:** configured server RPC, selected-chain checks, bounded transport; no caller provider URL or signing key ingress.                                                                           | Preserve chain/provider/block separation. New sources require their own current capability and privacy/cost evidence.                                                                                |
+| Admission, cancellation and fairness              | **Present controls / partial attribution:** shared eight-read ceiling, two indexed/two simulation sublimits, bounded rates/deadlines and aborted queued-work controls.                                 | **B1:** identify actual `busy` occupiers before changing scheduling or capacity. No blanket retries or higher ceiling from a screenshot.                                                             |
+| Caches/coalescing                                 | **Present in bounded consumers:** ABI/selector/metadata caches, App generation and optional evidence reuse.                                                                                            | Measure a demonstrated duplicate read before coalescing; separate immutable content from chain/address/runtime/block/version observations and caller cancellation.                                   |
+| Action requests, attempts and audit history       | **Partial:** [timeline](../apps/app/src/transaction-timeline.ts), [submission state](../apps/app/src/submission.ts) and exact outcome monitoring are local/source-evidence flows.                      | Attach bounded append-only accepted/refused/observed events to native coordination when a shared consumer needs them; no claim that mutable attempts are immutable audit evidence.                   |
+| Readiness versus signing versus execution         | **Present:** inspection/current quorum, explicit caller signing, fee-payer preparation and checked submission/outcome are distinct.                                                                    | Keep material-context invalidation and fresh checks. Neither persisted readiness, parser output nor simulation grants authority.                                                                     |
+| Entity/label registry with provenance             | **Partial:** local chain-scoped contacts plus code-associated ABI, token and selector evidence.                                                                                                        | Inject optional public context with source/version/block/expiry; do not import an operational address registry or let aliases change signed identities.                                              |
+| Historical before/after configuration             | **Partial:** requested governance intents and block-bound extension observations; no generic historical config-diff engine.                                                                            | Add one independently attested reader for a named settings/upgrade consumer; intended, simulated and landed changes remain distinct.                                                                 |
+| Private read scope and authenticated drafts       | **Missing as a shared product:** current public evidence and browser-local preferences have different boundaries.                                                                                      | Only add auth for an actual private store. Public inspect/offline files need no mandatory wallet login; nested read membership must not grant signing capability.                                    |
+| Reviewer findings/revisions/dispositions          | **Missing:** no shared reviewer-statement workflow; [attestation research](eas-research.md) is a proposal.                                                                                             | Later opt-in advisory consumer, exact subject/version, finite history and explicit reviewer identity. No AI verdict or third-party statement authorizes signing.                                     |
+| Operational observability and abuse diagnosis     | **Partial:** safe public error categories and source/refusal tests exist; actual busy attribution remains unresolved in [STATE](STATE.md).                                                             | B1 adds low-cardinality closed phase/category/outcome/duration evidence with strict redaction and a bounded telemetry cost. No raw payload, URL, IP, signature or account labels.                    |
+| Agent/SDK and compatibility contract              | **Partial:** local CLI and native HTTP inspection/recovery exist; generic proposal coordination and client generation are planned.                                                                     | Follow [the compatibility gap matrix](safe-transaction-service-compatibility.md) and [generation experiment](api-generation-research.md); neither adapter nor generator is shipped by this research. |
+| Deployment, failure evidence and rollout controls | **Present:** frozen builds, required personal CI, immutable release/readback, protected namespace/settings continuity and finite native supervisors.                                                   | Extend existing delivery evidence. No unrelated Kubernetes/database/secret-management stack is needed; preserve failed attempts and measure actual Worker CPU/cost.                                  |
+
+### Review and workflow inventory
+
+| Capability and consumer                                     | Safu source state                                                                                                                               | Next useful scope                                                                                                                                           |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One structured action model across summaries/details        | **Present:** [analysis/intents](../packages/core/src/transaction-intents.ts), local summaries and shared renderers preserve exact path/context. | Version new output when semantics change; avoid list/detail disagreement and duplicate wrapper/child actions.                                               |
+| Recursive MultiSend review                                  | **Present:** bounded tree, exact raw fields, order/delegatecall warnings and immediate Review child candidates.                                 | Automatic deeper/Queue/History enrichment is still partial; encoded bytes are not automatically executed children.                                          |
+| Named ABI arguments/tuple-array values                      | **Present for bounded decoding:** exact values, contacts and selectable text; authoring supports a narrower set.                                | Current readability followup first. Complex argument authoring requires a concrete composer consumer and refusal fixtures.                                  |
+| Ownership, roles and upgrades                               | **Present as qualified request interpretations:** owner/role and upgrade shapes; guided Safe owners/threshold are separate.                     | No asserted interface, proxy dispatch/storage compatibility or landed effect from selector matching.                                                        |
+| Timelock and permission operations                          | **Partial:** single schedule/execute/cancel interpretations; no bounded batch or AccessManager workflow.                                        | First parser addition: `scheduleBatch`/`executeBatch` with compiler/hash oracles and explicit encoded-call context; then a named permission consumer.       |
+| Protocol-specific routing and remote calls                  | **Missing general workflow:** unknown calls/raw bytes remain reviewable.                                                                        | Add only an identified public protocol consumer with chain/destination/source context and independent fixtures. No private configuration/deployment maps.   |
+| Useful simulation/failure explanation                       | **Partial:** unsigned-draft and exact-quorum previews, standard Error/Panic; no qualified custom-error/asset-effect/call-trace consumer.        | Reuse existing ABI/revert evidence for a bounded custom-error interpretation before choosing a new provider; trace/effects need capability proof.           |
+| Before/after and risk presentation                          | **Partial:** requested changes, warnings and exact evidence are visible.                                                                        | Show one proven config diff/effect consumer with unavailable-versus-zero semantics. Avoid a universal risk score or optimistic green approval state.        |
+| Dense queue, details and multi-row comparison               | **Present with current followups:** nonce/competition/approval/source metadata and inline details.                                              | Qualify pending UI refinements and independent expansion against unchanged cases/requests; no new index for visual density.                                 |
+| Signer scope, freshness and hardware recovery               | **Partial:** fresh EOA ownership/hash checks, explicit wallet selection and refusal semantics; device/contract-owner acceptance remains open.   | Device-qualified explicit method recovery only; never silently retry signing, copy server-custody providers or borrow another account's membership.         |
+| Another signer's approvals/reload                           | **Partial:** files/current imported observations and visible refresh; no native shared coordination.                                            | B2 provides exact native discover/readback, then update the current Review through existing material-context guards rather than unconditional polling.      |
+| Ordinary proposal-and-approvals handoff                     | **Present:** [handoff](../apps/app/src/proposal-approval-handoff.ts), download/import and explicit proposal-only recovery paths already exist.  | Do not implement a duplicate export. Broader independent-host/device recovery remains a distinct qualification gap.                                         |
+| Cross-account worklist                                      | **Present for local hydrated observations:** [inbox](../apps/app/src/cross-safe-inbox.ts) has explicit coverage and bounded visible summaries.  | Shared live signer-scoped work needs native coordination/auth and request budgets; never fan out every saved account on selection.                          |
+| Submission receipt recovery and attempts                    | **Present within current App flow:** accepted references resume checks, never resubmit; receipts are checked against exact expected outcomes.   | Shared durable attempts come after B2; do not infer a failed broadcast from timeout or reuse unrelated chain-specific resumers.                             |
+| Reviewer/comment/notification workflows                     | **Missing shared workflow:** local contacts/labels and source dates are not collaboration records.                                              | Opt-in exact-subject reviewer statements or notifications only after durable consumer and privacy/delivery policies exist.                                  |
+| NFT/module/message/contract-owner/account-creation journeys | **Missing or partial as separately listed above.**                                                                                              | Preserve the existing functional-gap catalog; a generic calldata screen is not guided workflow parity. These are independent authority/indexing milestones. |
+
+### Next three backend code slices
+
+These are implementation priorities alongside the current UI and Builder fixes,
+not completed research checkboxes. B1 now has an opt-in implementation with local
+checks/build and 1,371 service tests passing; its [diagnostics contract](read-admission-diagnostics.md)
+keeps collection off by default. Production attribution is still open. Each slice requires
+review, focused refusal/behavior tests, full required checks, CI and appropriate
+rollout/readback. Production configuration changes remain explicit.
+
+**B1 — attribute admission refusals in the existing request owner.** Extend
+`apps/service/src/index.ts` at `withRead` and its error boundary, with focused
+`apps/service/test/service.test.ts` controls. Record the closed route/category,
+admitted/refused/timeout/abort/completed outcome, existing slot counts and bounded
+duration/phase; correlate using a service-generated bounded identifier only if
+needed. Emit a fixed maximum of small events per request and avoid dynamic labels,
+raw query/body/error objects, client identity or provider URLs. Keep all eight/two/
+two ceilings, rates, deadlines and retry behavior unchanged. A local injected
+observer must reproduce full shared slots, indexed-only saturation, simulation
+saturation, unrelated capacity, abort/body-read release and upstream throttling as
+distinct cases, without added RPC/storage calls. Measure event bytes/CPU and prove
+redaction using malicious reflected errors. Then qualify a bounded personal
+production telemetry window and report coverage; disabled/empty logs prove no
+absence of refusals. Use that evidence to choose exactly one scheduling fix, if
+one is justified, instead of raising capacity preemptively.
+
+**B2 — canonical native proposal/confirmation admission and retrieval.** Start
+with a core contract and one service-owned store module for the API/agent and
+second-browser consumer. The input is the canonical proposal plus supported
+externally produced EOA approvals; fresh selected-chain/Safe reads and core
+hash/signature recovery validate it. Define one authoritative native record keyed
+by chain/Safe/hash, owner deduplication, conflicting-signature policy, same-nonce
+competitors, immutable signed fields, fixed retention and idempotent retry rules.
+Keep trusted source captures/readback intact; choose storage placement against
+their actual trust/quota model rather than duplicating records or silently
+repurposing the archive. Admission must bound per-request/per-Safe/global bytes,
+proposals, signatures, concurrent work and expiry cleanup before exposing writes.
+Use the current 1 MiB/128 KiB/256-signature maxima as upper constraints, not proof
+that verification fits the 250 ms deployed CPU limit. Qualify the actual proposed
+maximum or explicitly narrow the new profile before activation.
+
+First prove a synthetic two-owner proposal → second confirmation → fresh-browser
+discovery → exact file export roundtrip across Worker/storage restart. Add wrong
+chain/Safe/hash/all-field mutation, removed owner, consumed/future nonce, competing
+hashes, repeated/lost-response POST, simultaneous approvals, malformed/oversized
+input, expiry/quota exhaustion and cancellation-before-commit controls. Failed
+requests leave no partial record/reservation/alarm. No server key, signer, relay,
+chain broadcast or implicit private-draft policy is added. Only then implement
+the explicitly selected [Safe API compatibility profile](safe-transaction-service-compatibility.md)
+and caller tests; a partial imported view cannot back a complete native index.
+
+**B3 — version optional analysis inside the existing finite import job.** Extend
+`packages/core/src/import-job.ts` and `apps/service/src/import-job.ts`, preserving
+already-persisted structural explanations. Add explicit parser/evidence version
+and separate enrichment state; begin with at most four selector lookups per job
+and one bounded aggregate read for the reload consumer already recorded in the
+worklist. Reuse current directory/schema/transport boundaries, keep optional
+enrichment capacity outside source/RPC slots, and bind cached output to exact
+chain/Safe/hash/path/runtime or code evidence where applicable. Reanalysis derives
+new advisory output without rewriting source bytes, changing historical meaning,
+renewing the ten-minute job/seven-day capture or replenishing a spent generation.
+Atomic generation/lease fences must reject late cancelled/stale publication.
+Tests cover unavailable provider, collision/incomplete candidates, four/five
+attempt boundary, restart/reload, version change, expired/cancelled jobs and source
+success with enrichment failure. Measure maximum CPU, response/storage bytes and
+request count; raw transaction inspection and signing remain usable on failure.
+
+The next small **core/UI** slice is bounded timelock-batch interpretation, followed
+by ABI-qualified custom-error explanation. Those consumers fill concrete review
+gaps while B2's storage contract is designed; neither needs private packages,
+new provider credentials or blanket protocol expansion. Broader traces, historical
+configuration, protocol-specific actions and advisory reviews follow their own
+measured consumers. Existing comprehensive security/performance audit gates remain
+open and are not replaced by this source study.
+
+### Patterns deliberately not transplanted
+
+An operator signer/key service, organization bootstrap/allowlisted-wallet policy,
+internal repair/admin endpoint, multi-protocol graph database, notification bus,
+privileged role network, large private-detail byte budget or deployment topology
+is not a Safu feature merely because it exists elsewhere. Reuse the invariants
+when an actual consumer appears, not those systems or their parameters. Public
+observation, private draft access, owner approval, simulation, chain submission
+and outcome verification keep distinct authority. Protocol integrations require
+public upstream evidence and independent implementations; they cannot depend on
+another project's operational registry or infrastructure.

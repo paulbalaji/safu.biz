@@ -1,4 +1,11 @@
 import { Hono, type Context } from "hono";
+import {
+  createReadDiagnostics,
+  readOperation,
+  type ReadCategory,
+  type ReadDiagnosticSink,
+  type ReadOutcome,
+} from "./read-diagnostics.js";
 import { safeExtensionsQuerySchema, readSafeExtensionsResponse } from "./safe-extensions.js";
 import { createPublicClient, http } from "viem";
 import { z } from "zod";
@@ -77,6 +84,7 @@ interface Assets {
 }
 
 export interface ServiceBindings {
+  SAFU_READ_DIAGNOSTICS?: string;
   ALCHEMY_API_KEY?: string;
   SAFE_API_KEY?: string;
   SAFU_RPC_URLS_JSON?: string;
@@ -360,6 +368,7 @@ const configurationSchema = z
 
 type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export interface AppOptions {
+  readDiagnosticSink?: ReadDiagnosticSink;
   publicationClientFactory?: (
     chain: { rpcUrl: string },
     signal: AbortSignal,
@@ -549,18 +558,15 @@ export function createApp(options: AppOptions = {}) {
   const discoveryStarts: number[] = [];
   const tokenDiscoveryStarts: number[] = [];
   const prefixes = options.discoveryChainPrefixes ?? discoveryChainPrefixes;
+  const diagnostics = createReadDiagnostics(
+    options.readDiagnosticSink ?? ((event) => console.info(event)),
+    now,
+  );
 
   async function withRead(
     context: ServiceContext,
     action: (signal: AbortSignal) => Promise<Response>,
-    category:
-      | "rpc"
-      | "discovery"
-      | "token-discovery"
-      | "asset-prices"
-      | "simulation"
-      | "job"
-      | "publication" = "rpc",
+    category: ReadCategory = "rpc",
     onTimeout?: () => Response,
     timeoutMs = REQUEST_TIMEOUT_MS,
   ) {
@@ -589,16 +595,40 @@ export function createApp(options: AppOptions = {}) {
       category === "publication";
     const ip = context.req.header("CF-Connecting-IP") ?? "local";
     const time = now();
+    const diagnosticEnabled =
+      options.readDiagnosticSink !== undefined || context.env?.SAFU_READ_DIAGNOSTICS === "1";
+    const operation = diagnosticEnabled
+      ? readOperation(context.req.method, context.req.routePath)
+      : "other";
+    const counts = () => ({
+      shared: activeReads,
+      indexed: activeDiscovery,
+      simulation: activeSimulations,
+    });
     const previous = rates.get(ip);
     if (previous && time - previous.start < 60_000 && previous.count >= limit) {
+      if (diagnosticEnabled) diagnostics.refuse(operation, category, "rate_limited", counts());
       throw new ApiError(429, "rate_limited", "Too many requests; try again shortly");
     }
     if (
       activeReads >= MAX_CONCURRENT_READS ||
       (indexed && activeDiscovery >= MAX_CONCURRENT_DISCOVERY) ||
       (category === "simulation" && activeSimulations >= MAX_CONCURRENT_SIMULATIONS)
-    )
+    ) {
+      if (diagnosticEnabled)
+        diagnostics.refuse(
+          operation,
+          category,
+          "busy",
+          counts(),
+          activeReads >= MAX_CONCURRENT_READS
+            ? "shared"
+            : indexed && activeDiscovery >= MAX_CONCURRENT_DISCOVERY
+              ? "indexed"
+              : "simulation",
+        );
       throw new ApiError(429, "busy", "Service is busy; try again shortly");
+    }
     if (!rates.has(ip) && rates.size >= MAX_RATE_ENTRIES) {
       const oldest = rates.keys().next().value;
       if (oldest !== undefined) rates.delete(oldest);
@@ -612,28 +642,40 @@ export function createApp(options: AppOptions = {}) {
     activeReads += 1;
     if (indexed) activeDiscovery += 1;
     if (category === "simulation") activeSimulations += 1;
+    const diagnostic = diagnosticEnabled ? diagnostics.start(operation, category) : undefined;
+    let outcome: ReadOutcome = "error";
+    let timedOut = false;
     const controller = new AbortController();
     const abort = () => controller.abort();
     context.req.raw.signal.addEventListener("abort", abort, { once: true });
     if (context.req.raw.signal.aborted) controller.abort();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([
+      const response = await Promise.race([
         action(controller.signal),
         new Promise<Response>((resolve, reject) => {
           timer = setTimeout(() => {
+            timedOut = true;
             controller.abort();
             if (onTimeout) resolve(onTimeout());
             else reject(new ApiError(504, "rpc_timeout", "RPC read timed out"));
           }, timeoutMs);
         }),
       ]);
+      outcome = response.status >= 400 ? "http_error" : "complete";
+      return response;
     } finally {
       clearTimeout(timer);
       context.req.raw.signal.removeEventListener("abort", abort);
       activeReads -= 1;
       if (indexed) activeDiscovery -= 1;
       if (category === "simulation") activeSimulations -= 1;
+      if (diagnostic)
+        diagnostics.finish(
+          diagnostic,
+          timedOut ? "timeout" : context.req.raw.signal.aborted ? "aborted" : outcome,
+          counts(),
+        );
     }
   }
 

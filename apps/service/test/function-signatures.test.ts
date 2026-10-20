@@ -283,6 +283,129 @@ describe("optional selector-only function lookup", () => {
     resolve(new Response(new ReadableStream({ cancel })));
     await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
   });
+  it.each(["cancel", "timeout"])(
+    "retains physical slots after %s until ignored-abort fetches settle",
+    async (mode) => {
+      vi.useFakeTimers();
+      let time = 0;
+      const held: { resolve(response: Response): void; reject(cause: Error): void }[] = [];
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(
+        () =>
+          new Promise<Response>((resolve, reject) => {
+            held.push({ resolve, reject });
+          }),
+      );
+      const clientFactory = vi.fn();
+      const app = createApp({ functionSignaturesFetch: fetcher, clientFactory, now: () => time });
+      const controllers = [new AbortController(), new AbortController()];
+      const pending = controllers.map((controller, index) =>
+        app.request(
+          new Request(`https://fixture.test${path}`, {
+            signal: controller.signal,
+            headers: { "CF-Connecting-IP": `held-${index}` },
+          }),
+          undefined,
+          env,
+        ),
+      );
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetcher).toHaveBeenCalledTimes(2);
+        if (mode === "cancel") controllers.forEach((controller) => controller.abort());
+        else await vi.advanceTimersByTimeAsync(3000);
+        expect((await Promise.all(pending)).map(({ status }) => status)).toEqual(
+          mode === "cancel" ? [502, 502] : [504, 504],
+        );
+        expect(fetcher.mock.calls.every(([, init]) => init?.signal?.aborted)).toBe(true);
+        time = 3100;
+        fetcher.mockImplementation(async () => page());
+        const refused = await app.request(path, headers("third"), env);
+        expect(refused.status).toBe(429);
+        expect(await refused.json()).toMatchObject({
+          error: { code: "signature_lookup_rate_limited" },
+        });
+        expect(fetcher).toHaveBeenCalledTimes(2);
+        expect((await app.request("/api/chains", {}, env)).status).toBe(200);
+        expect(clientFactory).not.toHaveBeenCalled();
+        const cancel = vi.fn();
+        const read = vi.fn();
+        const lateBody = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              read();
+              controller.close();
+            },
+            cancel,
+          },
+          { highWaterMark: 0 },
+        );
+        const first = held[0],
+          second = held[1];
+        if (!first || !second) throw new Error("Missing held transports");
+        first.resolve(new Response(lateBody, { headers: { "Content-Type": "application/json" } }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(read).not.toHaveBeenCalled();
+        expect((await app.request(path, headers("reused"), env)).status).toBe(200);
+        expect(fetcher).toHaveBeenCalledTimes(3);
+        // Fresh successful response is cached; the abandoned late body was not used.
+        expect((await app.request(path, headers("cached"), env)).status).toBe(200);
+        expect(fetcher).toHaveBeenCalledTimes(3);
+        second.reject(new Error("Synthetic late source failure"));
+        await vi.advanceTimersByTimeAsync(0);
+        time += 3_600_001;
+        expect((await app.request(path, headers("after-settlement"), env)).status).toBe(200);
+        expect(fetcher).toHaveBeenCalledTimes(4);
+      } finally {
+        controllers.forEach((controller) => controller.abort());
+        for (const deferred of held) deferred.resolve(page());
+        await vi.advanceTimersByTimeAsync(0);
+        await Promise.all(pending);
+      }
+    },
+    2000,
+  );
+  it("retains physical body slots until ignored cancellation actually settles", async () => {
+    vi.useFakeTimers();
+    let time = 0;
+    const releases: (() => void)[] = [];
+    const cancel = vi.fn(() => new Promise<void>((resolve) => releases.push(resolve)));
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(new ReadableStream({ cancel }), {
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const app = createApp({ functionSignaturesFetch: fetcher, now: () => time });
+    const controllers = [new AbortController(), new AbortController()];
+    const pending = controllers.map((controller) =>
+      app.request(
+        new Request(`https://fixture.test${path}`, { signal: controller.signal }),
+        undefined,
+        env,
+      ),
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      controllers.forEach((controller) => controller.abort());
+      expect((await Promise.all(pending)).map(({ status }) => status)).toEqual([502, 502]);
+      expect(cancel).toHaveBeenCalledTimes(2);
+      time = 1100;
+      fetcher.mockImplementation(async () => page());
+      expect((await app.request(path, headers("third-body"), env)).status).toBe(429);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      for (const release of releases) release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await app.request(path, headers("settled-body"), env)).status).toBe(200);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+    } finally {
+      controllers.forEach((controller) => controller.abort());
+      for (const release of releases) release();
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all(pending);
+    }
+  }, 2000);
   it("counts cache hits toward six attempts/min/IP and does not throttle normal reads", async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page());
     let time = 0;

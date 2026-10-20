@@ -4,6 +4,41 @@ Updated 2026-10-20. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
+## Current backend priorities
+
+The [coordination inventory](safe-ui-parity.md#coordination-and-backend-source-recheck-20-october-2026)
+enumerates backend and workflow capabilities to implement independently with Safu's
+shared core and bounded Worker services. It is source research, not a parity or
+production-completion claim.
+
+- [ ] Attribute actual service admission refusals before choosing a scheduling,
+      retry or capacity change. Qualify the opt-in [read diagnostics](read-admission-diagnostics.md)
+      with closed redacted events, bounded occupancy and emission cost, preserved
+      responses/limits/cancellation, independent review and protected CI. Default
+      production collection stays off. Any finite production observation needs
+      separately qualified custom-log-only configuration, full platform-envelope
+      privacy evidence, an explicit cost/window bound and rollback/readback.
+      Logical admission counts do not establish physical provider quiescence.
+
+- [ ] Add native durable proposal and owner-confirmation coordination for agents,
+      API clients and another browser. Keep canonical shared-core validation,
+      idempotent atomic writes, finite retention/indexes and explicit competing
+      nonces separate from source captures and execution authority. Qualify restart,
+      stale-owner/nonce/hash/field/refusal/cancellation and concurrent-write cases
+      before exposing a tested [Safe API compatibility profile](safe-transaction-service-compatibility.md).
+      Cover API Kit, Transaction Service clients and direct REST scripts through
+      actual serialized requests, statuses, errors, filters, pagination and next-nonce
+      behavior. Partial imports cannot stand in for complete pending/history data;
+      native APIs and compatibility routes share one domain implementation.
+
+- [ ] Extend the existing import-job/capture owner with versioned optional
+      enrichment and explicit reanalysis. Preserve original source and canonical
+      structural analysis; track source and enrichment status independently with
+      bounded attempts, context/version identity and cache-only reads. Test reload,
+      version change, cancellation/expiry and enrichment failure after source
+      success. Measure maximum CPU, RPC, storage and response cost; unavailable
+      optional evidence must preserve ordinary raw review and signing.
+
 ## Scheduled after the next major milestone
 
 - [ ] Run a comprehensive security audit and performance pass after the retained
@@ -146,6 +181,36 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       generator comparison; no generator, SDK or backend migration is adopted.
 
 ## Active
+
+- [x] Add visible Safe Builder file/drop/paste import and one-call Review.
+      PR #138 shipped main `01316cb5`, Worker
+      `ba3adddf-5ec0-4ed3-8463-9ce2d3cc41c5`, after sixteen PR/main checks passed
+      in 306/288 seconds without retries. The bounded v1.0 subset supports arrays
+      and tuples through shared core validation; one CALL opens ordinary Review,
+      two to eight retain editable batching. Local checks/build, core 1,644 and
+      App 1,345 plus three cleanup tests passed. Six rebased two-engine/three-width
+      cases covered exact fields/hash/source, file/drop/paste, refusals and late
+      completion with 24 ordinary inspections and zero wallet/external calls.
+      Earlier failures and mixed App/core output provenance remain explicit.
+      All 177 outputs/57 packaged assets matched; exact both-origin assets,
+      protected settings, retained continuity and ordinary two-engine switching
+      passed live. This installed-byte/switching readback does not itself prove
+      production Builder interaction or wallet/device/public-chain outcomes.
+
+- [x] Refine inline account identity, sidebar space, assets and transaction details.
+      PR #137 shipped main `8dbeebe8`, App Worker
+      `1a26b5b1-095e-4263-8670-76815f82b8a3`, after all sixteen final PR/main
+      checks passed in 292/279 seconds without retries. Queue/History rows expand
+      independently with bounded scoped explanation work. Network identity is
+      unboxed; sidebar artwork grows to 36px; asset/argument/audit layouts are
+      denser. Local checks/build, 1,341 App tests plus three cleanup tests and six
+      final native campaigns passed with independent review. Earlier local/CI
+      failures are preserved; fixture-only corrections retain existing budgets.
+      All 177 outputs and 57 packaged assets match. Both-origin assets, protected
+      settings/namespaces and original retained continuity passed live. Two-engine
+      switching confirms current header/sidebar geometry and one-line Safe names;
+      the screenshot's Overview is loading. Production loaded cards, latency,
+      multi-row interactions, devices and wallet outcomes remain separate.
 
 - [x] Ship theme-aware account artwork and related control styling.
       PR #135 merged as `a5e2444`, tree `4084ac43`, with the same chain/address seed
