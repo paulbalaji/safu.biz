@@ -208,6 +208,45 @@ describe("Addressable transaction evidence", () => {
     expect(html).toContain("Review checks fresh state");
     expect(JSON.stringify(pages)).toBe(before);
   });
+  it.each([
+    { currentNonce: "7", busy: false, available: true },
+    { currentNonce: "7", busy: true, available: true },
+    { currentNonce: "8", busy: false, available: false },
+    { currentNonce: undefined, busy: false, available: false },
+  ])("preserves rejection availability and busy state in the audit slot: %j", (state) => {
+    const pending = page("pending");
+    const proposal = pending.rows[0]?.proposal;
+    if (!proposal) throw new Error("Expected pending proposal");
+    const reject = vi.fn();
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        selectedHash={proposal.safeTxHash}
+        currentNonce={state.currentNonce}
+        account={{ chainId: 1, safe, pages: [pending] }}
+        busy={state.busy}
+        paused={false}
+        onReject={reject}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onReview={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    const action = html.match(/<button[^>]*data-testid="prepare-rejection"[^>]*>/g) ?? [];
+    expect(action).toHaveLength(state.available ? 1 : 0);
+    if (state.available) {
+      expect(action[0]?.includes('disabled=""')).toBe(state.busy);
+      expect(html.indexOf('data-testid="prepare-rejection"')).toBeGreaterThan(
+        html.indexOf('class="transaction-approval-candidates"'),
+      );
+      expect(html.indexOf('data-testid="prepare-rejection"')).toBeLessThan(
+        html.indexOf('data-testid="activity-transaction-data"'),
+      );
+    }
+    expect(reject).not.toHaveBeenCalled();
+  });
   it("gives duplicate claimed owners one approval link while retaining every candidate byte", () => {
     const first = `0x${"11".repeat(64)}1b`,
       second = `0x${"22".repeat(64)}1c`;
@@ -252,5 +291,15 @@ describe("Addressable transaction evidence", () => {
     expect(html).toContain(first);
     expect(html).toContain(second);
     expect(html).toContain("Imported signature candidates. Verification happens in Review.");
+    const meaning = html.indexOf('class="safe-activity-meaning"');
+    const audit = html.indexOf('class="transaction-approval-candidates"');
+    const raw = html.indexOf('data-testid="activity-transaction-data"');
+    expect(meaning).toBeGreaterThan(-1);
+    expect(audit).toBeGreaterThan(meaning);
+    expect(raw).toBeGreaterThan(audit);
+    expect(html.indexOf(first)).toBeLessThan(raw);
+    expect(html.indexOf(second)).toBeLessThan(raw);
+    expect(html.match(/data-testid="activity-transaction-data"/g)).toHaveLength(1);
+    expect(html.match(/class="transaction-timeline"/g)).toHaveLength(1);
   });
 });

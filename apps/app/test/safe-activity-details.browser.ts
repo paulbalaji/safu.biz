@@ -135,7 +135,7 @@ const bookmarks = JSON.stringify({
     { chainId: 31337, safe: otherSafe, name: "Operations" },
   ],
 });
-const activity = JSON.stringify({
+const activitySeed = {
   schemaVersion: "safu.safe-activity.v3",
   generation: "legacy",
   pages: initialPages,
@@ -145,7 +145,8 @@ const activity = JSON.stringify({
     epoch: "legacy",
     automatic: false,
   })),
-});
+};
+const activity = JSON.stringify(activitySeed);
 const submission = JSON.stringify({
   schemaVersion: submissionKey,
   status: "submitted",
@@ -312,7 +313,31 @@ async function runViewport(width: number) {
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
   tab.on("pageerror", (error) => errors.push(error.message));
-  await seedDetailsContext(context, activity);
+  const longApprovalRail = width === 768;
+  const activityText = longApprovalRail
+    ? JSON.stringify({
+        ...activitySeed,
+        pages: initialPages.map((sourcePage) =>
+          safeImportPageSchema.parse({
+            ...sourcePage,
+            rows: sourcePage.rows.map((sourceRow) =>
+              sourceRow.proposal.safeTxHash === transfer.safeTxHash
+                ? {
+                    ...sourceRow,
+                    approvalCandidates: [
+                      ...sourceRow.approvalCandidates,
+                      { owner: recipient, signature: `0x${"22".repeat(64)}1b` },
+                      { owner: otherSafe, signature: `0x${"33".repeat(64)}1b` },
+                    ],
+                    examinedApprovals: 3,
+                  }
+                : sourceRow,
+            ),
+          }),
+        ),
+      })
+    : activity;
+  await seedDetailsContext(context, activityText);
   const [initialChains] = await Promise.all([
     tab.waitForResponse((response) => new URL(response.url()).pathname === "/api/chains"),
     tab.goto(origin),
@@ -426,17 +451,28 @@ async function runViewport(width: number) {
   const dataSummary = tab.getByTestId("activity-transaction-data").locator(":scope > summary");
   const summaryBox = await dataSummary.boundingBox();
   assert.ok(summaryBox && summaryBox.height >= 44, "Transaction data has a readable touch target");
+  const detailsBox = await transferRow.getByTestId("activity-calldata-details").boundingBox();
+  const meaningBox = await transferRow.locator(".safe-activity-meaning").boundingBox();
+  const approvalsBox = await transferRow.locator(".transaction-approval-candidates").boundingBox();
+  const rawBox = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+  assert.ok(detailsBox && meaningBox && approvalsBox && rawBox);
+  assert.ok(
+    Math.abs(rawBox.x - detailsBox.x) <= 1 &&
+      Math.abs(rawBox.width - detailsBox.width) <= 1 &&
+      rawBox.y >=
+        Math.max(meaningBox.y + meaningBox.height, approvalsBox.y + approvalsBox.height) - 1,
+    "Raw transaction data spans the full detail width below meaning and audit",
+  );
   if (width >= 1280) {
-    const decodedBox = await transferRow.getByTestId("activity-calldata-details").boundingBox();
-    const approvalsBox = await transferRow
-      .locator(".transaction-approval-candidates")
-      .boundingBox();
     assert.ok(
-      decodedBox &&
-        approvalsBox &&
-        approvalsBox.x >= decodedBox.x + decodedBox.width - 1 &&
-        Math.abs(approvalsBox.y - decodedBox.y) <= 1,
-      "Decoded details and approvals share a desktop row",
+      approvalsBox.x >= meaningBox.x + meaningBox.width - 1 &&
+        Math.abs(approvalsBox.y - meaningBox.y) <= 1,
+      "Meaning and approvals share the desktop row above raw data",
+    );
+  } else {
+    assert.ok(
+      approvalsBox.y >= meaningBox.y + meaningBox.height - 1,
+      "Mobile audit follows meaning in natural document order",
     );
   }
   const importedDetails = transferRow.locator(".transaction-candidate-details");
@@ -445,7 +481,11 @@ async function runViewport(width: number) {
   await importedDetailsSummary.focus();
   await tab.keyboard.press("Enter");
   assert.equal(await importedDetails.getAttribute("open"), "");
-  const importedApproval = transferRow.getByTestId("activity-approval");
+  assert.equal(
+    await transferRow.getByTestId("activity-approval").count(),
+    longApprovalRail ? 3 : 1,
+  );
+  const importedApproval = transferRow.getByTestId("activity-approval").first();
   await importedApproval.locator(":scope > summary").focus();
   await tab.keyboard.press("Space");
   assert.equal(
@@ -462,10 +502,22 @@ async function runViewport(width: number) {
     owner,
     `0x${"11".repeat(64)}1b`,
   ]);
+  const openRailBox = await transferRow.locator(".transaction-approval-candidates").boundingBox();
+  const followingRawBox = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+  assert.ok(
+    openRailBox && followingRawBox && followingRawBox.y >= openRailBox.y + openRailBox.height - 1,
+    "Expanded approval evidence pushes raw data below the audit without overlap",
+  );
   await tab.keyboard.press("Space");
   await importedDetailsSummary.focus();
   await tab.keyboard.press("Enter");
   assert.equal(await importedDetails.getAttribute("open"), null);
+  await tab.keyboard.press("Tab");
+  assert.equal(
+    await dataSummary.evaluate((element) => element.ownerDocument.activeElement === element),
+    true,
+    "Tab moves from the final audit disclosure to Transaction data in document order",
+  );
   await tab.screenshot({
     path: resolve(reportDirectory, `compact-transfer-${width}.png`),
     fullPage: true,
@@ -552,6 +604,42 @@ async function runViewport(width: number) {
     },
     "Focusing calldata selects every signed byte",
   );
+  if (width === 1280) {
+    const rawNode = await transferRow.getByTestId("activity-transaction-data").elementHandle();
+    const calldataNode = await calldata.elementHandle();
+    assert.ok(rawNode && calldataNode);
+    await [390, 1280].reduce<Promise<void>>(async (previous, resizedWidth) => {
+      await previous;
+      await tab.setViewportSize({ width: resizedWidth, height: 900 });
+      await frames(tab);
+      assert.equal(
+        await rawNode.evaluate(
+          (element) =>
+            element instanceof HTMLDetailsElement &&
+            element.isConnected &&
+            element === document.querySelector('[data-testid="activity-transaction-data"]') &&
+            element.open,
+        ),
+        true,
+        "Resize preserves the same open raw-data disclosure",
+      );
+      assert.equal(
+        await calldataNode.evaluate(
+          (element) =>
+            element instanceof HTMLTextAreaElement &&
+            element.isConnected &&
+            element === document.querySelector('[data-testid="review-data"]') &&
+            document.activeElement === element &&
+            element.selectionStart === 0 &&
+            element.selectionEnd === element.value.length,
+        ),
+        true,
+        "Resize preserves the same focused calldata node and its complete selection",
+      );
+    }, Promise.resolve());
+    await rawNode.dispose();
+    await calldataNode.dispose();
+  }
   const density = await transferRow
     .locator(".transaction-fields .signed-fields")
     .evaluate((element) => {
@@ -724,22 +812,9 @@ async function runViewport(width: number) {
   assert.equal(await tab.getByTestId("toggle-activity-details").count(), 4);
   await writer.evaluate(
     (seed) => {
-      localStorage.setItem(
-        seed.activityKey,
-        JSON.stringify({
-          schemaVersion: "safu.safe-activity.v3",
-          generation: "legacy",
-          pages: seed.initialPages,
-          scopes: [seed.safe, seed.otherSafe].map((accountAddress) => ({
-            chainId: 31337,
-            safe: accountAddress,
-            epoch: "legacy",
-            automatic: false,
-          })),
-        }),
-      );
+      localStorage.setItem(seed.activityKey, seed.activityText);
     },
-    { activityKey, initialPages, safe, otherSafe },
+    { activityKey, activityText },
   );
   await tab.waitForFunction(
     () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 6,

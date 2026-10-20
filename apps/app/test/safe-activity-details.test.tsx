@@ -96,6 +96,39 @@ describe("offline imported calldata details", () => {
     expect(JSON.stringify(proposal)).toBe(original);
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it("keeps one exact disclosure after the semantic warning and supplied audit in DOM order", () => {
+    const proposal = make(transfer, 1);
+    const before = JSON.stringify(proposal);
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    const markup = renderToStaticMarkup(
+      <SafeActivityDetails
+        id="details"
+        proposal={proposal}
+        audit={<section data-testid="audit-slot">Imported evidence remains unverified</section>}
+      />,
+    );
+    const meaning = markup.indexOf('class="safe-activity-meaning"');
+    const warning = markup.indexOf("Delegatecall runs target code using the Safe");
+    const audit = markup.indexOf('data-testid="audit-slot"');
+    const raw = markup.indexOf('data-testid="activity-transaction-data"');
+    expect(meaning).toBeGreaterThan(-1);
+    expect(warning).toBeGreaterThan(meaning);
+    expect(audit).toBeGreaterThan(warning);
+    expect(raw).toBeGreaterThan(audit);
+    expect(markup.match(/data-testid="activity-transaction-data"/g)).toHaveLength(1);
+    expect(markup.match(/data-testid="review-data"/g)).toHaveLength(1);
+    expect(markup.match(/class="transaction-copy-value"/g)).toHaveLength(9);
+    expect(markup).toContain(proposal.transaction.data);
+    expect(markup).toContain(proposal.safeTxHash);
+    expect(markup).toContain('aria-label="Calldata, 68 bytes. Select exact value to copy."');
+    expect(JSON.stringify(proposal)).toBe(before);
+    expect(analyzeTransaction).toHaveBeenCalledTimes(1);
+    expect(fetcher).not.toHaveBeenCalled();
+    const standalone = render(proposal);
+    expect(standalone).not.toContain("has-audit");
+    expect(standalone).not.toContain('data-testid="audit-slot"');
+    expect(standalone.match(/data-testid="activity-transaction-data"/g)).toHaveLength(1);
+  });
   it("uses matching observed token metadata while retaining exact transfer base units", () => {
     const quantity = 22_384_558n;
     const proposal = make(`0xa9059cbb${addressWord}${word(quantity)}`);

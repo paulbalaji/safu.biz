@@ -174,6 +174,17 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
       Retain every signed field, source record and verification distinction.
+- [ ] Reclaim the desktop space beside long raw transaction data. The Activity
+      candidate keeps semantic content and audit above one full-width raw section,
+      with the same natural mobile DOM order and one mounted stateful component.
+      All 1,295 App tests, repository checks and the full build passed. Six Chromium
+      contexts passed with 68 reads and 16 captures, exact values, unchanged storage,
+      no overflow or wallet/external calls, natural Tab order and retained node,
+      open, focus and selection state through resize. A three-source-approval rail
+      retains the existing 650px compact budget after reducing event gaps; the
+      initial height failure and subsequent fixture-restore mismatch remain recorded.
+      Mobile raw-field density and Review composition are separate. Final review,
+      CI, deployment and live verification remain pending.
 - [x] Keep loading visually quiet. Use neutral first-load skeletons and retain
       same-Safe observations during refresh; never carry another Safe's values
       across a switch. Settled errors must remain explicit and unknown balances
@@ -643,7 +654,7 @@ the 24 browser cases now include zero, dust and large native balances.
       checks (283/301 seconds), both-origin assets, protected settings, exact retained
       continuity and live Chromium/WebKit switching passed. Physical wallets and
       public-chain execution remain separate.
-- [ ] Refine interpretation/evidence metadata typography separately from named
+- [x] Refine interpretation/evidence metadata typography separately from named
       transaction values: readable secondary labels, consistent spacing and
       disclosure controls across Activity and Review. Preserve source provenance
       and verification distinctions; avoid shrinking or hiding material warnings.
@@ -652,8 +663,12 @@ the 24 browser cases now include zero, dust and large native balances.
       Repository checks, the full build, 1,290 App tests and three build-output
       controls passed. Six Chromium contexts passed with 68 reads, 16 captures,
       exact values, unchanged storage and no wallet/external calls or overflow.
-      Independent source review passed; CI, deployment and live proof remain open.
-      The desktop audit-column composition remains a separate follow-up.
+      Independent review passed. PR #123 deployed main `171ee8d`, Worker
+      `9c06126e-890b-4a34-87ba-93a0e97856e4`, after all sixteen PR/main checks
+      passed in 295/282 seconds. Exact assets, protected settings, retained continuity
+      and strict both-engine switching passed independent live review. The first
+      probe stopped before browser work on a checkout allowlist; its tooling fix
+      preserves all live assertions. Desktop audit composition remains separate.
 
 - [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and
