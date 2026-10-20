@@ -165,7 +165,16 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       passed. Both-engine local fixture qualification retained 206 reads excluding `/api/safe-extensions`
       plus four `/api/safe-extensions` reads; macOS correctly reported Linux observations
       unavailable. Normal Linux CI readback remains pending; no killer or capacity
-      attribution follows from the instrumentation.
+      attribution follows from the instrumentation. PR #130 merged as `2a46445`
+      after sixteen PR/main checks passed in 293/289 seconds. Its ordinary Linux
+      fixture produced 151 process samples; cgroup memory files were unavailable.
+      PR #131 then reproduced exit 137 near 99.37% Depot sampled memory. Its last
+      process sample preceded the sharp rise by several seconds, leaving a 53-second
+      gap before termination; no accumulating predecessor-process leak was shown.
+      The two-tab fixture redundantly reinstalled Playwright's context-wide clock
+      through the peer page. Correct that proven ownership mistake and add internal
+      phase markers while preserving both tabs and all forty cases. The reset's
+      relationship to exit 137 remains unproven; retain the failed attempt.
 
 - [x] Test one measured CI lane rebalance against current main timings.
       PR #129 moved the entire unchanged Details step from transactions-2 to

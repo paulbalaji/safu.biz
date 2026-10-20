@@ -157,6 +157,8 @@ try {
         await previousMode;
         await memoryObservation.mark(`${engine}/${mode}:start`);
         const context = await browser.newContext();
+        // Page clocks belong to their context. Install once before either tab exists.
+        await context.clock.install({ time: now });
         const ledger: { path: string; method: string }[] = [];
         const errors: string[] = [],
           external: string[] = [],
@@ -376,7 +378,7 @@ try {
         const tab = await context.newPage();
         pageRoles.set(tab, "primary");
         tab.setDefaultTimeout(10000);
-        await tab.clock.install({ time: now });
+        assert.equal(tab.clock, context.clock);
         const route =
           mode === "history"
             ? `${base}/transactions/history`
@@ -502,9 +504,11 @@ try {
               document.dispatchEvent(new Event("visibilitychange"));
             });
           if (mode === "peer-replace" || mode === "two-tabs") {
+            if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:peer-create`);
             const peer = await context.newPage();
             pageRoles.set(peer, "peer");
-            await peer.clock.install({ time: now });
+            assert.equal(peer.clock, context.clock);
+            if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:peer-created`);
             const peerAccountReady = (
               mode === "two-tabs"
                 ? ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"]
@@ -514,10 +518,14 @@ try {
                 timeout: 10000,
               }),
             );
+            if (mode === "two-tabs")
+              await memoryObservation.mark(`${engine}/${mode}:peer-navigation`);
             await peer.goto(origin + (mode === "two-tabs" ? base : "/fixture-empty"));
             await Promise.all(
               (await Promise.all(peerAccountReady)).map((response) => response.finished()),
             );
+            if (mode === "two-tabs")
+              await memoryObservation.mark(`${engine}/${mode}:peer-responses`);
             if (mode === "peer-replace")
               await peer.evaluate(
                 ({ key, replacement }) => {
@@ -532,6 +540,7 @@ try {
               );
             await settle(peer);
             if (mode === "two-tabs") {
+              await memoryObservation.mark(`${engine}/${mode}:peer-settled`);
               assert.deepEqual(
                 await Promise.all(
                   [tab, peer].map((page) => page.evaluate(() => document.visibilityState)),
@@ -545,9 +554,12 @@ try {
             }
           }
           if (cancelled) await cancelled;
+          if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:held-fulfill`);
           await held.fulfill({ json: next }).catch(() => {});
+          if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:held-fulfilled`);
           await settle(tab);
           if (mode === "two-tabs") {
+            await memoryObservation.mark(`${engine}/${mode}:primary-settled`);
             await tab.waitForFunction(
               ({ key, at }) =>
                 JSON.parse(localStorage.getItem(key) ?? "null").pages.some(
@@ -556,6 +568,7 @@ try {
                 ),
               { key: activityKey, at: next.retrievedAt },
             );
+            await memoryObservation.mark(`${engine}/${mode}:storage-updated`);
           } else {
             assert.equal(
               (await readPage(tab)).retrievedAt,

@@ -85,4 +85,11 @@ observations with unisolated runner variation, not phone latency or a universal
 speedup. The remaining 61 ms gap needs attribution before another optimization.
 The fixture still does not measure queued OS-pointer latency or painted pixels.
 Independent source review and genuine-signature equivalence/refusal/cancellation
-controls passed; protected CI and runtime release remain separate gates.
+controls passed. The first PR run passed thirteen checks, then the separate
+visible-queue fixture ended with exit 137 near its known memory-pressure boundary.
+It never imports approval files, so the new scheduling callback was not exercised
+in that case. Process telemetry stopped before the large memory rise; the killer
+remains unconfirmed. A redundant context-wide clock reinstallation was found in
+peer setup and corrected, with internal phase markers and unchanged two-tab/case
+assertions. This establishes a fixture ownership correction, not an OOM-cause or
+capacity fix. Protected CI and runtime release remain separate gates.
