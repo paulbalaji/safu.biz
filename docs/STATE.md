@@ -18,7 +18,41 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #131](https://github.com/paulbalaji/safu.biz/pull/131):
+The latest rollout is [PR #132](https://github.com/paulbalaji/safu.biz/pull/132):
+main `208a95fcf1e7172c00a6ee0ce2d7a56c113fff65`, tree
+`63d461a62e4d7d4be5b9c619314230cb88235015`, Worker
+`c2c73889-1cc4-4790-b97a-5e154c80e546` at 100%. Keyboard asset-discovery
+continuation and retry move only owned focus to the existing assets heading
+before disabling the control. Settlement leaves user-moved focus alone. The
+empty live status is no longer a focus target; no requests or CSS were added.
+
+Fifty-seven focused tests, repository checks/build and the existing 34-case
+Chromium/WebKit asset fixture passed with 484 controlled reads and no wallet or
+external calls. In both 320px retry cases, the focused heading was fully inside
+the visual viewport, above fixed navigation and owned its center hit target.
+The rejected footer-region candidate was entirely obscured by navigation; its
+failed geometry evidence remains. Initial wrapper-count and diagnostic-code
+failures also remain recorded. Independent source and native-evidence review
+passed. All sixteen PR/exact-main checks passed without retries in check spans
+of 326/316 seconds. Those ordinary passes do not establish an OOM/capacity fix.
+
+All 177 App/core outputs matched the qualified candidate; the Worker packaged
+the same 57 App files. Both origins served all 57 exact assets through 114 GETs.
+Protected readback preserved the three retained namespace identities and runtime
+settings; two retained GETs preserved the original capture and observation.
+Chromium/WebKit Safe switching passed naturally in 4.571 seconds with stable
+scope and no wallet, external, import-job or page-error events. Independent live
+closeout passed. These readbacks verify installation and ordinary
+inspection, not production discovery-focus behavior, approval-import latency,
+physical wallets or public-chain execution.
+
+The [API-generation assessment](api-generation-research.md) compares current
+HTTP and caller-local CLI consumers with pinned Forge source. It proposes a
+reversible two-operation comparison through existing bounded/schema-validating
+transport. No generator was installed, caller migrated or benefit measured;
+API-first proposal/approval coordination still needs separate backend work.
+
+The preceding rollout is [PR #131](https://github.com/paulbalaji/safu.biz/pull/131):
 main `520778e2d1b3b17bcb69561001f467d459ecb123`, tree
 `b7e7e0cc8d52ce2ff23b27011869d0bada3be784`, Worker
 `ab35c8fb-7cf3-494c-8159-44821502805e` at 100%. Approval-file import yields
@@ -1550,7 +1584,8 @@ The failed attempt remains preserved, and the metadata-heavy campaign is held.
   focused tests, repository checks/build and all 34 existing Chromium/WebKit asset
   cases with 484 controlled reads and no wallet/external calls. Both mobile
   headings were wholly inside the visual viewport, above fixed navigation, and
-  owned their center hit target. Required CI and rollout remain separate gates.
+  owned their center hit target. PR #132's release above records CI and installed
+  assets separately from this local interaction evidence.
 - Explicit installed-wallet choice uses bounded EIP-6963 discovery with a legacy
   option. Only the selected provider receives permission requests. Changing wallets
   preserves genuine approvals and accepted submission references, refuses stale
