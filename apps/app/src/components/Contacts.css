@@ -180,6 +180,10 @@
   min-height: 44px;
 }
 
+.contact-row-actions > .remove-button {
+  margin-top: 0;
+}
+
 .contacts-list strong {
   overflow-wrap: anywhere;
 }
