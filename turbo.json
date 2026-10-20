@@ -15,6 +15,24 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@safu/app#clean-build-outputs": {
+      "cache": false,
+      "inputs": ["$TURBO_ROOT$/scripts/clean-app-build-output.mjs"],
+      "outputs": []
+    },
+    "@safu/app#build": {
+      "dependsOn": ["^build", "clean-build-outputs"],
+      "outputs": ["dist/**"]
+    },
+    "@safu/app#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/clean-app-build-output.mjs",
+        "$TURBO_ROOT$/scripts/clean-app-build-output.test.mjs"
+      ],
+      "outputs": []
+    },
     "typecheck": {
       "dependsOn": ["^build"]
     },

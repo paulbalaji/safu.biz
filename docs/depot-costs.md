@@ -64,14 +64,16 @@ as downloading them while Linux system dependencies remain uncached
 Mutable organization-wide [cache disks](https://depot.dev/docs/ci/how-to-guides/cache-disks)
 have a wider trust and concurrent-writer surface and are not suitable here.
 
-The only retained experiment is a trusted custom runner image. Depot explicitly
+The next experiment is a trusted custom runner image. Depot explicitly
 supports baking browser binaries and system packages into a
 [custom image](https://depot.dev/docs/ci/how-to-guides/custom-images). Such an
 experiment must be built from reviewed default-branch inputs, bind the exact
 Ubuntu image, architecture, Playwright package and browser revisions, and use the
 immutable snapshot reference read back from Depot rather than a moving tag. The
-normal browser install commands and every fixture remain in place. One bounded
-miss/hit comparison must report image size, setup time, wall time, total
+normal browser install commands and every fixture remain in place. The separate
+[manual experiment](ci-browser-image.md) preserves the complete workspace-2
+workload, uses checksum-pinned tools and tests digest-form restoration before
+adoption. A bounded first-use/repeated-use comparison must report image size, setup time, wall time, total
 runner-seconds and all check conclusions before adoption. Snapshot creation,
 storage and qualification runs also cost money; no saving is claimed in advance.
 

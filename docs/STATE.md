@@ -3,16 +3,45 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-[PR #109](https://github.com/paulbalaji/safu.biz/pull/109) merged as
-`b730142d91a92108ca9ca669a3fd7085e3765c1b` but is not deployed. It distinguishes
-incomplete token discovery from a confirmed zero portfolio. All sixteen PR checks
-passed in 289 seconds. The App suite, repository checks, seven-package build,
-58-case Overview and 34-case Assets browser campaigns passed. Exact-main CI failed
-its composition smoke on an additional unclassified HTTP 502 console entry;
-the other thirteen checks passed. Deployment remains held while that failure is
-attributed and repaired. The preceding production release below remains current.
+The latest recorded rollout is [PR #110](https://github.com/paulbalaji/safu.biz/pull/110),
+source `570ce8df33660052ff5ad6f40bc7404f246377b6`, Worker
+`cc8b3384-ba63-4254-8cdf-37f6299acd07`. Expanded transactions use compact exact
+fields, shorter audit entries and shared address/bytes disclosures for decoded
+arguments. Safe headers and Overview rows have aligned controls and pinned local
+chain/token artwork. First loads use neutral placeholders; refreshes retain
+same-Safe display observations separately from current transaction inputs.
 
-The latest app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
+The release also carries PR #109's discovery coverage fix: incomplete holdings
+remain distinct from a confirmed zero portfolio. Its earlier exact-main failure
+remains recorded; response/console correlation now rejects unknown, surplus and
+ambiguous errors while accepting validated optional-read reports in either order.
+
+The 1,219 App tests, repository checks and seven-package build passed. Browser
+qualification covered eight account/header cases, 58 Overview cases, 34 Assets
+cases, six transaction-detail contexts and ABI/selector disclosure flows. Selector
+and clone flows ran in both engines. All sixteen PR and exact-main checks passed. PR CI spanned 512 seconds,
+including a 253.869-second WebKit download; main spanned 274 seconds with a
+3.790-second download of the same artifact. This is acquisition variance, not an
+implemented CI optimization.
+
+All 172 App/core outputs matched the qualified candidate. Both origins served
+exact JavaScript, CSS, fonts and Ethereum/HYPER artwork. Live Chromium/WebKit Safe
+switching preserved the shell and current scope without wallet or external calls.
+Protected readback confirmed 100% rollout, 250 ms CPU, standard usage, private
+Alchemy and no archive/publisher bindings. Retained activation, physical-wallet
+acceptance and public-chain transaction proof remain separate gates.
+
+The next CI slice adds a manual, checksum-pinned browser-image publisher and a
+digest-only comparison against the complete workspace-2 workload. The normal
+sixteen checks and browser-install steps remain intact. Forty-two inventory and
+credential/canary refusal controls passed locally; no image restoration, setup
+speedup or billing saving is established yet. An uncached App cleanup predecessor
+also prevents stale files surviving Turbo restoration: four injected orphans
+were removed and the cached 55-file inventory exactly matched the fresh build.
+These tooling changes still require CI and merge; see
+[the finite experiment](ci-browser-image.md).
+
+The preceding app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
 source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
 `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d`. Manrope UI text, Space Grotesk headings
 and Geist Mono exact values are self-hosted with pinned OFL provenance. Contacts,
