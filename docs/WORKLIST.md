@@ -51,9 +51,9 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       passed in 283/297 seconds. Exact assets, protected configuration, retained
       continuity and both-engine Safe switching passed independent live review.
       A separate P3 wallet-observation control reproduced an old-account/new-chain
-      composite from concurrent identity reads. Existing rechecks, event invalidation,
-      signature recovery and exact included-outcome verification prevent a demonstrated
-      false verified outcome. Add a bounded identity fence and interleaved refusal
+      composite from concurrent identity reads. No false verified outcome was
+      demonstrated. Preserve existing rechecks, event invalidation, signature recovery
+      and exact included-outcome verification. Add a bounded identity fence and interleaved refusal
       coverage without changing late-hash recovery or retrying a wallet request.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
