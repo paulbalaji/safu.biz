@@ -107,6 +107,14 @@ const expected = new Map([
     "tokens/hyper-ethereum.svg",
     { bytes: 1756, sha256: "7536e3358354904c920bcd03c3faede4ec806c7df7a278dc81b68aadffb8b570" },
   ],
+  [
+    "tokens/dai.svg",
+    { bytes: 740, sha256: "8a3ecc9a77608b22acc45ea3467118a1bade8c22f61b8a5e7fb38e32f7353494" },
+  ],
+  [
+    "tokens/eth.svg",
+    { bytes: 1067, sha256: "c442895c44717422002af95eb09cd7b1482a1163dbd2cd1101b9426de9dabd24" },
+  ],
 ]);
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -157,14 +165,14 @@ test("the curated SVG inventory has exact pinned bytes and no active or external
       totalBytes += stat.size;
     }),
   );
-  assert.equal(totalBytes, 30_238);
+  assert.equal(totalBytes, 32_045);
   assert(totalBytes <= 64 * 1024);
 });
 
 test("provenance is complete and pins source records and unchanged license texts", async () => {
   const provenance = JSON.parse(await readFile(join(root, "PROVENANCE.json"), "utf8"));
   assert.equal(provenance.schemaVersion, "safu.logo-provenance.v1");
-  assert.equal(provenance.assets.length, 25);
+  assert.equal(provenance.assets.length, 27);
   assert.deepEqual(
     provenance.assets.map(({ localPath, bytes, sha256: digest }) => ({
       localPath,
@@ -173,7 +181,7 @@ test("provenance is complete and pins source records and unchanged license texts
     })),
     [...expected].map(([localPath, record]) => ({ localPath, ...record })),
   );
-  assert.deepEqual(provenance.totals, { svgFiles: 25, svgBytes: 30_238 });
+  assert.deepEqual(provenance.totals, { svgFiles: 27, svgBytes: 32_045 });
   assert.deepEqual(provenance.tokenIdentities, [
     {
       chainId: 1,
@@ -186,6 +194,42 @@ test("provenance is complete and pins source records and unchanged license texts
           "deployments/warp_routes/HYPER/arbitrum-base-bsc-ethereum-optimism-config.yaml",
         bytes: 2777,
         sha256: "3c2ec88adcdbbecdf6c39dd11608c21121817ea1925166445ebfb349eabe57fc",
+      },
+    },
+    {
+      chainId: 1,
+      contract: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+      asset: "tokens/dai.svg",
+      evidence: {
+        upstreamRepository: "https://github.com/sky-ecosystem/developerguides",
+        upstreamCommit: "a68cb9d61a49611c0b41404188da6e50f4869ab7",
+        upstreamPath: "dai/dai-token/dai-token.md",
+        bytes: 14305,
+        sha256: "7329b7acc5c7c86683faeed919bfd764cdae280b98e87f1e43ed6a7ec3cb31c8",
+      },
+    },
+    {
+      chainId: 1,
+      contract: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      asset: "tokens/eth.svg",
+      evidence: {
+        upstreamRepository: "https://github.com/gnosis/canonical-weth",
+        upstreamCommit: "3c3b0292fb007d41d5d718bb3195f824a0222b80",
+        upstreamPath: "README.md",
+        bytes: 913,
+        sha256: "a6098c424362ab206ce66836e3d0b97126b123a89885574e503d19840c717100",
+      },
+    },
+    {
+      chainId: 8453,
+      contract: "0x4200000000000000000000000000000000000006",
+      asset: "tokens/eth.svg",
+      evidence: {
+        upstreamRepository: "https://github.com/base/skills",
+        upstreamCommit: "69d21a04370e88d43f0393971aeae0d3acb1b6cd",
+        upstreamPath: "skills/base-mcp/plugins/uniswap.md",
+        bytes: 15650,
+        sha256: "5763ef414944a94d8764746da6526c77f220216ab11cf3a9a311e3c8e70d2eb6",
       },
     },
   ]);
