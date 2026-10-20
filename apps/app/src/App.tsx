@@ -4352,6 +4352,7 @@ export function App() {
       }
       canExecute={executionPlan !== undefined && executionBlocked === undefined}
       busy={busy || walletBusy}
+      deferred={!quorumCollected}
       onSimulate={() => void simulateExecution()}
       onExecute={() => void executeTransaction()}
     />

@@ -29,6 +29,7 @@ if (
     "failure",
     "timeout",
     "hidden",
+    "lifecycle",
     "budget",
     "verified",
     "mismatch",
@@ -563,6 +564,18 @@ try {
               await imports(f.page, 1);
               await f.page.clock.runFor(1000);
               assert.equal(f.count("/api/proposal/simulate"), 0);
+              const deferred = f.page.getByTestId("execution-details");
+              assert.equal(
+                await deferred.evaluate((node) => (node as HTMLDetailsElement).open),
+                false,
+                "Supporting execution controls stay deferred below quorum",
+              );
+              const summary = await f.page.getByTestId("execution-details-summary").boundingBox();
+              assert.ok(summary && summary.height >= 44, "Disclosure keeps its touch target");
+              await f.page.screenshot({
+                path: resolve(output, `${engine}-${width}-deferred.png`),
+                fullPage: true,
+              });
               await imports(f.page);
               await f.page.clock.runFor(300);
               assert.equal(f.count("/api/proposal/simulate"), 0, "Readiness is debounced");
@@ -593,6 +606,7 @@ try {
           "failure",
           "timeout",
           "hidden",
+          "lifecycle",
           "budget",
           "verified",
           "mismatch",
@@ -605,7 +619,220 @@ try {
             await previous;
             const f = await start(browser, `${engine}-${name}`);
             try {
-              if (name === "failure" || name === "timeout" || name === "hidden") {
+              if (name === "lifecycle") {
+                await connect(f.page);
+                await imports(f.page, 1);
+                const deferredPanel = f.page.getByTestId("execution-actions");
+                const deferredNode = await deferredPanel.elementHandle();
+                assert.ok(deferredNode);
+                const deferredDetails = deferredPanel.getByTestId("execution-details");
+                const deferredSummary = deferredPanel.getByTestId("execution-details-summary");
+                const exactRefusal = deferredPanel.getByText(
+                  "Collect the current owner quorum before simulating execution.",
+                  { exact: true },
+                );
+                const payerWarning = deferredPanel.getByTestId("execution-payer-role");
+                assert.equal(
+                  await exactRefusal.locator("xpath=ancestor::details").count(),
+                  0,
+                  "The exact below-quorum refusal stays outside the collapsed disclosure",
+                );
+                assert.equal(
+                  await payerWarning.locator("xpath=ancestor::details").count(),
+                  0,
+                  "The fee-payer role warning stays outside the collapsed disclosure",
+                );
+                assert.equal(
+                  await deferredDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  false,
+                );
+                const requestCount = f.requests.length;
+                const walletCount = f.calls.length;
+                const storageBefore = await f.page.evaluate(() => {
+                  const rows: string[] = [];
+                  for (let index = 0; index < localStorage.length; index += 1) {
+                    const key = localStorage.key(index);
+                    if (key !== null) rows.push(`${key}:${localStorage.getItem(key)}`);
+                  }
+                  return rows.sort();
+                });
+                await deferredSummary.focus();
+                await deferredSummary.press("Enter");
+                assert.equal(
+                  await deferredDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  true,
+                  "The native disclosure opens from the keyboard",
+                );
+                assert.equal(
+                  await deferredSummary.evaluate((node) => node === document.activeElement),
+                  true,
+                  "Opening the disclosure preserves summary focus",
+                );
+                assert.equal(f.requests.length, requestCount, "Opening starts no API work");
+                assert.equal(f.calls.length, walletCount, "Opening starts no wallet work");
+                assert.deepEqual(
+                  await f.page.evaluate(() => {
+                    const rows: string[] = [];
+                    for (let index = 0; index < localStorage.length; index += 1) {
+                      const key = localStorage.key(index);
+                      if (key !== null) rows.push(`${key}:${localStorage.getItem(key)}`);
+                    }
+                    return rows.sort();
+                  }),
+                  storageBefore,
+                  "Opening writes no browser records",
+                );
+
+                f.setMode("hold");
+                await imports(f.page);
+                const readyPanel = f.page.getByTestId("execution-actions");
+                assert.equal(
+                  await deferredNode.evaluate((node) => node.isConnected),
+                  false,
+                  "Reaching quorum performs the one intentional placement transition",
+                );
+                await readyPanel.evaluate((node) => node.setAttribute("data-lifecycle-node", "1"));
+                const readyDetails = readyPanel.getByTestId("execution-details");
+                const readySummary = readyPanel.getByTestId("execution-details-summary");
+                await readySummary.focus();
+                await f.page.clock.runFor(500);
+                await pump(
+                  f.page,
+                  () => f.count("/api/proposal/simulate") === 1,
+                  "Quorum starts the controlled automatic check",
+                );
+                await requestStarted(f.simulationEntered);
+                assert.equal(await readyPanel.getAttribute("data-lifecycle-node"), "1");
+                assert.equal(
+                  await readyPanel.getAttribute("aria-busy"),
+                  "true",
+                  "The controlled hold exercises the busy/checking state",
+                );
+                assert.equal(
+                  await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  true,
+                  "Checking keeps execution details expanded",
+                );
+                const checkingStatus = readyPanel.getByTestId("automatic-execution-status");
+                assert.match((await checkingStatus.textContent()) ?? "", /Checking execution/);
+                assert.equal(
+                  await checkingStatus.locator("xpath=ancestor::details").count(),
+                  0,
+                  "Active execution status remains visible outside the disclosure",
+                );
+                assert.equal(
+                  await readySummary.evaluate((node) => node === document.activeElement),
+                  true,
+                  "The automatic check does not move disclosure focus",
+                );
+
+                f.setMode("refuse");
+                f.releaseSimulation();
+                const executionError = readyPanel.getByTestId("execution-error");
+                await executionError.waitFor();
+                assert.equal(await readyPanel.getAttribute("data-lifecycle-node"), "1");
+                assert.equal(
+                  await executionError.locator("xpath=ancestor::details").count(),
+                  0,
+                  "Execution failures remain visible outside the disclosure",
+                );
+                assert.equal(
+                  await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  true,
+                  "Returning to idle after a failed check does not close the disclosure",
+                );
+                assert.equal(
+                  await readySummary.evaluate((node) => node === document.activeElement),
+                  true,
+                  "A failed check does not move focus to the document body",
+                );
+
+                f.setMode("good");
+                await readyPanel.getByTestId("simulate-execution").click();
+                await pump(
+                  f.page,
+                  async () => (await readyPanel.getByTestId("simulation-summary").count()) === 1,
+                  "A manual retry reaches the checked state",
+                );
+                assert.equal(await readyPanel.getAttribute("data-lifecycle-node"), "1");
+                assert.equal(
+                  await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  true,
+                );
+                // Disabling a clicked native button can blur it without replacing the panel.
+                // After settlement the next enabled action must remain focusable.
+                const nextAction = readyPanel.getByTestId("execute-transaction");
+                assert.equal(await nextAction.isEnabled(), true);
+                await nextAction.focus();
+                assert.equal(
+                  await nextAction.evaluate((node) => node === document.activeElement),
+                  true,
+                  "The checked panel exposes its next enabled action to keyboard focus",
+                );
+                const checkedStatus = readyPanel.getByTestId("automatic-execution-status");
+                assert.match((await checkedStatus.textContent()) ?? "", /Execution checked/);
+                assert.equal(
+                  await checkedStatus.locator("xpath=ancestor::details").count(),
+                  0,
+                  "The checked status remains visible outside the disclosure",
+                );
+
+                f.holdWallet();
+                await readyPanel.getByTestId("execute-transaction").click();
+                await pump(
+                  f.page,
+                  () => f.calls.some((entry) => entry.method === "eth_sendTransaction"),
+                  "Explicit Execute reaches the controlled wallet after signature-recovery yields",
+                );
+                await requestStarted(f.sendEntered);
+                await readyPanel
+                  .getByTestId("execute-transaction")
+                  .filter({ hasText: "Waiting for wallet…" })
+                  .waitFor();
+                assert.equal(await readyPanel.getAttribute("data-lifecycle-node"), "1");
+                assert.equal(
+                  await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  true,
+                  "Wallet waiting keeps the same disclosure expanded",
+                );
+                assert.equal(await nextAction.isDisabled(), true);
+                await readySummary.focus();
+                assert.equal(
+                  await readySummary.evaluate((node) => node === document.activeElement),
+                  true,
+                  "A non-disabled disclosure control remains focusable during wallet waiting",
+                );
+                assert.equal(
+                  await readyPanel
+                    .getByTestId("automatic-execution-status")
+                    .locator("xpath=ancestor::details")
+                    .count(),
+                  0,
+                  "The wallet-waiting status remains visible outside the disclosure",
+                );
+                f.releaseSend();
+                await pump(
+                  f.page,
+                  async () => (await f.page.getByTestId("submission-hash").count()) === 1,
+                  "The controlled wallet returns an accepted hash",
+                );
+                assert.equal(await readyPanel.getAttribute("data-lifecycle-node"), "1");
+                assert.equal(
+                  await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
+                  true,
+                  "The final idle transition never automatically closes the disclosure",
+                );
+                assert.equal(
+                  await readySummary.evaluate((node) => node === document.activeElement),
+                  true,
+                  "External wallet settlement preserves the non-disabled disclosure focus",
+                );
+                assert.equal(
+                  f.calls.filter((entry) => entry.method === "eth_sendTransaction").length,
+                  1,
+                  "Only the explicit execution action submits",
+                );
+              } else if (name === "failure" || name === "timeout" || name === "hidden") {
                 f.setMode(name === "failure" ? "refuse" : "hold");
                 await imports(f.page);
                 await connect(f.page);

@@ -536,7 +536,7 @@ async function inspect(
         }
         const keyboard: (string | null)[] = [];
         await page.getByTestId("review-data").focus();
-        await Array.from({ length: mode === "candidate" ? 5 : 4 }).reduce<Promise<void>>(
+        await Array.from({ length: mode === "candidate" ? 6 : 4 }).reduce<Promise<void>>(
           async (step) => {
             await step;
             await page.keyboard.press("Tab");
@@ -618,9 +618,10 @@ async function inspect(
               "sign-proposal",
               "approval-files",
               "Current owners (2)",
+              "execution-details-summary",
               "Simulate draft",
             ],
-            "Tab order follows review, owner action, file admission, then the owner disclosure",
+            "Tab order follows review, owner action, file admission, owners, execution summary and draft",
           );
           const roster = page.getByTestId("owner-checklist");
           assert.equal(await roster.getAttribute("open"), null);

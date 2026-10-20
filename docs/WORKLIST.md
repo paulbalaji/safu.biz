@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-19. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-20. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -64,6 +64,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       runner credential locations; diagnostics confirmed the fixed cleanup and
       actual command interface. Manifest lineage and the finite comparison remain
       open; no image performance claim follows.
+- [ ] Resolve the exact-main WebKit two-tab queue-refresh failure before another
+      browser-image publication. PR #112 passed all sixteen PR checks, but main
+      `35a3278` observed two requests where the concurrency fixture requires one.
+      Distinguish visibility cancellation from simultaneous lock ownership;
+      preserve the exact-one assertion, hidden-tab cancellation and request caps.
+      Explicitly visible contenders and request ownership now pass all forty
+      local cases once; protected PR/main verification remains open.
 - [x] Qualify and ship clean App asset restoration for cached release builds. PR #110's
       reused release worktree retained four unreferenced bundles after a cache
       restore; fresh App/service builds produced exact equality for all 172
@@ -100,7 +107,8 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [ ] Expand token artwork using exact chain/contract identities and pinned public
       provenance. Start with canonical DAI on Ethereum and WETH on Ethereum/Base;
       assess issuer artwork and minimum-size guidelines before USDC/USDT. Symbols
-      and untrusted metadata must never select an asset logo.
+      and untrusted metadata must never select an asset logo. DAI/WETH artwork is
+      implemented and locally checked; integrated CI and rollout remain open.
 - [x] Refine Overview transaction-card title/amount alignment, inset hover/focus
       areas, rounded row spacing and dividers. Replace oversized native tooltip
       prose with concise context while keeping full transaction evidence accessible.
@@ -130,7 +138,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       stale/queued/unknown state, busy, checked, errors and submission outcomes
       directly visible; never discard a pending plan, focus or recovery state.
       Opening the disclosure must add no API, wallet or storage work. Keep the
-      source assessment separate from implemented or rendered acceptance.
+      source assessment separate from implemented or rendered acceptance. The
+      native disclosure is implemented with blockers, payer warnings and errors
+      outside it, and material execution states force it open. Local qualification
+      covers both browser engines; integrated CI and rollout remain open.
 
 - [ ] Rebalance transaction CI only when repeated measurements justify a change.
       Exact-main `87cee94` completed all sixteen checks in 277 seconds; its four

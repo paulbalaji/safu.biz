@@ -99,6 +99,28 @@
 .execution-actions > .message {
   margin-top: 18px;
 }
+.execution-details {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.execution-details > summary {
+  min-height: 44px;
+  display: list-item;
+  align-content: center;
+  padding: 7px 0;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.execution-details-body {
+  min-width: 0;
+  padding-bottom: 1px;
+}
+.execution-details-body > :first-child {
+  margin-top: 8px;
+}
 .execution-buttons {
   display: flex;
   flex-wrap: wrap;

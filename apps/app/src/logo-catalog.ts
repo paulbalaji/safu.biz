@@ -69,6 +69,9 @@ const nativeAssetLogos = new Map<number, string>([
 
 const tokenLogos = new Map<string, string>([
   ["1:0x93a2db22b7c736b341c32ff666307f4a9ed910f5", "/logos/tokens/hyper-ethereum.svg"],
+  ["1:0x6b175474e89094c44da98b954eedeac495271d0f", "/logos/tokens/dai.svg"],
+  ["1:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "/logos/tokens/eth.svg"],
+  ["8453:0x4200000000000000000000000000000000000006", "/logos/tokens/eth.svg"],
 ]);
 
 /** Curated artwork for an exact configured chain. It is presentation, not chain authority. */

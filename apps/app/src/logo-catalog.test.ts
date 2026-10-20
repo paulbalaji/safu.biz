@@ -78,11 +78,22 @@ describe("logo catalog", () => {
 
   it("selects token artwork only by exact chain and contract", () => {
     const hyper = "0x93A2Db22B7c736B341C32Ff666307F4a9ED910F5";
+    const dai = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
+    const ethereumWeth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+    const baseWeth = "0x4200000000000000000000000000000000000006";
     expect(tokenLogoPath(1, hyper)).toBe("/logos/tokens/hyper-ethereum.svg");
     expect(tokenLogoPath(1, hyper.toLowerCase())).toBe("/logos/tokens/hyper-ethereum.svg");
+    expect(tokenLogoPath(1, dai)).toBe("/logos/tokens/dai.svg");
+    expect(tokenLogoPath(1, ethereumWeth)).toBe("/logos/tokens/eth.svg");
+    expect(tokenLogoPath(8453, baseWeth)).toBe("/logos/tokens/eth.svg");
+    expect(tokenLogoPath(8453, dai)).toBeUndefined();
+    expect(tokenLogoPath(10, baseWeth)).toBeUndefined();
+    expect(tokenLogoPath(1, "0x6B175474E89094C44Da98b954EedeAC495271d0E")).toBeUndefined();
     expect(tokenLogoPath(8453, hyper)).toBeUndefined();
     expect(tokenLogoPath(1, "0x93A2Db22B7c736B341C32Ff666307F4a9ED910F4")).toBeUndefined();
     expect(tokenLogoPath(1, "HYPER")).toBeUndefined();
+    expect(tokenLogoPath(1, "DAI")).toBeUndefined();
+    expect(tokenLogoPath(8453, "WETH")).toBeUndefined();
     expect(tokenLogoPath(1, "__proto__")).toBeUndefined();
   });
 });

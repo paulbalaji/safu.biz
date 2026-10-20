@@ -47,6 +47,31 @@ disposable paths. The publisher correction, trusted manifest lineage, restoratio
 and finite comparison remain separate gates; see
 [the experiment](ci-browser-image.md).
 
+PR #112's publisher-path correction passed all sixteen PR checks and merged as
+`35a3278f6ed22acc9973319e87bfd3b94b30b755`. Its exact-main transaction lane failed
+the WebKit two-tab visible-queue fixture: two refresh requests were observed where
+one is required. The other thirteen checks passed; aggregate transaction and
+verification checks correctly failed. Another image publication remains held
+until a corrected exact-main run qualifies. The concurrency fixture now pins both
+documents visible and attributes the held request to its primary page, while
+retaining separate hidden-tab cancellation checks. All forty local cases passed
+once across Chromium/WebKit: each two-tab case made exactly one refresh and no
+abort; each held-hidden case retained its expected cancellation. This controls
+the visibility ambiguity without changing the production scheduler or loosening
+request limits; it does not prove the original failure's event sequence.
+No browser image has been published or adopted.
+
+The next App slice compacts idle execution controls behind a native disclosure.
+Exact blockers, payer-role warnings, status and errors remain visible; checking,
+checked, wallet-wait, simulation and error states force controls open. Existing
+authorization and execution callbacks are unchanged. Pinned local DAI and WETH
+artwork uses exact chain/contract mappings rather than token symbols. These are
+implemented candidate changes. Repository checks, all tests (including 1,231 App
+tests) and the full build passed. Synthetic automatic execution, quorum and
+Review-layout qualification passed. The final native-marker version passed all
+28 automatic-execution cases across both engines, retaining 44px summary targets.
+Integrated CI and rollout remain pending. No physical-wallet or public-chain proof is implied.
+
 The preceding app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
 source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
 `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d`. Manrope UI text, Space Grotesk headings
