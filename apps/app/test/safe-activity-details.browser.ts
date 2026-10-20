@@ -1014,6 +1014,23 @@ async function runEnrichmentViewport(width: number) {
   );
   await claimRow.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
   assert.equal(await ownerRow.locator(".safe-activity-kind").innerText(), "Replace Safe owner");
+  const ownerSummary = ownerRow.locator(".safe-activity-target");
+  const ownerDescription = `Owner to replace: ${owner} · New owner: ${recipient}`;
+  assert.equal(
+    await ownerSummary.locator('[aria-hidden="true"]').innerText(),
+    "Owner to replace: 0x5555…5555 · New owner: 0x4444…4444",
+  );
+  assert.equal(await ownerSummary.getAttribute("title"), ownerDescription);
+  const ownerSummaryLink = ownerRow.getByTestId("toggle-activity-summary");
+  const descriptionId = await ownerSummaryLink.getAttribute("aria-describedby");
+  assert.ok(descriptionId);
+  assert.equal(await tab.locator(`[id="${descriptionId}"]`).textContent(), ownerDescription);
+  assert.equal(
+    await ownerSummaryLink.locator("button, input, select, textarea, summary, a").count(),
+    0,
+  );
+  assert.equal((await ownerSummary.innerText()).includes(numberToHex(1, { size: 20 })), false);
+
   assert.deepEqual(
     directoryRequests,
     [toFunctionSelector(claimSignature)],
@@ -1123,6 +1140,11 @@ async function runEnrichmentViewport(width: number) {
     `Calldata ${(ownerChange.transaction.data.length - 2) / 2} bytes`,
   );
   assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
+  assert.equal(
+    (await tab.getByTestId("review-data").inputValue()).slice(10, 74),
+    numberToHex(1, { size: 32 }).slice(2),
+    "Exact raw calldata retains the structural prevOwner pointer",
+  );
   assert.equal(await tab.getByTestId("review-to").innerText(), safe);
   await frames(tab);
   assert.equal(
@@ -1136,11 +1158,66 @@ async function runEnrichmentViewport(width: number) {
     "Read-only enrichment leaves stored proposal bytes and hashes untouched",
   );
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  assert.ok(overflow <= 1, `No enriched activity overflow at ${width}: ${overflow}`);
   await tab.screenshot({
     path: resolve(reportDirectory, `enriched-owner-${width}.png`),
     fullPage: true,
   });
+  const overflowDiagnostic =
+    overflow <= 1
+      ? undefined
+      : await tab.evaluate(() => {
+          const elements: {
+            tag: string;
+            className: string;
+            testId: string | null;
+            parentClassName: string;
+            left: number;
+            right: number;
+            width: number;
+            clientWidth: number;
+            scrollWidth: number;
+            display: string;
+            position: string;
+            overflowX: string;
+            whiteSpace: string;
+            minWidth: string;
+          }[] = [];
+          let matching = 0;
+          for (const node of document.querySelectorAll("*")) {
+            if (!(node instanceof HTMLElement)) continue;
+            const rect = node.getBoundingClientRect();
+            if (rect.right <= innerWidth + 1 && rect.left >= -1) continue;
+            matching += 1;
+            if (elements.length >= 16) continue;
+            const style = getComputedStyle(node);
+            elements.push({
+              tag: node.tagName.toLowerCase(),
+              className: (node.getAttribute("class") ?? "").slice(0, 160),
+              testId: node.getAttribute("data-testid"),
+              parentClassName: (node.parentElement?.getAttribute("class") ?? "").slice(0, 160),
+              left: Math.round(rect.left * 100) / 100,
+              right: Math.round(rect.right * 100) / 100,
+              width: Math.round(rect.width * 100) / 100,
+              clientWidth: node.clientWidth,
+              scrollWidth: node.scrollWidth,
+              display: style.display,
+              position: style.position,
+              overflowX: style.overflowX,
+              whiteSpace: style.whiteSpace,
+              minWidth: style.minWidth,
+            });
+          }
+          return {
+            innerWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            matching,
+            elements,
+          };
+        });
+  assert.ok(
+    overflow <= 1,
+    `No enriched activity overflow at ${width}: ${overflow}; ${JSON.stringify(overflowDiagnostic)}`,
+  );
   await ownerRow.getByTestId("open-imported-proposal").click();
   const review = tab.getByTestId("transaction-review");
   await review.waitFor();

@@ -38,12 +38,19 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       unpaired Unicode cannot be exported as exact text, so recovery refuses it and
       leaves manual repair required. This closes the Unicode release hold, not the
       comprehensive audit. A bounded Node control of the unchanged 256-signature
-      validator took about 240–255 ms and blocked a queued timer; this is not a
-      browser or Worker CPU measurement. Measure browser recovery responsiveness
-      and decoded-value Tab/accessibility behavior before choosing further changes. No
+      validator took about 240–255 ms. A separate actual-core Chromium/WebKit
+      baseline measured 64–75 ms for 256 signatures; normal small collections were
+      faster. Queued timer and frame callbacks ran after that task.
+      These are local core-task measurements, not Worker CPU or actual approval-import
+      responsiveness. Measure the real approval import and its Remove action before
+      choosing a scheduling change. Decoded-value controls also need field-specific
+      accessible names and sequential Tab coverage; the isolated correction is under
+      review. A scoped source review of both first-party publishers and their
+      verification consumers found no new exploitable issue; existing spam limits,
+      RPC trust and public activation gates remain. No
       P0/P1 was found in these scoped reviews; external review remains separate.
 
-- [ ] Qualify and ship the next CLI runtime-hardening source. Simulation and
+- [x] Qualify and ship the CLI runtime-hardening source. Simulation and
       execution require attested official Safe 1.3.0, 1.4.1 or 1.5.0 runtime;
       Safe 1.4.0 remains review/sign only and refuses estimation or broadcast.
       Successful execution binds the expected mined transaction and canonical
@@ -53,8 +60,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       withdrawn. Repository checks, 177 CLI tests, 1,613 core tests and 32 shared
       service outcome tests passed. The owned demo, complete eight-variant approval/
       cancellation matrix and eight-variant publication recovery passed, followed by
-      independent source/runtime review. Protected CI, merge and rollout remain
-      pending.
+      independent source/runtime review. PR #120 deployed main `9d49163`, Worker
+      `1769ef0c-f52b-4694-9349-1134e9a91299`, after sixteen PR/main checks passed
+      in 282/1,107 seconds. Main includes a preserved setup stall and related-job
+      retry, not an uninterrupted pass. All 177 generated outputs, both-origin
+      static assets, protected configuration, exact retained-data continuity and
+      Chromium/WebKit Safe switching passed independent live review. No production
+      signing, submission or mined execution was exercised.
 
 - [ ] Replace repeated handwritten API client and CLI definitions with a
       versioned API-spec generation pipeline after the retained milestone. Evaluate
@@ -609,6 +621,14 @@ the 24 browser cases now include zero, dust and large native balances.
       foregrounds `prevOwner`; show the owners being replaced/added instead while
       retaining complete structural parameters in transaction data. Apply the
       same principle to module pointers without implying current membership.
+      The prepared candidate covers add/remove/replace owner and disable module,
+      with compact visual identities and full accessible text. All 1,288 App tests,
+      repository checks and the full build passed. Six Activity contexts and
+      twenty-eight both-engine inbox contexts passed with exact raw fields,
+      unchanged storage and bounded reads. The narrow hidden-label overflow is
+      fixed; the inbox fixture now fences its final Forward balance response
+      rather than treating a historical timing-dependent read count as invariant.
+      Independent product/render review passed; protected CI and rollout remain.
 - [ ] Refine interpretation/evidence metadata typography separately from named
       transaction values: readable secondary labels, consistent spacing and
       disclosure controls across Activity and Review. Preserve source provenance
@@ -1257,6 +1277,10 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #98's 59-command graph then passed cleanly in 4m17s on the PR and
       4m27s on main, with 39.33/39.0 aggregate runner-minutes. Track recurring
       reliability and total work rather than treating two clean runs as a guarantee.
+      PR #120 passed in 282 seconds; main took 1,107 seconds after a Foundry-setup
+      stall with stale runner status. Targeted recovery restarted only the stalled
+      shard and its two aggregate checks. Preserve the cancelled attempt; establish
+      the setup/finalization cause before choosing an automated recovery change.
       See [measured CI evidence](ci.md) and [cost controls](depot-costs.md).
       Measure exact job and command durations, setup/build repetition, cache hits
       and runner allocation before changing the graph. Partition slow browser and

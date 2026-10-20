@@ -179,7 +179,14 @@ export function CrossSafeInbox({
                       )}
                       {summary?.secondary && (
                         <small className="inbox-secondary" title={summary.secondary}>
-                          {summary.secondary}
+                          {summary.secondaryCompact ? (
+                            <>
+                              <span aria-hidden="true">{summary.secondaryCompact}</span>
+                              <span className="sr-only">{summary.secondary}</span>
+                            </>
+                          ) : (
+                            summary.secondary
+                          )}
                         </small>
                       )}
                       {summary?.qualifiers

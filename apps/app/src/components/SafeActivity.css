@@ -307,6 +307,7 @@
   font-variant-numeric: tabular-nums;
 }
 .safe-activity-transactions .safe-activity-target {
+  position: relative;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

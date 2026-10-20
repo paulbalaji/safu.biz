@@ -5,7 +5,9 @@ import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit, type Browser, type Page } from "playwright";
-import type { SafeImportPage } from "@safu/core/safe-import";
+import { createProposal } from "@safu/core";
+import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
+import { encodeFunctionData, parseAbi } from "viem";
 import { buildRoute, safeRoute } from "../src/account-routes.js";
 import { inboxFixture, inboxNow, inboxPage } from "./cross-safe-inbox-fixture.js";
 import {
@@ -21,7 +23,40 @@ if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."
   throw new Error("Set SAFU_INBOX_OUTPUT to an absolute scratch directory outside the repo");
 const baseline = process.env.SAFU_INBOX_BASELINE === "1";
 await mkdir(output, { recursive: true });
-const fixture = inboxFixture();
+const originalFixture = inboxFixture();
+const originalAdminRow = originalFixture.rows[0];
+assert.ok(originalAdminRow);
+const previousModule = "0x7777777777777777777777777777777777777777";
+const disabledModule = "0x8888888888888888888888888888888888888888";
+const adminRow = {
+  ...originalAdminRow,
+  proposal: createProposal({
+    chainId: originalAdminRow.proposal.chainId,
+    safe: originalAdminRow.proposal.safe,
+    transaction: {
+      ...originalAdminRow.proposal.transaction,
+      to: originalFixture.first.safe,
+      data: encodeFunctionData({
+        abi: parseAbi(["function disableModule(address prevModule,address module)"]),
+        functionName: "disableModule",
+        args: [previousModule, disabledModule],
+      }),
+    },
+  }),
+};
+// Replace one existing row, retaining the same pages, row counts, routes and read budgets.
+const fixture = {
+  ...originalFixture,
+  rows: originalFixture.rows.map((row) => (row === originalAdminRow ? adminRow : row)),
+  pages: originalFixture.pages.map((page) =>
+    safeImportPageSchema.parse({
+      ...page,
+      rows: page.rows.map((row) =>
+        row.proposal.safeTxHash === originalAdminRow.proposal.safeTxHash ? adminRow : row,
+      ),
+    }),
+  ),
+};
 const bookmarkKey = "safu.saved-safes.v1",
   activityKey = "safu.safe-activity.v1";
 const bookmarks = JSON.stringify({
@@ -264,6 +299,33 @@ try {
               ),
             );
             assert.ok((await firstRow.innerText()).includes(fixture.first.safe));
+            const adminPath = buildRoute(
+              safeRoute(fixture.first, "transactions", "pending", adminRow.proposal.safeTxHash),
+            );
+            const adminLink = page.locator(`[data-testid="inbox-row"][href="${adminPath}"]`);
+            const adminSummary = adminLink.locator(".inbox-secondary");
+            assert.equal(
+              await adminSummary.locator('[aria-hidden="true"]').innerText(),
+              "Module: 0x8888…8888",
+            );
+            assert.equal(await adminSummary.getAttribute("title"), `Module: ${disabledModule}`);
+            assert.equal(
+              await adminSummary.locator(".sr-only").textContent(),
+              `Module: ${disabledModule}`,
+            );
+            assert.ok((await adminLink.ariaSnapshot()).includes(`Module: ${disabledModule}`));
+            assert.equal((await adminSummary.innerText()).includes(previousModule), false);
+            assert.match(await adminLink.innerText(), /target identity is unverified/);
+            assert.equal(
+              await adminLink.locator("button, input, select, textarea, summary, a").count(),
+              0,
+            );
+            assert.equal(
+              await page.evaluate((key) => localStorage.getItem(key), activityKey),
+              activity,
+            );
+            assert.deepEqual(ledger, ["/api/chains"], "Semantic summaries use only local calldata");
+
             const homeGeometry = await page.evaluate(() => ({
               height: innerHeight,
               saved: [...document.querySelectorAll("[data-testid=saved-safe-card]")].map((node) => {
@@ -284,6 +346,8 @@ try {
             assert.ok(
               homeGeometry.inboxTop !== undefined && homeGeometry.inboxTop < homeGeometry.height,
             );
+            await adminLink.focus();
+            assert.equal(await adminLink.evaluate((node) => node === document.activeElement), true);
             await firstRow.focus();
             assert.equal(await firstRow.evaluate((node) => node === document.activeElement), true);
             await page.screenshot({
@@ -429,6 +493,35 @@ try {
             await frames(page);
             assert.equal(new URL(page.url()).pathname, exactPath);
             assert.equal(await page.getByTestId("safe-activity-row").count(), 1);
+            const adminQueueRow = page.getByTestId("safe-activity-row");
+            assert.equal(
+              await adminQueueRow.locator('.safe-activity-target [aria-hidden="true"]').innerText(),
+              "Module: 0x8888…8888",
+            );
+            const beforeRaw = ledger.slice();
+            await page.getByTestId("activity-transaction-data").locator(":scope > summary").focus();
+            await page.keyboard.press("Enter");
+            const displayedCalldata = await page.getByTestId("review-data").textContent();
+            assert.equal(displayedCalldata, adminRow.proposal.transaction.data);
+            assert.equal(
+              displayedCalldata?.slice(10, 74),
+              previousModule.slice(2).padStart(64, "0"),
+              "Exact raw calldata retains the structural prevModule pointer",
+            );
+            assert.equal(
+              await page.getByTestId("activity-details-hash").textContent(),
+              adminRow.proposal.safeTxHash,
+            );
+            assert.equal(
+              await page.evaluate((key) => localStorage.getItem(key), activityKey),
+              activity,
+            );
+            assert.deepEqual(
+              ledger,
+              beforeRaw,
+              "Opening exact administrative calldata adds no reads",
+            );
+
             assert.ok(
               ledger.every(
                 (path) =>
@@ -627,6 +720,21 @@ try {
             page.on("popup", (candidate) =>
               rememberPopupLifecycle("opener-popup", candidate.url()),
             );
+            const safePath = `/api/safe?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
+            const balancePath = `/api/balance?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
+            const popupBalancePromise = context.waitForEvent("response", {
+              predicate: (response) => {
+                const url = new URL(response.url());
+                return (
+                  response.request().method() === "GET" &&
+                  url.origin === origin &&
+                  `${url.pathname}${url.search}` === balancePath
+                );
+              },
+              timeout: 8_000,
+            });
+            // Observe rejection while popup startup is pending; await before closing it.
+            void popupBalancePromise.catch(() => undefined);
             const popupPromise = context.waitForEvent("page");
             // Observe rejection while click is pending; await the original promise below.
             void popupPromise.catch(() => undefined);
@@ -652,6 +760,8 @@ try {
               await popup.getByTestId("activity-transaction-data").waitFor({
                 timeout: Math.max(1, contentDeadline - Date.now()),
               });
+              stage = "popup-balance";
+              assert.equal((await popupBalancePromise).status(), 200);
               popupLifecycleActive = false;
             } catch (error) {
               let timer: ReturnType<typeof setTimeout> | undefined;
@@ -763,13 +873,50 @@ try {
             assert.equal(new URL(page.url()).pathname, "/");
             await popup.close();
             await link.focus();
-            await page.keyboard.press("Enter");
+            const [keyboardBalance] = await Promise.all([
+              page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return (
+                  response.request().method() === "GET" &&
+                  url.origin === origin &&
+                  `${url.pathname}${url.search}` === balancePath
+                );
+              }),
+              page.keyboard.press("Enter"),
+            ]);
+            assert.equal(keyboardBalance.status(), 200);
             await page.getByTestId("activity-transaction-data").waitFor();
             await page.goBack();
             await page.getByTestId("cross-safe-inbox").waitFor();
-            await page.goForward();
+            assert.equal(
+              ledger.filter((entry) => entry === balancePath).length,
+              2,
+              "Initial navigation and keyboard-open balance reads started before Forward",
+            );
+            const [finalBalance] = await Promise.all([
+              page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return (
+                  response.request().method() === "GET" &&
+                  `${url.pathname}${url.search}` === balancePath &&
+                  ledger.filter((entry) => entry === balancePath).length === 3
+                );
+              }),
+              page.goForward(),
+            ]);
+            assert.equal(finalBalance.status(), 200);
             await page.getByTestId("activity-transaction-data").waitFor();
             assert.equal(new URL(page.url()).pathname, exactPath);
+            assert.deepEqual(ledger, [
+              "/api/chains",
+              "/api/chains",
+              safePath,
+              balancePath,
+              safePath,
+              balancePath,
+              safePath,
+              balancePath,
+            ]);
             results.push({ engine: engine.name(), modifierKeyboardBackForward: true, ledger });
           } finally {
             await context.close();

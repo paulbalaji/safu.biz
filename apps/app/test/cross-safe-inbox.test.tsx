@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { encodeFunctionData, parseAbi } from "viem";
 import {
   crossSafeInbox,
   searchInbox,
@@ -254,6 +255,33 @@ describe("local cross-Safe observations", () => {
       clock.mockRestore();
     }
   });
+  it("renders the same compact module summary with its full accessible identity", () => {
+    const bookmark = inboxBookmark(0);
+    const module = "0x3333333333333333333333333333333333333333";
+    const data = encodeFunctionData({
+      abi: parseAbi(["function disableModule(address prevModule,address module)"]),
+      functionName: "disableModule",
+      args: ["0x2222222222222222222222222222222222222222", module],
+    });
+    const { store } = inboxStore([inboxPage(bookmark, [inboxRow(bookmark, 0, data, "0")])]);
+    const html = renderToStaticMarkup(
+      <CrossSafeInbox
+        bookmarks={[bookmark]}
+        accounts={store.accounts}
+        chains={chains}
+        unavailable={false}
+        onOpen={() => {
+          throw new Error("SSR must not navigate");
+        }}
+      />,
+    );
+    expect(html).toContain("Disable Safe module");
+    expect(html).toContain(
+      `<small class="inbox-secondary" title="Module: ${module}"><span aria-hidden="true">Module: 0x3333…3333</span><span class="sr-only">Module: ${module}</span></small>`,
+    );
+    expect(html).not.toContain("prevModule:");
+  });
+
   it("preserves incomplete calldata flags in compact summaries", () => {
     const safe = inboxBookmark(0);
     const { store } = inboxStore([inboxPage(safe, [inboxRow(safe, 0, "0x8d80ff0a")])]);

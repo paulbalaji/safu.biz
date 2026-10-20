@@ -338,6 +338,128 @@ describe("compact canonical transaction summaries", () => {
       status: "candidate",
     });
   });
+  it.each([
+    {
+      name: "addOwnerWithThreshold",
+      data: encodeFunctionData({
+        abi: parseAbi(["function addOwnerWithThreshold(address owner,uint256 threshold)"]),
+        functionName: "addOwnerWithThreshold",
+        args: [recipient, 2n],
+      }),
+      title: "Add Safe owner",
+      secondary: `Owner: ${recipient} · Threshold: 2`,
+      compact: "Owner: 0x3333…3333 · Threshold: 2",
+    },
+    {
+      name: "removeOwner",
+      data: encodeFunctionData({
+        abi: parseAbi(["function removeOwner(address prevOwner,address owner,uint256 threshold)"]),
+        functionName: "removeOwner",
+        args: [token, recipient, 1n],
+      }),
+      title: "Remove Safe owner",
+      secondary: `Owner: ${recipient} · Threshold: 1`,
+      compact: "Owner: 0x3333…3333 · Threshold: 1",
+    },
+    {
+      name: "swapOwner",
+      data: encodeFunctionData({
+        abi: parseAbi(["function swapOwner(address prevOwner,address oldOwner,address newOwner)"]),
+        functionName: "swapOwner",
+        args: [token, safe, recipient],
+      }),
+      title: "Replace Safe owner",
+      secondary: `Owner to replace: ${safe} · New owner: ${recipient}`,
+      compact: "Owner to replace: 0x1111…1111 · New owner: 0x3333…3333",
+    },
+    {
+      name: "disableModule",
+      data: encodeFunctionData({
+        abi: parseAbi(["function disableModule(address prevModule,address module)"]),
+        functionName: "disableModule",
+        args: [token, recipient],
+      }),
+      title: "Disable Safe module",
+      secondary: `Module: ${recipient}`,
+      compact: "Module: 0x3333…3333",
+    },
+  ])(
+    "summarizes $name from canonical semantic arguments without changing evidence",
+    ({ data, name, title, secondary, compact }) => {
+      const input = proposal(data, "1");
+      const analysis = analyzeTransaction(input);
+      const before = JSON.stringify(analysis);
+      const result = summarizeTransactionAnalysis(analysis);
+      expect(result).toMatchObject({
+        title,
+        secondary,
+        secondaryCompact: compact,
+        status: "candidate",
+        amount: "1 native base units",
+        target: token,
+        counterparty: { address: token, role: "target", basis: "transaction" },
+      });
+      expect(result.qualifiers).toContain("Attached native value");
+      expect(result.qualifiers).toEqual(
+        expect.arrayContaining([...(analysis.intents.actions[0]?.qualifiers ?? [])]),
+      );
+      expect(result.secondary).not.toMatch(/prevOwner|prevModule/u);
+      expect(JSON.stringify(analysis)).toBe(before);
+      expect(analysis.proposal.transaction.data).toBe(data);
+      if (name === "removeOwner" || name === "swapOwner") {
+        expect(analysis.intents.actions[0]?.arguments).toContainEqual({
+          name: "prevOwner",
+          type: "address",
+          value: token,
+        });
+      }
+      if (name === "disableModule") {
+        expect(analysis.intents.actions[0]?.arguments).toContainEqual({
+          name: "prevModule",
+          type: "address",
+          value: token,
+        });
+      }
+      const delegated = summarizeTransaction(proposal(data, "1", 1));
+      expect(delegated.title).toBe("Delegatecall");
+      expect(delegated.secondaryCompact).toBeUndefined();
+      expect(delegated.qualifiers).toContain("Runs target code in the Safe's context");
+    },
+  );
+
+  it("preserves maximum threshold, checksum addresses and generic malformed fallbacks without reads", () => {
+    const fetcher = vi.fn(() => {
+      throw new Error("Summary must not fetch");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const owner = getAddress("0x52908400098527886e0f7030069857d2e4169ee7");
+    const threshold = (1n << 256n) - 1n;
+    const data = encodeFunctionData({
+      abi: parseAbi(["function addOwnerWithThreshold(address,uint256)"]),
+      functionName: "addOwnerWithThreshold",
+      args: [owner, threshold],
+    });
+    expect(summarizeTransaction(proposal(data))).toMatchObject({
+      secondary: `Owner: ${owner} · Threshold: ${threshold}`,
+      secondaryCompact: `Owner: 0x5290…9EE7 · Threshold: ${threshold}`,
+    });
+    const malformed = summarizeTransaction(proposal(data.slice(0, -2) as Hex));
+    expect(malformed.title).toBe("Contract call");
+    expect(malformed.secondaryCompact).toBeUndefined();
+    const generic = summarizeTransaction(
+      proposal(
+        encodeFunctionData({
+          abi: parseAbi(["function changeThreshold(uint256)"]),
+          functionName: "changeThreshold",
+          args: [2n],
+        }),
+      ),
+    );
+    expect(generic.secondary).toBe("threshold: 2");
+    expect(generic.secondaryCompact).toBeUndefined();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("recovers independently ABI-encoded addresses across the address domain without changing proposals", () => {
     const mask = (1n << 160n) - 1n;
     let seed = 0x52908400098527886e0f7030069857d2e4169ee7n;
