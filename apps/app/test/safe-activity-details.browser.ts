@@ -10,7 +10,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium, type BrowserContext, type Locator, type Page } from "playwright";
 import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import {
   safeImportPageSchema,
@@ -1056,7 +1056,52 @@ async function runEnrichmentViewport(width: number) {
     /Attached native value.*1 ETH/,
   );
   assert.equal(await claimIntent.locator(".intent-arguments pre").innerText(), "123456789");
-  await claimIntent.locator(".intent-evidence > summary").click();
+  async function openEvidence(intent: Locator, expectedTarget: string) {
+    const evidence = intent.locator(".intent-evidence");
+    const summary = evidence.locator(":scope > summary");
+    assert.equal(await evidence.getAttribute("open"), null);
+    await summary.focus();
+    await tab.keyboard.press("Enter");
+    assert.equal(await evidence.getAttribute("open"), "");
+    const fields = evidence.locator(":scope > .intent-evidence-fields > div");
+    assert.equal(await fields.first().locator("dt").innerText(), "Target");
+    assert.equal(await fields.first().locator("dd code").textContent(), expectedTarget);
+    const summaryBox = await summary.boundingBox();
+    assert.ok(summaryBox && summaryBox.height >= 44);
+    assert.ok(summaryBox.x >= -1 && summaryBox.x + summaryBox.width <= width + 1);
+    assert.equal(
+      await evidence.locator(".intent-evidence-fields code").evaluateAll((values) =>
+        values.every((value) => {
+          const style = getComputedStyle(value);
+          return style.userSelect === "all" && style.fontFamily.includes("Geist Mono");
+        }),
+      ),
+      true,
+      "Exact evidence identifiers retain whole-value selection and the monospace font",
+    );
+    assert.ok(
+      (await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1,
+      "Expanded evidence stays inside the viewport",
+    );
+    await tab.keyboard.press("Enter");
+    assert.equal(await evidence.getAttribute("open"), null);
+    await tab.keyboard.press("Enter");
+    assert.equal(await evidence.getAttribute("open"), "");
+    return evidence;
+  }
+  const claimEvidence = await openEvidence(claimIntent, target);
+  assert.deepEqual(
+    await claimEvidence.locator(":scope > .intent-evidence-fields dt").allTextContents(),
+    ["Target", "Source", "Retrieved at", "Interpretation"],
+  );
+  assert.equal(
+    await claimEvidence.locator(":scope > .intent-evidence-fields dd").nth(1).textContent(),
+    "4byte.directory",
+  );
+  assert.equal(
+    await claimEvidence.locator(":scope > .intent-evidence-fields dd code").last().textContent(),
+    claimSignature,
+  );
   assert.match(await claimIntent.innerText(), /4byte\.directory/);
   assert.match(
     await claimIntent.innerText(),
@@ -1132,7 +1177,7 @@ async function runEnrichmentViewport(width: number) {
     await ownerIntent.getByTestId("intent-native-value").innerText(),
     /Attached native value.*1 ETH/,
   );
-  await ownerIntent.locator(".intent-evidence > summary").click();
+  await openEvidence(ownerIntent, safe);
   assert.match(await ownerIntent.innerText(), /unverified/);
   await revealActivityData(tab);
   assert.equal(
@@ -1237,6 +1282,9 @@ async function runEnrichmentViewport(width: number) {
     await review.locator(".review-source-note").innerText(),
     /Source history is unverified/,
   );
+  const reviewEvidence = await openEvidence(reviewIntent, safe);
+  await reviewEvidence.locator(":scope > summary").press("Enter");
+  assert.equal(await reviewEvidence.getAttribute("open"), null);
   await revealExactTransactionFields(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
   assert.equal(await tab.getByTestId("review-to").innerText(), safe);

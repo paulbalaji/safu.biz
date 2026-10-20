@@ -3,7 +3,27 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #121](https://github.com/paulbalaji/safu.biz/pull/121),
+The latest accessibility rollout is [PR #122](https://github.com/paulbalaji/safu.biz/pull/122),
+main `ea452c3e1c2c0b890d2c9c7b82542b36ffda3c2c`, tree
+`eb362e376efd7b7163145740916db696f38010a5` and Worker
+`d4d0b216-e573-49da-9260-4aa3716b1264`. Decoded controls announce the field role,
+type and canonical argument position, distinguishing equal addresses, repeated
+ABI names and equally sized values. Filtered administrative fields retain their
+original ABI positions. Full values, selection and native disclosures are unchanged.
+Repository checks, the full build, 1,289 App tests and 1,613 core tests passed.
+Eight Chromium/WebKit contexts passed in 10.522 seconds with forward/reverse Tab,
+open/closed disclosure selection, held-read refusals, 52 bounded reads, unchanged
+inputs and no wallet/external calls. Independent source/runtime review passed.
+All sixteen PR/main checks passed in 283/297 seconds. All 177 App/core outputs
+matched the qualified candidate, and both origins served all 57 exact assets
+through 114 GETs. Protected readback preserved all three namespaces, 250 ms CPU,
+standard usage, private Alchemy and no publisher. Two retained reads preserved
+the original capture, canonical proposal and observation. Chromium/WebKit Safe
+switching passed naturally in 4.008 seconds with stable shell, current scope,
+unchanged inputs and no wallet/external requests. Independent live review passed.
+These checks do not prove physical-wallet signing, submission or mined execution.
+
+The preceding summary rollout is [PR #121](https://github.com/paulbalaji/safu.biz/pull/121),
 main `c89b66d268e66004fe2456a42a9a3856ef3b59be`, tree
 `bca60dce99ffa1b65e7b47059b03dae62f795356` and Worker
 `71e61c29-afba-487c-a4d9-6b0b4832f125`. Queue and cross-Safe inbox summaries
@@ -30,15 +50,16 @@ switching passed in 3.759 seconds with stable shell, current scope and unchanged
 inputs. Independent live review passed. No production wallet, signing, submission or mined Safe execution was
 exercised.
 
-The next accessibility candidate gives decoded controls the field role, type and
-canonical argument position, distinguishing equal addresses, repeated ABI names
-and equally sized values. Filtered administrative fields retain their original
-ABI positions. Full values, selection and native disclosure behavior are unchanged.
-Repository checks, the core/App build, 1,289 App tests and 1,613 core tests passed.
-Eight Chromium/WebKit contexts passed in 10.522 seconds with forward/reverse Tab,
-open/closed disclosure selection, held-read refusals, 52 bounded reads, unchanged
-inputs and no wallet/external calls. Independent source/runtime review passed;
-CI, merge, deployment and live verification remain open.
+The next presentation slice aligns interpretation metadata into labelled rows
+and uses readable monospace identifiers. Existing warnings, exact provenance,
+ambiguity and authority distinctions remain; no reads or wallet actions are added.
+Repository checks, the full build, 1,290 App tests and three build-output controls
+passed. Six existing Chromium contexts passed in 20.128 seconds with 68 bounded
+reads and 16 captures. They cover Activity and Review evidence labels, keyboard
+disclosures, whole-value monospace selection styling, 44px controls, exact calldata,
+unchanged storage and no overflow, wallet calls or external requests. Independent
+source review passed; CI, deployment and live verification remain pending. This
+slice does not resolve the separate desktop audit-column composition work.
 
 The preceding rollout is [PR #120](https://github.com/paulbalaji/safu.biz/pull/120),
 main `9d49163bee20a7e132c702a3d4c2f131d73fc339`, tree

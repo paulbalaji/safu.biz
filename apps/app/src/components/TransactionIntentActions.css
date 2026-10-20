@@ -16,7 +16,7 @@
 }
 .intent-basis {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .transaction-intent-actions p {
   font-size: 12px;
@@ -65,7 +65,29 @@
 }
 .intent-evidence code {
   overflow-wrap: anywhere;
-  font: 11px/1.6 var(--mono);
+  font: 12px/1.5 var(--mono);
+  user-select: all;
+}
+.intent-evidence-fields {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  font: 12px/1.5 var(--sans);
+}
+.intent-evidence-fields > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 28%) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.intent-evidence-fields dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.intent-evidence-fields dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .intent-evidence > summary {

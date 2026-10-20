@@ -406,14 +406,50 @@ export function TransactionIntentActions({
           Interpretation evidence <Icon name="chevronDown" size={12} />
         </summary>
         <p>{analysis.advisory}</p>
-        <p>
-          Target <code>{root.target}</code>
-        </p>
-        {upgradeOrTimelock && (
-          <p>
-            Calldata hash <code>{root.calldataHash}</code>
-          </p>
-        )}
+        <dl className="intent-evidence-fields">
+          <div>
+            <dt>Target</dt>
+            <dd>
+              <code>{root.target}</code>
+            </dd>
+          </div>
+          {upgradeOrTimelock && (
+            <div>
+              <dt>Calldata hash</dt>
+              <dd>
+                <code>{root.calldataHash}</code>
+              </dd>
+            </div>
+          )}
+          {candidate && !administrative && activity && (
+            <>
+              <div>
+                <dt>Source</dt>
+                <dd>
+                  {activity.kind === "directory"
+                    ? activity.decoded.source
+                    : activity.decoded.source.provider}
+                </dd>
+              </div>
+              <div>
+                <dt>{activity.kind === "directory" ? "Retrieved at" : "Observed block"}</dt>
+                <dd>
+                  <code>
+                    {activity.kind === "directory"
+                      ? activity.decoded.retrievedAt
+                      : activity.decoded.blockNumber}
+                  </code>
+                </dd>
+              </div>
+              <div>
+                <dt>Interpretation</dt>
+                <dd>
+                  <code>{candidate.signature}</code>
+                </dd>
+              </div>
+            </>
+          )}
+        </dl>
         {upgradeOrTimelock && (
           <dl className="intent-arguments decoded-arguments" data-testid="intent-exact-arguments">
             {root.arguments.map((argument, index) => (
@@ -437,11 +473,6 @@ export function TransactionIntentActions({
           .map((qualifier) => (
             <p key={qualifier}>{qualifier}</p>
           ))}
-        {candidate && !administrative && (
-          <p>
-            {activitySource} · {candidate.signature}
-          </p>
-        )}
         {activity &&
           functionEvidence &&
           "kind" in functionEvidence &&
@@ -551,7 +582,7 @@ function ActivitySourceProvenance({
 }) {
   if (evidence.kind === "contract")
     return (
-      <dl className="intent-arguments decoded-arguments" data-testid="intent-source-provenance">
+      <dl className="intent-evidence-fields" data-testid="intent-source-provenance">
         <div>
           <dt>Source-associated target</dt>
           <dd>
@@ -561,7 +592,8 @@ function ActivitySourceProvenance({
         <div>
           <dt>Observed block</dt>
           <dd>
-            {evidence.evidence.blockNumber} · <code>{evidence.evidence.blockHash}</code>
+            <code>{evidence.evidence.blockNumber}</code> ·{" "}
+            <code>{evidence.evidence.blockHash}</code>
           </dd>
         </div>
         <div>
@@ -587,7 +619,7 @@ function ActivitySourceProvenance({
           : "The fixed ERC-1967 slot contained the recorded implementation at this block; target dispatch remains unverified."}{" "}
         Later code, behavior, effects and authority remain unverified.
       </p>
-      <dl className="intent-arguments decoded-arguments">
+      <dl className="intent-evidence-fields">
         <div>
           <dt>Signed target</dt>
           <dd>
@@ -603,7 +635,7 @@ function ActivitySourceProvenance({
         <div>
           <dt>Observed block</dt>
           <dd>
-            {packet.blockNumber} · <code>{packet.blockHash}</code>
+            <code>{packet.blockNumber}</code> · <code>{packet.blockHash}</code>
           </dd>
         </div>
         <div>
@@ -626,7 +658,9 @@ function ActivitySourceProvenance({
         </div>
         <div>
           <dt>Sourcify match</dt>
-          <dd>{packet.implementationAbi.source.matchId}</dd>
+          <dd>
+            <code>{packet.implementationAbi.source.matchId}</code>
+          </dd>
         </div>
       </dl>
       {packet.schemaVersion === "safu.erc1167-implementation-abi.v1" && (
