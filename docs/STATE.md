@@ -18,7 +18,113 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #132](https://github.com/paulbalaji/safu.biz/pull/132):
+The latest rollout is [PR #135](https://github.com/paulbalaji/safu.biz/pull/135):
+main `a5e2444a46da20391d152d1b60b598c5ff6a9bf6`, tree
+`4084ac43f1f1e63800aed0414d641f02c10d6b4f`, App Worker
+`304fb84a-4e6e-42a7-a5f9-1344f8611c46` at 100%.
+
+The change keeps the artwork's chain/address seed and tile geometry while
+using translucent green glyphs, backgrounds and borders from the active theme.
+Names, chains and addresses remain the identity. Header metadata explicitly names
+the current `Threshold N/M`; the 70px desktop / 44px mobile artwork and 10/6/4px
+corner scale remain. Picker selection/focus is quieter. Browser-data transfer
+uses shared form typography and native file-button styling without a second panel
+inside Contacts. Visible native input, validation, preview-before-apply, original
+recovery, downloads and transaction/approval exclusion are unchanged.
+
+Local checks/build and 1,331 App tests passed. Seven existing native campaigns
+passed with natural teardown and independent source/evidence review: both-theme
+workspaces, both-theme 32-account pickers, theme modes, Contacts and Overview.
+Twenty-four actual artwork theme transitions covered Chromium/WebKit and all four
+existing widths; glyph color changed while markup stayed stable, with translucent
+surfaces and no whole-icon fade. Six Contacts rows retained visible native input,
+44px file/export targets, width containment and no disclosure API delta. Overview
+completed all 58 reported rows. Early campaign metadata identifies a dirty prior
+head; unchanged source/build snapshots were compared with the clean final
+candidate rather than relabelled as executions of the merged commit.
+
+All sixteen PR and exact-main checks passed without retries in 292/287 seconds,
+with 2,673/2,641 summed check-duration seconds. These sums are not provider billing
+or CPU. The fresh exact-main build matches all 177 qualified App/core outputs
+and packages exactly the same 57 App assets, totaling 1,438,728 bytes, 567 more
+than PR #134. Both App origins served all 57 exact files through 114 GETs,
+2,877,456 bytes in total. Protected readback preserved the 250 ms CPU limit,
+standard usage, private Alchemy binding, disabled publisher and all three retained
+namespace identities. Two bounded retained GETs preserved the original producer,
+capture and observation without renewal.
+
+Chromium/WebKit ordinary switching completed naturally in 4.254 seconds, with
+16 GETs per engine, three scoped Safe reads and no import jobs, wallet calls,
+external requests or page/console errors. The existing three selections in each
+engine matched visible `Threshold 2/3` to the fresh response, retained identical
+header/sidebar artwork and 70px/6px geometry, and observed nine current-color
+glyphs with translucent surfaces and no whole-icon fade. Returning to the first
+account restored its artwork digest; the two observed accounts differed. Source,
+output and tool snapshots remained unchanged. Independent live closeout passed. These results establish installed bytes and the recorded current-theme
+inspection, not production theme toggling, Contacts/History interaction, mobile
+or physical devices, wallet signing or public-chain execution. No service limits,
+dependencies or CI budgets changed. No marketing deployment was needed; its
+preceding independently qualified version remains recorded below.
+
+The exact message “Service is busy; try again shortly” identifies Safu's local
+HTTP 429 `busy` admission guard. Each isolate has an eight-read shared ceiling,
+with two-request sublimits for indexed work and simulation respectively. These
+counters are shared across requests, not global provider quotas. The separate
+per-IP/minute limiter returns `rate_limited` and different copy; provider failures
+follow distinct error paths. The failed endpoint, admitted slot occupiers and
+frequency remain unknown. Latest inspected metadata, at 17:01 UTC on 2026-10-20,
+explicitly reports observability and logs disabled. A bounded 20-minute status
+aggregation returned no matching groups, which establishes neither traffic
+coverage nor absence of refusals. Two focused admission tests passed. No capacity
+or observability settings changed; attribute the actual consumer before choosing
+a scheduling, retry or capacity fix.
+
+The preceding rollout was [PR #134](https://github.com/paulbalaji/safu.biz/pull/134):
+main `6f63d4c584b2b35f5c69bd6e7e21b934bc92c62b`, tree
+`cb5336190b5b7ef5daff309e645433252365790c`, App Worker
+`ec9255ae-aa3c-4eb2-bafa-2ac14cf398c2` and marketing Worker
+`f3ef6a5b-c47a-4f70-b79a-8e265e558a43`, both at 100%.
+
+Account contexts, saved accounts and the Safe picker share decorative geometric
+SVG artwork generated locally from chain and address. Casing and account renames
+preserve the artwork; visible names, chains and addresses remain the identity.
+Desktop artwork spans the two header rows at 70px; mobile uses 44px. Shared app
+panel/control/chip radii are 10/6/4px. The marketing account illustration uses a
+6px corner. History has inline All / Multisig / Received buttons, compact search
+and observed-data export, a numeric badge, and a single-line Source disclosure.
+The badge's retained-multisig count and descriptive accessible label are unchanged.
+
+Four focused artwork tests, workspace tests, repository checks and builds passed.
+The final numeric-badge candidate passed 13 focused layout tests and the existing
+32-context Chromium/WebKit incoming History fixture with 248 controlled requests
+plus 24 display-evidence reads and no wallet calls. Earlier qualification covered
+16 workspace contexts in both themes, eight 32-account picker contexts and eight
+selector contexts at their separately preserved source/output pins. Final PR/main
+CI repeated the complete workload: all sixteen checks passed without retries in
+280/291 seconds. No dependencies, lockfiles, baselines or CI budgets changed.
+
+All 177 App/core outputs matched the qualified candidate. The clean Worker package
+contains exactly the same 57 App files, totaling 1,438,161 bytes, 1,609 more than
+the preceding release. Both App origins served every exact asset through 114 GETs.
+Protected settings and all three namespace identities remained unchanged; two
+bounded GETs preserved the original retained capture and observation. Ordinary
+Chromium/WebKit switching passed in 4.774 seconds: 16 GETs per engine, three scoped
+Safe reads, no jobs, wallet calls, external requests or errors. The two observed
+accounts had different artwork; returning to the first restored its digest in
+both engines, with matching header/sidebar artwork and 70px/6px geometry.
+
+Marketing's final readback verified all nine served files on both origins through
+18 GETs, with exact bytes, MIME and security headers; `_headers` remains local
+configuration. Its checker now models Cloudflare's documented comma joining of
+matching header rules. Earlier argument/header refusals and the diagnostic asset
+read remain preserved. Initial type/format failures, the 4px Source overflow,
+the overlapping-build browser 404 and the rejected 60-file Worker assembly are
+also preserved. The three stale generated assets were archived before a clean
+57-file assembly was accepted. These readbacks prove installation and ordinary
+account/artwork behavior; production History interaction, physical devices,
+wallets and public-chain execution remain separate gates.
+
+The preceding rollout was [PR #132](https://github.com/paulbalaji/safu.biz/pull/132):
 main `208a95fcf1e7172c00a6ee0ce2d7a56c113fff65`, tree
 `63d461a62e4d7d4be5b9c619314230cb88235015`, Worker
 `c2c73889-1cc4-4790-b97a-5e154c80e546` at 100%. Keyboard asset-discovery

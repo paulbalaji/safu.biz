@@ -147,6 +147,57 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [x] Ship theme-aware account artwork and related control styling.
+      PR #135 merged as `a5e2444`, tree `4084ac43`, with the same chain/address seed
+      and tile geometry, translucent theme paint, explicit Threshold metadata,
+      quieter picker selection/focus and shared native file buttons. Visible
+      names/chains/addresses, 70px desktop / 44px mobile headers and 10/6/4px radii
+      remain.
+      Browser-data validation, preview/apply/recovery and transaction exclusion
+      remain. Local checks/build, 1,331 App tests and seven independently reviewed
+      native campaigns passed, including 24 actual theme transitions, six Contacts
+      control-fit rows and 58 Overview rows. Source/build continuity was verified
+      without rewriting earlier dirty-head metadata. All sixteen PR/exact-main
+      checks passed without retries in 292/287 seconds, with 2,673/2,641 summed
+      check-duration seconds, not provider billing or CPU. Fresh exact-main
+      assembly matches all 177 outputs and exactly 57 packaged App assets /
+      1,438,728 bytes. App Worker `304fb84a-4e6e-42a7-a5f9-1344f8611c46` is at
+      100%; 114 static GETs matched both origins, protected settings/namespaces
+      stayed unchanged and two retained GETs preserved the original data. Ordinary
+      two-engine switching passed naturally in 4.254 seconds, observing translucent
+      current-theme artwork, stable return digests and fresh Threshold metadata
+      with no jobs, wallet calls, external requests or errors. Independent live
+      closeout passed. Production theme flips, Contacts/History/mobile
+      interaction, physical wallets and public-chain execution remain separate.
+      Marketing was not redeployed. Keep PR #134's distinct proof and failed evidence.
+
+- [ ] Attribute concurrent-admission refusals before changing service capacity.
+      The exact `busy` message identifies an isolate-local eight-read shared
+      ceiling or indexed/simulation two-request sublimits, rather than proving a
+      per-IP rate limit, provider quota or billing limit. The failed endpoint,
+      slot occupiers and frequency are unmeasured. Latest inspected production
+      metadata reports observability/logs disabled; an empty status aggregation
+      does not establish absence of refusals. Existing focused admission controls
+      distinguish concurrent `busy` from per-IP/minute `rate_limited`. Reproduce
+      the actual consumer with held bounded reads and minimal category/count
+      diagnostics before choosing scheduling, cancellation or explicit recovery.
+      Preserve existing ceilings; no capacity or observability change is qualified.
+
+- [x] Refine account artwork, header proportions, History controls and corners.
+      Locally generated chain/address artwork is shared across contexts, with
+      70px desktop / 44px mobile headers and visible network/address identity.
+      App radii use 10/6/4px. Inline History filters, compact observed-data export,
+      a numeric badge and single-line Source retain existing count, coverage,
+      refusal, authorization and request/cancellation behavior. PR #134 shipped
+      main `6f63d4c`, App Worker `ec9255ae-aa3c-4eb2-bafa-2ac14cf398c2` and
+      marketing Worker `f3ef6a5b-c47a-4f70-b79a-8e265e558a43` after all sixteen
+      PR/main checks passed in 280/291 seconds. Exact assets, retained continuity,
+      protected settings and two-engine artwork switching passed. The final local
+      History fixture covered 32 contexts / 272 controlled requests; preceding
+      workspace/picker/selector epochs remain separately pinned. Preserve failed
+      Source geometry, overlapping-build, stale-assembly and checker evidence.
+      Production History interaction and physical-wallet proof remain separate.
+
 - [x] Complete a coherent frontend design pass across the app. Shared spacing,
       typography, facts, disclosures, dialogs and account context now cover all
       account sections, compose flows and Review. Licensed transparent logos,
@@ -506,10 +557,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches
-      and untracked-source backups preserve all eleven dirty trees under
-      `/Users/pbio/.local/share/safu/worktree-cleanup/2026-10-18-inactive`.
+      and untracked-source backups preserve all eleven dirty trees in the retained
+      local recovery archive.
       Independent restoration and final inventory checks passed. The separate
-      original `/Users/pbio/work/safu` repository was left intact.
+      original Safu repository was left intact.
       A later pass removed six more unused clean checkouts with normal worktree
       removal and preserved all branch references. Four obsolete release heads
       remain reachable from main; the unmerged diagnostic branch and dirty
@@ -1399,6 +1450,13 @@ the 24 browser cases now include zero, dust and large native balances.
       startup, total runner seconds and storage before replacing download steps.
 
 ## Cost controls and typography
+
+- [ ] Measure marketing asset cache behavior before changing its header policy.
+      Live hashed stylesheets currently inherit both global `max-age=0` and
+      Astro `max-age=31536000` values. Cloudflare [joins matching header rules](https://developers.cloudflare.com/workers/static-assets/headers/),
+      as confirmed by the retained response; the corrected readback checks that
+      exact value. Measure cold/warm browser revalidation and choose an explicit
+      policy with source, build and live verification. Preserve security headers.
 
 - [x] Configure and read back a $50 account-wide Cloudflare usage-spend email
       alert, preserving the existing $10 warning. These are informational alerts
