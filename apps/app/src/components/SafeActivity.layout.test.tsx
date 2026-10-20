@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createProposal } from "@safu/core";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
-import { zeroAddress } from "viem";
+import { encodeFunctionData, parseAbi, zeroAddress } from "viem";
 import { SafeActivity } from "./SafeActivity.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
@@ -77,6 +77,59 @@ function markup(layout?: "embedded" | "transactions") {
 }
 
 describe("Safe activity account layouts", () => {
+  it("shows semantic compact owner context while retaining exact accessible addresses", () => {
+    const owner = "0x3333333333333333333333333333333333333333";
+    const original = makeProposal("0");
+    const proposal = createProposal({
+      chainId: original.chainId,
+      safe: original.safe,
+      transaction: {
+        ...original.transaction,
+        data: encodeFunctionData({
+          abi: parseAbi([
+            "function removeOwner(address prevOwner,address owner,uint256 threshold)",
+          ]),
+          functionName: "removeOwner",
+          args: [target, owner, 2n],
+        }),
+      },
+    });
+    const pending = page("pending");
+    const row = pending.rows[0];
+    if (!row) throw new Error("Expected fixture row");
+    pending.rows = [{ ...row, proposal }];
+    const before = JSON.stringify(pending);
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    try {
+      const html = renderToStaticMarkup(
+        <SafeActivity
+          layout="transactions"
+          scope={{ chainId: 1, safe }}
+          account={{ chainId: 1, safe, pages: [pending] }}
+          busy={false}
+          paused={false}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onReview={() => {}}
+          onExportTransient={() => {}}
+        />,
+      );
+      expect(html).toContain("Remove Safe owner");
+      const summaryId = `activity-calldata-1-${safe}-${proposal.safeTxHash}-summary`;
+      expect(html).toContain(`aria-describedby="${summaryId}"`);
+      expect(html).toContain(
+        `<span class="safe-activity-target" title="Owner: ${owner} · Threshold: 2"><span aria-hidden="true">Owner: 0x3333…3333 · Threshold: 2</span><span class="sr-only" id="${summaryId}">Owner: ${owner} · Threshold: 2</span></span>`,
+      );
+      expect(html).not.toContain("prevOwner:");
+      expect(html).toContain("0 approval candidates");
+      expect(html).toContain("not verified until Review");
+      expect(JSON.stringify(pending)).toBe(before);
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
   it("keeps both categories visible for the existing embedded consumer", () => {
     const html = markup();
     expect(html).toContain("Imported transactions");

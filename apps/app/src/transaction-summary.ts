@@ -20,6 +20,7 @@ export interface TransactionSummary {
     | { kind: "native"; chainId: number }
     | { kind: "token"; chainId: number; token: Address };
   secondary?: string;
+  secondaryCompact?: string;
   counterparty?: {
     address: Address;
     role: "recipient" | "approval" | "operator" | "target";
@@ -83,6 +84,47 @@ function counterpartyArgument(
 }
 
 const callCount = (count: number) => `${count} decoded ${count === 1 ? "call" : "calls"}`;
+
+function safeAdministrativeSummary(
+  intent: TransactionAnalysis["intents"]["actions"][number],
+): Pick<TransactionSummary, "secondary" | "secondaryCompact"> | undefined {
+  const fields: readonly (readonly [string, string])[] | undefined =
+    intent.kind === "safe_owner_add" || intent.kind === "safe_owner_remove"
+      ? [
+          ["owner", "Owner"],
+          ["threshold", "Threshold"],
+        ]
+      : intent.kind === "safe_owner_replace"
+        ? [
+            ["oldOwner", "Old owner"],
+            ["newOwner", "New owner"],
+          ]
+        : intent.kind === "safe_module_disable"
+          ? [["module", "Module"]]
+          : undefined;
+  if (!fields) return undefined;
+  const full: string[] = [];
+  const compact: string[] = [];
+  for (const [name, label] of fields) {
+    const argument = intent.arguments.find((entry) => entry.name === name);
+    if (!argument || typeof argument.value !== "string") return undefined;
+    if (argument.type === "address" && isAddress(argument.value, { strict: true })) {
+      const address = getAddress(argument.value);
+      full.push(`${label}: ${address}`);
+      compact.push(`${label}: ${address.slice(0, 6)}…${address.slice(-4)}`);
+    } else if (
+      name === "threshold" &&
+      argument.type === "uint256" &&
+      /^\d+$/u.test(argument.value)
+    ) {
+      full.push(`${label}: ${argument.value}`);
+      compact.push(`${label}: ${argument.value}`);
+    } else return undefined;
+  }
+  // Linked-list predecessor pointers remain in canonical intent/raw details.
+  // These calldata labels do not assert current owner or module membership.
+  return { secondary: full.join(" · "), secondaryCompact: compact.join(" · ") };
+}
 
 function administrativeSecondary(
   intent: TransactionAnalysis["intents"]["actions"][number],
@@ -177,7 +219,7 @@ export function summarizeTransactionAnalysis(
       return {
         ...base,
         title: intent.title,
-        secondary: administrativeSecondary(intent),
+        ...(safeAdministrativeSummary(intent) ?? { secondary: administrativeSecondary(intent) }),
         status: "candidate",
         qualifiers: [...qualifiers, ...intent.qualifiers],
       };

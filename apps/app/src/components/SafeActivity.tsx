@@ -961,6 +961,9 @@ function ScopedSafeActivity({
                         aria-label={`${expanded ? "Hide" : "Show"} transaction #${row.proposal.transaction.nonce} details`}
                         onClick={toggleDetails}
                         data-testid="toggle-activity-summary"
+                        aria-describedby={
+                          summary?.secondaryCompact ? `${detailsId}-summary` : undefined
+                        }
                       >
                         <span
                           className="safe-activity-value"
@@ -987,8 +990,17 @@ function ScopedSafeActivity({
                           className="safe-activity-target"
                           title={summary?.secondary ?? row.proposal.transaction.to}
                         >
-                          {summary?.secondary ??
-                            `${row.proposal.transaction.to.slice(0, 6)}…${row.proposal.transaction.to.slice(-4)}`}
+                          {summary?.secondaryCompact ? (
+                            <>
+                              <span aria-hidden="true">{summary.secondaryCompact}</span>
+                              <span className="sr-only" id={`${detailsId}-summary`}>
+                                {summary.secondary}
+                              </span>
+                            </>
+                          ) : (
+                            (summary?.secondary ??
+                            `${row.proposal.transaction.to.slice(0, 6)}…${row.proposal.transaction.to.slice(-4)}`)
+                          )}
                         </span>
                         {layout === "transactions" && (
                           <>
