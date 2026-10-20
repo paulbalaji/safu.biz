@@ -570,7 +570,15 @@ function CandidateArguments({
             {argument.name || `Argument ${argumentIndex + 1}`} <code>{argument.type}</code>
           </dt>
           <dd>
-            <DecodedArgumentValue argument={argument} chainId={chainId} />
+            <DecodedArgumentValue
+              label={
+                argument.name
+                  ? `${argument.name}, argument ${argumentIndex + 1}`
+                  : `Argument ${argumentIndex + 1}`
+              }
+              argument={argument}
+              chainId={chainId}
+            />
           </dd>
         </div>
       ))}

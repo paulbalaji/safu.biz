@@ -116,7 +116,15 @@ export function NativeBatchReview({
                             <code>{argument.type}</code>
                           </dt>
                           <dd>
-                            <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
+                            <DecodedArgumentValue
+                              label={
+                                argument.name
+                                  ? `${argument.name}, argument ${argumentIndex + 1}`
+                                  : `Argument ${argumentIndex + 1}`
+                              }
+                              argument={argument}
+                              chainId={proposal.chainId}
+                            />
                           </dd>
                         </div>
                       ))}
@@ -273,7 +281,15 @@ function BatchActionNotes({
                       {argument.name || `Argument ${argumentIndex + 1}`} · {argument.type}
                     </dt>
                     <dd>
-                      <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
+                      <DecodedArgumentValue
+                        label={
+                          argument.name
+                            ? `${argument.name}, argument ${argumentIndex + 1}`
+                            : `Argument ${argumentIndex + 1}`
+                        }
+                        argument={argument}
+                        chainId={proposal.chainId}
+                      />
                     </dd>
                   </div>
                 ))}

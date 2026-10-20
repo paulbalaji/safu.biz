@@ -97,8 +97,12 @@ describe("shared advisory transaction meanings", () => {
     expect(html).toContain('data-testid="intent-primary-arguments"');
     expect(html).toContain("Owner to replace");
     expect(html).toContain("New owner");
-    expect(html).toContain(`aria-label="Show full address for ${target}"`);
-    expect(html).toContain(`aria-label="Show full address for ${owner}"`);
+    expect(html).toContain(
+      `aria-label="Show full address for ${target}. Owner to replace, argument 1 (address)"`,
+    );
+    expect(html).toContain(
+      `aria-label="Show full address for ${owner}. New owner, argument 2 (address)"`,
+    );
     expect(html).toContain(`>${target}</pre>`);
     expect(html).toContain(`>${owner}</pre>`);
     expect(html).not.toContain(`Replace ${target} with ${owner}`);
@@ -358,8 +362,10 @@ describe("shared advisory transaction meanings", () => {
         </ContactsProvider>,
       ),
     );
-    for (const address of [owner, target]) {
-      expect(html).toContain(`aria-label="Show full address for ${address}"`);
+    for (const [index, address] of [owner, target].entries()) {
+      expect(html).toContain(
+        `aria-label="Show full address for ${address}. Argument ${index + 1} (address)"`,
+      );
       expect(html).toContain(`>${address}</pre>`);
       expect(html).toContain(`${address.slice(0, 6)}…${address.slice(-4)}`);
     }

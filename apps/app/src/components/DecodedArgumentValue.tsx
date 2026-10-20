@@ -7,18 +7,21 @@ import "./DecodedArgumentValue.css";
 /** Presentation only; exact decoded text and its escaping remain unchanged. */
 export function DecodedArgumentValue({
   argument,
+  label,
   chainId,
 }: {
   argument: Parameters<typeof functionArgumentText>[0];
+  label: string;
   chainId: number;
 }) {
   const text = functionArgumentText(argument);
   const value = argument.value;
+  const context = `${label} (${argument.type})`;
   const exact = (
     <pre
       className="decoded-argument-value"
       tabIndex={0}
-      aria-label="Decoded value. Select exact value to copy."
+      aria-label={`${context}. Select exact value to copy.`}
       onFocus={(event) => selectExactValue(event.currentTarget)}
       onClick={(event) => selectExactValue(event.currentTarget)}
     >
@@ -28,7 +31,7 @@ export function DecodedArgumentValue({
   if (argument.type === "address" && typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value))
     return (
       <details className="decoded-argument-disclosure decoded-argument-address">
-        <summary aria-label={`Show full address for ${value}`}>
+        <summary aria-label={`Show full address for ${value}. ${context}`}>
           <AddressIdentity chainId={chainId} address={value} compact />
           <Icon name="chevronDown" size={12} />
         </summary>
@@ -46,7 +49,7 @@ export function DecodedArgumentValue({
           : "Long formatted value";
   return (
     <details className="decoded-argument-disclosure intent-argument-value">
-      <summary>
+      <summary aria-label={`${context}. ${size} · Show full value`}>
         <span>{size} · Show full value</span>
         <Icon name="chevronDown" size={12} />
       </summary>

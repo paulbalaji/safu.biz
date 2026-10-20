@@ -157,7 +157,9 @@ describe("contract form review evidence boundary", () => {
         frozenEvidence={next.evidence}
       />,
     );
-    expect(markup).toContain(`aria-label="Show full address for ${safe}"`);
+    expect(markup).toContain(
+      `aria-label="Show full address for ${safe}. account, argument 1 (address)"`,
+    );
     expect(markup).toContain(`>${safe}</pre>`);
     expect(markup).toContain(">account <code>address</code>");
     expect(markup).toContain("128 bytes · Show full value");
@@ -165,6 +167,74 @@ describe("contract form review evidence boundary", () => {
     expect(markup).toContain('<details class="decoded-argument-disclosure intent-argument-value">');
     expect(markup).not.toContain('data-testid="lookup-contract-abi"');
     expect(markup).toContain("not its behavior or the transaction");
+  });
+  it("distinguishes equal sibling values and repeated ABI labels without changing exact data", () => {
+    const seed = contractAbiEvidenceSchema.parse({
+      ...evidence,
+      ...normalizeContractAbi([
+        {
+          type: "function",
+          name: "compare",
+          inputs: [
+            { name: "account", type: "address" },
+            { name: "account", type: "address" },
+            { name: "left", type: "bytes" },
+            { name: "right", type: "bytes" },
+            { name: "count", type: "uint256" },
+          ],
+        },
+      ]),
+    });
+    const payload = `0x${"ab".repeat(128)}`;
+    const next = encodeContractCall(
+      {
+        chainId: 31337,
+        address: target,
+        signature: "compare(address,address,bytes,bytes,uint256)",
+        values: [safe, safe, payload, payload, "7"],
+      },
+      seed,
+    );
+    const nextProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, data: next.data },
+    });
+    const markup = renderToStaticMarkup(
+      <ContractAbiCandidates
+        chainId={31337}
+        proposalHash={nextProposal.safeTxHash}
+        call={decodeProposal(nextProposal).root}
+        frozenEvidence={next.evidence}
+      />,
+    );
+    for (const index of [1, 2]) {
+      expect(markup).toContain(
+        `aria-label="Show full address for ${safe}. account, argument ${index} (address)"`,
+      );
+      expect(markup).toContain(
+        `aria-label="account, argument ${index} (address). Select exact value to copy."`,
+      );
+    }
+    for (const [label, index] of [
+      ["left", 3],
+      ["right", 4],
+    ]) {
+      expect(markup).toContain(
+        `aria-label="${label}, argument ${index} (bytes). 128 bytes · Show full value"`,
+      );
+      expect(markup).toContain(
+        `aria-label="${label}, argument ${index} (bytes). Select exact value to copy."`,
+      );
+    }
+    expect(markup).toContain(
+      'aria-label="count, argument 5 (uint256). Select exact value to copy.">7</pre>',
+    );
+    expect(markup.split(`>${safe}</pre>`)).toHaveLength(3);
+    expect(markup.split(`>${payload}</pre>`)).toHaveLength(3);
+    expect(markup).not.toContain('class="decoded-argument-disclosure" open');
+    expect(markup).toContain("not its behavior or the transaction");
+    expect(markup).not.toContain('data-testid="lookup-contract-abi"');
   });
   it("locally decodes the composed calldata from frozen evidence without requiring another lookup", () => {
     const markup = renderSeed(encoded.evidence);

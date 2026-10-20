@@ -375,12 +375,17 @@ it("labels closed child summaries and reuses evidence in manual presentation wit
   expect(details).toContain(signature);
   expect(details).toContain("Unverified function candidates");
   expect(details).toContain("0x1234");
+  expect(details).toContain(
+    'aria-label="Argument 3 (bytes). Select exact value to copy.">0x1234</pre>',
+  );
   expect(details.match(/class="decoded-argument-value"/g)).toHaveLength(3);
   expect(
     details.match(/class="decoded-argument-disclosure decoded-argument-address"/g),
   ).toHaveLength(2);
-  for (const address of [nestedSafe, nestedTarget]) {
-    expect(details).toContain(`aria-label="Show full address for ${address}"`);
+  for (const [index, address] of [nestedSafe, nestedTarget].entries()) {
+    expect(details).toContain(
+      `aria-label="Show full address for ${address}. Argument ${index + 1} (address)"`,
+    );
     expect(details).toContain(`>${address}</pre>`);
   }
 });

@@ -158,7 +158,11 @@ export function FunctionSignatureCandidates({
                                 Argument {index + 1} <code>{argument.type}</code>
                               </dt>
                               <dd>
-                                <DecodedArgumentValue argument={argument} chainId={chainId} />
+                                <DecodedArgumentValue
+                                  label={`Argument ${index + 1}`}
+                                  argument={argument}
+                                  chainId={chainId}
+                                />
                               </dd>
                             </div>
                           ))}
