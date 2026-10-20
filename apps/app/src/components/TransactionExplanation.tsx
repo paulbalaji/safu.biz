@@ -85,18 +85,20 @@ function argumentLabel(argument: Argument, signature: string, index: number) {
 }
 
 function AddressValue({
+  label,
   chainId,
   address,
   disclose,
 }: {
   chainId: number;
   address: string;
+  label: string;
   disclose: boolean;
 }) {
   if (!disclose) return <AddressIdentity chainId={chainId} address={address} />;
   return (
     <details className="explanation-address">
-      <summary aria-label={`Show full address for ${address}`}>
+      <summary aria-label={`Show full address for ${address}. ${label} (address)`}>
         <AddressIdentity chainId={chainId} address={address} compact />
         <Icon name="chevronDown" size={12} />
       </summary>
@@ -109,11 +111,13 @@ function AddressValue({
 
 function ArgumentValue({
   argument,
+  label,
   chainId,
   observedTokenAmount,
   discloseAddresses,
 }: {
   argument: Argument;
+  label: string;
   chainId: number;
   observedTokenAmount?: string | undefined;
   discloseAddresses: boolean;
@@ -123,12 +127,19 @@ function ArgumentValue({
   if (typeof value !== "string")
     return (
       <details className="explanation-array">
-        <summary>{value.length} values</summary>
+        <summary aria-label={`${label} (${type}). ${value.length} values`}>
+          {value.length} values
+        </summary>
         <ol>
           {value.map((item, index) => (
             <li key={`${index}:${item}`}>
               {type === "address[]" && typeof item === "string" ? (
-                <AddressValue chainId={chainId} address={item} disclose={discloseAddresses} />
+                <AddressValue
+                  label={`${label}, item ${index + 1}`}
+                  chainId={chainId}
+                  address={item}
+                  disclose={discloseAddresses}
+                />
               ) : (
                 <code>{item}</code>
               )}
@@ -142,7 +153,7 @@ function ArgumentValue({
       <span className="explanation-observed-token-amount">
         <strong data-testid="explanation-observed-token-amount">{observedTokenAmount}</strong>
         <details>
-          <summary>
+          <summary aria-label={`${label} (${type}). Exact base units`}>
             Exact base units <Icon name="chevronDown" size={12} />
           </summary>
           <code>{value}</code>
@@ -151,9 +162,9 @@ function ArgumentValue({
       </span>
     );
   return type === "address" ? (
-    <AddressValue chainId={chainId} address={value} disclose={discloseAddresses} />
+    <AddressValue label={label} chainId={chainId} address={value} disclose={discloseAddresses} />
   ) : (
-    <DecodedArgumentValue argument={argument} chainId={chainId} />
+    <DecodedArgumentValue label={label} argument={argument} chainId={chainId} />
   );
 }
 
@@ -183,6 +194,7 @@ function CandidateArguments({
             <dd>
               <ArgumentValue
                 argument={argument}
+                label={`${displayAmount ? "Quantity" : argumentLabel(argument, candidate.signature, index)}, argument ${index + 1}`}
                 chainId={chainId}
                 observedTokenAmount={displayAmount}
                 discloseAddresses={discloseAddresses}
@@ -340,7 +352,12 @@ function CallDetails({
           <div>
             <dt>Target</dt>
             <dd>
-              <AddressValue chainId={explanation.chainId} address={call.to} disclose={activity} />
+              <AddressValue
+                label="Target"
+                chainId={explanation.chainId}
+                address={call.to}
+                disclose={activity}
+              />
             </dd>
           </div>
           {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (

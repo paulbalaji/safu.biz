@@ -443,7 +443,7 @@ try {
                   const fullRecipient = recipientAddress.locator(":scope > div code");
                   assert.equal(
                     await recipientSummary.getAttribute("aria-label"),
-                    `Show full address for ${recipient}`,
+                    `Show full address for ${recipient}. Recipient, argument 1 (address)`,
                   );
                   assert.equal(
                     await recipientSummary.locator("code").innerText(),

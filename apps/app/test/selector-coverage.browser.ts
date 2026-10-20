@@ -473,7 +473,7 @@ try {
               assert.equal(await addressValue.getAttribute("open"), null);
               assert.equal(
                 await addressSummary.getAttribute("aria-label"),
-                `Show full address for ${owner}`,
+                `Show full address for ${owner}. Argument 1 (address)`,
               );
               assert.equal(await addressValue.locator("pre").isVisible(), false);
               await addressSummary.focus();

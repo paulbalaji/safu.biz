@@ -43,9 +43,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       faster. Queued timer and frame callbacks ran after that task.
       These are local core-task measurements, not Worker CPU or actual approval-import
       responsiveness. Measure the real approval import and its Remove action before
-      choosing a scheduling change. Decoded-value controls also need field-specific
-      accessible names and sequential Tab coverage; the isolated correction is under
-      review. A scoped source review of both first-party publishers and their
+      choosing a scheduling change. The decoded-value naming correction is locally
+      qualified: eight Chromium/WebKit contexts cover canonical argument positions,
+      forward/reverse Tab and exact selection with unchanged bounds. Independent
+      source/runtime review passed; protected CI and rollout remain open.
+      A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No
       P0/P1 was found in these scoped reviews; external review remains separate.
@@ -616,19 +618,21 @@ the 24 browser cases now include zero, dust and large native balances.
       calls. Both owned processes exited naturally with unchanged inputs.
       Independent final review, all sixteen PR/main checks (283/283 seconds),
       exact both-origin assets and protected/live two-engine readbacks passed.
-- [ ] Make administrative transaction summaries use semantic values instead of
-      structural calldata pointers. The latest rendered owner-replacement row
-      foregrounds `prevOwner`; show the owners being replaced/added instead while
-      retaining complete structural parameters in transaction data. Apply the
-      same principle to module pointers without implying current membership.
-      The prepared candidate covers add/remove/replace owner and disable module,
-      with compact visual identities and full accessible text. All 1,288 App tests,
+- [x] Show semantic values in administrative transaction summaries. PR #121
+      deployed main `c89b66d`, Worker `71e61c29-afba-487c-a4d9-6b0b4832f125`.
+      Add/remove/replace owner and disable module summaries foreground affected
+      identities while retaining predecessor pointers in exact transaction data.
+      Compact visual addresses retain full accessible text without asserting current
+      membership. All 1,288 App tests,
       repository checks and the full build passed. Six Activity contexts and
       twenty-eight both-engine inbox contexts passed with exact raw fields,
       unchanged storage and bounded reads. The narrow hidden-label overflow is
-      fixed; the inbox fixture now fences its final Forward balance response
-      rather than treating a historical timing-dependent read count as invariant.
-      Independent product/render review passed; protected CI and rollout remain.
+      fixed. An initial Linux CI fixture race is preserved; explicit popup,
+      keyboard-open and Forward balance-response fences retain the same request
+      oracle. Independent source/runtime review, all sixteen corrected PR/main
+      checks (283/301 seconds), both-origin assets, protected settings, exact retained
+      continuity and live Chromium/WebKit switching passed. Physical wallets and
+      public-chain execution remain separate.
 - [ ] Refine interpretation/evidence metadata typography separately from named
       transaction values: readable secondary labels, consistent spacing and
       disclosure controls across Activity and Review. Preserve source provenance
@@ -1281,6 +1285,9 @@ the 24 browser cases now include zero, dust and large native balances.
       stall with stale runner status. Targeted recovery restarted only the stalled
       shard and its two aggregate checks. Preserve the cancelled attempt; establish
       the setup/finalization cause before choosing an automated recovery change.
+      PR #121's corrected head/main passed in 283/301 seconds; the first Linux
+      browser run exposed an inbox fixture navigation race, corrected with explicit
+      response fences while preserving request counts and limits.
       See [measured CI evidence](ci.md) and [cost controls](depot-costs.md).
       Measure exact job and command durations, setup/build repetition, cache hits
       and runner allocation before changing the graph. Partition slow browser and

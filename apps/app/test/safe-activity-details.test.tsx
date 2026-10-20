@@ -116,7 +116,9 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain('data-testid="explanation-observed-token-amount"');
     expect(markup).toContain("22,384.558 HYPER");
     expect(markup).toContain("Observed token symbol and decimals");
-    expect(markup).toContain("<summary>Exact base units");
+    expect(markup).toContain(
+      'aria-label="Quantity, argument 2 (uint256). Exact base units">Exact base units',
+    );
     expect(markup).toContain(`>${quantity}</code>`);
 
     const foreign = renderToStaticMarkup(
@@ -160,8 +162,10 @@ describe("offline imported calldata details", () => {
     expect(review).toContain(`<code>${target}</code>`);
     expect(review).toContain(`<code>${recipient}</code>`);
     expect(review).not.toContain('class="explanation-address"');
-    for (const address of [target, recipient]) {
-      expect(activity).toContain(`aria-label="Show full address for ${address}"`);
+    for (const [index, address] of [target, recipient].entries()) {
+      expect(activity).toContain(
+        `aria-label="Show full address for ${address}. ${index === 0 ? "Target" : "Recipient, argument 1"} (address)"`,
+      );
       expect(activity).toContain(`${address.slice(0, 6)}…${address.slice(-4)}`);
       expect(activity).toContain(`<code>${address}</code>`);
     }
