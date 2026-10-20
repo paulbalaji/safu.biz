@@ -10,7 +10,7 @@
     "test": "turbo run test --cache local:rw",
     "lint": "node scripts/check-quality.mjs",
     "quality:baseline": "node scripts/check-quality.mjs --write-baseline",
-    "quality:test": "node --test scripts/check-quality.test.mjs",
+    "quality:test": "node --test scripts/check-quality.test.mjs scripts/ci-browser-image.test.mjs",
     "format": "oxfmt --write . && pnpm --filter @safu/site format",
     "format:check": "oxfmt --check . && pnpm --filter @safu/site format:check",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm quality:test",

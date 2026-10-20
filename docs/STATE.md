@@ -31,6 +31,16 @@ Protected readback confirmed 100% rollout, 250 ms CPU, standard usage, private
 Alchemy and no archive/publisher bindings. Retained activation, physical-wallet
 acceptance and public-chain transaction proof remain separate gates.
 
+The next CI slice adds a manual, checksum-pinned browser-image publisher and a
+digest-only comparison against the complete workspace-2 workload. The normal
+sixteen checks and browser-install steps remain intact. Forty-two inventory and
+credential/canary refusal controls passed locally; no image restoration, setup
+speedup or billing saving is established yet. An uncached App cleanup predecessor
+also prevents stale files surviving Turbo restoration: four injected orphans
+were removed and the cached 55-file inventory exactly matched the fresh build.
+These tooling changes still require CI and merge; see
+[the finite experiment](ci-browser-image.md).
+
 The preceding app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
 source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
 `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d`. Manrope UI text, Space Grotesk headings

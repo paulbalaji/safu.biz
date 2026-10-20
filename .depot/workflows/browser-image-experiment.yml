@@ -1,0 +1,128 @@
+name: browser-image-experiment
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Run one baseline or one snapshot comparison; no automatic retries
+        required: true
+        type: choice
+        options: [baseline, snapshot]
+      source-sha:
+        description: Exact reviewed main commit for both members of the comparison
+        required: true
+        type: string
+      image-digest:
+        description: Snapshot manifest sha256 digest read back from the publisher (snapshot only)
+        type: string
+      image-source-sha:
+        description: Exact main commit that produced the image (snapshot only)
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: safu-browser-image-experiment
+  cancel-in-progress: false
+env:
+  CI: "true"
+  TURBO_CACHE: local:rw
+  TURBO_TOKEN: ""
+  TURBO_TEAM: ""
+  TURBO_TEAMID: ""
+  TURBO_TELEMETRY_DISABLED: "1"
+  SAFU_EXPERIMENT_SOURCE_SHA: ${{ inputs.source-sha }}
+  SAFU_EXPERIMENT_WORKFLOW_SHA: ${{ github.sha }}
+jobs:
+  baseline:
+    name: baseline
+    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'baseline' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the fixed comparison source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.source-sha }}
+          persist-credentials: false
+      - name: Verify comparison source
+        run: test "$(git rev-parse HEAD)" = "$SAFU_EXPERIMENT_SOURCE_SHA" && test "$SAFU_EXPERIMENT_SOURCE_SHA" = "$SAFU_EXPERIMENT_WORKFLOW_SHA"
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/app --cache local:rw
+      - name: Install the pinned browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Run app:overview
+        run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
+      - name: Run app:picker-search
+        run: SAFU_PICKER_SEARCH_SCREENSHOTS="$RUNNER_TEMP/safu-picker-search" pnpm app:picker-search
+      - name: Check desktop Safe switching in WebKit
+        run: SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
+      - name: Restore account sections in Chromium
+        run: SAFU_ACCOUNT_ROUTES_BROWSER=chromium SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes.json" pnpm app:account-routes
+      - name: Export and import browser data in both browsers
+        run: SAFU_BROWSER_DATA_REPORT="$RUNNER_TEMP/safu-browser-data" pnpm exec tsx apps/app/test/browser-data.browser.ts
+      - name: Run app:theme
+        run: SAFU_THEME_SCREENSHOTS="$RUNNER_TEMP/safu-theme" pnpm app:theme
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
+  snapshot:
+    name: snapshot
+    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'snapshot' }}
+    runs-on:
+      size: 2x8
+      image: btnr1wk3ww.registry.depot.dev/safu/ci-browsers@${{ inputs.image-digest }}
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /opt/safu-ci/ms-playwright
+      SAFU_BROWSER_IMAGE: btnr1wk3ww.registry.depot.dev/safu/ci-browsers@${{ inputs.image-digest }}
+      SAFU_IMAGE_SOURCE_SHA: ${{ inputs.image-source-sha }}
+    steps:
+      - name: Check out the fixed comparison source without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.source-sha }}
+          persist-credentials: false
+      - name: Verify comparison source before running package code
+        run: test "$(git rev-parse HEAD)" = "$SAFU_EXPERIMENT_SOURCE_SHA" && test "$SAFU_EXPERIMENT_SOURCE_SHA" = "$SAFU_EXPERIMENT_WORKFLOW_SHA"
+      - name: Install pinned Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 12.11.2
+          run_install: false
+          cache: false
+      - name: Install JavaScript dependencies without changing the lock
+        run: pnpm install --frozen-lockfile
+      - name: Build local fixture dependencies
+        run: pnpm exec turbo run build --filter=@safu/app --cache local:rw
+      - name: Require the pinned local browser inventory without downloading a replacement
+        run: node scripts/ci-browser-image.mjs
+      - name: Run app:overview
+        run: SAFU_OVERVIEW_SCREENSHOTS="$RUNNER_TEMP/safu-overview" pnpm app:overview
+      - name: Run app:picker-search
+        run: SAFU_PICKER_SEARCH_SCREENSHOTS="$RUNNER_TEMP/safu-picker-search" pnpm app:picker-search
+      - name: Check desktop Safe switching in WebKit
+        run: SAFU_DESKTOP_SWITCH_BROWSER=webkit SAFU_DESKTOP_SWITCH_SCREENSHOTS="$RUNNER_TEMP/safu-desktop-safe-switch-webkit" pnpm app:desktop-safe-switch
+      - name: Restore account sections in Chromium
+        run: SAFU_ACCOUNT_ROUTES_BROWSER=chromium SAFU_ACCOUNT_ROUTES_REPORT="$RUNNER_TEMP/safu-account-routes.json" pnpm app:account-routes
+      - name: Export and import browser data in both browsers
+        run: SAFU_BROWSER_DATA_REPORT="$RUNNER_TEMP/safu-browser-data" pnpm exec tsx apps/app/test/browser-data.browser.ts
+      - name: Run app:theme
+        run: SAFU_THEME_SCREENSHOTS="$RUNNER_TEMP/safu-theme" pnpm app:theme
+      - name: Verify accepted manifests and locks stayed unchanged
+        run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
