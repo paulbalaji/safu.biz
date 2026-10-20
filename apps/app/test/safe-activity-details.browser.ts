@@ -1087,7 +1087,7 @@ async function runEnrichmentViewport(width: number) {
     (await ownerArguments.locator("dt").allInnerTexts()).map((label) =>
       label.trim().replace(/\s+/g, " "),
     ),
-    ["Current owner address", "New owner address"],
+    ["Owner to replace address", "New owner address"],
   );
   const ownerAddresses = ownerArguments.locator("details.decoded-argument-address");
   assert.equal(await ownerAddresses.count(), 2);
@@ -1150,7 +1150,7 @@ async function runEnrichmentViewport(width: number) {
     (await reviewIntent.getByTestId("intent-primary-arguments").locator("dt").allInnerTexts()).map(
       (label) => label.trim().replace(/\s+/g, " "),
     ),
-    ["Current owner address", "New owner address"],
+    ["Owner to replace address", "New owner address"],
   );
   assert.match(
     await reviewIntent.getByTestId("intent-native-value").innerText(),

@@ -140,7 +140,7 @@ function primaryArgumentLabel(name: string) {
   const labels: Record<string, string> = {
     owner: "Owner",
     threshold: "Approval threshold",
-    oldOwner: "Current owner",
+    oldOwner: "Owner to replace",
     newOwner: "New owner",
     module: "Module",
     guard: "Guard",
