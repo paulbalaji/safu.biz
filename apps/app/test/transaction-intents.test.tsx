@@ -320,7 +320,11 @@ describe("shared advisory transaction meanings", () => {
     expect(html).toContain("Directory candidate");
     expect(html).toContain("Argument 1");
     expect(html).toContain("123");
-    expect(html).toContain("4byte.directory");
+    expect(html).toContain("<dt>Target</dt><dd><code>" + target + "</code></dd>");
+    expect(html).toContain("<dt>Source</dt><dd>4byte.directory</dd>");
+    expect(html).toContain("<dt>Retrieved at</dt><dd>2026-10-17T00:00:00Z</dd>");
+    expect(html).toContain("<dt>Interpretation</dt><dd><code>claimRewards(uint256)</code></dd>");
+    expect(html).not.toContain("<dt>Observed block</dt>");
     expect(html).toContain("effects and current authority are unverified");
   });
   it.each([0, 16, 79, 80, 1024])(
@@ -729,6 +733,45 @@ it("preserves existing source-associated ABI arguments without treating associat
   }
 });
 
+it("labels rebound target ABI evidence without treating its observation as execution authority", () => {
+  const supplied = contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: call.chainId,
+    address: target,
+    blockNumber: "123",
+    blockHash: `0x${"11".repeat(32)}`,
+    runtimeCodeHash: `0x${"22".repeat(32)}`,
+    ...normalizeContractAbi(parseAbi(["function claimRewards(uint256 epoch)"])),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: "2026-10-17T00:00:00Z",
+    },
+  });
+  const render = (evidence: ContractAbiEvidence) =>
+    renderToStaticMarkup(
+      <TransactionIntentActions
+        analysis={analyzeTransaction(call)}
+        functionEvidence={{ kind: "contract", evidence }}
+      />,
+    );
+  const html = render(supplied);
+  expect(html).toContain("<dt>Source</dt><dd>sourcify</dd>");
+  expect(html).toContain("<dt>Observed block</dt><dd>123</dd>");
+  expect(html).not.toContain("<dt>Retrieved at</dt>");
+  expect(html).toContain("<dt>Interpretation</dt><dd><code>claimRewards(uint256)</code></dd>");
+  expect(html).toContain(`<dt>Source-associated target</dt><dd><code>${target}</code></dd>`);
+  expect(html).toContain(
+    `<dt>Target runtime hash</dt><dd><code>${supplied.runtimeCodeHash}</code></dd>`,
+  );
+  expect(html).toContain(`<dt>ABI digest</dt><dd><code>${supplied.abiDigest}</code></dd>`);
+  expect(html).toContain(supplied.blockHash);
+  expect(html).toContain("effects and current authority are unverified");
+  expect(render({ ...supplied, chainId: 2 })).toBe("");
+  expect(render({ ...supplied, address: owner })).toBe("");
+});
+
 it("shows exact clone provenance with rebound implementation arguments", () => {
   const input = implementationProposal();
   const evidence = {
@@ -745,6 +788,13 @@ it("shows exact clone provenance with rebound implementation arguments", () => {
   expect(html).toContain(implementation);
   expect(html).toContain(implementationOwner);
   expect(html).toContain(evidence.evidence.targetRuntimeCode);
+  expect(html).toContain(`<dt>Signed target</dt><dd><code>${implementationTarget}</code></dd>`);
+  expect(html).toContain(`<dt>Recorded implementation</dt><dd><code>${implementation}</code></dd>`);
+  expect(html).toContain(
+    `<dt>ABI digest</dt><dd><code>${evidence.evidence.implementationAbi.abiDigest}</code></dd>`,
+  );
+  expect(html).toContain("<dt>Source</dt><dd>sourcify</dd>");
+  expect(html).toContain("<dt>Observed block</dt><dd>123</dd>");
   expect(html).toContain("Later code, behavior, effects and authority remain unverified");
 });
 
