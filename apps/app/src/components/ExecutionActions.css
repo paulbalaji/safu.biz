@@ -105,28 +105,14 @@
 }
 .execution-details > summary {
   min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  display: list-item;
+  align-content: center;
   padding: 7px 0;
   cursor: pointer;
-  list-style: none;
   font-size: 11px;
   line-height: 1.6;
   color: var(--muted);
   overflow-wrap: anywhere;
-}
-.execution-details > summary::after {
-  content: "+";
-  flex-shrink: 0;
-  color: var(--text);
-}
-.execution-details[open] > summary::after {
-  content: "−";
-}
-.execution-details > summary::-webkit-details-marker {
-  display: none;
 }
 .execution-details-body {
   min-width: 0;
