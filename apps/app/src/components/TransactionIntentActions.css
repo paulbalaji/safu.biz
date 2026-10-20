@@ -37,11 +37,6 @@
   font-size: 12px;
   margin: 12px 0;
 }
-.intent-arguments > div {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: 12px;
-}
 .intent-arguments dt,
 .intent-action-list small {
   color: var(--muted);
@@ -53,7 +48,7 @@
 .intent-arguments pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 11px/1.6 var(--mono);
+  font: 12px/1.6 var(--mono);
   margin: 0;
 }
 .intent-action-list ol {
@@ -72,26 +67,21 @@
   overflow-wrap: anywhere;
   font: 11px/1.6 var(--mono);
 }
-@media (max-width: 600px) {
-  .intent-arguments > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-}
 
-.intent-argument-value {
-  min-width: 0;
-  border: 1px solid var(--line);
-  background: var(--paper);
+.intent-evidence > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  list-style: none;
 }
-.intent-argument-value > summary {
-  padding: 8px 12px;
-  color: var(--ink);
-  overflow-wrap: anywhere;
+.intent-evidence > summary::-webkit-details-marker {
+  display: none;
 }
-.intent-argument-value[open] > summary {
-  border-bottom: 1px solid var(--line);
+.intent-evidence > summary > .ui-icon {
+  flex-shrink: 0;
 }
-.intent-argument-value > pre {
-  padding: 12px;
+.intent-evidence[open] > summary > .ui-icon {
+  transform: rotate(180deg);
 }

@@ -171,3 +171,16 @@
 .transaction-timeline-compact .transaction-timeline-actor > summary {
   min-height: 20px;
 }
+.safe-activity-expanded .transaction-timeline {
+  padding: 12px;
+}
+.safe-activity-expanded .transaction-timeline > header {
+  margin-bottom: 9px;
+}
+.safe-activity-expanded .transaction-timeline .transaction-timeline-event,
+.safe-activity-expanded .transaction-timeline .transaction-timeline-event.approval-success {
+  padding-bottom: 8px;
+}
+.safe-activity-expanded .transaction-timeline-content {
+  gap: 1px;
+}

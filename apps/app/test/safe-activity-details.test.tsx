@@ -54,10 +54,15 @@ describe("offline imported calldata details", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     const markup = render(proposal);
     expect(markup).toContain("Transfer call");
-    expect(markup).toContain("Possible ERC-20 encoding; contract behavior is unverified.");
+    expect(markup).toContain("Possible ERC-20 candidate.");
     expect(markup).toContain("Quantity (base units)");
     expect(markup).toContain(recipient);
-    expect(markup).toContain("Source reports, asset effects and current approvals are unverified.");
+    expect(markup).toContain("Encoding only, not an execution result.");
+    expect(markup).toContain(
+      "Contract behavior, asset effects, source reports and current approvals are unverified.",
+    );
+    expect(markup).toContain('title="Signed field: nonce">Nonce</dt>');
+    expect(markup).not.toContain("Nonce<code>nonce</code>");
     expect(markup).toContain(
       '<details class="explanation-candidates explanation-decoding-information">',
     );
@@ -71,9 +76,20 @@ describe("offline imported calldata details", () => {
       expect(markup).toContain(`data-testid="review-${field}"`);
       expect(markup).toContain(String(value));
     }
-    expect(markup).toContain(`data-testid="activity-details-chain">${proposal.chainId}`);
-    expect(markup).toContain(`data-testid="activity-details-safe">${proposal.safe}`);
-    expect(markup).toContain(`data-testid="activity-details-hash">${proposal.safeTxHash}`);
+    expect(markup).toContain('aria-label="Chain ID. Select exact value to copy."');
+    expect(markup).toContain(`>${proposal.chainId}</code>`);
+    expect(markup).toContain('aria-label="Safe address. Select exact value to copy."');
+    expect(markup).toContain(`>${proposal.safe}</code>`);
+    expect(markup).toContain(
+      'aria-label="Stored Safe transaction hash. Select exact value to copy."',
+    );
+    expect(markup).toContain(`>${proposal.safeTxHash}</code>`);
+    expect(markup.match(/class="transaction-copy-value"/g)).toHaveLength(9);
+    expect(markup).toContain('aria-label="Operation. Select exact value to copy.">0</code>');
+    expect(markup).toContain('<span class="transaction-field-meaning"> · CALL</span>');
+    expect(markup).toContain('aria-label="Calldata, 68 bytes. Select exact value to copy."');
+    expect(markup.match(/class="explanation-evidence"/g)).toHaveLength(1);
+    expect(markup).toContain('class="explanation-meaning-grid"');
     expect(markup).not.toContain('data-testid="function-lookup"');
     expect(markup).not.toContain('data-testid="contract-abi-lookup"');
     expect(markup).not.toContain("Look up");
@@ -114,6 +130,24 @@ describe("offline imported calldata details", () => {
     expect(foreign).not.toContain('data-testid="explanation-observed-token-amount"');
     expect(foreign).toContain("Quantity (base units)");
     expect(foreign).toContain(`>${quantity}</code>`);
+  });
+  it("gives every expanded transaction unique exact-field labels", () => {
+    const markup = renderToStaticMarkup(
+      <>
+        <SafeActivityDetails id="first" proposal={make()} />
+        <SafeActivityDetails id="second" proposal={make("0x")} />
+      </>,
+    );
+    const headingIds = [...markup.matchAll(/<h2 id="([^"]+)">Exact transaction<\/h2>/g)].map(
+      (match) => match[1],
+    );
+    const dataIds = [...markup.matchAll(/<textarea id="([^"]+)"/g)].map((match) => match[1]);
+    expect(headingIds).toHaveLength(2);
+    expect(new Set(headingIds).size).toBe(2);
+    expect(dataIds).toHaveLength(2);
+    expect(new Set(dataIds).size).toBe(2);
+    for (const id of headingIds) expect(markup).toContain(`aria-labelledby="${id}"`);
+    for (const id of dataIds) expect(markup).toContain(`for="${id}"`);
   });
   it("keeps full Review addresses and discloses exact Activity addresses", () => {
     const explanation = decodeProposal(make());
@@ -205,7 +239,7 @@ describe("offline imported calldata details", () => {
     expect(markup).toContain("Encoded calls · 127");
     expect(markup.match(/data-testid="explanation-call"/g)).toHaveLength(127);
     expect(analyzeTransaction).toHaveBeenCalledTimes(1);
-    expect(markup).toContain("Possible Safe MultiSend encoding; contract behavior is unverified.");
+    expect(markup).toContain("Possible Safe MultiSend candidate.");
     expect(markup).not.toContain('data-testid="function-lookup"');
   });
   it.each([true, false])("only decodes summaries for an active pane (%s)", (active) => {

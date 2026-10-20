@@ -465,6 +465,40 @@ try {
                 .waitFor();
               await page.keyboard.press("Enter");
               const beforeDetails = ledger.length;
+              const addressValue = historyRow
+                .locator(".intent-arguments > div")
+                .first()
+                .locator(".decoded-argument-address");
+              const addressSummary = addressValue.locator(":scope > summary");
+              assert.equal(await addressValue.getAttribute("open"), null);
+              assert.equal(
+                await addressSummary.getAttribute("aria-label"),
+                `Show full address for ${owner}`,
+              );
+              assert.equal(await addressValue.locator("pre").isVisible(), false);
+              await addressSummary.focus();
+              await page.keyboard.press("Enter");
+              await addressValue.locator("pre").waitFor({ state: "visible" });
+              assert.equal(await addressValue.locator("pre").textContent(), owner);
+              await addressValue.locator("pre").focus();
+              assert.equal(await page.evaluate(() => getSelection()?.toString()), owner);
+              const addressSummaryBox = await addressSummary.boundingBox();
+              assert.ok(addressSummaryBox && addressSummaryBox.height >= 44);
+              assert.ok(
+                await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              );
+              await page.screenshot({
+                path: resolve(output, `${engine}-${width}-${mode}-full-address.png`),
+                fullPage: true,
+              });
+              await addressSummary.focus();
+              await page.keyboard.press("Enter");
+              assert.equal(await addressValue.locator("pre").isVisible(), false);
+              assert.equal(
+                ledger.length,
+                beforeDetails,
+                "Address disclosure and exact selection add no reads",
+              );
               const argument = historyRow.locator(".intent-arguments > div").nth(2);
               assert.equal(await argument.locator("pre").textContent(), claimPayload);
               const fullValue = argument.locator("details.intent-argument-value");
@@ -478,6 +512,8 @@ try {
               await page.keyboard.press("Enter");
               assert.equal(await fullValue.locator("pre").isVisible(), true);
               assert.equal(await fullValue.locator("pre").textContent(), claimPayload);
+              await fullValue.locator("pre").focus();
+              assert.equal(await page.evaluate(() => getSelection()?.toString()), claimPayload);
               assert.ok(
                 await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
               );
@@ -485,6 +521,7 @@ try {
                 path: resolve(output, `${engine}-${width}-${mode}-full-value.png`),
                 fullPage: true,
               });
+              await fullValue.locator("summary").focus();
               await page.keyboard.press("Enter");
               assert.equal(await fullValue.locator("pre").isVisible(), false);
               const actor = timeline.locator(".transaction-timeline-actor").first();

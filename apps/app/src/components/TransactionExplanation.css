@@ -51,6 +51,9 @@
   gap: 11px;
   margin: 0;
 }
+.explanation-meaning-grid {
+  display: contents;
+}
 .explanation-call-fields > div,
 .explanation-arguments > div {
   display: grid;
@@ -349,7 +352,7 @@
   margin-bottom: 14px;
 }
 .activity-explanation {
-  padding: 12px;
+  padding: 10px 12px;
   background: transparent;
   border-bottom: 0;
 }
@@ -364,7 +367,20 @@
 }
 .activity-explanation .explanation-call-fields,
 .activity-explanation .explanation-arguments {
-  gap: 6px;
+  gap: 3px;
+}
+.activity-explanation .explanation-meaning-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 18px;
+}
+.activity-explanation .explanation-meaning-grid > dl {
+  display: contents;
+}
+.activity-explanation .explanation-meaning-grid > dl > div {
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
 }
 .activity-explanation .explanation-call-fields > div,
 .activity-explanation .explanation-arguments > div {
@@ -377,7 +393,7 @@
   border: 0;
 }
 .activity-explanation .explanation-decoding-information {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 .activity-explanation .explanation-decoding-information > summary,
 .activity-explanation .explanation-encoded-calls > summary {
@@ -390,22 +406,10 @@
 }
 .activity-explanation .explanation-evidence,
 .activity-explanation .explanation-issues {
-  margin: 8px 0;
+  margin: 5px 0;
 }
-@container (min-width: 620px) {
-  .activity-explanation {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    gap: 0 24px;
-  }
-  .activity-explanation > .explanation-arguments {
-    grid-column: 2;
-    grid-row: 2;
-    margin-top: 0;
-  }
-  .activity-explanation > :not(.explanation-call-fields, .explanation-arguments) {
-    grid-column: 1 / -1;
-  }
+.activity-explanation code {
+  user-select: all;
 }
 @media (max-width: 600px) {
   .compact-explanation {
@@ -416,6 +420,11 @@
   }
   .activity-explanation .explanation-heading {
     display: flex;
+  }
+}
+@container (max-width: 620px) {
+  .activity-explanation .explanation-meaning-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @container (max-width: 360px) {

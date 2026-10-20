@@ -337,6 +337,8 @@ jobs:
         run: pnpm exec turbo run build --filter=@safu/service --filter=@safu/contracts --cache local:rw
       - name: Install the pinned browsers
         run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Verify optional-read error correlation
+        run: pnpm exec tsx --test scripts/smoke-optional-error-ledger.test.ts
       - name: Run app:smoke
         run: pnpm app:smoke
       - name: Compose and import mixed batches with bounded context-safe editors

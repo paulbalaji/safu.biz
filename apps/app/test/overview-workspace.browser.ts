@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Locator, type Page } from "playwright";
+import { chromium, webkit, type Locator, type Page, type Request } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { tokenDiscoveryResponseSchema } from "@safu/core/token-discovery";
@@ -23,9 +23,12 @@ assert.ok(
 );
 await mkdir(output, { recursive: true });
 const safe = getAddress(numberToHex(100, { size: 20 }));
-const tokens = Array.from({ length: 8 }, (_, index) =>
-  getAddress(numberToHex(index + 1, { size: 20 })),
-);
+const otherSafe = getAddress(numberToHex(200, { size: 20 }));
+const hyper = getAddress("0x93A2Db22B7c736B341C32Ff666307F4a9ED910F5");
+const tokens = [
+  hyper,
+  ...Array.from({ length: 7 }, (_, index) => getAddress(numberToHex(index + 1, { size: 20 }))),
+];
 const first = tokens[0];
 const second = tokens[1];
 const third = tokens[2];
@@ -167,6 +170,19 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
     await action(value);
   }, Promise.resolve());
 }
+async function boundedWait<T>(promise: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), 8_000);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 try {
   await serial(nativeModes, async (nativeMode) => {
     serveWalletProbe = ["counterparty", "ordering"].includes(nativeMode);
@@ -187,6 +203,16 @@ try {
                 ? [390]
                 : [320, 390, 768, 1280];
         await serial(widths, async (width) => {
+          const logoRecovery = nativeMode === "zero" && width === 1280;
+          let failEthereumLogo = logoRecovery;
+          let markLogoSafeRouteStarted = () => {};
+          let releaseLogoSafe = () => {};
+          const logoSafeRouteStarted = new Promise<void>((done) => {
+            markLogoSafeRouteStarted = done;
+          });
+          const logoSafeRelease = new Promise<void>((done) => {
+            releaseLogoSafe = done;
+          });
           const clockNow = nativeMode === "counterparty" ? Date.now() : fixtureNow;
           const submittedAt = new Date(clockNow - 120_000).toISOString();
           const queuedProposal = orderingProposals[2];
@@ -283,6 +309,8 @@ try {
               warning,
               hash,
               activity,
+              logoRecovery: testLogoRecovery,
+              recoverySafe,
             }) => {
               if (location.origin !== expectedOrigin) return;
               document.addEventListener(
@@ -336,7 +364,12 @@ try {
                 "safu.saved-safes.v1",
                 JSON.stringify({
                   schemaVersion: "safu.saved-safes.v1",
-                  safes: [{ chainId: 1, safe: selectedSafe, name }],
+                  safes: [
+                    { chainId: 1, safe: selectedSafe, name },
+                    ...(testLogoRecovery
+                      ? [{ chainId: 8453, safe: recoverySafe, name: "Base recovery" }]
+                      : []),
+                  ],
                 }),
               );
               localStorage.setItem(
@@ -368,11 +401,15 @@ try {
               warning: nativeMode === "warning",
               hash: proposal.safeTxHash,
               activity: nativeMode === "ordering" ? orderingActivity : undefined,
+              logoRecovery,
+              recoverySafe: otherSafe,
             },
           );
           await context.route("**/*", async (route) => {
             const url = new URL(route.request().url());
             assert.equal(url.origin, origin, "No external fetches or wallets");
+            if (logoRecovery && failEthereumLogo && url.pathname === "/logos/chains/ethereum.svg")
+              return route.fulfill({ status: 404, body: "" });
             if (!url.pathname.startsWith("/api/")) return route.continue();
             reads.push(url.pathname);
             if (url.pathname === "/api/chains")
@@ -386,14 +423,31 @@ try {
                       nativeCurrencySymbol: "ETH",
                       nativeCurrencyDecimals: 18,
                     },
+                    ...(logoRecovery
+                      ? [
+                          {
+                            chainId: 8453,
+                            name: "Base",
+                            nativeCurrencySymbol: "ETH",
+                            nativeCurrencyDecimals: 18,
+                          },
+                        ]
+                      : []),
                   ],
                 },
               });
-            if (url.pathname === "/api/safe")
+            const requestedChain = Number(url.searchParams.get("chainId") ?? "1");
+            const requestedSafe = url.searchParams.get("address") ?? safe;
+            if (url.pathname === "/api/safe") {
+              if (logoRecovery && requestedChain === 8453) {
+                markLogoSafeRouteStarted();
+                await logoSafeRelease;
+                return route.abort("aborted");
+              }
               return route.fulfill({
                 json: {
-                  chainId: 1,
-                  safe,
+                  chainId: requestedChain,
+                  safe: requestedSafe,
                   version: "1.5.0",
                   nonce: "7",
                   blockNumber: "123",
@@ -406,9 +460,15 @@ try {
                   threshold: nativeMode === "long" ? 3 : 1,
                 },
               });
+            }
             if (url.pathname === "/api/balance")
               return route.fulfill({
-                json: { chainId: 1, safe, balance: nativeBalance, blockNumber: "123" },
+                json: {
+                  chainId: requestedChain,
+                  safe: requestedSafe,
+                  balance: nativeBalance,
+                  blockNumber: "123",
+                },
               });
             if (url.pathname === "/api/token") {
               const token = url.searchParams.get("token");
@@ -422,14 +482,14 @@ try {
                   blockHash: `0x${"ab".repeat(32)}`,
                   balance: String((index + 1) * 1000000),
                   decimals: 6,
-                  symbol: `TOKEN${index + 1}`,
+                  symbol: index === 0 ? "HYPER" : `TOKEN${index + 1}`,
                 },
               });
             }
             if (url.pathname === "/api/asset-prices")
               return route.fulfill({
                 json: {
-                  chainId: 1,
+                  chainId: requestedChain,
                   source: "alchemy-prices-api",
                   retrievedAt: new Date(clockNow).toISOString(),
                   quotes: [
@@ -484,6 +544,8 @@ try {
               });
             }
             if (url.pathname === "/api/safe-import") {
+              if (requestedChain === 8453)
+                return route.fulfill({ status: 404, json: unsupportedSafeImportFixture(url) });
               const page = unsupportedSafeImportFixture(url);
               const pending = page.kind === "pending";
               const pendingRows =
@@ -753,10 +815,23 @@ try {
             )
             .waitFor();
           if (nativeMode !== "warning") {
-            const primaryRow = page
-              .locator(".overview-pending-row")
-              .filter({ hasText: "2 TOKEN1" });
+            const primaryRow = page.locator(".overview-pending-row").filter({ hasText: "2 HYPER" });
             await primaryRow.waitFor();
+            const hyperLogo = primaryRow.locator(
+              '.asset-logo img[src="/logos/tokens/hyper-ethereum.svg"]',
+            );
+            await hyperLogo.waitFor();
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                '.overview-pending-row .asset-logo img[src="/logos/tokens/hyper-ethereum.svg"]',
+              );
+              return image?.complete === true && image.naturalWidth > 0;
+            });
+            assert.equal(
+              await hyperLogo.getAttribute("alt"),
+              "",
+              "HYPER artwork is a loaded decorative image selected by exact chain and contract",
+            );
             if (nativeMode === "ordering")
               await page.locator(".overview-pending-row").nth(2).waitFor();
             await primaryRow.locator("time").filter({ hasText: "2m ago" }).waitFor();
@@ -799,6 +874,36 @@ try {
             await page.getByTestId("token-row").first().getAttribute("data-token"),
             tokens[6],
           );
+          const unknownLogo = page
+            .locator(`[data-testid="token-row"][data-token="${tokens[6]}"] .asset-logo`)
+            .first();
+          const unknownLogoBox = await unknownLogo.boundingBox();
+          assert(
+            unknownLogoBox && unknownLogoBox.width === 20 && unknownLogoBox.height === 20,
+            "Unknown assets retain the fixed logo slot",
+          );
+          assert.equal(
+            await unknownLogo.locator("img").count(),
+            0,
+            "An unknown contract never inherits artwork from its symbol",
+          );
+          const chainLogo = page
+            .getByTestId("safe-context")
+            .locator('.safe-context-chain .asset-logo img[src="/logos/chains/ethereum.svg"]');
+          await chainLogo.waitFor({ state: "attached" });
+          if (!logoRecovery) {
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                '[data-testid="safe-context"] .safe-context-chain .asset-logo img[src="/logos/chains/ethereum.svg"]',
+              );
+              return image?.complete === true && image.naturalWidth > 0;
+            });
+            assert.equal(
+              await chainLogo.getAttribute("alt"),
+              "",
+              "Ethereum chain artwork is loaded locally and remains decorative",
+            );
+          }
           await page.waitForFunction(
             () => !document.body.textContent?.includes("Importing transaction pages:"),
           );
@@ -1084,13 +1189,13 @@ try {
             const row = page.locator(".overview-pending-row");
             const counterparty = row.getByTestId("overview-counterparty");
             const identity = counterparty.locator(".overview-counterparty-identity");
+            const exactContext = counterparty.locator(".sr-only");
             const beforeContacts = [...reads];
             const shortAddress = `${safe.slice(0, 6)}…${safe.slice(-4)}`;
             await identity.filter({ hasText: shortAddress }).waitFor();
-            assert((await counterparty.getAttribute("title"))?.includes(`Decoded to: ${safe}`));
-            assert(
-              (await counterparty.getAttribute("title"))?.includes("contract behavior unverified"),
-            );
+            assert((await exactContext.textContent())?.includes(`Decoded to: ${safe}`));
+            assert((await exactContext.textContent())?.includes("contract behavior unverified"));
+            assert.equal(await counterparty.getAttribute("title"), null);
             assert.equal(await counterparty.locator(".contact-provenance").count(), 0);
             const longName = "Research Operations and Community Grants Treasury Recipients";
             const wrong = [
@@ -1118,12 +1223,10 @@ try {
             );
             await identity.filter({ hasText: longName }).waitFor();
             assert.equal(await counterparty.locator(".contact-provenance").textContent(), "Saved");
-            assert(
-              (await counterparty.getAttribute("title"))?.includes(`Saved contact: ${longName}`),
-            );
+            assert((await exactContext.textContent())?.includes(`Saved contact: ${longName}`));
             const contextBox = await counterparty.boundingBox();
             assert(contextBox && contextBox.height <= 20, "Long labels retain one context line");
-            assert((await row.textContent())?.includes("2 TOKEN1"));
+            assert((await row.textContent())?.includes("2 HYPER"));
             assert.deepEqual(reads, beforeContacts, "Local contact resolution adds no API work");
             await page.screenshot({
               path: `${output}/${engine.name()}-${width}-counterparty-long.png`,
@@ -1244,6 +1347,30 @@ try {
             await context.close();
             return;
           }
+          if (nativeMode === "zero") {
+            const primaryRow = page.locator(".overview-pending-row").first();
+            const queueLink = page.getByTestId("overview-open-transactions");
+            const backgroundBefore = await primaryRow.evaluate(
+              (element) => getComputedStyle(element).backgroundColor,
+            );
+            await primaryRow.hover();
+            await page.waitForTimeout(150);
+            const backgroundAfter = await primaryRow.evaluate(
+              (element) => getComputedStyle(element).backgroundColor,
+            );
+            assert.notEqual(backgroundAfter, backgroundBefore, "Pending cards expose hover state");
+            await queueLink.focus();
+            // macOS WebKit includes links in native traversal with Option+Tab.
+            await page.keyboard.press(engine === webkit ? "Alt+Shift+Tab" : "Shift+Tab");
+            assert.equal(
+              await primaryRow.evaluate(
+                (element) =>
+                  element === document.activeElement && element.matches(":focus-visible"),
+              ),
+              true,
+              "Pending cards expose native keyboard focus",
+            );
+          }
           await page.getByRole("link", { name: "View all assets" }).focus();
           const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
           assert.ok(
@@ -1294,6 +1421,92 @@ try {
           if (nativeMode !== "warning") {
             await page.locator(".overview-pending-row").click();
             await page.waitForURL(new RegExp(proposal.safeTxHash));
+          }
+          if (logoRecovery) {
+            const failedLogo = page
+              .getByTestId("safe-context")
+              .locator('.safe-context-chain .asset-logo img[src="/logos/chains/ethereum.svg"]');
+            await failedLogo.waitFor({ state: "attached" });
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                '[data-testid="safe-context"] .safe-context-chain .asset-logo img',
+              );
+              return image !== null && getComputedStyle(image).display === "none";
+            });
+            await failedLogo.evaluate((image) => Reflect.set(window, "__safuFailedLogo", image));
+            const beforeLogoSwitch = reads.length;
+            failEthereumLogo = false;
+            let primaryFailure: unknown;
+            let logoSafeAbort: Promise<{ request: Request } | { failure: unknown }> | undefined;
+            try {
+              await page.getByTestId("account-switcher").click();
+              const logoSafeRequest = page.waitForRequest((request) => {
+                const url = new URL(request.url());
+                return url.pathname === "/api/safe" && url.searchParams.get("chainId") === "8453";
+              });
+              const [heldSafeRequest] = await Promise.all([
+                logoSafeRequest,
+                page.locator('[data-testid="safe-picker-option"][data-chain-id="8453"]').click(),
+              ]);
+              await boundedWait(logoSafeRouteStarted, "Base Safe route did not enter within 8s");
+              logoSafeAbort = page
+                .waitForEvent("requestfailed", {
+                  predicate: (request) => request === heldSafeRequest,
+                  timeout: 8_000,
+                })
+                .then(
+                  (request) => ({ request }),
+                  (failure: unknown) => ({ failure }),
+                );
+              const recoveredLogo = page
+                .getByTestId("safe-context")
+                .locator('.safe-context-chain .asset-logo img[src="/logos/chains/base.svg"]');
+              await recoveredLogo.waitFor();
+              await page.waitForFunction(() => {
+                const image = document.querySelector<HTMLImageElement>(
+                  '[data-testid="safe-context"] .safe-context-chain .asset-logo img[src="/logos/chains/base.svg"]',
+                );
+                return image?.complete === true && image.naturalWidth > 0;
+              });
+              assert.equal(
+                await recoveredLogo.evaluate(
+                  (image) =>
+                    image instanceof HTMLImageElement &&
+                    image.complete &&
+                    image.naturalWidth > 0 &&
+                    getComputedStyle(image).display !== "none" &&
+                    Reflect.get(window, "__safuFailedLogo") !== image,
+                ),
+                true,
+                "A failed old identity cannot hide the next known logo",
+              );
+              assert.deepEqual(
+                reads.slice(beforeLogoSwitch),
+                ["/api/safe"],
+                "Logo recovery observes only the already-required selected-Safe read",
+              );
+              assert.deepEqual(walletCalls, [], "Logo recovery never requests a wallet");
+            } catch (failure) {
+              primaryFailure = failure;
+            } finally {
+              releaseLogoSafe();
+              if (logoSafeAbort) {
+                try {
+                  const settlement = await logoSafeAbort;
+                  const cleanupFailure =
+                    "failure" in settlement
+                      ? settlement.failure
+                      : settlement.request.failure() === null
+                        ? new Error("Held Base Safe request did not report an abort")
+                        : undefined;
+                  if (primaryFailure === undefined && cleanupFailure !== undefined)
+                    primaryFailure = cleanupFailure;
+                } catch (cleanupFailure) {
+                  if (primaryFailure === undefined) primaryFailure = cleanupFailure;
+                }
+              }
+            }
+            if (primaryFailure !== undefined) throw primaryFailure;
           }
           assert.deepEqual(errors, []);
           evidence.push({

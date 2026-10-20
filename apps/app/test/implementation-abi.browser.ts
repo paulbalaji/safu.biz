@@ -40,6 +40,7 @@ import {
   hostileLabel,
   calldata,
   longCalldata,
+  longValue,
   type Variant,
 } from "./implementation-abi-fixture.js";
 import { safeImportPageSchema } from "@safu/core/safe-import";
@@ -396,10 +397,11 @@ try {
   assert.match(await implementationResult().innerText(), /Dispatch unverified/);
   assert.equal((await implementationResult().innerText()).includes(target), false);
   assert.equal((await implementationResult().innerText()).includes(implementation), false);
+  // Inner value disclosures do not make this inline candidate a collapsed disclosure.
   assert.equal(
     await implementationResult()
       .getByTestId("implementation-abi-candidate")
-      .locator("summary")
+      .locator(":scope > summary")
       .count(),
     0,
   );
@@ -622,10 +624,11 @@ try {
   await revealDecodingOptions(implementationLookup());
   await implementationLookup().click();
   await implementationResult().waitFor();
+  // Inner value disclosures do not make this inline candidate a collapsed disclosure.
   assert.equal(
     await implementationResult()
       .getByTestId("implementation-abi-candidate")
-      .locator("summary")
+      .locator(":scope > summary")
       .count(),
     0,
   );
@@ -643,12 +646,33 @@ try {
     expectedProvenance.implementationAbi.abiDigest,
   ])
     assert.ok(provenanceText.includes(value));
-  assert.ok((await implementationResult().innerText()).includes("\\u202e"));
-  assert.equal((await implementationResult().innerText()).includes("\u202e"), false);
   const geometry: unknown[] = [];
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
     await page.setViewportSize({ width, height: 900 });
+    // The inline candidate stays visible; its long value is deliberately disclosed separately.
+    const valueDisclosure = implementationResult()
+      .getByTestId("implementation-abi-candidate")
+      .locator("details.decoded-argument-disclosure");
+    const valueSummary = valueDisclosure.locator(":scope > summary");
+    const valueText = valueDisclosure.locator("pre");
+    const readsBeforeValue = apiCalls.length;
+    assert.equal(await valueDisclosure.getAttribute("open"), null);
+    assert.equal(await valueText.isVisible(), false);
+    await valueSummary.focus();
+    await page.keyboard.press("Enter");
+    await valueText.waitFor({ state: "visible" });
+    const expectedValue = JSON.stringify(longValue).replace(/\u202e/g, "\\u202e");
+    assert.equal(await valueText.innerText(), expectedValue);
+    assert.ok((await implementationResult().innerText()).includes("\\u202e"));
+    assert.equal((await implementationResult().innerText()).includes("\u202e"), false);
+    await valueText.focus();
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), expectedValue);
+    assert.equal(
+      apiCalls.length,
+      readsBeforeValue,
+      "Disclosing and selecting values adds no reads",
+    );
     await revealDecodingOptions(implementationLookup());
     await implementationLookup().scrollIntoViewIfNeeded();
     assert.equal(
@@ -659,6 +683,10 @@ try {
       path: join(output, `implementation-provenance-${width}.png`),
       fullPage: true,
     });
+    await valueSummary.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await valueText.isVisible(), false);
+    assert.equal(apiCalls.length, readsBeforeValue, "Closing a value adds no reads");
     mode = "badslot";
     await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
@@ -682,10 +710,11 @@ try {
     await revealDecodingOptions(implementationLookup());
     await implementationLookup().click();
     await implementationResult().waitFor();
+    // Inner value disclosures do not make this inline candidate a collapsed disclosure.
     assert.equal(
       await implementationResult()
         .getByTestId("implementation-abi-candidate")
-        .locator("summary")
+        .locator(":scope > summary")
         .count(),
       0,
     );

@@ -190,6 +190,37 @@ try {
             await page.locator(".overview-pending-empty strong").textContent(),
             "Queue unavailable",
           );
+          const safeContext = page.getByTestId("safe-context");
+          const safeIcon = await safeContext.locator(".safe-icon").boundingBox();
+          const safeName = await safeContext.locator("h2").boundingBox();
+          const chainLogo = await safeContext
+            .locator(".safe-context-chain .asset-logo")
+            .boundingBox();
+          const addressCopy = safeContext.locator(".address-copy");
+          const addressCopyBox = await addressCopy.boundingBox();
+          const newTransactionBox = await page.getByTestId("new-transaction").boundingBox();
+          assert.equal(
+            await addressCopy.getAttribute("aria-label"),
+            `Copy Safe address ${safe.slice(0, 6)}…${safe.slice(-4)}. Full address ${safe}`,
+          );
+          assert(
+            safeIcon &&
+              safeName &&
+              chainLogo &&
+              addressCopyBox &&
+              newTransactionBox &&
+              addressCopyBox.height >= 44 &&
+              chainLogo.width === 20 &&
+              chainLogo.height === 20 &&
+              newTransactionBox.width >= 44 &&
+              newTransactionBox.height >= 44 &&
+              safeIcon.y < safeName.y + safeName.height &&
+              safeIcon.y + safeIcon.height > safeName.y &&
+              (width > 620 ||
+                Math.abs(safeIcon.y + safeIcon.height / 2 - (safeName.y + safeName.height / 2)) <=
+                  6),
+            `${engine.name()}/${width}: account identity stays aligned and copy remains a 44px target`,
+          );
           assert.equal(await page.locator(".account-nav-count").count(), 0);
           const initialReads = calls.length;
           const initialBookmarks = await page.evaluate(() =>

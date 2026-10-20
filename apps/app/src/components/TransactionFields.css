@@ -1,0 +1,66 @@
+.transaction-fields {
+  padding: 16px;
+}
+.transaction-fields .signed-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 14px;
+  margin: 9px 0 12px;
+}
+.transaction-fields .signed-fields > div {
+  padding: 8px 0;
+}
+.transaction-fields .signed-fields > .wide-field {
+  grid-column: span 2;
+}
+.transaction-fields .signed-fields dt {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.transaction-fields .signed-fields dd {
+  display: block;
+  line-height: 1.5;
+}
+.transaction-copy-value {
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.transaction-copy-value:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.transaction-field-meaning {
+  color: var(--muted);
+  font: 11px/1.4 var(--sans);
+  white-space: nowrap;
+}
+.transaction-fields .review-data-label {
+  margin-bottom: 6px;
+}
+.transaction-fields > textarea {
+  min-height: 58px;
+  font: 11px/1.5 var(--mono);
+}
+@media (max-width: 620px) {
+  .transaction-fields .signed-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .transaction-fields .signed-fields > .wide-field {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 360px) {
+  .transaction-fields {
+    padding: 12px;
+  }
+  .transaction-fields .signed-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-fields .signed-fields > .wide-field {
+    grid-column: auto;
+  }
+}

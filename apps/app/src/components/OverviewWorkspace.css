@@ -93,17 +93,26 @@
 }
 .overview-pending-list {
   margin-top: 12px;
+  margin-inline: -6px;
 }
 .overview-pending-row {
+  position: relative;
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) 16px;
   align-items: center;
   gap: 10px;
-  padding: 14px 4px;
-  border-top: 1px solid var(--line);
+  min-height: 64px;
+  padding: 12px 8px;
+  border-radius: var(--radius-control);
   text-decoration: none;
   color: inherit;
   transition: background 120ms ease;
+}
+.overview-pending-row + .overview-pending-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 8px auto;
+  border-top: 1px solid var(--line);
 }
 .overview-pending-row:hover,
 .overview-pending-row:focus-visible {
@@ -127,10 +136,22 @@
   font-size: 13px;
 }
 .overview-pending-headline {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 4px 10px;
+}
+.overview-pending-amount {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.overview-pending-amount > span {
+  min-width: 0;
 }
 .overview-pending-meaning > .overview-pending-context {
   display: flex;
@@ -214,9 +235,22 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
+    margin-inline: 0;
   }
   .overview-pending-row {
     grid-template-columns: 1fr 16px;
+    padding: 12px;
+    border: 1px solid var(--line);
+  }
+  .overview-pending-headline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview-pending-amount {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .overview-pending-row + .overview-pending-row::before {
+    display: none;
   }
   .overview-pending-nonce {
     grid-column: 1 / -1;
@@ -238,9 +272,23 @@
   }
   .overview-pending-list {
     display: block;
+    margin-inline: -6px;
   }
   .overview-pending-row {
-    grid-template-columns: 48px minmax(0, 1fr) 16px;
+    grid-template-columns: 44px minmax(0, 1fr) 16px;
+    gap: 8px;
+    padding: 10px 8px;
+    border: 0;
+  }
+  .overview-pending-headline {
+    grid-template-columns: minmax(0, 1fr) fit-content(65%);
+    column-gap: 8px;
+  }
+  .overview-pending-amount {
+    text-align: right;
+  }
+  .overview-pending-row + .overview-pending-row::before {
+    display: block;
   }
   .overview-pending-nonce {
     grid-column: auto;

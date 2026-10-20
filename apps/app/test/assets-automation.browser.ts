@@ -161,6 +161,7 @@ async function start(
         held: ReturnType<typeof gate>;
         started: ReturnType<typeof gate>;
         token?: string;
+        prices: boolean;
         count: number;
       }
     | undefined;
@@ -283,6 +284,7 @@ async function start(
       });
     if (url.pathname === "/api/asset-prices") {
       assert.ok(mode.startsWith("prices"), "Prices require the advertised service capability");
+      if (foregroundHold?.prices) await foregroundHold.held.promise;
       const requested = url.searchParams.getAll("token");
       assert.ok(requested.length <= 16);
       assert.equal(new Set(requested).size, requested.length);
@@ -427,10 +429,16 @@ async function start(
     },
     discoveryStarted: discoveryStarted.promise,
     releaseDiscovery: () => discoveryHeld.release(),
-    holdTokenReads(token?: string) {
+    holdTokenReads(token?: string, prices = false) {
       assert.equal(mode, "prices-foreground");
       assert.equal(foregroundHold, undefined);
-      const pending = { held: gate(), started: gate(), ...(token ? { token } : {}), count: 0 };
+      const pending = {
+        held: gate(),
+        started: gate(),
+        ...(token ? { token } : {}),
+        prices,
+        count: 0,
+      };
       foregroundHold = pending;
       return {
         started: pending.started.promise,
@@ -463,9 +471,7 @@ async function foregroundRefresh(browser: Browser, engine: string) {
       await page.getByTestId("native-asset-row").getByTestId("asset-usd-value").waitFor();
       await page.waitForFunction(() => {
         const rows = [...document.querySelectorAll("[data-testid=token-row]")];
-        return (
-          rows.length === 8 && rows.every((row) => !row.textContent?.includes("Reading token"))
-        );
+        return rows.length === 8 && rows.every((row) => row.getAttribute("aria-busy") === "false");
       });
       await frames(page);
       assert.equal(
@@ -515,10 +521,34 @@ async function foregroundRefresh(browser: Browser, engine: string) {
         mode === "expired"
           ? page.waitForResponse((response) => new URL(response.url()).pathname === "/api/balance")
           : Promise.resolve();
+      for (const pending of [prices, balance, ...reads]) void pending.catch(() => undefined);
+      const held = mode === "expired" ? fixture.holdTokenReads(undefined, true) : undefined;
       await page.evaluate(() => {
         Reflect.set(window, "__assetsHidden", false);
         document.dispatchEvent(new Event("visibilitychange"));
       });
+      if (held) {
+        await held.started;
+        await frames(page);
+        const retainedToken = page.locator(`[data-testid="token-row"][data-token="${first}"]`);
+        await retainedToken.getByTestId("token-balance").filter({ hasText: /^2$/ }).waitFor();
+        assert.equal(
+          await retainedToken.getByTestId("asset-usd-value").textContent(),
+          "$20.00",
+          "Same-Safe refresh retains the settled token quote while the fresh read is held",
+        );
+        assert.equal(
+          await retainedToken.getByTestId("send-token").isDisabled(),
+          true,
+          "Retained display evidence never makes the pending revision actionable",
+        );
+        assert.equal(
+          await page.getByText("Unavailable", { exact: true }).count(),
+          0,
+          "A held refresh does not flash settled values as unavailable",
+        );
+        held.release();
+      }
       await Promise.all([prices, balance, ...reads]);
       await frames(page);
       if (mode === "warm") {
@@ -580,9 +610,7 @@ async function foregroundCancellation(browser: Browser, engine: string) {
       await page.getByTestId("token-discovery-error").waitFor();
       await page.waitForFunction(() => {
         const rows = [...document.querySelectorAll("[data-testid=token-row]")];
-        return (
-          rows.length === 8 && rows.every((row) => !row.textContent?.includes("Reading token"))
-        );
+        return rows.length === 8 && rows.every((row) => row.getAttribute("aria-busy") === "false");
       });
       await frames(page);
       const before = fixture.reads().length;
@@ -637,7 +665,7 @@ async function foregroundCancellation(browser: Browser, engine: string) {
         });
         await page.waitForFunction(() =>
           [...document.querySelectorAll("[data-testid=token-row]")].every(
-            (row) => !row.textContent?.includes("Reading token"),
+            (row) => row.getAttribute("aria-busy") === "false",
           ),
         );
         await frames(page);
@@ -893,6 +921,13 @@ try {
             );
             await row.getByTestId("send-suggested-token").click();
             await page.getByTestId("transaction-to").fill(recipient);
+            const max = page.getByTestId("send-max");
+            assert.equal(await max.isEnabled(), true, "Max uses the current token observation");
+            await max.click();
+            assert.equal(
+              await page.getByTestId("transaction-value").inputValue(),
+              "1.234567890123456789",
+            );
             await page.getByTestId("transaction-value").fill("1.2");
             const beforeReview = fixture.reads().length;
             await page.getByTestId("compose-proposal").click();
@@ -1048,7 +1083,31 @@ try {
               assert.equal(fixture.maximum(), 2);
             } else if (mode === "held") {
               await fixture.twoStarted;
-              await page.getByTestId("token-suggestion").first().waitFor();
+              const heldRows = page.getByTestId("token-row");
+              await heldRows.first().waitFor();
+              assert.equal(await heldRows.count(), 8);
+              assert.equal(
+                await heldRows.evaluateAll((rows) =>
+                  rows.every((row) => row.getAttribute("aria-busy") === "true"),
+                ),
+                true,
+                "First-load rows remain neutral skeletons while the two-reader queue is held",
+              );
+              assert.equal(
+                await page.locator('[data-loading="Loading token balance"]').count(),
+                8,
+                "Every held first-load balance uses neutral loading geometry",
+              );
+              assert.equal(await page.getByText("Unavailable", { exact: true }).count(), 0);
+              assert.equal(
+                await page
+                  .getByTestId("send-token")
+                  .evaluateAll((buttons) =>
+                    buttons.every((button) => (button as HTMLButtonElement).disabled),
+                  ),
+                true,
+                "First-load skeletons cannot authorize token sends",
+              );
               await Promise.all([
                 page.waitForResponse((response) => {
                   const url = new URL(response.url());
@@ -1067,6 +1126,11 @@ try {
                 .getByTestId("token-discovery-status")
                 .filter({ hasText: "No additional assets found." })
                 .waitFor();
+              assert.equal(
+                await page.locator(`[data-token="${first}"]`).count(),
+                0,
+                "Switching to Safe B removes every held Safe A row before A settles",
+              );
               fixture.release();
               await frames(page);
               assert.equal(
@@ -1077,6 +1141,24 @@ try {
               );
               assert.equal(await page.getByTestId("token-row").count(), 0);
               assert.equal(await page.getByTestId("token-suggestion").count(), 0);
+              const heldDiscovery = fixture
+                .reads()
+                .filter((entry) => entry.path === "/api/token-discovery");
+              const transientDiscovery = heldDiscovery.filter((entry) => entry.safe === safe);
+              assert.equal(
+                heldDiscovery.filter((entry) => entry.safe === other).length,
+                1,
+                "The selected Safe B performs one witnessed discovery read",
+              );
+              assert.ok(
+                transientDiscovery.length <= 1,
+                "The transient Safe A starts at most one optional discovery before selection",
+              );
+              assert.equal(
+                heldDiscovery.length,
+                1 + transientDiscovery.length,
+                "Held selection starts discovery only for Safe B and the bounded transient Safe A",
+              );
             } else if (mode === "mismatch") {
               await suggestion(page, second)
                 .getByTestId("suggested-token-balance")
@@ -1151,7 +1233,19 @@ try {
               const nativeReadsBeforeRefresh = fixture
                 .reads()
                 .filter((entry) => entry.path === "/api/balance").length;
-              await page.getByTestId("refresh-tokens").click();
+              await Promise.all([
+                page.waitForResponse((response) => {
+                  const url = new URL(response.url());
+                  return (
+                    response.request().method() === "GET" &&
+                    response.status() === 200 &&
+                    url.pathname === "/api/token-discovery" &&
+                    url.searchParams.get("chainId") === "1" &&
+                    url.searchParams.get("safe") === safe
+                  );
+                }),
+                page.getByTestId("refresh-tokens").click(),
+              ]);
               await page.waitForFunction(
                 () =>
                   document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
@@ -1166,6 +1260,21 @@ try {
                 fixture.reads().filter((entry) => entry.path === "/api/balance").length,
                 nativeReadsBeforeRefresh + 1,
                 "The same explicit refresh updates the native holding once",
+              );
+              assert.equal(
+                fixture.reads().filter((entry) => entry.path === "/api/token-discovery").length,
+                3,
+                "Initial, expired and explicit refreshes each perform one discovery read",
+              );
+              assert.equal(
+                fixture.reads().filter((entry) => entry.path === "/api/balance").length,
+                2,
+                "Initial and explicit refreshes each perform one native balance read",
+              );
+              assert.equal(
+                fixture.reads().filter((entry) => entry.path === "/api/token").length,
+                12,
+                "Initial, expired and explicit refreshes each perform four token reads",
               );
             }
             results.push({
@@ -1200,9 +1309,9 @@ try {
             );
             await page
               .getByTestId("portfolio-usd-value")
-              .filter({ hasText: "Loading assets…" })
+              .locator('[data-loading="Loading portfolio"]')
               .waitFor();
-            await page.getByText("Asset discovery in progress", { exact: true }).waitFor();
+            await page.locator('[data-loading="Refreshing assets"]').waitFor();
             const nativePriceResponse = page.waitForResponse((response) => {
               const url = new URL(response.url());
               return (
@@ -1225,6 +1334,11 @@ try {
             await page.getByText("Asset discovery unavailable", { exact: true }).waitFor();
             await nativePriceResponse;
             await frames(page);
+            assert.equal(
+              await page.locator("[data-loading]").count(),
+              0,
+              "A settled discovery failure replaces first-load skeletons with the real failure",
+            );
             assert.notEqual(
               (await page.getByTestId("portfolio-usd-value").textContent())?.trim(),
               "$0.00",
@@ -1286,9 +1400,14 @@ try {
               recoveredSuggestions.map(async ([token, balance]) => {
                 const row = suggestion(page, token);
                 assert.equal(await row.count(), 1, `Recovery renders suggestion ${token} once`);
-                await row
-                  .getByText("Reading token…", { exact: true })
-                  .waitFor({ state: "detached" });
+                await row.waitFor({ state: "attached" });
+                await page.waitForFunction(
+                  (address) =>
+                    document
+                      .querySelector(`[data-testid="token-suggestion"][data-token="${address}"]`)
+                      ?.getAttribute("aria-busy") === "false",
+                  token,
+                );
                 const balanceNode = row.getByTestId("suggested-token-balance");
                 // Mobile previews intentionally hide later rows; settlement still occurs in the DOM.
                 await balanceNode.filter({ hasText: balance }).waitFor({ state: "attached" });
@@ -1297,11 +1416,7 @@ try {
                   balance,
                   `Recovered suggestion ${token} shows the exact primary balance`,
                 );
-                assert.equal(
-                  await row.getByText("Reading token…", { exact: true }).count(),
-                  0,
-                  `Recovered suggestion ${token} has settled`,
-                );
+                assert.equal(await row.getAttribute("aria-busy"), "false");
               }),
             );
             await frames(page);
@@ -1458,11 +1573,24 @@ try {
     8,
     "Each engine's four explicit transfer Reviews perform one witnessed fresh account read",
   );
+  const legacyLedger = ledger.filter(
+    (entry) => !entry.name.includes("-prices") && !explicitReviewRefreshes.has(entry),
+  );
+  const transientHeldDiscoveries = legacyLedger.filter(
+    (entry) =>
+      ["chromium-held", "webkit-held"].includes(entry.name) &&
+      entry.method === "GET" &&
+      entry.path === "/api/token-discovery" &&
+      entry.safe === safe,
+  );
+  assert.ok(
+    transientHeldDiscoveries.length <= 2,
+    "Each engine starts at most one optional discovery for the transient Safe A selection",
+  );
   assert.equal(
-    ledger.filter((entry) => !entry.name.includes("-prices") && !explicitReviewRefreshes.has(entry))
-      .length,
-    242,
-    "The original 20-case asset-read ledger remains unchanged outside explicit Review refreshes",
+    legacyLedger.length - transientHeldDiscoveries.length,
+    240,
+    "The required 20-case asset-read ledger is exact after attributed transient Safe A starts",
   );
   assert.equal(
     ledger.filter((entry) => !entry.name.includes("-prices") && entry.path === "/api/asset-prices")

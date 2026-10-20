@@ -120,6 +120,7 @@ describe("compact canonical transaction summaries", () => {
     expect(summarizeTransaction(input, { tokens: [metadata] })).toMatchObject({
       title: "Token transfer",
       amount: "1.2345 LOCAL",
+      assetIdentity: { kind: "token", chainId: 31337, token },
       target: token,
       secondary: `To ${recipient}`,
       counterparty: { address: recipient, role: "recipient", basis: "calldata" },
@@ -147,15 +148,23 @@ describe("compact canonical transaction summaries", () => {
     [metadata, { ...metadata, decimals: 6 }],
     Array.from({ length: 33 }, () => metadata),
   ])("does not use missing, conflicting, foreign or over-budget metadata", (...tokens) => {
-    expect(summarizeTransaction(proposal(transfer()), { tokens }).amount).toBe(
-      "1234567890123456789 token base units",
-    );
+    expect(summarizeTransaction(proposal(transfer()), { tokens })).toMatchObject({
+      amount: "1234567890123456789 token base units",
+      assetIdentity: { kind: "token", chainId: 31337, token },
+    });
   });
   it("keeps symbols optional without fabricating an asset name", () => {
     expect(
       summarizeTransaction(proposal(transfer()), { tokens: [{ ...metadata, symbol: null }] })
         .amount,
     ).toBe("1.2345 tokens");
+  });
+  it("binds token identity to the canonical target instead of a spoofed symbol", () => {
+    expect(
+      summarizeTransaction(proposal(transfer()), {
+        tokens: [{ ...metadata, symbol: "HYPER" }],
+      }).assetIdentity,
+    ).toEqual({ kind: "token", chainId: 31337, token });
   });
   it("retains approve and transferFrom fungible/nonfungible ambiguity despite metadata", () => {
     const approve = encodeFunctionData({
@@ -248,6 +257,7 @@ describe("compact canonical transaction summaries", () => {
     ).toMatchObject({
       title: "Native transfer",
       amount: "1 ETH",
+      assetIdentity: { kind: "native", chainId: 31337 },
       counterparty: { address: token, role: "recipient", basis: "transaction" },
     });
     expect(summarizeTransaction(proposal()).counterparty).toEqual({
@@ -274,6 +284,7 @@ describe("compact canonical transaction summaries", () => {
       counterparty: { address: token, role: "target", basis: "delegatecall" },
     });
     expect(result.qualifiers).toContain("Raw value is not forwarded");
+    expect(result.assetIdentity).toBeUndefined();
   });
   it("counts independently encoded packed batch calls without asserting a verified batcher", () => {
     const packed = encodePacked(
@@ -311,6 +322,7 @@ describe("compact canonical transaction summaries", () => {
       counterparty: { address: token, role: "target", basis: "transaction" },
     });
     expect(incomplete.qualifiers).toContain("Incomplete or malformed calldata");
+    expect(incomplete.assetIdentity).toBeUndefined();
     expect(
       summarizeTransaction({ ...proposal(transfer()), safeTxHash: `0x${"ff".repeat(32)}` }),
     ).toEqual({ title: "Transaction", qualifiers: ["Invalid proposal"], status: "invalid" });

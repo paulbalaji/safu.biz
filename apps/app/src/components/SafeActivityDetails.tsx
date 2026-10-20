@@ -16,7 +16,7 @@ import {
 import { summarizeTransactionAnalysis } from "../transaction-summary.js";
 import { TransactionIntentActions } from "./TransactionIntentActions.js";
 import { TransactionExplanation } from "./TransactionExplanation.js";
-import { TransactionFields } from "./TransactionFields.js";
+import { selectExactValue, TransactionFields } from "./TransactionFields.js";
 import "./SafeActivityDetails.css";
 
 export function SafeActivityDetails({
@@ -126,15 +126,42 @@ export function SafeActivityDetails({
         <dl className="safe-activity-details-context">
           <div>
             <dt>Chain ID</dt>
-            <dd data-testid="activity-details-chain">{proposal.chainId}</dd>
+            <dd data-testid="activity-details-chain">
+              <code
+                tabIndex={0}
+                aria-label="Chain ID. Select exact value to copy."
+                onFocus={(event) => selectExactValue(event.currentTarget)}
+                onClick={(event) => selectExactValue(event.currentTarget)}
+              >
+                {proposal.chainId}
+              </code>
+            </dd>
           </div>
           <div>
             <dt>Safe</dt>
-            <dd data-testid="activity-details-safe">{proposal.safe}</dd>
+            <dd data-testid="activity-details-safe">
+              <code
+                tabIndex={0}
+                aria-label="Safe address. Select exact value to copy."
+                onFocus={(event) => selectExactValue(event.currentTarget)}
+                onClick={(event) => selectExactValue(event.currentTarget)}
+              >
+                {proposal.safe}
+              </code>
+            </dd>
           </div>
           <div>
-            <dt>Stored Safe transaction hash</dt>
-            <dd data-testid="activity-details-hash">{proposal.safeTxHash}</dd>
+            <dt>Safe tx hash</dt>
+            <dd data-testid="activity-details-hash">
+              <code
+                tabIndex={0}
+                aria-label="Stored Safe transaction hash. Select exact value to copy."
+                onFocus={(event) => selectExactValue(event.currentTarget)}
+                onClick={(event) => selectExactValue(event.currentTarget)}
+              >
+                {proposal.safeTxHash}
+              </code>
+            </dd>
           </div>
         </dl>
         <TransactionFields proposal={proposal} showDelegateWarning={false} />

@@ -120,6 +120,52 @@ describe("contract form review evidence boundary", () => {
     expect(next.arguments[1]?.value).toBe(value);
     expect(next.data).not.toContain("\\u202e");
   });
+  it("uses the same exact-value disclosures for a frozen ABI's named address and bytes", () => {
+    const seed = contractAbiEvidenceSchema.parse({
+      ...evidence,
+      ...normalizeContractAbi([
+        {
+          type: "function",
+          name: "claimRewards",
+          inputs: [
+            { name: "account", type: "address" },
+            { name: "payload", type: "bytes" },
+          ],
+        },
+      ]),
+    });
+    const payload = `0x${"ab".repeat(128)}`;
+    const next = encodeContractCall(
+      {
+        chainId: 31337,
+        address: target,
+        signature: "claimRewards(address,bytes)",
+        values: [safe, payload],
+      },
+      seed,
+    );
+    const nextProposal = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, data: next.data },
+    });
+    const markup = renderToStaticMarkup(
+      <ContractAbiCandidates
+        chainId={31337}
+        proposalHash={nextProposal.safeTxHash}
+        call={decodeProposal(nextProposal).root}
+        frozenEvidence={next.evidence}
+      />,
+    );
+    expect(markup).toContain(`aria-label="Show full address for ${safe}"`);
+    expect(markup).toContain(`>${safe}</pre>`);
+    expect(markup).toContain(">account <code>address</code>");
+    expect(markup).toContain("128 bytes · Show full value");
+    expect(markup).toContain(`>${payload}</pre>`);
+    expect(markup).toContain('<details class="decoded-argument-disclosure intent-argument-value">');
+    expect(markup).not.toContain('data-testid="lookup-contract-abi"');
+    expect(markup).toContain("not its behavior or the transaction");
+  });
   it("locally decodes the composed calldata from frozen evidence without requiring another lookup", () => {
     const markup = renderSeed(encoded.evidence);
     expect(markup).toContain('data-testid="contract-abi-result"');

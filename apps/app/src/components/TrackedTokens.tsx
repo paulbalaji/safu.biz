@@ -33,14 +33,20 @@ import {
   updateTrackedTokens,
 } from "../tracked-tokens.js";
 import { useContacts } from "../contacts-context.js";
-import { tokenSuggestions, useAssetTokenReads, useAssetsVisible } from "../assets-automation.js";
+import {
+  tokenSuggestions,
+  useAssetTokenReadState,
+  useAssetsVisible,
+} from "../assets-automation.js";
 import {
   summarizePortfolio,
   type AssetDiscoveryCoverage,
   type PortfolioSummary,
 } from "../portfolio-summary.js";
-import "./TrackedTokens.css";
+import { NativeAssetLogo, TokenLogo } from "./AssetLogo.js";
+import { LoadingPlaceholder } from "./LoadingPlaceholder.js";
 import { TokenDiscovery } from "./TokenDiscovery.js";
+import "./TrackedTokens.css";
 
 export type TokenResult = { snapshot: SafeTokenSnapshot } | { unavailable: string };
 /** Only settled display observations for the current Safe; never authority or persisted metadata. */
@@ -129,7 +135,9 @@ export function TrackedTokens({
   onTokenResults?(results: TokenReadCache["results"]): void;
   assetsRevision?: number;
   active?: boolean;
-  renderSummary?: ((summary: PortfolioSummary) => ReactNode) | undefined;
+  renderSummary?:
+    | ((summary: PortfolioSummary, state: { refreshing: boolean }) => ReactNode)
+    | undefined;
   renderAside?: ((snapshots: readonly SafeTokenSnapshot[]) => ReactNode) | undefined;
   previewLimit?: number | undefined;
   assetsLink?: ReactNode;
@@ -137,7 +145,7 @@ export function TrackedTokens({
     | {
         snapshot?: SafeBalanceSnapshot | undefined;
         currency: NativeCurrency;
-        status: "loading" | "ready" | "unavailable";
+        status: "loading" | "refreshing" | "ready" | "unavailable";
         onSend(): void;
         onRefresh?(): void;
       }
@@ -166,7 +174,7 @@ export function TrackedTokens({
   const pageVisible = useAssetsVisible();
   const visible = active && pageVisible;
   const nativeSnapshot =
-    nativeAsset?.status === "ready" &&
+    (nativeAsset?.status === "ready" || nativeAsset?.status === "refreshing") &&
     nativeAsset.snapshot?.chainId === safe.chainId &&
     nativeAsset.snapshot.safe === safe.safe
       ? nativeAsset.snapshot
@@ -202,7 +210,10 @@ export function TrackedTokens({
       setDiscovered((current) => ({
         scope,
         revision,
-        candidates,
+        candidates:
+          candidates.length === 0 && current.scope === scope && current.revision !== revision
+            ? current.candidates
+            : candidates,
         coverage:
           current.scope === scope && current.revision === revision ? current.coverage : "pending",
       }));
@@ -221,8 +232,9 @@ export function TrackedTokens({
     },
     [scope, revision],
   );
-  const currentDiscovery = discovered.scope === scope && discovered.revision === revision;
-  const candidates = currentDiscovery ? discovered.candidates : [];
+  const matchingDiscoveryScope = discovered.scope === scope;
+  const currentDiscovery = matchingDiscoveryScope && discovered.revision === revision;
+  const candidates = matchingDiscoveryScope ? discovered.candidates : [];
   const discoveryCoverage = currentDiscovery ? discovered.coverage : "pending";
   const candidateAddresses = candidates
     .filter((candidate) => !hidden.includes(candidate.token))
@@ -240,7 +252,7 @@ export function TrackedTokens({
     }
     return [...unique.values()];
   }, [tokens, candidateAddresses, safe.chainId, safe.safe]);
-  const results = useAssetTokenReads(
+  const tokenReads = useAssetTokenReadState(
     visible ? observedTokens : transactionTokens,
     scope,
     revision,
@@ -257,9 +269,17 @@ export function TrackedTokens({
     !disabled && visible && (tokens.length > 0 || discoveryCoverage !== "pending"),
     revision,
   );
+  const results = tokenReads.results;
+  const displayResults = tokenReads.displayResults;
+  const assetsRefreshing =
+    discoveryCoverage === "pending" ||
+    tokenReads.refreshing ||
+    prices.refreshing ||
+    nativeAsset?.status === "loading" ||
+    nativeAsset?.status === "refreshing";
 
-  const snapshots = observedTokens.flatMap((entry) => {
-    const result = results[entry.token];
+  const displaySnapshots = observedTokens.flatMap((entry) => {
+    const result = displayResults[entry.token];
     return result && "snapshot" in result ? [result.snapshot] : [];
   });
   const portfolio = summarizePortfolio({
@@ -275,9 +295,9 @@ export function TrackedTokens({
       : {}),
     tokens: observedTokens.map((entry) => ({
       token: entry.token,
-      snapshot: snapshots.find((snapshot) => snapshot.token === entry.token),
+      snapshot: displaySnapshots.find((snapshot) => snapshot.token === entry.token),
     })),
-    prices: { chainId: safe.chainId, quotes: prices },
+    prices: { chainId: safe.chainId, quotes: prices.quotes },
   });
   const preview = previewLimit !== undefined;
   const allAssets: (SafeTokenReference | null)[] = [
@@ -340,10 +360,16 @@ export function TrackedTokens({
   }
   const nativeRows = nativeAsset ? (
     <>
-      <tr data-testid="native-asset-row">
+      <tr
+        data-testid="native-asset-row"
+        aria-busy={nativeAsset.status === "loading" || nativeAsset.status === "refreshing"}
+      >
         <td>
           <div className="tracked-token-identity">
-            <strong>{nativeAsset.currency.nativeCurrencySymbol}</strong>
+            <span className="tracked-token-name">
+              <NativeAssetLogo chainId={safe.chainId} />
+              <strong>{nativeAsset.currency.nativeCurrencySymbol}</strong>
+            </span>
             <button
               className="text-button tracked-token-details-trigger"
               type="button"
@@ -362,17 +388,19 @@ export function TrackedTokens({
             className={`tracked-token-balance${nativeSnapshot ? "" : " token-balance-status"}`}
             data-testid="native-asset-balance"
           >
-            {nativeSnapshot
-              ? `${assetBalanceLabel(nativeSnapshot.balance, nativeAsset.currency.nativeCurrencyDecimals)} ${nativeAsset.currency.nativeCurrencySymbol}`
-              : nativeAsset.status === "loading"
-                ? "Loading…"
-                : "Unavailable"}
+            {nativeSnapshot ? (
+              `${assetBalanceLabel(nativeSnapshot.balance, nativeAsset.currency.nativeCurrencyDecimals)} ${nativeAsset.currency.nativeCurrencySymbol}`
+            ) : nativeAsset.status === "loading" || nativeAsset.status === "refreshing" ? (
+              <LoadingPlaceholder label="Loading native balance" shape="compact" />
+            ) : (
+              "Unavailable"
+            )}
           </div>
           {nativeSnapshot && (
             <AssetFiat
               balance={nativeSnapshot.balance}
               decimals={nativeAsset.currency.nativeCurrencyDecimals}
-              quote={prices.find((quote) => quote.token === null)}
+              quote={prices.quotes.find((quote) => quote.token === null)}
             />
           )}
         </td>
@@ -383,7 +411,7 @@ export function TrackedTokens({
               type="button"
               data-testid="send-native-asset"
               aria-label={`Send ${nativeAsset.currency.nativeCurrencySymbol}`}
-              disabled={disabled || !visible}
+              disabled={disabled || !visible || nativeAsset.status !== "ready"}
               onClick={nativeAsset.onSend}
             >
               Send <Icon name="arrowUpRight" />
@@ -413,7 +441,13 @@ export function TrackedTokens({
                 </details>
               </>
             ) : (
-              <p>{nativeAsset.status === "loading" ? "Reading balance…" : "Balance unavailable"}</p>
+              <p>
+                {nativeAsset.status === "loading" || nativeAsset.status === "refreshing" ? (
+                  <LoadingPlaceholder label="Loading native balance" shape="line" />
+                ) : (
+                  "Balance unavailable"
+                )}
+              </p>
             )}
           </div>
         </td>
@@ -422,9 +456,10 @@ export function TrackedTokens({
   ) : null;
   const holdings = (
     <section
-      className={`tracked-tokens${preview ? " overview-holdings" : ""}`}
+      className={`tracked-tokens${preview ? " overview-holdings" : ""}${assetsRefreshing ? " assets-refreshing" : ""}`}
       data-testid="tracked-tokens"
       aria-labelledby="tracked-token-heading"
+      aria-busy={assetsRefreshing}
     >
       <div className="tracked-token-heading">
         <div>
@@ -534,7 +569,11 @@ export function TrackedTokens({
                 if (entry === null) return <Fragment key="native">{nativeRows}</Fragment>;
 
                 const result = results[entry.token];
-                const snapshot = result && "snapshot" in result ? result.snapshot : undefined;
+                const displayResult = displayResults[entry.token];
+                const snapshot =
+                  displayResult && "snapshot" in displayResult ? displayResult.snapshot : undefined;
+                const currentSnapshot =
+                  result && "snapshot" in result ? result.snapshot : undefined;
                 const usable =
                   snapshot?.balance !== null &&
                   snapshot?.decimals !== null &&
@@ -549,12 +588,16 @@ export function TrackedTokens({
                     <tr
                       data-testid={tracked ? "token-row" : "token-suggestion"}
                       data-token={entry.token}
+                      aria-busy={result === undefined}
                     >
                       <td>
                         <div className="tracked-token-identity">
-                          <strong data-testid={tracked ? undefined : "token-suggestion-symbol"}>
-                            {symbol}
-                          </strong>
+                          <span className="tracked-token-name">
+                            <TokenLogo chainId={safe.chainId} token={entry.token} />
+                            <strong data-testid={tracked ? undefined : "token-suggestion-symbol"}>
+                              {symbol}
+                            </strong>
+                          </span>
                           <button
                             className="text-button tracked-token-details-trigger"
                             type="button"
@@ -570,9 +613,11 @@ export function TrackedTokens({
                           </button>
                           {!snapshot && (
                             <span className="tracked-token-observed">
-                              {result && "unavailable" in result
-                                ? result.unavailable
-                                : "Reading token…"}
+                              {displayResult && "unavailable" in displayResult ? (
+                                displayResult.unavailable
+                              ) : (
+                                <LoadingPlaceholder label="Loading token" shape="compact" />
+                              )}
                             </span>
                           )}
                         </div>
@@ -582,18 +627,20 @@ export function TrackedTokens({
                           className={`tracked-token-balance${usable ? "" : " token-balance-status"}`}
                           data-testid={tracked ? "token-balance" : "suggested-token-balance"}
                         >
-                          {snapshot && snapshot.balance !== null && snapshot.decimals !== null
-                            ? assetBalanceLabel(snapshot.balance, snapshot.decimals)
-                            : result
-                              ? "Unavailable"
-                              : "Loading…"}
+                          {snapshot && snapshot.balance !== null && snapshot.decimals !== null ? (
+                            assetBalanceLabel(snapshot.balance, snapshot.decimals)
+                          ) : displayResult ? (
+                            "Unavailable"
+                          ) : (
+                            <LoadingPlaceholder label="Loading token balance" shape="compact" />
+                          )}
                           {snapshot && !usable && <small>Balance or decimals unavailable.</small>}
                         </div>
                         {snapshot && snapshot.balance !== null && snapshot.decimals !== null && (
                           <AssetFiat
                             balance={snapshot.balance}
                             decimals={snapshot.decimals}
-                            quote={prices.find((quote) => quote.token === entry.token)}
+                            quote={prices.quotes.find((quote) => quote.token === entry.token)}
                           />
                         )}
                       </td>
@@ -604,9 +651,11 @@ export function TrackedTokens({
                             type="button"
                             data-testid={tracked ? "send-token" : "send-suggested-token"}
                             aria-label={`Send ${snapshot?.symbol ?? "token"} ${entry.token}`}
-                            disabled={disabled || !visible || !usable}
+                            disabled={
+                              disabled || !visible || !usable || currentSnapshot === undefined
+                            }
                             onClick={() => {
-                              if (snapshot && usable) onSend(snapshot);
+                              if (currentSnapshot && usable) onSend(currentSnapshot);
                             }}
                           >
                             Send <Icon name="arrowUpRight" />
@@ -737,8 +786,8 @@ export function TrackedTokens({
   );
   return (
     <div className={preview ? "overview-workspace" : "assets-workspace"}>
-      {renderSummary?.(portfolio)}
-      {renderAside?.(snapshots)}
+      {renderSummary?.(portfolio, { refreshing: assetsRefreshing })}
+      {renderAside?.(displaySnapshots)}
       {holdings}
     </div>
   );

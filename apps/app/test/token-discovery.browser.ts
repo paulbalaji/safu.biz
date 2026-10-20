@@ -124,9 +124,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
   async function observationsSettled(page: Page) {
     await page.waitForFunction(() =>
       Array.from(document.querySelectorAll('[data-testid="token-suggestion"]')).every(
-        (element) =>
-          element.querySelector('[data-testid="suggested-token-balance"]')?.textContent !==
-          "Loading…",
+        (element) => element.getAttribute("aria-busy") === "false",
       ),
     );
   }
@@ -461,7 +459,7 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
     await full.page.getByTestId("token-row").nth(7).waitFor();
     await full.page.waitForFunction(() =>
       Array.from(document.querySelectorAll('[data-testid="token-row"]')).every(
-        (element) => !element.textContent?.includes("Reading token…"),
+        (element) => element.getAttribute("aria-busy") === "false",
       ),
     );
     await observationsSettled(full.page);

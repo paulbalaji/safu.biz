@@ -502,6 +502,11 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
     await page.getByTestId("safe-context").waitFor();
     if (scenario === "preflight-clear" && holder) {
       await page.getByTestId("retained-transaction-loading").waitFor();
+      await page.waitForFunction(async () => {
+        for (const lock of (await navigator.locks.query()).pending ?? [])
+          if (lock.name === "safu.safe-activity") return true;
+        return false;
+      });
       const queued = await holder.evaluate(
         async () =>
           (await navigator.locks.query()).pending?.filter(

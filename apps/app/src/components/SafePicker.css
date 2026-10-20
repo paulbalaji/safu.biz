@@ -84,6 +84,15 @@
 .safe-picker-description {
   min-width: 0;
 }
+.safe-picker-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.safe-picker-account > .safe-picker-description {
+  margin: 0;
+}
 .safe-picker-description strong,
 .safe-picker-description small,
 .safe-picker-description code {
