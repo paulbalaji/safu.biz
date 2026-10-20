@@ -22,7 +22,8 @@
   display: block;
   line-height: 1.5;
 }
-.transaction-copy-value {
+.transaction-fields .transaction-copy-value {
+  display: inline;
   min-width: 0;
   color: inherit;
   font: inherit;
