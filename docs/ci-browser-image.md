@@ -31,7 +31,11 @@ exclude credential variables and a synthetic environment canary. A removed file
 canary and a SHA-256 fingerprint of the selected publisher token allow the
 consumer to refuse retained publisher state. These controls do not prove
 forensic erasure of arbitrary files: unrelated credentials must never be placed
-on the publisher. Unexpected home credential files stop publication.
+on the publisher. Presence-only diagnostics found runner Docker configuration and
+root Google Cloud SDK configuration in Depot's base image. The disposable job
+removes only those fixed locations, then checks the remaining credential paths
+before downloading browsers and again before capture. Unexpected paths produce
+a named refusal without reading their contents.
 
 Same-repository jobs that Depot considers trusted may already receive a token
 with registry write capability. A YAML main guard is operational separation,
@@ -51,7 +55,9 @@ writable cache.
 2. Dispatch `browser-image.yml` once on main. Its unique run-specific tag expires
    after two days; publication has a ten-minute job timeout. Preserve a failed
    publication rather than retrying automatically.
-3. Read back the actual registry manifest bytes, verify their SHA-256 and retain
+3. Bind the published manifest digest to the trusted producer output before
+   selecting an image from a mutable registry tag. Read back the actual manifest
+   bytes, verify their SHA-256 and retain
    the manifest, layer sizes, producing job and commit. This direct publisher may
    leave the job API's `snapshotRef` empty; preserve that response and obtain the
    registry's `Docker-Content-Digest` instead. Do not manufacture a digest from a
@@ -95,3 +101,16 @@ for its consumers. The two-day experimental image must not become a permanent
 required-check dependency. Preserve every required job, test and refusal gate;
 rollback is the original browser install step. No measured snapshot performance,
 image-restoration success or cost saving is claimed before those runs exist.
+
+## Current qualification
+
+PR #111 and its exact main commit `f3c32d09ed6a863decef9e727ac3dc786aba9019`
+passed all sixteen checks in 294 and 278 seconds respectively. The first manual
+publisher stopped before snapshot installation/publication because base-image
+credential locations were still present. No image or comparison was produced.
+Two separate diagnostics read only path presence and the checksum-verified tool's
+help; removal of the fixed disposable locations passed the guard. The release's
+actual CLI supports block capture, environment masks, explicit upload mode and
+TTL. It has no local manifest output option. A successful producer must still
+establish manifest lineage before a digest-only consumer can run. The failed
+publisher remains recorded; it is not a successful performance sample.

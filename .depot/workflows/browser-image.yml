@@ -19,15 +19,35 @@ jobs:
         with:
           node-version: 26.10.0
           package-manager-cache: false
+      - name: Prepare the disposable publisher filesystem before downloading browsers
+        run: |
+          set -euo pipefail
+          sudo cat /sys/firmware/qemu_fw_cfg/by_name/opt/dev.depot/config/raw | \
+            node --input-type=module -e "import assert from 'node:assert/strict'; let s=''; for await (const chunk of process.stdin) s+=chunk; assert(JSON.parse(s).block_disk, 'experiment requires block-mode environment masking');"
+          test "$HOME" = /home/runner
+          for home in /home/runner /root; do
+            # These locations preexist in Depot's disposable base image.
+            sudo rm -f -- "$home/.docker/config.json"
+            sudo rm -rf -- "$home/.config/gcloud"
+            for path in .git-credentials .npmrc .pnpmrc .docker/config.json .aws .kube \
+              .config/gcloud .config/depot .local/share/depot .ssh/id_rsa .ssh/id_ed25519; do
+              if sudo test -e "$home/$path" || sudo test -L "$home/$path"; then
+                printf 'Publisher refused credential location: %s %s\n' "$home" "$path" >&2
+                exit 1
+              fi
+            done
+          done
+          if test -e "$GITHUB_WORKSPACE/.git" || test -L "$GITHUB_WORKSPACE/.git"; then
+            printf 'Publisher refused an unexpected repository checkout\n' >&2
+            exit 1
+          fi
+          sudo mkdir -p /opt/safu-ci
+          sudo chown "$(id -u):$(id -g)" /opt/safu-ci
       - name: Install the exact public Playwright browsers and system dependencies
         env:
           PLAYWRIGHT_BROWSERS_PATH: /opt/safu-ci/ms-playwright
         run: |
           set -euo pipefail
-          sudo cat /sys/firmware/qemu_fw_cfg/by_name/opt/dev.depot/config/raw | \
-            node --input-type=module -e "import assert from 'node:assert/strict'; let s=''; for await (const chunk of process.stdin) s+=chunk; assert(JSON.parse(s).block_disk, 'experiment requires block-mode environment masking');"
-          sudo mkdir -p /opt/safu-ci
-          sudo chown "$(id -u):$(id -g)" /opt/safu-ci
           stage=$(mktemp -d "$RUNNER_TEMP/safu-browser-image.XXXXXX")
           curl --fail --silent --show-error --location --max-time 60 \
             https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz \
@@ -62,15 +82,6 @@ jobs:
           NODE
           printf 'synthetic removal witness\n' > /opt/safu-ci/removed-canary
           rm /opt/safu-ci/removed-canary
-          for home in "$HOME" /root; do
-            for path in .git-credentials .npmrc .pnpmrc .docker/config.json .aws .kube \
-              .config/gcloud .config/depot .local/share/depot .ssh/id_rsa .ssh/id_ed25519; do
-              sudo test ! -e "$home/$path"
-              sudo test ! -L "$home/$path"
-            done
-          done
-          test ! -e "$GITHUB_WORKSPACE/.git"
-          test ! -L "$GITHUB_WORKSPACE/.git"
       - name: Install and verify the exact snapshot executable
         run: |
           set -euo pipefail
@@ -99,6 +110,16 @@ jobs:
         run: |
           set -euo pipefail
           tool=/opt/safu-ci/snapshot
+          for home in /home/runner /root; do
+            for path in .git-credentials .npmrc .pnpmrc .docker/config.json .aws .kube \
+              .config/gcloud .config/depot .local/share/depot .ssh/id_rsa .ssh/id_ed25519; do
+              if sudo test -e "$home/$path" || sudo test -L "$home/$path"; then
+                printf 'Publisher refused credential location: %s %s\n' "$home" "$path" >&2
+                exit 1
+              fi
+            done
+          done
+          test ! -e "$GITHUB_WORKSPACE/.git" && test ! -L "$GITHUB_WORKSPACE/.git"
           printf '%s  %s\n' e4f12a6eca384db25710e3fc089afca74466a24c500e297e3dda5854306a8e01 \
             "$tool" | sha256sum --check
           export REGISTRY_PASSWORD="${DEPOT_SNAPSHOT_TOKEN:-$DEPOT_TOKEN}"
