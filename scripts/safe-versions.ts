@@ -475,8 +475,18 @@ async function main() {
             "--rpc-url",
             rpcUrl,
           ],
-          { key: developmentKey(0), refusal: /Insufficient signatures/ },
+          {
+            key: developmentKey(0),
+            refusal: officialRuntime
+              ? /Insufficient signatures/
+              : /unsupported Safe runtime attestation context/,
+          },
         );
+        if (!officialRuntime)
+          await assert.rejects(
+            prepareSafeExecution(proposal, first, client, deployer.address),
+            /Insufficient signatures/,
+          );
         if (officialRuntime) {
           await cli(
             [
