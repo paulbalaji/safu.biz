@@ -5,10 +5,11 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "clean-build-outputs": "node ../../scripts/clean-app-build-output.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run && node --test ../../scripts/clean-app-build-output.test.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
