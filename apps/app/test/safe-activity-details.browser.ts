@@ -75,9 +75,45 @@ function batch(packed: string): Hex {
 }
 const transfer = make(transferData, 7);
 const approval = make(`0x095ea7b3${addressWord}${word(7)}`, 8);
-const native = make("0x", 3);
-const nested = make(batch(entry(transferData) + entry(batch(entry("0xdeadbeef")), 1)), 4, 1);
-const incomplete = make(batch(entry().repeat(128)), 5, 1);
+const maximumUint = ((1n << 256n) - 1n).toString();
+const native = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    ...make("0x", 3).transaction,
+    value: maximumUint,
+    nonce: maximumUint,
+    safeTxGas: maximumUint,
+    baseGas: maximumUint,
+    gasPrice: maximumUint,
+  },
+});
+const nested = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    ...make(batch(entry(transferData) + entry(batch(entry("0xdeadbeef")), 1)), 4, 1).transaction,
+    value: "0",
+    safeTxGas: maximumUint,
+    baseGas: "0",
+    gasPrice: maximumUint,
+    gasToken: recipient,
+    refundReceiver: zeroAddress,
+  },
+});
+const incomplete = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    ...make(batch(entry().repeat(128)), 5, 1).transaction,
+    value: "0",
+    nonce: "0",
+    safeTxGas: "0",
+    baseGas: "0",
+    gasPrice: "0",
+    refundReceiver: zeroAddress,
+  },
+});
 const forged = { ...make("0xdeadbeef", 6), safeTxHash: numberToHex(42, { size: 32 }) };
 function row(proposal: SafeProposal, history: boolean): SafeImportRow {
   return {
@@ -204,6 +240,65 @@ async function revealActivityData(tab: Page) {
   if ((await disclosure.getAttribute("open")) === null)
     await disclosure.locator(":scope > summary").click();
   await tab.getByTestId("review-data").waitFor();
+}
+async function assertExactFieldGrid(tab: Page, proposal: SafeProposal) {
+  const fields = tab.locator(".safe-activity-details .transaction-fields .signed-fields");
+  await Object.entries(proposal.transaction)
+    .filter(([field]) => field !== "data")
+    .reduce<Promise<void>>(async (previous, [field, value]) => {
+      await previous;
+      const control = tab.getByTestId(`review-${field}`).locator(".transaction-copy-value");
+      assert.equal(await control.textContent(), String(value), `${field} keeps every signed digit`);
+      await control.focus();
+      assert.equal(
+        await control.evaluate((element) => element.ownerDocument.getSelection()?.toString()),
+        String(value),
+        `${field} selects the complete signed value`,
+      );
+    }, Promise.resolve());
+  const calldata = tab.getByTestId("review-data");
+  assert.equal(await calldata.inputValue(), proposal.transaction.data);
+  await calldata.focus();
+  assert.equal(
+    await calldata.evaluate((element) => {
+      if (!(element instanceof HTMLTextAreaElement)) throw new Error("Missing calldata field");
+      return element.selectionStart === 0 && element.selectionEnd === element.value.length;
+    }),
+    true,
+  );
+  const geometry = await fields.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const container = element.closest(".safe-activity-details");
+    if (!(container instanceof HTMLElement)) throw new Error("Missing details container");
+    const cells = [...element.children];
+    return {
+      containerWidth: container.clientWidth,
+      columns: getComputedStyle(element).gridTemplateColumns.split(/\s+/).filter(Boolean).length,
+      contained: cells.every((cell) => {
+        const cellBounds = cell.getBoundingClientRect();
+        return (
+          cellBounds.left >= bounds.left - 1 &&
+          cellBounds.right <= bounds.right + 1 &&
+          cell.scrollWidth <= cell.clientWidth + 1
+        );
+      }),
+      fullWidthIdentities: cells
+        .filter((cell) => cell.classList.contains("wide-field"))
+        .every((cell) => {
+          const cellBounds = cell.getBoundingClientRect();
+          return (
+            Math.abs(cellBounds.left - bounds.left) <= 1 &&
+            Math.abs(cellBounds.width - bounds.width) <= 1
+          );
+        }),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    };
+  });
+  assert.equal(geometry.columns, geometry.containerWidth < 320 ? 1 : 2);
+  assert.equal(geometry.contained, true, "Every exact field wraps inside its cell");
+  assert.equal(geometry.fullWidthIdentities, true, "All identity fields span the grid");
+  assert.ok(geometry.overflow <= 1, "Complete signed fields cause no horizontal overflow");
+  return geometry;
 }
 async function storage(tab: Page) {
   return tab.evaluate(
@@ -660,7 +755,7 @@ async function runViewport(width: number) {
     });
   assert.equal(
     density.columns,
-    density.containerWidth <= 440 ? 1 : 2,
+    density.containerWidth < 320 ? 1 : 2,
     "Activity exact fields use the compact container-responsive grid",
   );
   assert.equal(density.contained, true, "Exact field values stay inside the compact grid");
@@ -681,7 +776,17 @@ async function runViewport(width: number) {
     0,
     "Changing category closes the prior Details panel",
   );
+  await rowFor(native).getByTestId("toggle-activity-details").click();
+  await revealActivityData(tab);
+  const maximumFields = await assertExactFieldGrid(tab, native);
+  if (width === 320 || width === 390)
+    await tab.screenshot({
+      path: resolve(reportDirectory, `maximum-fields-${width}.png`),
+      fullPage: true,
+    });
   await rowFor(nested).getByTestId("toggle-activity-details").click();
+  await revealActivityData(tab);
+  const mixedFields = await assertExactFieldGrid(tab, nested);
   assert.equal(await tab.getByTestId("explanation-action").textContent(), "Possible batch");
   assert.match(await rowFor(nested).innerText(), /Raw value field/);
   const callsDisclosure = tab.getByTestId("explanation-encoded-calls");
@@ -701,6 +806,8 @@ async function runViewport(width: number) {
   assert.equal(await tab.getByTestId("lookup-contract-abi").count(), 0);
   await openActivityCategory(tab, "history");
   await rowFor(incomplete).getByTestId("toggle-activity-details").click();
+  await revealActivityData(tab);
+  const zeroFields = await assertExactFieldGrid(tab, incomplete);
   assert.match(
     await tab.getByTestId("activity-calldata-details").innerText(),
     /127 expanded calls · interpretation incomplete/,
@@ -899,6 +1006,7 @@ async function runViewport(width: number) {
     oneExpandedRow: true,
     nestedLookupControls: 0,
     exactFieldDensity: density,
+    signedFieldCases: { maximum: maximumFields, mixed: mixedFields, zero: zeroFields },
     overflow,
     detailApiRequests: beforeNavigation - requestsBefore,
   });
