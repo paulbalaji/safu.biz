@@ -381,6 +381,15 @@ try {
       });
       assert.equal(await result.locator("details").getAttribute("open"), null);
       await noAuthority();
+      const previewOptions = page.getByTestId("draft-preview-options");
+      await previewOptions.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await previewOptions.getAttribute("open"), null);
+      assert.equal(
+        await result.isVisible(),
+        true,
+        "Collapsing optional controls retains the result",
+      );
       await [1280, 390, 320].reduce<Promise<void>>(async (previousWidth, width) => {
         await previousWidth;
         await page.setViewportSize({ width, height: 900 });
@@ -406,6 +415,7 @@ try {
         report.push({ engine, width, compactHeight: compact.height });
       }, Promise.resolve());
       await page.setViewportSize({ width: 1280, height: 900 });
+      await revealDraftOptions(page);
       await panel.getByLabel("Simulated owner").selectOption(peer);
       assert.equal(await result.count(), 0, "Choosing another owner clears the old preview");
       assert.equal(requests.length, 1, "Selecting an owner never starts a simulation");
