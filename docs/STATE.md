@@ -3,7 +3,44 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #120](https://github.com/paulbalaji/safu.biz/pull/120),
+The latest rollout is [PR #121](https://github.com/paulbalaji/safu.biz/pull/121),
+main `c89b66d268e66004fe2456a42a9a3856ef3b59be`, tree
+`bca60dce99ffa1b65e7b47059b03dae62f795356` and Worker
+`71e61c29-afba-487c-a4d9-6b0b4832f125`. Queue and cross-Safe inbox summaries
+show the affected owner or module rather than structural predecessor pointers.
+Compact visual addresses retain full accessible identities and exact calldata;
+“Owner to replace” describes intent without asserting current membership.
+Clipped summaries now contain their hidden labels without narrow-screen overflow.
+
+Repository checks, the full build and 1,288 App tests passed. Six Chromium Activity
+contexts preserved 68 bounded reads; 28 Chromium/WebKit inbox contexts preserved
+66 reads, exact fields and unchanged storage without wallet or external calls.
+Independent source/runtime review passed. The first Linux CI attempt exposed a
+fixture navigation race. The correction fences popup, keyboard-open and Forward
+balance responses before leaving each phase, retaining the exact request counts
+and limits. All sixteen checks passed at the corrected PR head and main in
+283/301 seconds. Earlier failed local and CI evidence remains preserved.
+
+All 177 App/core outputs matched the qualified build, and both origins served
+all 57 exact assets through 114 GETs. Protected readback preserved all three
+retained namespace identities, 250 ms CPU, standard usage, private Alchemy and no
+publisher. Two retained reads preserved the original capture, proposal and
+observation; this is continuity evidence, not a new import. Chromium/WebKit
+switching passed in 3.759 seconds with stable shell, current scope and unchanged
+inputs. Independent live review passed. No production wallet, signing, submission or mined Safe execution was
+exercised.
+
+The next accessibility candidate gives decoded controls the field role, type and
+canonical argument position, distinguishing equal addresses, repeated ABI names
+and equally sized values. Filtered administrative fields retain their original
+ABI positions. Full values, selection and native disclosure behavior are unchanged.
+Repository checks, the core/App build, 1,289 App tests and 1,613 core tests passed.
+Eight Chromium/WebKit contexts passed in 10.522 seconds with forward/reverse Tab,
+open/closed disclosure selection, held-read refusals, 52 bounded reads, unchanged
+inputs and no wallet/external calls. Independent source/runtime review passed;
+CI, merge, deployment and live verification remain open.
+
+The preceding rollout is [PR #120](https://github.com/paulbalaji/safu.biz/pull/120),
 main `9d49163bee20a7e132c702a3d4c2f131d73fc339`, tree
 `d962c84cff241e095790517e6ad6f3dc7c86d7af` and Worker
 `1769ef0c-f52b-4694-9349-1134e9a91299`. CLI simulation and execution require
@@ -30,16 +67,6 @@ Two retained reads preserved the original capture, proposal and observation.
 Chromium/WebKit switching passed in 5.135 seconds with unchanged inputs, stable
 shell and current account scope. Independent live review passed. These checks did
 not exercise a production wallet, signing, submission or mined Safe execution.
-
-The next UI candidate shows semantic owner/module values in compact Queue and
-cross-Safe inbox summaries. Full accessible addresses, structural parameters and
-raw calldata remain available; intent does not establish current membership.
-Repository checks, the full build and 1,288 App tests passed. Six Chromium Activity
-contexts preserved 68 bounded reads and fixed a narrow-screen hidden-label overflow.
-Twenty-eight Chromium/WebKit inbox contexts passed with 66 reads, including an
-explicit final Forward balance-read fence, and no wallet/external calls. The older
-wrapper's timing-dependent 65-read failure remains preserved separately. CI,
-merge, deployment and live verification of this UI candidate remain open.
 
 The preceding rollout is [PR #119](https://github.com/paulbalaji/safu.biz/pull/119),
 main `f8fa4862468d7b3f2129cf2ccf9fcc28299636d1`, tree
