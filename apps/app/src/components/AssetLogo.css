@@ -11,3 +11,37 @@
   block-size: 20px;
   object-fit: contain;
 }
+/*
+ * Transparent single-colour marks keep their pinned bytes; only marks that would
+ * vanish against the active palette are adjusted. Multicolour artwork is untouched.
+ */
+:root:not([data-theme="light"])
+  .asset-logo
+  > img:is(
+    [src$="/linea.svg"],
+    [src$="/zksync.svg"],
+    [src$="/sonic.svg"],
+    [src$="/world.svg"],
+    [src$="/soneium.svg"],
+    [src$="/plasma.svg"]
+  ) {
+  filter: invert(1);
+}
+:root:not([data-theme="light"]) .asset-logo > img[src$="/logos/chains/gnosis.svg"] {
+  filter: brightness(0) invert(1);
+}
+:root[data-theme="light"] .asset-logo > img[src$="/mantle.svg"] {
+  filter: invert(1);
+}
+:root[data-theme="light"]
+  .asset-logo
+  > img:is(
+    [src$="/binance-smart-chain.svg"],
+    [src$="/blast.svg"],
+    [src$="/katana.svg"],
+    [src$="/robinhood.svg"],
+    [src$="/tokens/dai.svg"]
+  ) {
+  filter: drop-shadow(0.5px 0 0 var(--ink)) drop-shadow(-0.5px 0 0 var(--ink))
+    drop-shadow(0 0.5px 0 var(--ink)) drop-shadow(0 -0.5px 0 var(--ink));
+}
