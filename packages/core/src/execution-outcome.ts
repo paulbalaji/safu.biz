@@ -1,18 +1,18 @@
 import {
-  executionLookupResponseSchema,
-  executionReferenceSchema,
-  MAX_EXECUTION_DATA_BYTES,
-  SafeReadError,
-  type ExecutionLookupResponse,
-  type ExecutionReference,
-} from "@safu/core";
-import {
   BlockNotFoundError,
   toEventSelector,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
   type PublicClient,
 } from "viem";
+import {
+  executionLookupResponseSchema,
+  executionReferenceSchema,
+  MAX_EXECUTION_DATA_BYTES,
+  type ExecutionLookupResponse,
+  type ExecutionReference,
+} from "./browser-execution.js";
+import { SafeReadError } from "./rpc.js";
 
 export type ExecutionReadClient = Pick<
   PublicClient,

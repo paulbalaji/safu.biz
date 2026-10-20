@@ -3,6 +3,7 @@ import {
   assertCanonicalEoaSignature,
   inspectProposal,
   proposalNonceRelation,
+  readExecutionLookup,
   safeTypedData,
   prepareSafeExecution,
   type SafeExecutionOptions,
@@ -10,27 +11,33 @@ import {
   type OwnerSignature,
 } from "@safu/core";
 import {
+  BaseError,
   createPublicClient,
   createWalletClient,
   defineChain,
-  http,
   type PublicClient,
   type HttpTransport,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { submittedTransactionHash } from "./errors.js";
+import { boundedRpcTransport } from "./rpc-transport.js";
 
 export function connect(rpcUrl: string): PublicClient<HttpTransport, undefined> {
-  const url = new URL(rpcUrl);
-  if (!["http:", "https:"].includes(url.protocol))
-    throw new Error("RPC URL must use HTTP or HTTPS");
   return createPublicClient({
     ccipRead: false,
-    transport: http(rpcUrl, { timeout: 15_000, retryCount: 1 }),
+    transport: boundedRpcTransport(rpcUrl, { retryCount: 1 }),
   });
 }
 
 export type SafeClient = ReturnType<typeof connect>;
+
+type CliExecutionOptions = Omit<SafeExecutionOptions, "signal"> & { signal?: AbortSignal };
+
+function inconsistentExecutionEvidence(transactionHash: string) {
+  return new Error(
+    `Included transaction evidence does not match the submitted execution; inspect ${transactionHash} before retrying`,
+  );
+}
 
 function requireApprovalNonce(
   proposal: SafeProposal,
@@ -73,17 +80,18 @@ export async function executeProposal(
   signatures: readonly OwnerSignature[],
   rpcUrl: string,
   privateKey: string,
-  options: SafeExecutionOptions = {},
+  options: CliExecutionOptions = {},
 ) {
   const client = connect(rpcUrl);
   const account = localAccount(privateKey);
-  const { data, state, gas, gasPrice } = await prepareSafeExecution(
+  const { attestation, data, state, gas, gasPrice } = await prepareSafeExecution(
     proposal,
     signatures,
     client,
     account.address,
-    options,
+    { ...options, requireRuntimeAttestation: true },
   );
+  if (!attestation) throw new Error("Missing required Safe runtime evidence");
   const chain = defineChain({
     id: proposal.chainId,
     name: `Chain ${proposal.chainId}`,
@@ -93,7 +101,10 @@ export async function executeProposal(
   const wallet = createWalletClient({
     account,
     chain,
-    transport: http(rpcUrl, { timeout: 15_000, retryCount: 0 }),
+    transport: boundedRpcTransport(rpcUrl, {
+      retryCount: 0,
+      ...(options.signal ? { signal: options.signal } : {}),
+    }),
   });
   options.signal?.throwIfAborted();
   const transactionHash = submittedTransactionHash(
@@ -112,11 +123,43 @@ export async function executeProposal(
     hash: transactionHash,
     timeout: 60_000,
   });
-  assertSafeExecutionReceipt(proposal, state.version, receipt);
+  options.signal?.throwIfAborted();
+  let lookup: Awaited<ReturnType<typeof readExecutionLookup>>;
+  try {
+    lookup = await readExecutionLookup(
+      { chainId: proposal.chainId, safe: proposal.safe, transactionHash },
+      client,
+      options.signal,
+    );
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof BaseError) throw error;
+    throw inconsistentExecutionEvidence(transactionHash);
+  }
+  if (
+    lookup.status !== "mined" ||
+    lookup.transaction.hash !== transactionHash ||
+    lookup.transaction.from !== account.address ||
+    lookup.transaction.to !== proposal.safe ||
+    lookup.transaction.input !== data ||
+    lookup.transaction.value !== "0" ||
+    lookup.receipt.transactionHash !== transactionHash ||
+    lookup.receipt.blockNumber !== lookup.transaction.blockNumber ||
+    lookup.receipt.blockHash !== lookup.transaction.blockHash ||
+    receipt.transactionHash.toLowerCase() !== transactionHash ||
+    receipt.blockNumber.toString() !== lookup.receipt.blockNumber ||
+    receipt.blockHash.toLowerCase() !== lookup.receipt.blockHash ||
+    receipt.status !== lookup.receipt.status
+  )
+    throw inconsistentExecutionEvidence(transactionHash);
+  assertSafeExecutionReceipt(proposal, state.version, {
+    ...lookup.receipt,
+    logs: lookup.receipt.logs.map((log) => ({ ...log, removed: log.removed ?? false })),
+  });
   return {
     transactionHash,
     safeTxHash: proposal.safeTxHash,
-    blockNumber: receipt.blockNumber.toString(),
+    blockNumber: lookup.receipt.blockNumber,
     gasUsed: receipt.gasUsed.toString(),
     status: "included" as const,
   };

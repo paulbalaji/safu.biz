@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createPublicClient, custom, isHex, keccak256, type Hex } from "viem";
 import { z } from "zod";
@@ -15,7 +16,9 @@ const provenance = z
       z.object({
         version: z.string(),
         contract: z.string(),
+        runtimeBytes: z.number().int().positive(),
         runtimeCodeHash: hexSchema,
+        artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
         runtime: hexSchema.optional(),
       }),
     ),
@@ -34,20 +37,27 @@ const proxies = provenance.runtimes
     if (!entry.runtime) throw new Error("Missing official proxy runtime vector");
     return { ...entry, runtime: entry.runtime };
   });
-function artifact(name: "Safe" | "SafeL2") {
-  return z
-    .object({ deployedBytecode: hexSchema })
-    .parse(
-      JSON.parse(
-        readFileSync(
-          new URL(`../../../contracts/artifacts/safe-1.5.0/${name}.json`, import.meta.url),
-          "utf8",
-        ),
-      ),
-    ).deployedBytecode;
+function artifact(version: "1.3.0" | "1.4.1" | "1.5.0", name: string) {
+  const bytes = readFileSync(
+    new URL(`../../../contracts/artifacts/safe-${version}/${name}.json`, import.meta.url),
+  );
+  const entry = provenance.runtimes.find(
+    (candidate) => candidate.version === version && candidate.contract === name,
+  );
+  if (!entry) throw new Error(`Missing ${version} ${name} runtime provenance`);
+  if (createHash("sha256").update(bytes).digest("hex") !== entry.artifactSha256)
+    throw new Error(`Changed ${version} ${name} artifact`);
+  const deployedBytecode = z
+    .object({ contractName: z.literal(name), deployedBytecode: hexSchema })
+    .parse(JSON.parse(bytes.toString("utf8"))).deployedBytecode;
+  if ((deployedBytecode.length - 2) / 2 !== entry.runtimeBytes)
+    throw new Error(`Changed ${version} ${name} runtime size`);
+  if (keccak256(deployedBytecode) !== entry.runtimeCodeHash)
+    throw new Error(`Changed ${version} ${name} runtime hash`);
+  return deployedBytecode;
 }
-const baseRuntime = artifact("Safe");
-const l2Runtime = artifact("SafeL2");
+const baseRuntime = artifact("1.5.0", "Safe");
+const l2Runtime = artifact("1.5.0", "SafeL2");
 const safe = "0x1111111111111111111111111111111111111111";
 const singleton = "0x2222222222222222222222222222222222222222";
 const slot = `0x${"00".repeat(12)}${singleton.slice(2)}`;
@@ -108,6 +118,15 @@ describe("exact official Safe runtime attestation", () => {
     );
     expect(proxies).toHaveLength(3);
     for (const entry of proxies) expect(keccak256(entry.runtime)).toBe(entry.runtimeCodeHash);
+    for (const [version, prefix] of [
+      ["1.3.0", "GnosisSafe"],
+      ["1.4.1", "Safe"],
+      ["1.5.0", "Safe"],
+    ] as const) {
+      artifact(version, prefix);
+      artifact(version, `${prefix}L2`);
+      artifact(version, `${prefix}Proxy`);
+    }
   });
 
   for (const proxy of proxies) {

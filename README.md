@@ -39,10 +39,14 @@ The demo uses public development accounts. It does not send transactions to a
 public network. These keys must never hold real assets.
 
 `safe:versions` builds and exercises all eight Safe/SafeL2 fixtures across
-1.3.0, 1.4.0, 1.4.1, and 1.5.0 on another isolated Anvil instance. It runs the
-actual CLI through hash inspection, owner signing, simulation, execution, and
-quorum/nonowner/replay refusals, checking the destination effect and each release's
-execution event layout. See [fixture provenance](contracts/README.md).
+1.3.0, 1.4.0, 1.4.1, and 1.5.0 on another isolated Anvil instance. All eight
+retain the source-built contract/hash/event oracles. For the six attested 1.3.0,
+1.4.1 and 1.5.0 variants, the owned fixture installs the exact pinned official
+singleton and proxy runtimes after initialization and runs the actual CLI through
+simulation and execution. The two 1.4.0 variants prove that CLI simulation and
+execution refuse before estimation or broadcast, then use the separate compiled
+contract oracle to retain the full local behavior matrix. See
+[fixture provenance](contracts/README.md).
 
 ## Local onchain coordination
 
@@ -86,16 +90,23 @@ with owner-only permissions and are never overwritten.
 `--gas-limit <decimal>` selects a bounded outer gas limit; that exact gas limit
 and quoted gas price must return Safe success before submission.
 
-`execute` broadcasts after checking the chain, canonical hash, current nonce,
-owners, threshold, all supplied signatures, and a successful simulation. It
-prints an accepted transaction hash before waiting for inclusion. A timeout is
-not evidence that a broadcast failed; inspect that hash before retrying.
+`execute` broadcasts after checking the chain, recognized official proxy and
+singleton runtimes, canonical hash, current nonce, owners, threshold, all supplied
+signatures, and a successful simulation. After inclusion it rereads the canonical
+transaction, receipt and block, then checks the exact payer, Safe, calldata, zero
+outer value and version-correct Safe event. It prints an accepted transaction hash
+before waiting for inclusion. A timeout is not evidence that a broadcast failed;
+inspect that hash before retrying.
 Provider failures use fixed categories for timeouts, authentication, rate limits,
 reverts and transaction errors. Raw provider reasons, URLs and request details
 are not printed; providers can reflect credentials in those strings.
 
-The CLI supports **Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0**, including their L2
-variants, with **EIP-712 and Safe personal-sign EOA approvals**. Imported signatures
+The CLI supports import, review and EOA approval for **Safe 1.3.0, 1.4.0, 1.4.1,
+and 1.5.0**, including their L2 variants. Simulation and execution require exact
+recognized official EVM runtimes and currently cover **1.3.0, 1.4.1 and 1.5.0**.
+Safe 1.4.0 and unknown runtimes fail closed before estimation or broadcast while
+review and signature export remain available. EOA approvals support **EIP-712 and
+Safe personal-sign**. Imported signatures
 retain their original bytes: typed approvals use `v=27/28`, personal-sign approvals
 use Safe's `v=31/32` encoding over the raw Safe hash. Safu's signing action remains
 EIP-712 only. Receipt verification uses the selected

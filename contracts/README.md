@@ -62,6 +62,14 @@ The publisher artifact is `out/ProposalPublisher.sol/ProposalPublisher.json` and
 takes no constructor arguments. `pnpm publication:demo` exercises genuine
 Safe/SafeL2 hash oracles and recovered CLI execution for all eight releases.
 
+The source-built release artifacts remain semantic contract oracles and do not
+match official deployment metadata. The owned CLI runtime fixture additionally
+uses the pristine official account artifacts under `artifacts/safe-1.3.0`,
+`artifacts/safe-1.4.1`, and `artifacts/safe-1.5.0`. It checks their pinned package
+integrity, artifact hashes and exact runtime hashes before installing code on
+initialized local accounts. Safe 1.4.0 has no accepted artifact and remains a
+simulation/execution refusal case.
+
 ## Artifact interfaces
 
 Build before reading artifact JSON. Each artifact contains `abi` and

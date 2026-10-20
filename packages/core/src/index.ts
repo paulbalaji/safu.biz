@@ -89,6 +89,8 @@ export {
   type SafeExecutionOutcome,
 } from "./execution.js";
 
+export { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
+
 export {
   prepareSafeExecution,
   simulatePackedSafeExecution,

@@ -19,6 +19,7 @@ import {
   parseProposal,
   readSafeState,
   readSafeBalance,
+  readExecutionLookup,
   SafeReadError,
   serializeProposalInspection,
   serializeSafeState,
@@ -26,6 +27,7 @@ import {
   type SafeRpcClient,
   type SafeBalanceClient,
   type SafeExecutionClient,
+  type ExecutionReadClient,
   executionReferenceSchema,
   simulateBrowserSafeExecution,
   draftSimulationRequestSchema,
@@ -39,7 +41,6 @@ import {
   requiresNativeBatchRuntime,
   UnsupportedNativeBatchRuntimeError,
 } from "@safu/core/native-batch";
-import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { createTokenClient } from "./token-client.js";
 import { mountPublicationRoutes, localPublicationDeployments } from "./publication-routes.js";
 import { mountRetainedImportRoutes } from "./retained-import-routes.js";

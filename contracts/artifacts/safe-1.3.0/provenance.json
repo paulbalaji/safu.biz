@@ -1,0 +1,26 @@
+{
+  "package": "@gnosis.pm/safe-contracts",
+  "version": "1.3.0",
+  "sourceCommit": "186a21a74b327f17fc41217a927dea7064f74604",
+  "tarball": "https://registry.npmjs.org/@gnosis.pm/safe-contracts/-/safe-contracts-1.3.0.tgz",
+  "integrity": "sha512-1p+1HwGvxGUVzVkFjNzglwHrLNA67U/axP0Ct85FzzH8yhGJb4t9jDjPYocVMzLorDoWAfKicGy1akPY9jXRVw==",
+  "license": "LGPL-3.0",
+  "licensePath": "contracts/licenses/Safe-LGPL-3.0.txt",
+  "artifacts": [
+    {
+      "path": "GnosisSafe.json",
+      "upstreamPath": "build/artifacts/contracts/GnosisSafe.sol/GnosisSafe.json",
+      "sha256": "2d4f8c43a0318f6522cb64bc3365dacfe6c69f7105c78960f299d6f2a4ba8c83"
+    },
+    {
+      "path": "GnosisSafeL2.json",
+      "upstreamPath": "build/artifacts/contracts/GnosisSafeL2.sol/GnosisSafeL2.json",
+      "sha256": "1e0b8f7e373a4e0568375a4038edd48dbc1611a2f8d8ddb556c7c3032a6fdeea"
+    },
+    {
+      "path": "GnosisSafeProxy.json",
+      "upstreamPath": "build/artifacts/contracts/proxies/GnosisSafeProxy.sol/GnosisSafeProxy.json",
+      "sha256": "c471f8d4ab81d290c7872cae0c8d1ac55fb5e47476f6e01225b8bcfa07421ddf"
+    }
+  ]
+}

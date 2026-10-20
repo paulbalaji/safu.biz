@@ -34,7 +34,8 @@ import {
 import { scanPublicationHistory } from "./publication-history.js";
 
 const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
-Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
+Review and approval versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
+Simulation and execution require exact official EVM runtimes: 1.3.0, 1.4.1, or 1.5.0.
 
   safu propose --chain-id <id> --safe <address> --to <address> --nonce <n>
                [--value <wei>] [--data <hex>] [--operation <0|1>] --out <file>
@@ -58,6 +59,7 @@ Supported Safe versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2
 decode explains a proposal offline; contract behavior remains unverified.
 sign, simulate, and execute use SAFU_PRIVATE_KEY from the local environment.
 execute broadcasts after a fresh quorum check and successful simulation.
+Unknown runtimes and Safe 1.4.0 preserve review/sign/export but refuse simulation and execution.
 publication-publish is local Anvil only (HTTP loopback, chain31337); it grants no approval.
 publication-import reads an exact receipt, canonical header and fresh Safe hash oracle.
 publication-recover checks exported bytes offline; chain inclusion remains unverified.
@@ -338,7 +340,7 @@ async function main() {
         signatures,
         client,
         account.address,
-        executionOptions,
+        { ...executionOptions, requireRuntimeAttestation: true },
       );
       process.stdout.write(
         `${JSON.stringify({ safeTxHash: proposal.safeTxHash, blockNumber: state.blockNumber.toString(), simulation: "success", gas: gas.toString(), gasPrice: gasPrice.toString(), blockHash })}\n`,

@@ -1,0 +1,26 @@
+{
+  "package": "@safe-global/safe-contracts",
+  "version": "1.4.1",
+  "sourceCommit": "bf943f80fec5ac647159d26161446ac5d716a294",
+  "tarball": "https://registry.npmjs.org/@safe-global/safe-contracts/-/safe-contracts-1.4.1.tgz",
+  "integrity": "sha512-fP1jewywSwsIniM04NsqPyVRFKPMAuirC3ftA/TA4X3Zc5EnwQp/UCJUU2PL/37/z/jMo8UUaJ+pnFNWmMU7dQ==",
+  "license": "LGPL-3.0",
+  "licensePath": "contracts/licenses/Safe-LGPL-3.0.txt",
+  "artifacts": [
+    {
+      "path": "Safe.json",
+      "upstreamPath": "build/artifacts/contracts/Safe.sol/Safe.json",
+      "sha256": "c36a5e99bc3f25c2d75ac5f7920b679200b3ce617c0d26e674b1321dbc6b0bdf"
+    },
+    {
+      "path": "SafeL2.json",
+      "upstreamPath": "build/artifacts/contracts/SafeL2.sol/SafeL2.json",
+      "sha256": "a57d54c0d757ca7fb86693480797de69c880878690b67061f6f9624e11def8bd"
+    },
+    {
+      "path": "SafeProxy.json",
+      "upstreamPath": "build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json",
+      "sha256": "b05eaeaf7278097e52a9e9b38410de2a812c23fa3622373473e73eaa19646ecd"
+    }
+  ]
+}
