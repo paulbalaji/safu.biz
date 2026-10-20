@@ -106,6 +106,22 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] **Top priority: complete a coherent frontend design pass across the app.**
+      Audit and update the shared visual system together: account headers,
+      Overview/Assets/Transactions/Review/Contacts/Settings, compose/import flows,
+      dialogs, lists, disclosures and loading/error states. Standardize spacing,
+      typography, surfaces, control shapes and focus/hover behavior; compact
+      transaction facts and audit rows without shrinking readable text or touch
+      targets. Replace unintended opaque logo backgrounds with licensed transparent
+      variants. Review rendered desktop/mobile pages together, including long values,
+      open disclosures and keyboard focus. Preserve transaction semantics and exact
+      selectable values. Finish focused checks, independent visual review, CI and
+      rollout before marking this delivered; narrow component fixes are insufficient.
+
+- [x] Remove 23 unused local Safu worktrees after checking clean source, reachable
+      commits, active process/file references and pinned dependency revisions.
+      Use ordinary non-force removal; preserve active/dirty roots, Git refs and
+      saved evidence. Removed generated dependency/build caches are reconstructible.
 - [ ] Prioritize the trusted Depot browser-image experiment. PR #110's WebKit
       acquisition took 253.869 seconds in one lane versus 3.790 seconds on main;
       the complete runs took 512 and 274 seconds. Compare a pinned, immutable
