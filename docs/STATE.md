@@ -41,18 +41,24 @@ mismatch. This detects the reproduced simple interleaving; it cannot establish
 atomic identity or exclude ABA transitions. Existing expected-account checks,
 event invalidation, context revisions, fresh authorization and late accepted-hash
 recovery remain. It adds one wallet read per successful identity observation,
-without retries, new permission/sign/send/API calls or an elapsed-time guarantee.
+without retries, extra permission/sign/send requests or service API calls. It does
+not add an elapsed-time guarantee.
 Independent source review, 140 focused tests, repository checks, the full build,
 1,317 App tests and three build-output controls passed. Held reads exercise the
 interleaving and signing/execution/publication refusal boundaries. The first local
 browser epoch passed provider choice, then stopped in automatic execution at its
 old 512-call aggregate wallet ceiling. Completed cases retained the 32-call
-per-case bound. The new fence projects 528 full-matrix calls: 324 chain reads,
-162 account reads, 28 permissions and 14 explicit sends. Independent diagnosis
-supported an exact aggregate/method oracle, preserving API limits, per-case bounds,
-clocks and readiness checks. The failed epoch remains recorded; the corrected
-full run and quorum stage remain unqualified. Final review, CI, deployment and
-live verification remain pending.
+per-case bound. Independent diagnosis supported an exact aggregate/method oracle,
+preserving API limits, per-case bounds, clocks and readiness checks. The failed
+epoch remains recorded. The corrected run passed provider choice in 10.995 seconds
+with 91 controlled API reads and 164 wallet calls; automatic execution passed all
+28 Chromium/WebKit cases in 22.737 seconds with 306 API reads and exactly 528 wallet
+calls: 324 chain reads, 162 account reads, 28 permissions and 14 explicit sends.
+Chromium quorum checks passed in 9.627 seconds with 67 API reads and 79 wallet
+calls. All stages exited naturally with clean process groups, 31 captures and
+837 unchanged inputs. Independent source/runtime review passed. These are
+synthetic browser/provider workflows, not real-wallet or EVM execution proof.
+Final candidate review, CI, deployment and live verification remain pending.
 
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
