@@ -22,6 +22,11 @@ const output = process.env.SAFU_ACCOUNT_SCREENSHOTS;
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error("Set SAFU_ACCOUNT_SCREENSHOTS to an absolute scratch directory outside the repo");
 await mkdir(output, { recursive: true });
+const requestedTheme = process.env.SAFU_ACCOUNT_THEME;
+if (requestedTheme !== undefined && requestedTheme !== "light")
+  throw new Error("SAFU_ACCOUNT_THEME must be light when set");
+const theme = requestedTheme ?? "dark";
+const screenshotName = (name: string) => `${name}${theme === "light" ? "-light" : ""}.png`;
 const dist = resolve(project, "apps/app/dist");
 const safe = "0x1111111111111111111111111111111111111111";
 const owners = [1, 2].map((key) => privateKeyToAccount(numberToHex(key, { size: 32 })));
@@ -101,7 +106,8 @@ try {
             wallet.push(input),
           );
           await context.addInitScript(
-            ({ safe: seededSafe }) => {
+            ({ safe: seededSafe, theme: seededTheme }) => {
+              if (seededTheme === "light") localStorage.setItem("safu.theme", seededTheme);
               localStorage.setItem(
                 "safu.saved-safes.v1",
                 JSON.stringify({
@@ -119,7 +125,7 @@ try {
                 },
               });
             },
-            { safe },
+            { safe, theme },
           );
           await context.route("**/*", async (route) => {
             const url = new URL(route.request().url());
@@ -183,6 +189,7 @@ try {
           page.setDefaultTimeout(10_000);
           page.on("pageerror", (error) => errors.push(error.message));
           await page.goto(origin);
+          assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
           await page.getByTestId("saved-safe-card").click();
           await settleAutomaticAccountReads(page);
           await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor();
@@ -281,7 +288,7 @@ try {
                   .waitFor();
               }
               await page.screenshot({
-                path: resolve(output, `${engine.name()}-${width}-${section}.png`),
+                path: resolve(output, screenshotName(`${engine.name()}-${width}-${section}`)),
                 fullPage: true,
               });
             },
@@ -311,7 +318,9 @@ try {
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,
           );
-          await page.screenshot({ path: resolve(output, `${engine.name()}-${width}-receive.png`) });
+          await page.screenshot({
+            path: resolve(output, screenshotName(`${engine.name()}-${width}-receive`)),
+          });
           await page.keyboard.press("Escape");
           assert.equal(
             await receive.evaluate((element) => element === document.activeElement),
@@ -334,7 +343,7 @@ try {
             true,
           );
           await page.screenshot({
-            path: resolve(output, `${engine.name()}-${width}-new-transaction.png`),
+            path: resolve(output, screenshotName(`${engine.name()}-${width}-new-transaction`)),
           });
           await page.keyboard.press("Escape");
           assert.equal(
@@ -419,6 +428,7 @@ try {
             dialogReads: 0,
             backdropDismissals: 4,
             protectedDestinations: 5,
+            theme,
           });
         } finally {
           await context.close();
@@ -431,7 +441,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   assert.deepEqual(wallet, []);
-  const report = { results, errors, external, walletCalls: wallet.length };
+  const report = { theme, results, errors, external, walletCalls: wallet.length };
   await writeFile(resolve(output, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report));
 } finally {
