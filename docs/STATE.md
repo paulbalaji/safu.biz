@@ -3,7 +3,45 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest rollout is [PR #119](https://github.com/paulbalaji/safu.biz/pull/119),
+The latest rollout is [PR #120](https://github.com/paulbalaji/safu.biz/pull/120),
+main `9d49163bee20a7e132c702a3d4c2f131d73fc339`, tree
+`d962c84cff241e095790517e6ad6f3dc7c86d7af` and Worker
+`1769ef0c-f52b-4694-9349-1134e9a91299`. CLI simulation and execution require
+attested official Safe 1.3.0, 1.4.1 or 1.5.0 runtimes. Safe 1.4.0 remains
+available for review and signing, while simulation and execution refuse before
+estimation or broadcast. Successful execution additionally binds the expected
+mined transaction and canonical block identity. RPC bodies have an explicit 1 MiB
+limit, redirects refuse and caller cancellation stops avoidable queued work.
+
+Independent source/runtime reviews, repository checks, 177 CLI tests, 1,613 core
+tests and 32 shared service outcome tests passed. Three owned Anvil suites covered
+the native/ERC-20/MultiSend demo, 24 approval and eight cancellation cases across
+eight Safe variants, and eight publication recovery variants. Six variants execute
+through the attested CLI; the two 1.4.0 variants retain refusal and compiled-contract
+oracles. All sixteen PR/main checks passed in 282/1,107 seconds. Main includes a
+Foundry-setup stall, cancellation and retry of that shard and its two aggregate
+checks; the thirteen successful jobs were preserved. No transaction test failed
+in the stalled attempt. Its underlying infrastructure cause is unconfirmed.
+
+All 177 App/core outputs matched the qualified build. Both origins served all 57
+exact assets through 114 GETs. Protected readback preserved all three retained
+namespace identities, 250 ms CPU, standard usage, private Alchemy and no publisher.
+Two retained reads preserved the original capture, proposal and observation.
+Chromium/WebKit switching passed in 5.135 seconds with unchanged inputs, stable
+shell and current account scope. Independent live review passed. These checks did
+not exercise a production wallet, signing, submission or mined Safe execution.
+
+The next UI candidate shows semantic owner/module values in compact Queue and
+cross-Safe inbox summaries. Full accessible addresses, structural parameters and
+raw calldata remain available; intent does not establish current membership.
+Repository checks, the full build and 1,288 App tests passed. Six Chromium Activity
+contexts preserved 68 bounded reads and fixed a narrow-screen hidden-label overflow.
+Twenty-eight Chromium/WebKit inbox contexts passed with 66 reads, including an
+explicit final Forward balance-read fence, and no wallet/external calls. The older
+wrapper's timing-dependent 65-read failure remains preserved separately. CI,
+merge, deployment and live verification of this UI candidate remain open.
+
+The preceding rollout is [PR #119](https://github.com/paulbalaji/safu.biz/pull/119),
 main `f8fa4862468d7b3f2129cf2ccf9fcc28299636d1`, tree
 `1895b4f026bb43460fe0d37362530368359b4a4d` and Worker
 `bc4034fb-402d-4f66-bdd6-933e173599bf`. Imported contact, saved-Safe and
@@ -26,20 +64,6 @@ usage, private Alchemy and no publisher. A separate two-GET retained readback
 preserved the exact capture, canonical proposal and observation without a source
 job, RPC or write request. No damaged production bookmark, wallet action, Safe
 execution or public-chain outcome was exercised.
-
-The next CLI source candidate makes official Safe runtime attestation mandatory
-for simulation and execution on Safe 1.3.0, 1.4.1 and 1.5.0. Safe 1.4.0 remains
-available for review and signing, while simulation and execution refuse before
-estimation or broadcast. Successful execution additionally requires the expected
-mined transaction and canonical block identity. RPC bodies have an explicit 1 MiB
-limit, redirects refuse and caller cancellation stops avoidable queued work. Independent source review, repository checks, 177 CLI tests, 1,613 core tests
-and 32 shared service outcome tests passed. Three owned local Anvil suites passed:
-native/ERC-20/MultiSend demo, 24 approval cases and eight cancellation cases across
-all eight Safe variants, and eight publication recovery variants. Six variants
-execute through the attested CLI; the two 1.4.0 variants retain explicit refusal
-and compiled-contract oracles. Independent runtime review passed. Protected CI,
-merge, deployment and live verification remain open. This is local evidence, not
-public-chain execution.
 
 The preceding UI rollout is [PR #117](https://github.com/paulbalaji/safu.biz/pull/117),
 main `89c6f6e1f158e2140d2da3c2bd4c8368e2fd237a`, Worker
