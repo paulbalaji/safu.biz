@@ -363,6 +363,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
   const result = await page.evaluate(() => {
     const root = document.documentElement;
     const section = document.querySelector<HTMLElement>(".incoming-transfers");
+    const sectionBounds = section?.getBoundingClientRect();
     const rows = [...document.querySelectorAll<HTMLElement>("[data-testid=incoming-transfer-row]")]
       .filter((row) => row.getClientRects().length > 0)
       .map((row) => {
@@ -381,13 +382,55 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
         ? { scrollWidth: section.scrollWidth, clientWidth: section.clientWidth }
         : null,
       rows,
+      offenders:
+        section && sectionBounds
+          ? [...section.querySelectorAll<HTMLElement>("*")]
+              .filter((element) => element.getClientRects().length > 0)
+              .map((element) => {
+                const bounds = element.getBoundingClientRect();
+                const style = getComputedStyle(element);
+                return {
+                  tag: element.tagName,
+                  className: element.className,
+                  left: bounds.left,
+                  right: bounds.right,
+                  width: bounds.width,
+                  scrollWidth: element.scrollWidth,
+                  clientWidth: element.clientWidth,
+                  display: style.display,
+                  gridTemplateColumns: style.gridTemplateColumns,
+                  minWidth: style.minWidth,
+                  overflowX: style.overflowX,
+                  whiteSpace: style.whiteSpace,
+                };
+              })
+              .filter(
+                (element) =>
+                  element.right > sectionBounds.right + 1 ||
+                  element.left < sectionBounds.left - 1 ||
+                  element.scrollWidth > element.clientWidth + 1,
+              )
+              .slice(0, 16)
+          : [],
     };
   });
   assert.ok(result.section, `${label} incoming section`);
+  if (
+    result.page.scrollWidth > result.page.clientWidth + 1 ||
+    result.section.scrollWidth > result.section.clientWidth + 1 ||
+    result.rows.some(
+      (row) =>
+        row.left < -1 || row.right > result.viewport + 1 || row.scrollWidth > row.clientWidth + 1,
+    )
+  )
+    await page.screenshot({
+      path: resolve(screenshotDirectory, `overflow-${label.replaceAll("/", "-")}.png`),
+      fullPage: true,
+    });
   assert.ok(result.page.scrollWidth <= result.page.clientWidth + 1, `${label} page overflow`);
   assert.ok(
     result.section.scrollWidth <= result.section.clientWidth + 1,
-    `${label} section overflow`,
+    `${label} section overflow: ${JSON.stringify(result)}`,
   );
   assert.ok(result.rows.length > 0, `${label} visible rows`);
   for (const row of result.rows) {
