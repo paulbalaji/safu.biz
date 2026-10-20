@@ -466,7 +466,7 @@ async function readJson(request: Request): Promise<unknown> {
           bytes += chunk.byteLength;
         },
       }),
-      { signal: controller.signal },
+      { signal: AbortSignal.any([request.signal, controller.signal]) },
     );
     try {
       return JSON.parse(

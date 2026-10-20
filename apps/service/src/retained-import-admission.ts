@@ -74,13 +74,21 @@ function publicReservation(record: ReservationRecord): RetainedImportReservation
     bytes: record.bytes,
   });
 }
-async function persist(values: Values, ledger: RetainedImportAdmissionLedger, now: number) {
+async function persist(
+  values: Values,
+  ledger: RetainedImportAdmissionLedger,
+  now: number,
+  signal?: AbortSignal,
+) {
   const checked = ledgerSchema.parse(ledger);
+  signal?.throwIfAborted();
   await values.write(checked);
+  signal?.throwIfAborted();
   const due = checked.reservations.map((entry) =>
     Math.max(Date.parse(entry.expiresAt), entry.retryAt, now + 1),
   );
   await values.alarm(due.length ? Math.min(...due) : undefined);
+  signal?.throwIfAborted();
 }
 async function deadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -208,7 +216,7 @@ export class RetainedImportAdmissionController {
         record.failures = 0;
         record.retryAt = 0;
       }
-      await persist(values, ledger, now);
+      await persist(values, ledger, now, signal);
       return publicReservation(record);
     });
   }

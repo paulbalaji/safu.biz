@@ -385,6 +385,54 @@ describe("read-only Worker API", () => {
     expect(methods).toHaveLength(0);
   });
 
+  it.each([false, true])(
+    "releases body admission on parent abort without waiting for its deadline (pre-aborted=%s)",
+    async (preAborted) => {
+      vi.useFakeTimers();
+      const { app, methods } = fixture();
+      const bodies = Array.from({ length: 8 }, () => ({
+        cancel: vi.fn(),
+        controller: new AbortController(),
+      }));
+      if (preAborted) bodies.forEach(({ controller }) => controller.abort());
+      const pending = bodies.map(({ controller, cancel }) => {
+        const init = {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: new ReadableStream<Uint8Array>({ cancel }),
+          signal: controller.signal,
+          duplex: "half",
+        };
+        return app.request(
+          new Request("https://safu.test/api/proposal/inspect", init),
+          undefined,
+          environment,
+        );
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      bodies.forEach(({ controller }) => controller.abort());
+      await vi.advanceTimersByTimeAsync(0);
+      for (const { cancel } of bodies) expect(cancel).toHaveBeenCalledOnce();
+      for (const response of await Promise.all(pending)) expect(response.status).toBe(502);
+      expect(methods).toHaveLength(0);
+      // Reuse all eight slots before advancing the five-second body deadline.
+      const next = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          app.request(
+            "/api/proposal/inspect",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(proposal),
+            },
+            environment,
+          ),
+        ),
+      );
+      for (const response of next) expect(response.status).toBe(200);
+    },
+  );
+
   it("serves a pinned native balance without exposing the provider", async () => {
     const { app, methods } = fixture();
     const response = await app.request(
