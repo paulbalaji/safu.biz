@@ -371,6 +371,10 @@ try {
           });
           await page.getByTestId("import-proposal").click();
           await page.getByTestId("transaction-review").waitFor();
+          const approvalManage = page.getByTestId("collection-manage");
+          assert.equal(await approvalManage.getAttribute("open"), null);
+          await approvalManage.locator(":scope > summary").click();
+          assert.equal(await approvalManage.getAttribute("open"), "");
           await page.getByTestId("approval-files").waitFor({ state: "visible" });
           await page.waitForFunction(
             () =>

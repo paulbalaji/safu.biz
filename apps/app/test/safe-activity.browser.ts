@@ -1198,6 +1198,10 @@ try {
             Promise.resolve(),
           );
           if (name === "rejection-current-390") {
+            const approvalManage = page.getByTestId("collection-manage");
+            assert.equal(await approvalManage.getAttribute("open"), null);
+            await approvalManage.locator(":scope > summary").click();
+            assert.equal(await approvalManage.getAttribute("open"), "");
             await page.getByTestId("approval-files").setInputFiles({
               name: "wrong-target.json",
               mimeType: "application/json",
