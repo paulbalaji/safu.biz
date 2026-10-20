@@ -163,6 +163,10 @@ try {
       ["webkit", webkit],
     ] as const,
     async ([engine, launcher]) => {
+      // Match quorum/activity fixtures: macOS WebKit visits all controls with Option-Tab.
+      const forwardTab = engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      const backwardTab =
+        engine === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab";
       const browser = await launcher.launch();
       try {
         await serial([390, 1280], async (width) => {
@@ -345,15 +349,71 @@ try {
                   .locator(".decoded-arguments");
                 const addresses = argumentsView.locator(".decoded-argument-address");
                 assert.equal(await addresses.count(), 2);
+                const firstAddress = addresses.nth(0);
+                const firstSummary = firstAddress.locator(":scope > summary");
+                const secondSummary = addresses.nth(1).locator(":scope > summary");
+                const firstExact = firstAddress.locator("pre.decoded-argument-value");
+                assert.equal(await firstAddress.getAttribute("open"), null);
+                assert.equal(await firstExact.isVisible(), false);
+                await firstSummary.focus();
+                // Closed values must be skipped; opening adds only the exact value to this order.
+                await page.keyboard.press(forwardTab);
+                assert.equal(
+                  await secondSummary.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+                await page.keyboard.press(backwardTab);
+                assert.equal(
+                  await firstSummary.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+                await page.keyboard.press("Enter");
+                await firstExact.waitFor({ state: "visible" });
+                await page.keyboard.press(forwardTab);
+                assert.equal(
+                  await firstExact.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+                assert.equal(
+                  await page.evaluate(() => window.getSelection()?.toString()),
+                  nestedSafe,
+                );
+                await page.keyboard.press(forwardTab);
+                assert.equal(
+                  await secondSummary.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+                await page.keyboard.press(backwardTab);
+                assert.equal(
+                  await firstExact.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+                await page.keyboard.press(backwardTab);
+                assert.equal(
+                  await firstSummary.evaluate((element) => element === document.activeElement),
+                  true,
+                );
+                await page.keyboard.press("Enter");
+                assert.equal(await firstAddress.getAttribute("open"), null);
+                assert.equal(await firstExact.isVisible(), false);
+                assert.equal(ledger.length, 4, "Sequential decoded-value navigation adds no reads");
                 await serial(
                   [...[nestedSafe, nestedTarget].entries()],
                   async ([argumentIndex, exactAddress]) => {
                     const addressValue = addresses.nth(argumentIndex);
                     assert.equal(await addressValue.getAttribute("open"), null);
                     const summary = addressValue.locator(":scope > summary");
+                    assert.equal(
+                      await summary.getAttribute("aria-label"),
+                      `Show full address for ${exactAddress}. Argument ${argumentIndex + 1} (address)`,
+                    );
                     await summary.focus();
                     await page.keyboard.press("Enter");
                     const exact = addressValue.locator("pre.decoded-argument-value");
+                    assert.equal(
+                      await exact.getAttribute("aria-label"),
+                      `Argument ${argumentIndex + 1} (address). Select exact value to copy.`,
+                    );
                     await exact.waitFor({ state: "visible" });
                     assert.equal(await exact.innerText(), exactAddress);
                     await exact.focus();
@@ -369,10 +429,18 @@ try {
                 const bytes = argumentsView.locator(".intent-argument-value");
                 const bytesSummary = bytes.locator(":scope > summary");
                 assert.match(await bytesSummary.innerText(), /128 bytes/);
+                assert.equal(
+                  await bytesSummary.getAttribute("aria-label"),
+                  "Argument 3 (bytes). 128 bytes · Show full value",
+                );
                 assert.equal(await bytes.getAttribute("open"), null);
                 await bytesSummary.focus();
                 await page.keyboard.press("Enter");
                 const exactBytes = bytes.locator("pre.decoded-argument-value");
+                assert.equal(
+                  await exactBytes.getAttribute("aria-label"),
+                  "Argument 3 (bytes). Select exact value to copy.",
+                );
                 await exactBytes.waitFor({ state: "visible" });
                 await exactBytes.focus();
                 assert.equal(
