@@ -62,15 +62,17 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       [Depot CI cost and setup](depot-costs.md). PR #111 passed all sixteen PR/main
       checks. Its first publisher stopped before snapshot creation on pre-existing
       runner credential locations; diagnostics confirmed the fixed cleanup and
-      actual command interface. Manifest lineage and the finite comparison remain
-      open; no image performance claim follows.
-- [ ] Resolve the exact-main WebKit two-tab queue-refresh failure before another
+      actual command interface. The corrected publisher completed from qualified
+      PR #113 main and reported its digest; registry qualification refused and
+      is being diagnosed. The finite comparison remains open; no image is adopted
+      and no image performance claim follows.
+- [x] Resolve the exact-main WebKit two-tab queue-refresh failure before another
       browser-image publication. PR #112 passed all sixteen PR checks, but main
       `35a3278` observed two requests where the concurrency fixture requires one.
       Distinguish visibility cancellation from simultaneous lock ownership;
       preserve the exact-one assertion, hidden-tab cancellation and request caps.
       Explicitly visible contenders and request ownership now pass all forty
-      local cases once; protected PR/main verification remains open.
+      local cases once; PR #113 and exact main passed all sixteen checks.
 - [x] Qualify and ship clean App asset restoration for cached release builds. PR #110's
       reused release worktree retained four unreferenced bundles after a cache
       restore; fresh App/service builds produced exact equality for all 172
@@ -104,11 +106,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       network, address/copy and quorum. Add reliable chain logos and contract-scoped
       token logos where available, using pinned public assets and consistent
       accessible fallbacks. Keep full identities and 44px interactive controls.
-- [ ] Expand token artwork using exact chain/contract identities and pinned public
+- [x] Expand token artwork using exact chain/contract identities and pinned public
       provenance. Start with canonical DAI on Ethereum and WETH on Ethereum/Base;
       assess issuer artwork and minimum-size guidelines before USDC/USDT. Symbols
       and untrusted metadata must never select an asset logo. DAI/WETH artwork is
-      implemented and locally checked; integrated CI and rollout remain open.
+      deployed in PR #113 after local checks, all sixteen PR/main checks and exact
+      both-origin asset readback. USDC/USDT remain separate follow-ups.
 - [x] Refine Overview transaction-card title/amount alignment, inset hover/focus
       areas, rounded row spacing and dividers. Replace oversized native tooltip
       prose with concise context while keeping full transaction evidence accessible.
@@ -126,11 +129,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       preserves material warnings, imported approval evidence and Review authority.
 - [ ] Align the Contacts mobile Edit/Remove text baselines without reducing their
       existing touch targets; the presentation review identified this minor follow-up.
+      A Contacts-scoped margin correction is implemented and passed all six
+      existing Chromium/WebKit contexts. Integrated release gates remain open.
 - [ ] Investigate the measured Chromium mobile-navigation boundary hit-test mismatch.
       Access-intent fixtures now click the visible label within the same row anchor;
       all 144 cases passed. This corrects the fixture target and does not establish
       or fix a compositor/font cause for the original boundary interaction.
-- [ ] Simplify the ordinary idle incomplete-quorum execution panel after the
+- [x] Simplify the ordinary idle incomplete-quorum execution panel after the
       presentation milestone. Existing mobile captures show roughly 457 px of
       repeated readiness, fee-payer and disabled-action content. Assess a native
       disclosure inside the existing ExecutionActions component, using its current
@@ -141,7 +146,8 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       source assessment separate from implemented or rendered acceptance. The
       native disclosure is implemented with blockers, payer warnings and errors
       outside it, and material execution states force it open. Local qualification
-      covers both browser engines; integrated CI and rollout remain open.
+      covers both browser engines. PR #113 passed all sixteen PR/main checks and
+      deployed with exact asset and protected-runtime verification.
 
 - [ ] Rebalance transaction CI only when repeated measurements justify a change.
       Exact-main `87cee94` completed all sixteen checks in 277 seconds; its four
