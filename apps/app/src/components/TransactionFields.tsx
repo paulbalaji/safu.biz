@@ -70,8 +70,13 @@ export function TransactionFields({
           </div>
         ))}
       </dl>
-      <label className="review-data-label" htmlFor={dataId}>
-        Calldata <span>data · {(transaction.data.length - 2) / 2} bytes</span>
+      <label
+        className="review-data-label"
+        htmlFor={dataId}
+        title="Signed field: data"
+        data-testid="review-data-label"
+      >
+        Calldata <span>{(transaction.data.length - 2) / 2} bytes</span>
       </label>
       <textarea
         id={dataId}

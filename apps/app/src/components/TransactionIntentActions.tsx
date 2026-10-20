@@ -95,6 +95,63 @@ function intentText(action: IntentAction, currency?: NativeCurrency) {
   }
 }
 
+function primaryIntentNote(action: IntentAction) {
+  switch (action.kind) {
+    case "safe_module_enable":
+      return "Modules can execute through the Safe independently of owner signatures.";
+    case "ownable_transfer":
+      return "The target may transfer ownership immediately or start a pending two-step transfer.";
+    case "access_role_renounce":
+      return "The caller confirmation parameter identifies the effective caller in OpenZeppelin AccessControl.";
+    default:
+      return undefined;
+  }
+}
+
+function primaryArgumentNames(action: IntentAction): readonly string[] {
+  switch (action.kind) {
+    case "safe_owner_add":
+    case "safe_owner_remove":
+      return ["owner", "threshold"];
+    case "safe_owner_replace":
+      return ["oldOwner", "newOwner"];
+    case "safe_threshold":
+      return ["threshold"];
+    case "safe_module_enable":
+    case "safe_module_disable":
+      return ["module"];
+    case "safe_guard":
+      return ["guard"];
+    case "safe_fallback":
+      return ["handler"];
+    case "ownable_transfer":
+      return ["newOwner"];
+    case "access_role_grant":
+    case "access_role_revoke":
+      return ["role", "account"];
+    case "access_role_renounce":
+      return ["role", "callerConfirmation"];
+    default:
+      return [];
+  }
+}
+
+function primaryArgumentLabel(name: string) {
+  const labels: Record<string, string> = {
+    owner: "Owner",
+    threshold: "Approval threshold",
+    oldOwner: "Current owner",
+    newOwner: "New owner",
+    module: "Module",
+    guard: "Guard",
+    handler: "Fallback handler",
+    role: "Role",
+    account: "Account",
+    callerConfirmation: "Caller confirmation",
+  };
+  return labels[name] ?? name;
+}
+
 /** Advisory action overlay derived locally from canonical bytes, separate from approval authority. */
 export function TransactionIntentActions({
   analysis: transaction,
@@ -164,6 +221,16 @@ export function TransactionIntentActions({
       })
     : [];
   const multiple = (activity?.decoded.candidates.length ?? 0) > 1;
+  const primaryArguments = root
+    ? primaryArgumentNames(root).flatMap((name) => {
+        const argument = root.arguments.find((entry) => entry.name === name);
+        return argument ? [argument] : [];
+      })
+    : [];
+  const primaryNote = root
+    ? (primaryIntentNote(root) ??
+      (primaryArguments.length === 0 ? intentText(root, currency) : undefined))
+    : undefined;
   const activitySource = activity
     ? activity.kind === "directory"
       ? `${activity.decoded.source} · ${activity.decoded.retrievedAt}`
@@ -198,7 +265,7 @@ export function TransactionIntentActions({
             : "Calldata interpretation"}
         </span>
       </div>
-      {administrative && <p className="intent-description">{intentText(root, currency)}</p>}
+      {administrative && primaryNote && <p className="intent-description">{primaryNote}</p>}
       {relatedContacts.length > 0 && (
         <ul className="intent-contact-labels" data-testid="intent-contact-labels">
           {relatedContacts.map(({ address, contact }) => (
@@ -240,6 +307,23 @@ export function TransactionIntentActions({
               : `${root.value} native base units`}
           </strong>
         </p>
+      )}
+      {administrative && primaryArguments.length > 0 && (
+        <dl
+          className="intent-arguments decoded-arguments intent-primary-arguments"
+          data-testid="intent-primary-arguments"
+        >
+          {primaryArguments.map((argument) => (
+            <div key={argument.name}>
+              <dt>
+                {primaryArgumentLabel(argument.name)} <small>{argument.type}</small>
+              </dt>
+              <dd>
+                <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
+              </dd>
+            </div>
+          ))}
+        </dl>
       )}
       {safeAdministrative && root.target !== proposal.safe && (
         <p className="intent-target-note">

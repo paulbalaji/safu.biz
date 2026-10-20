@@ -1080,8 +1080,37 @@ async function runEnrichmentViewport(width: number) {
   await ownerRow.getByTestId("toggle-activity-summary").click();
   const ownerIntent = ownerRow.getByTestId("transaction-intents");
   await ownerIntent.waitFor();
-  assert.match(await ownerIntent.innerText(), new RegExp(`Replace ${owner} with ${recipient}`));
+  assert.match(await ownerIntent.innerText(), /Replace Safe owner/);
   assert.match(await ownerIntent.innerText(), /Calldata interpretation/);
+  const ownerArguments = ownerIntent.getByTestId("intent-primary-arguments");
+  assert.deepEqual(
+    (await ownerArguments.locator("dt").allInnerTexts()).map((label) =>
+      label.trim().replace(/\s+/g, " "),
+    ),
+    ["Current owner address", "New owner address"],
+  );
+  const ownerAddresses = ownerArguments.locator("details.decoded-argument-address");
+  assert.equal(await ownerAddresses.count(), 2);
+  await [0, 1].reduce<Promise<void>>(async (previous, argumentIndex) => {
+    await previous;
+    const disclosure = ownerAddresses.nth(argumentIndex);
+    assert.equal(await disclosure.getAttribute("open"), null);
+    await disclosure.locator(":scope > summary").focus();
+    await tab.keyboard.press("Enter");
+    assert.equal(await disclosure.getAttribute("open"), "");
+  }, Promise.resolve());
+  assert.deepEqual(
+    await ownerAddresses.locator("pre.decoded-argument-value").allTextContents(),
+    [owner, recipient],
+    "Owner interpretation keeps both exact addresses available",
+  );
+  await [0, 1].reduce<Promise<void>>(async (previous, argumentIndex) => {
+    await previous;
+    const disclosure = ownerAddresses.nth(argumentIndex);
+    await disclosure.locator(":scope > summary").focus();
+    await tab.keyboard.press("Enter");
+    assert.equal(await disclosure.getAttribute("open"), null);
+  }, Promise.resolve());
   assert.match(
     await ownerIntent.getByTestId("intent-native-value").innerText(),
     /Attached native value.*1 ETH/,
@@ -1089,6 +1118,10 @@ async function runEnrichmentViewport(width: number) {
   await ownerIntent.locator(".intent-evidence > summary").click();
   assert.match(await ownerIntent.innerText(), /unverified/);
   await revealActivityData(tab);
+  assert.equal(
+    (await tab.getByTestId("review-data-label").innerText()).replace(/\s+/g, " "),
+    `Calldata ${(ownerChange.transaction.data.length - 2) / 2} bytes`,
+  );
   assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
   assert.equal(await tab.getByTestId("review-to").innerText(), safe);
   await frames(tab);
@@ -1112,7 +1145,13 @@ async function runEnrichmentViewport(width: number) {
   const review = tab.getByTestId("transaction-review");
   await review.waitFor();
   const reviewIntent = review.getByTestId("transaction-intents");
-  assert.match(await reviewIntent.innerText(), new RegExp(`Replace ${owner} with ${recipient}`));
+  assert.match(await reviewIntent.innerText(), /Replace Safe owner/);
+  assert.deepEqual(
+    (await reviewIntent.getByTestId("intent-primary-arguments").locator("dt").allInnerTexts()).map(
+      (label) => label.trim().replace(/\s+/g, " "),
+    ),
+    ["Current owner address", "New owner address"],
+  );
   assert.match(
     await reviewIntent.getByTestId("intent-native-value").innerText(),
     /Attached native value.*1 ETH/,

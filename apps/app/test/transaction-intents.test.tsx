@@ -92,9 +92,19 @@ describe("shared advisory transaction meanings", () => {
     });
     const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
     expect(html).toContain("Replace Safe owner");
-    expect(html).toContain(`Replace ${target} with ${owner}`);
+    expect(html).toContain('data-testid="intent-primary-arguments"');
+    expect(html).toContain("Current owner");
+    expect(html).toContain("New owner");
+    expect(html).toContain(`aria-label="Show full address for ${target}"`);
+    expect(html).toContain(`aria-label="Show full address for ${owner}"`);
+    expect(html).toContain(`>${target}</pre>`);
+    expect(html).toContain(`>${owner}</pre>`);
+    expect(html).not.toContain(`Replace ${target} with ${owner}`);
     expect(html).toContain("target identity is unverified");
     expect(html).toContain('data-testid="activity-transaction-data"');
+    expect(html).toContain('data-testid="review-data-label"');
+    expect(html).toContain('title="Signed field: data"');
+    expect(html).not.toContain("data ·");
     expect(html).not.toContain('data-testid="transaction-explanation"');
     expect(html).toContain(input.safeTxHash);
   });
@@ -374,6 +384,19 @@ describe("ownership and role request presentation", () => {
     expect(html).toContain(input.safeTxHash);
     expect(html).toContain(input.transaction.data);
     expect(html).not.toContain("DEFAULT_ADMIN_ROLE");
+  });
+  it("uses named exact values for role changes instead of repeating the request as prose", () => {
+    const input = proposal(
+      encodeFunctionData({ abi: accessAbi, functionName: "grantRole", args: [role, owner] }),
+    );
+    const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
+    expect(html).toContain('data-testid="intent-primary-arguments"');
+    expect(html).toContain("Role");
+    expect(html).toContain("Account");
+    expect(html).toContain(`>${role}</pre>`);
+    expect(html).toContain(`aria-label="Show full address for ${owner}"`);
+    expect(html).toContain(`>${owner}</pre>`);
+    expect(html).not.toContain(`Request role ${role} for account ${owner}.`);
   });
   it("keeps zero-address transfer valid and makes cancellation/rejection ambiguity visible", () => {
     const input = proposal(
