@@ -3,7 +3,43 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest accessibility rollout is [PR #122](https://github.com/paulbalaji/safu.biz/pull/122),
+The latest presentation rollout is [PR #123](https://github.com/paulbalaji/safu.biz/pull/123),
+main `171ee8d8542f32d73c0c4d83620e4d40fb41057a`, tree
+`beaea3ca40cfd5e6222f3cd7fe5e20710ee1726e` and Worker
+`9c06126e-890b-4a34-87ba-93a0e97856e4`. Interpretation evidence uses labelled
+source, target, observation and signature rows, readable monospace identifiers
+and consistent passive provenance spacing. Warnings, exact fields, candidate
+ambiguity and context refusals remain unchanged; no reads or wallet work were added.
+Repository checks, the full build, 1,290 App tests and three build-output controls
+passed. Six existing Chromium contexts passed in 20.128 seconds with 68 reads,
+16 captures, exact calldata, unchanged storage and no overflow or wallet/external calls.
+Independent source/runtime review passed. All sixteen PR/main checks passed in
+295/282 seconds. All 177 outputs matched the qualified build, and both origins
+served all 57 assets through 114 exact GETs. Protected settings and all three
+retained namespaces remained unchanged; two retained reads preserved the original
+capture, canonical proposal and observation. Strict Chromium/WebKit switching
+passed naturally in 3.485 seconds with stable shell and current account scope.
+The first live probe stopped before browser/network work on a checkout-path
+allowlist; its minimal tooling correction and failed epoch remain recorded.
+Independent live review passed. Physical wallets, signing, submission and mined
+Safe execution remain separate unproved gates.
+
+The next Activity layout places semantic content and audit above full-width raw
+data. Mobile uses the same meaning, audit, raw-data DOM order; one stateful details
+component and one native raw disclosure remain mounted through resize. All signed
+fields, guards, source approvals and warnings remain. The existing mobile
+one-column raw-field guard is unchanged; this is not a mobile-height improvement
+or a Review layout change. Repository checks, the full build and 1,295 App tests
+passed. Six Chromium contexts passed in 20.605 seconds with 68 reads, 16 captures,
+exact values, unchanged storage and no wallet/external calls or overflow. They
+check full-width raw geometry, natural Tab order, the same open/focused nodes and
+selection through resize, and a three-approval rail. The existing compact-height
+budget remains: an initial 657.719px failure prompted tighter event gaps, then a
+fixture restore mismatch was corrected without weakening storage equality.
+Both failed epochs remain preserved. Independent source review passed; final
+review, CI, deployment and live verification remain pending.
+
+The preceding accessibility rollout is [PR #122](https://github.com/paulbalaji/safu.biz/pull/122),
 main `ea452c3e1c2c0b890d2c9c7b82542b36ffda3c2c`, tree
 `eb362e376efd7b7163145740916db696f38010a5` and Worker
 `d4d0b216-e573-49da-9260-4aa3716b1264`. Decoded controls announce the field role,
@@ -49,17 +85,6 @@ observation; this is continuity evidence, not a new import. Chromium/WebKit
 switching passed in 3.759 seconds with stable shell, current scope and unchanged
 inputs. Independent live review passed. No production wallet, signing, submission or mined Safe execution was
 exercised.
-
-The next presentation slice aligns interpretation metadata into labelled rows
-and uses readable monospace identifiers. Existing warnings, exact provenance,
-ambiguity and authority distinctions remain; no reads or wallet actions are added.
-Repository checks, the full build, 1,290 App tests and three build-output controls
-passed. Six existing Chromium contexts passed in 20.128 seconds with 68 bounded
-reads and 16 captures. They cover Activity and Review evidence labels, keyboard
-disclosures, whole-value monospace selection styling, 44px controls, exact calldata,
-unchanged storage and no overflow, wallet calls or external requests. Independent
-source review passed; CI, deployment and live verification remain pending. This
-slice does not resolve the separate desktop audit-column composition work.
 
 The preceding rollout is [PR #120](https://github.com/paulbalaji/safu.biz/pull/120),
 main `9d49163bee20a7e132c702a3d4c2f131d73fc339`, tree
