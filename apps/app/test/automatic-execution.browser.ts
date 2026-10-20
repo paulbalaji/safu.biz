@@ -564,6 +564,18 @@ try {
               await imports(f.page, 1);
               await f.page.clock.runFor(1000);
               assert.equal(f.count("/api/proposal/simulate"), 0);
+              const deferred = f.page.getByTestId("execution-details");
+              assert.equal(
+                await deferred.evaluate((node) => (node as HTMLDetailsElement).open),
+                false,
+                "Supporting execution controls stay deferred below quorum",
+              );
+              const summary = await f.page.getByTestId("execution-details-summary").boundingBox();
+              assert.ok(summary && summary.height >= 44, "Disclosure keeps its touch target");
+              await f.page.screenshot({
+                path: resolve(output, `${engine}-${width}-deferred.png`),
+                fullPage: true,
+              });
               await imports(f.page);
               await f.page.clock.runFor(300);
               assert.equal(f.count("/api/proposal/simulate"), 0, "Readiness is debounced");
