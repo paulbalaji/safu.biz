@@ -1,20 +1,12 @@
 import { safeStateSchema } from "@safu/core";
 import { z } from "zod";
 import { AppError } from "./api.js";
+import { isSafePresentationText } from "./presentation-text.js";
 
 export const SAVED_SAFES_KEY = "safu.saved-safes.v1";
 export const MAX_SAVED_SAFES = 32;
 export const MAX_SAVED_SAFES_BYTES = 16_384;
-const nameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(60)
-  .refine((value) =>
-    [...value].every(
-      (character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127,
-    ),
-  );
+const nameSchema = z.string().trim().min(1).max(60).refine(isSafePresentationText);
 const bookmarkSchema = z.strictObject({
   chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   safe: safeStateSchema.shape.safe,
@@ -145,8 +137,7 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
   ) {
     return {
       safes: [],
-      warning:
-        "Saved Safes were not loaded because the stored data is too large. Import your Safes again.",
+      warning: "Stored Safe bookmarks are too large to load. Open Manage Safes to review recovery.",
     };
   }
   let input: unknown;
@@ -155,16 +146,14 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
   } catch {
     return {
       safes: [],
-      warning:
-        "Saved Safes were not loaded because the stored data is invalid. Import your Safes again.",
+      warning: "Stored Safe bookmarks are invalid. Open Manage Safes to review recovery.",
     };
   }
   const parsed = storedSafesSchema.safeParse(input);
   if (!parsed.success)
     return {
       safes: [],
-      warning:
-        "Saved Safes were not loaded because the stored data is invalid. Import your Safes again.",
+      warning: "Stored Safe bookmarks are invalid. Open Manage Safes to review recovery.",
     };
   return { safes: deduplicate(parsed.data.safes) };
 }
@@ -188,4 +177,121 @@ export function saveSavedSafes(
     };
   }
   return {};
+}
+
+export interface SavedSafesPersistence {
+  sessionOnly: boolean;
+  readProtected: boolean;
+}
+
+/** A partial tab list must stay protected even if a later storage read recovers. */
+export function updateSavedSafes(
+  session: readonly SavedSafe[],
+  persistence: SavedSafesPersistence,
+  operation: (current: readonly SavedSafe[]) => SavedSafe[],
+  storage?: BookmarkStorage,
+): SavedSafesResult & SavedSafesPersistence {
+  const persisted = loadSavedSafes(storage);
+  const protectedRead = persisted.warning !== undefined || persistence.readProtected;
+  const current = protectedRead || persistence.sessionOnly ? session : persisted.safes;
+  const next = currentSafes(operation(current));
+  if (protectedRead)
+    return {
+      safes: next,
+      sessionOnly: true,
+      readProtected: true,
+      warning: `${persisted.warning ?? "Saved Safes were previously unreadable in this tab."} Bookmark changes stay in this tab; export visible browser data before closing it. Stored data was not overwritten.`,
+    };
+  const result = saveSavedSafes(next, storage);
+  return {
+    safes: next,
+    sessionOnly: result.warning !== undefined,
+    readProtected: false,
+    ...result,
+  };
+}
+
+const recoverySafesSchema = storedSafesSchema.extend({
+  safes: z.array(bookmarkSchema.extend({ name: z.string().min(1).max(60) })).max(MAX_SAVED_SAFES),
+});
+
+export interface SavedSafesRecovery {
+  text: string;
+  /** Missing for unsupported data: exact raw download remains available. */
+  safes?: (SavedSafe & { needsName: boolean })[];
+}
+
+function recoverySnapshot(text: string): SavedSafesRecovery {
+  if (
+    text.length > MAX_SAVED_SAFES_BYTES ||
+    new TextEncoder().encode(text).byteLength > MAX_SAVED_SAFES_BYTES
+  )
+    throw new AppError("Stored bookmarks exceed the 16 KiB recovery limit. No data was changed.");
+  // Blob converts lone surrogates to U+FFFD; refuse before offering an exact backup.
+  if (/\p{Cs}/u.test(text))
+    throw new AppError(
+      "Stored bookmarks contain invalid Unicode and cannot be downloaded exactly here. Do not clear browser data; manual recovery is required. No data was changed.",
+    );
+  let input: unknown;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    return { text };
+  }
+  const parsed = recoverySafesSchema.safeParse(input);
+  if (!parsed.success) return { text };
+  const safes = parsed.data.safes.map((entry) => ({
+    ...identify(entry),
+    needsName: !nameSchema.safeParse(entry.name).success || entry.name !== entry.name.trim(),
+  }));
+  if (new Set(safes.map((entry) => entry.id)).size !== safes.length) return { text };
+  return { text, safes };
+}
+
+/** Only the known bookmark store is read; no account state is loaded. */
+export function readSavedSafesRecovery(storage?: BookmarkStorage): SavedSafesRecovery {
+  let text: string | null;
+  try {
+    text = browserStorage(storage).getItem(SAVED_SAFES_KEY);
+  } catch {
+    throw new AppError("Stored bookmarks could not be read. No data was changed.");
+  }
+  if (text === null) throw new AppError("No stored bookmark data is available to recover.");
+  return recoverySnapshot(text);
+}
+
+/** Explicit name-only repair. Reparse the raw snapshot; never trust mutable preview rows. */
+export function repairSavedSafeNames(
+  original: string,
+  names: readonly string[],
+  hasUnsavedBookmarks: boolean,
+  storage?: BookmarkStorage,
+): void {
+  if (hasUnsavedBookmarks)
+    throw new AppError(
+      "Export JSON for the bookmarks in this tab, then open a fresh page to repair stored names.",
+    );
+  const snapshot = recoverySnapshot(original);
+  if (!snapshot.safes || !snapshot.safes.some((entry) => entry.needsName))
+    throw new AppError(
+      "This data does not support name-only recovery. Download the original data.",
+    );
+  if (
+    names.length !== snapshot.safes.length ||
+    snapshot.safes.some((entry, index) => !entry.needsName && names[index] !== entry.name)
+  )
+    throw new AppError("Only the indicated invalid names can be replaced.");
+  const repaired = snapshot.safes.map((entry, index) => ({
+    chainId: entry.chainId,
+    safe: entry.safe,
+    name: names[index],
+  }));
+  const encoded = encodeSavedSafes(validateSavedSafes(repaired));
+  if (readSavedSafesRecovery(storage).text !== original)
+    throw new AppError("Stored bookmarks changed. Review recovery again before saving.");
+  try {
+    browserStorage(storage).setItem(SAVED_SAFES_KEY, encoded.text);
+  } catch {
+    throw new AppError("Repaired names could not be saved. Stored data was not changed.");
+  }
 }

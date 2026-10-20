@@ -94,6 +94,13 @@ function readJson(input: unknown): Json {
 }
 
 const optionalText = (max: number) => z.string().max(max).nullish();
+const presentationText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((value) => !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value), {
+      message: "Builder names cannot contain control characters",
+    });
 const inputSchema = z.strictObject({
   name: z.string().max(128),
   type: z.string().min(1).max(128),
@@ -113,7 +120,7 @@ const transactionSchema = z.strictObject({
   contractInputsValues: z.record(z.string().max(128), z.string().max(8194)).nullish(),
 });
 const metaSchema = z.strictObject({
-  name: z.string().max(256),
+  name: presentationText(256),
   description: optionalText(2048),
   txBuilderVersion: optionalText(64),
   createdFromSafeAddress: optionalText(42),

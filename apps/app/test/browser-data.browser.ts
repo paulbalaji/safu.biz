@@ -356,6 +356,10 @@ try {
           );
           const invalidRows = [
             {
+              file: transfer({ safes: [{ chainId: 31337, safe, name: "Treasury\u202eName" }] }),
+              message: "Safes in this browser-data file are invalid. Check addresses and names.",
+            },
+            {
               file: transfer({ contacts: [{ chainId: 31337, address: "invalid", name: "Bad" }] }),
               message: "Contacts in this browser-data file are invalid. Check addresses and names.",
             },
@@ -370,6 +374,8 @@ try {
             const alert = transferPanel.getByTestId("browser-data-error");
             await alert.filter({ hasText: invalid.message }).waitFor();
             assert.equal(await alert.innerText(), invalid.message);
+            assert.equal(await transferPanel.getByTestId("browser-data-preview").count(), 0);
+            assert.equal((await transferPanel.innerText()).includes("\u202e"), false);
             assert.deepEqual(await stored(page), beforeMalformed);
           }, Promise.resolve());
           assert.equal(
@@ -428,6 +434,67 @@ try {
             path: resolve(output, `${engine.name()}-${width}.png`),
             fullPage: true,
           });
+          await (
+            width < 620 ? page.locator(".mobile-home") : page.getByTestId("account-home")
+          ).click();
+          await page.getByTestId("manage-safes").click();
+          await page.getByTestId("manage-safes-view").waitFor();
+          const beforeNameRecovery = calls.length;
+          const originalBookmarks = JSON.stringify(
+            {
+              schemaVersion: savedKey,
+              safes: [
+                { chainId: 31337, safe, name: "Treasury\u202eName" },
+                { chainId: 31337, safe: addedSafe, name: "Peer Safe" },
+              ],
+            },
+            null,
+            2,
+          );
+          await peer.evaluate(({ key, text }) => localStorage.setItem(key, text), {
+            key: savedKey,
+            text: originalBookmarks,
+          });
+          const nameRecovery = page.getByTestId("bookmark-recovery");
+          await nameRecovery.getByRole("button", { name: "Review stored bookmarks" }).click();
+          await nameRecovery.getByText("Treasury\\u202eName", { exact: true }).waitFor();
+          assert.equal((await nameRecovery.innerText()).includes("\u202e"), false);
+          assert.equal((await stored(page)).safes, originalBookmarks);
+          const rawDownload = page.waitForEvent("download");
+          await nameRecovery
+            .getByRole("button", { name: "Download original bookmark data" })
+            .click();
+          const rawPath = await (await rawDownload).path();
+          assert.ok(rawPath);
+          assert.equal(await readFile(rawPath, "utf8"), originalBookmarks);
+          await nameRecovery.getByLabel("Replacement name").fill("Recovered treasury");
+          assert.equal((await stored(page)).safes, originalBookmarks);
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            true,
+          );
+          await page.screenshot({
+            path: resolve(output, `${engine.name()}-${width}-bookmark-recovery.png`),
+            fullPage: true,
+          });
+          await nameRecovery.getByRole("button", { name: "Save repaired names" }).focus();
+          await page.keyboard.press("Enter");
+          await page.getByText("Stored Safe names were repaired.", { exact: false }).waitFor();
+          assert.deepEqual(JSON.parse((await stored(page)).safes ?? "null"), {
+            schemaVersion: savedKey,
+            safes: [
+              { chainId: 31337, safe, name: "Recovered treasury" },
+              { chainId: 31337, safe: addedSafe, name: "Peer Safe" },
+            ],
+          });
+          assert.equal(await page.getByTestId("manage-safe-row").count(), 2);
+          assert.equal((await stored(page)).contacts, "{unreadable");
+          assert.equal(calls.length, beforeNameRecovery, "Name repair adds no API work");
+          assert.deepEqual(wallet, []);
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            true,
+          );
           results.push({
             engine: engine.name(),
             width,
@@ -435,6 +502,7 @@ try {
             totalApiCalls: calls.length,
             stalePreviewRefused: true,
             partialWriteReported: true,
+            exactBookmarkRecovery: true,
             walletCalls: 0,
           });
           await peer.close();

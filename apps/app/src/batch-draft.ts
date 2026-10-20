@@ -9,6 +9,7 @@ import {
 import type { EncodedContractCall } from "@safu/core/contract-call";
 import { formatUnits } from "viem";
 import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
+import { displayFileName } from "./presentation-text.js";
 import { nativeAmount, safeAddress, type NativeCurrency } from "./proposals.js";
 
 interface RowIdentity {
@@ -128,7 +129,12 @@ export function importBatchFile(
     revision: draft.revision + 1,
     rows,
     nextId: draft.nextId + rows.length,
-    source: { text, fileName: fileName.slice(0, 256), metadata: parsed.source, edited: false },
+    source: {
+      text,
+      fileName: displayFileName(fileName, 256),
+      metadata: parsed.source,
+      edited: false,
+    },
   };
 }
 export function batchRowAction(

@@ -83,7 +83,7 @@ import { signOwnerProposal, walletIdentity, walletMessage, type WalletIdentity }
 import {
   SAVED_SAFES_KEY,
   loadSavedSafes,
-  saveSavedSafes,
+  updateSavedSafes,
   mergeImportedSafes,
   upsertSavedSafe,
   renameSavedSafe,
@@ -678,6 +678,7 @@ export function App() {
     setImportOwner(identity);
   }, []);
   const sessionBookmarks = useRef(false);
+  const protectedBookmarks = useRef(false);
   const provider = selectedWallet?.provider;
   const displayWallet =
     walletDiscovery.wallets.find((entry) => entry.provider === provider) ?? selectedWallet;
@@ -1268,16 +1269,16 @@ export function App() {
     setSafeName("");
   }
   function updateSafes(operation: (current: readonly SavedSafe[]) => SavedSafe[]) {
-    const persisted = loadSavedSafes();
-    // A failed write leaves usable session bookmarks. Do not replace them with
-    // an older persisted list while browser storage remains unavailable.
-    const current = persisted.warning || sessionBookmarks.current ? savedSafes : persisted.safes;
-    const next = operation(current);
-    const result = saveSavedSafes(next);
-    sessionBookmarks.current = result.warning !== undefined;
-    setSavedSafes(next);
+    const result = updateSavedSafes(
+      savedSafes,
+      { sessionOnly: sessionBookmarks.current, readProtected: protectedBookmarks.current },
+      operation,
+    );
+    sessionBookmarks.current = result.sessionOnly;
+    protectedBookmarks.current = result.readProtected;
+    setSavedSafes(result.safes);
     setStorageWarning(result.warning);
-    return next;
+    return result.safes;
   }
   function reloadBrowserDataSafes() {
     const current = loadSavedSafes();
@@ -1286,6 +1287,7 @@ export function App() {
       return;
     }
     sessionBookmarks.current = false;
+    protectedBookmarks.current = false;
     setSavedSafes(current.safes);
     setStorageWarning(undefined);
   }
@@ -4913,7 +4915,7 @@ export function App() {
                   >
                     Open transaction
                   </button>
-                  {savedSafes.length > 0 && (
+                  {(savedSafes.length > 0 || storageWarning !== undefined) && (
                     <>
                       <button
                         className="button button-light"
@@ -4946,10 +4948,15 @@ export function App() {
                     </div>
                   </div>
                   <p className="eyebrow">START WITH AN EXISTING SAFE</p>
-                  <h2>Import your first Safe.</h2>
+                  <h2>
+                    {storageWarning
+                      ? "Stored bookmarks need attention."
+                      : "Import your first Safe."}
+                  </h2>
                   <p>
-                    Import a Safe address to see its balance, prepare a payment, and collect an
-                    owner approval.
+                    {storageWarning
+                      ? "Open Manage Safes to review recovery in Browser data. Stored bookmarks have not been replaced."
+                      : "Import a Safe address to see its balance, prepare a payment, and collect an owner approval."}
                   </p>
                   <button className="button button-dark" data-testid="add-safe" onClick={addSafe}>
                     Import existing Safe{" "}
@@ -5029,9 +5036,15 @@ export function App() {
               </div>
               {savedSafes.length === 0 ? (
                 <div className="manage-empty">
-                  <p>Your saved account list is empty.</p>
+                  <p>
+                    {storageWarning
+                      ? "Stored bookmarks need attention."
+                      : "Your saved account list is empty."}
+                  </p>
                   <p className="field-note">
-                    Add an existing Safe to keep its name and address here.
+                    {storageWarning
+                      ? "Use Browser data below to review recovery without replacing stored data."
+                      : "Add an existing Safe to keep its name and address here."}
                   </p>
                 </div>
               ) : (
@@ -5142,6 +5155,7 @@ export function App() {
               <BrowserDataTransfer
                 savedSafes={savedSafes}
                 savedSafesWarning={storageWarning}
+                hasUnsavedBookmarks={sessionBookmarks.current}
                 reloadSavedSafes={reloadBrowserDataSafes}
               />
             </section>
@@ -5731,6 +5745,7 @@ export function App() {
                       <BrowserDataTransfer
                         savedSafes={savedSafes}
                         savedSafesWarning={storageWarning}
+                        hasUnsavedBookmarks={sessionBookmarks.current}
                         reloadSavedSafes={reloadBrowserDataSafes}
                       />
                     </details>

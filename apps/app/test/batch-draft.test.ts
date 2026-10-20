@@ -74,10 +74,10 @@ describe("tab-local mixed batch draft", () => {
     expect(() => batchDraftNativeTotal(initialBatchDraft(), currency)).toThrow();
   });
   it("atomically imports exact bytes, source text and integer native value without taking a nonce", () => {
-    const draft = importBatchFile(native(), file, "original.json", scope, currency);
+    const draft = importBatchFile(native(), file, "original\u202ejson", scope, currency);
     expect(draft.source).toMatchObject({
       text: file,
-      fileName: "original.json",
+      fileName: "original\\u202ejson",
       edited: false,
       metadata: { checksum: "absent", name: "Untrusted source" },
     });

@@ -23,11 +23,19 @@ deployment, unchanged identities for all three retained namespaces, 250 ms CPU,
 standard usage, private Alchemy and no publisher. Exact retained capture, proposal
 and observation evidence survived. No wallet or external browser calls occurred.
 
-The next service change cancels unfinished request-body reads when their parent
+The latest service rollout is [PR #118](https://github.com/paulbalaji/safu.biz/pull/118),
+main `c365825dafd4ff8cc6b65f951523e524bccb1409`, Worker
+`243d2fc3-a840-4ad5-8eae-3e983ce9f75a`. It cancels unfinished request-body reads when their parent
 request aborts and rolls back admission ledger/alarm changes when cancellation is
 observed inside the storage transaction. Focused regressions, all 1,358 service
 tests, repository checks and the full build passed; independent source reviews
-passed. Protected CI, deployment and live verification remain separate gates.
+passed. All sixteen PR/main checks passed in 283/296 seconds. Four local workerd
+SQLite cases preserved the exact ledger and alarm after cancelled new/renewed
+admissions at write/alarm boundaries. Both origins served all 57 exact assets;
+protected readback preserved all three namespace identities and production limits.
+The retained capture survived and one ordinary live proposal inspection succeeded.
+These are local cancellation proofs and live deployment checks, not a production
+cancellation experiment or public-chain execution proof.
 
 The retained-import backend is active from qualified main `787c634`, first as
 Worker `adb2492c-f34b-419b-b6be-30f6221aa459` and then same-source redeploy

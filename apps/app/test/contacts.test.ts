@@ -57,6 +57,7 @@ describe("browser-local contacts", () => {
     expect(resolveContact(saved, 1, address(1))?.name).toBe("Treasury");
     expect(resolveContact(saved, 10, address(1))).toBeUndefined();
     expect(resolveContact(saved, 1, "0x123")).toBeUndefined();
+    expect(addContact([], contact(2, 1, "München 財務 🧭"))[0]?.name).toBe("München 財務 🧭");
   });
 
   it.each([
@@ -66,6 +67,9 @@ describe("browser-local contacts", () => {
     { chainId: 1, address: address(1), name: "" },
     { chainId: 1, address: address(1), name: "x".repeat(61) },
     { chainId: 1, address: address(1), name: "Control\u007f" },
+    { chainId: 1, address: address(1), name: "Reversed\u202eName" },
+    { chainId: 1, address: address(1), name: "Isolated\u2066Name" },
+    { chainId: 1, address: address(1), name: "Unpaired\ud800Name" },
     { chainId: 1, address: address(1), name: "Unknown", extra: true },
   ])("refuses malformed contact %#", (input) => {
     expect(() => addContact([], input)).toThrow();
@@ -104,6 +108,12 @@ describe("browser-local contacts", () => {
     expect(storage.writes).toBe(0);
 
     storage.value = "x".repeat(65_537);
+    expect(loadContacts(storage)).toMatchObject({ contacts: [], unreadable: true });
+
+    storage.value = JSON.stringify({
+      schemaVersion: CONTACTS_KEY,
+      contacts: [contact(1, 1, "Persisted\u202eName")],
+    });
     expect(loadContacts(storage)).toMatchObject({ contacts: [], unreadable: true });
   });
 

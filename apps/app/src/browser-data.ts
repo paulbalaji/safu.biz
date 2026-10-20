@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AppError } from "./api.js";
+import { displayFileName } from "./presentation-text.js";
 import {
   CONTACTS_KEY,
   MAX_CONTACTS,
@@ -127,7 +128,7 @@ export function createBrowserDataTransfer(
 }
 
 function displayName(file: BrowserDataFile) {
-  return file.name.slice(0, 80) || "Browser-data file";
+  return displayFileName(file.name, 80) || "Browser-data file";
 }
 
 export async function readBrowserDataFile(
