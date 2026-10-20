@@ -140,7 +140,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       startup/bundle costs and CI drift detection. Preserve fresh Safe
       authorization and separately budget any gas-paying relay. Cut over callers
       and delete obsolete handwritten paths once the replacement passes existing
-      CLI, offline/local-chain and refusal checks. This track is queued, not adopted.
+      CLI, offline/local-chain and refusal checks. The [initial source assessment](api-generation-research.md)
+      maps actual HTTP/local-only consumers, pins Forge and identifies stock
+      transport/validation mismatches. It proposes a disposable two-operation
+      generator comparison; no generator, SDK or backend migration is adopted.
 
 ## Active
 
@@ -182,6 +185,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       18.86% peak Depot memory and complete two-tab phase markers. Cgroup memory
       files remained unavailable. The reset's relationship to exit 137 remains
       unproven; retain the failed attempt and keep allocation attribution open.
+      PR #132's ordinary PR/main runs passed all sixteen checks without retries in
+      326/316 seconds; transaction-shard peaks were 18.60/18.93%. Main's observer
+      recorded one skipped admission while a sample was active, not concurrent
+      diagnostic I/O. These later passes do not identify the earlier allocation
+      owner or prove a capacity fix.
 
 - [x] Test one measured CI lane rebalance against current main timings.
       PR #129 moved the entire unchanged Details step from transactions-2 to
@@ -333,7 +341,7 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [x] Refine Overview transaction-card title/amount alignment, inset hover/focus
       areas, rounded row spacing and dividers. Replace oversized native tooltip
       prose with concise context while keeping full transaction evidence accessible.
-- [ ] Release the asset-discovery keyboard-focus correction. The old status
+- [x] Release the asset-discovery keyboard-focus correction. The old status
       target becomes empty and CSS-hidden after successful suggestions. Transfer
       owned continuation/retry focus to the existing assets heading before
       disabling the control; settlement must not steal focus after the user moves
@@ -344,7 +352,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       The heading correction passed 57 focused tests, repository checks/build and
       all 34 cases locally, including both mobile viewport/nav/center-hit controls
       and retaining user-moved focus. Its native process exited naturally in
-      40.757 seconds. Independent review, CI and live delivery remain separate gates.
+      40.757 seconds. Independent source/native review passed. PR #132 merged main
+      `208a95f` after all sixteen PR/main checks passed without retries in 326/316
+      seconds. Worker `c2c73889-1cc4-4790-b97a-5e154c80e546` serves exact assets;
+      protected settings and original retained continuity passed. Both-engine
+      ordinary switching passed in 4.571 seconds. Independent live closeout passed;
+      production focus interaction and physical devices remain separate.
 
 - [x] Ship consistent page headings, panel/control rules and self-hosted Manrope,
       Space Grotesk and Geist Mono across account pages. PR #108 is deployed from
