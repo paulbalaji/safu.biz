@@ -137,8 +137,7 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
   ) {
     return {
       safes: [],
-      warning:
-        "Saved Safes were not loaded because the stored data is too large. Import your Safes again.",
+      warning: "Stored Safe bookmarks are too large to load. Open Manage Safes to review recovery.",
     };
   }
   let input: unknown;
@@ -147,16 +146,14 @@ export function loadSavedSafes(storage?: BookmarkStorage): SavedSafesResult {
   } catch {
     return {
       safes: [],
-      warning:
-        "Saved Safes were not loaded because the stored data is invalid. Import your Safes again.",
+      warning: "Stored Safe bookmarks are invalid. Open Manage Safes to review recovery.",
     };
   }
   const parsed = storedSafesSchema.safeParse(input);
   if (!parsed.success)
     return {
       safes: [],
-      warning:
-        "Saved Safes were not loaded because the stored data is invalid. Import your Safes again.",
+      warning: "Stored Safe bookmarks are invalid. Open Manage Safes to review recovery.",
     };
   return { safes: deduplicate(parsed.data.safes) };
 }
