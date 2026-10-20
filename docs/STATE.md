@@ -3,7 +3,45 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest UI rollout is [PR #117](https://github.com/paulbalaji/safu.biz/pull/117),
+The latest rollout is [PR #119](https://github.com/paulbalaji/safu.biz/pull/119),
+main `f8fa4862468d7b3f2129cf2ccf9fcc28299636d1`, tree
+`1895b4f026bb43460fe0d37362530368359b4a4d` and Worker
+`bc4034fb-402d-4f66-bdd6-933e173599bf`. Imported contact, saved-Safe and
+Builder labels reject direction and format controls, and filenames show escaped
+controls without changing raw source or transaction bytes. Previously accepted
+unreadable bookmark data is retained. Recovery offers a bounded raw download and
+an explicit unique-identity, name-only repair when exact text is available. The
+conservative Unicode `Cf`
+policy includes joining characters. Literal unpaired Unicode cannot round-trip
+through an exact text backup, so recovery refuses it and requires manual repair
+instead of rewriting data.
+
+The qualified source passed 1,281 App and 1,613 core tests, repository checks,
+the full build and four Chromium/WebKit contexts in 10.919 seconds. Those contexts
+covered exact raw download, identity repair and keyboard behavior with no added
+API or wallet work. All sixteen PR/main checks passed in 283/279 seconds. Both
+origins served all 57 exact assets through 114 GETs. Protected readback confirmed
+100% deployment, all three retained namespace identities, 250 ms CPU, standard
+usage, private Alchemy and no publisher. A separate two-GET retained readback
+preserved the exact capture, canonical proposal and observation without a source
+job, RPC or write request. No damaged production bookmark, wallet action, Safe
+execution or public-chain outcome was exercised.
+
+The next CLI source candidate makes official Safe runtime attestation mandatory
+for simulation and execution on Safe 1.3.0, 1.4.1 and 1.5.0. Safe 1.4.0 remains
+available for review and signing, while simulation and execution refuse before
+estimation or broadcast. Successful execution additionally requires the expected
+mined transaction and canonical block identity. RPC bodies have an explicit 1 MiB
+limit, redirects refuse and caller cancellation stops avoidable queued work. Independent source review, repository checks, 177 CLI tests, 1,613 core tests
+and 32 shared service outcome tests passed. Three owned local Anvil suites passed:
+native/ERC-20/MultiSend demo, 24 approval cases and eight cancellation cases across
+all eight Safe variants, and eight publication recovery variants. Six variants
+execute through the attested CLI; the two 1.4.0 variants retain explicit refusal
+and compiled-contract oracles. Independent runtime review passed. Protected CI,
+merge, deployment and live verification remain open. This is local evidence, not
+public-chain execution.
+
+The preceding UI rollout is [PR #117](https://github.com/paulbalaji/safu.biz/pull/117),
 main `89c6f6e1f158e2140d2da3c2bd4c8368e2fd237a`, Worker
 `56e6f42c-41bb-4b01-b728-8d573383627e`. Function-directory candidates, batch previews
 and scalar explanation fallbacks share the compact argument renderer. Exact
@@ -23,7 +61,7 @@ deployment, unchanged identities for all three retained namespaces, 250 ms CPU,
 standard usage, private Alchemy and no publisher. Exact retained capture, proposal
 and observation evidence survived. No wallet or external browser calls occurred.
 
-The latest service rollout is [PR #118](https://github.com/paulbalaji/safu.biz/pull/118),
+The preceding service rollout is [PR #118](https://github.com/paulbalaji/safu.biz/pull/118),
 main `c365825dafd4ff8cc6b65f951523e524bccb1409`, Worker
 `243d2fc3-a840-4ad5-8eae-3e983ce9f75a`. It cancels unfinished request-body reads when their parent
 request aborts and rolls back admission ledger/alarm changes when cancellation is
