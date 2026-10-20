@@ -86,7 +86,8 @@ jobs:
             "$stage/snapshot" | sha256sum --check
           install -m 0755 "$stage/snapshot" /opt/safu-ci/snapshot
           rm -rf -- "$stage"
-          /opt/safu-ci/snapshot --version | grep -F '1.2.30'
+          # This release embeds a crate version; the verified SHA identifies the binary.
+          /opt/safu-ci/snapshot --version
           help=$(/opt/safu-ci/snapshot thin-compose --help)
           for flag in --mask --registry --max-age --upload-mode; do
             printf '%s\n' "$help" | grep -F -- "$flag" >/dev/null
