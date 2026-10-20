@@ -46,7 +46,15 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       choosing a scheduling change. The decoded-value naming correction is locally
       qualified: eight Chromium/WebKit contexts cover canonical argument positions,
       forward/reverse Tab and exact selection with unchanged bounds. Independent
-      source/runtime review passed; protected CI and rollout remain open.
+      source/runtime review passed. PR #122 deployed main `ea452c3`, Worker
+      `d4d0b216-e573-49da-9260-4aa3716b1264`, after all sixteen PR/main checks
+      passed in 283/297 seconds. Exact assets, protected configuration, retained
+      continuity and both-engine Safe switching passed independent live review.
+      A separate P3 wallet-observation control reproduced an old-account/new-chain
+      composite from concurrent identity reads. Existing rechecks, event invalidation,
+      signature recovery and exact included-outcome verification prevent a demonstrated
+      false verified outcome. Add a bounded identity fence and interleaved refusal
+      coverage without changing late-hash recovery or retrying a wallet request.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No
@@ -157,9 +165,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       `56e6f42c-41bb-4b01-b728-8d573383627e`, after all sixteen PR/main checks,
       exact-build/static verification, protected namespace/settings readback,
       live two-engine switching and exact retained-evidence persistence.
-- [ ] Measure sequential keyboard navigation and exact accessible value text for
-      decoded values before changing focus-to-select behavior or accessibility
-      labels. Preserve exact selectable values and zero added wallet/API work.
+- [x] Qualify sequential keyboard navigation and contextual accessible value names
+      for decoded values. PR #122 preserves exact selection and zero added wallet/API
+      work. Eight Chromium/WebKit contexts cover canonical positions, forward/reverse
+      Tab, native disclosures and held-read refusals. All sixteen PR/main checks,
+      exact assets, protected settings, retained continuity and live switching passed.
 - [x] Make expanded transaction details substantially denser: aligned label/value
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
@@ -637,6 +647,9 @@ the 24 browser cases now include zero, dust and large native balances.
       transaction values: readable secondary labels, consistent spacing and
       disclosure controls across Activity and Review. Preserve source provenance
       and verification distinctions; avoid shrinking or hiding material warnings.
+      The candidate now aligns target/source/date-or-block/signature rows, separates
+      passive provenance from argument controls and uses 12px monospace identifiers.
+      Source tests pass; rendered qualification, CI and deployment remain pending.
 
 - [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and
