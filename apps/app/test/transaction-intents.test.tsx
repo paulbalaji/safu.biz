@@ -98,10 +98,10 @@ describe("shared advisory transaction meanings", () => {
     expect(html).toContain("Owner to replace");
     expect(html).toContain("New owner");
     expect(html).toContain(
-      `aria-label="Show full address for ${target}. Owner to replace, argument 1 (address)"`,
+      `aria-label="Show full address for ${target}. Owner to replace, argument 2 (address)"`,
     );
     expect(html).toContain(
-      `aria-label="Show full address for ${owner}. New owner, argument 2 (address)"`,
+      `aria-label="Show full address for ${owner}. New owner, argument 3 (address)"`,
     );
     expect(html).toContain(`>${target}</pre>`);
     expect(html).toContain(`>${owner}</pre>`);
@@ -117,6 +117,7 @@ describe("shared advisory transaction meanings", () => {
   const compactAdministrativeCalls = [
     {
       name: "owner addition",
+      positions: [1, 2],
       data: encodeFunctionData({
         abi: parseAbi(["function addOwnerWithThreshold(address owner,uint256 threshold)"]),
         functionName: "addOwnerWithThreshold",
@@ -131,6 +132,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "owner removal",
+      positions: [2, 3],
       data: encodeFunctionData({
         abi: parseAbi(["function removeOwner(address prevOwner,address owner,uint256 threshold)"]),
         functionName: "removeOwner",
@@ -145,6 +147,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "owner replacement",
+      positions: [2, 3],
       data: encodeFunctionData({
         abi: parseAbi(["function swapOwner(address prevOwner,address oldOwner,address newOwner)"]),
         functionName: "swapOwner",
@@ -159,6 +162,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "threshold change",
+      positions: [1],
       data: encodeFunctionData({
         abi: parseAbi(["function changeThreshold(uint256 threshold)"]),
         functionName: "changeThreshold",
@@ -170,6 +174,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "module enable",
+      positions: [1],
       data: encodeFunctionData({
         abi: parseAbi(["function enableModule(address module)"]),
         functionName: "enableModule",
@@ -182,6 +187,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "module disable",
+      positions: [2],
       data: encodeFunctionData({
         abi: parseAbi(["function disableModule(address prevModule,address module)"]),
         functionName: "disableModule",
@@ -193,6 +199,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "guard change",
+      positions: [1],
       data: encodeFunctionData({
         abi: parseAbi(["function setGuard(address guard)"]),
         functionName: "setGuard",
@@ -204,6 +211,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "fallback handler change",
+      positions: [1],
       data: encodeFunctionData({
         abi: parseAbi(["function setFallbackHandler(address handler)"]),
         functionName: "setFallbackHandler",
@@ -215,6 +223,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "ownership transfer",
+      positions: [1],
       data: encodeFunctionData({
         abi: parseAbi(["function transferOwnership(address newOwner)"]),
         functionName: "transferOwnership",
@@ -227,6 +236,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "role grant",
+      positions: [1, 2],
       data: encodeFunctionData({
         abi: parseAbi(["function grantRole(bytes32 role,address account)"]),
         functionName: "grantRole",
@@ -241,6 +251,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "role revocation",
+      positions: [1, 2],
       data: encodeFunctionData({
         abi: parseAbi(["function revokeRole(bytes32 role,address account)"]),
         functionName: "revokeRole",
@@ -255,6 +266,7 @@ describe("shared advisory transaction meanings", () => {
     },
     {
       name: "role renunciation",
+      positions: [1, 2],
       data: encodeFunctionData({
         abi: parseAbi(["function renounceRole(bytes32 role,address callerConfirmation)"]),
         functionName: "renounceRole",
@@ -271,7 +283,7 @@ describe("shared advisory transaction meanings", () => {
   ] as const;
   it.each(compactAdministrativeCalls)(
     "renders exact named values for $name without structural linked-list arguments",
-    ({ data, labels, exact, omitted, ...vector }) => {
+    ({ data, labels, positions, exact, omitted, ...vector }) => {
       const input = proposal(data);
       const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
       const primary = html.match(
@@ -280,8 +292,15 @@ describe("shared advisory transaction meanings", () => {
       expect(primary).toBeDefined();
       if (!primary) throw new Error("Missing compact administrative values");
       expect(primary.match(/<dt>/g) ?? []).toHaveLength(labels.length);
-      for (const [label, type] of labels)
+      for (const [index, [label, type]] of labels.entries()) {
         expect(primary).toContain(`<dt>${label} <small>${type}</small></dt>`);
+        const context = `${label}, argument ${positions[index]} (${type})`;
+        expect(primary).toContain(`aria-label="${context}. Select exact value to copy."`);
+        if (type === "address")
+          expect(primary).toContain(
+            `aria-label="Show full address for ${exact[index]}. ${context}"`,
+          );
+      }
       for (const value of exact) expect(primary).toContain(`>${value}</pre>`);
       for (const value of omitted) expect(primary).not.toContain(value);
       if ("note" in vector) expect(html).toContain(vector.note);

@@ -223,8 +223,9 @@ export function TransactionIntentActions({
   const multiple = (activity?.decoded.candidates.length ?? 0) > 1;
   const primaryArguments = root
     ? primaryArgumentNames(root).flatMap((name) => {
-        const argument = root.arguments.find((entry) => entry.name === name);
-        return argument ? [argument] : [];
+        const argumentIndex = root.arguments.findIndex((entry) => entry.name === name);
+        const argument = root.arguments[argumentIndex];
+        return argument ? [{ argument, argumentIndex }] : [];
       })
     : [];
   const primaryNote = root
@@ -313,14 +314,14 @@ export function TransactionIntentActions({
           className="intent-arguments decoded-arguments intent-primary-arguments"
           data-testid="intent-primary-arguments"
         >
-          {primaryArguments.map((argument, index) => (
+          {primaryArguments.map(({ argument, argumentIndex }) => (
             <div key={argument.name}>
               <dt>
                 {primaryArgumentLabel(argument.name)} <small>{argument.type}</small>
               </dt>
               <dd>
                 <DecodedArgumentValue
-                  label={`${primaryArgumentLabel(argument.name)}, argument ${index + 1}`}
+                  label={`${primaryArgumentLabel(argument.name)}, argument ${argumentIndex + 1}`}
                   argument={argument}
                   chainId={proposal.chainId}
                 />
