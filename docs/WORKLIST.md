@@ -96,11 +96,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       full local checks/build passed. PR #111 and its exact main passed all sixteen
       checks, and the build tooling is merged. Preserve the release equality gate
       and refuse stale output.
-- [x] Unify parsed argument presentation across transaction intents and ABI
-      candidates: compact address disclosures with saved labels, selectable exact
-      monospace values, borderless bytes controls and consistent evidence chevrons.
+- [x] Unify parsed argument presentation across transaction intents and
+      source-associated ABI candidates: compact address disclosures with saved labels,
+      selectable exact monospace values, borderless bytes controls and consistent evidence chevrons.
       Preserve candidate ambiguity, full bytes and provenance. PR #110 deployed the
       shared renderer after keyboard disclosure and exact-selection qualification.
+- [ ] Finish shared decoded values in directory candidates, batch previews and
+      scalar explanation fallbacks. Local candidate `9c3a833` passes 1,243 App
+      tests, repository checks and 14 Chromium/WebKit contexts with exact keyboard
+      selection, compact saved-contact labels, unchanged bounded reads and no
+      wallet/external calls. Existing boolean, array identity and observed-token
+      displays remain specialized. Protected CI, integration after the durable
+      retained configuration, deployment and live verification remain pending.
 - [x] Make expanded transaction details substantially denser: aligned label/value
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
@@ -339,12 +346,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       each. These finite observations prove neither unique invocation counts nor
       lossless delivery and do not guarantee future CPU. See the
       [qualification outcome](retained-imports.md#fresh-remote-qualification-20-october-2026).
-      Production activation and live recovery remain held. Before the
-      first activation, review the durable default-on config and corresponding
-      release-guard change together. After
-      independent live acceptance, commit that activated state before unfreezing
-      routine releases; an unset shell variable must never hide retained data on
-      a later release. Rollback must preserve namespace identities and evidence.
+      The reviewed first activation and same-source redeploy now pass live
+      automatic import, natural source-job expiry, fresh Chromium/WebKit cold
+      recovery and exact retained-evidence persistence with all namespace IDs
+      preserved. Source `787c634` remains at 250 ms CPU, standard usage, private
+      Alchemy and no publisher. Commit the reviewed durable default-on config and
+      matching guard together, then pass exact-main/config equivalence before
+      unfreezing ordinary releases. An unset variable must never hide retained
+      data; rollback preserves identities and evidence.
       An empty independent instance must recover
       the same published proposal/signature bytes from public chain data without
       the original Safu server, browser or private database; a verified export can

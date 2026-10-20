@@ -3,7 +3,26 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest recorded rollout is [PR #115](https://github.com/paulbalaji/safu.biz/pull/115),
+The retained-import backend is active from qualified main `787c634`, first as
+Worker `adb2492c-f34b-419b-b6be-30f6221aa459` and then same-source redeploy
+`4d2ded29-2e74-45e7-b227-d3c8ab4ce92c`. An ordinary import sealed two pending
+proposals and ten history rows. After the source job expired naturally, fresh
+Chromium/WebKit sessions recovered exact proposal/source evidence and entered
+fresh inspection without source-job or wallet calls. Namespace identities and
+exact capture/proposal/observation bytes survived the redeploy. Both origins served
+all 57 exact assets; protected settings remained 250 ms CPU, standard usage,
+private Alchemy and no publisher. Independent source and live-result reviews remain
+separate evidence. See [retained imports](retained-imports.md#first-live-activation--20-october-2026).
+
+The durable configuration declares all three SQLite classes and self-bindings.
+Its guard runs after builds/cache restoration and immediately before prebuilt
+deployment. Repository checks, 1,352 service tests and 26 guard controls passed;
+all sixteen checks at the reviewed candidate `7006dfb` passed in 292 seconds.
+Final exact-main checks and default-config equivalence remain release gates before
+ordinary deployments resume. Physical wallets, public-chain execution, publication
+and complete independent indexing remain separate.
+
+The latest recorded UI rollout is [PR #115](https://github.com/paulbalaji/safu.biz/pull/115),
 source `787c634ed929c77ed8e9693a00898d9e946b7ba0`, Worker
 `5302bd62-4313-40e5-bec2-0bd263ae2572`. Administrative intents share compact named
 address/value disclosures and selectable exact text. Owner replacement describes
