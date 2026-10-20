@@ -158,7 +158,9 @@ try {
           wallet: unknown[] = [];
         let refreshReads = 0;
         let held: Route | undefined;
+        let heldPage: "primary" | "peer" | undefined;
         let aborted = 0;
+        const pageRoles = new Map<Page, "primary" | "peer">();
         const fresh =
           mode === "fresh" ||
           mode === "review-isolation" ||
@@ -194,13 +196,13 @@ try {
           throw new Error("No wallet");
         });
         await context.addInitScript(
-          ({ key, snapshot, account, fixtureOrigin, initiallyHidden }) => {
+          ({ key, snapshot, account, fixtureOrigin, forcedVisibility }) => {
             if (location.origin !== fixtureOrigin) return;
-            if (initiallyHidden)
+            if (forcedVisibility)
               Object.defineProperty(document, "visibilityState", {
                 configurable: true,
                 get() {
-                  return "hidden";
+                  return forcedVisibility;
                 },
               });
             if (!localStorage.getItem(key)) {
@@ -231,7 +233,12 @@ try {
             },
             account: scope,
             fixtureOrigin: origin,
-            initiallyHidden: mode === "hidden",
+            forcedVisibility:
+              mode === "hidden"
+                ? ("hidden" as const)
+                : mode === "two-tabs"
+                  ? ("visible" as const)
+                  : null,
           },
         );
         context.on("page", (page) => {
@@ -335,7 +342,8 @@ try {
               kind: "pending",
               offset: "0",
             });
-            refreshReads++;
+            const requestPage = pageRoles.get(request.frame().page());
+            assert.ok(requestPage, `${engine}/${mode}: refresh belongs to a controlled page`);
             if (
               [
                 "held-navigation",
@@ -345,15 +353,23 @@ try {
                 "two-tabs",
               ].includes(mode)
             ) {
+              if (mode === "two-tabs") {
+                assert.equal(held, undefined, `${engine}/${mode}: a second held refresh entered`);
+                assert.equal(requestPage, "primary", `${engine}/${mode}: primary owns the refresh`);
+              }
+              refreshReads++;
               held = route;
+              heldPage = requestPage;
               return;
             }
+            refreshReads++;
             return route.fulfill({ json: next });
           }
           errors.push(`Unexpected ${url.pathname}`);
           return route.fulfill({ status: 404 });
         });
         const tab = await context.newPage();
+        pageRoles.set(tab, "primary");
         tab.setDefaultTimeout(10000);
         await tab.clock.install({ time: now });
         const route =
@@ -482,6 +498,7 @@ try {
             });
           if (mode === "peer-replace" || mode === "two-tabs") {
             const peer = await context.newPage();
+            pageRoles.set(peer, "peer");
             await peer.clock.install({ time: now });
             const peerAccountReady = (
               mode === "two-tabs"
@@ -509,6 +526,18 @@ try {
                 },
               );
             await settle(peer);
+            if (mode === "two-tabs") {
+              assert.deepEqual(
+                await Promise.all(
+                  [tab, peer].map((page) => page.evaluate(() => document.visibilityState)),
+                ),
+                ["visible", "visible"],
+                `${engine}/${mode}: both lock contenders stay logically foreground`,
+              );
+              assert.equal(heldPage, "primary", `${engine}/${mode}: primary owns held refresh`);
+              assert.equal(refreshReads, 1, `${engine}/${mode}: peer remains behind the lock`);
+              assert.equal(aborted, 0, `${engine}/${mode}: foreground refresh remains active`);
+            }
           }
           if (cancelled) await cancelled;
           await held.fulfill({ json: next }).catch(() => {});
