@@ -5,7 +5,8 @@ admission, source-job retention and a read-only HTTP gateway. Cold transaction
 links have a browser consumer. The deployed app currently has no archive bindings,
 and the default production build keeps retained resources disabled. Only the
 separately reviewed flag-enabled activation flow described below may provision
-them. Full qualification and release remain held.
+them. Both isolated remote profiles have passed the finite qualification below;
+production activation and live retained-recovery acceptance remain held.
 
 The first consumer is restoring imported public Safe proposals and their source
 observations after browser loss or the ten-minute import job expires. An exact
@@ -113,8 +114,13 @@ were deleted and verified absent. A later reviewed baseline profile completed al
 347 requests with maximum CPU 215 ms. The separate metadata profile also completed
 all 347 functional requests and cleanup, but fourteen invocations exceeded the
 limit and the maximum reached 1,165 ms. That failed profile is the direct reason
-for the targeted record layout above. Activation remains held for fresh
-exact-source qualification of both profiles; the 250 ms limit is unchanged.
+for the targeted record layout above. A subsequent baseline completed all 347
+requests and cleanup, but four of its 754 numeric observations exceeded 250 ms,
+peaking at 355 ms in page writes and reads. Metadata was not attempted after that
+failure. The second CPU correction consolidated canonical page validation while
+preserving direct-caller refusal, immutable admission inputs and commit-time
+abort/expiry fences. These historical failures remain failures; the fresh result
+below does not replace them. The 250 ms limit is unchanged.
 Product clocks remain platform time; native three-process
 restart evidence is distinct from hot-object persistence across Cloudflare deploys.
 
@@ -133,6 +139,49 @@ binds reservation ID, scope, byte allowance and expiry, fails closed, and never
 releases reservations without confirmed physical cleanup. A lost cross-object
 acknowledgment overcounts until a later successful cleanup acknowledgment. See
 [global admission](retained-import-admission.md) for persisted backoff and bounds.
+
+## Fresh remote qualification, 20 October 2026
+
+The runtime built from source
+[`32b4a53913ac98b800c372a2d186db1a1c82cd95`](https://github.com/paulbalaji/safu.biz/commit/32b4a53913ac98b800c372a2d186db1a1c82cd95)
+passed both fresh isolated personal Cloudflare campaigns. The canonical-page
+correction shipped default-off in [PR #107](https://github.com/paulbalaji/safu.biz/pull/107).
+An independently reviewed source-equivalence receipt bound the frozen runtime to
+qualified release `753fac6db9b4fa67cb36a0abe5b641279d9fe9fc`: 64 source files matched
+exactly; the only package-manifest difference added a quality-test command outside
+the compiler graph. All 620 producer compiler identities, 35 shared-core files,
+557 workload inputs, tool/license/config identities and emitted runtime bytes
+matched. The workload was not recompiled to obtain that equality.
+
+| Campaign                   | Product requests | Critical operations | Distinct normalized numeric records | Maximum observed CPU |  Limit | Persistence boundaries |
+| -------------------------- | ---------------: | ------------------: | ----------------------------------: | -------------------: | -----: | ---------------------: |
+| Baseline / maximum width   |              347 |                  21 |                                 754 |               150 ms | 250 ms |                      2 |
+| Distributed owner metadata |              347 |                  21 |                                 754 |                58 ms | 250 ms |                      2 |
+
+Each campaign preserved the 232 seed, ten restart-readback and 105 cleanup requests,
+all existing refusal cases, three phase versions and the same namespaces across
+two redeploy boundaries. The metadata-specific profile retained 80 unique
+proposals and 10,640 approval-metadata records across 203 stored values; the
+maximum-width profile retained its 128 KiB calldata and 256-candidate cases.
+Every admitted numeric CPU observation stayed within 250 ms, including refusals.
+The minimum remained 200 distinct normalized records, with both archive and
+admission entrypoints, stable status/export snapshots, exact export digests and
+no invalid, overflow or write-refusal records.
+
+Both campaigns completed internal cleanup. Separate eight-GET readbacks confirmed
+the preview, collector and three namespaces absent and parent routing restored.
+Protected production before and after each campaign remained at the same routine
+version, 250 ms CPU and standard usage, with private Alchemy and no archive or
+publisher bindings. No production retained resource was activated.
+
+These are observed finite campaigns, not a guarantee for every future workload.
+Distinct normalized records do not prove unique invocations or lossless telemetry.
+The original proofs retain those explicit limitations and the workload-level
+`fullQualification: false`; their finite-workload, schema, cleanup and aggregate
+result flags passed. Independent source, result and cleanup reviews are complete.
+The [activation sequence](#remaining-activation-and-enrichment-gates) still requires
+a reviewed activation build, durable configuration/guard cutover and independent
+live automatic-import and cold-recovery acceptance.
 
 ## Controller operations
 
@@ -269,7 +318,9 @@ operations, two persistent restarts and zero remaining physical storage. Both
 interruption campaigns also proved process, port and state cleanup. Independent
 review confirmed the exact producer and workload inputs. This is local runtime
 evidence for the changed adapter, not Cloudflare billed CPU, remote orchestration,
-merged-main equivalence or activation. Those gates remain held.
+merged-main equivalence or activation. The later remote result above separately
+establishes exact-source equivalence and the finite CPU campaigns; activation
+and live retained-recovery acceptance remain held.
 
 The object fixture uses the actual source-job constructor, background lifetime,
 archive/admission classes and real namespace calls across six process restarts.

@@ -3,6 +3,11 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+[PR #114](https://github.com/paulbalaji/safu.biz/pull/114) is merged as
+`6f2c11346a1700db312a2e40d710b630f66a06b8`. It combines Contacts action alignment
+with measured Overview fixture browser reuse. Exact-main CI, release build and
+deployment are pending; this is not a new recorded rollout.
+
 The latest recorded rollout is [PR #113](https://github.com/paulbalaji/safu.biz/pull/113),
 source `753fac6db9b4fa67cb36a0abe5b641279d9fe9fc`, Worker
 `305a87d8-0fae-4a2e-b4d4-e1ecae679420`. Idle execution controls use a compact native
@@ -91,7 +96,8 @@ browser-install interval. The first digest-only consumer failed before runner
 creation: Depot reported the image digest as not found. The finite comparison
 stopped there; second samples were not dispatched. Normal CI remains unchanged,
 no image is adopted, and restoration, speedup and billing savings are unproven.
-No comparison consumer has run and no browser image is adopted in normal CI.
+A comparison consumer was attempted but stopped before runner creation; no
+successful comparison consumer has run and no browser image is adopted in normal CI.
 
 The preceding app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
 source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
@@ -139,8 +145,16 @@ A historical verifier timeout and earlier failed CPU measurements remain recorde
 a batched source verifier passed without increasing any execution budget. A stale
 V7 label remains in the frozen fixture's prose; exact source, runtime and gate
 identities bind the actual producer, and an external addendum records the label
-correction without rewriting results. Fresh remote CPU qualification and durable
-activation remain held.
+correction without rewriting results. Fresh isolated remote qualification then
+passed both profiles against a reviewed equivalence receipt for release `753fac6`:
+each completed 347 requests, 21 critical operations, 754 distinct normalized
+numeric observations and two persistence boundaries. Maximum observed CPU was
+150 ms for baseline and 58 ms for distributed metadata, within the unchanged
+250 ms limit. Internal cleanup, independent eight-GET deletion/routing checks and
+unchanged protected default-off production passed for each. Unique invocation
+counts and lossless telemetry are not proven; these finite results are not a
+future CPU guarantee. See [the qualification outcome](retained-imports.md#fresh-remote-qualification-20-october-2026).
+Durable activation and live automatic-import/cold-recovery acceptance remain held.
 
 The preceding app rollout is [PR #106](https://github.com/paulbalaji/safu.biz/pull/106),
 source `9c884a92a2f902ae8d4e973bece29b1dcd02a422`, Worker
@@ -599,14 +613,20 @@ The real Worker/Anvil token-discovery consumer also passed with unchanged bounde
 metadata admission. The original failed CI head remains failed; the correction
 requires its own protected checks.
 
-## Held backend qualification
+## Retained qualification and held activation
 
-The latest complete remote baseline completed 347 requests and 21 critical
+The fresh baseline and metadata remote campaigns passed the finite workload, CPU,
+persistence and cleanup gates described in the
+[qualification outcome](retained-imports.md#fresh-remote-qualification-20-october-2026).
+Production activation and live automatic-import/cold-recovery acceptance remain
+held. The following records preserve earlier qualification attempts and their limits.
+
+The preceding complete remote baseline completed 347 requests and 21 critical
 operations, but four of 754 numeric CPU observations exceeded 250 ms, peaking at
-355 ms. It remains failed; metadata was not attempted, and resource deletion and
-unchanged disabled production were independently verified.
+355 ms. It remains failed; metadata was not attempted in that sequence, and resource
+deletion and unchanged disabled production were independently verified.
 
-The current source candidate removes repeated canonical page validation while
+The second CPU correction removes repeated canonical page validation while
 retaining unchanged shared-core validation at the storage boundary, exact
 references/digests/byte accounting, private parsed values, atomic admission,
 live expiry, cancellation and rollback. Other proposal reads retain canonical
@@ -617,10 +637,9 @@ is not billed CPU proof. The fresh native maximum-calldata baseline passed all
 347 requests, 21 critical operations, two restarts and physical cleanup. The
 sequence stopped before the interrupt stage when its offline input verifier hit
 the unchanged 30-second limit; metadata stages did not run. This partial result
-cannot qualify the full sequence. A verifier-only Git batching correction is
-under independent review; original timeouts and failures remain recorded.
-
-The following records preserve earlier qualification attempts and their limits.
+cannot qualify the full sequence. A verifier-only Git batching correction later
+passed independent review and a fresh complete native sequence without increasing
+the limit; original timeouts and failures remain recorded.
 
 Independent source-graph review found that the previous retained qualification
 producer exercised exact archive/admission components while omitting the full
@@ -639,7 +658,8 @@ state. Miniflare exits synchronously on SIGINT, so child awaited-cleanup receipt
 were absent; those asynchronous paths are not qualified by the physical receipts.
 All 314 mapped inputs stayed unchanged. This is local transport/runtime evidence,
 separate from V7-to-V5 orchestration, exact-main source binding and billed
-Cloudflare CPU. The remote qualification and activation gates below remain.
+Cloudflare CPU. The later remote campaigns above supply separate CPU evidence;
+production activation remains gated.
 
 The integrated workflow runtime passed both local 347-request retained archive
 profiles, including 21 critical operations, two process restarts and physical
@@ -666,7 +686,8 @@ reuse and better sanitized failure evidence passed local native controls,
 with the workload, request counts, sequential cleanup semantics, CPU and deadlines
 unchanged. There is no blind retry or qualification from incomplete evidence.
 New deployments do not prove that every remote object restarted; native process
-restart evidence remains separate. The metadata-heavy remote campaign is still held.
+restart evidence remains separate. The metadata-heavy remote campaign remained
+held at that point; its later fresh result is recorded above.
 
 All temporary resources were removed. Eight independent authenticated GETs confirmed
 no collector, preview or namespaces remained and the parent stayed disabled with
