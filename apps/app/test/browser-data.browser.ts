@@ -469,6 +469,14 @@ try {
           assert.equal(await readFile(rawPath, "utf8"), originalBookmarks);
           await nameRecovery.getByLabel("Replacement name").fill("Recovered treasury");
           assert.equal((await stored(page)).safes, originalBookmarks);
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            true,
+          );
+          await page.screenshot({
+            path: resolve(output, `${engine.name()}-${width}-bookmark-recovery.png`),
+            fullPage: true,
+          });
           await nameRecovery.getByRole("button", { name: "Save repaired names" }).focus();
           await page.keyboard.press("Enter");
           await page.getByText("Stored Safe names were repaired.", { exact: false }).waitFor();
@@ -487,10 +495,6 @@ try {
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,
           );
-          await page.screenshot({
-            path: resolve(output, `${engine.name()}-${width}-bookmark-recovery.png`),
-            fullPage: true,
-          });
           results.push({
             engine: engine.name(),
             width,
