@@ -1158,11 +1158,66 @@ async function runEnrichmentViewport(width: number) {
     "Read-only enrichment leaves stored proposal bytes and hashes untouched",
   );
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  assert.ok(overflow <= 1, `No enriched activity overflow at ${width}: ${overflow}`);
   await tab.screenshot({
     path: resolve(reportDirectory, `enriched-owner-${width}.png`),
     fullPage: true,
   });
+  const overflowDiagnostic =
+    overflow <= 1
+      ? undefined
+      : await tab.evaluate(() => {
+          const elements: {
+            tag: string;
+            className: string;
+            testId: string | null;
+            parentClassName: string;
+            left: number;
+            right: number;
+            width: number;
+            clientWidth: number;
+            scrollWidth: number;
+            display: string;
+            position: string;
+            overflowX: string;
+            whiteSpace: string;
+            minWidth: string;
+          }[] = [];
+          let matching = 0;
+          for (const node of document.querySelectorAll("*")) {
+            if (!(node instanceof HTMLElement)) continue;
+            const rect = node.getBoundingClientRect();
+            if (rect.right <= innerWidth + 1 && rect.left >= -1) continue;
+            matching += 1;
+            if (elements.length >= 16) continue;
+            const style = getComputedStyle(node);
+            elements.push({
+              tag: node.tagName.toLowerCase(),
+              className: (node.getAttribute("class") ?? "").slice(0, 160),
+              testId: node.getAttribute("data-testid"),
+              parentClassName: (node.parentElement?.getAttribute("class") ?? "").slice(0, 160),
+              left: Math.round(rect.left * 100) / 100,
+              right: Math.round(rect.right * 100) / 100,
+              width: Math.round(rect.width * 100) / 100,
+              clientWidth: node.clientWidth,
+              scrollWidth: node.scrollWidth,
+              display: style.display,
+              position: style.position,
+              overflowX: style.overflowX,
+              whiteSpace: style.whiteSpace,
+              minWidth: style.minWidth,
+            });
+          }
+          return {
+            innerWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            matching,
+            elements,
+          };
+        });
+  assert.ok(
+    overflow <= 1,
+    `No enriched activity overflow at ${width}: ${overflow}; ${JSON.stringify(overflowDiagnostic)}`,
+  );
   await ownerRow.getByTestId("open-imported-proposal").click();
   const review = tab.getByTestId("transaction-review");
   await review.waitFor();
