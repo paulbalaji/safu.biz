@@ -784,6 +784,32 @@ async function runViewport(width: number) {
       path: resolve(reportDirectory, `maximum-fields-${width}.png`),
       fullPage: true,
     });
+  const boundaryFields: Awaited<ReturnType<typeof assertExactFieldGrid>>[] = [];
+  if (width === 390) {
+    await [319, 320].reduce<Promise<void>>(async (previous, containerWidth) => {
+      await previous;
+      const viewport = tab.viewportSize();
+      assert.ok(viewport);
+      const currentWidth = await tab
+        .getByTestId("activity-calldata-details")
+        .evaluate((element) => element.clientWidth);
+      await tab.setViewportSize({
+        width: viewport.width + containerWidth - currentWidth,
+        height: viewport.height,
+      });
+      await frames(tab);
+      const geometry = await assertExactFieldGrid(tab, native);
+      assert.equal(
+        geometry.containerWidth,
+        containerWidth,
+        "Exercise the measured container boundary",
+      );
+      boundaryFields.push(geometry);
+    }, Promise.resolve());
+    await tab.setViewportSize({ width, height: 900 });
+    await frames(tab);
+    await assertExactFieldGrid(tab, native);
+  }
   await rowFor(nested).getByTestId("toggle-activity-details").click();
   await revealActivityData(tab);
   const mixedFields = await assertExactFieldGrid(tab, nested);
@@ -1006,7 +1032,12 @@ async function runViewport(width: number) {
     oneExpandedRow: true,
     nestedLookupControls: 0,
     exactFieldDensity: density,
-    signedFieldCases: { maximum: maximumFields, mixed: mixedFields, zero: zeroFields },
+    signedFieldCases: {
+      maximum: maximumFields,
+      mixed: mixedFields,
+      zero: zeroFields,
+      boundaries: boundaryFields,
+    },
     overflow,
     detailApiRequests: beforeNavigation - requestsBefore,
   });
