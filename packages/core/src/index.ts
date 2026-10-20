@@ -350,6 +350,7 @@ export async function validateOwnerSignatures(
   proposal: SafeProposal,
   signatures: readonly OwnerSignature[],
   currentOwners: readonly Address[],
+  yieldControl?: () => Promise<void>,
 ): Promise<OwnerSignature[]> {
   // parseProposal independently recomputes the complete EIP-712 digest. Recover
   // against that verified hash once, rather than rehashing calldata per owner.
@@ -372,14 +373,26 @@ export async function validateOwnerSignatures(
     assertSafeEoaSignature(entry.signature);
     seen.add(entry.owner);
   }
-  await Promise.all(
-    entries.map(async (entry) => {
-      const recovered = await recoverSafeEoaSigner(canonical.safeTxHash, entry.signature);
-      if (getAddress(recovered) !== entry.owner) {
-        throw new Error(`Signature does not match proposal and owner: ${entry.owner}`);
-      }
-    }),
-  );
+  async function recover(entry: OwnerSignature) {
+    const recovered = await recoverSafeEoaSigner(canonical.safeTxHash, entry.signature);
+    if (getAddress(recovered) !== entry.owner) {
+      throw new Error(`Signature does not match proposal and owner: ${entry.owner}`);
+    }
+  }
+  if (yieldControl === undefined) await Promise.all(entries.map(recover));
+  else {
+    // Full collection preflight above still runs once, including duplicates that
+    // cross a batch boundary. Callers may stop queued recovery by rejecting a yield.
+    const batchSize = 16;
+    const yieldBetweenBatches = yieldControl;
+    async function recoverBatch(offset: number): Promise<void> {
+      await Promise.all(entries.slice(offset, offset + batchSize).map(recover));
+      if (offset + batchSize >= entries.length) return;
+      await yieldBetweenBatches();
+      return recoverBatch(offset + batchSize);
+    }
+    await recoverBatch(0);
+  }
   return entries.sort((left, right) => (BigInt(left.owner) < BigInt(right.owner) ? -1 : 1));
 }
 

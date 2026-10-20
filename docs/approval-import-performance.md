@@ -50,3 +50,46 @@ ran near 2–3 ms and would have missed the later stall; continuous frame sampli
 records it. Existing core starts all recovery promises for one file together,
 while the app yields only between files. A bounded intra-file scheduling
 comparison is justified; no worker or cryptography replacement is adopted here.
+
+## Opt-in batch scheduling comparison
+
+The local candidate keeps the shared validator's complete canonical/schema/owner,
+duplicate and wire-format preflight once. Only file import supplies a task-yield
+callback between completed batches of at most sixteen recoveries. The callback
+checks the active context before and after yielding; rejection stops queued
+batches. The collection is admitted once, after the complete file succeeds and
+the component's existing context fence passes. Small files use no scheduling
+timer. Default validator callers, exports and execution preparation retain their
+existing scheduling.
+
+The same six-context fixture and payloads produced these single local observations:
+
+| Entries | Action  | Chromium DOM settlement | WebKit DOM settlement | Chromium largest frame gap | WebKit largest frame gap |
+| ------- | ------- | ----------------------: | --------------------: | -------------------------: | -----------------------: |
+| 2       | Valid   |                  5.4 ms |                  8 ms |                      12 ms |                    12 ms |
+| 2       | Refused |                  5.1 ms |                  7 ms |                    11.5 ms |                    11 ms |
+| 256     | Valid   |                106.5 ms |                151 ms |                    28.5 ms |                    61 ms |
+| 256     | Refused |                 20.2 ms |                 17 ms |                    16.1 ms |                    15 ms |
+
+Both maximum-import Remove actions now reached the component while importing and
+stopped it: final collection was empty, with no partial or late admission. Their
+maximum frame gaps were 17.5/20 ms, and removal settled at 72/87 ms from file
+change. Small Remove actions still arrived after import. Every context preserved
+exact bytes, quorum and provenance with zero additional API/wallet calls.
+
+This comparison supports the narrow scheduling change for import responsiveness.
+WebKit's maximum valid-file DOM settlement increased by 37 ms, while its largest
+frame gap fell from 96 to 61 ms. Chromium's valid-file settlement was similar,
+with its largest gap falling from 84.9 to 28.5 ms. These are single warm local
+observations with unisolated runner variation, not phone latency or a universal
+speedup. The remaining 61 ms gap needs attribution before another optimization.
+The fixture still does not measure queued OS-pointer latency or painted pixels.
+Independent source review and genuine-signature equivalence/refusal/cancellation
+controls passed. The first PR run passed thirteen checks, then the separate
+visible-queue fixture ended with exit 137 near its known memory-pressure boundary.
+It never imports approval files, so the new scheduling callback was not exercised
+in that case. Process telemetry stopped before the large memory rise; the killer
+remains unconfirmed. A redundant context-wide clock reinstallation was found in
+peer setup and corrected, with internal phase markers and unchanged two-tab/case
+assertions. This establishes a fixture ownership correction, not an OOM-cause or
+capacity fix. Protected CI and runtime release remain separate gates.
