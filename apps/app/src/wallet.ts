@@ -22,21 +22,30 @@ const chainSchema = z
   .regex(/^0x[0-9a-fA-F]+$/)
   .transform((value) => Number(BigInt(value)))
   .refine((value) => Number.isSafeInteger(value) && value > 0);
+const invalidIdentityMessage =
+  "Your wallet returned an invalid account or network. Reconnect it and try again.";
 
 export async function walletIdentity(provider: EIP1193Provider): Promise<WalletIdentity> {
-  const [accounts, chain] = await Promise.all([
-    provider.request({ method: "eth_accounts" }),
-    provider.request({ method: "eth_chainId" }),
-  ]);
+  // Fence simple network transitions around the account read. This is not an
+  // atomic snapshot: events and the caller's current-context checks still apply.
+  const before = chainSchema.safeParse(await provider.request({ method: "eth_chainId" }));
+  if (!before.success) throw new AppError(invalidIdentityMessage);
+  const accounts = await provider.request({ method: "eth_accounts" });
   const first = accountsSchema.parse(accounts)[0];
   if (!first) throw new AppError("Your wallet is disconnected. Connect an owner account.");
+  let account: Address;
   try {
-    return { account: getAddress(first), chainId: chainSchema.parse(chain) };
+    account = getAddress(first);
   } catch {
-    throw new AppError(
-      "Your wallet returned an invalid account or network. Reconnect it and try again.",
-    );
+    throw new AppError(invalidIdentityMessage);
   }
+  const after = chainSchema.safeParse(await provider.request({ method: "eth_chainId" }));
+  if (!after.success) throw new AppError(invalidIdentityMessage);
+  if (before.data !== after.data)
+    throw new AppError(
+      "The wallet network changed while checking its identity. Reconnect and try again.",
+    );
+  return { account, chainId: after.data };
 }
 
 export function assertWallet(

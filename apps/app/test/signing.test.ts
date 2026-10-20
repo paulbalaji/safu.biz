@@ -38,15 +38,56 @@ async function approvalProvider() {
   const mocked = provider();
   const raw = await owner.signTypedData(safeTypedData(proposal));
   mocked.request
+    .mockResolvedValueOnce("0x7a69")
     .mockResolvedValueOnce([owner.address])
     .mockResolvedValueOnce("0x7a69")
     .mockResolvedValueOnce(raw)
+    .mockResolvedValueOnce("0x7a69")
     .mockResolvedValueOnce([owner.address])
     .mockResolvedValueOnce("0x7a69");
   return mocked;
 }
 
 describe("wallet approval context", () => {
+  it.each(["before prompt", "after prompt"] as const)(
+    "refuses a network transition %s without signing fallback",
+    async (phase) => {
+      const mocked = provider();
+      const raw = await owner.signTypedData(safeTypedData(proposal));
+      let chainReads = 0;
+      mocked.request.mockImplementation(async ({ method }: { method: string }) => {
+        if (method === "eth_accounts") return [owner.address];
+        if (method === "eth_chainId")
+          return ++chainReads === (phase === "before prompt" ? 2 : 4) ? "0x1" : "0x7a69";
+        if (method === "eth_signTypedData_v4") return raw;
+        throw new Error("Unexpected wallet method");
+      });
+      const inspect = vi.fn(async () => inspection);
+      await expect(
+        signOwnerProposal({
+          provider: mocked.injected,
+          proposal,
+          wallet,
+          inspect,
+          isCurrent: () => true,
+        }),
+      ).rejects.toThrow(/network changed while checking/);
+      expect(inspect).toHaveBeenCalledTimes(phase === "before prompt" ? 1 : 2);
+      expect(mocked.request.mock.calls.map(([request]) => request.method)).toEqual(
+        phase === "before prompt"
+          ? ["eth_chainId", "eth_accounts", "eth_chainId"]
+          : [
+              "eth_chainId",
+              "eth_accounts",
+              "eth_chainId",
+              "eth_signTypedData_v4",
+              "eth_chainId",
+              "eth_accounts",
+              "eth_chainId",
+            ],
+      );
+    },
+  );
   it("does not contact the wallet when inspection is stale", async () => {
     const mocked = provider();
     await expect(
@@ -90,9 +131,11 @@ describe("wallet approval context", () => {
     expect(result.signature.owner).toBe(owner.address);
     expect(inspect).toHaveBeenCalledTimes(2);
     expect(mocked.request.mock.calls.map(([request]) => request.method)).toEqual([
+      "eth_chainId",
       "eth_accounts",
       "eth_chainId",
       "eth_signTypedData_v4",
+      "eth_chainId",
       "eth_accounts",
       "eth_chainId",
     ]);
@@ -119,9 +162,11 @@ describe("wallet approval context", () => {
     const raw = await owner.signMessage({ message: { raw: proposal.safeTxHash } });
     const native = `0x${raw.slice(2, -2)}${(Number.parseInt(raw.slice(-2), 16) + 4).toString(16)}`;
     mocked.request
+      .mockResolvedValueOnce("0x7a69")
       .mockResolvedValueOnce([owner.address])
       .mockResolvedValueOnce("0x7a69")
       .mockResolvedValueOnce(native)
+      .mockResolvedValueOnce("0x7a69")
       .mockResolvedValueOnce([owner.address])
       .mockResolvedValueOnce("0x7a69");
     const inspect = vi.fn(async () => inspection);
@@ -136,9 +181,11 @@ describe("wallet approval context", () => {
     ).rejects.toThrow(/EIP-712/);
     expect(inspect).toHaveBeenCalledTimes(2);
     expect(mocked.request.mock.calls.map(([request]) => request.method)).toEqual([
+      "eth_chainId",
       "eth_accounts",
       "eth_chainId",
       "eth_signTypedData_v4",
+      "eth_chainId",
       "eth_accounts",
       "eth_chainId",
     ]);
@@ -152,10 +199,14 @@ describe("wallet approval context", () => {
         proposal,
         wallet,
         inspect,
-        isCurrent: () => mocked.request.mock.calls.length < 3,
+        isCurrent: () =>
+          !mocked.request.mock.calls.some(([request]) => request.method === "eth_signTypedData_v4"),
       }),
     ).rejects.toThrow(/discarded/);
     expect(inspect).toHaveBeenCalledTimes(1);
+    expect(
+      mocked.request.mock.calls.filter(([request]) => request.method === "eth_signTypedData_v4"),
+    ).toHaveLength(1);
   });
   it("refuses an approval if its owner was removed while the wallet prompt was open", async () => {
     const mocked = await approvalProvider();

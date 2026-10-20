@@ -77,6 +77,7 @@ describe("native batch form boundaries", () => {
       vi.stubGlobal("fetch", fetch);
       const request = vi
         .fn()
+        .mockResolvedValueOnce("0x7a69")
         .mockResolvedValueOnce([owner.address])
         .mockResolvedValueOnce("0x7a69")
         .mockResolvedValueOnce(signature);
@@ -95,6 +96,7 @@ describe("native batch form boundaries", () => {
       expect(retained).not.toHaveBeenCalled();
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(request.mock.calls.map(([call]) => call.method)).toEqual([
+        "eth_chainId",
         "eth_accounts",
         "eth_chainId",
         "eth_signTypedData_v4",
