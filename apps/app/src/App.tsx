@@ -32,6 +32,12 @@ import type { HistoryFilter } from "./history-filter.js";
 import type { EncodedContractCall } from "@safu/core/contract-call";
 import { requiresNativeBatchRuntime } from "@safu/core/native-batch";
 import { BatchComposer } from "./components/BatchComposer.js";
+import { SafeBuilderProvenance } from "./components/SafeBuilderImporter.js";
+import {
+  reviewSafeBuilderImport,
+  type ImportedBuilderSource,
+  type BuilderSourceEvidence,
+} from "./safe-builder-import.js";
 import { initialBatchDraft, reviewBatchDraft, type BatchDraft } from "./batch-draft.js";
 import type { BatchAction } from "@safu/core/batch";
 import { ContractInteraction } from "./components/ContractInteraction.js";
@@ -374,6 +380,10 @@ export function App() {
     tokens: (SafeTokenSnapshot | undefined)[];
     contractCalls: (EncodedContractCall | undefined)[];
     total: string;
+  }>();
+  const [builderReview, setBuilderReview] = useState<{
+    hash: string;
+    source: BuilderSourceEvidence;
   }>();
   useEffect(() => {
     const next = initialBatchDraft();
@@ -842,6 +852,7 @@ export function App() {
     setActivityReview(undefined);
     setRecoveredEvidence(undefined);
     setNativeBatchReview(undefined);
+    setBuilderReview(undefined);
     setContractReview(undefined);
     setDownloadedApprovals(undefined);
     setTokenReview(undefined);
@@ -2065,7 +2076,7 @@ export function App() {
   function chooseTransaction(action: TransactionAction) {
     setNewTransactionOpen(false);
     if (action === "send") startNativeSend();
-    else if (action === "batch") startNativeBatch();
+    else if (action === "batch" || action === "builder") startNativeBatch();
     else if (action === "contract") startContractInteraction();
     else openTransaction("overview");
   }
@@ -2190,6 +2201,37 @@ export function App() {
           : "Enter 2–8 valid CALL actions within the batch limits.",
       );
     }
+  }
+  function reviewSingleBuilderImport(source: ImportedBuilderSource): boolean {
+    if (
+      !safe ||
+      !selectedChain ||
+      busy ||
+      walletBusy ||
+      view !== "batch" ||
+      activeBatchScope.current !== `${safe.chainId}:${safe.safe}`
+    )
+      return false;
+    if (source.imported.actions.length !== 1)
+      throw new AppError("Expected one imported call for direct Review.");
+    const result = reviewSafeBuilderImport(source, safe);
+    const transaction = result.proposal.transaction;
+    setNativeBatchError(undefined);
+    setSendToken(undefined);
+    setSendAgainPrefill(undefined);
+    setSendOrigin(undefined);
+    setTokenReview(undefined);
+    setContractReview(undefined);
+    setNativeBatchReview(undefined);
+    setDraft({
+      to: transaction.to,
+      amount: formatUnits(BigInt(transaction.value), selectedChain.nativeCurrencyDecimals),
+      data: transaction.data,
+    });
+    setBuilderReview({ hash: result.proposal.safeTxHash, source: result.source });
+    setProposalSource("compose");
+    void inspect(result.proposal, undefined, "batch");
+    return true;
   }
   function startTokenSend(snapshot: SafeTokenSnapshot) {
     if (!safe || snapshot.chainId !== safe.chainId || snapshot.safe !== safe.safe) return;
@@ -5926,6 +5968,7 @@ export function App() {
                   changeBatchDraft(next, expected, `${accountSafe.chainId}:${accountSafe.safe}`)
                 }
                 onReview={reviewNativeBatch}
+                onSingleImport={reviewSingleBuilderImport}
                 reviewError={nativeBatchError}
               />
             </section>
@@ -6445,6 +6488,9 @@ export function App() {
                       checksum {batchDraft.source.metadata.checksum}. Source labels and integrity
                       establish neither behavior nor approval authority.
                     </p>
+                  )}
+                  {builderReview?.hash === proposal.safeTxHash && (
+                    <SafeBuilderProvenance source={builderReview.source} />
                   )}
                   {requiresNativeBatchRuntime(proposal) && nativeBatchProof && (
                     <NativeBatchProof proof={nativeBatchProof} />

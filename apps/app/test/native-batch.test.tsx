@@ -158,6 +158,7 @@ describe("native batch form boundaries", () => {
         disabled={false}
         onChange={unexpected}
         onReview={unexpected}
+        onSingleImport={unexpected}
       />,
     );
     expect(html.match(/data-testid="native-payment-row"/g)).toHaveLength(2);

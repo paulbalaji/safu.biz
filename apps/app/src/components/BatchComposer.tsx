@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SAFE_BUILDER_LIMITS } from "@safu/core/safe-builder";
 import { BATCH_LIMITS } from "@safu/core/batch";
 import type { SafeStateSnapshot, SafeTokenReference } from "@safu/core";
 import { formatUnits, zeroAddress } from "viem";
@@ -8,7 +7,7 @@ import {
   type BatchRow,
   changeBatchRows,
   duplicateBatchRow,
-  importBatchFile,
+  importBuilderActions,
   newBatchRow,
   replaceBatchRow,
   batchDraftNativeTotal,
@@ -20,6 +19,8 @@ import { tokenScope } from "../tracked-tokens.js";
 import type { TokenReadCache } from "./TrackedTokens.js";
 import { ContractInteraction } from "./ContractInteraction.js";
 import { ContactPickerButton } from "./ContactPicker.js";
+import { SafeBuilderImporter, SafeBuilderProvenance } from "./SafeBuilderImporter.js";
+import type { ImportedBuilderSource } from "../safe-builder-import.js";
 import "./BatchComposer.css";
 
 export function BatchComposer({
@@ -33,6 +34,7 @@ export function BatchComposer({
   onChange,
   onReview,
   reviewError,
+  onSingleImport,
 }: {
   draft: BatchDraft;
   safe: SafeStateSnapshot;
@@ -44,6 +46,7 @@ export function BatchComposer({
   onChange(next: BatchDraft, expectedRevision: number): boolean;
   onReview(): void;
   reviewError?: string | undefined;
+  onSingleImport(source: ImportedBuilderSource): boolean;
 }) {
   const [focused, setFocused] = useState<number>();
   const [error, setError] = useState<string>();
@@ -51,15 +54,9 @@ export function BatchComposer({
   const [reading, setReading] = useState(false);
   const current = useRef(draft);
   current.current = draft;
-  const fileRevision = useRef(0);
-  const mounted = useRef(true);
-  // The component is keyed by account; cleanup also fences file.text(), which cannot be aborted.
-  // Ref callbacks run synchronously on detach, before an old promise can commit into a new scope.
   const reviewButton = useReviewFeedbackScroll(reviewError);
   function commit(next: BatchDraft) {
     if (disabled) return;
-    fileRevision.current++;
-    setReading(false);
     setError(undefined);
     onChange(next, draft.revision);
   }
@@ -83,51 +80,6 @@ export function BatchComposer({
     commit(changeBatchRows(draft, next));
     setAnnouncement(`Action ${index + 1} moved to position ${index + offset + 1}.`);
   }
-  async function importFile(file: File | undefined) {
-    if (!file || disabled) return;
-    const token = ++fileRevision.current,
-      revision = draft.revision;
-    setError(undefined);
-    setReading(false);
-    if (file.size > SAFE_BUILDER_LIMITS.fileBytes) {
-      setError("Builder files must be at most 128 KiB. Your draft was kept.");
-      return;
-    }
-    setReading(true);
-    try {
-      const original = await file.text();
-      if (
-        !mounted.current ||
-        token !== fileRevision.current ||
-        current.current.revision !== revision
-      )
-        return;
-      const next = importBatchFile(
-        draft,
-        original,
-        file.name,
-        { chainId: safe.chainId, safe: safe.safe },
-        currency,
-      );
-      if (onChange(next, revision)) {
-        setFocused(undefined);
-        setAnnouncement(
-          `Imported ${next.rows.length} ordered actions. Source labels are untrusted.`,
-        );
-      }
-    } catch (cause) {
-      if (
-        mounted.current &&
-        token === fileRevision.current &&
-        current.current.revision === revision
-      )
-        setError(
-          `${cause instanceof Error ? cause.message.slice(0, 240) : "Could not import this Builder file."} Your draft was kept.`,
-        );
-    } finally {
-      if (mounted.current && token === fileRevision.current) setReading(false);
-    }
-  }
   let total: string | undefined;
   try {
     total = batchDraftNativeTotal(draft, currency);
@@ -135,13 +87,7 @@ export function BatchComposer({
     /* Incomplete rows remain editable. */
   }
   return (
-    <section
-      className="batch-composer flow-surface"
-      data-testid="native-batch-composer"
-      ref={(node) => {
-        mounted.current = node !== null;
-      }}
-    >
+    <section className="batch-composer flow-surface" data-testid="native-batch-composer">
       <div className="batch-toolbar">
         <div>
           <h2>
@@ -149,21 +95,31 @@ export function BatchComposer({
           </h2>
           <p className="field-note">2–8 calls · one Safe nonce · executed in the order shown</p>
         </div>
-        <label className="button button-light batch-import">
-          {reading ? "Reading file…" : "Import Builder file"}
-          <input
-            data-testid="batch-builder-file"
-            type="file"
-            accept=".json,application/json"
-            disabled={disabled}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              void importFile(file);
-            }}
-          />
-        </label>
       </div>
+      <SafeBuilderImporter
+        safe={safe}
+        revision={draft.revision}
+        disabled={disabled}
+        onReadingChange={setReading}
+        onImport={(source) => {
+          if (source.imported.actions.length === 1) return onSingleImport(source);
+          const next = importBuilderActions(
+            draft,
+            source.imported,
+            source.text,
+            source.fileName,
+            currency,
+          );
+          if (!onChange(next, draft.revision)) return false;
+          setFocused(undefined);
+          setError(undefined);
+          setAnnouncement(
+            `Imported ${next.rows.length} ordered actions. Source labels are untrusted.`,
+          );
+          return true;
+        }}
+      />
+      <p className="field-note">A file with one call opens directly in Review.</p>
       <p className="field-note">
         Native payments, ERC-20 transfers and contract calls. Recipient contracts may run code;
         decoded labels and metadata do not establish effects or authority.
@@ -456,29 +412,7 @@ export function BatchComposer({
       >
         Add action
       </button>
-      {draft.source && (
-        <details className="disclosure batch-source" data-testid="batch-import-source">
-          <summary>
-            Builder file · {draft.source.edited ? "Draft edited" : "Original actions"} ·{" "}
-            {draft.source.metadata.checksum === "valid" ? "Original checksum valid" : "No checksum"}
-          </summary>
-          <p>
-            Untrusted source: {draft.source.metadata.name} · {draft.source.fileName}
-          </p>
-          <p className="field-note">
-            The original checksum describes the imported file, not this edited draft, deployed
-            behavior or Safe authority. Original text stays only in this tab.
-          </p>
-          <label htmlFor="batch-original-file">Original Builder file</label>
-          <textarea
-            id="batch-original-file"
-            data-testid="batch-original-file"
-            readOnly
-            value={draft.source.text}
-            rows={5}
-          />
-        </details>
-      )}
+      {draft.source && <SafeBuilderProvenance source={draft.source} />}
       <div className="native-batch-total">
         <span>Total attached native value</span>
         <strong data-testid="native-batch-draft-total">

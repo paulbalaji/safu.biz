@@ -1,0 +1,45 @@
+.safe-builder-import {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+.safe-builder-file {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+}
+.safe-builder-file label {
+  display: grid;
+  gap: var(--space-2);
+}
+.safe-builder-file input {
+  min-width: 0;
+  max-width: 100%;
+}
+.safe-builder-file .field-note {
+  margin: var(--space-2) 0 0;
+}
+.safe-builder-import textarea {
+  width: 100%;
+  margin-block: var(--space-2);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
+}
+.safe-builder-import > .text-button {
+  justify-self: start;
+  min-height: var(--target);
+}
+
+.safe-builder-source {
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+.safe-builder-source > p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+.safe-builder-source textarea {
+  font-size: var(--text-xs);
+}

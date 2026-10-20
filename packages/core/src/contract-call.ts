@@ -157,7 +157,8 @@ function stringBytes(value: string): number {
   return bytes;
 }
 
-function scalar(type: string, input: string | boolean) {
+/** Normalize one parsed scalar ABI type for guided calls and Builder imports. */
+export function normalizeContractCallScalar(type: string, input: string | boolean) {
   if (type === "bool") {
     if (typeof input !== "boolean") throw new Error("Contract call bool requires a boolean");
     return { value: input, encoded: input, dynamicBytes: 0 };
@@ -292,7 +293,7 @@ function encodeScalars(
   const normalized = selected.inputs.map((parameter, index) => {
     const value = values[index];
     if (value === undefined) throw new Error("Contract call argument is missing");
-    const argument = scalar(parameter.type, value);
+    const argument = normalizeContractCallScalar(parameter.type, value);
     dynamicBytes += argument.dynamicBytes;
     if (parameter.type === "string" || parameter.type === "bytes")
       predictedBytes += 32 + Math.ceil(argument.dynamicBytes / 32) * 32;

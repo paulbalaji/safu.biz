@@ -330,13 +330,17 @@ async function start(name: string, width: number): Promise<Fixture> {
           safe: input.safe,
           contractHash: input.safeTxHash,
           nonceMatches: true,
-          nativeBatchRuntime: {
-            chainId: 31337,
-            address: NATIVE_BATCH_HELPER.address,
-            codeHash: NATIVE_BATCH_HELPER.codeHash,
-            blockNumber: "123",
-            blockHash,
-          },
+          ...(input.transaction.operation === 1
+            ? {
+                nativeBatchRuntime: {
+                  chainId: 31337,
+                  address: NATIVE_BATCH_HELPER.address,
+                  codeHash: NATIVE_BATCH_HELPER.codeHash,
+                  blockNumber: "123",
+                  blockHash,
+                },
+              }
+            : {}),
         },
       });
     }
@@ -455,12 +459,47 @@ async function campaign(engine: string, width: number) {
     const initial = api().length;
     await importFile(page, originalFile);
     await page.getByTestId("native-payment-row").nth(7).waitFor();
-    assert.equal(api().length, initial, "Eight imported actions start no token/ABI/selector reads");
+    const importedRows = await readRows(page);
+    const importer = page.getByTestId("safe-builder-import");
+    await importer.locator(":scope > details > summary").click();
+    await importer.getByTestId("safe-builder-json").fill("{");
+    await importer.getByRole("button", { name: "Import JSON", exact: true }).click();
+    await importer.getByTestId("safe-builder-import-error").waitFor();
+    assert.deepEqual(
+      await readRows(page),
+      importedRows,
+      "Malformed pasted JSON preserves every row",
+    );
+    await importer.getByTestId("safe-builder-json").fill(originalFile);
+    await importer.getByRole("button", { name: "Import JSON", exact: true }).click();
+    assert.equal(await page.getByTestId("native-payment-row").count(), 8);
+    await importer.locator(":scope > details > summary").click();
+    const transfer = await page.evaluateHandle((text) => {
+      const files = new DataTransfer();
+      files.items.add(new File([text], "dropped-builder.json", { type: "application/json" }));
+      return files;
+    }, originalFile);
+    try {
+      await importer
+        .locator(".safe-builder-file")
+        .dispatchEvent("drop", { dataTransfer: transfer });
+      await page
+        .getByTestId("safe-builder-source")
+        .filter({ hasText: "dropped-builder.json" })
+        .waitFor();
+    } finally {
+      await transfer.dispose();
+    }
+    assert.equal(
+      api().length,
+      initial,
+      "File/drop/paste imports start no token/ABI/selector reads",
+    );
     assert.equal(await page.getByTestId("add-native-payment").isDisabled(), true);
     assert.equal(await page.getByTestId("duplicate-batch-action").first().isDisabled(), true);
     assert.equal(await page.locator("img[src=x]").count(), 0);
-    await page.getByTestId("batch-import-source").locator("summary").click();
-    assert.equal(await page.getByTestId("batch-original-file").inputValue(), originalFile);
+    await page.getByTestId("safe-builder-source").locator("summary").click();
+    assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
     const before = await readRows(page);
     const refused = [
       "{",
@@ -476,9 +515,9 @@ async function campaign(engine: string, width: number) {
     await refused.reduce<Promise<void>>(async (previous, text) => {
       await previous;
       await importFile(page, text, "refused.json");
-      await page.getByTestId("batch-draft-error").waitFor();
+      await page.getByTestId("safe-builder-import-error").waitFor();
       assert.deepEqual(await readRows(page), before, "Refused file preserves every row/id/order");
-      assert.equal(await page.getByTestId("batch-original-file").inputValue(), originalFile);
+      assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
       assert.equal(api().length, initial);
     }, Promise.resolve());
     await noOverflow(page, `${name}-eight-actions`);
@@ -534,7 +573,7 @@ async function campaign(engine: string, width: number) {
     const changed = await readRows(page);
     assert.equal(new Set(changed.map((row) => row.id)).size, 8);
     assert.match(
-      await page.getByTestId("batch-import-source").locator("summary").innerText(),
+      await page.getByTestId("safe-builder-source").locator("summary").innerText(),
       /Draft edited/,
     );
     assert.equal(api().length, initial + 1, "Move/remove/duplicate are local");
@@ -613,13 +652,13 @@ async function campaign(engine: string, width: number) {
     await frames(page);
     assert.equal(await page.getByTestId("batch-token-observation").count(), 0);
     assert.equal(api().filter((path) => path === "/api/token").length, 2);
-    // Held File.text() is fenced by edits and by a subsequent successful file selection.
+    // Held File.arrayBuffer() is fenced by edits and by a subsequent successful file selection.
     await page.evaluate(() => {
-      const original = File.prototype.text;
-      File.prototype.text = function () {
+      const original = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = function () {
         if (this.name !== "held.json") return original.call(this);
         const content = original.call(this);
-        return new Promise<string>((done) =>
+        return new Promise<ArrayBuffer>((done) =>
           Reflect.set(window, "releaseMixedFile", () => content.then(done)),
         );
       };
@@ -636,7 +675,7 @@ async function campaign(engine: string, width: number) {
     assert.deepEqual(await readRows(page), edited, "Held import cannot overwrite later edits");
     assert.equal(await page.getByTestId("batch-raw-value").inputValue(), "17");
     await importFile(page, originalFile);
-    await page.getByTestId("batch-import-source").filter({ hasText: "Original actions" }).waitFor();
+    await page.getByTestId("safe-builder-source").filter({ hasText: "Original actions" }).waitFor();
     // A queued ABI reply cannot resurrect a removed contract editor or write into imported ids.
     await page.getByTestId("batch-action-type").nth(2).selectOption("contract");
     const abiHold = fixture.hold("/api/contract-abi");
@@ -697,7 +736,7 @@ async function campaign(engine: string, width: number) {
         ["", ""],
       ],
     );
-    assert.equal(await page.getByTestId("batch-import-source").count(), 0);
+    assert.equal(await page.getByTestId("safe-builder-source").count(), 0);
     assert.equal(await page.getByTestId("batch-draft-error").count(), 0);
     assert.equal(await page.getByTestId("batch-token-observation").count(), 0);
     assert.equal(api().filter((path) => path === "/api/token").length, 3);
@@ -709,13 +748,98 @@ async function campaign(engine: string, width: number) {
       "/api/safe-import",
       "/api/safe-import",
     ]);
+    const beforeSingle = api().length;
+    fixture.setMode("good");
+    await page.getByTestId("batch-back").click();
+    await openTransactionAction(page, "import-safe-json");
+    const singleImporter = page.getByTestId("safe-builder-import");
+    const nativeInput = singleImporter.getByTestId("batch-builder-file");
+    const fileBox = await nativeInput.boundingBox();
+    assert.ok(fileBox && fileBox.height >= 44 && fileBox.width <= width);
+    await importFile(page, originalFile, "held.json");
+    const cancelFile = singleImporter.getByRole("button", { name: "Cancel file read" });
+    await cancelFile.focus();
+    assert.equal(await cancelFile.evaluate((element) => document.activeElement === element), true);
+    await page.keyboard.press("Enter");
+    assert.equal(await nativeInput.evaluate((element) => document.activeElement === element), true);
+    await page.evaluate(() => {
+      const release: unknown = Reflect.get(window, "releaseMixedFile");
+      if (typeof release === "function") return release();
+    });
+    await frames(page);
+    assert.equal(await page.getByTestId("native-payment-row").count(), 2);
+    assert.equal(api().length, beforeSingle, "Cancelled file admission remains local");
+    const singleAction = { to: recipient, value: "9007199254740993000", data: "0x1234" };
+    const singleFile = JSON.stringify({
+      version: "1.0",
+      chainId: "31337",
+      createdAt: 123,
+      meta: { name: "One exact call", createdFromSafeAddress: other },
+      transactions: [singleAction],
+    });
+    const singleProposal = createProposal({
+      chainId: 31337,
+      safe: other,
+      transaction: {
+        ...singleAction,
+        operation: 0,
+        nonce: "7",
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: zeroAddress,
+        refundReceiver: zeroAddress,
+      },
+    });
+    await importFile(page, singleFile);
+    await page.getByTestId("transaction-review").waitFor();
+    await revealExactTransactionFields(page);
+    await Promise.all(
+      Object.entries(singleProposal.transaction).map(async ([field, value]) => {
+        const node = page.getByTestId(`review-${field}`);
+        assert.equal(
+          field === "data" ? await node.inputValue() : (await node.textContent())?.trim(),
+          field === "operation" ? "0 · CALL" : String(value),
+        );
+      }),
+    );
+    assert.equal(
+      (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      singleProposal.safeTxHash,
+    );
+    assert.deepEqual(inspected.at(-1), singleProposal);
+    assert.equal(await page.getByTestId("native-batch-proof").count(), 0);
+    assert.equal(await page.getByTestId("native-batch-review").count(), 0);
+    assert.equal(await page.getByTestId("review-delegate-warning").count(), 0);
+    const source = page.getByTestId("safe-builder-source");
+    await source.locator(":scope > summary").click();
+    assert.equal(await source.getByTestId("safe-builder-original").inputValue(), singleFile);
+    await noOverflow(page, `${name}-single-import-review`);
+    await page.getByTestId("edit-transaction").click();
+    assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+    assert.equal(await page.getByTestId("transaction-value").inputValue(), "9.007199254740993");
+    const calldata = page.getByTestId("transaction-data");
+    await page.getByText("Add contract calldata", { exact: true }).click();
+    assert.equal(await calldata.inputValue(), singleAction.data);
+    assert.deepEqual(
+      api().slice(beforeSingle),
+      ["/api/proposal/inspect"],
+      "One direct imported CALL adds exactly one ordinary inspection, with no helper or wallet lookup",
+    );
+    assert.equal(api().filter((path) => path === "/api/proposal/inspect").length, 4);
     measurements.push({
       name,
       width,
       initialRequests: initial,
       fileRefusals: refused.length,
       importedActions: 8,
-      inspect: 3,
+      inspect: 4,
+      singleImport: {
+        exactDirectCall: true,
+        sourcePreserved: true,
+        editExact: true,
+        inspectionReads: 1,
+      },
       token: 3,
       abi: 2,
       scopeReads: 5,

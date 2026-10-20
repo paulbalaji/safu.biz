@@ -59,7 +59,11 @@ export async function openActivityCategory(page: Page, kind: "pending" | "histor
 /** Select one explicit action from the actual native New transaction dialog. */
 export async function openTransactionAction(
   page: Page,
-  action: "create-native-batch" | "interact-with-contract" | "import-proposal-action",
+  action:
+    | "create-native-batch"
+    | "interact-with-contract"
+    | "import-proposal-action"
+    | "import-safe-json",
 ) {
   await page.getByTestId("new-transaction").click();
   const dialog = page.getByTestId("new-transaction-dialog");
