@@ -135,3 +135,11 @@ failure. A2 and B2 were not dispatched; no retry, tag fallback or normal-CI chan
 was made. Diagnose supported immutable runner-image identities before proposing
 another finite comparison. Restoration, speedup and cost savings remain unproven;
 the personal registry's current CDN setting is also unverified.
+
+A separate local fixture optimization reuses one browser per engine across the
+same 58 fresh contexts. One paired same-host run retained all assertions, request
+ledgers, geometry and 64 byte-identical captures: 113.722 seconds baseline versus
+105.118 seconds candidate. This measures an 8.604-second local fixture saving;
+it does not establish overall CI or billing savings. The combined release still
+requires exact-head CI. Browser installation, workflow partitions, screenshot
+coverage and all sixteen required checks remain intact.

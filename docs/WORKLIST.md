@@ -70,6 +70,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       digest. The campaign stopped: A2/B2 were not dispatched, normal CI is unchanged
       and no image is adopted. Investigate supported immutable runner identities
       before proposing another finite campaign; no speedup or saving is proven.
+- [ ] Ship the measured Overview fixture browser reuse improvement. Reuse one
+      browser per engine while retaining all 58 fresh contexts, serial case order,
+      assertions, read limits and 64 captures. One paired local run passed with
+      byte-identical results and screenshots: 113.722 seconds baseline versus
+      105.118 seconds candidate. This is an 8.604-second local fixture saving,
+      not an end-to-end CI or billing claim. Combined release CI remains open;
+      browser-install steps and all sixteen required checks stay intact.
 - [x] Resolve the exact-main WebKit two-tab queue-refresh failure before another
       browser-image publication. PR #112 passed all sixteen PR checks, but main
       `35a3278` observed two requests where the concurrency fixture requires one.
