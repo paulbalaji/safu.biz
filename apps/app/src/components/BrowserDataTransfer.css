@@ -112,6 +112,48 @@
   font-size: 0.82rem;
 }
 
+.bookmark-recovery,
+.bookmark-recovery form,
+.bookmark-recovery ul,
+.bookmark-recovery li,
+.bookmark-recovery label {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.bookmark-recovery {
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+}
+
+.bookmark-recovery h3,
+.bookmark-recovery p,
+.bookmark-recovery ul {
+  margin: 0;
+}
+
+.bookmark-recovery ul {
+  padding: 0;
+  list-style: none;
+}
+
+.bookmark-recovery li {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.8rem;
+}
+
+.bookmark-recovery code,
+.bookmark-recovery bdi {
+  overflow-wrap: anywhere;
+}
+
+.bookmark-recovery input,
+.bookmark-recovery button {
+  min-height: 44px;
+  min-width: 0;
+}
+
 @media (max-width: 560px) {
   .browser-data-heading {
     align-items: flex-start;

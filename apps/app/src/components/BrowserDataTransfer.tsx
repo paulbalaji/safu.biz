@@ -9,13 +9,20 @@ import {
   type BrowserDataApplyResult,
   type BrowserDataPreview,
 } from "../browser-data.js";
-import type { SavedSafe } from "../saved-safes.js";
+import {
+  readSavedSafesRecovery,
+  repairSavedSafeNames,
+  type SavedSafe,
+  type SavedSafesRecovery,
+} from "../saved-safes.js";
+import { displayFileName } from "../presentation-text.js";
 import { downloadJson } from "../proposals.js";
 import "./BrowserDataTransfer.css";
 
 export interface BrowserDataTransferProps {
   savedSafes: readonly SavedSafe[];
   savedSafesWarning?: string | undefined;
+  hasUnsavedBookmarks: boolean;
   reloadSavedSafes(): void;
 }
 
@@ -43,6 +50,7 @@ function appliedMessage(result: BrowserDataApplyResult) {
 export function BrowserDataTransfer({
   savedSafes,
   savedSafesWarning,
+  hasUnsavedBookmarks,
   reloadSavedSafes,
 }: BrowserDataTransferProps) {
   const contacts = useContacts();
@@ -53,6 +61,9 @@ export function BrowserDataTransfer({
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
+  const [recovery, setRecovery] = useState<SavedSafesRecovery>();
+  const [repairedNames, setRepairedNames] = useState<string[]>([]);
+  const [originalDownloadRequested, setOriginalDownloadRequested] = useState(false);
   const importUnavailable = savedSafesWarning !== undefined || contacts.warning !== undefined;
 
   useEffect(
@@ -126,6 +137,55 @@ export function BrowserDataTransfer({
     }
   }
 
+  function reviewRecovery() {
+    resetPreview();
+    setRecovery(undefined);
+    setOriginalDownloadRequested(false);
+    setError(undefined);
+    setStatus(undefined);
+    try {
+      const snapshot = readSavedSafesRecovery();
+      setRecovery(snapshot);
+      setRepairedNames(snapshot.safes?.map((entry) => (entry.needsName ? "" : entry.name)) ?? []);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Bookmark recovery is unavailable.");
+    }
+  }
+
+  function downloadOriginal() {
+    if (!recovery) return;
+    setError(undefined);
+    try {
+      const url = URL.createObjectURL(new Blob([recovery.text], { type: "application/json" }));
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "safu-original-bookmarks.json";
+        anchor.click();
+        setOriginalDownloadRequested(true);
+        setStatus("Original bookmark download requested. Check the file before saving repairs.");
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+    } catch {
+      setError("Original bookmark download could not be requested. No data was changed.");
+    }
+  }
+
+  function saveRepair() {
+    if (!recovery || !originalDownloadRequested) return;
+    setError(undefined);
+    setStatus(undefined);
+    try {
+      repairSavedSafeNames(recovery.text, repairedNames, hasUnsavedBookmarks);
+      reloadSavedSafes();
+      setRecovery(undefined);
+      setStatus("Stored Safe names were repaired. All saved account identities were kept.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Bookmark recovery failed.");
+    }
+  }
+
   function apply() {
     if (!preview) return;
     setError(undefined);
@@ -159,6 +219,88 @@ export function BrowserDataTransfer({
           Export JSON
         </button>
       </div>
+      {savedSafesWarning !== undefined && (
+        <div className="bookmark-recovery" data-testid="bookmark-recovery">
+          <h3>Recover stored bookmarks</h3>
+          <p>
+            Unreadable bookmarks have been kept unchanged. Download the original data, then repair
+            unsupported names where account identities are valid.
+          </p>
+          <button className="button button-light" type="button" onClick={reviewRecovery}>
+            Review stored bookmarks
+          </button>
+          {recovery && (
+            <>
+              <button className="button button-light" type="button" onClick={downloadOriginal}>
+                Download original bookmark data
+              </button>
+              {!recovery.safes ? (
+                <p role="status">
+                  This data cannot be repaired by changing names alone. The original download is
+                  available; nothing has been replaced.
+                </p>
+              ) : !recovery.safes.some((entry) => entry.needsName) ? (
+                <p role="status">
+                  Stored names are already valid. Export any tab-only bookmarks, then open a fresh
+                  page to load the stored list.
+                </p>
+              ) : (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    saveRepair();
+                  }}
+                >
+                  <ul>
+                    {recovery.safes.map((entry, index) => (
+                      <li key={entry.id}>
+                        <span>Chain {entry.chainId}</span>
+                        <code>{entry.safe}</code>
+                        <span>
+                          Original name: <bdi>{displayFileName(entry.name, 60)}</bdi>
+                        </span>
+                        {entry.needsName ? (
+                          <label>
+                            Replacement name
+                            <input
+                              value={repairedNames[index] ?? ""}
+                              maxLength={60}
+                              required
+                              autoComplete="off"
+                              onChange={(event) =>
+                                setRepairedNames((names) =>
+                                  names.map((name, row) =>
+                                    row === index ? event.target.value : name,
+                                  ),
+                                )
+                              }
+                            />
+                          </label>
+                        ) : (
+                          <span>Name kept unchanged</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {hasUnsavedBookmarks && (
+                    <p role="status">
+                      Export JSON for the bookmarks in this tab, then open a fresh page to repair
+                      stored names. Repair is blocked so tab-only bookmarks are not lost.
+                    </p>
+                  )}
+                  <button
+                    className="button button-dark"
+                    type="submit"
+                    disabled={hasUnsavedBookmarks || !originalDownloadRequested}
+                  >
+                    Save repaired names
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <label className="browser-data-file">
         <span>Import a Safu browser-data file</span>
         <input
@@ -247,8 +389,8 @@ export function BrowserDataTransfer({
         </p>
       )}
       <p className="browser-data-boundary">
-        This file excludes transactions, approvals, activity, wallet sessions and provider settings.
-        Each browser keeps its own copy.
+        Export JSON excludes transactions, approvals, activity, wallet sessions and provider
+        settings. Each browser keeps its own copy.
       </p>
     </section>
   );

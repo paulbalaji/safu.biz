@@ -344,4 +344,15 @@ describe("browser-data transfer", () => {
       /Could not read browser-data.json/,
     );
   });
+
+  it("visibly escapes unsafe file-name characters in refusals", async () => {
+    const unsafe: BrowserDataFile = {
+      name: "backup\u202ejson\nfile",
+      size: 1,
+      text: vi.fn(async () => "{"),
+    };
+    const failure = readBrowserDataFile(unsafe, () => true);
+    await expect(failure).rejects.toThrow("backup\\u202ejson\\u000afile is not valid JSON");
+    await expect(failure).rejects.not.toThrow(unsafe.name);
+  });
 });

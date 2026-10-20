@@ -9,6 +9,7 @@ import {
 import type { Address } from "viem";
 import { z } from "zod";
 import { AppError, MAX_JSON_BYTES } from "../api.js";
+import { displayFileName } from "../presentation-text.js";
 import { parseProposalApprovalHandoff } from "../proposal-approval-handoff.js";
 
 export const MAX_APPROVAL_FILES = 16;
@@ -19,7 +20,7 @@ function ensureCurrent(isCurrent: () => boolean) {
   if (!isCurrent()) throw new AppError("The approval import is no longer active.");
 }
 function displayName(file: ApprovalFile) {
-  return file.name.slice(0, 80) || "Approval file";
+  return displayFileName(file.name, 80) || "Approval file";
 }
 
 export async function readApprovalFiles(

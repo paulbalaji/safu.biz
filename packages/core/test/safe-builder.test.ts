@@ -101,6 +101,15 @@ describe("Safe Builder bounded v1.0 import", () => {
     ).toBe("9");
   });
 
+  it("preserves international source names but refuses presentation controls", () => {
+    const international = { ...file(), meta: { ...file().meta, name: "München 財務 🧭" } };
+    expect(read(international).source.name).toBe("München 財務 🧭");
+    for (const name of ["Reversed\u202eName", "Isolated\u2066Name", "Unpaired\ud800Name"])
+      expect(() => read({ ...file(), meta: { ...file().meta, name } })).toThrow(
+        "Builder names cannot contain control characters",
+      );
+  });
+
   it("encodes scalar-only exports using the independent Foundry ABI vector", () => {
     expect(read(withRow(method())).actions[1]?.data).toBe(methodData);
     expect(

@@ -94,6 +94,12 @@ describe("bounded local approval file reads", () => {
       await expect(readApprovalFiles(proposal, [textFile(text)], () => true)).rejects.toThrow();
     },
   );
+  it("visibly escapes unsafe file-name characters in refusals", async () => {
+    const name = "peer\u202ejson\nfile";
+    const failure = readApprovalFiles(proposal, [textFile("not JSON", name)], () => true);
+    await expect(failure).rejects.toThrow("peer\\u202ejson\\u000afile is not valid JSON");
+    await expect(failure).rejects.not.toThrow(name);
+  });
   it("accepts strict same-proposal handoffs and refuses foreign, hybrid and duplicate envelopes", async () => {
     const handoff = createProposalApprovalHandoff(proposal, [first]);
     expect(

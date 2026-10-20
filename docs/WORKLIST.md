@@ -26,7 +26,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [ ] Close the first internal audit findings before broader feature expansion.
       Worker cancellation fixes roll back admission writes/alarms and promptly
       release aborted body-read slots; focused tests, all 1,358 service tests and
-      independent source reviews passed, with protected delivery still pending.
+      independent source reviews passed. PR #118 deployed main `c365825`, Worker
+      `243d2fc3-a840-4ad5-8eae-3e983ce9f75a`, after all sixteen PR/main checks passed
+      in 283/296 seconds. Four real local SQLite rollback cases passed; live static,
+      protected-settings, retained-data and ordinary inspection checks passed.
       Reject direction/format controls in imported display labels and
       escape filenames without modifying raw source or transaction bytes. Require
       official Safe runtime attestation in CLI simulation/execution and bind mined

@@ -2,6 +2,7 @@ import { safeStateSchema, type SafeStateSnapshot } from "@safu/core";
 import { zeroAddress } from "viem";
 import { z } from "zod";
 import { AppError } from "./api.js";
+import { isSafePresentationText } from "./presentation-text.js";
 
 export const CONTACTS_KEY = "safu.contacts.v1";
 export const MAX_CONTACTS_PER_CHAIN = 64;
@@ -16,14 +17,7 @@ const nameSchema = z
       .string()
       .min(1)
       .max(60)
-      .refine(
-        (name) =>
-          ![...name].some((character) => {
-            const code = character.charCodeAt(0);
-            return code < 32 || (code >= 127 && code <= 159);
-          }),
-        "Contact names cannot contain control characters",
-      ),
+      .refine(isSafePresentationText, "Contact names cannot contain control characters"),
   );
 
 export const contactSchema = z.strictObject({
