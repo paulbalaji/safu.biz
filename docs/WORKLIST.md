@@ -70,14 +70,16 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       digest. The campaign stopped: A2/B2 were not dispatched, normal CI is unchanged
       and no image is adopted. Investigate supported immutable runner identities
       before proposing another finite campaign; no speedup or saving is proven.
-- [ ] Ship the measured Overview fixture browser reuse improvement. Reuse one
+- [x] Ship the measured Overview fixture browser reuse improvement. Reuse one
       browser per engine while retaining all 58 fresh contexts, serial case order,
       assertions, read limits and 64 captures. One paired local run passed with
       byte-identical results and screenshots: 113.722 seconds baseline versus
       105.118 seconds candidate. This is an 8.604-second local fixture saving,
       not an end-to-end CI or billing claim. PR #114 merged as `6f2c113` with
-      Contacts alignment; exact-main CI, release build and deployment remain open;
-      browser-install steps and all sixteen required checks stay intact.
+      Contacts alignment and deployed as Worker `863ae7b8-4261-4776-bd0b-5d9132d7478d`.
+      All sixteen PR/main checks passed in 290/267 seconds, followed by exact
+      both-origin assets, protected-runtime and both-engine live switching checks.
+      Browser-install steps and all sixteen required checks stay intact.
 - [x] Resolve the exact-main WebKit two-tab queue-refresh failure before another
       browser-image publication. PR #112 passed all sixteen PR checks, but main
       `35a3278` observed two requests where the concurrency fixture requires one.
@@ -139,11 +141,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [x] Compact expanded transactions using correctly scoped observed token units,
       exact-value/address disclosures and shorter audit rows. The same release
       preserves material warnings, imported approval evidence and Review authority.
-- [ ] Align the Contacts mobile Edit/Remove text baselines without reducing their
+- [x] Align the Contacts mobile Edit/Remove text baselines without reducing their
       existing touch targets; the presentation review identified this minor follow-up.
       A Contacts-scoped margin correction is implemented and passed all six
-      existing Chromium/WebKit contexts. PR #114 merged as `6f2c113`; exact-main
-      CI, release build and deployment remain open.
+      existing Chromium/WebKit contexts. PR #114 deployed from `6f2c113` after
+      all sixteen PR/main checks, exact assets and protected/live readbacks.
 - [ ] Investigate the measured Chromium mobile-navigation boundary hit-test mismatch.
       Access-intent fixtures now click the visible label within the same row anchor;
       all 144 cases passed. This corrects the fixture target and does not establish
@@ -274,6 +276,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       `/Users/pbio/.local/share/safu/worktree-cleanup/2026-10-18-inactive`.
       Independent restoration and final inventory checks passed. The separate
       original `/Users/pbio/work/safu` repository was left intact.
+      A later pass removed six more unused clean checkouts with normal worktree
+      removal and preserved all branch references. Four obsolete release heads
+      remain reachable from main; the unmerged diagnostic branch and dirty
+      diagnostic checkout were preserved. Active qualification and release roots
+      remain separate from removal candidates.
 - [x] Remove redundant approximation prefixes from portfolio values, balances
       and compact transaction amounts. Keep the estimated-value label and exact
       amounts in existing details and signed fields, plus meaningful tiny-value
@@ -538,12 +545,21 @@ the 24 browser cases now include zero, dust and large native balances.
       and `Panic(uint256)` return bytes while preserving the complete raw payload;
       custom and malformed payloads remain unknown.
 
-- [ ] Finish compact named-value presentation for administrative intents. Source
-      `c2f73c5c66321f1b24d177ca59213582783307de` is staged for a later release, not
-      deployed. Keep exact values selectable, full addresses/bytes available,
+- [ ] Finish compact named-value presentation for administrative intents. The
+      corrected candidate is implemented and locally qualified, not deployed.
+      Keep exact values selectable, full addresses/bytes available,
       native disclosure targets consistent and every untrusted interpretation,
       ambiguity and authority warning intact. Complete integrated review, render
       qualification, protected CI and rollout before marking this delivered.
+      All 1,243 App tests and twelve mapped administrative vectors passed.
+      Six Activity contexts and twelve Chromium/WebKit access-intent contexts
+      passed with exact canonical fields, bounded reads and no wallet/external
+      calls. Both owned processes exited naturally with unchanged inputs.
+- [ ] Make administrative transaction summaries use semantic values instead of
+      structural calldata pointers. The latest rendered owner-replacement row
+      foregrounds `prevOwner`; show the owners being replaced/added instead while
+      retaining complete structural parameters in transaction data. Apply the
+      same principle to module pointers without implying current membership.
 - [ ] Refine interpretation/evidence metadata typography separately from named
       transaction values: readable secondary labels, consistent spacing and
       disclosure controls across Activity and Review. Preserve source provenance

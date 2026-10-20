@@ -3,12 +3,24 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-[PR #114](https://github.com/paulbalaji/safu.biz/pull/114) is merged as
-`6f2c11346a1700db312a2e40d710b630f66a06b8`. It combines Contacts action alignment
-with measured Overview fixture browser reuse. Exact-main CI, release build and
-deployment are pending; this is not a new recorded rollout.
+The latest recorded rollout is [PR #114](https://github.com/paulbalaji/safu.biz/pull/114),
+source `6f2c11346a1700db312a2e40d710b630f66a06b8`, Worker
+`863ae7b8-4261-4776-bd0b-5d9132d7478d`. Contacts Edit/Remove actions share a text
+baseline while preserving their 44 px targets. The Overview fixture reuses one
+browser per engine while retaining all 58 fresh contexts, case order, request
+limits and 64 screenshots. One paired local run produced identical results and
+captures in 113.722 versus 105.118 seconds. This is a local fixture measurement,
+not an overall CI or billing saving.
 
-The latest recorded rollout is [PR #113](https://github.com/paulbalaji/safu.biz/pull/113),
+Repository checks and the full build passed. All sixteen PR/main checks passed
+in 290/267 seconds. All 174 App/core outputs matched the qualified build; both
+origins served all 57 exact assets with expected MIME/security headers. Live
+Chromium/WebKit switching preserved shell identity and current account scope
+without wallet or external calls. Protected readback confirmed 100% rollout,
+250 ms CPU, standard usage, private Alchemy and no archive/publisher bindings.
+Retained activation, physical wallets and public-chain execution remain separate.
+
+The preceding rollout is [PR #113](https://github.com/paulbalaji/safu.biz/pull/113),
 source `753fac6db9b4fa67cb36a0abe5b641279d9fe9fc`, Worker
 `305a87d8-0fae-4a2e-b4d4-e1ecae679420`. Idle execution controls use a compact native
 disclosure; exact blockers, payer warnings, status and errors stay visible, and

@@ -143,7 +143,7 @@ acknowledgment overcounts until a later successful cleanup acknowledgment. See
 ## Fresh remote qualification, 20 October 2026
 
 The runtime built from source
-[`32b4a53913ac98b800c372a2d186db1a1c82cd95`](https://github.com/paulbalaji/safu.biz/commit/32b4a53913ac98b800c372a2d186db1a1c82cd95)
+`32b4a53913ac98b800c372a2d186db1a1c82cd95`
 passed both fresh isolated personal Cloudflare campaigns. The canonical-page
 correction shipped default-off in [PR #107](https://github.com/paulbalaji/safu.biz/pull/107).
 An independently reviewed source-equivalence receipt bound the frozen runtime to
