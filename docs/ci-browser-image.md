@@ -114,3 +114,24 @@ actual CLI supports block capture, environment masks, explicit upload mode and
 TTL. It has no local manifest output option. A successful producer must still
 establish manifest lineage before a digest-only consumer can run. The failed
 publisher remains recorded; it is not a successful performance sample.
+
+The corrected publisher subsequently ran from qualified main `753fac6` and
+completed in forty seconds. Its immutable manifest digest is
+`sha256:9660946788eff7f8fe8e128c40bf090580db382dcae0f247cf99493faaf4d5a9`.
+Authenticated capture verified 1,619 exact manifest bytes and the matching single
+header digest. Earlier readers refused separate descriptor limits; those failed
+attempts remain failed. A reviewed offline validator subsequently accepted the
+captured manifest: the 4,791,028-byte config descriptor and two layer descriptors
+totaling 60,625,891,328 bytes fit its unchanged aggregate 64 GiB ceiling. This
+inventories representation metadata; it does not establish blob transfer, billed
+storage or successful runner restoration.
+
+Baseline A1 (`v1586htgrf`) passed the complete workload in 263 job seconds. The
+browser-install-to-next-step interval was 16.233 seconds, including runner
+reporting overhead. Consumer B1 (`8mdmwgpmmh`) used the reviewed exact digest and
+same source, but failed during dispatch before a sandbox existed: Depot reported
+that image digest as not found. The campaign stopped at this first consumer
+failure. A2 and B2 were not dispatched; no retry, tag fallback or normal-CI change
+was made. Diagnose supported immutable runner-image identities before proposing
+another finite comparison. Restoration, speedup and cost savings remain unproven;
+the personal registry's current CDN setting is also unverified.

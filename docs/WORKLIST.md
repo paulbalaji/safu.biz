@@ -63,9 +63,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       checks. Its first publisher stopped before snapshot creation on pre-existing
       runner credential locations; diagnostics confirmed the fixed cleanup and
       actual command interface. The corrected publisher completed from qualified
-      PR #113 main and reported its digest; registry qualification refused and
-      is being diagnosed. The finite comparison remains open; no image is adopted
-      and no image performance claim follows.
+      PR #113 main and reported its digest. Authenticated manifest capture and
+      independent offline representation validation passed; earlier reader
+      refusals remain recorded. Baseline A1 passed in 263 seconds, but consumer B1
+      failed before runner creation because Depot could not resolve the immutable
+      digest. The campaign stopped: A2/B2 were not dispatched, normal CI is unchanged
+      and no image is adopted. Investigate supported immutable runner identities
+      before proposing another finite campaign; no speedup or saving is proven.
 - [x] Resolve the exact-main WebKit two-tab queue-refresh failure before another
       browser-image publication. PR #112 passed all sixteen PR checks, but main
       `35a3278` observed two requests where the concurrency fixture requires one.

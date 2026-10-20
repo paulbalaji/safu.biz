@@ -79,10 +79,18 @@ cancellation, exact-one and request-limit checks. Forty local cases and the
 protected PR/main checks passed. This addresses the fixture ambiguity without
 changing the production scheduler; it does not prove the original event sequence.
 
-The corrected manual publisher subsequently completed from qualified source
-`753fac6` in forty seconds. Its checksum-pinned executable reported the pushed
-manifest digest in the successful producer log. The independent registry readback
-refused before producing a qualification report; that refusal is being diagnosed.
+The corrected manual publisher completed from qualified source `753fac6` in forty
+seconds. Its successful log established the manifest digest; authenticated
+capture verified the exact bytes and matching header digest. Initial representation
+readers refused descriptor limits; those failures remain recorded. Independent
+offline validation of the captured manifest passed within the unchanged 64 GiB
+aggregate ceiling, without downloading config or layers.
+
+The unchanged baseline workload passed in 263 seconds, including a 16.233-second
+browser-install interval. The first digest-only consumer failed before runner
+creation: Depot reported the image digest as not found. The finite comparison
+stopped there; second samples were not dispatched. Normal CI remains unchanged,
+no image is adopted, and restoration, speedup and billing savings are unproven.
 No comparison consumer has run and no browser image is adopted in normal CI.
 
 The preceding app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
