@@ -9,6 +9,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   createPublicClient,
+  createTestClient,
   createWalletClient,
   encodeAbiParameters,
   encodeFunctionData,
@@ -27,12 +28,16 @@ import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
 import {
+  assertSafeExecutionReceipt,
+  attestSafeRuntime,
   createProposal,
   decodeProposalEnvelope,
   encodeProposalEnvelope,
   encodeProposalPublication,
   inspectProposal,
+  ownerSignatureSchema,
   parseProposal,
+  prepareSafeExecution,
   publicationReferenceSchema,
   proposalPublisherAbi,
   readPublishedProposal,
@@ -43,6 +48,7 @@ import {
   type SafeProposal,
   type SafeVersion,
 } from "@safu/core";
+import { officialRuntimeFixture } from "./official-runtime-fixture.js";
 
 // Public Anvil development accounts. Never fund these keys on a public network.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -89,7 +95,7 @@ function devKey(index: number): Hex {
   if (!key) throw new Error("No local development key");
   return toHex(key);
 }
-function cli(args: string[], key?: Hex) {
+function cli(args: string[], key?: Hex, refusal?: RegExp) {
   const env = { ...process.env };
   delete env.SAFU_PRIVATE_KEY;
   if (key) env.SAFU_PRIVATE_KEY = key;
@@ -100,7 +106,10 @@ function cli(args: string[], key?: Hex) {
     maxBuffer: 3 * 1024 * 1024,
   });
   if (result.error) throw result.error;
-  assert.equal(result.status, 0, `CLI failed: ${result.stderr}`);
+  if (refusal) {
+    assert.equal(result.status, 1, "CLI should refuse the operation");
+    assert.match(result.stderr, refusal);
+  } else assert.equal(result.status, 0, `CLI failed: ${result.stderr}`);
   return result.stdout;
 }
 async function bytecode(path: string): Promise<Hex> {
@@ -164,6 +173,11 @@ async function main() {
     chain: foundry,
     transport: http(rpcUrl, { timeout: 5000, retryCount: 0 }),
   });
+  const control = createTestClient({
+    chain: foundry,
+    mode: "anvil",
+    transport: http(rpcUrl, { timeout: 5000, retryCount: 0 }),
+  });
   const matrix: unknown[] = [];
   const gasRows: unknown[] = [];
   try {
@@ -196,10 +210,20 @@ async function main() {
     let lastProposal: SafeProposal | undefined;
     async function checkVariant(version: SafeVersion, layer: "base" | "L2") {
       const prefix = version === "1.3.0" ? "GnosisSafe" : "Safe";
+      const officialRuntime =
+        version === "1.4.0" ? undefined : await officialRuntimeFixture(version, layer);
       function artifact(name: string) {
         return `contracts/out/releases/${version}/${name}.sol/${name}.json`;
       }
       const singleton = await deploy(artifact(`${prefix}${layer === "L2" ? "L2" : ""}`));
+      if (officialRuntime) {
+        await control.setCode({ address: singleton, bytecode: officialRuntime.singleton.runtime });
+        await control.mine({ blocks: 1 });
+        assert.equal(
+          keccak256((await client.getCode({ address: singleton })) ?? "0x"),
+          officialRuntime.singleton.runtimeCodeHash,
+        );
+      }
       const factory = await deploy(artifact(`${prefix}ProxyFactory`));
       const factoryAbi = version === "1.3.0" ? factoryAbis.legacy : factoryAbis.indexed;
       const initializer = encodeFunctionData({
@@ -231,6 +255,38 @@ async function main() {
       });
       if (!created) throw new Error("Missing release proxy event");
       const safe = getAddress(created.args.proxy);
+      if (officialRuntime) {
+        const beforeRuntimeInstall = await Promise.all([
+          client.readContract({ address: safe, abi: safeAbi, functionName: "VERSION" }),
+          client.readContract({ address: safe, abi: safeAbi, functionName: "getOwners" }),
+          client.readContract({ address: safe, abi: safeAbi, functionName: "getThreshold" }),
+          client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+          client.getStorageAt({ address: safe, slot: "0x0" }),
+        ]);
+        await control.setCode({ address: safe, bytecode: officialRuntime.proxy.runtime });
+        await control.mine({ blocks: 1 });
+        assert.deepEqual(
+          await Promise.all([
+            client.readContract({ address: safe, abi: safeAbi, functionName: "VERSION" }),
+            client.readContract({ address: safe, abi: safeAbi, functionName: "getOwners" }),
+            client.readContract({ address: safe, abi: safeAbi, functionName: "getThreshold" }),
+            client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+            client.getStorageAt({ address: safe, slot: "0x0" }),
+          ]),
+          beforeRuntimeInstall,
+          "Official proxy runtime installation must preserve initialized Safe state",
+        );
+        const attestation = await attestSafeRuntime({
+          client,
+          safe,
+          expectedVersion: version,
+          blockNumber: await client.getBlockNumber(),
+        });
+        assert.equal(attestation.proxyCodeHash, officialRuntime.proxy.runtimeCodeHash);
+        assert.equal(attestation.singleton, singleton);
+        assert.equal(attestation.singletonCodeHash, officialRuntime.singleton.runtimeCodeHash);
+        assert.equal(attestation.variant, layer === "L2" ? "SafeL2" : "Safe");
+      }
       await client.waitForTransactionReceipt({
         hash: await wallet.sendTransaction({ to: safe, value: parseEther("0.1") }),
       });
@@ -351,32 +407,67 @@ async function main() {
               ["sign", "--proposal", recovered, "--rpc-url", rpcUrl, "--out", file],
               devKey(index + 1),
             );
-            const entries = z.array(z.unknown()).parse(JSON.parse(await readFile(file, "utf8")));
+            const entries = z
+              .array(ownerSignatureSchema)
+              .parse(JSON.parse(await readFile(file, "utf8")));
             return entries;
           }),
         )
       ).flat();
       const signatureFile = join(directory, `${version}-${layer}-signatures.json`);
-      await writeFile(signatureFile, JSON.stringify(signatures.reverse()));
+      const approvals = signatures.reverse();
+      await writeFile(signatureFile, JSON.stringify(approvals));
       const balance = await client.getBalance({ address: recipient });
-      const execution = z
-        .object({ status: z.literal("included"), transactionHash: hashSchema })
-        .parse(
-          JSON.parse(
-            cli(
-              [
-                "execute",
-                "--proposal",
-                recovered,
-                "--signatures",
-                signatureFile,
-                "--rpc-url",
-                rpcUrl,
-              ],
-              devKey(0),
-            ),
-          ),
-        );
+      const executionArguments = [
+        "--proposal",
+        recovered,
+        "--signatures",
+        signatureFile,
+        "--rpc-url",
+        rpcUrl,
+      ];
+      const execution = officialRuntime
+        ? z
+            .object({ status: z.literal("included"), transactionHash: hashSchema })
+            .parse(JSON.parse(cli(["execute", ...executionArguments], devKey(0))))
+        : await (async () => {
+            const stateBeforeRefusal = await Promise.all([
+              client.getTransactionCount({ address: deployer.address }),
+              client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+              client.getBalance({ address: safe }),
+              client.getBalance({ address: recipient }),
+            ]);
+            const unsupported = /unsupported Safe runtime attestation context/;
+            cli(["simulate", ...executionArguments], devKey(0), unsupported);
+            cli(["execute", ...executionArguments], devKey(0), unsupported);
+            assert.deepEqual(
+              await Promise.all([
+                client.getTransactionCount({ address: deployer.address }),
+                client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+                client.getBalance({ address: safe }),
+                client.getBalance({ address: recipient }),
+              ]),
+              stateBeforeRefusal,
+              "Safe 1.4.0 CLI refusal must not submit or alter state",
+            );
+            const prepared = await prepareSafeExecution(
+              proposal,
+              approvals,
+              client,
+              deployer.address,
+            );
+            const transactionHash = await wallet.sendTransaction({
+              to: safe,
+              data: prepared.data,
+              gas: prepared.gas,
+              gasPrice: prepared.gasPrice,
+              value: 0n,
+              type: "legacy",
+            });
+            const receipt = await client.waitForTransactionReceipt({ hash: transactionHash });
+            assertSafeExecutionReceipt(proposal, version, receipt);
+            return { status: "included" as const, transactionHash };
+          })();
       assert.equal(await client.getBalance({ address: recipient }), balance + 1000n);
       assert.equal(
         await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
@@ -391,6 +482,7 @@ async function main() {
         publicationTransactionHash: published.reference.transactionHash,
         publicationGas: published.gasUsed,
         executionTransactionHash: execution.transactionHash,
+        executionPath: officialRuntime ? "attested-cli" : "compiled-contract-oracle",
         nonce: "1",
       });
       lastProposal = proposal;
@@ -595,7 +687,7 @@ async function main() {
       matrix,
       securityChecks: [
         "Nonowner publication does not alter Safe nonce/owners/quorum/balances",
-        "Every release reconstructs from real logs after deleting original proposal and executes through actual CLI with genuine owner signatures",
+        "Every release reconstructs from real logs after deleting the original proposal and retains genuine owner-signature execution: six through the attested CLI and two Safe1.4.0 variants through the compiled contract oracle after CLI refusal",
         "Offline evidence recovery explicitly leaves history unverified",
         "Wrapper, duplicate, consumed and future publication remains recoverable",
         "False claimed Safe hash is published but client rejects it",

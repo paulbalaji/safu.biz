@@ -129,13 +129,16 @@ variants. The original fixture retains the same suite. The 144 tests include
 independent EIP-712 hash fuzzing and signed-field mutation refusal, with 256 cases
 per property in every suite.
 
-`pnpm safe:versions` builds and starts an isolated Anvil chain, deploys all eight
-released variants, and exercises actual CLI proposal/inspection/signing/simulation/
-execution. It checks native balances, version-correct events, nonce consumption,
-owner ordering, nonowner and insufficient-quorum refusal, and replay refusal.
-`pnpm demo` separately retains native/ERC-20/MultiSend CLI coverage. Both use
-public development keys, clean up their owned local state, and send no public-chain
-transaction.
+`pnpm safe:versions` builds and starts an isolated Anvil chain. Six variants use
+exact official-runtime contract oracles and exercise actual CLI proposal,
+inspection, signing, simulation, and execution. The two Safe 1.4.0 variants use
+compiled contract oracles and prove that CLI simulation and execution refuse
+before estimation or broadcast. The matrix checks native balances,
+version-correct events, nonce consumption, owner ordering, nonowner and
+insufficient-quorum refusal, and replay refusal. `pnpm demo` separately retains
+native/ERC-20/MultiSend CLI coverage against an exact official Safe 1.5.0 account.
+Both use public development keys, clean up their owned local state, and send no
+public-chain transaction.
 
 These are local EOA tests. They do not prove passkey or physical-device signing,
 recovery, production bytecode identity, an audited Safu adapter, public-chain

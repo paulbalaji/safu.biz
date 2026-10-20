@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
@@ -47,6 +46,7 @@ import {
   type SafeVersion,
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
+import { officialRuntimeFixture } from "./official-runtime-fixture.js";
 
 // Public local development mnemonic. These accounts must never hold real assets.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
@@ -70,77 +70,6 @@ const indexedFactoryAbi = parseAbi([
   factoryMethods,
   "event ProxyCreation(address indexed proxy, address singleton)",
 ]);
-
-const runtimeProvenanceSchema = z.object({
-  runtimes: z.array(
-    z.object({
-      version: z.enum(["1.3.0", "1.4.1", "1.5.0"]),
-      contract: z.enum([
-        "GnosisSafe",
-        "GnosisSafeL2",
-        "GnosisSafeProxy",
-        "Safe",
-        "SafeL2",
-        "SafeProxy",
-      ]),
-      runtimeBytes: z.number().int().positive(),
-      runtimeCodeHash: z.string().regex(/^0x[a-f0-9]{64}$/),
-      artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    }),
-  ),
-});
-const officialArtifactSchema = z.object({
-  contractName: z.string().min(1),
-  deployedBytecode: z.string().regex(/^0x(?:[0-9a-fA-F]{2})+$/),
-});
-
-type OfficialRuntimeFixture = {
-  singleton: Hex;
-  singletonCodeHash: Hex;
-  proxy: Hex;
-  proxyCodeHash: Hex;
-};
-
-async function officialRuntimeFixture(
-  version: Exclude<SafeVersion, "1.4.0">,
-  layer: "base" | "L2",
-): Promise<OfficialRuntimeFixture> {
-  const prefix = version === "1.3.0" ? "GnosisSafe" : "Safe";
-  const singletonContract = `${prefix}${layer === "L2" ? "L2" : ""}`;
-  const proxyContract = `${prefix}Proxy`;
-  const provenance = runtimeProvenanceSchema.parse(
-    JSON.parse(await readFile(resolve("docs/contracts-runtime-provenance.json"), "utf8")),
-  );
-  async function readArtifact(contract: string) {
-    const entry = provenance.runtimes.find(
-      (candidate) => candidate.version === version && candidate.contract === contract,
-    );
-    if (!entry) throw new Error(`Missing official ${version} ${contract} provenance`);
-    const path = resolve(`contracts/artifacts/safe-${version}/${contract}.json`);
-    const bytes = await readFile(path);
-    assert.equal(
-      createHash("sha256").update(bytes).digest("hex"),
-      entry.artifactSha256,
-      `Official ${version} ${contract} artifact provenance`,
-    );
-    const artifact = officialArtifactSchema.parse(JSON.parse(bytes.toString("utf8")));
-    assert.equal(artifact.contractName, contract);
-    const runtime: Hex = `0x${artifact.deployedBytecode.slice(2)}`;
-    assert.equal((runtime.length - 2) / 2, entry.runtimeBytes);
-    assert.equal(keccak256(runtime), entry.runtimeCodeHash);
-    return { runtime, codeHash: entry.runtimeCodeHash as Hex };
-  }
-  const [singleton, proxy] = await Promise.all([
-    readArtifact(singletonContract),
-    readArtifact(proxyContract),
-  ]);
-  return {
-    singleton: singleton.runtime,
-    singletonCodeHash: singleton.codeHash,
-    proxy: proxy.runtime,
-    proxyCodeHash: proxy.codeHash,
-  };
-}
 
 async function freePort() {
   const server = createServer();
@@ -377,11 +306,11 @@ async function main() {
         `${prefix}${variant.layer === "L2" ? "L2" : ""}`,
       );
       if (officialRuntime) {
-        await control.setCode({ address: singleton, bytecode: officialRuntime.singleton });
+        await control.setCode({ address: singleton, bytecode: officialRuntime.singleton.runtime });
         await control.mine({ blocks: 1 });
         assert.equal(
           keccak256((await client.getCode({ address: singleton })) ?? "0x"),
-          officialRuntime.singletonCodeHash,
+          officialRuntime.singleton.runtimeCodeHash,
         );
       }
       const factory = await deploy(variant.version, `${prefix}ProxyFactory`);
@@ -425,7 +354,7 @@ async function main() {
             client.readContract({ address: created, abi: safeAbi, functionName: "nonce" }),
             client.getStorageAt({ address: created, slot: "0x0" }),
           ]);
-          await control.setCode({ address: created, bytecode: officialRuntime.proxy });
+          await control.setCode({ address: created, bytecode: officialRuntime.proxy.runtime });
           await control.mine({ blocks: 1 });
           const after = await Promise.all([
             client.readContract({ address: created, abi: safeAbi, functionName: "VERSION" }),
@@ -446,9 +375,9 @@ async function main() {
             expectedVersion: variant.version,
             blockNumber,
           });
-          assert.equal(attestation.proxyCodeHash, officialRuntime.proxyCodeHash);
+          assert.equal(attestation.proxyCodeHash, officialRuntime.proxy.runtimeCodeHash);
           assert.equal(attestation.singleton, singleton);
-          assert.equal(attestation.singletonCodeHash, officialRuntime.singletonCodeHash);
+          assert.equal(attestation.singletonCodeHash, officialRuntime.singleton.runtimeCodeHash);
           assert.equal(attestation.variant, variant.layer === "L2" ? "SafeL2" : "Safe");
         }
         const funding = await client.waitForTransactionReceipt({
@@ -960,7 +889,7 @@ async function main() {
     assert.deepEqual([...observedNativeV].sort(), [31, 32]);
     rpcBridge.assertHealthy();
     process.stdout.write(
-      `${JSON.stringify({ network: "isolated Anvil", variants: results, cancellations: cancellationResults, verified: ["canonical contract hash", "exact official runtime installation preserves initialized Safe state", "six attested CLI simulate and execute lifecycles", "two Safe1.4.0 CLI refusals before estimation or broadcast", "all eight compiled contract behavior oracles", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal", "cancellation contract hash and exact ExecutionSuccess", "target signatures rejected for cancellation", "raw Safe GS020 insufficient-signature refusal", "raw Safe GS026 wrong-hash, stale and future-nonce refusals", "cancellation first makes ordinary same-nonce transaction stale", "ordinary first makes same-nonce cancellation stale", "queued cancellation approvals do not execute before the predecessor", "fresh current-state checks admit queued cancellation after predecessor", "cancellation preserves Safe and recipient balances"] }, null, 2)}\n`,
+      `${JSON.stringify({ network: "isolated Anvil", variants: results, cancellations: cancellationResults, verified: ["canonical contract hash", "official singleton runtime installation before initialization and proxy runtime installation after initialization", "six attested CLI simulate and execute lifecycles", "two Safe1.4.0 CLI refusals before estimation or broadcast", "six official-runtime contract behavior oracles and two compiled Safe1.4.0 contract behavior oracles", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal", "cancellation contract hash and exact ExecutionSuccess", "target signatures rejected for cancellation", "raw Safe GS020 insufficient-signature refusal", "raw Safe GS026 wrong-hash, stale and future-nonce refusals", "cancellation first makes ordinary same-nonce transaction stale", "ordinary first makes same-nonce cancellation stale", "queued cancellation approvals do not execute before the predecessor", "fresh current-state checks admit queued cancellation after predecessor", "cancellation preserves Safe and recipient balances"] }, null, 2)}\n`,
     );
   } finally {
     if (bridge) {

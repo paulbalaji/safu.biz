@@ -29,24 +29,25 @@ pnpm history:demo
 ```
 
 The demo starts an isolated Anvil instance on a free loopback port, deploys the
-pinned Safe singleton and proxy, and creates a 2-of-3 account. It uses the real
-CLI to propose, sign, simulate, and execute a native transfer, an ERC-20 transfer,
-and a MultiSend batch. It checks destination balances, consumed-nonce refusals,
-and TypeScript hashes against the deployed Safe. It prints transaction receipts
-and gas used, then stops its local chain and removes temporary files.
+exact pinned official Safe 1.5.0 singleton and proxy, and creates a 2-of-3
+account. It uses the real CLI to propose, sign, simulate, and execute a native
+transfer, an ERC-20 transfer, and a MultiSend batch. It checks destination
+balances, consumed-nonce refusals, and TypeScript hashes against the deployed
+Safe. It prints transaction receipts and gas used, then stops its local chain and
+removes temporary files.
 
 The demo uses public development accounts. It does not send transactions to a
 public network. These keys must never hold real assets.
 
 `safe:versions` builds and exercises all eight Safe/SafeL2 fixtures across
-1.3.0, 1.4.0, 1.4.1, and 1.5.0 on another isolated Anvil instance. All eight
-retain the source-built contract/hash/event oracles. For the six attested 1.3.0,
-1.4.1 and 1.5.0 variants, the owned fixture installs the exact pinned official
-singleton and proxy runtimes after initialization and runs the actual CLI through
-simulation and execution. The two 1.4.0 variants prove that CLI simulation and
-execution refuse before estimation or broadcast, then use the separate compiled
-contract oracle to retain the full local behavior matrix. See
-[fixture provenance](contracts/README.md).
+1.3.0, 1.4.0, 1.4.1, and 1.5.0 on another isolated Anvil instance. The six
+attested 1.3.0, 1.4.1 and 1.5.0 variants use exact pinned official-runtime
+contract/hash/event oracles. The owned fixture installs each official singleton
+runtime before initialization and proxy runtime after initialization, then runs
+the actual CLI through simulation and execution. The two 1.4.0 variants prove
+that CLI simulation and execution refuse before estimation or broadcast, then
+use separate compiled contract oracles to retain the full local behavior matrix.
+See [fixture provenance](contracts/README.md).
 
 ## Local onchain coordination
 

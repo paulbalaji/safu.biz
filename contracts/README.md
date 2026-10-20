@@ -48,8 +48,9 @@ relying on an Intel-only native compiler on Apple Silicon.
 First-party Solidity tests remain on **0.8.30** with Cancun output and native
 Forge formatting/lint checks. They deploy release bytecode using `vm.getCode`;
 they do not import older implementations into a newer compiler. The existing
-`out/Safe.sol/Safe.json` 1.5.0 fixture compiled with 0.8.30 remains available for
-the original local demo; the matrix uses `out/releases/` exclusively.
+`out/Safe.sol/Safe.json` 1.5.0 fixture compiled with 0.8.30 remains a compiled
+contract oracle; the local demo deploys the pinned official 1.5.0 singleton and
+proxy artifacts. The release matrix uses `out/releases/` for its compiled oracles.
 
 Release profiles isolate their `src` roots under `releases/<version>/src` and
 continue compiling the explicit upstream entrypoints. Otherwise Forge would
@@ -60,14 +61,17 @@ for the exact canonical bytes, consumer boundaries and local receipt evidence.
 
 The publisher artifact is `out/ProposalPublisher.sol/ProposalPublisher.json` and
 takes no constructor arguments. `pnpm publication:demo` exercises genuine
-Safe/SafeL2 hash oracles and recovered CLI execution for all eight releases.
+Safe/SafeL2 hash oracles and recovery for all eight releases. Six variants execute
+through the attested CLI; the two 1.4.0 variants prove CLI refusal, then execute
+through the separate compiled contract oracle.
 
 The source-built release artifacts remain semantic contract oracles and do not
 match official deployment metadata. The owned CLI runtime fixture additionally
 uses the pristine official account artifacts under `artifacts/safe-1.3.0`,
 `artifacts/safe-1.4.1`, and `artifacts/safe-1.5.0`. It checks their pinned package
-integrity, artifact hashes and exact runtime hashes before installing code on
-initialized local accounts. Safe 1.4.0 has no accepted artifact and remains a
+integrity, artifact hashes and exact runtime hashes. The singleton runtime is
+installed before initialization and the proxy runtime after initialization. Safe
+1.4.0 has no accepted artifact and remains a
 simulation/execution refusal case.
 
 ## Artifact interfaces

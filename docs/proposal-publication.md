@@ -106,7 +106,12 @@ The demo starts and stops its own Anvil on a free loopback port. It deploys the
 publisher and all eight pinned Safe/SafeL2 source fixtures, publishes as a
 nonowner, deletes each original proposal file, and recovers using fresh CLI
 processes and chain logs. It also recovers exported evidence offline, obtains two
-actual EOA owner signatures, executes through the existing CLI, and checks the
+actual EOA owner signatures, and checks the same proposal hash against each
+runtime oracle. For the six 1.3.0, 1.4.1 and 1.5.0 variants, it installs the exact
+official singleton runtime before initialization and proxy runtime afterward,
+then executes through the existing attested CLI. For the two 1.4.0 variants it
+uses compiled contract oracles, proves CLI refusal before submission, then
+executes through the core execution path. It checks the
 version-correct Safe receipt, consumed nonce and destination balance. Publication
 itself leaves Safe owners, threshold, nonce and native balance unchanged.
 

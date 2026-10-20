@@ -107,10 +107,12 @@ manual gas editor in this slice.
 Unit tests cover schema, gas/fee context, cancellation, runtime bytes, owner
 quorum, single-request wallet behavior, submission storage and receipt evidence.
 The isolated browser fixture uses official vendored creation bytecode, public
-local development keys and an owned Anvil instance. The CLI matrix retains all
-eight source-built release variants as contract/hash/event oracles. It separately
-installs exact official runtimes for six positive CLI lifecycles and proves the two
-1.4.0 CLI refusals before estimation or broadcast. These are distinct
+local development keys and an owned Anvil instance. The CLI matrix uses six
+exact official-runtime contract/hash/event oracles and two compiled Safe 1.4.0
+contract/hash/event oracles. It installs each official singleton runtime before
+initialization and proxy runtime after initialization for the six positive CLI
+lifecycles, and proves the two 1.4.0 CLI refusals before estimation or broadcast.
+These are distinct
 from physical-wallet acceptance, public-chain execution, a security audit and
 long-term onchain proposal coordination.
 
