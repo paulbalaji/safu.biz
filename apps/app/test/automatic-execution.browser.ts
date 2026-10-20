@@ -87,6 +87,17 @@ const ledger: { name: string; path: string; query: string; body: unknown }[] = [
   errors: string[] = [],
   external: string[] = [],
   results: unknown[] = [];
+// The full matrix has 162 three-read identity observations, 28 permissions and 14 explicit sends.
+const expectedWalletMethods = {
+  eth_chainId: 324,
+  eth_accounts: 162,
+  eth_requestAccounts: 28,
+  eth_sendTransaction: 14,
+};
+const walletBudget = Object.values(expectedWalletMethods).reduce(
+  (total, count) => total + count,
+  0,
+);
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -167,7 +178,7 @@ async function start(browser: Browser, name: string, width = 1280) {
     const entry = { name, method };
     wallet.push(entry);
     calls.push(entry);
-    assert.ok(wallet.length <= 512);
+    assert.ok(wallet.length <= walletBudget);
     assert.ok(
       calls.length <= 32,
       `${name}: wallet identity and explicit submission remain bounded`,
@@ -1110,6 +1121,20 @@ try {
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
+  if (!only) {
+    assert.equal(results.length, 28);
+    assert.equal(wallet.length, walletBudget);
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.keys(expectedWalletMethods).map((method) => [
+          method,
+          wallet.filter((entry) => entry.method === method).length,
+        ]),
+      ),
+      expectedWalletMethods,
+      "The identity fence adds one network read per observation without extra permissions or sends",
+    );
+  }
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify(
