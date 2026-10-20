@@ -781,6 +781,7 @@ export function TrackedTokens({
             visible={visible}
             onCandidates={candidatesChanged}
             onCoverage={coverageChanged}
+            onFocusResults={() => heading.current?.focus()}
           />
         </div>
       </div>

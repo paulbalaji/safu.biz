@@ -16,9 +16,39 @@ six cases per engine locally: small imports settled in about 5–8 ms, while
 256-entry imports/refusals showed 85–100 ms maximum frame gaps. Exact bytes,
 quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
-queued-pointer latency. A bounded scheduling comparison remains unadopted.
+queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #126](https://github.com/paulbalaji/safu.biz/pull/126):
+The latest rollout is [PR #131](https://github.com/paulbalaji/safu.biz/pull/131):
+main `520778e2d1b3b17bcb69561001f467d459ecb123`, tree
+`b7e7e0cc8d52ce2ff23b27011869d0bada3be784`, Worker
+`ab35c8fb-7cf3-494c-8159-44821502805e` at 100%. Approval-file import yields
+between batches of at most sixteen signature recoveries, with context checks
+before and after each yield and atomic file admission. Small imports need no new
+scheduling timer; other validator consumers retain their existing scheduling.
+Local Chromium/WebKit maximum valid-file frame gaps fell from 84.9/96 ms to
+28.5/61 ms. Both maximum-file Remove actions stopped pending work without partial
+or late admission. WebKit settlement increased from 114 to 151 ms; these single
+warm local observations do not establish production or phone latency.
+
+Independent source review, focused genuine-signature/refusal/cancellation tests,
+full repository checks/build and ordinary browser controls passed. The first PR
+attempt preserved thirteen passes and a transaction-shard exit 137 near 99.37%
+sampled memory use. Its process samples stopped before the sharp rise. A proven
+fixture clock-ownership mistake was corrected without reducing cases, assertions
+or limits. The corrected PR and exact-main heads passed all sixteen checks in
+282/300 seconds, with no retries on those heads. The passing samples near 19%
+do not identify the earlier killer or establish an OOM/capacity fix.
+
+All 177 App/core outputs matched the qualified candidate, and the Worker packaged
+the same 57 App files. Both origins served all 57 exact assets through 114 GETs.
+Protected readback preserved all three retained namespaces, the 250 ms CPU limit,
+private RPC binding and disabled publisher configuration. Two retained GETs
+preserved the original capture and observation. Chromium/WebKit Safe switching
+passed naturally in 4.526 seconds with stable scope and no wallet or external
+requests. Independent live closeout passed. Physical-wallet behavior, production
+approval-import timing and public-chain execution proof remain separate.
+
+The preceding rollout is [PR #126](https://github.com/paulbalaji/safu.biz/pull/126):
 main `cbc8d3a45e0a2f7145429099810fde29663dbd70`, tree
 `46b601a863835bfab4e5c3c32a2859f9cbf76bd5`, Worker
 `34e657c5-6a34-4e0e-9ab6-414314c3bf3d` at 100%. Wallet identity checks fence the
@@ -1512,6 +1542,15 @@ The failed attempt remains preserved, and the metadata-heavy campaign is held.
   provider index, with bounded optional symbol labels and manual continuation.
   Tracking uses the existing address preference and fresh token-read path;
   indexed metadata never seeds Send units, balances or signing authority.
+  Keyboard continuation and retry transfer owned focus to the existing assets
+  heading before disabling the control. Settlement never overrides focus after
+  the user moves elsewhere. An earlier local footer-region candidate passed DOM
+  focus controls but both mobile engines measured it behind the fixed navigation.
+  Its failed geometry evidence is retained. The heading correction passed 57
+  focused tests, repository checks/build and all 34 existing Chromium/WebKit asset
+  cases with 484 controlled reads and no wallet/external calls. Both mobile
+  headings were wholly inside the visual viewport, above fixed navigation, and
+  owned their center hit target. Required CI and rollout remain separate gates.
 - Explicit installed-wallet choice uses bounded EIP-6963 discovery with a legacy
   option. Only the selected provider receives permission requests. Changing wallets
   preserves genuine approvals and accepted submission references, refuses stale

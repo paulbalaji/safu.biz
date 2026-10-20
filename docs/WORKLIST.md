@@ -54,8 +54,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       actions stopped pending work without partial admission. WebKit valid-file
       settlement increased from 114 to 151 ms; Chromium stayed about 107 ms.
       Small imports remained timer-free. Independent differential review and
-      genuine-signature/refusal/cancellation controls passed. CI and deployment
-      remain pending; the remaining gap needs attribution before more optimization. The decoded-value naming correction is locally
+      genuine-signature/refusal/cancellation controls passed. PR #131 shipped main `520778e`, Worker
+      `ab35c8fb-7cf3-494c-8159-44821502805e`, after sixteen corrected PR/main
+      checks passed in 282/300 seconds. Exact assets, protected settings,
+      original retained continuity and two-engine ordinary switching passed live.
+      Production import latency is unmeasured; the remaining local gap needs
+      attribution before more optimization. The decoded-value naming correction is locally
       qualified: eight Chromium/WebKit contexts cover canonical argument positions,
       forward/reverse Tab and exact selection with unchanged bounds. Independent
       source/runtime review passed. PR #122 deployed main `ea452c3`, Worker
@@ -172,9 +176,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       process sample preceded the sharp rise by several seconds, leaving a 53-second
       gap before termination; no accumulating predecessor-process leak was shown.
       The two-tab fixture redundantly reinstalled Playwright's context-wide clock
-      through the peer page. Correct that proven ownership mistake and add internal
-      phase markers while preserving both tabs and all forty cases. The reset's
-      relationship to exit 137 remains unproven; retain the failed attempt.
+      through the peer page. PR #131 corrected that proven ownership mistake and
+      added internal phase markers while preserving both tabs and all forty cases.
+      Both corrected PR and main runs passed; main produced 169 samples, with
+      18.86% peak Depot memory and complete two-tab phase markers. Cgroup memory
+      files remained unavailable. The reset's relationship to exit 137 remains
+      unproven; retain the failed attempt and keep allocation attribution open.
 
 - [x] Test one measured CI lane rebalance against current main timings.
       PR #129 moved the entire unchanged Details step from transactions-2 to
@@ -326,9 +333,19 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [x] Refine Overview transaction-card title/amount alignment, inset hover/focus
       areas, rounded row spacing and dividers. Replace oversized native tooltip
       prose with concise context while keeping full transaction evidence accessible.
-- [ ] Check keyboard focus after discovery succeeds or retries: its status target
-      can become empty after settlement. Confirm behavior in-browser and preserve
-      focus without additional requests or changes to discovery limits.
+- [ ] Release the asset-discovery keyboard-focus correction. The old status
+      target becomes empty and CSS-hidden after successful suggestions. Transfer
+      owned continuation/retry focus to the existing assets heading before
+      disabling the control; settlement must not steal focus after the user moves
+      elsewhere. An earlier footer-region candidate passed DOM focus checks but
+      both mobile engines measured it behind fixed navigation. Preserve that
+      failure and the earlier stale 32-case wrapper postcheck failure. The existing
+      34-case/484-read native campaign retains its case/request/resource budgets.
+      The heading correction passed 57 focused tests, repository checks/build and
+      all 34 cases locally, including both mobile viewport/nav/center-hit controls
+      and retaining user-moved focus. Its native process exited naturally in
+      40.757 seconds. Independent review, CI and live delivery remain separate gates.
+
 - [x] Ship consistent page headings, panel/control rules and self-hosted Manrope,
       Space Grotesk and Geist Mono across account pages. PR #108 is deployed from
       `ad5f6e9` as Worker `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d` after all sixteen
