@@ -812,22 +812,9 @@ async function runViewport(width: number) {
   assert.equal(await tab.getByTestId("toggle-activity-details").count(), 4);
   await writer.evaluate(
     (seed) => {
-      localStorage.setItem(
-        seed.activityKey,
-        JSON.stringify({
-          schemaVersion: "safu.safe-activity.v3",
-          generation: "legacy",
-          pages: seed.initialPages,
-          scopes: [seed.safe, seed.otherSafe].map((accountAddress) => ({
-            chainId: 31337,
-            safe: accountAddress,
-            epoch: "legacy",
-            automatic: false,
-          })),
-        }),
-      );
+      localStorage.setItem(seed.activityKey, seed.activityText);
     },
-    { activityKey, initialPages, safe, otherSafe },
+    { activityKey, activityText },
   );
   await tab.waitForFunction(
     () => document.querySelectorAll("[data-testid=toggle-activity-details]").length === 6,
