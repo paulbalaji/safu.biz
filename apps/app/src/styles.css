@@ -1512,25 +1512,10 @@ textarea:hover:not(:disabled, :focus) {
   color: var(--text-conflict);
 }
 .account-detail-list {
-  margin: 24px 0 30px;
-}
-.account-detail-list > div {
-  display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
-  gap: 18px;
-  font-size: var(--text-xs);
-  padding: 13px 0;
-  border-bottom: 1px solid var(--line);
-}
-.account-detail-list dt {
-  color: var(--muted);
-}
-.account-detail-list dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+  margin-top: var(--space-3);
 }
 .account-detail-list code {
-  font-size: var(--text-xs);
+  user-select: all;
 }
 .muted {
   color: var(--muted);
@@ -2138,10 +2123,6 @@ summary {
     max-width: none;
     margin: 0;
   }
-  .account-detail-list > div {
-    grid-template-columns: 95px minmax(0, 1fr);
-    gap: 10px;
-  }
   .safe-icon.large {
     width: 48px;
     height: 48px;
@@ -2271,13 +2252,6 @@ summary {
   .account-details {
     margin-top: 20px;
     padding: 21px;
-  }
-  .account-detail-list > div {
-    grid-template-columns: 1fr;
-    gap: 9px;
-  }
-  .account-detail-list code {
-    font-size: var(--text-xs);
   }
   .account-details .section-heading h2 {
     font-size: 17px;

@@ -5767,7 +5767,7 @@ export function App() {
                         <h2>Account details</h2>
                         <span className="quiet-badge">Safe {accountSafe.version}</span>
                       </div>
-                      <dl className="account-detail-list">
+                      <dl className="facts account-detail-list">
                         <div>
                           <dt>Address</dt>
                           <dd>
@@ -5778,12 +5778,16 @@ export function App() {
                           <dt>Network</dt>
                           <dd>
                             {selectedChain?.name}{" "}
-                            <span className="muted">· Chain {accountSafe.chainId}</span>
+                            <span className="muted">
+                              · Chain <code>{accountSafe.chainId}</code>
+                            </span>
                           </dd>
                         </div>
                         <div>
                           <dt>Current nonce</dt>
-                          <dd>{accountSafe.nonce}</dd>
+                          <dd>
+                            <code>{accountSafe.nonce}</code>
+                          </dd>
                         </div>
                       </dl>
                       <SettingsExtensions
