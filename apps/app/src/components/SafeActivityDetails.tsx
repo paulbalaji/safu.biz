@@ -8,6 +8,7 @@ import {
   type TransactionAnalysis,
 } from "@safu/core";
 import { api } from "../api.js";
+import { SAFE_IMPORT_LIMITS } from "@safu/core/safe-import";
 import type { NativeCurrency } from "../proposals.js";
 import {
   activityFunctionCandidate,
@@ -19,12 +20,119 @@ import { TransactionExplanation } from "./TransactionExplanation.js";
 import { selectExactValue, TransactionFields } from "./TransactionFields.js";
 import "./SafeActivityDetails.css";
 
+// One active stored-explanation read per Activity view, including after an abort
+// until its transport settles. Opening more rows must not fan out requests.
+export function createActivityExplanationReader(
+  read: (
+    proposal: SafeProposal,
+    signal: AbortSignal,
+  ) => Promise<ProposalExplanation | undefined> = (proposal, signal) =>
+    api.importedExplanation(proposal, signal),
+) {
+  type Task = {
+    proposal: SafeProposal;
+    key: string;
+    signal: AbortSignal;
+    controller: AbortController;
+    finish(value: ProposalExplanation | undefined): void;
+  };
+  const limit = 2 * SAFE_IMPORT_LIMITS.pages * SAFE_IMPORT_LIMITS.pageSize;
+  const cache = new Map<string, ProposalExplanation | undefined>();
+  const queue: Task[] = [];
+  let active: Task | undefined;
+  let generation = 0;
+  let currentView: string | undefined;
+  function clear(view?: string) {
+    if (view !== undefined && view !== currentView) return;
+    generation++;
+    currentView = undefined;
+    cache.clear();
+    active?.controller.abort();
+    active?.finish(undefined);
+    for (const task of queue.splice(0)) task.finish(undefined);
+  }
+  function pump() {
+    if (active) return;
+    const task = queue.shift();
+    if (!task) return;
+    if (task.signal.aborted) {
+      task.finish(undefined);
+      pump();
+      return;
+    }
+    active = task;
+    const started = generation;
+    void Promise.resolve()
+      .then(() => {
+        if (task.signal.aborted || task.controller.signal.aborted || started !== generation)
+          return undefined;
+        return read(task.proposal, AbortSignal.any([task.signal, task.controller.signal]));
+      })
+      .then(
+        (result) => {
+          if (!task.signal.aborted && !task.controller.signal.aborted && started === generation) {
+            cache.set(task.key, result);
+            task.finish(result);
+          } else task.finish(undefined);
+        },
+        () => task.finish(undefined),
+      )
+      .finally(() => {
+        active = undefined;
+        pump();
+      });
+  }
+  return {
+    read(
+      proposal: SafeProposal,
+      callerSignal: AbortSignal,
+      view = "",
+    ): Promise<ProposalExplanation | undefined> {
+      if (callerSignal.aborted) return Promise.resolve(undefined);
+      if (view !== currentView) {
+        clear();
+        currentView = view;
+      }
+      // The five-second lifetime starts at expansion, including time in the queue.
+      const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(5000)]);
+      const key = JSON.stringify(proposal);
+      if (signal.aborted) return Promise.resolve(undefined);
+      if (cache.has(key)) return Promise.resolve(structuredClone(cache.get(key)));
+      if (cache.size + queue.length + (active ? 1 : 0) >= limit) return Promise.resolve(undefined);
+      return new Promise((resolve) => {
+        const controller = new AbortController();
+        const abort = () => {
+          controller.abort();
+          const index = queue.indexOf(task);
+          if (index >= 0) queue.splice(index, 1);
+          task.finish(undefined);
+        };
+        const task: Task = {
+          proposal: structuredClone(proposal),
+          key,
+          signal,
+          controller,
+          finish(value) {
+            signal.removeEventListener("abort", abort);
+            resolve(structuredClone(value));
+          },
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        queue.push(task);
+        pump();
+      });
+    },
+    clear,
+  };
+}
+
 export function SafeActivityDetails({
   id,
   proposal,
   currency,
   functionEvidence,
   tokenSnapshots,
+  explanationReader,
   audit,
 }: {
   id: string;
@@ -32,6 +140,7 @@ export function SafeActivityDetails({
   currency?: NativeCurrency | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
   tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
+  explanationReader?: Pick<ReturnType<typeof createActivityExplanationReader>, "read"> | undefined;
   audit?: ReactNode;
 }) {
   // Shape-only snapshots are rebound to canonical bytes before any interpretation.
@@ -70,10 +179,15 @@ export function SafeActivityDetails({
   useEffect(() => {
     if (!analysis || !canonical || !key || !background) return;
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+    const signal = explanationReader
+      ? controller.signal
+      : AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
     const local = () => analysis.explanation;
-    void api
-      .importedExplanation(canonical, signal)
+    void (
+      explanationReader
+        ? explanationReader.read(canonical, signal)
+        : api.importedExplanation(canonical, signal)
+    )
       .catch(() => (signal.aborted ? undefined : local()))
       .then((explanation) => {
         if (controller.signal.aborted) return;
@@ -84,7 +198,7 @@ export function SafeActivityDetails({
         if (!controller.signal.aborted) setSettled(key);
       });
     return () => controller.abort();
-  }, [key, background]);
+  }, [key, background, explanationReader]);
   const explanation =
     localExplanation ?? (result && result.key === key ? result.explanation : undefined);
   const loading = background && key !== undefined && settled !== key;

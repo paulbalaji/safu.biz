@@ -164,6 +164,7 @@ async function start(browser: Browser, name: string, width = 1280) {
   let mode: Mode = "good",
     outcome: Outcome = "pending",
     holdSend = false;
+  let executionBusyFences = 0;
   const simulationGate = gate(),
     simulationEntered = gate(),
     sendGate = gate(),
@@ -370,6 +371,13 @@ async function start(browser: Browser, name: string, width = 1280) {
         assert.equal(url.searchParams.get("safe"), safe);
         assert.equal(url.searchParams.get("transactionHash"), hash);
         assert.equal(url.searchParams.get("chainId"), "31337");
+        if (name.endsWith("-budget")) {
+          // A request count can precede React's checking render. Hold this response
+          // until that state is visible so the later idle fence belongs to this read.
+          await page.locator('[data-testid="check-submission"][aria-busy="true"]').waitFor();
+          executionBusyFences++;
+          assert.ok(executionBusyFences <= 6, "The response fence never extends the read budget");
+        }
         if (outcome === "pending")
           return route.fulfill({
             json: { chainId: 31337, safe, transactionHash: hash, status: "pending" },
@@ -450,6 +458,7 @@ async function start(browser: Browser, name: string, width = 1280) {
     requests,
     calls,
     count,
+    executionBusyFences: () => executionBusyFences,
     setMode(next: Mode) {
       mode = next;
     },
@@ -1022,6 +1031,11 @@ try {
                       "The bounded automatic monitor stops after six checks",
                     );
                     assert.equal(f.count("/api/balance"), balances);
+                    assert.equal(
+                      f.executionBusyFences(),
+                      6,
+                      "All six checks expose their checking state before their response settles",
+                    );
                   } else {
                     await visibility(f.page, true);
                     await f.page.clock.runFor(61_000);
@@ -1106,7 +1120,13 @@ try {
                   assert.equal(await f.page.getByTestId("submission-hash").inputValue(), hash);
                 }
               }
-              results.push({ engine, name, requests: f.requests, wallet: f.calls });
+              results.push({
+                engine,
+                name,
+                requests: f.requests,
+                wallet: f.calls,
+                executionBusyFences: f.executionBusyFences(),
+              });
             } finally {
               f.releaseSimulation();
               f.releaseSend();

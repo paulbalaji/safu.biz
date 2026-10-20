@@ -119,10 +119,18 @@ function row(proposal: SafeProposal, history: boolean): SafeImportRow {
   return {
     proposal,
     approvalCandidates:
-      proposal.safeTxHash === transfer.safeTxHash
-        ? [{ owner, signature: `0x${"11".repeat(64)}1b` }]
+      proposal.safeTxHash === transfer.safeTxHash || proposal.safeTxHash === approval.safeTxHash
+        ? [
+            {
+              owner,
+              signature: `0x${(proposal.safeTxHash === transfer.safeTxHash ? "11" : "22").repeat(64)}1b`,
+            },
+          ]
         : [],
-    examinedApprovals: proposal.safeTxHash === transfer.safeTxHash ? 1 : 0,
+    examinedApprovals:
+      proposal.safeTxHash === transfer.safeTxHash || proposal.safeTxHash === approval.safeTxHash
+        ? 1
+        : 0,
     invalidApprovals: 0,
     unsupportedApprovals: 0,
     source: {
@@ -836,9 +844,74 @@ async function runViewport(width: number) {
   );
   assert.equal(density.contained, true, "Exact field values stay inside the compact grid");
   await tab.screenshot({ path: resolve(reportDirectory, `transfer-${width}.png`), fullPage: true });
+  const approvalRow = rowFor(approval);
+  const approvalButton = approvalRow.getByTestId("toggle-activity-details");
+  await approvalButton.click();
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    2,
+    "Two transaction rows can remain expanded together",
+  );
+  assert.equal(await transferButton.getAttribute("aria-expanded"), "true");
+  assert.equal(await approvalButton.getAttribute("aria-expanded"), "true");
+  assert.notEqual(await approvalButton.getAttribute("aria-controls"), control);
+  await approvalRow.getByTestId("activity-transaction-data").locator(":scope > summary").click();
+  assert.equal(
+    await transferRow.getByTestId("activity-details-hash").textContent(),
+    transfer.safeTxHash,
+  );
+  assert.equal(
+    await approvalRow.getByTestId("activity-details-hash").textContent(),
+    approval.safeTxHash,
+  );
+  assert.equal(
+    await transferRow.getByTestId("review-data").inputValue(),
+    transfer.transaction.data,
+  );
+  assert.equal(
+    await approvalRow.getByTestId("review-data").inputValue(),
+    approval.transaction.data,
+  );
+  assert.deepEqual(
+    await importedApproval.locator("code").allTextContents(),
+    [owner, `0x${"11".repeat(64)}1b`],
+    "Opening a second transaction preserves the first row's exact signature evidence",
+  );
+  const secondSignatures = approvalRow.locator(".transaction-candidate-details");
+  await secondSignatures.locator(":scope > summary").click();
+  const secondApproval = approvalRow.getByTestId("activity-approval");
+  await secondApproval.locator(":scope > summary").focus();
+  await tab.keyboard.press("Space");
+  assert.equal(
+    tab.url(),
+    queueUrl,
+    "Opening the second signature disclosure preserves the queue URL",
+  );
+  assert.deepEqual(
+    await secondApproval.locator("code").allTextContents(),
+    [owner, `0x${"22".repeat(64)}1b`],
+    "The same reported owner retains different exact candidate bytes in the second row",
+  );
+  const approvalIds = await tab
+    .getByTestId("activity-approval")
+    .evaluateAll((elements) => elements.map((element) => element.id));
+  assert.ok(approvalIds.length >= 2, "Both rows expose their own owner disclosure");
+  assert.equal(
+    new Set(approvalIds).size,
+    approvalIds.length,
+    "Signature disclosure IDs are transaction-scoped",
+  );
+  await tab.screenshot({
+    path: resolve(reportDirectory, `multiple-details-${width}.png`),
+    fullPage: true,
+  });
   await transferButton.click();
   assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
-  await rowFor(approval).getByTestId("toggle-activity-details").click();
+  assert.equal(
+    await approvalButton.getAttribute("aria-expanded"),
+    "true",
+    "Collapsing one transaction leaves the second expanded",
+  );
   assert.equal(await tab.getByTestId("activity-calldata-details").count(), 1);
   assert.equal(await transferRow.count(), 1, "Inline expansion retains the other queue rows");
   assert.equal(tab.url(), queueUrl);
@@ -846,11 +919,13 @@ async function runViewport(width: number) {
     await tab.getByTestId("activity-calldata-details").innerText(),
     /Amount or token ID/,
   );
+  await transferButton.click();
+  assert.equal(await tab.getByTestId("activity-calldata-details").count(), 2);
   await openActivityCategory(tab, "history");
   assert.equal(
     await tab.getByTestId("activity-calldata-details").count(),
     0,
-    "Changing category closes the prior Details panel",
+    "Changing category closes both prior Details panels",
   );
   await rowFor(native).getByTestId("toggle-activity-details").click();
   await revealActivityData(tab);
@@ -907,6 +982,7 @@ async function runViewport(width: number) {
     await frames(tab);
     await assertExactFieldGrid(tab, native);
   }
+  await rowFor(native).getByTestId("toggle-activity-details").click();
   await rowFor(nested).getByTestId("toggle-activity-details").click();
   await revealActivityData(tab);
   const mixedFields = await assertExactFieldGrid(tab, nested);
@@ -927,6 +1003,7 @@ async function runViewport(width: number) {
   assert.match(await innerChild.innerText(), /No built-in candidate matches/);
   assert.equal(await tab.getByTestId("lookup-function").count(), 0);
   assert.equal(await tab.getByTestId("lookup-contract-abi").count(), 0);
+  await rowFor(nested).getByTestId("toggle-activity-details").click();
   await openActivityCategory(tab, "history");
   await rowFor(incomplete).getByTestId("toggle-activity-details").click();
   await revealActivityData(tab);
@@ -935,6 +1012,7 @@ async function runViewport(width: number) {
     await tab.getByTestId("activity-calldata-details").innerText(),
     /127 expanded calls · interpretation incomplete/,
   );
+  await rowFor(incomplete).getByTestId("toggle-activity-details").click();
   await openActivityCategory(tab, "history");
   await rowFor(forged).getByTestId("toggle-activity-details").click();
   await tab.getByTestId("activity-details-refusal").waitFor();
@@ -942,6 +1020,19 @@ async function runViewport(width: number) {
   await revealActivityData(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("transaction-explanation").count(), 0);
+  const historyFilter = tab.getByTestId("history-filter");
+  await historyFilter.getByRole("button", { name: "Received", exact: true }).click();
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    0,
+    "Changing the displayed History filter clears expansion",
+  );
+  await historyFilter.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.equal(
+    await rowFor(forged).getByTestId("toggle-activity-details").getAttribute("aria-expanded"),
+    "false",
+    "Restoring the filtered record does not restore stale expansion",
+  );
   await openActivityCategory(tab);
   await transferButton.click();
   await transferButton.focus();
@@ -969,6 +1060,11 @@ async function runViewport(width: number) {
     "The nonce link opens the shareable transaction page",
   );
   assert.equal(await tab.getByTestId("activity-tab-pending").count(), 0);
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    1,
+    "A shareable transaction URL renders only its selected row",
+  );
   assert.equal(ledger.length, requestsBefore, "Opening retained transaction URLs is offline");
   const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 1, `No horizontal overflow at ${width}: ${overflow}`);
@@ -1061,6 +1157,12 @@ async function runViewport(width: number) {
   );
   assert.deepEqual(await storage(tab), before);
   await transferButton.click();
+  await approvalButton.click();
+  assert.equal(
+    await tab.getByTestId("activity-calldata-details").count(),
+    2,
+    "Account navigation starts with both rows expanded",
+  );
   const goHome = async () => {
     const sidebar = tab.getByTestId("account-home");
     if (await sidebar.isVisible()) await sidebar.click();

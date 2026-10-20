@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ContractAbiEvidence, TransactionAnalysis } from "@safu/core";
 import { formatUnits } from "viem";
 import { Icon } from "../Icon.js";
@@ -503,13 +503,14 @@ export function TransactionExplanation({
   onNestedContract,
   observedTokenAmount,
 }: Props) {
+  const headingId = useId();
   const call = explanation.root;
   const headline = heading(call, nativeCurrency);
   const activity = variant === "activity";
   return (
     <section
       className={`transaction-explanation${compact ? " compact-explanation" : ""}${activity ? " activity-explanation" : ""}`}
-      aria-labelledby="transaction-explanation-heading"
+      aria-labelledby={headingId}
       data-testid="transaction-explanation"
     >
       <div className="explanation-heading">
@@ -519,7 +520,7 @@ export function TransactionExplanation({
           </span>
         )}
         <div>
-          <h2 id="transaction-explanation-heading" data-testid="explanation-action">
+          <h2 id={headingId} data-testid="explanation-action">
             <span>{headline.action}</span>
             {headline.amount && (
               <code className="explanation-heading-amount">{headline.amount}</code>

@@ -37,6 +37,18 @@
 .safe-activity-details-context {
   padding-bottom: var(--space-2);
 }
+.safe-activity-details-context.facts > div {
+  grid-template-columns: minmax(80px, 104px) minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+.safe-activity-meaning .intent-arguments {
+  gap: 0;
+  margin-block: var(--space-2);
+}
+.safe-activity-meaning .intent-arguments > div + div {
+  border-top: 1px solid var(--border-subtle);
+}
 .safe-activity-details-context code {
   overflow-wrap: anywhere;
   user-select: all;

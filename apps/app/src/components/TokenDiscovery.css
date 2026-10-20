@@ -29,6 +29,12 @@
   max-width: 75ch;
   margin-top: var(--space-2);
 }
+.asset-list-footer .token-discovery-source > summary {
+  margin-inline: 0;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  font-size: var(--text-xs);
+}
 .token-discovery > .token-discovery-source[open],
 .token-discovery > p {
   flex-basis: 100%;

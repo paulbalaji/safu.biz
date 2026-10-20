@@ -4,6 +4,7 @@ import {
   isSafeCancellationProposal,
   type ConfiguredChains,
   type SafeTokenSnapshot,
+  type SafeProposal,
 } from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
@@ -19,7 +20,8 @@ import { useActivityEvidence, activityEvidenceKey } from "../use-activity-eviden
 import { summarizeTransaction } from "../transaction-summary.js";
 import { useActivityDateNow } from "../use-activity-date-now.js";
 import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
-import { SafeActivityDetails } from "./SafeActivityDetails.js";
+import { SafeActivityDetails, createActivityExplanationReader } from "./SafeActivityDetails.js";
+import { AddressIdentity } from "./AddressIdentity.js";
 import { TransactionTimeline } from "./TransactionTimeline.js";
 import { Icon } from "../Icon.js";
 import {
@@ -224,7 +226,30 @@ function ScopedSafeActivity({
   );
   const tabs = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>({});
   const [downloadError, setDownloadError] = useState<string>();
-  const [expandedHash, setExpandedHash] = useState<SafeImportRow["proposal"]["safeTxHash"]>();
+  const expansionView = JSON.stringify([
+    active,
+    selectedKind,
+    selectedHash,
+    incomingKey,
+    selectedHistoryFilter?.kind,
+    selectedHistoryFilter?.query,
+  ]);
+  const [expansion, setExpansion] = useState<{
+    view: string;
+    hashes: ReadonlySet<SafeProposal["safeTxHash"]>;
+  }>(() => ({ view: expansionView, hashes: new Set() }));
+  const explanationAdmission = useMemo(() => createActivityExplanationReader(), []);
+  const explanationReader = useMemo(
+    () => ({
+      read: (proposal: SafeProposal, signal: AbortSignal) =>
+        explanationAdmission.read(proposal, signal, expansionView),
+    }),
+    [explanationAdmission, expansionView],
+  );
+  useEffect(
+    () => () => explanationAdmission.clear(expansionView),
+    [explanationAdmission, expansionView],
+  );
   const moreButtons = useRef<Partial<Record<SafeImportQuery["kind"], HTMLButtonElement | null>>>(
     {},
   );
@@ -400,12 +425,31 @@ function ScopedSafeActivity({
     if (kind === selectedKind) return;
     if (onSelectKind) onSelectKind(kind);
     else setSelectedKind(kind);
-    setExpandedHash(undefined);
+    setExpansion({ view: expansionView, hashes: new Set() });
   }
+  const expandableHashes = useMemo(
+    () =>
+      new Set(
+        filterHistoryRecords(
+          displayed
+            .filter(({ page }) => layout !== "transactions" || page.kind === selectedKind)
+            .map(({ row, page }): HistoryRecord => ({ kind: "multisig", row, page })),
+          selectedKind === "history" ? selectedHistoryFilter : undefined,
+          contacts,
+        )
+          .flatMap((record) => (record.kind === "multisig" ? [record.row.proposal.safeTxHash] : []))
+          .slice(0, 2 * SAFE_IMPORT_LIMITS.pages * SAFE_IMPORT_LIMITS.pageSize),
+      ),
+    [displayed, layout, selectedKind, selectedHistoryFilter, contacts],
+  );
   useEffect(() => {
-    if (expandedHash && !displayed.some(({ row }) => row.proposal.safeTxHash === expandedHash))
-      setExpandedHash(undefined);
-  }, [displayed, expandedHash]);
+    setExpansion((previous) => {
+      const hashes = new Set([...previous.hashes].filter((hash) => expandableHashes.has(hash)));
+      return previous.view === expansionView && hashes.size === previous.hashes.size
+        ? previous
+        : { view: expansionView, hashes: previous.view === expansionView ? hashes : new Set() };
+    });
+  }, [expandableHashes, expansionView]);
   function backup(page: SafeImportPage) {
     try {
       downloadJson(
@@ -877,9 +921,19 @@ function ScopedSafeActivity({
                     ? reviewFeedback
                     : undefined;
                 const expanded =
-                  selectedHash === row.proposal.safeTxHash ||
-                  expandedHash === row.proposal.safeTxHash;
+                  active &&
+                  (selectedHash === row.proposal.safeTxHash ||
+                    (expansion.view === expansionView &&
+                      expandableHashes.has(row.proposal.safeTxHash) &&
+                      expansion.hashes.has(row.proposal.safeTxHash)));
+
                 const summary = summaries.get(row.proposal.safeTxHash);
+                const compactRecipient =
+                  layout === "transactions" &&
+                  summary?.counterparty?.role === "recipient" &&
+                  summary.secondary === `To ${summary.counterparty.address}`
+                    ? summary.counterparty.address
+                    : undefined;
                 const sendAgainCandidate = expanded ? classifySendAgain(row.proposal) : undefined;
                 const approvals = expanded ? approvalGroups(row.approvalCandidates) : undefined;
                 const sendAgain =
@@ -904,9 +958,19 @@ function ScopedSafeActivity({
                     return;
                   event.preventDefault();
                   if (selectedHash && onSelectTransaction) {
-                    setExpandedHash(undefined);
+                    setExpansion({ view: expansionView, hashes: new Set() });
                     onSelectTransaction(kind);
-                  } else setExpandedHash(expanded ? undefined : row.proposal.safeTxHash);
+                  } else
+                    setExpansion((previous) => {
+                      const hashes = new Set(
+                        previous.view === expansionView ? previous.hashes : [],
+                      );
+                      if (hashes.has(row.proposal.safeTxHash))
+                        hashes.delete(row.proposal.safeTxHash);
+                      else if (expandableHashes.has(row.proposal.safeTxHash))
+                        hashes.add(row.proposal.safeTxHash);
+                      return { view: expansionView, hashes };
+                    });
                 };
                 const detailsHref = buildRoute(
                   safeRoute(
@@ -969,7 +1033,9 @@ function ScopedSafeActivity({
                         onClick={toggleDetails}
                         data-testid="toggle-activity-summary"
                         aria-describedby={
-                          summary?.secondaryCompact ? `${detailsId}-summary` : undefined
+                          summary?.secondaryCompact || compactRecipient
+                            ? `${detailsId}-summary`
+                            : undefined
                         }
                       >
                         <span
@@ -997,7 +1063,21 @@ function ScopedSafeActivity({
                           className="safe-activity-target"
                           title={summary?.secondary ?? row.proposal.transaction.to}
                         >
-                          {summary?.secondaryCompact ? (
+                          {compactRecipient ? (
+                            <>
+                              <span aria-hidden="true">
+                                To{" "}
+                                <AddressIdentity
+                                  chainId={scope.chainId}
+                                  address={compactRecipient}
+                                  compact
+                                />
+                              </span>
+                              <span className="sr-only" id={`${detailsId}-summary`}>
+                                {summary?.secondary}
+                              </span>
+                            </>
+                          ) : summary?.secondaryCompact ? (
                             <>
                               <span aria-hidden="true">{summary.secondaryCompact}</span>
                               <span className="sr-only" id={`${detailsId}-summary`}>
@@ -1104,6 +1184,7 @@ function ScopedSafeActivity({
                         <SafeActivityDetails
                           id={detailsId}
                           proposal={row.proposal}
+                          explanationReader={explanationReader}
                           functionEvidence={functionEvidence.get(activityEvidenceKey(row.proposal))}
                           currency={currency?.chainId === scope.chainId ? currency : undefined}
                           tokenSnapshots={tokenSnapshots}
@@ -1173,7 +1254,11 @@ function ScopedSafeActivity({
                                   {[...(approvals ?? [])].map(([owner, candidates]) => (
                                     <details
                                       className="disclosure"
-                                      id={`approval-${owner}`}
+                                      id={
+                                        selectedHash
+                                          ? `approval-${owner}`
+                                          : `${detailsId}-approval-${owner}`
+                                      }
                                       tabIndex={-1}
                                       key={owner}
                                       open={selectedOwner === owner}

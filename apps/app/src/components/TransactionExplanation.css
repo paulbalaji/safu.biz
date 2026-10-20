@@ -291,6 +291,9 @@
   font-weight: 500;
 }
 .activity-explanation .explanation-meaning-grid .facts > div {
+  grid-template-columns: minmax(80px, 104px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
   padding-block: 0;
 }
 .activity-explanation .explanation-meaning-grid .facts dd {
@@ -323,6 +326,9 @@
   .explanation-heading > .explanation-operation {
     grid-column: 2;
     justify-self: start;
+  }
+  .transaction-explanation.activity-explanation {
+    padding: var(--space-2) var(--space-3);
   }
   .activity-explanation .explanation-heading {
     display: flex;
