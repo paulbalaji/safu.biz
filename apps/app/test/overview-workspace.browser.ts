@@ -1029,7 +1029,7 @@ try {
             assert.equal(await page.getByTestId("safe-picker-trigger").textContent(), safeName);
             assert.equal(
               await page.locator(".safe-context-threshold").textContent(),
-              nativeMode === "long" ? "3 / 5 owners" : "1 / 1 owners",
+              nativeMode === "long" ? "Threshold 3/5" : "Threshold 1/1",
             );
             assert.equal(await page.getByTestId("safe-nonce").textContent(), "7");
             assert.equal(await page.locator(".account-navigation > :is(button,a)").count(), 5);

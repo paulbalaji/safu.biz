@@ -46,9 +46,20 @@ describe("account identity artwork", () => {
       expect(markup.length).toBeLessThan(2_500);
       expect([...markup.matchAll(/<([a-zA-Z]+)/gu)].map((match) => match[1])).toEqual([
         "svg",
-        "rect",
         ...Array.from({ length: 9 }, () => ["g", "path"]).flat(),
       ]);
+      expect([...markup.matchAll(/ fill="([^"]+)"/gu)].map((match) => match[1])).toEqual(
+        Array.from({ length: 9 }, () => "currentColor"),
+      );
+      const opacity = [...markup.matchAll(/ fill-opacity="([^"]+)"/gu)];
+      expect(opacity).toHaveLength(9);
+      for (const value of opacity) {
+        expect([0.26, 0.5, 0.8]).toContain(Number(value[1]));
+        expect(Number(value[1])).toBeGreaterThan(0);
+        expect(Number(value[1])).toBeLessThan(1);
+      }
+      expect(markup.match(/^<svg\b[^>]*>/u)?.[0]).not.toMatch(/\bopacity=/u);
+      expect(markup).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
       const placements = [...markup.matchAll(/translate\((\d+) (\d+)\) rotate\((\d+) 6 6\)/gu)];
       expect(placements).toHaveLength(9);
       for (const placement of placements) {

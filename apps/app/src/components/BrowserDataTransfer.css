@@ -1,5 +1,6 @@
 .browser-data-transfer {
   display: grid;
+  min-width: 0;
   gap: var(--space-3);
   padding: var(--space-4);
   border: 1px solid var(--border-subtle);
@@ -11,16 +12,30 @@
 }
 .browser-data-entry > .browser-data-transfer {
   margin-top: var(--space-2);
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .browser-data-heading,
 .browser-data-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
 .browser-data-actions {
   justify-content: flex-start;
+}
+.browser-data-heading > div {
+  min-width: 0;
+}
+.browser-data-heading > .button {
+  flex: none;
+}
+.browser-data-actions > .text-button {
+  min-height: var(--target);
 }
 .browser-data-heading h2,
 .browser-data-heading p,
@@ -32,6 +47,8 @@
 .browser-data-heading p,
 .browser-data-boundary {
   color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
 .browser-data-boundary {
   font-size: var(--text-xs);
@@ -41,6 +58,9 @@
   gap: var(--space-1);
   font-size: var(--text-sm);
   font-weight: 500;
+}
+.browser-data-file + .field-note {
+  margin: 0;
 }
 .browser-data-file input {
   min-width: 0;
@@ -69,8 +89,18 @@
 }
 .browser-data-conflicts {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2);
+  min-height: var(--target);
+  font-size: var(--text-sm);
+}
+.browser-data-conflicts > input {
+  flex: none;
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ink);
 }
 .bookmark-recovery,
 .bookmark-recovery form,

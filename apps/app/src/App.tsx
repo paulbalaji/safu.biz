@@ -4670,26 +4670,32 @@ export function App() {
                   <Icon name="copy" />
                 </button>
                 <div className="safe-context-policy">
+                  <span className="safe-context-policy-separator" aria-hidden="true">
+                    ·
+                  </span>
                   {accountSafe ? (
                     <span
                       className="safe-context-threshold"
                       title={`Current account snapshot at block ${accountSafe.blockNumber}`}
                     >
+                      Threshold{" "}
                       <code>
-                        {accountSafe.threshold} / {accountSafe.owners.length}
-                      </code>{" "}
-                      owners
+                        {accountSafe.threshold}/{accountSafe.owners.length}
+                      </code>
                     </span>
                   ) : (
                     <span className="safe-context-threshold">
                       {pending === "safe" || !error ? (
-                        <LoadingPlaceholder label="Loading owners" shape="compact" />
+                        <LoadingPlaceholder label="Loading threshold" shape="compact" />
                       ) : (
-                        "Owners unavailable"
+                        "Threshold unavailable"
                       )}
                     </span>
                   )}
                   <span className="safe-context-nonce">
+                    <span className="safe-context-policy-separator" aria-hidden="true">
+                      ·
+                    </span>
                     Nonce{" "}
                     <code
                       data-testid={accountSafe ? "safe-nonce" : undefined}

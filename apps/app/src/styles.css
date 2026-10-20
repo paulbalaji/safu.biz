@@ -61,7 +61,7 @@
   --line: #34483e;
   --paper: #16251f;
   --lime: #d6f28f;
-  --focus: #d6f28f;
+  --focus: #8eac82;
   --header-bg: #09110e;
   --header-text: #f5f8f2;
   --header-muted: #b9c9ba;
@@ -88,8 +88,8 @@
   --illustration-detail: #b1c99e;
   --accent-border: #9ab975;
   --interactive-border: #799584;
-  --safe-icon-border: #52695c;
-  --safe-icon-bg: #20342a;
+  --safe-icon-border: color-mix(in srgb, var(--illustration-detail) 24%, transparent);
+  --safe-icon-bg: color-mix(in srgb, var(--illustration-detail) 6%, transparent);
   --tag-bg: #203128;
   --tag-border: #40564a;
   --surface-highlight: #1c3026;
@@ -234,8 +234,6 @@
   --illustration-detail: #537046;
   --accent-border: #99ab72;
   --interactive-border: #90a57b;
-  --safe-icon-border: #bdcbaa;
-  --safe-icon-bg: #e5ebd5;
   --tag-bg: #e9eddf;
   --tag-border: #d7dfc8;
   --surface-highlight: #e9efdc;
@@ -1202,6 +1200,7 @@ summary {
   border: 1px solid var(--safe-icon-border);
   border-radius: var(--radius-control);
   background: var(--safe-icon-bg);
+  color: var(--illustration-detail);
   display: block;
   overflow: hidden;
   flex-shrink: 0;
@@ -1303,6 +1302,28 @@ textarea {
 }
 input {
   min-height: var(--target);
+}
+input[type="file"] {
+  padding: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+input[type="file"]::file-selector-button {
+  min-height: var(--target);
+  margin-right: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--ink);
+  font: 500 var(--text-sm) var(--sans);
+  cursor: pointer;
+}
+input[type="file"]::file-selector-button:hover {
+  background: var(--surface-hover);
+}
+input[type="file"]:disabled::file-selector-button {
+  cursor: not-allowed;
 }
 input[spellcheck="false"],
 textarea {
@@ -2838,6 +2859,8 @@ summary {
   grid-area: icon;
   width: 70px;
   height: 70px;
+  /* Balance title ink and the chain chip within the larger copy target row. */
+  transform: translateY(-2px);
 }
 .safe-context-bar h2 {
   grid-area: name;
@@ -2879,6 +2902,9 @@ summary {
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
   white-space: nowrap;
+}
+.safe-context-policy-separator {
+  color: var(--muted);
 }
 .safe-context-policy {
   display: inline-flex;
@@ -3097,6 +3123,7 @@ summary {
   .safe-context-bar > .safe-icon {
     width: 44px;
     height: 44px;
+    transform: none;
   }
   .safe-context-bar h2 {
     align-self: center;
@@ -3104,6 +3131,9 @@ summary {
   }
   .safe-context-bar .safe-picker-mobile-trigger {
     min-height: var(--target);
+  }
+  .safe-context-policy > .safe-context-policy-separator {
+    display: none;
   }
   .safe-context-bar .account-meta {
     min-height: var(--target);
