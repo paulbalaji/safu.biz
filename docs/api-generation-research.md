@@ -28,6 +28,11 @@ See the [retained routes](../apps/service/src/retained-import-routes.ts),
 The service already has [reference-based publication recovery](../apps/service/src/publication-routes.ts) (`POST /api/publications/recover`) and import-job POSTs.
 A general canonical-proposal/approval submission API and execution-broadcast endpoint remain future backend work.
 
+The separate [Safe Transaction Service compatibility assessment](safe-transaction-service-compatibility.md)
+maps a possible base-URL migration contract for API Kit and REST consumers. It
+records backend and completeness gaps plus a proposed consumer contract fixture;
+no compatibility API or generator adoption is established.
+
 These are existing command shapes for a future owned local fixture, not commands
 executed during this assessment. `proposal.json` must contain its synthetic Safe's
 canonical proposal, and the local service must use loopback-only fixture RPC via

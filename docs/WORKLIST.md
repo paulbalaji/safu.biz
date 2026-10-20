@@ -4,6 +4,41 @@ Updated 2026-10-20. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
+## Current backend priorities
+
+The [coordination inventory](safe-ui-parity.md#coordination-and-backend-source-recheck-20-october-2026)
+enumerates backend and workflow capabilities to implement independently with Safu's
+shared core and bounded Worker services. It is source research, not a parity or
+production-completion claim.
+
+- [ ] Attribute actual service admission refusals before choosing a scheduling,
+      retry or capacity change. Qualify the opt-in [read diagnostics](read-admission-diagnostics.md)
+      with closed redacted events, bounded occupancy and emission cost, preserved
+      responses/limits/cancellation, independent review and protected CI. Default
+      production collection stays off. Any finite production observation needs
+      separately qualified custom-log-only configuration, full platform-envelope
+      privacy evidence, an explicit cost/window bound and rollback/readback.
+      Logical admission counts do not establish physical provider quiescence.
+
+- [ ] Add native durable proposal and owner-confirmation coordination for agents,
+      API clients and another browser. Keep canonical shared-core validation,
+      idempotent atomic writes, finite retention/indexes and explicit competing
+      nonces separate from source captures and execution authority. Qualify restart,
+      stale-owner/nonce/hash/field/refusal/cancellation and concurrent-write cases
+      before exposing a tested [Safe API compatibility profile](safe-transaction-service-compatibility.md).
+      Cover API Kit, Transaction Service clients and direct REST scripts through
+      actual serialized requests, statuses, errors, filters, pagination and next-nonce
+      behavior. Partial imports cannot stand in for complete pending/history data;
+      native APIs and compatibility routes share one domain implementation.
+
+- [ ] Extend the existing import-job/capture owner with versioned optional
+      enrichment and explicit reanalysis. Preserve original source and canonical
+      structural analysis; track source and enrichment status independently with
+      bounded attempts, context/version identity and cache-only reads. Test reload,
+      version change, cancellation/expiry and enrichment failure after source
+      success. Measure maximum CPU, RPC, storage and response cost; unavailable
+      optional evidence must preserve ordinary raw review and signing.
+
 ## Scheduled after the next major milestone
 
 - [ ] Run a comprehensive security audit and performance pass after the retained
