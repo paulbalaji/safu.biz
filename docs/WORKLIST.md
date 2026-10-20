@@ -545,16 +545,18 @@ the 24 browser cases now include zero, dust and large native balances.
       and `Panic(uint256)` return bytes while preserving the complete raw payload;
       custom and malformed payloads remain unknown.
 
-- [ ] Finish compact named-value presentation for administrative intents. The
-      corrected candidate is implemented and locally qualified, not deployed.
+- [x] Finish compact named-value presentation for administrative intents. PR #115
+      deployed from `787c634` as Worker `5302bd62-4313-40e5-bec2-0bd263ae2572`.
       Keep exact values selectable, full addresses/bytes available,
       native disclosure targets consistent and every untrusted interpretation,
-      ambiguity and authority warning intact. Complete integrated review, render
-      qualification, protected CI and rollout before marking this delivered.
+      ambiguity and authority warning intact. Integrated review, rendered
+      qualification, protected CI and rollout passed.
       All 1,243 App tests and twelve mapped administrative vectors passed.
       Six Activity contexts and twelve Chromium/WebKit access-intent contexts
       passed with exact canonical fields, bounded reads and no wallet/external
       calls. Both owned processes exited naturally with unchanged inputs.
+      Independent final review, all sixteen PR/main checks (283/283 seconds),
+      exact both-origin assets and protected/live two-engine readbacks passed.
 - [ ] Make administrative transaction summaries use semantic values instead of
       structural calldata pointers. The latest rendered owner-replacement row
       foregrounds `prevOwner`; show the owners being replaced/added instead while

@@ -3,7 +3,24 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest recorded rollout is [PR #114](https://github.com/paulbalaji/safu.biz/pull/114),
+The latest recorded rollout is [PR #115](https://github.com/paulbalaji/safu.biz/pull/115),
+source `787c634ed929c77ed8e9693a00898d9e946b7ba0`, Worker
+`5302bd62-4313-40e5-bec2-0bd263ae2572`. Administrative intents share compact named
+address/value disclosures and selectable exact text. Owner replacement describes
+calldata as “Owner to replace”; it does not imply current membership. Complete
+calldata, structural pointers, native value and material warnings remain available.
+The Calldata heading no longer repeats the raw `data` key.
+
+All 1,243 App tests, twelve administrative mapping vectors, repository checks and
+the full build passed. Six Activity contexts and twelve Chromium/WebKit
+access-intent contexts passed with unchanged bounded reads and no wallet/external
+calls. Independent final source/render review passed. All sixteen PR/main checks
+passed in 283/283 seconds. All 174 App/core outputs matched the qualified build,
+both origins served all 57 exact assets, and live two-engine switching passed.
+Protected readback confirmed 100% rollout, 250 ms CPU, standard usage, private
+Alchemy and no archive/publisher bindings. Retained activation remains separate.
+
+The preceding rollout is [PR #114](https://github.com/paulbalaji/safu.biz/pull/114),
 source `6f2c11346a1700db312a2e40d710b630f66a06b8`, Worker
 `863ae7b8-4261-4776-bd0b-5d9132d7478d`. Contacts Edit/Remove actions share a text
 baseline while preserving their 44 px targets. The Overview fixture reuses one
