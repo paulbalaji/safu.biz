@@ -849,11 +849,15 @@ try {
             await recordTypes.getByRole("button").evaluateAll((buttons) =>
               buttons.every((button) => {
                 const bounds = button.getBoundingClientRect();
-                return bounds.width >= 44 && bounds.height >= 44;
+                return (
+                  bounds.width >= 44 &&
+                  bounds.height >= 44 &&
+                  button.scrollWidth <= button.clientWidth + 1
+                );
               }),
             ),
             true,
-            "Every History record filter retains a 44px native-button target",
+            "Every History record filter retains a 44px target without content overflow",
           );
           const historyPath = origin + `${base}/transactions/history`;
           const invalidQuery = "Treasury\u0085";

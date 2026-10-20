@@ -255,7 +255,7 @@
   background: var(--surface-1);
 }
 .history-filter-kind > button {
-  flex: 1;
+  flex: 1 0 auto;
   min-width: var(--target);
   min-height: var(--target);
   padding: 0 var(--space-3);
