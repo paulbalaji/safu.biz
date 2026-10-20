@@ -85,6 +85,7 @@ function fixture() {
   let account = payer.address;
   let chainId = proposal.chainId;
   let inspection = structuredClone(state);
+  let changeChainAt: number | undefined;
   let changeAccountAt: { read: number; account: typeof account } | undefined;
   const calls: { method: string; params?: unknown }[] = [];
   const order: string[] = [];
@@ -99,7 +100,11 @@ function fixture() {
         account = changeAccountAt.account;
       return [account];
     }
-    if (parsed.method === "eth_chainId") return `0x${chainId.toString(16)}`;
+    if (parsed.method === "eth_chainId") {
+      if (calls.filter((call) => call.method === "eth_chainId").length === changeChainAt)
+        chainId = 1;
+      return `0x${chainId.toString(16)}`;
+    }
     if (parsed.method === "eth_sendTransaction") return send();
     throw new Error(`Unexpected wallet method ${parsed.method}`);
   });
@@ -140,6 +145,9 @@ function fixture() {
     send,
     calls,
     order,
+    changeChainOnRead(read: number) {
+      changeChainAt = read;
+    },
     changeAccountOnRead(read: number, selected: typeof account) {
       changeAccountAt = { read, account: selected };
     },
@@ -162,6 +170,38 @@ function sendCalls(calls: { method: string }[]) {
 }
 
 describe("browser quorum execution preparation", () => {
+  it.each([2, 4])("refuses a torn network observation at chain read %s", async (read) => {
+    const f = fixture();
+    f.changeChainOnRead(read);
+    await expect(prepareBrowserExecution(f.context)).rejects.toThrow(
+      /network changed while checking/,
+    );
+    expect(f.inspect).toHaveBeenCalledTimes(read === 2 ? 0 : 1);
+    expect(f.simulate).toHaveBeenCalledTimes(read === 2 ? 0 : 1);
+    expect(f.calls.map((call) => call.method)).toEqual(
+      Array.from({ length: read / 2 }, () => ["eth_chainId", "eth_accounts", "eth_chainId"]).flat(),
+    );
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses a final torn network read before persistence or submission", async () => {
+    const f = fixture();
+    const reviewed = await prepareBrowserExecution(f.context);
+    // Two observations prepared the review; the final pre-send observation is fifth.
+    f.changeChainOnRead(10);
+    const before = vi.fn();
+    await expect(submitBrowserExecution(f.context, reviewed, before)).rejects.toThrow(
+      /network changed while checking/,
+    );
+    expect(f.inspect).toHaveBeenCalledTimes(2);
+    expect(f.simulate).toHaveBeenCalledTimes(2);
+    expect(before).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.calls.map((call) => call.method)).toEqual(
+      Array.from({ length: 5 }, () => ["eth_chainId", "eth_accounts", "eth_chainId"]).flat(),
+    );
+  });
+
   it("accepts a nonowner payer, preserves all signed fields and uses only current owner approvals", async () => {
     const f = fixture();
     const plan = await prepareBrowserExecution(f.context);
@@ -190,7 +230,9 @@ describe("browser quorum execution preparation", () => {
       ],
     });
     expect(f.calls.map((call) => call.method)).toEqual([
+      "eth_chainId",
       "eth_accounts",
+      "eth_chainId",
       "eth_chainId",
       "eth_accounts",
       "eth_chainId",

@@ -3,20 +3,40 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-A comprehensive frontend candidate is undergoing release qualification. Shared
-spacing, typography, fact rows, disclosures, dialogs and account headers now cover
-the account workspace, compose flows and Review. Licensed transparent logo
-variants replace unintended background tiles; palette-specific adjustments keep
-single-color marks readable. Transaction summaries remain compact beside the
-audit log; opening exact transaction data gives it the full card width. Mobile
-reading order stays meaning, exact data, then audit. Optional Review tools retain
-their mounted state behind compact disclosures. Exact values, fresh authorization,
-wallet actions and resource limits remain separate from these presentation changes.
-An unavailable estimate uses a dash with an explicit settled failure message.
-Local browser qualification and independent source/rendered review are in progress;
-this paragraph does not claim a deployment or complete coverage of every UI state.
+The comprehensive frontend pass shipped through [PR #127](https://github.com/paulbalaji/safu.biz/pull/127)
+and its keyboard-fixture correction [PR #128](https://github.com/paulbalaji/safu.biz/pull/128).
+Production is main `f11685a0d67f9c4900ec15baa86f5020064e32ab`, tree
+`d8e334ec9d919fe5b713cb85b6a7c01b8f2a8b3c`, Worker
+`a610dc5e-d026-42ff-a4a1-377e76b135c9` at 100%. Shared spacing, typography,
+facts, disclosures, dialogs and account headers cover the account workspace,
+compose flows and Review. Licensed transparent logos replace unintended tiles.
+Transaction summaries remain compact beside the audit; explicitly opened raw data
+uses the full card width. Optional Review tools retain mounted state. Unavailable
+estimates use a dash with settled failure context. Exact values, authorization,
+wallet actions and resource limits remain distinct from presentation.
 
-The latest presentation rollout is [PR #125](https://github.com/paulbalaji/safu.biz/pull/125),
+Repository checks, the full build, 1,295 App tests and three output controls passed.
+Existing native fixtures covered the primary workspaces, both palettes, compact
+and expanded transaction details, exact values, dialogs, loading/recovery and
+refusals. The complete owned-chain App smoke passed; the corrected dialog suite
+passed 270 cancellation checks with unchanged request counts. Independent source
+and sampled rendered review passed; this is not exhaustive coverage of every UI
+state. Both PR heads passed all sixteen checks in 298 seconds each. The first
+main attempt exposed a Review focus-handoff race in the fixture; PR #128 fixes
+that synchronization without changing application code. Final main preserved
+thirteen passes and retried the transaction shard and two aggregates once after
+exit 137 with 99.48% sampled memory use. All sixteen then passed over 680 seconds
+including recovery. The killer is unconfirmed; no capacity fix is claimed.
+
+All 177 App/core outputs matched the tested candidate. Both origins served all
+57 exact assets through 114 GETs. Protected readback preserved all three retained
+namespace identities and runtime settings; two retained reads preserved the
+original capture and observation. Chromium/WebKit Safe switching passed naturally
+in 5.326 seconds with stable scope and no wallet or external requests. Independent
+live closeout passed. No physical-wallet, production signing, submission, mined
+execution or new retained-import proof is claimed.
+
+The preceding presentation rollout is [PR #125](https://github.com/paulbalaji/safu.biz/pull/125),
 main `5f8847576ea4f14109e0a8093ffa29fa4f16c45f`, tree
 `eb566d09ad42e738bae17515ca93cff0d4f54379` and Worker
 `c56e2bbc-0198-4254-9ec8-8fdb6d2f3a77`. Activity keeps two numeric raw-field
@@ -35,6 +55,53 @@ retained reads preserved the original capture and observation. Strict
 Chromium/WebKit switching passed naturally in 4.689 seconds with stable shell,
 current account scope and no wallet/external requests. Independent live review
 passed. No physical-wallet, signing, submission or mined execution proof is claimed.
+
+The pending wallet slice has been rebased onto the frontend release. Its original
+qualification and failed epochs below remain historical. Fresh integrated local
+checks passed; PR CI, release and live verification remain pending.
+The next wallet slice reads chain, accounts, then chain and refuses a network
+mismatch. This detects the reproduced simple interleaving; it cannot establish
+atomic identity or exclude ABA transitions. Existing expected-account checks,
+event invalidation, context revisions, fresh authorization and late accepted-hash
+recovery remain. It adds one wallet read per successful identity observation,
+without retries, extra permission/sign/send requests or service API calls. It does
+not add an elapsed-time guarantee.
+Independent source review, 140 focused tests, repository checks, the full build,
+1,317 App tests and three build-output controls passed. Held reads exercise the
+interleaving and signing/execution/publication refusal boundaries. The first local
+browser epoch passed provider choice, then stopped in automatic execution at its
+old 512-call aggregate wallet ceiling. Completed cases retained the 32-call
+per-case bound. Independent diagnosis supported an exact aggregate/method oracle,
+preserving API limits, per-case bounds, clocks and readiness checks. The failed
+epoch remains recorded. The corrected run passed provider choice in 10.995 seconds
+with 91 controlled API reads and 164 wallet calls; automatic execution passed all
+28 Chromium/WebKit cases in 22.737 seconds with 306 API reads and exactly 528 wallet
+calls: 324 chain reads, 162 account reads, 28 permissions and 14 explicit sends.
+Chromium quorum checks passed in 9.627 seconds with 67 API reads and 79 wallet
+calls. All stages exited naturally with clean process groups, 31 captures and
+837 unchanged inputs. Independent source/runtime review passed. These are
+synthetic browser/provider workflows, not real-wallet or EVM execution proof.
+Final candidate review passed. PR #126's first run passed thirteen checks,
+then the owned-chain governance fixture stopped at its old 40-call wallet ceiling.
+Its prefix contains twelve complete identity observations and the opening chain
+read of the thirteenth; no send occurred. The correction requires exactly 44
+calls: 26 chain reads, 13 account reads, two permissions, two signatures and one
+explicit send. API/RPC limits, single-send checks and timeouts remain unchanged.
+The failed CI epoch is retained.
+
+Fresh qualification on the frontend-integrated source passed repository checks,
+the full build and the complete workspace test command: 1,317 App, 1,613 core,
+1,358 service and 177 CLI tests, plus three App output controls. The ordinary
+owned-chain governance fixture passed in 9.20 seconds with exactly 44 wallet calls,
+23 browser API and 140 Worker RPC requests, within the unchanged limits. Three
+setup transactions and one explicit governance execution produced the checked
+Safe success event and fresh owner/threshold/nonce readback. No browser errors or
+external requests occurred. Provider choice passed in 11.39 seconds; all 28
+automatic-execution cases passed across Chromium/WebKit in 23.69 seconds with
+306 API reads and the exact 528-call method oracle. Chromium quorum actions
+passed in 10.35 seconds with 67 API reads and 79 wallet calls. These local fixture
+results do not establish physical-wallet or public-chain behavior. Updated PR CI,
+deployment and live verification remain pending.
 
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree

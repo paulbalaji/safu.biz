@@ -53,6 +53,8 @@ const deployment: PublisherDeployment = {
 };
 function fixture() {
   let current = true;
+  let changeChainAt: number | undefined;
+  let chain = "0x7a69";
   let account: string = payer;
   let attempt: PublicationSubmission | undefined;
   const order: string[] = [];
@@ -64,7 +66,10 @@ function fixture() {
       .parse(input);
     order.push(method);
     if (method === "eth_accounts") return [account];
-    if (method === "eth_chainId") return "0x7a69";
+    if (method === "eth_chainId") {
+      if (order.filter((entry) => entry === "eth_chainId").length === changeChainAt) chain = "0x1";
+      return chain;
+    }
     if (method === "eth_sendTransaction") {
       expect(attempt?.status).toBe("wallet-pending");
       expect(attempt?.calldataHash).toBe(keccak256(encodeProposalPublication(proposal)));
@@ -120,6 +125,9 @@ function fixture() {
     order,
     request,
     attempt: () => attempt,
+    changeChainOnRead(read: number) {
+      changeChainAt = read;
+    },
     setCurrent: () => {
       current = false;
     },
@@ -129,6 +137,34 @@ function fixture() {
   };
 }
 describe("browser publication", () => {
+  it.each([2, 4])("refuses a torn payer network at chain read %s", async (read) => {
+    const f = fixture();
+    f.changeChainOnRead(read);
+    await expect(prepareBrowserPublication(f.context)).rejects.toThrow(
+      /network changed while checking/,
+    );
+    expect(f.prepare).toHaveBeenCalledTimes(read === 2 ? 0 : 1);
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.attempt()).toBeUndefined();
+    expect(f.order).toEqual(
+      Array.from({ length: read / 2 }, () => ["eth_chainId", "eth_accounts", "eth_chainId"]).flat(),
+    );
+  });
+
+  it("refuses a torn final payer observation before writing a journal or sending", async () => {
+    const f = fixture();
+    f.changeChainOnRead(6);
+    await expect(submitBrowserPublication(f.context, f.plan, f.journal)).rejects.toThrow(
+      /network changed while checking/,
+    );
+    expect(f.prepare).toHaveBeenCalledTimes(1);
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.attempt()).toBeUndefined();
+    expect(f.order).toEqual(
+      Array.from({ length: 3 }, () => ["eth_chainId", "eth_accounts", "eth_chainId"]).flat(),
+    );
+  });
+
   it("prepares read-only and sends the exact validated transaction once with a persisted pending hint", async () => {
     const f = fixture();
     const plan = await prepareBrowserPublication(f.context);

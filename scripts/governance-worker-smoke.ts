@@ -396,6 +396,18 @@ async function main() {
     const simulationRequests: ReturnType<typeof browserSimulationRequestSchema.parse>[] = [];
     const submitted: Hex[] = [];
     const walletCalls: { client: string; method: string }[] = [];
+    // Thirteen three-read identity checks, two permissions/signatures and one explicit send.
+    const expectedWalletMethods = {
+      eth_chainId: 26,
+      eth_accounts: 13,
+      eth_requestAccounts: 2,
+      eth_signTypedData_v4: 2,
+      eth_sendTransaction: 1,
+    };
+    const walletBudget = Object.values(expectedWalletMethods).reduce(
+      (total, count) => total + count,
+      0,
+    );
     let sendFailure: { stage: string; kind: "assertion" | "exception" } | undefined;
 
     async function instrument(context: BrowserContext, label: string, ownerIndex: 0 | 1) {
@@ -404,7 +416,7 @@ async function main() {
         const input: unknown = JSON.parse(serialized);
         assert.ok(record(input) && typeof input.method === "string");
         walletCalls.push({ client: label, method: input.method });
-        assert.ok(walletCalls.length <= 40, "Wallet call budget");
+        assert.ok(walletCalls.length <= walletBudget, "Wallet call budget");
         if (input.method === "eth_accounts" || input.method === "eth_requestAccounts")
           return JSON.stringify([owner.address]);
         if (input.method === "eth_chainId") return JSON.stringify("0x7a69");
@@ -893,6 +905,17 @@ async function main() {
       assert.ok(apiLedger.length <= 72, "Browser total API request budget");
       assert.ok(rpcLedger.length <= 192, "Settings reads preserve the Worker RPC budget");
       assert.equal(walletCalls.filter((entry) => entry.method === "eth_sendTransaction").length, 1);
+      assert.equal(walletCalls.length, walletBudget);
+      assert.deepEqual(
+        Object.fromEntries(
+          Object.keys(expectedWalletMethods).map((method) => [
+            method,
+            walletCalls.filter((entry) => entry.method === method).length,
+          ]),
+        ),
+        expectedWalletMethods,
+        "The identity fence adds chain reads without extra permissions, signatures or sends",
+      );
       assert.ok(
         apiLedger.some(
           (entry) =>
@@ -937,7 +960,7 @@ async function main() {
           workerRpcRequests: rpcLedger.length,
           workerRpcLimit: 192,
           walletCalls: walletCalls.length,
-          walletCallLimit: 40,
+          walletCallLimit: walletBudget,
           setupTransactions: setupTransactions.length,
           governanceTransactions: submitted.length,
         },

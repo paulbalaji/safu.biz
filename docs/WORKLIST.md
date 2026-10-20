@@ -53,8 +53,27 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       A separate P3 wallet-observation control reproduced an old-account/new-chain
       composite from concurrent identity reads. No false verified outcome was
       demonstrated. Preserve existing rechecks, event invalidation, signature recovery
-      and exact included-outcome verification. Add a bounded identity fence and interleaved refusal
-      coverage without changing late-hash recovery or retrying a wallet request.
+      and exact included-outcome verification. The chain/accounts/chain fence is
+      implemented locally with interleaved refusal coverage, unchanged late-hash
+      recovery and no retry. Independent source review, 140 focused tests, full
+      checks/build and 1,317 App tests passed. It detects the reproduced simple
+      transition, without claiming atomic identity or ABA protection. Browser
+      qualification passed on the corrected run: provider choice, all 28 two-engine
+      automatic-execution cases and Chromium quorum checks, with natural teardown
+      and 837 unchanged inputs. The first native epoch exhausted the old aggregate
+      wallet budget. The independently reviewed correction confirmed exactly 528
+      automatic calls from the added fence reads, preserving per-case/API/time
+      limits and unchanged permission/send counts. Failed evidence is retained.
+      Final candidate review passed. PR #126's first CI run passed thirteen
+      checks but the owned-chain governance fixture hit its old 40-call wallet
+      limit before any send. Its correction requires exactly 44 calls with fixed
+      method counts, unchanged API/RPC/time limits and one explicit send. Failed
+      CI evidence is retained. After rebasing onto the frontend release, checks,
+      full build/tests and the ordinary owned-chain governance fixture passed:
+      exactly 44 wallet calls, 23 API reads, 140 Worker RPCs and one checked
+      governance execution. Provider choice, all 28 two-engine automatic-execution
+      cases and Chromium quorum actions passed again. Updated PR CI and release
+      remain pending; physical wallets and public-chain outcomes remain separate.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No
@@ -106,29 +125,42 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] **Top priority: complete a coherent frontend design pass across the app.**
-      Audit and update the shared visual system together: account headers,
-      Overview/Assets/Transactions/Review/Contacts/Settings, compose/import flows,
-      dialogs, lists, disclosures and loading/error states. Standardize spacing,
-      typography, surfaces, control shapes and focus/hover behavior; compact
-      transaction facts and audit rows without shrinking readable text or touch
-      targets. Replace unintended opaque logo backgrounds with licensed transparent
-      variants. Review rendered desktop/mobile pages together, including long values,
-      open disclosures and keyboard focus. Preserve transaction semantics and exact
-      selectable values. Finish focused checks, independent visual review, CI and
-      rollout before marking this delivered; narrow component fixes are insufficient.
-      The integrated candidate covers the shared system and all named account
-      sections, with transparent licensed chain/token logos, compact audit/raw
-      layouts and optional Review tools. Claude Opus agent teams implemented
-      disjoint presentation workstreams; independent source and rendered reviews
-      informed integration. Existing browser fixtures are being qualified in both
-      engines without widening request, overflow, touch or compact-height limits.
-      Local evidence is not a CI, deployment or physical-wallet claim.
+- [x] Complete a coherent frontend design pass across the app. Shared spacing,
+      typography, facts, disclosures, dialogs and account context now cover all
+      account sections, compose flows and Review. Licensed transparent logos,
+      compact audit/raw layouts and preserved optional-tool state passed existing
+      browser limits and independent source/rendered review. PR #127 and the
+      fixture-only PR #128 shipped as main `f11685a`, Worker `a610dc5e-d026-42ff-a4a1-377e76b135c9`.
+      Exact both-origin assets, three-namespace continuity, retained data and
+      Chromium/WebKit Safe switching passed independent live closeout. Initial CI
+      overflows, the corrected focus race and the single scoped main retry remain
+      recorded; this does not prove every state or physical-wallet behavior.
+
+- [ ] Measure and address the recurring transaction-shard memory pressure.
+      Final frontend main's visible-queue fixture ended with exit 137 at 99.48%
+      sampled memory utilization; its unchanged scoped retry passed at 19.13%.
+      The killer and allocation owner remain unconfirmed. Preserve the failed
+      epoch, per-mode workload, all sixteen checks and current serial execution.
+      Attribute process/cgroup peaks across modes before choosing a fixture
+      cleanup, process-lifetime or runner-capacity change. A passing retry is not
+      a capacity fix; do not remove cases or relax behavior/resource assertions.
+
+- [ ] Test one measured CI lane rebalance after confirming current main timings.
+      A successful 298-second run had transactions-2 at 289 seconds, including
+      about 239 seconds of fixture work. Move the entire unchanged Details step
+      (about 21 seconds) to transactions-1, which has the same prerequisites and
+      available capacity. The single-run model predicts about 277 seconds total;
+      no saving is measured yet. Preserve all sixteen checks, fixture isolation,
+      artifact paths and coverage controls. Compare real end-to-end time and cost
+      before adopting; this is separate from the runner-memory investigation.
 
 - [x] Remove 23 unused local Safu worktrees after checking clean source, reachable
       commits, active process/file references and pinned dependency revisions.
       Use ordinary non-force removal; preserve active/dirty roots, Git refs and
       saved evidence. Removed generated dependency/build caches are reconstructible.
+      After the frontend live closeout, removed four further superseded clean
+      worktrees under the same checks, for 27 total. Ordinary removal succeeded
+      and all Git refs remained unchanged; no physical disk saving is claimed.
 - [ ] Prioritize the trusted Depot browser-image experiment. PR #110's WebKit
       acquisition took 253.869 seconds in one lane versus 3.790 seconds on main;
       the complete runs took 512 and 274 seconds. Compare a pinned, immutable
@@ -208,15 +240,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Exact assets, protected settings, retained continuity and both-engine Safe
       switching passed independent live review. Mobile density and Review
       composition remain separate.
-- [ ] Release the mobile Activity raw-field density slice. Keep short numeric fields
-      paired at details widths of at least 320px and identity fields full-width.
+- [x] Release the mobile Activity raw-field density slice. PR #125 deployed main
+      `5f88475`, Worker `c56e2bbc-0198-4254-9ec8-8fdb6d2f3a77`. Short numeric fields
+      pair at details widths of at least 320px; identities remain full-width.
       Full checks/build, 1,295 App tests and three build-output controls passed.
-      Six Chromium contexts passed in 21.714 seconds with the same 68 reads and
-      18 captures, exact maximum/mixed/zero values, selection and containment at
-      four widths, plus measured 319px/320px breakpoints. Existing refusal, storage,
-      compact-height and resize-state checks remain. The ordinary 390px fixture's
-      signed-field grid shrank from 442px to 295px; no universal height claim.
-      Source review passed; final review, CI, deployment and live checks remain.
+      Six Chromium contexts passed in 21.714 seconds with 68 reads and 18 captures,
+      exact maximum/mixed/zero values, selection and containment at four widths,
+      and measured 319px/320px breakpoints. Existing refusal, storage, compact-height
+      and resize-state checks remain. The ordinary 390px fixture's signed-field grid
+      shrank from 442px to 295px; no universal height claim. All sixteen PR/main
+      checks passed in 294/292 seconds. Exact assets, protected configuration,
+      retained continuity and strict two-engine switching passed independent live
+      review. Physical-wallet signing and mined execution remain separate.
 - [ ] Bound long nonce presentation in transaction summaries. The maximum-uint
       fixture exposes a narrow nonce column wrapping into many lines despite zero
       horizontal overflow. Keep the full nonce accessible and selectable in exact
