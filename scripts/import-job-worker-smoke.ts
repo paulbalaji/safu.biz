@@ -769,7 +769,11 @@ async function browserConsumer() {
       assert.equal(tab.url(), `${origin}${accountPath}/transactions/queue`);
       await eventually(async () =>
         assert.equal(
-          await tab.getByTestId("account-overview").locator(".chain-tag").innerText(),
+          await tab
+            .getByTestId("account-overview")
+            .locator(".safe-context-chain")
+            .getByText("Local", { exact: true })
+            .innerText(),
           "Local",
         ),
       );
