@@ -9,99 +9,99 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../public/logos");
 const expected = new Map([
   [
     "chains/ethereum.svg",
-    { bytes: 1078, sha256: "916a78180a89d702a99e0aa0b565e1d14a618c1258a0843d65cfa7dd60e2fe03" },
+    { bytes: 883, sha256: "13000a07295e1d616209f689cc9d383e0f60e1ded9afd608009dd10bcac1e016" },
   ],
   [
     "chains/base.svg",
-    { bytes: 663, sha256: "e86186e92212e21c37c5b310b5592f0799d91f0f25af5b500ab887ae52aa083d" },
+    { bytes: 477, sha256: "df9d2b92eaeac87902d879febddc5493cb1171ef38bfa37422ae339df5824bd8" },
   ],
   [
     "chains/arbitrum-one.svg",
-    { bytes: 1408, sha256: "eb72e01ba3a06c2a201f544a054d23e066aa3af4e29f3d3cbbc779de7c6992c1" },
+    { bytes: 1408, sha256: "8480f7abfc5cbecf40d7239543c6659e884fb598fd34a689c613dd08347465d7" },
   ],
   [
     "chains/optimism.svg",
-    { bytes: 1222, sha256: "65174aa53693e695d82220b4948567d952ccd3696e15779d7d3f1476b5f57a1f" },
+    { bytes: 996, sha256: "2caa364e58a8a7b316b190a2252bb9070f9897c7fa5adfdfa557d84d7d0a4e3b" },
   ],
   [
     "chains/polygon.svg",
-    { bytes: 1152, sha256: "f74aa53aa78680ce917d9e8fc9af373ddd4158fddb3b7fe2a31650c48443cbef" },
+    { bytes: 951, sha256: "fc3a795234b7985b5b8aaea882283f99f23c7bba2a2dbd5526c273243962304f" },
   ],
   [
     "chains/binance-smart-chain.svg",
-    { bytes: 1000, sha256: "f2876df893d77356e77fc4fda493b8e5fe065f1a1908d1441f75fae0a340981d" },
+    { bytes: 738, sha256: "d4234666d23d88a2bf98acc83f9f83a3dfa7e9cf15e053f470282795f6eebbda" },
   ],
   [
     "chains/avalanche.svg",
-    { bytes: 1063, sha256: "f270ccc32e31432b49455fb6ee22b49d307de2e870a773c548eda7131709177e" },
+    { bytes: 815, sha256: "9d08572e1d7aea76786e384db20e773ba9000a38deaeabf230c676da1964152f" },
   ],
   [
     "chains/gnosis.svg",
-    { bytes: 1299, sha256: "d359cee72db557d026d8a18da4ba828f4557d41a0bf02c3f76a5432758bed4d0" },
+    { bytes: 1061, sha256: "411712add25d8e4aa8c5ccf0c087097584cfebf36a4d2eae0666329d3e0f2ecc" },
   ],
   [
     "chains/hyper-evm.svg",
-    { bytes: 716, sha256: "ae559c0234ddd7c991ef7bf295e56eb3c3e49535e86b6c54cf542dd49de7161e" },
+    { bytes: 481, sha256: "50c37267b12198e358470179f88d1e1210619745252bf8d84bf1451775869252" },
   ],
   [
     "chains/robinhood.svg",
-    { bytes: 1026, sha256: "e6fc53071a10b81a2b308867dda9c8375bb90bdb16a0725d6c600e735f0e4bc5" },
+    { bytes: 802, sha256: "e0b43878cae335e887e066304807b6754a9eb3e0b18dffcb801443c6716e5cbe" },
   ],
   [
     "chains/monad.svg",
-    { bytes: 552, sha256: "83fb677a61395744439cba444db0bf8a25f7566268229f9f6a693d42fae2de4a" },
+    { bytes: 356, sha256: "b37d2eb6583f5edec115418f834caeb93277935b818c0a2440efd5d444f4b369" },
   ],
   [
     "chains/unichain.svg",
-    { bytes: 480, sha256: "3cfb054daa07f4b917291399ab85671302e311d36fdfbc27a9e421761d77d4c9" },
+    { bytes: 249, sha256: "4c0bf6ba029b90fe0b474f04719e1667f823557e5085fc497681aaab0f75ac96" },
   ],
   [
     "chains/linea.svg",
-    { bytes: 521, sha256: "07f90d765d65475a8129ae38a7f1d77f2d5e53ccefed992c1d98d1a4cd9672f6" },
+    { bytes: 318, sha256: "c9a3f78ebc44fc7142c7c13e5fd64ca363b445d238e5f47b0e616ee8d3aec6df" },
   ],
   [
     "chains/scroll.svg",
-    { bytes: 1495, sha256: "93f1da803209c0b038a8ca50f8ab012f3e8d799a0e6857af528c630591a3976f" },
+    { bytes: 1812, sha256: "54aebac967b6dbac3e4d03f3a68de11105a9282161b469695b832ea606f39ca3" },
   ],
   [
     "chains/zksync.svg",
-    { bytes: 507, sha256: "d4b617382be0dbf797e808861266897c8b051af5870418cf1b9693a68b88a520" },
+    { bytes: 289, sha256: "4581ad60caef604a8be67de8757cd408d99d33da1a1591ff5cd5aefda8e95e07" },
   ],
   [
     "chains/mantle.svg",
-    { bytes: 2248, sha256: "f2b0e7d361254633f287cca0a2a4e87c622013b7a7083c102d545d4ff81db2aa" },
+    { bytes: 2133, sha256: "dcc95331ca9f4e4a5dbdc95e11fb7d441532288105ad774e65e5080a6d351189" },
   ],
   [
     "chains/sonic.svg",
-    { bytes: 1107, sha256: "5786e63c6f7058bf203bb8ae9c702903c44e05d093894c2c54239d2bc40a1d9e" },
+    { bytes: 942, sha256: "784bd4376e39b87ab51ea133204205d960e9fb5949cfa53b4806e7da3787ecb8" },
   ],
   [
     "chains/berachain.svg",
-    { bytes: 3187, sha256: "685cfbe737ecacd10843fd89b80c63aecd5190d6a7c4e09d1cdaf6c9cb16a4e9" },
+    { bytes: 2956, sha256: "8d9c8e8a3ad162312bac7a3a1b1e08612f2c78cf27d8b940e8fe782b6406de73" },
   ],
   [
     "chains/ink.svg",
-    { bytes: 1009, sha256: "c3cf821c500122fbbfa77dbb89e247735c2c9e934ed15e7cecf834b238b080d3" },
+    { bytes: 792, sha256: "0f462e6cfc156637b8171261c9bcdee89b6661a71a1bb7218782ee3eec107f5a" },
   ],
   [
     "chains/world.svg",
-    { bytes: 1303, sha256: "cc49d0af785652f88a619bcf0d7801b203e5d3b3d60253bcc8df38165889099f" },
+    { bytes: 1111, sha256: "322a38acdc777b0d5f492da79920207d9935d43ba179bab8b50891571b95a046" },
   ],
   [
     "chains/soneium.svg",
-    { bytes: 810, sha256: "bd2d8d8adaebf0213e09ba5efc3d8a012ef89c47b670e63c54eeda52d849011b" },
+    { bytes: 587, sha256: "fea728961a8eef3f0b78bf942162c507de9088892c6a4478f7228a97d80dbafc" },
   ],
   [
     "chains/plasma.svg",
-    { bytes: 3164, sha256: "67e804dc7992d0ee48bea47f13ad00d99e35128ba9dbe627a1b0a6aad74074aa" },
+    { bytes: 2970, sha256: "f659171840379fc3e81dd87cd572bdf7823a235c9bc65a5414610dc103f0c5f7" },
   ],
   [
     "chains/katana.svg",
-    { bytes: 851, sha256: "ae383cb4c765c12f35574b4d1a78de3e796da52e8a8603f75487a02ba4feb311" },
+    { bytes: 277, sha256: "e854c4b2f689ed7227a2608f5db404c5fb061adecbe637022d93f8f0c39cff9f" },
   ],
   [
     "chains/blast.svg",
-    { bytes: 621, sha256: "8ab15f68aa7d1eb96c5e79a4f4bc06f17d6b8972dd9206c274310934f430ad70" },
+    { bytes: 403, sha256: "51b1f997cce3b53ace04746d416dd845aaa6c0b9f504527b7f4930be9e584a96" },
   ],
   [
     "tokens/hyper-ethereum.svg",
@@ -109,11 +109,11 @@ const expected = new Map([
   ],
   [
     "tokens/dai.svg",
-    { bytes: 740, sha256: "8a3ecc9a77608b22acc45ea3467118a1bade8c22f61b8a5e7fb38e32f7353494" },
+    { bytes: 515, sha256: "9ef9e22d8e27fbf47839cf572896f9fae0ee51dfcdfd13d069752995b308ca69" },
   ],
   [
     "tokens/eth.svg",
-    { bytes: 1067, sha256: "c442895c44717422002af95eb09cd7b1482a1163dbd2cd1101b9426de9dabd24" },
+    { bytes: 880, sha256: "0f717634cda210dc965a7bca57e593880612d8f48ab88daef69dc8416937162a" },
   ],
 ]);
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
@@ -165,7 +165,7 @@ test("the curated SVG inventory has exact pinned bytes and no active or external
       totalBytes += stat.size;
     }),
   );
-  assert.equal(totalBytes, 32_045);
+  assert.equal(totalBytes, 26_958);
   assert(totalBytes <= 64 * 1024);
 });
 
@@ -181,7 +181,7 @@ test("provenance is complete and pins source records and unchanged license texts
     })),
     [...expected].map(([localPath, record]) => ({ localPath, ...record })),
   );
-  assert.deepEqual(provenance.totals, { svgFiles: 27, svgBytes: 32_045 });
+  assert.deepEqual(provenance.totals, { svgFiles: 27, svgBytes: 26_958 });
   assert.deepEqual(provenance.tokenIdentities, [
     {
       chainId: 1,
