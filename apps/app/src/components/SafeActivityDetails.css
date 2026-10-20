@@ -76,8 +76,11 @@
   flex-wrap: wrap;
   gap: 7px;
 }
-.safe-activity-details .signed-fields {
+.safe-activity-details .transaction-fields .signed-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.safe-activity-details .transaction-fields .signed-fields > .wide-field {
+  grid-column: 1 / -1;
 }
 .safe-activity-details textarea {
   min-width: 0;
@@ -87,7 +90,9 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 1px;
   }
-  .safe-activity-details .signed-fields {
+}
+@container (width < 320px) {
+  .safe-activity-details .transaction-fields .signed-fields {
     grid-template-columns: minmax(0, 1fr);
   }
 }
