@@ -40,29 +40,15 @@
   border-top: 1px solid var(--candidate-border);
   padding: 11px 0;
 }
-.function-lookup-candidates code {
+.function-lookup-candidates > li > details > summary code {
   font: 10px/1.7 var(--mono);
   overflow-wrap: anywhere;
 }
-.function-lookup-candidates dl {
+.function-lookup-candidates .decoded-arguments {
   margin: 12px 0 0;
   display: grid;
   gap: 12px;
 }
-.function-lookup-candidates dt {
+.function-lookup-candidates .decoded-arguments > div > dt {
   color: var(--muted);
-  font-size: 11px;
-}
-.function-lookup-candidates dt code {
-  margin-left: 8px;
-}
-.function-lookup-candidates dd {
-  min-width: 0;
-  margin: 5px 0 0;
-}
-.function-lookup-candidates pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 0;
-  font: 11px/1.7 var(--mono);
 }

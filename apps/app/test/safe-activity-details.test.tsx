@@ -129,7 +129,8 @@ describe("offline imported calldata details", () => {
     expect(foreign).not.toContain("HYPER");
     expect(foreign).not.toContain('data-testid="explanation-observed-token-amount"');
     expect(foreign).toContain("Quantity (base units)");
-    expect(foreign).toContain(`>${quantity}</code>`);
+    expect(foreign).toContain('class="decoded-argument-value"');
+    expect(foreign).toContain(`>${quantity}</pre>`);
   });
   it("gives every expanded transaction unique exact-field labels", () => {
     const markup = renderToStaticMarkup(

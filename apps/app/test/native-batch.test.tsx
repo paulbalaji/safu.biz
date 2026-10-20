@@ -270,6 +270,15 @@ describe("native batch form boundaries", () => {
     expect(summary).toContain(critical.title);
     expect(summary).toContain(critical.warning);
     expect(summary).not.toContain("Send native asset");
+    if (critical.title === "Remove Safe owner") {
+      expect(second).toContain('class="decoded-arguments"');
+      expect(second?.match(/class="decoded-argument-value"/g)).toHaveLength(3);
+      for (const address of [recipient, safe]) {
+        expect(second).toContain(`aria-label="Show full address for ${address}"`);
+        expect(second).toContain(`>${address}</pre>`);
+      }
+      expect(second).toContain(">1</pre>");
+    }
   });
   it("discloses bounded incomplete decoding while preserving every exact action", () => {
     let nested = createBatchProposal({

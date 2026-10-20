@@ -102,12 +102,13 @@
   font-size: 10px;
   color: var(--muted);
 }
-.native-batch-review-list code {
+.native-batch-review-list .batch-review-action-details > code,
+.native-batch-review-list .batch-abi-note > div > code {
   display: block;
   font: 11px/1.8 var(--mono);
   overflow-wrap: anywhere;
 }
-.native-batch-review-list strong {
+.native-batch-review-list :where(.batch-review-meaning, .batch-review-action-details) > strong {
   display: block;
   font: 16px/1.8 var(--mono);
   margin-block: 8px;
@@ -115,6 +116,7 @@
 }
 .native-batch-label code {
   display: inline;
+  font: 11px/1.8 var(--mono);
 }
 .native-batch-proof {
   padding: 20px 25px;

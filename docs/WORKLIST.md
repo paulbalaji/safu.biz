@@ -23,6 +23,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Security and performance remain feature-level criteria throughout current
       work; this scheduled pass does not defer those checks.
 
+- [ ] Close the first internal audit findings before broader feature expansion.
+      Worker cancellation must roll back admission writes/alarms and promptly
+      release aborted body-read slots; focused fixes await independent review and
+      delivery. Reject direction/format controls in imported display labels and
+      escape filenames without modifying raw source or transaction bytes. Require
+      official Safe runtime attestation in CLI simulation/execution and bind mined
+      transaction identity plus canonical block before reporting inclusion. Bound
+      CLI RPC response bytes before JSON/ABI decoding. Measure maximum-signature
+      recovery responsiveness and decoded-value Tab/accessibility behavior before
+      choosing further changes. No P0/P1 was found in these scoped internal
+      reviews; this does not complete the comprehensive audit or external review.
+
 - [ ] Replace repeated handwritten API client and CLI definitions with a
       versioned API-spec generation pipeline after the retained milestone. Evaluate
       [Cloudflare Forge](https://github.com/cloudflare/forge) and its
@@ -106,8 +118,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       tests, repository checks and 14 Chromium/WebKit contexts with exact keyboard
       selection, compact saved-contact labels, unchanged bounded reads and no
       wallet/external calls. Existing boolean, array identity and observed-token
-      displays remain specialized. Protected CI, integration after the durable
-      retained configuration, deployment and live verification remain pending.
+      displays remain specialized. The release integrates the same App changes
+      onto the durable retained configuration. Protected CI, deployment and live
+      verification remain pending. Measure sequential keyboard navigation and
+      exact accessible value text as a separate accessibility follow-up.
 - [x] Make expanded transaction details substantially denser: aligned label/value
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
