@@ -676,6 +676,36 @@ async function runViewport(width: number) {
     "Nested disclosure does not collapse the transaction",
   );
   assert.equal(await tab.getByTestId("review-to").isVisible(), true);
+  if (width >= 1280) {
+    const openedRaw = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+    const openedDetails = await transferRow.getByTestId("activity-calldata-details").boundingBox();
+    const openedMeaning = await transferRow.locator(".safe-activity-meaning").boundingBox();
+    const openedAudit = await transferRow.locator(".transaction-approval-candidates").boundingBox();
+    assert.ok(openedRaw && openedDetails && openedMeaning && openedAudit);
+    assert.ok(
+      Math.abs(openedRaw.x - openedDetails.x) <= 1 &&
+        Math.abs(openedRaw.width - openedDetails.width) <= 1 &&
+        openedRaw.y >=
+          Math.max(openedMeaning.y + openedMeaning.height, openedAudit.y + openedAudit.height) - 1,
+      "Explicitly expanded exact data uses the full desktop card below the meaning and audit",
+    );
+    await dataSummary.focus();
+    await tab.keyboard.press("Enter");
+    const closedRaw = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+    const closedMeaning = await transferRow.locator(".safe-activity-meaning").boundingBox();
+    assert.ok(closedRaw && closedMeaning);
+    assert.ok(
+      Math.abs(closedRaw.x - closedMeaning.x) <= 1 &&
+        Math.abs(closedRaw.width - closedMeaning.width) <= 1,
+      "Closing exact data restores the compact left column",
+    );
+    assert.equal(
+      await dataSummary.evaluate((element) => element.ownerDocument.activeElement === element),
+      true,
+      "The raw-data summary retains keyboard focus when its width changes",
+    );
+    await tab.keyboard.press("Enter");
+  }
   assert.deepEqual(
     await transferRow.locator(".transaction-fields .signed-fields dt").allTextContents(),
     [
