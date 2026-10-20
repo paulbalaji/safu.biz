@@ -11,7 +11,10 @@ const started = Date.parse("2026-10-17T00:00:00Z");
 const scope = (index = 1) => ({ chainId: 1, safe: numberToHex(index, { size: 20 }) });
 const expiresAt = (time: number) => new Date(time).toISOString();
 const signal = () => new AbortController().signal;
-function fixture(cleanup?: RetainedImportCleanup) {
+function fixture(
+  cleanup?: RetainedImportCleanup,
+  afterPersistence?: (phase: "write" | "alarm") => void,
+) {
   let saved: unknown;
   let now = started;
   let alarmAt: number | undefined;
@@ -31,9 +34,11 @@ function fixture(cleanup?: RetainedImportCleanup) {
           read: async () => structuredClone(next),
           write: async (value) => {
             next = structuredClone(value);
+            afterPersistence?.("write");
           },
           alarm: async (at) => {
             nextAlarm = at;
+            afterPersistence?.("alarm");
           },
         });
         saved = next;
@@ -328,6 +333,37 @@ describe("retained import fixed global admission", () => {
     await refused;
     expect(write).not.toHaveBeenCalled();
     expect(alarm).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["write", false],
+    ["write", true],
+    ["alarm", false],
+    ["alarm", true],
+  ] as const)("rolls back a cancelled reservation during %s (renewal=%s)", async (phase, renew) => {
+    const abort = new AbortController();
+    let armed = false;
+    const f = fixture(undefined, (completed) => {
+      if (armed && completed === phase) abort.abort();
+    });
+    if (renew) await f.reserve(1, started + 1000);
+    const before = f.saved();
+    const alarmBefore = f.alarm();
+    armed = true;
+    const response = await f.controller().fetch(
+      new Request(
+        request("/internal/reservations", {
+          scope: scope(),
+          expiresAt: expiresAt(started + LIMITS.ttlMs),
+        }),
+        { signal: abort.signal },
+      ),
+    );
+    expect(response.status).toBe(408);
+    // The HTTP deadline can settle before its transaction; serialize behind it.
+    await f.storage.atomic(async () => {});
+    expect(f.saved()).toEqual(before);
+    expect(f.alarm()).toBe(alarmBefore);
   });
 
   it("keeps internal HTTP payloads bounded and aborts a stalled body", async () => {
