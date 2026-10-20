@@ -1156,7 +1156,7 @@ function ScopedSafeActivity({
                                   open={selectedOwner !== undefined || undefined}
                                 >
                                   <summary>
-                                    Imported signature details
+                                    Imported signatures
                                     <span className="disclosure-meta">
                                       <span className="badge">{approvals?.size} unverified</span>
                                     </span>
