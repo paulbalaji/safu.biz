@@ -3,14 +3,31 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The next UI release extends the existing compact argument renderer to function
-directory candidates, batch previews and scalar explanation fallbacks. Exact
-address/bytes disclosures and saved labels now share the same typography and
-spacing; specialized boolean, address-array and observed-token displays remain.
+The latest UI rollout is [PR #117](https://github.com/paulbalaji/safu.biz/pull/117),
+main `89c6f6e1f158e2140d2da3c2bd4c8368e2fd237a`, Worker
+`56e6f42c-41bb-4b01-b728-8d573383627e`. Function-directory candidates, batch previews
+and scalar explanation fallbacks share the compact argument renderer. Exact
+address/bytes disclosures and saved labels use consistent typography and spacing;
+specialized boolean, address-array and observed-token displays remain.
+
 The qualified App candidate passed 1,243 tests, repository checks and fourteen
-Chromium/WebKit contexts with exact keyboard selection, unchanged bounded reads
-and no wallet/external calls. It is integrated onto the durable retained-config
-base; protected CI, deployment and live verification remain separate gates.
+Chromium/WebKit contexts with exact keyboard selection and unchanged bounded reads.
+The complete App smoke also passed after its candidate-summary selector was scoped
+to direct children, preserving all assertions. All sixteen PR/main checks passed
+in 396/292 seconds; the PR duration includes one failed-job retry after a V8
+internal-check crash, with the failed evidence retained. All 174 App/core artifacts
+matched the qualified build. Both origins served all 57 exact assets; live
+Chromium/WebKit switching passed after one response-read failure was
+preserved and the unchanged probe repeated. Protected readback confirmed 100%
+deployment, unchanged identities for all three retained namespaces, 250 ms CPU,
+standard usage, private Alchemy and no publisher. Exact retained capture, proposal
+and observation evidence survived. No wallet or external browser calls occurred.
+
+The next service change cancels unfinished request-body reads when their parent
+request aborts and rolls back admission ledger/alarm changes when cancellation is
+observed inside the storage transaction. Focused regressions, all 1,358 service
+tests, repository checks and the full build passed; independent source reviews
+passed. Protected CI, deployment and live verification remain separate gates.
 
 The retained-import backend is active from qualified main `787c634`, first as
 Worker `adb2492c-f34b-419b-b6be-30f6221aa459` and then same-source redeploy
@@ -27,11 +44,13 @@ The durable configuration declares all three SQLite classes and self-bindings.
 Its guard runs after builds/cache restoration and immediately before prebuilt
 deployment. Repository checks, 1,352 service tests and 26 guard controls passed;
 all sixteen checks at the reviewed candidate `7006dfb` passed in 292 seconds.
-Final exact-main checks and default-config equivalence remain release gates before
-ordinary deployments resume. Physical wallets, public-chain execution, publication
-and complete independent indexing remain separate.
+All sixteen exact-main checks for durable configuration `34098c7` passed in 296
+seconds. A fresh flag-free service build matched all 233 activated artifacts and
+the exact enabled configuration. Protected readback preserved all three namespace
+identities, so ordinary guarded deployments resumed. Physical wallets, public-chain
+execution, publication and complete independent indexing remain separate.
 
-The latest recorded UI rollout is [PR #115](https://github.com/paulbalaji/safu.biz/pull/115),
+The preceding UI rollout is [PR #115](https://github.com/paulbalaji/safu.biz/pull/115),
 source `787c634ed929c77ed8e9693a00898d9e946b7ba0`, Worker
 `5302bd62-4313-40e5-bec2-0bd263ae2572`. Administrative intents share compact named
 address/value disclosures and selectable exact text. Owner replacement describes

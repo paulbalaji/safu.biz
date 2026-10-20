@@ -24,9 +24,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       work; this scheduled pass does not defer those checks.
 
 - [ ] Close the first internal audit findings before broader feature expansion.
-      Worker cancellation must roll back admission writes/alarms and promptly
-      release aborted body-read slots; focused fixes await independent review and
-      delivery. Reject direction/format controls in imported display labels and
+      Worker cancellation fixes roll back admission writes/alarms and promptly
+      release aborted body-read slots; focused tests, all 1,358 service tests and
+      independent source reviews passed, with protected delivery still pending.
+      Reject direction/format controls in imported display labels and
       escape filenames without modifying raw source or transaction bytes. Require
       official Safe runtime attestation in CLI simulation/execution and bind mined
       transaction identity plus canonical block before reporting inclusion. Bound
@@ -34,6 +35,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       recovery responsiveness and decoded-value Tab/accessibility behavior before
       choosing further changes. No P0/P1 was found in these scoped internal
       reviews; this does not complete the comprehensive audit or external review.
+      The Unicode candidate remains held until unreadable bookmark storage and
+      recovery are safe; it must not overwrite previously accepted records.
+      Pinned Viem already enforces a streamed 10 MiB limit, so the initial claim
+      of unbounded CLI response allocation was withdrawn. The narrower explicit
+      ceiling, cancellation and redirect hardening has measured refusal controls.
 
 - [ ] Replace repeated handwritten API client and CLI definitions with a
       versioned API-spec generation pipeline after the retained milestone. Evaluate
@@ -113,15 +119,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       selectable exact monospace values, borderless bytes controls and consistent evidence chevrons.
       Preserve candidate ambiguity, full bytes and provenance. PR #110 deployed the
       shared renderer after keyboard disclosure and exact-selection qualification.
-- [ ] Finish shared decoded values in directory candidates, batch previews and
+- [x] Finish shared decoded values in directory candidates, batch previews and
       scalar explanation fallbacks. Local candidate `9c3a833` passes 1,243 App
       tests, repository checks and 14 Chromium/WebKit contexts with exact keyboard
       selection, compact saved-contact labels, unchanged bounded reads and no
       wallet/external calls. Existing boolean, array identity and observed-token
-      displays remain specialized. The release integrates the same App changes
-      onto the durable retained configuration. Protected CI, deployment and live
-      verification remain pending. Measure sequential keyboard navigation and
-      exact accessible value text as a separate accessibility follow-up.
+      displays remain specialized. PR #117 deployed main `89c6f6e`, Worker
+      `56e6f42c-41bb-4b01-b728-8d573383627e`, after all sixteen PR/main checks,
+      exact-build/static verification, protected namespace/settings readback,
+      live two-engine switching and exact retained-evidence persistence.
+- [ ] Measure sequential keyboard navigation and exact accessible value text for
+      decoded values before changing focus-to-select behavior or accessibility
+      labels. Preserve exact selectable values and zero added wallet/API work.
 - [x] Make expanded transaction details substantially denser: aligned label/value
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
