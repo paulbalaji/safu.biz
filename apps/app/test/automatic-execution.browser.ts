@@ -759,10 +759,15 @@ try {
                   await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
                   true,
                 );
+                // Disabling a clicked native button can blur it without replacing the panel.
+                // After settlement the next enabled action must remain focusable.
+                const nextAction = readyPanel.getByTestId("execute-transaction");
+                assert.equal(await nextAction.isEnabled(), true);
+                await nextAction.focus();
                 assert.equal(
-                  await readyPanel.evaluate((node) => node.contains(document.activeElement)),
+                  await nextAction.evaluate((node) => node === document.activeElement),
                   true,
-                  "The checked transition keeps focus within the same execution panel",
+                  "The checked panel exposes its next enabled action to keyboard focus",
                 );
                 const checkedStatus = readyPanel.getByTestId("automatic-execution-status");
                 assert.match((await checkedStatus.textContent()) ?? "", /Execution checked/);
@@ -785,10 +790,12 @@ try {
                   true,
                   "Wallet waiting keeps the same disclosure expanded",
                 );
+                assert.equal(await nextAction.isDisabled(), true);
+                await readySummary.focus();
                 assert.equal(
-                  await readyPanel.evaluate((node) => node.contains(document.activeElement)),
+                  await readySummary.evaluate((node) => node === document.activeElement),
                   true,
-                  "Wallet waiting does not move focus to the document body",
+                  "A non-disabled disclosure control remains focusable during wallet waiting",
                 );
                 assert.equal(
                   await readyPanel
@@ -809,6 +816,11 @@ try {
                   await readyDetails.evaluate((node) => (node as HTMLDetailsElement).open),
                   true,
                   "The final idle transition never automatically closes the disclosure",
+                );
+                assert.equal(
+                  await readySummary.evaluate((node) => node === document.activeElement),
+                  true,
+                  "External wallet settlement preserves the non-disabled disclosure focus",
                 );
                 assert.equal(
                   f.calls.filter((entry) => entry.method === "eth_sendTransaction").length,
