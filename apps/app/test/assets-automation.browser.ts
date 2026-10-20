@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Browser, type Page } from "playwright";
+import { chromium, webkit, type Browser, type Page, type Route } from "playwright";
 import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
 import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
@@ -1036,8 +1036,68 @@ try {
                 16,
               );
               assert.equal(fixture.maximum(), 2);
-              await page.getByTestId("more-token-suggestions").click();
-              await page.getByTestId("more-token-suggestions").click();
+              const continuation = page.getByTestId("more-token-suggestions");
+              const focusTarget = page.locator("#tracked-token-heading");
+              const continuationResponse = page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return (
+                  url.pathname === "/api/token-discovery" &&
+                  url.searchParams.get("pageKey") === "second" &&
+                  response.status() === 200
+                );
+              });
+              await continuation.focus();
+              await page.keyboard.press("Enter");
+              await continuationResponse;
+              await page.waitForFunction(
+                () =>
+                  document
+                    .querySelector("[data-testid=token-discovery]")
+                    ?.getAttribute("aria-busy") === "false",
+              );
+              await frames(page);
+              assert.equal(await focusTarget.isVisible(), true);
+              assert.equal(
+                await focusTarget.evaluate((element) => element === document.activeElement),
+                true,
+                "Keyboard continuation retains a visible named destination after status hides",
+              );
+              const heldContinuation = gate();
+              const continuationStarted = gate();
+              const continuationPattern = "**/api/token-discovery?**";
+              const holdContinuation = async (route: Route) => {
+                continuationStarted.release();
+                await heldContinuation.promise;
+                await route.fallback();
+              };
+              await page.route(continuationPattern, holdContinuation);
+              try {
+                await continuation.focus();
+                await page.keyboard.press("Enter");
+                await fixtureDeadline(continuationStarted.promise, "Continuation did not start");
+                const forwardTab =
+                  engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+                await page.keyboard.press(forwardTab);
+                const refresh = page.getByRole("button", { name: "Refresh assets", exact: true });
+                assert.equal(
+                  await refresh.evaluate((element) => element === document.activeElement),
+                  true,
+                  "Keyboard users can leave the pending discovery destination",
+                );
+                heldContinuation.release();
+                await page
+                  .getByText("Search limit reached. Refresh to start a new search.")
+                  .waitFor();
+                await frames(page);
+                assert.equal(
+                  await refresh.evaluate((element) => element === document.activeElement),
+                  true,
+                  "Completing discovery never steals focus back after the user moves elsewhere",
+                );
+              } finally {
+                heldContinuation.release();
+                await page.unroute(continuationPattern, holdContinuation);
+              }
               await page
                 .getByText("Search limit reached. Refresh to start a new search.")
                 .waitFor();
@@ -1374,7 +1434,8 @@ try {
               path: resolve(output, `${engine}-prices-discovery-busy-failed-320.png`),
               fullPage: true,
             });
-            await retry.click();
+            await retry.focus();
+            await page.keyboard.press("Enter");
             await page.getByTestId("portfolio-usd-value").filter({ hasText: "$23.08" }).waitFor();
             await page
               .getByText("Partial value · more assets may be available", { exact: true })
@@ -1414,6 +1475,81 @@ try {
               }),
             );
             await frames(page);
+            const discoveryFocus = page.locator("#tracked-token-heading");
+            assert.equal(await discoveryFocus.isVisible(), true);
+            assert.equal(
+              await discoveryFocus.evaluate((element) => element === document.activeElement),
+              true,
+              "Successful keyboard retry retains a visible named destination after status hides",
+            );
+            const retryFocusGeometry = await discoveryFocus.evaluate((element) => {
+              const bounds = element.getBoundingClientRect();
+              const focusedRect: unknown = bounds.toJSON();
+              const nav = document.querySelector(".account-navigation");
+              const navBounds = nav?.getBoundingClientRect();
+              const navRect: unknown = navBounds?.toJSON() ?? null;
+              const viewport = window.visualViewport;
+              const center = {
+                x: bounds.left + bounds.width / 2,
+                y: bounds.top + bounds.height / 2,
+              };
+              const hit = document.elementFromPoint(center.x, center.y);
+              return {
+                focused: element === document.activeElement,
+                focusedRect,
+                navRect,
+                innerWidth,
+                innerHeight,
+                scrollX,
+                scrollY,
+                devicePixelRatio,
+                fullyInsideViewport:
+                  bounds.width > 0 &&
+                  bounds.height > 0 &&
+                  bounds.left >= (viewport?.offsetLeft ?? 0) &&
+                  bounds.right <= (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) &&
+                  bounds.top >= (viewport?.offsetTop ?? 0) &&
+                  bounds.bottom <= (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight),
+                fullyAboveNav: navBounds !== undefined && bounds.bottom <= navBounds.top,
+                visualViewport: viewport
+                  ? {
+                      width: viewport.width,
+                      height: viewport.height,
+                      offsetLeft: viewport.offsetLeft,
+                      offsetTop: viewport.offsetTop,
+                      pageLeft: viewport.pageLeft,
+                      pageTop: viewport.pageTop,
+                      scale: viewport.scale,
+                    }
+                  : null,
+                center: {
+                  ...center,
+                  hit: hit
+                    ? {
+                        tag: hit.tagName,
+                        testId: hit.getAttribute("data-testid"),
+                        ownedByFocusTarget: element.contains(hit),
+                        ownedByNav: nav?.contains(hit) ?? false,
+                      }
+                    : null,
+                },
+              };
+            });
+            assert.equal(
+              retryFocusGeometry.fullyInsideViewport,
+              true,
+              "The complete retry focus heading remains inside the visual viewport",
+            );
+            assert.equal(
+              retryFocusGeometry.fullyAboveNav,
+              true,
+              "The complete retry focus heading remains above the fixed mobile navigation",
+            );
+            assert.equal(
+              retryFocusGeometry.center.hit?.ownedByFocusTarget,
+              true,
+              "The focused heading owns its visible center hit target",
+            );
             const discovery = fixture
               .reads()
               .filter((entry) => entry.path === "/api/token-discovery");
@@ -1470,7 +1606,12 @@ try {
               path: resolve(output, `${engine}-prices-discovery-busy-recovered-1280.png`),
               fullPage: true,
             });
-            results.push({ engine, mode: "prices-discovery-busy", requests: fixture.reads() });
+            results.push({
+              engine,
+              mode: "prices-discovery-busy",
+              requests: fixture.reads(),
+              retryFocusGeometry,
+            });
           } finally {
             fixture.release();
             await fixture.context.close();

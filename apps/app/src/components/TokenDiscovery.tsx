@@ -16,6 +16,7 @@ interface Props {
   disabled: boolean;
   onCandidates(candidates: TokenDiscoveryPage["candidates"]): void;
   onCoverage(coverage: AssetDiscoveryCoverage): void;
+  onFocusResults(): void;
   revision: string;
   visible: boolean;
 }
@@ -58,6 +59,7 @@ function ScopedTokenDiscovery({
   disabled,
   onCandidates,
   onCoverage,
+  onFocusResults,
   revision: assetsRevision,
   visible,
 }: Props) {
@@ -68,7 +70,6 @@ function ScopedTokenDiscovery({
   const [error, setError] = useState<{ message: string; retryable: boolean }>();
   const [attempts, setAttempts] = useState(0);
   const [repeatedCursor, setRepeatedCursor] = useState(false);
-  const heading = useRef<HTMLParagraphElement>(null);
   const continuation = useRef<HTMLButtonElement>(null);
   const control = useRef<AbortController | undefined>(undefined);
   const revision = useRef(0);
@@ -130,6 +131,9 @@ function ScopedTokenDiscovery({
     control.current = request;
     const token = ++revision.current;
     started.current += 1;
+    // Move owned focus before disabling the continuation; the live status can
+    // become empty and hidden when this request settles.
+    if (document.activeElement === continuation.current) onFocusResults();
     setAttempts(started.current);
     lastQuery.current = query;
     setPending(true);
@@ -142,7 +146,6 @@ function ScopedTokenDiscovery({
       if (request.signal.aborted || token !== revision.current) return;
       if (result.chainId !== safe.chainId || result.safe !== safe.safe)
         throw new AppError("The assets do not match this Safe. Refresh and try again.");
-      if (document.activeElement === continuation.current) heading.current?.focus();
       setError(undefined);
       seen.current.push(query.pageKey ?? "");
       setRepeatedCursor(result.nextPageKey !== null && seen.current.includes(result.nextPageKey));
@@ -150,7 +153,6 @@ function ScopedTokenDiscovery({
       setPages((current) => (query.pageKey === undefined ? [result] : [...current, result]));
     } catch (failure) {
       if (!request.signal.aborted && token === revision.current) {
-        if (document.activeElement === continuation.current) heading.current?.focus();
         setError({
           message:
             failure instanceof AppError
@@ -175,19 +177,13 @@ function ScopedTokenDiscovery({
     control.current = undefined;
     setPending(false);
     setCancelled(true);
-    heading.current?.focus();
+    onFocusResults();
   }
 
   return (
     <div className="token-discovery" data-testid="token-discovery" aria-busy={pending}>
       <div className="token-discovery-controls">
-        <p
-          role="status"
-          data-testid="token-discovery-status"
-          className="field-note"
-          ref={heading}
-          tabIndex={-1}
-        >
+        <p role="status" data-testid="token-discovery-status" className="field-note">
           {pending ? (
             <LoadingPlaceholder label="Finding assets" shape="line" />
           ) : cancelled ? (

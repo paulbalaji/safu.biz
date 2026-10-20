@@ -103,6 +103,7 @@ describe("token suggestion boundary", () => {
         disabled={false}
         onCandidates={unexpected}
         onCoverage={unexpected}
+        onFocusResults={unexpected}
         revision="0:0"
         visible
       />,

@@ -62,7 +62,9 @@ the component's existing context fence passes. Small files use no scheduling
 timer. Default validator callers, exports and execution preparation retain their
 existing scheduling.
 
-The same six-context fixture and payloads produced these single local observations:
+The refused payload puts the wrong-owner signature first; it does not establish
+worst-position refusal latency. The same six-context fixture and payloads produced
+these single local observations:
 
 | Entries | Action  | Chromium DOM settlement | WebKit DOM settlement | Chromium largest frame gap | WebKit largest frame gap |
 | ------- | ------- | ----------------------: | --------------------: | -------------------------: | -----------------------: |
@@ -92,4 +94,11 @@ in that case. Process telemetry stopped before the large memory rise; the killer
 remains unconfirmed. A redundant context-wide clock reinstallation was found in
 peer setup and corrected, with internal phase markers and unchanged two-tab/case
 assertions. This establishes a fixture ownership correction, not an OOM-cause or
-capacity fix. Protected CI and runtime release remain separate gates.
+capacity fix. The corrected PR and exact-main heads subsequently passed all
+sixteen checks in 282/300 seconds without retries on those heads. PR #131 shipped
+main `520778e`, Worker `ab35c8fb-7cf3-494c-8159-44821502805e`, after the
+qualified outputs matched the exact-main build. Both-origin exact assets,
+protected settings, original retained-data continuity and two-engine ordinary
+Safe switching passed live. Those readbacks establish installation and ordinary
+inspection, not production approval-import latency. The remaining 61 ms local
+gap, queued-pointer latency and physical-device behavior remain unqualified.
