@@ -1,17 +1,23 @@
 .overview-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
-  gap: 16px;
+  gap: var(--space-4);
   align-items: start;
 }
 .overview-workspace .overview-holdings,
-.overview-pending {
+.overview-pending,
+.overview-portfolio {
   margin: 0;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
-  background: var(--paper);
+  background: var(--surface-1);
+}
+.overview-portfolio {
+  grid-column: 1;
+  grid-row: 1;
+  background: var(--surface-overview);
 }
 .overview-holdings .tracked-token-surface {
   margin-top: 0;
@@ -19,15 +25,6 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-}
-.overview-portfolio {
-  margin: 0;
-  grid-column: 1;
-  grid-row: 1;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  padding: 16px;
-  background: var(--surface-overview);
 }
 .overview-workspace .overview-holdings {
   grid-column: 1;
@@ -38,7 +35,7 @@
   grid-row: 1 / span 2;
 }
 .overview-portfolio-value {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   font-size: clamp(30px, 3.2vw, 46px);
   line-height: 1.15;
   letter-spacing: -0.04em;
@@ -47,121 +44,125 @@
 }
 .overview-portfolio-note,
 .overview-section-note,
-.overview-pending-empty p,
 .overview-queue-context {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+.overview-section-note {
+  margin-top: var(--space-1);
 }
 .overview-portfolio-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
 }
 .overview-portfolio-actions .button {
-  min-height: 44px;
-  padding: 9px 14px;
-  gap: 6px;
-  font-size: 13px;
+  padding-inline: var(--space-3);
+  font-size: var(--text-sm);
 }
 .overview-native-balance {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
-}
-.overview-workspace .tracked-token-heading h2,
-.overview-section-heading h2 {
-  margin: 0;
-  font-size: 18px;
 }
 .overview-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-3);
 }
-.overview-count {
-  margin-left: 6px;
-  font-size: 12px;
-  padding: 3px 6px;
-  background: var(--surface-overview);
-  border-radius: var(--radius-chip);
-  vertical-align: middle;
+.overview-section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-lg);
 }
+/* Loading skeleton count (App.tsx) until it adopts `.badge`. */
+
+/* Pending rows compose `.tx-row`; the anchor owns hover, focus and the divider. */
 .overview-pending-list {
-  margin-top: 12px;
-  margin-inline: -6px;
+  display: grid;
+  margin: var(--space-3) calc(-1 * var(--space-3)) 0;
 }
 .overview-pending-row {
   position: relative;
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 10px;
-  min-height: 64px;
-  padding: 12px 8px;
+  display: block;
   border-radius: var(--radius-control);
-  text-decoration: none;
   color: inherit;
+  text-decoration: none;
   transition: background 120ms ease;
 }
 .overview-pending-row + .overview-pending-row::before {
   content: "";
   position: absolute;
-  inset: 0 8px auto;
-  border-top: 1px solid var(--line);
+  inset: 0 var(--space-3) auto;
+  border-top: 1px solid var(--border-subtle);
 }
 .overview-pending-row:hover,
 .overview-pending-row:focus-visible {
   background: var(--surface-hover-soft);
 }
-.overview-pending-nonce,
-.overview-pending-meaning {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+.overview-pending-row:is(:hover, :focus-visible)::before,
+.overview-pending-row:is(:hover, :focus-visible) + .overview-pending-row::before {
+  border-top-color: transparent;
+}
+.overview-pending-row > .tx-row {
+  grid-template-columns: 56px minmax(0, 1fr) fit-content(50%) 16px;
+  column-gap: var(--space-3);
+  grid-template-areas:
+    "nonce title amount chevron"
+    "nonce context context chevron"
+    "nonce meta meta chevron";
+  row-gap: var(--space-1);
+  padding-inline: var(--space-3);
+}
+.overview-pending-row .tx-row-nonce {
   min-width: 0;
+  grid-area: nonce;
+  align-self: start;
 }
-.overview-pending-row strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-.overview-pending-row span {
-  overflow-wrap: anywhere;
-}
-.overview-pending-meaning > span {
-  font-size: 13px;
+.overview-pending-row .tx-row-nonce > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .overview-pending-headline {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 10px;
+  grid-area: title;
 }
 .overview-pending-amount {
+  grid-area: amount;
+  justify-self: end;
   display: inline-flex;
-  min-width: 0;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  text-align: right;
+  gap: var(--space-2);
+  min-width: 0;
+  font: var(--text-sm) / var(--leading-tight) var(--mono);
   font-variant-numeric: tabular-nums lining-nums;
+  text-align: right;
 }
 .overview-pending-amount > span {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-.overview-pending-meaning > .overview-pending-context {
+.overview-pending-context {
+  grid-area: context;
   display: flex;
   align-items: baseline;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
 }
 .overview-counterparty-role,
 .overview-pending-context > .contact-provenance {
   flex-shrink: 0;
+  color: var(--muted);
 }
 .overview-counterparty-identity {
   min-width: 0;
@@ -169,59 +170,49 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.overview-pending-row small {
-  color: var(--muted);
-  font-size: 12px;
+.overview-pending-row .tx-row-meta {
+  grid-area: meta;
 }
-.overview-pending-empty strong {
-  font-size: 13px;
-  font-weight: 500;
+.overview-pending-row .tx-row > .ui-icon {
+  grid-area: chevron;
+  color: var(--muted);
+}
+.overview-pending-empty {
+  margin-top: var(--space-3);
+}
+.overview-pending-empty p {
+  margin: 0;
 }
 .overview-queue-context {
   overflow-wrap: anywhere;
 }
-.overview-pending-empty {
-  padding: 26px 0;
-}
 .overview-queue-link {
-  margin-top: 18px;
-  font-size: 13px;
+  min-height: var(--target);
+}
+.overview-holdings .tracked-token-table {
+  margin-top: var(--space-2);
 }
 .overview-all-assets {
-  margin-top: 12px;
-  font-size: 12px;
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
 }
 .overview-all-assets a {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: inherit;
 }
-.overview-workspace .tracked-token-table {
-  margin-top: 10px;
+.overview-import-complete {
+  margin-block: 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
-.overview-workspace .tracked-token-table td {
-  padding-block: 3px;
-}
-.overview-workspace .tracked-token-table .button {
-  min-height: 44px;
-  padding: 7px 9px;
-  font-size: 12px;
-}
-.overview-workspace .tracked-token-details-trigger {
-  font-size: 12px;
-}
-.overview-workspace .tracked-token-identity {
-  gap: 3px;
+.overview-import-complete p {
+  margin: 0;
 }
 @media (max-width: 1100px) {
   .overview-workspace {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-  .overview-portfolio {
-    grid-column: 1;
-    grid-row: 1;
   }
   .overview-pending {
     grid-column: 1;
@@ -231,137 +222,44 @@
     grid-column: 1;
     grid-row: 3;
   }
-  .overview-pending-list {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    margin-inline: 0;
-  }
-  .overview-pending-row {
-    grid-template-columns: 1fr 16px;
-    padding: 12px;
-    border: 1px solid var(--line);
-  }
-  .overview-pending-headline {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .overview-pending-amount {
-    justify-content: flex-start;
-    text-align: left;
-  }
-  .overview-pending-row + .overview-pending-row::before {
-    display: none;
-  }
-  .overview-pending-nonce {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    align-items: center;
-  }
 }
-@media (max-width: 600px) {
+@media (max-width: 620px) {
+  .overview-pending .overview-pending-empty {
+    margin-top: var(--space-2);
+    padding: var(--space-3);
+  }
+  .overview-workspace {
+    gap: var(--space-2);
+  }
   .overview-workspace .overview-holdings,
-  .overview-pending {
-    padding: 14px;
-  }
+  .overview-pending,
   .overview-portfolio {
-    padding: 16px 14px;
+    padding: var(--space-3);
   }
-  .overview-native-balance {
-    margin-left: 0;
-    width: 100%;
+  .overview-portfolio-actions {
+    column-gap: var(--space-1);
+    margin-top: var(--space-3);
+  }
+  .overview-portfolio-actions .button {
+    padding-inline: var(--space-2);
   }
   .overview-pending-list {
-    display: block;
-    margin-inline: -6px;
-  }
-  .overview-pending-row {
-    grid-template-columns: 44px minmax(0, 1fr) 16px;
-    gap: 8px;
-    padding: 10px 8px;
-    border: 0;
-  }
-  .overview-pending-headline {
-    grid-template-columns: minmax(0, 1fr) fit-content(65%);
-    column-gap: 8px;
-  }
-  .overview-pending-amount {
-    text-align: right;
+    margin-inline: calc(-1 * var(--space-2));
   }
   .overview-pending-row + .overview-pending-row::before {
-    display: block;
+    inset-inline: var(--space-2);
   }
-  .overview-pending-nonce {
-    grid-column: auto;
-    flex-direction: column;
-    align-items: start;
+  .overview-pending-row > .tx-row {
+    grid-template-columns: 44px minmax(0, 1fr) fit-content(50%) 16px;
+    column-gap: var(--space-2);
+    padding-inline: var(--space-2);
   }
-}
-
-.overview-workspace .tracked-token-balance {
-  font-size: 13px;
-}
-.overview-workspace .tracked-token-fiat {
-  font-size: 12px;
-}
-
-@media (max-width: 480px) {
-  .overview-workspace .tracked-token-balance {
-    font-size: 12px;
+  .overview-workspace :is(a, button) {
+    scroll-margin-block: 88px;
   }
-}
-
-.overview-import-complete {
-  margin-block: 0 10px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.overview-import-complete p {
-  margin: 0;
 }
 @media (max-width: 600px) {
   .overview-workspace .tracked-token-table tbody > tr:nth-child(n + 7) {
     display: none;
-  }
-}
-@media (max-width: 600px) {
-  .overview-workspace a,
-  .overview-workspace button {
-    scroll-margin-block: 88px;
-  }
-}
-
-@media (max-width: 620px) {
-  .overview-workspace {
-    gap: 8px;
-  }
-  .overview-portfolio {
-    padding: 12px;
-  }
-  .overview-portfolio-value {
-    margin-top: 6px;
-  }
-  .overview-portfolio-actions {
-    margin-top: 10px;
-  }
-  .overview-portfolio-actions .button {
-    min-height: 44px;
-    padding-inline: 8px;
-  }
-  .overview-native-balance {
-    width: auto;
-    margin-left: auto;
-  }
-  .overview-workspace .overview-holdings,
-  .overview-pending {
-    padding: 12px;
-  }
-  .overview-pending-row {
-    padding-block: 8px;
-  }
-  .overview-queue-link {
-    margin-top: 10px;
-  }
-  .overview-import-complete {
-    margin-bottom: 4px;
   }
 }

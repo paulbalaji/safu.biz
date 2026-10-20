@@ -1,6 +1,5 @@
 import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useRef } from "react";
-import "./ReviewExitDialog.css";
 
 export function ReviewExitDialog({ onStay, onLeave }: { onStay(): void; onLeave(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -24,7 +23,7 @@ export function ReviewExitDialog({ onStay, onLeave }: { onStay(): void; onLeave(
     <dialog
       {...backdrop}
       ref={dialog}
-      className="review-exit-dialog"
+      className="dialog review-exit-dialog"
       data-testid="review-exit-dialog"
       aria-labelledby="review-exit-heading"
       aria-describedby="review-exit-description"
@@ -33,13 +32,17 @@ export function ReviewExitDialog({ onStay, onLeave }: { onStay(): void; onLeave(
         stay();
       }}
     >
-      <h2 id="review-exit-heading">Leave this review?</h2>
-      <p id="review-exit-description">
-        Leaving clears the approvals collected here. Stay to download them first, or leave and clear
-        this review.
-      </p>
-      <p>A download request does not confirm the file was saved.</p>
-      <div className="review-exit-actions">
+      <div className="dialog-header">
+        <h2 id="review-exit-heading">Leave this review?</h2>
+      </div>
+      <div className="dialog-body">
+        <p id="review-exit-description">
+          Leaving clears the approvals collected here. Stay to download them first, or leave and
+          clear this review.
+        </p>
+        <p>A download request does not confirm the file was saved.</p>
+      </div>
+      <div className="dialog-footer dialog-actions">
         <button
           type="button"
           className="button button-light"

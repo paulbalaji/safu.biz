@@ -129,10 +129,9 @@ export function SafeActivityDetails({
           </p>
         )}
       </div>
-      {audit}
       <details className="safe-activity-transaction-data" data-testid="activity-transaction-data">
         <summary>Transaction data</summary>
-        <dl className="safe-activity-details-context">
+        <dl className="facts safe-activity-details-context">
           <div>
             <dt>Chain ID</dt>
             <dd data-testid="activity-details-chain">
@@ -175,6 +174,7 @@ export function SafeActivityDetails({
         </dl>
         <TransactionFields proposal={proposal} showDelegateWarning={false} />
       </details>
+      {audit}
     </div>
   );
 }

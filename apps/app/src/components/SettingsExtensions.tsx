@@ -75,7 +75,7 @@ export function SettingsExtensions({
       <div className="section-heading">
         <h3>Execution extensions</h3>
         <button
-          className="text-button"
+          className="icon-button"
           type="button"
           disabled={!active || pending}
           aria-label="Refresh execution extensions"
@@ -95,7 +95,7 @@ export function SettingsExtensions({
         </p>
       )}
       {observed && (
-        <dl className="extension-fields">
+        <dl className="facts extension-fields">
           <div>
             <dt>Transaction guard</dt>
             <dd>{addressField(observed.guard)}</dd>
@@ -112,7 +112,7 @@ export function SettingsExtensions({
               ) : observed.modules.addresses.length === 0 && !observed.modules.continuation ? (
                 "None observed"
               ) : (
-                <details>
+                <details className="disclosure">
                   <summary>
                     {observed.modules.addresses.length} shown
                     {observed.modules.continuation ? "; more reported" : ""}
@@ -143,7 +143,7 @@ export function SettingsExtensions({
         </p>
       )}
       {observation && (
-        <details className="extension-observation">
+        <details className="disclosure extension-observation">
           <summary>Observation details{observed?.status === "partial" ? " · Partial" : ""}</summary>
           <p>Reported-version layout; runtime identity has not been checked.</p>
           {observation.reportedVersion && <p>Reports Safe {observation.reportedVersion}.</p>}

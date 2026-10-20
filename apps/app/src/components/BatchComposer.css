@@ -1,5 +1,5 @@
+/* Batch composer inside .flow-surface: rounded action rows with one tool column. */
 .batch-composer {
-  padding: 22px;
   min-width: 0;
 }
 .batch-toolbar {
@@ -7,294 +7,173 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--space-3) var(--space-4);
 }
 .batch-toolbar h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
 }
 .batch-toolbar h2 span {
   color: var(--muted);
-  font: 12px var(--mono);
+  font: var(--text-xs) var(--mono);
+}
+.batch-toolbar .field-note {
+  margin-top: var(--space-1);
 }
 .batch-import {
   position: relative;
-  cursor: pointer;
   overflow: hidden;
+  cursor: pointer;
 }
 .batch-import input {
   position: absolute;
   inset: 0;
+  width: 100%;
   opacity: 0;
   cursor: pointer;
-  width: 100%;
 }
 .batch-import:focus-within {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .batch-announcement:empty {
   display: none;
 }
-.batch-action-list {
-  margin: 12px 0;
+.native-payment-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 var(--space-2);
+  padding: 0;
+  list-style: none;
 }
-.batch-action-list > li {
-  padding: 16px 0;
+.native-payment-list > li {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
 }
 .batch-row-heading {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .batch-row-heading strong {
+  font-size: var(--text-sm);
+  font-weight: 500;
   white-space: nowrap;
-  font-size: 12px;
 }
 .batch-row-heading select {
-  margin-left: auto;
   width: auto;
   max-width: 65%;
-  padding: 8px;
-  font-size: 12px;
+  min-height: var(--target);
+  margin-left: auto;
+  padding-block: 0;
 }
-.batch-row-tools {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-top: 8px;
+.native-payment-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--space-3);
 }
-.batch-row-tools button {
-  font-size: 11px;
-  min-height: 32px;
+.native-payment-fields > div {
+  min-width: 0;
+}
+.batch-composer .native-payment-fields label {
+  display: block;
+  margin: 0 0 var(--space-2);
 }
 .batch-row-summary {
+  display: grid;
+  gap: var(--space-1);
   width: 100%;
+  min-height: var(--target);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
   text-align: left;
-  border: 1px solid var(--line);
-  background: transparent;
-  padding: 12px;
-  cursor: pointer;
+}
+.batch-row-summary:hover:not(:disabled) {
+  background: var(--surface-hover);
 }
 .batch-row-summary span,
 .batch-row-summary small {
-  display: block;
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
   overflow-wrap: anywhere;
-  font-family: var(--mono);
 }
 .batch-row-summary small {
-  margin-block: 8px;
+  color: var(--muted);
 }
 .batch-row-summary b {
-  font-size: 11px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.batch-row-tools {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin-top: var(--space-1);
+}
+.batch-row-tools .text-button {
+  min-height: var(--target);
+  color: var(--muted);
+}
+.batch-row-tools .batch-row-remove {
+  color: var(--text-remove);
 }
 .batch-focused-editor {
   min-width: 0;
-  border: 1px solid var(--line);
-  padding: 16px;
-  margin-top: 12px;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+.batch-focused-editor legend {
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 .batch-focused-editor .contract-form {
+  max-width: none;
+  margin: 0;
   padding: 0;
-  background: transparent;
   border: 0;
+  background: transparent;
 }
-.batch-focused-editor > label,
-.batch-source label,
-.batch-action-raw label {
-  display: block;
-  margin: 14px 0 8px;
-  font-size: 12px;
-}
-.batch-focused-editor input,
-.batch-focused-editor textarea,
-.batch-source textarea,
-.batch-action-raw textarea {
-  width: 100%;
-  min-width: 0;
+.batch-composer > .text-button {
+  min-height: var(--target);
 }
 .batch-source {
-  border-top: 1px solid var(--line);
-  padding-block: 16px;
-  margin-top: 18px;
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
   overflow-wrap: anywhere;
 }
-.batch-source p {
-  font-size: 12px;
+.batch-source > p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
 }
 .batch-source textarea {
-  font-family: var(--mono);
-  font-size: 11px;
-}
-.batch-action-raw {
-  margin-top: 12px;
-  width: 100%;
-}
-.batch-action-raw dd {
-  margin-left: 0;
-  overflow-wrap: anywhere;
-}
-.native-batch-review-list code {
-  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
 }
 @media (max-width: 600px) {
-  .batch-composer {
-    padding: 16px;
+  .native-payment-list > li {
+    padding: var(--space-3);
   }
-  .batch-action-list .native-payment-fields {
+  .native-payment-fields {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
   }
   .batch-row-tools {
-    gap: 12px;
+    justify-content: space-between;
+    gap: 0 var(--space-2);
   }
   .batch-focused-editor {
-    padding: 12px;
+    padding: var(--space-3);
   }
   .batch-toolbar .button {
     width: 100%;
-    justify-content: center;
-  }
-}
-/* Batch rows override the native-only form's generous inherited row spacing. */
-.batch-composer .batch-action-list {
-  margin-block: 8px;
-}
-.batch-composer .batch-action-list > li {
-  padding-block: 12px;
-}
-.batch-composer .native-payment-fields {
-  gap: 12px;
-}
-.batch-composer .native-payment-fields label {
-  margin-bottom: 6px;
-  font-size: 11px;
-}
-.batch-composer .native-payment-fields input {
-  padding-block: 10px;
-}
-.batch-composer .batch-row-summary {
-  padding: 10px;
-}
-.batch-composer .batch-row-summary small {
-  font-size: 10px;
-  letter-spacing: normal;
-}
-.batch-composer .batch-row-summary span {
-  font-size: 11px;
-  letter-spacing: normal;
-}
-.native-batch-review .native-batch-review-list > li {
-  display: block;
-  padding: 0;
-}
-.batch-review-action {
-  margin: 0;
-}
-.batch-review-action > summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  cursor: pointer;
-  list-style: none;
-}
-.batch-review-action > summary::after {
-  content: "+";
-  flex-shrink: 0;
-  color: var(--muted);
-}
-.batch-review-action[open] > summary::after {
-  content: "−";
-}
-.batch-review-action > summary::-webkit-details-marker {
-  display: none;
-}
-.batch-review-meaning {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-.batch-review-meaning strong {
-  font-size: 12px;
-}
-.batch-review-meaning code {
-  font: 11px var(--mono);
-}
-.batch-review-amount {
-  text-align: right;
-  font: 12px var(--mono);
-  max-width: 45%;
-  overflow-wrap: anywhere;
-}
-.batch-review-action-details {
-  padding: 6px 0 16px 24px;
-  overflow-wrap: anywhere;
-}
-.batch-review-action-details > code {
-  display: block;
-}
-.batch-review-action-details .native-batch-label {
-  display: block;
-  margin-block: 8px;
-}
-@media (max-width: 600px) {
-  .batch-review-action > summary {
-    gap: 8px;
-  }
-  .batch-review-amount {
-    max-width: 44%;
-    font-size: 10px;
-  }
-  .batch-review-meaning strong {
-    font-size: 11px;
-  }
-  .batch-review-action-details {
-    padding-left: 0;
-  }
-}
-/* Native review rules load later; keep the mixed summaries compact regardless of module order. */
-.native-batch-review .batch-review-meaning strong {
-  margin: 0;
-  font: 600 12px/1.4 var(--sans);
-}
-.native-batch-review .batch-review-meaning code {
-  margin: 0;
-  font: 11px/1.4 var(--mono);
-}
-.native-batch-review .batch-review-action > summary {
-  padding-block: 10px;
-}
-.batch-critical-warning {
-  color: var(--text-warning-strong);
-  font-size: 10px;
-  line-height: 1.4;
-}
-@media (max-width: 600px) {
-  .native-batch-review .batch-review-action > summary {
-    display: grid;
-    grid-template-columns: 14px minmax(0, 1fr) 12px;
-    gap: 5px 8px;
-  }
-  .batch-review-action > summary .native-batch-position {
-    grid-column: 1;
-    grid-row: 1 / 3;
-  }
-  .batch-review-action > summary .batch-review-meaning {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .batch-review-action > summary .batch-review-amount {
-    grid-column: 2;
-    grid-row: 2;
-    max-width: none;
-    text-align: left;
-    font-size: 11px;
-  }
-  .native-batch-review .batch-review-action > summary::after {
-    grid-column: 3;
-    grid-row: 1;
   }
 }

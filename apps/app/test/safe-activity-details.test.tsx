@@ -67,9 +67,8 @@ describe("offline imported calldata details", () => {
       '<details class="explanation-candidates explanation-decoding-information">',
     );
     expect(markup).toContain("<summary>Decoding information</summary>");
-    expect(markup).toContain(
-      '<details class="safe-activity-transaction-data" data-testid="activity-transaction-data">',
-    );
+    expect(markup).toContain('data-testid="activity-transaction-data"');
+    expect(markup).toContain("<summary>Transaction data</summary>");
     expect(markup).not.toContain('class="explanation-icon"');
     expect(markup).not.toContain('class="explanation-footnote"');
     for (const [field, value] of Object.entries(proposal.transaction)) {
@@ -96,7 +95,7 @@ describe("offline imported calldata details", () => {
     expect(JSON.stringify(proposal)).toBe(original);
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it("keeps one exact disclosure after the semantic warning and supplied audit in DOM order", () => {
+  it("keeps one exact disclosure between meaning and the supplied audit in DOM order", () => {
     const proposal = make(transfer, 1);
     const before = JSON.stringify(proposal);
     const fetcher = vi.spyOn(globalThis, "fetch");
@@ -113,8 +112,8 @@ describe("offline imported calldata details", () => {
     const raw = markup.indexOf('data-testid="activity-transaction-data"');
     expect(meaning).toBeGreaterThan(-1);
     expect(warning).toBeGreaterThan(meaning);
-    expect(audit).toBeGreaterThan(warning);
-    expect(raw).toBeGreaterThan(audit);
+    expect(raw).toBeGreaterThan(warning);
+    expect(audit).toBeGreaterThan(raw);
     expect(markup.match(/data-testid="activity-transaction-data"/g)).toHaveLength(1);
     expect(markup.match(/data-testid="review-data"/g)).toHaveLength(1);
     expect(markup.match(/class="transaction-copy-value"/g)).toHaveLength(9);

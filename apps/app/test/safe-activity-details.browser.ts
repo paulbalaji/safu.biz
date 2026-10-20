@@ -74,7 +74,7 @@ function batch(packed: string): Hex {
   return `0x8d80ff0a${word(32)}${word(packed.length / 2)}${packed.padEnd(Math.ceil(packed.length / 64) * 64, "0")}`;
 }
 const transfer = make(transferData, 7);
-const approval = make(`0x095ea7b3${addressWord}${word(7)}`, 8);
+const approval = make(`0x095ea7b3${addressWord}${word(7)}`, 10);
 const maximumUint = ((1n << 256n) - 1n).toString();
 const native = createProposal({
   chainId: 31337,
@@ -506,6 +506,22 @@ async function runViewport(width: number) {
   const queueUrl = tab.url();
   const transferSummary = transferRow.getByTestId("toggle-activity-summary");
   assert.equal(await transferRow.locator(".safe-activity-nonce > span").innerText(), "#7");
+  const ordinaryNonceFits = await Promise.all(
+    [transfer, approval].map(async (proposal) => {
+      const nonce = rowFor(proposal).locator(".safe-activity-nonce > span");
+      assert.equal(await nonce.textContent(), `#${proposal.transaction.nonce}`);
+      return nonce.evaluate(
+        (element) =>
+          element.scrollWidth <= element.clientWidth + 1 &&
+          element.scrollHeight <= element.clientHeight + 1,
+      );
+    }),
+  );
+  assert.deepEqual(
+    ordinaryNonceFits,
+    [true, true],
+    "Ordinary #7 and #10 remain completely visible",
+  );
   await transferSummary.locator(".safe-activity-kind").click();
   assert.equal(
     await transferButton.getAttribute("aria-expanded"),
@@ -551,28 +567,46 @@ async function runViewport(width: number) {
   const approvalsBox = await transferRow.locator(".transaction-approval-candidates").boundingBox();
   const rawBox = await transferRow.getByTestId("activity-transaction-data").boundingBox();
   assert.ok(detailsBox && meaningBox && approvalsBox && rawBox);
-  assert.ok(
-    Math.abs(rawBox.x - detailsBox.x) <= 1 &&
-      Math.abs(rawBox.width - detailsBox.width) <= 1 &&
-      rawBox.y >=
-        Math.max(meaningBox.y + meaningBox.height, approvalsBox.y + approvalsBox.height) - 1,
-    "Raw transaction data spans the full detail width below meaning and audit",
-  );
+  for (const box of [meaningBox, rawBox, approvalsBox]) {
+    assert.ok(
+      box.x >= detailsBox.x - 1 && box.x + box.width <= detailsBox.x + detailsBox.width + 1,
+      "Meaning, raw data and audit stay inside the expanded transaction",
+    );
+  }
   if (width >= 1280) {
+    assert.ok(
+      Math.abs(rawBox.x - meaningBox.x) <= 1 &&
+        Math.abs(rawBox.width - meaningBox.width) <= 1 &&
+        rawBox.y >= meaningBox.y + meaningBox.height - 1,
+      "Meaning and raw transaction data form the desktop left column",
+    );
     assert.ok(
       approvalsBox.x >= meaningBox.x + meaningBox.width - 1 &&
         Math.abs(approvalsBox.y - meaningBox.y) <= 1,
-      "Meaning and approvals share the desktop row above raw data",
+      "Audit evidence uses the desktop right column beside meaning and raw data",
     );
   } else {
     assert.ok(
-      approvalsBox.y >= meaningBox.y + meaningBox.height - 1,
-      "Mobile audit follows meaning in natural document order",
+      rawBox.y >= meaningBox.y + meaningBox.height - 1 &&
+        approvalsBox.y >= rawBox.y + rawBox.height - 1,
+      "Narrow layouts follow the natural meaning, raw data and audit order",
     );
   }
   const importedDetails = transferRow.locator(".transaction-candidate-details");
   const importedDetailsSummary = importedDetails.locator(":scope > summary");
+  const auditRail = transferRow.locator(".transaction-approval-candidates");
   assert.equal(await importedDetails.getAttribute("open"), null);
+  await dataSummary.focus();
+  await tab.keyboard.press("Tab");
+  assert.equal(
+    await auditRail.evaluate(
+      (element) =>
+        element.ownerDocument.activeElement !== null &&
+        element.contains(element.ownerDocument.activeElement),
+    ),
+    true,
+    "Tab moves from Transaction data into the audit rail in document order",
+  );
   await importedDetailsSummary.focus();
   await tab.keyboard.press("Enter");
   assert.equal(await importedDetails.getAttribute("open"), "");
@@ -599,19 +633,31 @@ async function runViewport(width: number) {
   ]);
   const openRailBox = await transferRow.locator(".transaction-approval-candidates").boundingBox();
   const followingRawBox = await transferRow.getByTestId("activity-transaction-data").boundingBox();
-  assert.ok(
-    openRailBox && followingRawBox && followingRawBox.y >= openRailBox.y + openRailBox.height - 1,
-    "Expanded approval evidence pushes raw data below the audit without overlap",
-  );
+  const openMeaningBox = await transferRow.locator(".safe-activity-meaning").boundingBox();
+  assert.ok(openRailBox && followingRawBox && openMeaningBox);
+  if (width >= 1280)
+    assert.ok(
+      Math.abs(followingRawBox.x - openMeaningBox.x) <= 1 &&
+        Math.abs(followingRawBox.width - openMeaningBox.width) <= 1 &&
+        followingRawBox.y >= openMeaningBox.y + openMeaningBox.height - 1 &&
+        openRailBox.x >= openMeaningBox.x + openMeaningBox.width - 1,
+      "Expanded audit evidence remains in the right column beside the left raw-data stack",
+    );
+  else
+    assert.ok(
+      openRailBox.y >= followingRawBox.y + followingRawBox.height - 1,
+      "Expanded audit evidence follows raw data without overlap on narrow layouts",
+    );
   await tab.keyboard.press("Space");
   await importedDetailsSummary.focus();
   await tab.keyboard.press("Enter");
   assert.equal(await importedDetails.getAttribute("open"), null);
-  await tab.keyboard.press("Tab");
   assert.equal(
-    await dataSummary.evaluate((element) => element.ownerDocument.activeElement === element),
+    await importedDetailsSummary.evaluate(
+      (element) => element.ownerDocument.activeElement === element,
+    ),
     true,
-    "Tab moves from the final audit disclosure to Transaction data in document order",
+    "Closing the audit disclosure keeps keyboard focus on its summary",
   );
   await tab.screenshot({
     path: resolve(reportDirectory, `compact-transfer-${width}.png`),
@@ -630,6 +676,36 @@ async function runViewport(width: number) {
     "Nested disclosure does not collapse the transaction",
   );
   assert.equal(await tab.getByTestId("review-to").isVisible(), true);
+  if (width >= 1280) {
+    const openedRaw = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+    const openedDetails = await transferRow.getByTestId("activity-calldata-details").boundingBox();
+    const openedMeaning = await transferRow.locator(".safe-activity-meaning").boundingBox();
+    const openedAudit = await transferRow.locator(".transaction-approval-candidates").boundingBox();
+    assert.ok(openedRaw && openedDetails && openedMeaning && openedAudit);
+    assert.ok(
+      Math.abs(openedRaw.x - openedDetails.x) <= 1 &&
+        Math.abs(openedRaw.width - openedDetails.width) <= 1 &&
+        openedRaw.y >=
+          Math.max(openedMeaning.y + openedMeaning.height, openedAudit.y + openedAudit.height) - 1,
+      "Explicitly expanded exact data uses the full desktop card below the meaning and audit",
+    );
+    await dataSummary.focus();
+    await tab.keyboard.press("Enter");
+    const closedRaw = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+    const closedMeaning = await transferRow.locator(".safe-activity-meaning").boundingBox();
+    assert.ok(closedRaw && closedMeaning);
+    assert.ok(
+      Math.abs(closedRaw.x - closedMeaning.x) <= 1 &&
+        Math.abs(closedRaw.width - closedMeaning.width) <= 1,
+      "Closing exact data restores the compact left column",
+    );
+    assert.equal(
+      await dataSummary.evaluate((element) => element.ownerDocument.activeElement === element),
+      true,
+      "The raw-data summary retains keyboard focus when its width changes",
+    );
+    await tab.keyboard.press("Enter");
+  }
   assert.deepEqual(
     await transferRow.locator(".transaction-fields .signed-fields dt").allTextContents(),
     [
@@ -779,6 +855,27 @@ async function runViewport(width: number) {
   await rowFor(native).getByTestId("toggle-activity-details").click();
   await revealActivityData(tab);
   const maximumFields = await assertExactFieldGrid(tab, native);
+  const maximumNonce = rowFor(native).locator(".safe-activity-nonce > span");
+  assert.equal(await maximumNonce.textContent(), `#${native.transaction.nonce}`);
+  assert.equal(
+    await rowFor(native)
+      .getByRole("link", { name: `#${native.transaction.nonce}`, exact: true })
+      .count(),
+    1,
+    "The full nonce remains the link's accessible identity",
+  );
+  const maximumNonceGeometry = await maximumNonce.evaluate((element) => ({
+    width: element.getBoundingClientRect().width,
+    oneLine: element.scrollHeight <= element.clientHeight + 1,
+    clipped: element.scrollWidth > element.clientWidth,
+    whitespace: getComputedStyle(element).whiteSpace,
+    overflow: getComputedStyle(element).textOverflow,
+  }));
+  assert.ok(maximumNonceGeometry.width <= 56, "The nonce stays within its current column");
+  assert.equal(maximumNonceGeometry.oneLine, true);
+  assert.equal(maximumNonceGeometry.clipped, true);
+  assert.equal(maximumNonceGeometry.whitespace, "nowrap");
+  assert.equal(maximumNonceGeometry.overflow, "ellipsis");
   if (width === 320 || width === 390)
     await tab.screenshot({
       path: resolve(reportDirectory, `maximum-fields-${width}.png`),
@@ -1032,6 +1129,7 @@ async function runViewport(width: number) {
     oneExpandedRow: true,
     nestedLookupControls: 0,
     exactFieldDensity: density,
+    nonceSummary: { ordinaryNonceFits, maximum: maximumNonceGeometry },
     signedFieldCases: {
       maximum: maximumFields,
       mixed: mixedFields,
@@ -1293,9 +1391,27 @@ async function runEnrichmentViewport(width: number) {
       true,
       "Exact evidence identifiers retain whole-value selection and the monospace font",
     );
+    const evidenceOverflow = await tab.evaluate(() => ({
+      viewport: innerWidth,
+      scroll: document.documentElement.scrollWidth,
+      outside: Array.from(document.querySelectorAll("*"))
+        .filter((element) => element.getBoundingClientRect().right > innerWidth + 1)
+        .slice(-12)
+        .map((element) => ({
+          tag: element.tagName,
+          class: element.getAttribute("class"),
+          right: element.getBoundingClientRect().right,
+          width: element.getBoundingClientRect().width,
+        })),
+    }));
+    if (evidenceOverflow.scroll > evidenceOverflow.viewport + 1)
+      await tab.screenshot({
+        path: resolve(reportDirectory, `overflow-evidence-${width}-${expectedTarget}.png`),
+        fullPage: true,
+      });
     assert.ok(
-      (await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1,
-      "Expanded evidence stays inside the viewport",
+      evidenceOverflow.scroll <= evidenceOverflow.viewport + 1,
+      `Expanded evidence stays inside the viewport: ${JSON.stringify(evidenceOverflow)}`,
     );
     await tab.keyboard.press("Enter");
     assert.equal(await evidence.getAttribute("open"), null);

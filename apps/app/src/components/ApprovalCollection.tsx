@@ -206,20 +206,10 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         data-owner={owner}
         data-current-owner={current ? String(member) : undefined}
       >
-        <div>
+        <div className="collection-owner-identity">
           <code>{owner}</code>
-          {props.connectedOwner === owner && (
-            <span className="collection-connected-marker" data-testid="connected-owner">
-              Connected wallet
-            </span>
-          )}
-          {member && (
-            <span className="collection-owner-status" data-testid="owner-approval-status">
-              {entry ? "Approval collected" : "Not collected here"}
-            </span>
-          )}
           {entry && (
-            <span>
+            <span className="collection-owner-source">
               {own ? "Signed in this tab" : "Imported approval"}
               {current
                 ? member
@@ -229,6 +219,23 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
             </span>
           )}
         </div>
+        {(props.connectedOwner === owner || member) && (
+          <div className="collection-owner-badges">
+            {props.connectedOwner === owner && (
+              <span className="badge" data-testid="connected-owner">
+                Connected wallet
+              </span>
+            )}
+            {member && (
+              <span
+                className={`badge${entry ? " badge-positive" : ""}`}
+                data-testid="owner-approval-status"
+              >
+                {entry ? "Approval collected" : "Not collected here"}
+              </span>
+            )}
+          </div>
+        )}
         {entry && !own && (
           <button
             type="button"
@@ -245,16 +252,13 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   }
 
   return (
-    <section className="approval-collection" aria-labelledby="approval-collection-heading">
+    <section className="approval-collection panel" aria-labelledby="approval-collection-heading">
       <div className="collection-heading">
-        <div>
-          <p className="eyebrow">OWNER APPROVALS</p>
-          <h2 id="approval-collection-heading">
-            {quorumCollected ? "Approval files" : "Collect approvals"}
-          </h2>
-        </div>
+        <h2 id="approval-collection-heading">
+          {quorumCollected ? "Approval files" : "Collect approvals"}
+        </h2>
         <span
-          className="collection-count"
+          className="collection-count badge badge-mono"
           role="group"
           aria-label={
             available
@@ -317,7 +321,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
       </p>
       <details
-        className="collection-manage"
+        className="disclosure collection-manage"
         data-testid="collection-manage"
         open={!props.compact || expanded}
         onToggle={(event) => setExpanded(event.currentTarget.open)}
@@ -355,7 +359,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         </div>
         {current && (
           <details
-            className="collection-roster"
+            className="disclosure collection-roster"
             data-testid="owner-checklist"
             open={rosterExpanded}
             onToggle={(event) => setRosterExpanded(event.currentTarget.open)}
@@ -408,6 +412,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           onClick={() => void exportApprovals("approvals")}
         >
           Approval files only
+          <Icon name="arrowDown" />
         </button>
         <p>
           Includes this transaction and checked current-owner approvals. Download before leaving;
@@ -415,7 +420,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         </p>
       </div>
       {combined.length > 0 && (
-        <details className="collection-raw">
+        <details className="disclosure collection-raw" data-testid="collection-raw">
           <summary>View collected signature data</summary>
           {combined.length !== included.length && (
             <p>Raw collection includes signatures excluded from the current-owner export.</p>

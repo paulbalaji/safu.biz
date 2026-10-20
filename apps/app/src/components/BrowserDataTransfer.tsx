@@ -319,7 +319,7 @@ export function BrowserDataTransfer({
       {preview && (
         <div className="browser-data-preview" data-testid="browser-data-preview">
           <h3>Import preview</h3>
-          <dl>
+          <dl className="facts">
             <div>
               <dt>Saved Safes</dt>
               <dd>
@@ -335,7 +335,7 @@ export function BrowserDataTransfer({
           </dl>
           {preview.conflicts.length > 0 && (
             <>
-              <details>
+              <details className="disclosure">
                 <summary>{preview.conflicts.length} name conflicts</summary>
                 <ul>
                   {preview.conflicts.map((conflict) => (

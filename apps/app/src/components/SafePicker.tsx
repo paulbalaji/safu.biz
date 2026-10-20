@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConfiguredChains } from "@safu/core";
 import type { SavedSafe } from "../saved-safes.js";
+import { Icon } from "../Icon.js";
 import { ChainLogo } from "./AssetLogo.js";
 import "./SafePicker.css";
 
@@ -118,137 +119,143 @@ export function SafePicker(props: SafePickerProps) {
       aria-labelledby="safe-picker-title"
       data-testid="safe-picker"
     >
-      <div className="safe-picker-heading">
-        <div>
-          <h2 id="safe-picker-title">Switch Safe</h2>
-        </div>
+      <div className="dialog-header">
+        <h2 id="safe-picker-title">Switch Safe</h2>
         <button
           type="button"
-          className="text-button"
+          className="dialog-close"
           data-testid="close-safe-picker"
+          aria-label="Close Safe picker"
           onClick={cancel}
           autoFocus
         >
-          Close
+          <Icon name="close" size={18} />
         </button>
       </div>
-      {props.warning && (
-        <p className="safe-picker-warning" role="status" data-testid="safe-picker-warning">
-          {props.warning}
-        </p>
-      )}
-      {pending ? (
-        <div className="safe-picker-confirm" data-testid="safe-picker-confirm">
-          <h3>Leave this collection?</h3>
-          <p>
-            Switching to <strong>{pending.name}</strong> clears the approvals collected here. Stay
-            to download them first, or switch and clear this review.
+      <div className="dialog-body">
+        {props.warning && (
+          <p className="safe-picker-warning" role="status" data-testid="safe-picker-warning">
+            {props.warning}
           </p>
-          <span className="safe-picker-account" data-testid="safe-picker-confirm-target">
-            <ChainLogo chainId={pending.chainId} />
-            <span className="safe-picker-description">
-              <small>
-                {props.chains.find((chain) => chain.chainId === pending.chainId)?.name ??
-                  `Chain ${pending.chainId}`}
-              </small>
-              <code>{pending.safe}</code>
+        )}
+        {pending ? (
+          <div className="safe-picker-confirm" data-testid="safe-picker-confirm">
+            <h3>Leave this collection?</h3>
+            <p>
+              Switching to <strong>{pending.name}</strong> clears the approvals collected here. Stay
+              to download them first, or switch and clear this review.
+            </p>
+            <span className="safe-picker-target" data-testid="safe-picker-confirm-target">
+              <ChainLogo chainId={pending.chainId} />
+              <span>
+                <small>
+                  {props.chains.find((chain) => chain.chainId === pending.chainId)?.name ??
+                    `Chain ${pending.chainId}`}
+                </small>
+                <code>{pending.safe}</code>
+              </span>
             </span>
-          </span>
-          <div>
-            <button
-              className="button button-light"
-              type="button"
-              data-testid="stay-on-safe"
-              onClick={cancel}
-              autoFocus
-            >
-              Stay
-            </button>
-            <button
-              className="button button-dark"
-              type="button"
-              data-testid="switch-safe"
-              onClick={() => props.onConfirm(pending.id)}
-            >
-              Switch Safe
-            </button>
-          </div>
-        </div>
-      ) : props.safes.length === 0 ? (
-        <p className="safe-picker-empty">
-          No saved Safes. Import or manage accounts from Your Safes.
-        </p>
-      ) : (
-        <>
-          <div className="safe-picker-search">
-            <label htmlFor="safe-picker-search">Search saved Safes</label>
-            <div className="safe-picker-search-control">
-              <input
-                ref={search}
-                id="safe-picker-search"
-                data-testid="safe-picker-search"
-                type="search"
-                placeholder="Name, network or address"
-                value={query}
-                maxLength={128}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query !== "" && (
-                <button
-                  type="button"
-                  className="text-button"
-                  data-testid="clear-safe-picker-search"
-                  onClick={() => {
-                    setQuery("");
-                    search.current?.focus();
-                  }}
-                >
-                  Clear search
-                </button>
-              )}
+            <div className="safe-picker-confirm-actions">
+              <button
+                className="button button-light"
+                type="button"
+                data-testid="stay-on-safe"
+                onClick={cancel}
+                autoFocus
+              >
+                Stay
+              </button>
+              <button
+                className="button button-dark"
+                type="button"
+                data-testid="switch-safe"
+                onClick={() => props.onConfirm(pending.id)}
+              >
+                Switch Safe
+              </button>
             </div>
           </div>
-          {matching.length === 0 ? (
-            <p className="safe-picker-empty" role="status" data-testid="safe-picker-no-results">
-              No saved Safes match this search.
-            </p>
-          ) : (
-            <ul className="safe-picker-list" aria-label="Saved Safe accounts" tabIndex={0}>
-              {matching.map((saved) => {
-                const current =
-                  saved.chainId === props.currentChainId &&
-                  saved.safe.toLowerCase() === props.currentSafe.toLowerCase();
-                return (
-                  <li key={saved.id}>
-                    <button
-                      type="button"
-                      data-testid="safe-picker-option"
-                      data-safe-id={saved.id}
-                      data-chain-id={saved.chainId}
-                      data-safe-address={saved.safe}
-                      aria-current={current ? "true" : undefined}
-                      onClick={() => {
-                        restoreFocus.current = current;
-                        props.onSelect(saved.id);
-                      }}
-                    >
-                      <span className="safe-picker-account">
-                        <ChainLogo chainId={saved.chainId} />
-                        <span className="safe-picker-description">
-                          <strong>{saved.name}</strong>
-                          <small>{networkName(saved.chainId)}</small>
-                          <code title={saved.safe}>{short(saved.safe)}</code>
+        ) : props.safes.length === 0 ? (
+          <p className="empty-state">No saved Safes. Import or manage accounts from Your Safes.</p>
+        ) : (
+          <>
+            <div className="safe-picker-search">
+              <label htmlFor="safe-picker-search">Search saved Safes</label>
+              <div className="safe-picker-search-control">
+                <input
+                  ref={search}
+                  id="safe-picker-search"
+                  data-testid="safe-picker-search"
+                  type="search"
+                  placeholder="Name, network or address"
+                  value={query}
+                  maxLength={128}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                {query !== "" && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    data-testid="clear-safe-picker-search"
+                    onClick={() => {
+                      setQuery("");
+                      search.current?.focus();
+                    }}
+                  >
+                    Clear search
+                  </button>
+                )}
+              </div>
+            </div>
+            {matching.length === 0 ? (
+              <p className="empty-state" role="status" data-testid="safe-picker-no-results">
+                No saved Safes match this search.
+              </p>
+            ) : (
+              <ul
+                className="option-list safe-picker-list"
+                aria-label="Saved Safe accounts"
+                tabIndex={0}
+              >
+                {matching.map((saved) => {
+                  const current =
+                    saved.chainId === props.currentChainId &&
+                    saved.safe.toLowerCase() === props.currentSafe.toLowerCase();
+                  return (
+                    <li key={saved.id}>
+                      <button
+                        type="button"
+                        className="option-row"
+                        data-testid="safe-picker-option"
+                        data-safe-id={saved.id}
+                        data-chain-id={saved.chainId}
+                        data-safe-address={saved.safe}
+                        aria-current={current ? "true" : undefined}
+                        onClick={() => {
+                          restoreFocus.current = current;
+                          props.onSelect(saved.id);
+                        }}
+                      >
+                        <span className="option-icon">
+                          <ChainLogo chainId={saved.chainId} />
                         </span>
-                      </span>
-                      {current && <span className="safe-picker-current">Current</span>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </>
-      )}
+                        <span>
+                          <strong>{saved.name}</strong>
+                          <small>
+                            {networkName(saved.chainId)} ·{" "}
+                            <code title={saved.safe}>{short(saved.safe)}</code>
+                          </small>
+                        </span>
+                        {current && <span className="badge">Current</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

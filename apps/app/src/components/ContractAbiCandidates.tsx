@@ -272,7 +272,7 @@ function ContractAbiLookup({
       {automatic && directoryFallback && (
         <FunctionSignatureCandidates key={data} data={data} chainId={chainId} automatic />
       )}
-      <details className="explanation-decode-options" data-testid="abi-decode-options">
+      <details className="disclosure explanation-decode-options" data-testid="abi-decode-options">
         <summary ref={optionsSummary}>ABI decode options</summary>
         <div className="explanation-decode-options-body">
           {(!frozenEvidence || implementationEligible) && (
@@ -396,7 +396,7 @@ function ContractAbiLookup({
             </p>
             <ImplementationProvenance result={implementationResult} />
             {implementationResult.decoded.issues.length > 0 && (
-              <details className="contract-abi-source">
+              <details className="disclosure contract-abi-source">
                 <summary>Implementation lookup limits and omitted interpretations</summary>
                 <ul>
                   {implementationResult.decoded.issues.map((issue, index) => (
@@ -424,12 +424,14 @@ function ContractAbiLookup({
             <p className="contract-abi-note">
               Proxy implementations are unresolved. The ABI may describe only proxy administration.
             </p>
-            <details className="contract-abi-source" data-testid="contract-abi-source">
+            <details className="disclosure contract-abi-source" data-testid="contract-abi-source">
               <summary>Source and inspected code</summary>
-              <dl>
+              <dl className="facts">
                 <div>
                   <dt>Chain</dt>
-                  <dd>{result.evidence.chainId}</dd>
+                  <dd>
+                    <code>{result.evidence.chainId}</code>
+                  </dd>
                 </div>
                 <div>
                   <dt>Code address</dt>
@@ -457,7 +459,9 @@ function ContractAbiLookup({
                 </div>
                 <div>
                   <dt>Sourcify match</dt>
-                  <dd>{result.evidence.source.matchId}</dd>
+                  <dd>
+                    <code>{result.evidence.source.matchId}</code>
+                  </dd>
                 </div>
                 <div>
                   <dt>Retrieved</dt>
@@ -476,7 +480,7 @@ function ContractAbiLookup({
               </p>
             </details>
             {result.decoded.issues.length > 0 && (
-              <details className="contract-abi-source">
+              <details className="disclosure contract-abi-source">
                 <summary>Lookup limits and omitted interpretations</summary>
                 <ul>
                   {result.decoded.issues.map((issue, index) => (
@@ -537,7 +541,7 @@ function AbiInterpretations({
                 {inline ? (
                   <div data-testid={`${prefix}-candidate`}>{body}</div>
                 ) : (
-                  <details data-testid={`${prefix}-candidate`}>
+                  <details className="disclosure" data-testid={`${prefix}-candidate`}>
                     <summary>
                       <code>{candidate.signature}</code>
                     </summary>
@@ -615,7 +619,7 @@ function ImplementationProvenance({ result }: { result: ImplementationResult }) 
       : []),
   ];
   return (
-    <details className="contract-abi-source" data-testid="implementation-abi-source">
+    <details className="disclosure contract-abi-source" data-testid="implementation-abi-source">
       <summary>Implementation source and inspected state</summary>
       <p className="contract-abi-note">
         Sourcify ·{" "}
@@ -627,7 +631,7 @@ function ImplementationProvenance({ result }: { result: ImplementationResult }) 
           ? "The observed canonical runtime embeds this implementation and delegates in the signed target’s storage context. Later code, behavior and effects remain unverified."
           : "An observed slot and matching ABI do not verify the target’s routing or execution."}
       </p>
-      <dl>
+      <dl className="facts">
         {fields.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>

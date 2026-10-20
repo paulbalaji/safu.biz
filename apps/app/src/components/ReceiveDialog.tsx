@@ -53,7 +53,7 @@ function ScopedReceiveDialog({ name, safe, chainId, networkName, onCopy, onClose
     <dialog
       {...backdrop}
       ref={dialog}
-      className="receive-dialog"
+      className="dialog receive-dialog"
       data-testid="receive-dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-network-note`}
@@ -62,68 +62,75 @@ function ScopedReceiveDialog({ name, safe, chainId, networkName, onCopy, onClose
         onClose();
       }}
     >
-      <div className="receive-dialog-heading">
+      <div className="dialog-header">
         <h2 id={`${id}-title`}>Receive</h2>
         <button
           type="button"
-          className="text-button"
+          className="dialog-close"
           data-testid="close-receive-dialog"
+          aria-label="Close receive dialog"
           onClick={onClose}
           autoFocus
         >
-          Close
+          <Icon name="close" size={18} />
         </button>
       </div>
-      <div className="receive-dialog-account">
-        <strong>{name}</strong>
-        <span data-testid="receive-network">
-          {networkName} · Chain {chainId}
-        </span>
-      </div>
-      <div className="receive-dialog-qr">
-        <QRCodeSVG
-          value={`ethereum:${safe}@${chainId}`}
-          size={176}
-          level="M"
-          boostLevel={false}
-          marginSize={4}
-          bgColor="#ffffff"
-          fgColor="#183b30"
-          title={`Receive on ${networkName} at ${safe}`}
-          data-testid="receive-qr"
-        />
-      </div>
-      <span className="receive-dialog-address-label">Safe address</span>
-      <code className="receive-dialog-address" data-testid="receive-address">
-        {safe}
-      </code>
-      <p id={`${id}-network-note`} className="receive-dialog-note">
-        Choose {networkName} in the sending wallet. The QR code includes this network.
-      </p>
-      <button
-        type="button"
-        className="button button-dark receive-dialog-copy"
-        data-testid="copy-receive-address"
-        disabled={copyState === "copying"}
-        onClick={() => void copy()}
-      >
-        <Icon name={copyState === "copied" ? "check" : "copy"} />
-        {copyState === "copied" ? "Copied" : copyState === "copying" ? "Copying…" : "Copy address"}
-      </button>
-      {copyState === "copied" && (
-        <p className="receive-dialog-feedback" role="status" data-testid="receive-copy-success">
-          Address copied.
+      <div className="dialog-body">
+        <div className="receive-dialog-account">
+          <strong>{name}</strong>
+          <span data-testid="receive-network">
+            {networkName} · Chain {chainId}
+          </span>
+        </div>
+        <div className="receive-dialog-qr">
+          <QRCodeSVG
+            value={`ethereum:${safe}@${chainId}`}
+            size={176}
+            level="M"
+            boostLevel={false}
+            marginSize={4}
+            bgColor="#ffffff"
+            fgColor="#183b30"
+            title={`Receive on ${networkName} at ${safe}`}
+            data-testid="receive-qr"
+          />
+        </div>
+        <div className="receive-dialog-address">
+          <span>Safe address</span>
+          <code data-testid="receive-address">{safe}</code>
+        </div>
+        <p id={`${id}-network-note`}>
+          Choose {networkName} in the sending wallet. The QR code includes this network.
         </p>
-      )}
-      {copyState === "failed" && (
-        <p
-          className="receive-dialog-feedback error-message"
-          role="alert"
-          data-testid="receive-copy-error"
+        <button
+          type="button"
+          className="button button-dark"
+          data-testid="copy-receive-address"
+          disabled={copyState === "copying"}
+          onClick={() => void copy()}
         >
-          Could not copy this address. Select it above and copy manually.
-        </p>
-      )}
+          <Icon name={copyState === "copied" ? "check" : "copy"} />
+          {copyState === "copied"
+            ? "Copied"
+            : copyState === "copying"
+              ? "Copying…"
+              : "Copy address"}
+        </button>
+        {copyState === "copied" && (
+          <p className="receive-dialog-feedback" role="status" data-testid="receive-copy-success">
+            Address copied.
+          </p>
+        )}
+        {copyState === "failed" && (
+          <p
+            className="receive-dialog-feedback error-message"
+            role="alert"
+            data-testid="receive-copy-error"
+          >
+            Could not copy this address. Select it above and copy manually.
+          </p>
+        )}
+      </div>
     </dialog>
   );
 }

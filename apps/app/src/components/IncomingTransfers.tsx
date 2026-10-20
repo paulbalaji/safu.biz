@@ -333,7 +333,10 @@ export function IncomingTransfersView({
         {hideRows ? compactStatus : status}
       </p>
       {page && (
-        <details className="incoming-transfer-details" data-testid="incoming-source-details">
+        <details
+          className="disclosure incoming-transfer-details"
+          data-testid="incoming-source-details"
+        >
           <summary>{hideRows ? "Source" : "Source observation"}</summary>
           {hideRows && status && <p>{status}</p>}
           <p>

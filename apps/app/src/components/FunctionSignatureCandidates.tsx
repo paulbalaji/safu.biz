@@ -85,7 +85,10 @@ export function FunctionSignatureCandidates({
 
   return (
     <div className="function-lookup" data-testid="function-lookup">
-      <details className="explanation-decode-options" data-testid="function-decode-options">
+      <details
+        className="disclosure explanation-decode-options"
+        data-testid="function-decode-options"
+      >
         <summary>Function decode options</summary>
         <div className="explanation-decode-options-body">
           <div className="function-lookup-actions">
@@ -144,9 +147,9 @@ export function FunctionSignatureCandidates({
               <ol className="function-lookup-candidates">
                 {result.candidates.map((candidate) => (
                   <li key={candidate.signature}>
-                    <details data-testid="function-candidate">
+                    <details className="disclosure" data-testid="function-candidate">
                       <summary>
-                        <code>{candidate.signature}</code>
+                        <code className="mono-value">{candidate.signature}</code>
                       </summary>
                       {candidate.arguments.length === 0 ? (
                         <p className="function-lookup-note">No arguments</p>
@@ -174,7 +177,7 @@ export function FunctionSignatureCandidates({
               </ol>
             )}
             {result.issues.length > 0 && (
-              <details className="function-lookup-issues">
+              <details className="disclosure function-lookup-issues">
                 <summary>Lookup limits and omitted interpretations</summary>
                 <ul>
                   {result.issues.map((issue) => (

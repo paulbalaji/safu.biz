@@ -144,7 +144,7 @@ export function Contacts({
       <div className="contacts-list-heading">
         <div>
           <h2>Saved contacts</h2>
-          <span className="muted">
+          <span className="badge badge-mono">
             {contacts.length} of {MAX_CONTACTS_PER_CHAIN}
           </span>
         </div>
@@ -158,14 +158,14 @@ export function Contacts({
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <div className="contacts-list-surface">
-        {matching.length === 0 ? (
-          <p className="contacts-empty" data-testid="contacts-empty">
-            {contacts.length === 0
-              ? "No contacts saved on this chain."
-              : "No contacts match this search."}
-          </p>
-        ) : (
+      {matching.length === 0 ? (
+        <p className="empty-state" data-testid="contacts-empty">
+          {contacts.length === 0
+            ? "No contacts saved on this chain."
+            : "No contacts match this search."}
+        </p>
+      ) : (
+        <div className="contacts-list-surface">
           <ul className="contacts-list">
             {matching.map((contact) => (
               <li key={contact.address} data-testid="contact-row">
@@ -211,8 +211,8 @@ export function Contacts({
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

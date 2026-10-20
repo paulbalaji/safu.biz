@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useContacts } from "../contacts-context.js";
 import { useDialogBackdrop } from "../use-dialog-backdrop.js";
+import { Icon } from "../Icon.js";
 import "./Contacts.css";
 
 const MAX_RESULTS = 8;
@@ -86,7 +87,7 @@ function ContactPicker({
     <dialog
       {...backdrop}
       ref={dialog}
-      className="contact-picker"
+      className="dialog"
       data-testid="contact-picker"
       aria-labelledby="contact-picker-heading"
       onCancel={(event) => {
@@ -94,60 +95,72 @@ function ContactPicker({
         onClose();
       }}
     >
-      <div className="contact-picker-heading">
-        <div>
-          <h2 id="contact-picker-heading">Choose contact</h2>
-          <span>
-            {networkName ?? `Chain ${chainId}`} · Chain {chainId}
-          </span>
-        </div>
-        <button type="button" className="text-button" onClick={onClose}>
-          Close
+      <div className="dialog-header">
+        <h2 id="contact-picker-heading">Choose contact</h2>
+        <button
+          type="button"
+          className="dialog-close"
+          aria-label="Close contact picker"
+          onClick={onClose}
+        >
+          <Icon name="close" size={18} />
         </button>
       </div>
-      <label htmlFor="contact-picker-search">Search contacts</label>
-      <input
-        ref={search}
-        id="contact-picker-search"
-        data-testid="contact-picker-search"
-        type="search"
-        value={query}
-        maxLength={128}
-        placeholder="Name or address"
-        autoComplete="off"
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      {contacts.length === 0 ? (
-        <p className="contact-picker-empty" data-testid="contact-picker-empty">
-          No contacts on this chain. Add them from the Contacts account page, or enter an address
-          manually.
+      <div className="dialog-body">
+        <p>
+          {networkName ?? `Chain ${chainId}`} · Chain {chainId}
         </p>
-      ) : matching.length === 0 ? (
-        <p className="contact-picker-empty" role="status">
-          No contacts match this search.
-        </p>
-      ) : (
-        <ul className="contact-picker-list" aria-label="Matching contacts">
-          {matching.map((contact) => (
-            <li key={contact.address}>
-              <button
-                type="button"
-                data-testid="contact-picker-option"
-                onClick={() => onSelect(contact.address)}
-              >
-                <strong>{contact.name}</strong>
-                <code>{contact.address}</code>
-                <small>
-                  {networkName ?? `Chain ${chainId}`} · Chain {chainId}
-                </small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {matching.length === MAX_RESULTS && contacts.length > MAX_RESULTS && (
-        <p className="field-note">Showing 8 contacts. Refine the search to narrow the list.</p>
-      )}
+        <div className="field">
+          <label htmlFor="contact-picker-search">Search contacts</label>
+          <input
+            ref={search}
+            id="contact-picker-search"
+            data-testid="contact-picker-search"
+            type="search"
+            value={query}
+            maxLength={128}
+            placeholder="Name or address"
+            autoComplete="off"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        {contacts.length === 0 ? (
+          <p className="empty-state" data-testid="contact-picker-empty">
+            No contacts on this chain. Add them from the Contacts account page, or enter an address
+            manually.
+          </p>
+        ) : matching.length === 0 ? (
+          <p className="empty-state" role="status">
+            No contacts match this search.
+          </p>
+        ) : (
+          <ul className="option-list" aria-label="Matching contacts">
+            {matching.map((contact) => (
+              <li key={contact.address}>
+                <button
+                  type="button"
+                  className="option-row"
+                  data-testid="contact-picker-option"
+                  onClick={() => onSelect(contact.address)}
+                >
+                  <span className="option-icon">
+                    <Icon name="contacts" size={18} />
+                  </span>
+                  <span>
+                    <strong>{contact.name}</strong>
+                    <small>
+                      <code>{contact.address}</code>
+                    </small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {matching.length === MAX_RESULTS && contacts.length > MAX_RESULTS && (
+          <p>Showing 8 contacts. Refine the search to narrow the list.</p>
+        )}
+      </div>
     </dialog>
   );
 }

@@ -1,83 +1,50 @@
-.receive-dialog {
-  box-sizing: border-box;
-  width: min(400px, calc(100% - 32px));
-  max-height: calc(100dvh - 32px);
-  padding: 26px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  color: var(--ink);
-}
-.receive-dialog::backdrop {
-  background: var(--overlay);
-}
-.receive-dialog-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.receive-dialog-heading h2 {
-  margin: 0;
-  font-size: 25px;
-  letter-spacing: -0.7px;
-}
 .receive-dialog-account {
   display: grid;
-  gap: 6px;
-  margin-top: 20px;
+  gap: var(--space-1);
   overflow-wrap: anywhere;
 }
 .receive-dialog-account strong {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 500;
+  line-height: var(--leading-tight);
 }
 .receive-dialog-account > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .receive-dialog-qr {
   display: grid;
   place-items: center;
-  margin-block: 20px;
+  padding-block: var(--space-1);
 }
 .receive-dialog-qr svg {
   display: block;
   max-width: 100%;
   height: auto;
-}
-.receive-dialog-address-label {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 11px;
+  border-radius: var(--radius-control);
 }
 .receive-dialog-address {
-  display: block;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+.receive-dialog-address > span {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.receive-dialog-address > code {
   overflow-wrap: anywhere;
   user-select: all;
-  font: 12px/1.8 var(--mono);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
 }
-.receive-dialog-note,
-.receive-dialog-feedback {
-  font-size: 12px;
-  line-height: 1.7;
-}
-.receive-dialog-note {
-  margin: 14px 0 20px;
-  color: var(--muted);
-}
-.receive-dialog .receive-dialog-copy {
-  width: 100%;
-  justify-content: center;
-  gap: 8px;
-}
-.receive-dialog-feedback {
-  margin: 12px 0 0;
+.receive-dialog .receive-dialog-feedback {
+  color: var(--ink);
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
-@media (max-width: 390px) {
-  .receive-dialog {
-    padding: 20px;
-  }
+.receive-dialog .receive-dialog-feedback.error-message {
+  color: var(--text-danger);
 }

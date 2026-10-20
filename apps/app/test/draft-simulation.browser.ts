@@ -153,7 +153,13 @@ async function open(page: Page, proposal: SafeProposal) {
   });
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("draft-simulation").waitFor();
+  await revealDraftOptions(page);
   await settled(page);
+}
+async function revealDraftOptions(page: Page) {
+  const options = page.getByTestId("draft-preview-options");
+  if ((await options.getAttribute("open")) === null)
+    await options.locator(":scope > summary").click();
 }
 try {
   await (["chromium", "webkit"] as const).reduce<Promise<void>>(async (previous, engine) => {
@@ -375,6 +381,15 @@ try {
       });
       assert.equal(await result.locator("details").getAttribute("open"), null);
       await noAuthority();
+      const previewOptions = page.getByTestId("draft-preview-options");
+      await previewOptions.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await previewOptions.getAttribute("open"), null);
+      assert.equal(
+        await result.isVisible(),
+        true,
+        "Collapsing optional controls retains the result",
+      );
       await [1280, 390, 320].reduce<Promise<void>>(async (previousWidth, width) => {
         await previousWidth;
         await page.setViewportSize({ width, height: 900 });
@@ -400,6 +415,7 @@ try {
         report.push({ engine, width, compactHeight: compact.height });
       }, Promise.resolve());
       await page.setViewportSize({ width: 1280, height: 900 });
+      await revealDraftOptions(page);
       await panel.getByLabel("Simulated owner").selectOption(peer);
       assert.equal(await result.count(), 0, "Choosing another owner clears the old preview");
       assert.equal(requests.length, 1, "Selecting an owner never starts a simulation");
@@ -564,12 +580,13 @@ try {
       await beginHeld();
       inspectionState = { ...state, blockNumber: "101", owners: [peer, owner] };
       await page.getByRole("button", { name: "Refresh account check", exact: true }).click();
-      await panel.getByLabel("Simulated owner").waitFor();
       await page.waitForFunction(
         (selected) =>
           document.querySelector<HTMLSelectElement>(".draft-owner select")?.value === selected,
         peer,
       );
+      await revealDraftOptions(page);
+      await panel.getByLabel("Simulated owner").waitFor();
       await finishHeld();
       assert.equal(
         await result.count(),

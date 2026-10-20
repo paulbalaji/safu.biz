@@ -1,81 +1,47 @@
+/* Composes .disclosure, .facts and .badge inside the review preview surface. */
 .draft-simulation {
+  display: grid;
+  gap: var(--space-2);
   min-width: 0;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
 }
-.draft-preview-options > summary {
-  cursor: pointer;
-  min-height: 32px;
-  align-content: center;
-  font-size: 12px;
+.draft-simulation p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+.draft-simulation > p,
+.draft-preview-options > p {
+  color: var(--muted);
 }
 .draft-preview-options > summary[hidden] {
   display: none;
 }
 .draft-preview-options[open] > summary:not([hidden]) {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-1);
 }
-.draft-preview-options > p {
-  color: var(--muted);
-  margin: 8px 0 0;
+.draft-preview-options > :not(summary) + * {
+  margin-top: var(--space-2);
 }
 .draft-simulation-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
 .draft-simulation h2 {
   margin: 0;
-  font-size: 16px;
-}
-.draft-simulation-heading .button {
-  min-width: 0;
-  padding: 9px 12px;
-  font-size: 12px;
-}
-.draft-simulation p,
-.draft-simulation summary,
-.draft-simulation li,
-.draft-queued-assumption {
-  font-size: 12px;
-  line-height: 1.6;
-}
-.draft-simulation > p {
-  color: var(--muted);
-  margin: 8px 0 0;
-}
-.draft-queued-assumption {
-  display: flex;
-  align-items: start;
-  gap: 8px;
-  margin-top: 12px;
-}
-.draft-queued-assumption input {
-  width: auto;
-  min-height: 0;
-  padding: 0;
-  flex: 0 0 auto;
-  margin-top: 3px;
-}
-.draft-simulation-result {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-}
-.draft-simulation-result > span {
-  font-size: 12px;
-  color: var(--muted);
-}
-.draft-simulation-result code {
-  overflow-wrap: anywhere;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
 }
 .draft-owner {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  font-size: 12px;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 .draft-owner-control {
   position: relative;
@@ -85,31 +51,52 @@
 }
 .draft-owner-control > select {
   appearance: none;
-  width: 100%;
-  height: 44px;
-  min-height: 44px;
-  padding: 8px 36px 8px 10px;
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius-control);
-  color: var(--ink);
-  background: var(--input-bg);
-  font: 12px/1.5 var(--mono);
+  height: var(--target);
+  min-height: var(--target);
+  padding: 0 36px 0 var(--space-3);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
 }
 .draft-owner-control > .ui-icon {
   position: absolute;
-  right: 12px;
+  right: var(--space-3);
   top: 50%;
   transform: translateY(-50%);
   pointer-events: none;
 }
-.draft-simulation-result ul {
-  padding-left: 18px;
+.draft-queued-assumption {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
-@media (max-width: 600px) {
-  .draft-simulation {
-    padding: 14px;
-  }
-  .draft-simulation-heading {
-    flex-wrap: wrap;
-  }
+.draft-queued-assumption input {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 0;
+  margin-top: 3px;
+  padding: 0;
+}
+.draft-simulation-result {
+  display: grid;
+  gap: var(--space-1);
+}
+.draft-simulation-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--muted);
+}
+.draft-simulation-result ul {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-5);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+.draft-simulation-result details > p {
+  margin-top: var(--space-2);
+}
+.draft-simulation-result code {
+  overflow-wrap: anywhere;
 }

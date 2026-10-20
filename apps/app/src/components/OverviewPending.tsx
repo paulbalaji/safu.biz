@@ -119,7 +119,7 @@ export function OverviewPending({
     <aside className="overview-pending" aria-labelledby="overview-pending-heading">
       <div className="overview-section-heading">
         <h2 id="overview-pending-heading">
-          Transactions <span className="overview-count">{rows.length}</span>
+          Transactions <span className="badge badge-mono">{rows.length}</span>
         </h2>
       </div>
       {rows.length ? (
@@ -187,26 +187,24 @@ export function OverviewPending({
                     onTransaction(proposal.safeTxHash);
                   }}
                 >
-                  <span className="overview-pending-nonce">
-                    #{proposal.transaction.nonce}
-                    <small className="overview-pending-state">
-                      {nonce === BigInt(safe.nonce)
-                        ? "Next"
-                        : nonce > BigInt(safe.nonce)
-                          ? "Queued"
-                          : "Earlier nonce"}
-                    </small>
-                  </span>
-                  <span className="overview-pending-meaning">
-                    <span className="overview-pending-headline">
-                      <strong>{summary.title}</strong>
-                      {amount && (
-                        <span className="overview-pending-amount">
-                          {amountLogo}
-                          <span>{amount}</span>
-                        </span>
-                      )}
+                  <span className="tx-row">
+                    <span className="tx-row-nonce">
+                      <span>#{proposal.transaction.nonce}</span>
+                      <small className="overview-pending-state">
+                        {nonce === BigInt(safe.nonce)
+                          ? "Next"
+                          : nonce > BigInt(safe.nonce)
+                            ? "Queued"
+                            : "Earlier nonce"}
+                      </small>
                     </span>
+                    <span className="overview-pending-headline tx-row-title">{summary.title}</span>
+                    {amount && (
+                      <span className="overview-pending-amount">
+                        {amountLogo}
+                        <span>{amount}</span>
+                      </span>
+                    )}
                     {context && (
                       <span
                         className="overview-pending-context"
@@ -221,7 +219,7 @@ export function OverviewPending({
                         <span className="sr-only">{contextDescription}</span>
                       </span>
                     )}
-                    <small>
+                    <small className="tx-row-meta">
                       {row.approvalCandidates.length} approval{" "}
                       {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
                       {date.kind !== "unknown" && (
@@ -237,8 +235,8 @@ export function OverviewPending({
                         </>
                       )}
                     </small>
+                    <Icon name="arrowRight" size={16} />
                   </span>
-                  <Icon name="arrowRight" size={16} />
                 </a>
               );
             })}
@@ -250,7 +248,7 @@ export function OverviewPending({
           )}
         </>
       ) : (
-        <div className="overview-pending-empty">
+        <div className="overview-pending-empty empty-state">
           <strong>
             {importing
               ? "Importing transactions…"

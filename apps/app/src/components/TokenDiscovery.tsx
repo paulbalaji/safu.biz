@@ -263,7 +263,7 @@ function ScopedTokenDiscovery({
         <p className="field-note">Search limit reached. Refresh to start a new search.</p>
       )}
       {page && (
-        <details className="token-discovery-source">
+        <details className="disclosure token-discovery-source">
           <summary>Asset sources</summary>
           <p className="field-note">
             Alchemy token index; balances checked onchain. Token labels are unverified.

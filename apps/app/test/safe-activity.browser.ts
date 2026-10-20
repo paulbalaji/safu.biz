@@ -1198,6 +1198,10 @@ try {
             Promise.resolve(),
           );
           if (name === "rejection-current-390") {
+            const approvalManage = page.getByTestId("collection-manage");
+            assert.equal(await approvalManage.getAttribute("open"), null);
+            await approvalManage.locator(":scope > summary").click();
+            assert.equal(await approvalManage.getAttribute("open"), "");
             await page.getByTestId("approval-files").setInputFiles({
               name: "wrong-target.json",
               mimeType: "application/json",
@@ -1499,7 +1503,12 @@ try {
         await page.getByRole("heading", { name: "Collect approvals", exact: true }).count(),
         1,
       );
-      assert.equal(await page.getByTestId("automatic-execution-status").isVisible(), true);
+      assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
+      assert.equal(
+        await page.getByTestId("execution-actions").locator(".execution-refusal").isVisible(),
+        true,
+        "Incomplete approvals keep the execution blocker visible without a duplicate idle status",
+      );
       assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
       assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
       assert.equal(
@@ -1513,7 +1522,8 @@ try {
       assert.match(await page.getByTestId("review-approval-status").innerText(), /1 more/);
       assert.equal(
         await page.getByRole("button", { name: "Simulate draft", exact: true }).isVisible(),
-        true,
+        false,
+        "A quorum change preserves the closed optional preview",
       );
       await page.getByTestId("approval-files").setInputFiles({
         name: "approvals.json",

@@ -1327,10 +1327,7 @@ try {
               .getByTestId("token-discovery-error")
               .filter({ hasText: "Service is busy" })
               .waitFor();
-            await page
-              .getByTestId("portfolio-usd-value")
-              .filter({ hasText: "Assets unavailable" })
-              .waitFor();
+            await page.getByTestId("portfolio-usd-value").filter({ hasText: /^—$/ }).waitFor();
             await page.getByText("Asset discovery unavailable", { exact: true }).waitFor();
             await nativePriceResponse;
             await frames(page);
@@ -1361,10 +1358,7 @@ try {
               true,
               "The unavailable portfolio state fits the 320px viewport",
             );
-            await page
-              .getByTestId("portfolio-usd-value")
-              .filter({ hasText: "Assets unavailable" })
-              .waitFor();
+            await page.getByTestId("portfolio-usd-value").filter({ hasText: /^—$/ }).waitFor();
             assert.notEqual(
               (await page.getByTestId("portfolio-usd-value").textContent())?.trim(),
               "$0.00",

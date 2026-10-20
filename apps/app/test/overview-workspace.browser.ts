@@ -822,7 +822,7 @@ try {
             .getByText(
               nativeMode === "clock"
                 ? "Partial value · asset discovery unavailable"
-                : "Partial value · 1 asset without a current price or balance",
+                : "Partial value · 1 asset not valued",
             )
             .waitFor();
           if (nativeMode !== "warning") {
@@ -1050,6 +1050,11 @@ try {
                 portfolioBox.y <= 260,
                 `Portfolio starts within compact mobile budget: ${portfolioBox.y}`,
               );
+              if (firstAsset.y + firstAsset.height >= nav.y)
+                await page.screenshot({
+                  path: `${output}/clipped-first-asset-${engine.name()}-${width}-${nativeMode}.png`,
+                  fullPage: true,
+                });
               assert(
                 firstAsset.y + firstAsset.height < nav.y,
                 `First asset clears fixed navigation: ${JSON.stringify({ firstAsset, nav })}`,

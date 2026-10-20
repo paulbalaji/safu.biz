@@ -1,19 +1,23 @@
+/* Every event uses one row: marker | label + actor | timestamp. The line height is
+   shared so markers, labels, actors and timestamps align on the first line. */
 .transaction-timeline {
+  --timeline-line: 28px;
   min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  border-radius: var(--radius-panel, 12px);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
 }
 .transaction-timeline > header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 .transaction-timeline > header > h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
 }
 .transaction-timeline ol {
   list-style: none;
@@ -21,166 +25,185 @@
   padding: 0;
 }
 .transaction-timeline .transaction-timeline-event {
+  position: relative;
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
-  gap: 10px;
-  position: relative;
-  padding: 0 0 16px;
+  align-items: start;
+  column-gap: var(--space-3);
   margin: 0;
+  padding: 0 0 var(--space-2);
   background: none;
+}
+/* Owner-verified events reuse .approval-success colour, not its card spacing. */
+.review-page .transaction-timeline .transaction-timeline-event.approval-success {
+  margin: 0;
+  padding: 0 0 var(--space-2);
+  gap: 0 var(--space-3);
 }
 .transaction-timeline-event:not(:last-child)::before {
   content: "";
   position: absolute;
   left: 11px;
-  top: 24px;
+  top: calc((var(--timeline-line) + 24px) / 2);
   bottom: 0;
   width: 1px;
-  background: var(--line);
+  background: var(--border-subtle);
 }
 .transaction-timeline-marker {
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
+  margin-top: calc((var(--timeline-line) - 24px) / 2);
   border-radius: 50%;
   background: var(--surface-positive-timeline);
   color: var(--ink);
 }
+.timeline-failure .transaction-timeline-marker {
+  background: var(--surface-danger);
+  color: var(--text-danger-strong);
+}
 .transaction-timeline-content {
   min-width: 0;
   display: grid;
-  gap: 3px;
 }
 .transaction-timeline-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 3px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-3);
 }
 .transaction-timeline-heading {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  column-gap: var(--space-2);
 }
 .transaction-timeline .transaction-timeline-heading > h3 {
+  display: flex;
+  align-items: center;
+  min-height: var(--timeline-line);
   margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+.transaction-timeline-title > time,
+.transaction-timeline-title > small {
+  display: flex;
+  align-items: center;
+  min-height: var(--timeline-line);
+  white-space: nowrap;
 }
 .transaction-timeline time,
 .transaction-timeline small {
-  font-size: 11px;
-  line-height: 1.5;
   color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 .transaction-timeline .address-identity {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px 6px;
   align-items: baseline;
-  font-size: 11px;
+  gap: 2px var(--space-2);
+  font-size: var(--text-xs);
 }
 .transaction-timeline .address-identity code {
-  font-size: 11px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .transaction-timeline-detail {
   display: block;
 }
-.transaction-timeline-hash {
-  min-width: 0;
-  font-size: 11px;
-}
-.transaction-timeline-hash summary {
-  cursor: pointer;
-}
-.transaction-timeline-hash code {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: 11px;
-}
-.transaction-timeline-more > summary {
-  min-height: 36px;
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--muted);
-}
-.transaction-timeline > .review-approval-status {
-  margin: 0;
-  padding: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-info);
-  font-size: 11px;
-  line-height: 1.6;
-}
-.timeline-failure .transaction-timeline-marker {
-  background: var(--surface-danger);
-  color: var(--text-danger-strong);
-}
-
-.review-page .transaction-timeline .transaction-timeline-event.approval-success {
-  display: grid;
-  padding: 0 0 16px;
-  margin: 0;
-  background: none;
-}
-
 .transaction-timeline-actor {
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .transaction-timeline-actor > summary {
-  width: fit-content;
-  max-width: 100%;
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  cursor: pointer;
+  gap: var(--space-1);
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--timeline-line);
+  padding-inline: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
   list-style: none;
+  cursor: pointer;
 }
 .transaction-timeline-actor > summary::-webkit-details-marker {
   display: none;
 }
-.transaction-timeline-actor > code,
-.transaction-timeline-actor > .transaction-timeline-actor-detail {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: 11px;
-  padding: 4px 0;
+.transaction-timeline-actor > summary:hover {
+  background: var(--surface-hover);
 }
-.transaction-timeline-actor > code {
-  user-select: all;
+.transaction-timeline-actor > summary > .ui-icon {
+  flex: none;
+  color: var(--muted);
+  transition: transform 120ms ease;
 }
 .transaction-timeline-actor[open] > summary > .ui-icon {
   transform: rotate(180deg);
 }
-.transaction-timeline-compact > header {
-  margin-bottom: 10px;
+.transaction-timeline-actor > code,
+.transaction-timeline-actor > .transaction-timeline-actor-detail {
+  display: block;
+  padding-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+}
+.transaction-timeline-actor > code {
+  user-select: all;
+}
+.transaction-timeline-hash {
+  min-width: 0;
+}
+.transaction-timeline-hash > code {
+  display: block;
+  padding-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+  user-select: all;
+}
+.transaction-timeline-more > summary {
+  color: var(--muted);
+}
+.transaction-timeline > .review-approval-status {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-info);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+.transaction-timeline-compact {
+  --timeline-line: 20px;
 }
 .transaction-timeline-compact .transaction-timeline-event {
-  padding-bottom: 6px;
+  padding-bottom: var(--space-1);
 }
-.transaction-timeline-compact .transaction-timeline-content {
-  gap: 0;
-}
-.transaction-timeline-compact .transaction-timeline-actor > summary {
-  min-height: 20px;
-}
+
+/* Activity audit rail: every interactive line keeps a 44px target. */
 .safe-activity-expanded .transaction-timeline {
-  padding: 12px;
+  --timeline-line: var(--target);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .safe-activity-expanded .transaction-timeline > header {
-  margin-bottom: 9px;
+  margin-bottom: 0;
 }
-.safe-activity-expanded .transaction-timeline .transaction-timeline-event,
-.safe-activity-expanded .transaction-timeline .transaction-timeline-event.approval-success {
-  padding-bottom: 8px;
+.safe-activity-expanded .transaction-timeline .transaction-timeline-event {
+  padding-bottom: 0;
 }
-.safe-activity-expanded .transaction-timeline-content {
-  gap: 1px;
+@container (width < 300px) {
+  .transaction-timeline-title {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-timeline-title > time,
+  .transaction-timeline-title > small {
+    min-height: 0;
+  }
 }

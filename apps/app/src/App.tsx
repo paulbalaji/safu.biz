@@ -298,7 +298,7 @@ function AccountLoadingWorkspace({ loading }: { loading: boolean }) {
         <div className="overview-section-heading">
           <h2 id="loading-transactions-heading">
             Transactions{" "}
-            <span className="overview-count">
+            <span className="badge badge-mono">
               {loading ? (
                 <LoadingPlaceholder label="Loading transaction count" shape="compact" />
               ) : (
@@ -307,7 +307,7 @@ function AccountLoadingWorkspace({ loading }: { loading: boolean }) {
             </span>
           </h2>
         </div>
-        <div className="overview-pending-empty">
+        <div className="overview-pending-empty empty-state">
           <strong>
             {loading ? (
               <LoadingPlaceholder label="Loading transactions" shape="line" />
@@ -4174,7 +4174,7 @@ export function App() {
   const ownerPanel = proposal ? (
     <details
       key="owner-approval"
-      className="owner-approval-disclosure"
+      className="disclosure owner-approval-disclosure"
       data-testid="owner-approval-disclosure"
       data-optional={quorumCollected}
       open={
@@ -4319,7 +4319,7 @@ export function App() {
       onMessage={setFeedback}
       onExport={recordApprovalExport}
       onError={setError}
-      compact={quorumCollected}
+      compact
     />
   ) : null;
   const executionPanel = proposal ? (
@@ -4643,45 +4643,54 @@ export function App() {
           )}
           {!routeInvalid && displayedAccount && (
             <div className="safe-context-bar" data-testid="safe-context">
-              <div className="safe-context-identity">
-                <span className="safe-icon" aria-hidden="true">
-                  {accountName.slice(0, 1).toUpperCase()}
+              <span className="safe-icon" aria-hidden="true">
+                {accountName.slice(0, 1).toUpperCase()}
+              </span>
+              <h2>{accountNameControl}</h2>
+              <div className="account-meta">
+                <span className="chain-tag safe-context-chain">
+                  <ChainLogo chainId={displayedAccount.chainId} />
+                  <span>{selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}</span>
                 </span>
-                <div className="safe-context-details">
-                  <h2>{accountNameControl}</h2>
-                  <div className="account-meta">
-                    <span className="chain-tag safe-context-chain">
-                      <ChainLogo chainId={displayedAccount.chainId} />
-                      <span>{selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="address-copy"
-                      onClick={() => void copyValue(displayedAccount.safe)}
-                      aria-label={`Copy Safe address ${short(displayedAccount.safe)}. Full address ${displayedAccount.safe}`}
+                <button
+                  type="button"
+                  className="address-copy"
+                  title={displayedAccount.safe}
+                  onClick={() => void copyValue(displayedAccount.safe)}
+                  aria-label={`Copy Safe address ${short(displayedAccount.safe)}. Full address ${displayedAccount.safe}`}
+                >
+                  <code>{short(displayedAccount.safe)}</code>
+                  <Icon name="copy" />
+                </button>
+                <div className="safe-context-policy">
+                  {accountSafe ? (
+                    <span
+                      className="safe-context-threshold"
+                      title={`Current account snapshot at block ${accountSafe.blockNumber}`}
                     >
-                      <code>{short(displayedAccount.safe)}</code>
-                      <Icon name="copy" />
-                    </button>
-                    {accountSafe ? (
-                      <span
-                        className="safe-context-threshold"
-                        title={`Current account snapshot at block ${accountSafe.blockNumber}`}
-                      >
-                        {accountSafe.threshold} / {accountSafe.owners.length} owners
-                      </span>
-                    ) : (
-                      <span className="safe-context-threshold">
-                        {pending === "safe" ? "Checking owners…" : "Owners unavailable"}
-                      </span>
-                    )}
-                    <span className="safe-context-nonce">
-                      Nonce{" "}
-                      <span data-testid={accountSafe ? "safe-nonce" : undefined}>
-                        {accountSafe?.nonce ?? "—"}
-                      </span>
+                      <code>
+                        {accountSafe.threshold} / {accountSafe.owners.length}
+                      </code>{" "}
+                      owners
                     </span>
-                  </div>
+                  ) : (
+                    <span className="safe-context-threshold">
+                      {pending === "safe" || !error ? (
+                        <LoadingPlaceholder label="Loading owners" shape="compact" />
+                      ) : (
+                        "Owners unavailable"
+                      )}
+                    </span>
+                  )}
+                  <span className="safe-context-nonce">
+                    Nonce{" "}
+                    <code
+                      data-testid={accountSafe ? "safe-nonce" : undefined}
+                      title={accountSafe?.nonce}
+                    >
+                      {accountSafe?.nonce ?? "—"}
+                    </code>
+                  </span>
                 </div>
               </div>
               <button
@@ -5404,6 +5413,8 @@ export function App() {
                                   {portfolio.coverage === "pending" &&
                                   portfolio.cents === undefined ? (
                                     <LoadingPlaceholder label="Loading portfolio" shape="value" />
+                                  ) : portfolio.cents === undefined ? (
+                                    "—"
                                   ) : (
                                     portfolio.label
                                   )}
@@ -5419,7 +5430,7 @@ export function App() {
                                     ) : portfolio.coverage === "unavailable" ? (
                                       "Partial value · asset discovery unavailable"
                                     ) : (
-                                      `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
+                                      `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} not valued`
                                     )
                                   ) : portfolio.cents !== undefined ? (
                                     "Indicative USD value of observed holdings"
@@ -5574,7 +5585,7 @@ export function App() {
                             Custom gas or refund settings. Review transaction data before signing.
                           </p>
                         )}
-                        <details data-testid="retained-observations">
+                        <details className="disclosure" data-testid="retained-observations">
                           <summary>Available approvals and source observations</summary>
                           <p className="safe-activity-note">
                             Retained source evidence · {retainedEvidence.observations.length}{" "}
@@ -5595,7 +5606,7 @@ export function App() {
                                 Retrieved {new Date(observation.retrievedAt).toLocaleString()}
                               </p>
                               {observation.record.approvalCandidates.map((candidate, index) => (
-                                <details key={index}>
+                                <details className="disclosure" key={index}>
                                   <summary>
                                     <code>{candidate.owner}</code>
                                   </summary>
@@ -5635,7 +5646,7 @@ export function App() {
                             </p>
                           )}
                         </details>
-                        <details className="safe-activity-transaction-data">
+                        <details className="disclosure safe-activity-transaction-data">
                           <summary>Transaction data</summary>
                           <p>
                             <code>{retainedEvidence.proposal.safeTxHash}</code>
@@ -5740,7 +5751,7 @@ export function App() {
                   </div>
                   <div className="account-pane" hidden={accountSection !== "contacts"}>
                     <Contacts chainId={accountSafe.chainId} networkName={selectedChain?.name} />
-                    <details className="browser-data-entry">
+                    <details className="disclosure browser-data-entry">
                       <summary>Export or import browser data</summary>
                       <BrowserDataTransfer
                         savedSafes={savedSafes}
@@ -5756,7 +5767,7 @@ export function App() {
                         <h2>Account details</h2>
                         <span className="quiet-badge">Safe {accountSafe.version}</span>
                       </div>
-                      <dl className="account-detail-list">
+                      <dl className="facts account-detail-list">
                         <div>
                           <dt>Address</dt>
                           <dd>
@@ -5767,12 +5778,16 @@ export function App() {
                           <dt>Network</dt>
                           <dd>
                             {selectedChain?.name}{" "}
-                            <span className="muted">· Chain {accountSafe.chainId}</span>
+                            <span className="muted">
+                              · Chain <code>{accountSafe.chainId}</code>
+                            </span>
                           </dd>
                         </div>
                         <div>
                           <dt>Current nonce</dt>
-                          <dd>{accountSafe.nonce}</dd>
+                          <dd>
+                            <code>{accountSafe.nonce}</code>
+                          </dd>
                         </div>
                       </dl>
                       <SettingsExtensions
@@ -5805,7 +5820,7 @@ export function App() {
                       </p>
                     </section>
                     {activeId && (
-                      <details className="advanced-actions">
+                      <details className="disclosure advanced-actions">
                         <summary>Advanced actions</summary>
                         <button
                           className="text-button remove-button"
@@ -5985,7 +6000,7 @@ export function App() {
                     <p className="field-note" data-testid="send-again-provenance">
                       Prefilled from History. Review creates a new transaction.
                     </p>
-                    <details className="field-note" data-testid="send-again-units">
+                    <details className="disclosure field-note" data-testid="send-again-units">
                       <summary>Exact copied units</summary>
                       <div>
                         <code>
@@ -6074,7 +6089,7 @@ export function App() {
                   </p>
                 )}
                 {!sendToken && (
-                  <details className="advanced-fields">
+                  <details className="disclosure advanced-fields">
                     <summary>Add contract calldata</summary>
                     <label htmlFor="transaction-data">Raw calldata</label>
                     <textarea
@@ -6147,7 +6162,7 @@ export function App() {
                   accept=".json,application/json"
                   onChange={(event) => void readFile(event.target.files?.[0], event.currentTarget)}
                 />
-                <details className="advanced-fields">
+                <details className="disclosure advanced-fields">
                   <summary>Or paste transaction JSON</summary>
                   <label htmlFor="proposal-import">
                     Proposal, proposal and approvals handoff, or combined approval evidence JSON
@@ -6303,7 +6318,7 @@ export function App() {
                           </p>
                         )}
                         {cancellationReview?.hash === proposal.safeTxHash && (
-                          <details>
+                          <details className="disclosure">
                             <summary>Original proposal</summary>
                             <a
                               href={buildRoute(
@@ -6470,11 +6485,12 @@ export function App() {
                   <details
                     key={`transaction-data:${proposal.safeTxHash}`}
                     ref={transactionDataElement}
-                    className="review-transaction-data"
+                    className="disclosure review-transaction-data"
                     data-testid="transaction-data-disclosure"
                   >
                     <summary>
-                      Transaction data <span>All signed fields and proposal file</span>
+                      Transaction data{" "}
+                      <span className="disclosure-meta">All signed fields and proposal file</span>
                     </summary>
                     {activityReview?.hash === proposal.safeTxHash && (
                       <p className="message" data-testid="imported-activity-review">
@@ -6486,7 +6502,7 @@ export function App() {
                       </p>
                     )}
                     {retainedReview?.evidence.proposal.safeTxHash === proposal.safeTxHash && (
-                      <details data-testid="retained-review-evidence">
+                      <details className="disclosure" data-testid="retained-review-evidence">
                         <summary>
                           Retained source observations ·{" "}
                           {retainedReview.evidence.observations.length}
@@ -6577,7 +6593,7 @@ export function App() {
                       owners={matchingInspection.owners}
                       currentNonce={matchingInspection.nonce}
                       busy={busy}
-                      secondary={quorumCollected}
+                      secondary
                     />
                   )}
                 </div>

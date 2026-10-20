@@ -241,7 +241,7 @@ describe("Addressable transaction evidence", () => {
       expect(html.indexOf('data-testid="prepare-rejection"')).toBeGreaterThan(
         html.indexOf('class="transaction-approval-candidates"'),
       );
-      expect(html.indexOf('data-testid="prepare-rejection"')).toBeLessThan(
+      expect(html.indexOf('data-testid="prepare-rejection"')).toBeGreaterThan(
         html.indexOf('data-testid="activity-transaction-data"'),
       );
     }
@@ -295,10 +295,10 @@ describe("Addressable transaction evidence", () => {
     const audit = html.indexOf('class="transaction-approval-candidates"');
     const raw = html.indexOf('data-testid="activity-transaction-data"');
     expect(meaning).toBeGreaterThan(-1);
-    expect(audit).toBeGreaterThan(meaning);
-    expect(raw).toBeGreaterThan(audit);
-    expect(html.indexOf(first)).toBeLessThan(raw);
-    expect(html.indexOf(second)).toBeLessThan(raw);
+    expect(raw).toBeGreaterThan(meaning);
+    expect(audit).toBeGreaterThan(raw);
+    expect(html.indexOf(first)).toBeGreaterThan(audit);
+    expect(html.indexOf(second)).toBeGreaterThan(audit);
     expect(html.match(/data-testid="activity-transaction-data"/g)).toHaveLength(1);
     expect(html.match(/class="transaction-timeline"/g)).toHaveLength(1);
   });

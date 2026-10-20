@@ -360,12 +360,20 @@ async function imports(page: Page, count: 1 | 2) {
   const entries = signatures.slice(0, count);
   return importApprovalPayload(page, entries, entries);
 }
+async function openApprovalCollection(page: Page) {
+  const manage = page.getByTestId("collection-manage");
+  if ((await manage.getAttribute("open")) === null)
+    await manage.locator(":scope > summary").click();
+  assert.equal(await manage.getAttribute("open"), "");
+  assert.equal(await page.getByTestId("approval-files").isVisible(), true);
+}
 async function importApprovalPayload(
   page: Page,
   payload: unknown,
   expectedEntries: readonly { owner: string }[],
 ) {
   const count = expectedEntries.length;
+  await openApprovalCollection(page);
   await page.getByTestId("approval-files").setInputFiles({
     name: "approvals.json",
     mimeType: "application/json",

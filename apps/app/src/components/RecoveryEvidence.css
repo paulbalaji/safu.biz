@@ -1,67 +1,66 @@
+/* Composes .panel, .facts, .badge and .disclosure. */
 .recovery-evidence {
-  padding: 24px;
-  border-top: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-2);
   min-width: 0;
+}
+.recovery-evidence p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 .recovery-evidence-heading {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-2) var(--space-3);
 }
 .recovery-evidence h2 {
   margin: 0;
-  font-size: 18px;
-}
-.recovery-evidence p {
-  font-size: 12px;
-  line-height: 1.8;
-}
-.recovery-evidence summary {
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1.8;
-}
-.recovery-evidence details {
-  margin-block: 16px;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
 }
 .recovery-evidence h3 {
-  font-size: 12px;
-  margin-top: 20px;
+  margin: var(--space-3) 0 var(--space-1);
+  font: 500 var(--text-sm) / var(--leading-tight) var(--sans);
 }
-.recovery-evidence dl {
-  margin: 12px 0;
-}
-.recovery-evidence dl > div {
-  margin-top: 10px;
-}
-.recovery-evidence dt {
+.recovery-evidence details > p {
+  margin-bottom: var(--space-2);
   color: var(--muted);
-  font-size: 10px;
-  margin-bottom: 4px;
 }
-.recovery-evidence dd,
 .recovery-evidence code {
-  margin: 0;
-  font: 10px/1.8 var(--mono);
   overflow-wrap: anywhere;
 }
 .recovery-publishers {
-  padding-left: 16px;
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.recovery-publishers code {
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
 }
 .recovery-references {
+  display: grid;
+  gap: var(--space-1);
   max-height: 22rem;
+  margin: 0;
+  padding: 0;
   overflow-y: auto;
-  padding-left: 20px;
-  font-size: 11px;
+  list-style: none;
 }
 .recovery-references > li {
-  padding-block: 12px;
-  border-bottom: 1px solid var(--line);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
 }
-@media (max-width: 600px) {
-  .recovery-evidence {
-    padding: 21px;
-  }
+.recovery-references .facts {
+  justify-self: stretch;
+}
+.recovery-evidence > .text-button {
+  justify-self: start;
+  min-height: var(--target);
 }

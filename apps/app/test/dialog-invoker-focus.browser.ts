@@ -298,6 +298,11 @@ async function openReview(page: Page) {
 async function collect(page: Page, scenario: string) {
   await openReview(page);
   try {
+    const approvalManage = page.getByTestId("collection-manage");
+    assert.equal(await approvalManage.getAttribute("open"), null);
+    await approvalManage.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await approvalManage.getAttribute("open"), "");
     // Use the native chooser so the same enabled/visible/stable checks apply
     // as when an owner selects approvals; setInputFiles bypasses those checks.
     const [chooser] = await Promise.all([

@@ -29,13 +29,13 @@ export function RecoveryEvidence({
   }
   return (
     <section
-      className="recovery-evidence"
+      className="recovery-evidence panel"
       data-testid="recovery-evidence"
       aria-labelledby="recovery-evidence-heading"
     >
       <div className="recovery-evidence-heading">
         <h2 id="recovery-evidence-heading">Recovered from evidence</h2>
-        <span className="quiet-badge" data-testid="recovery-history-status">
+        <span className="badge badge-warning" data-testid="recovery-history-status">
           History unverified
         </span>
       </div>
@@ -44,7 +44,7 @@ export function RecoveryEvidence({
         canonical chain history or finality. The account check and approval collection show current
         owner eligibility separately.
       </p>
-      <details data-testid="recovery-evidence-details">
+      <details className="disclosure" data-testid="recovery-evidence-details">
         <summary>
           {references.approvals.length} approval{" "}
           {references.approvals.length === 1 ? "reference" : "references"} ·{" "}
@@ -55,18 +55,24 @@ export function RecoveryEvidence({
           Publisher contracts are untrusted sources, not owner authority. Their code has not been
           verified by this recovery.
         </p>
-        <dl>
+        <dl className="facts">
           <div>
             <dt>Network ID</dt>
-            <dd>{references.proposal.chainId}</dd>
+            <dd>
+              <code>{references.proposal.chainId}</code>
+            </dd>
           </div>
           <div>
             <dt>Proposal publication block (from evidence)</dt>
-            <dd>{recovery.proposalPublication.inclusion.blockNumber}</dd>
+            <dd>
+              <code>{recovery.proposalPublication.inclusion.blockNumber}</code>
+            </dd>
           </div>
           <div>
             <dt>Proposal publication block hash (from evidence)</dt>
-            <dd>{recovery.proposalPublication.inclusion.blockHash}</dd>
+            <dd>
+              <code>{recovery.proposalPublication.inclusion.blockHash}</code>
+            </dd>
           </div>
         </dl>
         <h3>Publishers</h3>
@@ -85,19 +91,25 @@ export function RecoveryEvidence({
         >
           {[references.proposal, ...references.approvals].map((reference, index) => (
             <li key={`${reference.publisher}:${reference.transactionHash}:${reference.logIndex}`}>
-              <span>{index === 0 ? "Proposal" : `Approval ${index}`}</span>
-              <dl>
+              <span className="badge">{index === 0 ? "Proposal" : `Approval ${index}`}</span>
+              <dl className="facts">
                 <div>
                   <dt>Publisher</dt>
-                  <dd>{reference.publisher}</dd>
+                  <dd>
+                    <code>{reference.publisher}</code>
+                  </dd>
                 </div>
                 <div>
                   <dt>Transaction</dt>
-                  <dd>{reference.transactionHash}</dd>
+                  <dd>
+                    <code>{reference.transactionHash}</code>
+                  </dd>
                 </div>
                 <div>
                   <dt>Log index</dt>
-                  <dd>{reference.logIndex}</dd>
+                  <dd>
+                    <code>{reference.logIndex}</code>
+                  </dd>
                 </div>
               </dl>
             </li>

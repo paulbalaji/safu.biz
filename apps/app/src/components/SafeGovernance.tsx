@@ -97,7 +97,7 @@ export function SafeGovernance({
           <li key={owner}>
             <span className="owner-avatar">{index + 1}</span>
             <AddressIdentity chainId={state.chainId} address={owner} testId="owner-address" />
-            {connectedOwner === owner && <span className="quiet-badge">Connected</span>}
+            {connectedOwner === owner && <span className="badge badge-positive">Connected</span>}
             <span className="owner-policy-actions">
               <button
                 type="button"

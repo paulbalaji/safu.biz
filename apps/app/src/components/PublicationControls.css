@@ -1,79 +1,57 @@
+/* Composes .panel, .facts, .badge and .disclosure. */
 .publication-controls {
-  border: 1px solid var(--line);
-  padding: 20px;
   display: grid;
-  gap: 12px;
+  gap: var(--space-3);
+  min-width: 0;
 }
 .publication-controls-heading,
 .publication-buttons {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-2) var(--space-3);
 }
 .publication-controls-heading {
   justify-content: space-between;
 }
-.publication-controls h2,
+.publication-controls h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
 .publication-controls p {
   margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 .publication-controls code {
   overflow-wrap: anywhere;
 }
+.publication-content,
 .publication-plan,
 .publication-attempt {
   display: grid;
-  gap: 12px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+  gap: var(--space-3);
 }
-.publication-plan dl {
-  display: grid;
-  gap: 8px;
-  margin: 0;
+.publication-content {
+  margin-top: var(--space-2);
 }
-.publication-plan dl div {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
-  gap: 12px;
+.publication-plan,
+.publication-attempt {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }
-.publication-plan dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.publication-attempt > .badge {
+  justify-self: start;
+}
+.publication-buttons > button {
+  white-space: normal;
+}
+.publication-buttons > .text-button {
+  min-height: var(--target);
 }
 @media (max-width: 440px) {
-  .publication-controls {
-    padding: 14px;
-  }
   .publication-buttons .button {
     width: 100%;
   }
-}
-
-.publication-options > summary {
-  min-height: 44px;
-  cursor: pointer;
-  align-content: center;
-  font-size: 14px;
-  font-weight: 600;
-}
-.publication-options > summary .quiet-badge {
-  display: inline-block;
-  width: fit-content;
-  margin: 0 0 0 8px;
-  font-weight: 400;
-}
-.publication-content {
-  display: grid;
-  gap: 12px;
-  margin-top: 12px;
-}
-.publication-controls p {
-  font-size: 12px;
-  line-height: 1.7;
-}
-.publication-buttons > button {
-  min-height: 44px;
-  white-space: normal;
 }

@@ -49,10 +49,12 @@ export function ExecutionActions({
   const needsWallet = !sender && onConnectWallet !== undefined;
   const checked = phase === "checked";
   const executionChecked = phase === "checked" && canExecute;
-  const showAutomaticStatus =
-    automatic && (!needsWallet || checking || error !== undefined || executionChecked);
   const material =
     checking || waiting || checked || error !== undefined || simulation !== undefined;
+  const showAutomaticStatus =
+    automatic &&
+    (!deferred || material) &&
+    (!needsWallet || checking || error !== undefined || executionChecked);
   const mustOpen = !deferred || material;
   const [detailsOpen, setDetailsOpen] = useState(mustOpen);
 
@@ -62,16 +64,13 @@ export function ExecutionActions({
 
   return (
     <section
-      className={`execution-actions${compact ? " execution-actions-compact" : ""}`}
+      className={`execution-actions panel${compact ? " execution-actions-compact" : ""}`}
       data-testid="execution-actions"
       aria-labelledby="execution-heading"
       aria-busy={busy || checking || waiting}
     >
       <div className="execution-heading">
-        <div>
-          <p className="eyebrow">SUBMIT TRANSACTION</p>
-          <h2 id="execution-heading">Execute with collected approvals</h2>
-        </div>
+        <h2 id="execution-heading">Execute with collected approvals</h2>
         {!compact && (
           <span className="execution-step">
             {automatic ? "Automatic checks" : "Check, then submit"}
@@ -101,7 +100,7 @@ export function ExecutionActions({
         </p>
       )}
       <details
-        className="execution-details"
+        className="disclosure execution-details"
         data-testid="execution-details"
         open={detailsOpen || mustOpen}
         onToggle={(event) => {
@@ -125,7 +124,7 @@ export function ExecutionActions({
             </p>
           )}
           {sender && (
-            <dl className="execution-sender">
+            <dl className="facts execution-sender">
               <div>
                 <dt>From wallet / network fee payer</dt>
                 <dd>
@@ -137,9 +136,12 @@ export function ExecutionActions({
           {simulation && (
             <div className="simulation-summary" data-testid="simulation-summary">
               <p className="simulation-result">
-                <Icon name="check" /> Simulation passed at block {simulation.blockNumber}
+                <span className="badge badge-positive">
+                  <Icon name="check" size={14} /> Simulation passed
+                </span>{" "}
+                <span>At block {simulation.blockNumber}</span>
               </p>
-              <dl>
+              <dl className="facts">
                 <div>
                   <dt>Executor</dt>
                   <dd>
@@ -154,11 +156,15 @@ export function ExecutionActions({
                 </div>
                 <div>
                   <dt>Gas limit</dt>
-                  <dd>{simulation.gas} gas units</dd>
+                  <dd>
+                    <code>{simulation.gas}</code> gas units
+                  </dd>
                 </div>
                 <div>
                   <dt>Gas price</dt>
-                  <dd>{simulation.gasPrice} wei per gas</dd>
+                  <dd>
+                    <code>{simulation.gasPrice}</code> wei per gas
+                  </dd>
                 </div>
               </dl>
               <p>

@@ -3,7 +3,40 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
+A comprehensive frontend candidate is undergoing release qualification. Shared
+spacing, typography, fact rows, disclosures, dialogs and account headers now cover
+the account workspace, compose flows and Review. Licensed transparent logo
+variants replace unintended background tiles; palette-specific adjustments keep
+single-color marks readable. Transaction summaries remain compact beside the
+audit log; opening exact transaction data gives it the full card width. Mobile
+reading order stays meaning, exact data, then audit. Optional Review tools retain
+their mounted state behind compact disclosures. Exact values, fresh authorization,
+wallet actions and resource limits remain separate from these presentation changes.
+An unavailable estimate uses a dash with an explicit settled failure message.
+Local browser qualification and independent source/rendered review are in progress;
+this paragraph does not claim a deployment or complete coverage of every UI state.
+
+The latest presentation rollout is [PR #125](https://github.com/paulbalaji/safu.biz/pull/125),
+main `5f8847576ea4f14109e0a8093ffa29fa4f16c45f`, tree
+`eb566d09ad42e738bae17515ca93cff0d4f54379` and Worker
+`c56e2bbc-0198-4254-9ec8-8fdb6d2f3a77`. Activity keeps two numeric raw-field
+columns when its details container is at least 320px, with full-width addresses
+and unchanged exact values, selection, fonts and controls. Repository checks,
+the full build, 1,295 App tests and three build-output controls passed. Six
+Chromium contexts passed in 21.714 seconds with the same 68 reads, 18 captures,
+maximum/mixed/zero values and measured 319px/320px breakpoints. Existing refusal,
+storage, compact-height and resize-state checks remain. The ordinary 390px
+transfer's signed-field grid measured 295px high versus 442px previously; this
+is not a universal page-height improvement. Independent source/rendered review
+passed. All sixteen PR/main checks passed in 294/292 seconds. All 177 outputs
+matched the qualified build, both origins served all 57 assets through 114 exact
+GETs, protected settings and all three namespaces remained unchanged, and two
+retained reads preserved the original capture and observation. Strict
+Chromium/WebKit switching passed naturally in 4.689 seconds with stable shell,
+current account scope and no wallet/external requests. Independent live review
+passed. No physical-wallet, signing, submission or mined execution proof is claimed.
+
+The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
 `9a843ae55bfb3e0028260db1e4a198608032a7d2` and Worker
 `0aa4a84d-7d9b-40ee-a60d-f3f85917d113`. Activity places meaning and audit above
@@ -25,21 +58,6 @@ Chromium/WebKit switching passed naturally in 4.545 seconds with stable shell,
 current account scope and no wallet/external requests. Independent live review
 passed. This does not prove every expanded layout in both engines or physical
 wallets, signing, submission or mined execution.
-
-The next Activity slice retains two numeric raw-field columns when the details
-container is at least 320px; narrower panels use one. Addresses remain full-width,
-with unchanged fonts, controls and exact selectable signed values. Repository
-checks, the full build, 1,295 App tests and three build-output controls passed.
-Six Chromium contexts passed in 21.714 seconds with the same 68 reads, 18 captures,
-zero wallet/external calls, unchanged inputs and no overflow. Canonical maximum,
-mixed and zero values remain complete and selectable at four widths; measured
-319px/320px containers use one/two columns. Existing refusal, storage, compact-height
-and resize-state checks remain. The ordinary transfer's signed-field grid at a
-390px viewport measured 295px high versus the prior 442px baseline. This is a
-specific fixture-grid improvement, not a universal page-height claim. Maximum
-values wrap without abbreviation; the long nonce in the summary remains a separate
-presentation opportunity. Source review passed; final review, CI, deployment and
-live verification remain pending.
 
 The preceding presentation rollout is [PR #123](https://github.com/paulbalaji/safu.biz/pull/123),
 main `171ee8d8542f32d73c0c4d83620e4d40fb41057a`, tree
