@@ -22,10 +22,16 @@ import { privateKeyToAccount } from "viem/accounts";
 import { submittedTransactionHash } from "./errors.js";
 import { boundedRpcTransport } from "./rpc-transport.js";
 
-export function connect(rpcUrl: string): PublicClient<HttpTransport, undefined> {
+export function connect(
+  rpcUrl: string,
+  signal?: AbortSignal,
+): PublicClient<HttpTransport, undefined> {
   return createPublicClient({
     ccipRead: false,
-    transport: boundedRpcTransport(rpcUrl, { retryCount: 1 }),
+    transport: boundedRpcTransport(rpcUrl, {
+      retryCount: 1,
+      ...(signal ? { signal } : {}),
+    }),
   });
 }
 
@@ -82,7 +88,7 @@ export async function executeProposal(
   privateKey: string,
   options: CliExecutionOptions = {},
 ) {
-  const client = connect(rpcUrl);
+  const client = connect(rpcUrl, options.signal);
   const account = localAccount(privateKey);
   const { attestation, data, state, gas, gasPrice } = await prepareSafeExecution(
     proposal,

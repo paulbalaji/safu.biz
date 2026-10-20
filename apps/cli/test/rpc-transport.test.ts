@@ -8,11 +8,41 @@ import {
   numberToHex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { MAX_CALLDATA_BYTES, MAX_OWNER_SIGNATURES, safeAbi } from "@safu/core";
+import {
+  createProposal,
+  MAX_CALLDATA_BYTES,
+  MAX_OWNER_SIGNATURES,
+  safeAbi,
+  safeTypedData,
+} from "@safu/core";
 import { publicErrorMessage } from "../src/errors.js";
 import { boundedRpcTransport, MAX_CLI_RPC_RESPONSE_BYTES } from "../src/rpc-transport.js";
+import { executeProposal } from "../src/runtime.js";
 
 const rpcUrl = "https://rpc.example/SYNTHETIC_SECRET";
+const privateKey = `0x${"11".repeat(32)}` as const;
+const executionAccount = privateKeyToAccount(privateKey);
+const safe = "0x2222222222222222222222222222222222222222";
+const proposal = createProposal({
+  chainId: 31337,
+  safe,
+  transaction: {
+    to: zeroAddress,
+    value: "0",
+    data: "0x",
+    operation: 0,
+    safeTxGas: "0",
+    baseGas: "0",
+    gasPrice: "0",
+    gasToken: zeroAddress,
+    refundReceiver: zeroAddress,
+    nonce: "0",
+  },
+});
+const signature = {
+  owner: executionAccount.address,
+  signature: await executionAccount.signTypedData(safeTypedData(proposal)),
+};
 const encoder = new TextEncoder();
 const jsonResult = (result: string) => JSON.stringify({ jsonrpc: "2.0", id: 1, result });
 const client = (retryCount: 0 | 1 = 0, signal?: AbortSignal) =>
@@ -144,6 +174,38 @@ describe("bounded CLI RPC transport", () => {
     expect(publicErrorMessage(await result)).not.toContain("SYNTHETIC");
     expect(stream.cancelled).toHaveBeenCalledOnce();
     expect(stream.response.body?.locked).toBe(false);
+  });
+
+  it("cancels an execution public read without starting later RPC or submission", async () => {
+    const controller = new AbortController();
+    const stream = heldResponse();
+    const methods: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init: RequestInit) => {
+        if (typeof init.body !== "string") throw new Error("Missing fixture body");
+        const packet: unknown = JSON.parse(init.body);
+        if (
+          typeof packet !== "object" ||
+          packet === null ||
+          !("method" in packet) ||
+          typeof packet.method !== "string"
+        )
+          throw new Error("Invalid fixture RPC packet");
+        methods.push(packet.method);
+        return stream.response;
+      }),
+    );
+    const result = executeProposal(proposal, [signature], rpcUrl, privateKey, {
+      signal: controller.signal,
+    }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(stream.response.body?.locked).toBe(true));
+    controller.abort(new Error("SYNTHETIC_PRIVATE_ABORT_REASON"));
+    expect(publicErrorMessage(await result)).not.toContain("SYNTHETIC");
+    expect(stream.cancelled).toHaveBeenCalledOnce();
+    expect(stream.response.body?.locked).toBe(false);
+    expect(methods).toEqual(["eth_chainId"]);
+    expect(methods.some((method) => method.startsWith("eth_send"))).toBe(false);
   });
 
   it("does not start fetch for a pre-aborted caller", async () => {
