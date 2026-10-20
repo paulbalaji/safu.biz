@@ -6,6 +6,13 @@
   container-type: inline-size;
   border-radius: var(--radius-panel, 12px);
 }
+.safe-activity-details.has-audit {
+  display: grid;
+}
+.safe-activity-meaning {
+  min-width: 0;
+  container-type: inline-size;
+}
 .safe-activity-details-refusal {
   margin: 0;
   padding: 12px;
@@ -27,6 +34,8 @@
   gap: 8px;
 }
 .safe-activity-transaction-data {
+  grid-column: 1 / -1;
+  min-width: 0;
   border-top: 1px solid var(--line);
 }
 .safe-activity-transaction-data > summary {
@@ -36,7 +45,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.safe-activity-details > .delegate-note {
+.safe-activity-meaning > .delegate-note {
   margin: 0 12px 12px;
 }
 .safe-activity-details-context dt {

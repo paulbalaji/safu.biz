@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   analyzeTransaction,
   isAdministrativeIntentKind,
@@ -25,12 +25,14 @@ export function SafeActivityDetails({
   currency,
   functionEvidence,
   tokenSnapshots,
+  audit,
 }: {
   id: string;
   proposal: SafeProposal;
   currency?: NativeCurrency | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
   tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
+  audit?: ReactNode;
 }) {
   // Shape-only snapshots are rebound to canonical bytes before any interpretation.
   const analysis = useMemo(() => {
@@ -87,40 +89,47 @@ export function SafeActivityDetails({
     localExplanation ?? (result && result.key === key ? result.explanation : undefined);
   const loading = background && key !== undefined && settled !== key;
   return (
-    <div className="safe-activity-details" id={id} data-testid="activity-calldata-details">
-      {loading && <p role="status">Preparing transaction details…</p>}
-      {analysis && (semantic || intent?.kind === "batch") && (
-        <TransactionIntentActions
-          analysis={analysis}
-          functionEvidence={functionEvidence}
-          currency={currency}
-        />
-      )}
-      {explanation && !semantic ? (
-        <TransactionExplanation
-          explanation={explanation}
-          nativeCurrency={currency}
-          allowLookups={false}
-          compact
-          variant="activity"
-          observedTokenAmount={observedTokenAmount}
-        />
-      ) : !loading && !semantic ? (
-        <p
-          className="safe-activity-details-refusal"
-          role="alert"
-          data-testid="activity-details-refusal"
-        >
-          Cannot decode these stored fields as a canonical proposal. Raw transaction data is
-          available below.
-        </p>
-      ) : null}
-      {proposal.transaction.operation === 1 && (
-        <p className="delegate-note">
-          Delegatecall runs target code using the Safe’s storage. Review its target and complete
-          calldata before approving.
-        </p>
-      )}
+    <div
+      className={`safe-activity-details${audit ? " has-audit" : ""}`}
+      id={id}
+      data-testid="activity-calldata-details"
+    >
+      <div className="safe-activity-meaning">
+        {loading && <p role="status">Preparing transaction details…</p>}
+        {analysis && (semantic || intent?.kind === "batch") && (
+          <TransactionIntentActions
+            analysis={analysis}
+            functionEvidence={functionEvidence}
+            currency={currency}
+          />
+        )}
+        {explanation && !semantic ? (
+          <TransactionExplanation
+            explanation={explanation}
+            nativeCurrency={currency}
+            allowLookups={false}
+            compact
+            variant="activity"
+            observedTokenAmount={observedTokenAmount}
+          />
+        ) : !loading && !semantic ? (
+          <p
+            className="safe-activity-details-refusal"
+            role="alert"
+            data-testid="activity-details-refusal"
+          >
+            Cannot decode these stored fields as a canonical proposal. Raw transaction data is
+            available below.
+          </p>
+        ) : null}
+        {proposal.transaction.operation === 1 && (
+          <p className="delegate-note">
+            Delegatecall runs target code using the Safe’s storage. Review its target and complete
+            calldata before approving.
+          </p>
+        )}
+      </div>
+      {audit}
       <details className="safe-activity-transaction-data" data-testid="activity-transaction-data">
         <summary>Transaction data</summary>
         <dl className="safe-activity-details-context">

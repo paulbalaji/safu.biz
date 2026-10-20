@@ -1093,127 +1093,135 @@ function ScopedSafeActivity({
                       <Icon name="chevronDown" size={18} />
                     </a>
                     {expanded && (
-                      <div className="safe-activity-expanded has-approvals">
+                      <div className="safe-activity-expanded">
                         <SafeActivityDetails
                           id={detailsId}
                           proposal={row.proposal}
                           functionEvidence={functionEvidence.get(activityEvidenceKey(row.proposal))}
                           currency={currency?.chainId === scope.chainId ? currency : undefined}
                           tokenSnapshots={tokenSnapshots}
-                        />
-                        <section className="transaction-approval-candidates">
-                          <TransactionTimeline
-                            input={{
-                              proposal: row.proposal,
-                              source: {
-                                chainId: row.proposal.chainId,
-                                safe: row.proposal.safe,
-                                hash: row.proposal.safeTxHash,
-                                source: row.source,
-                                candidates: row.approvalCandidates,
-                              },
-                              now: dateNow,
-                            }}
-                          />
-                          <div
-                            className="safe-activity-row-actions"
-                            role="group"
-                            aria-label="Transaction actions"
-                          >
-                            {sendAgain && (
-                              <button
-                                type="button"
-                                className="button button-light"
-                                data-testid="send-again"
-                                disabled={busy}
-                                onClick={() => onSendAgain?.(row, page)}
+                          audit={
+                            <section className="transaction-approval-candidates">
+                              <TransactionTimeline
+                                input={{
+                                  proposal: row.proposal,
+                                  source: {
+                                    chainId: row.proposal.chainId,
+                                    safe: row.proposal.safe,
+                                    hash: row.proposal.safeTxHash,
+                                    source: row.source,
+                                    candidates: row.approvalCandidates,
+                                  },
+                                  now: dateNow,
+                                }}
+                              />
+                              <div
+                                className="safe-activity-row-actions"
+                                role="group"
+                                aria-label="Transaction actions"
                               >
-                                Send again
-                              </button>
-                            )}
-                            {kind === "pending" &&
-                              onReject &&
-                              !row.source.isExecuted &&
-                              currentNonce !== undefined &&
-                              BigInt(row.proposal.transaction.nonce) >= BigInt(currentNonce) &&
-                              !cancellationNonces.has(row.proposal.transaction.nonce) && (
-                                <button
-                                  type="button"
-                                  className="button button-light"
-                                  data-testid="prepare-rejection"
-                                  aria-label={`Prepare on-chain rejection for #${row.proposal.transaction.nonce}`}
-                                  disabled={busy}
-                                  onClick={() => onReject(row, page)}
-                                >
-                                  Reject on-chain
-                                </button>
-                              )}
-                          </div>
-                          {row.approvalCandidates.length > 0 && (
-                            <details
-                              className="transaction-candidate-details"
-                              open={selectedOwner !== undefined || undefined}
-                            >
-                              <summary>Imported signature details</summary>
-                              <h3>
-                                Approvals{" "}
-                                <span className="quiet-badge">
-                                  {approvalGroups(row.approvalCandidates).size}
-                                </span>
-                              </h3>
-                              <p>Imported signature candidates. Verification happens in Review.</p>
-                              {[...approvalGroups(row.approvalCandidates)].map(
-                                ([owner, candidates]) => (
-                                  <details
-                                    id={`approval-${owner}`}
-                                    tabIndex={-1}
-                                    key={owner}
-                                    open={selectedOwner === owner}
-                                    data-testid="activity-approval"
+                                {sendAgain && (
+                                  <button
+                                    type="button"
+                                    className="button button-light"
+                                    data-testid="send-again"
+                                    disabled={busy}
+                                    onClick={() => onSendAgain?.(row, page)}
                                   >
-                                    <summary>
-                                      <a
-                                        href={buildRoute(
-                                          safeRoute(
-                                            scope,
-                                            "transactions",
-                                            kind,
-                                            row.proposal.safeTxHash,
-                                            owner,
-                                          ),
-                                        )}
-                                        onClick={(event) => {
-                                          if (
-                                            !onSelectTransaction ||
-                                            event.button !== 0 ||
-                                            event.metaKey ||
-                                            event.ctrlKey ||
-                                            event.shiftKey ||
-                                            event.altKey
-                                          )
-                                            return;
-                                          event.preventDefault();
-                                          onSelectTransaction(kind, row.proposal.safeTxHash, owner);
-                                        }}
+                                    Send again
+                                  </button>
+                                )}
+                                {kind === "pending" &&
+                                  onReject &&
+                                  !row.source.isExecuted &&
+                                  currentNonce !== undefined &&
+                                  BigInt(row.proposal.transaction.nonce) >= BigInt(currentNonce) &&
+                                  !cancellationNonces.has(row.proposal.transaction.nonce) && (
+                                    <button
+                                      type="button"
+                                      className="button button-light"
+                                      data-testid="prepare-rejection"
+                                      aria-label={`Prepare on-chain rejection for #${row.proposal.transaction.nonce}`}
+                                      disabled={busy}
+                                      onClick={() => onReject(row, page)}
+                                    >
+                                      Reject on-chain
+                                    </button>
+                                  )}
+                              </div>
+                              {row.approvalCandidates.length > 0 && (
+                                <details
+                                  className="transaction-candidate-details"
+                                  open={selectedOwner !== undefined || undefined}
+                                >
+                                  <summary>Imported signature details</summary>
+                                  <h3>
+                                    Approvals{" "}
+                                    <span className="quiet-badge">
+                                      {approvalGroups(row.approvalCandidates).size}
+                                    </span>
+                                  </h3>
+                                  <p>
+                                    Imported signature candidates. Verification happens in Review.
+                                  </p>
+                                  {[...approvalGroups(row.approvalCandidates)].map(
+                                    ([owner, candidates]) => (
+                                      <details
+                                        id={`approval-${owner}`}
+                                        tabIndex={-1}
+                                        key={owner}
+                                        open={selectedOwner === owner}
+                                        data-testid="activity-approval"
                                       >
-                                        <span title={owner}>
-                                          {owner.slice(0, 8)}…{owner.slice(-6)}
-                                        </span>
-                                      </a>
-                                      {candidates.length > 1 && (
-                                        <span> · {candidates.length} candidates</span>
-                                      )}
-                                    </summary>
-                                    <code>{owner}</code>
-                                    {candidates.map((candidate, index) => (
-                                      <code key={index}>{candidate.signature}</code>
-                                    ))}
-                                  </details>
-                                ),
+                                        <summary>
+                                          <a
+                                            href={buildRoute(
+                                              safeRoute(
+                                                scope,
+                                                "transactions",
+                                                kind,
+                                                row.proposal.safeTxHash,
+                                                owner,
+                                              ),
+                                            )}
+                                            onClick={(event) => {
+                                              if (
+                                                !onSelectTransaction ||
+                                                event.button !== 0 ||
+                                                event.metaKey ||
+                                                event.ctrlKey ||
+                                                event.shiftKey ||
+                                                event.altKey
+                                              )
+                                                return;
+                                              event.preventDefault();
+                                              onSelectTransaction(
+                                                kind,
+                                                row.proposal.safeTxHash,
+                                                owner,
+                                              );
+                                            }}
+                                          >
+                                            <span title={owner}>
+                                              {owner.slice(0, 8)}…{owner.slice(-6)}
+                                            </span>
+                                          </a>
+                                          {candidates.length > 1 && (
+                                            <span> · {candidates.length} candidates</span>
+                                          )}
+                                        </summary>
+                                        <code>{owner}</code>
+                                        {candidates.map((candidate, index) => (
+                                          <code key={index}>{candidate.signature}</code>
+                                        ))}
+                                      </details>
+                                    ),
+                                  )}
+                                </details>
                               )}
-                            </details>
-                          )}
-                        </section>
+                            </section>
+                          }
+                        />
                         {expanded &&
                           selectedOwner &&
                           !row.approvalCandidates.some(

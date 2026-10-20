@@ -493,7 +493,7 @@
   border-top: 1px solid var(--line);
 }
 .safe-activity-expanded > .safe-activity-details {
-  grid-column: auto;
+  grid-column: 1 / -1;
   border: 0;
   background: transparent;
   min-width: 0;
@@ -536,11 +536,11 @@
   gap: 12px;
 }
 @container (min-width: 800px) {
-  .safe-activity-expanded.has-approvals {
+  .safe-activity-details.has-audit {
     grid-template-columns: minmax(0, 1fr) minmax(210px, 0.38fr);
     align-items: start;
   }
-  .safe-activity-expanded.has-approvals .transaction-approval-candidates {
+  .safe-activity-details.has-audit > .transaction-approval-candidates {
     border-top: 0;
     border-left: 1px solid var(--line);
   }
