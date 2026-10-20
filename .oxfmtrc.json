@@ -1,5 +1,11 @@
 {
   "ignorePatterns": [
+    "contracts/artifacts/safe-1.3.0/GnosisSafe.json",
+    "contracts/artifacts/safe-1.3.0/GnosisSafeL2.json",
+    "contracts/artifacts/safe-1.3.0/GnosisSafeProxy.json",
+    "contracts/artifacts/safe-1.4.1/Safe.json",
+    "contracts/artifacts/safe-1.4.1/SafeL2.json",
+    "contracts/artifacts/safe-1.4.1/SafeProxy.json",
     "contracts/artifacts/safe-1.5.0/Safe.json",
     "contracts/artifacts/safe-1.5.0/SafeL2.json",
     "contracts/artifacts/safe-1.5.0/SafeProxy.json",

@@ -30,19 +30,31 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       `243d2fc3-a840-4ad5-8eae-3e983ce9f75a`, after all sixteen PR/main checks passed
       in 283/296 seconds. Four real local SQLite rollback cases passed; live static,
       protected-settings, retained-data and ordinary inspection checks passed.
-      Reject direction/format controls in imported display labels and
-      escape filenames without modifying raw source or transaction bytes. Require
-      official Safe runtime attestation in CLI simulation/execution and bind mined
-      transaction identity plus canonical block before reporting inclusion. Bound
-      CLI RPC response bytes before JSON/ABI decoding. Measure maximum-signature
-      recovery responsiveness and decoded-value Tab/accessibility behavior before
-      choosing further changes. No P0/P1 was found in these scoped internal
-      reviews; this does not complete the comprehensive audit or external review.
-      The Unicode candidate remains held until unreadable bookmark storage and
-      recovery are safe; it must not overwrite previously accepted records.
-      Pinned Viem already enforces a streamed 10 MiB limit, so the initial claim
-      of unbounded CLI response allocation was withdrawn. The narrower explicit
-      ceiling, cancellation and redirect hardening has measured refusal controls.
+      PR #119 shipped the imported-label, filename and bookmark-recovery
+      boundary after all sixteen PR/main checks and bounded local browser evidence.
+      It preserves raw source and transaction bytes, keeps previously accepted
+      unreadable records, and permits only explicit unique-identity name repair.
+      Its conservative Unicode `Cf` policy includes joining characters. Literal
+      unpaired Unicode cannot be exported as exact text, so recovery refuses it and
+      leaves manual repair required. This closes the Unicode release hold, not the
+      comprehensive audit. A bounded Node control of the unchanged 256-signature
+      validator took about 240–255 ms and blocked a queued timer; this is not a
+      browser or Worker CPU measurement. Measure browser recovery responsiveness
+      and decoded-value Tab/accessibility behavior before choosing further changes. No
+      P0/P1 was found in these scoped reviews; external review remains separate.
+
+- [ ] Qualify and ship the next CLI runtime-hardening source. Simulation and
+      execution require attested official Safe 1.3.0, 1.4.1 or 1.5.0 runtime;
+      Safe 1.4.0 remains review/sign only and refuses estimation or broadcast.
+      Successful execution binds the expected mined transaction and canonical
+      block identity. RPC bodies are explicitly limited to 1 MiB, redirects refuse
+      and caller cancellation stops avoidable queued work. Pinned Viem's prior
+      streamed 10 MiB limit remains, so the earlier unbounded-allocation claim was
+      withdrawn. Repository checks, 177 CLI tests, 1,613 core tests and 32 shared
+      service outcome tests passed. The owned demo, complete eight-variant approval/
+      cancellation matrix and eight-variant publication recovery passed, followed by
+      independent source/runtime review. Protected CI, merge and rollout remain
+      pending.
 
 - [ ] Replace repeated handwritten API client and CLI definitions with a
       versioned API-spec generation pipeline after the retained milestone. Evaluate

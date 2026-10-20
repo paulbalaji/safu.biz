@@ -94,19 +94,25 @@ for 1.3.0, 1.4.1 and 1.5.0. There is no inferred 1.4.0 or ZKsync runtime allowli
 An unsupported runtime fails closed for execution while preserving review/export.
 See [contract provenance](contracts.md) and the machine-readable runtime table.
 
-CLI execution uses the same bounded gas/fee preparation and event verification,
-but runtime attestation is not mandatory in its local prototype. Advanced CLI
-users may select an explicit bounded outer `--gas-limit`; the exact frame must
-still return Safe success before broadcast. Browser execution has no manual gas
-editor in this slice.
+CLI simulation and execution use the same mandatory runtime attestation, bounded
+gas/fee preparation and event verification. After a CLI broadcast, Safu also
+rereads the canonical transaction, receipt and block and compares the accepted
+hash, payer, Safe, calldata and zero outer value before accepting the Safe event.
+Advanced CLI users may select an explicit bounded outer `--gas-limit`; the exact
+frame must still return Safe success before broadcast. Browser execution has no
+manual gas editor in this slice.
 
 ## Verification boundaries
 
 Unit tests cover schema, gas/fee context, cancellation, runtime bytes, owner
 quorum, single-request wallet behavior, submission storage and receipt evidence.
 The isolated browser fixture uses official vendored creation bytecode, public
-local development keys and an owned Anvil instance. The existing CLI matrix
-separately exercises all eight source-built release variants. These are distinct
+local development keys and an owned Anvil instance. The CLI matrix uses six
+exact official-runtime contract/hash/event oracles and two compiled Safe 1.4.0
+contract/hash/event oracles. It installs each official singleton runtime before
+initialization and proxy runtime after initialization for the six positive CLI
+lifecycles, and proves the two 1.4.0 CLI refusals before estimation or broadcast.
+These are distinct
 from physical-wallet acceptance, public-chain execution, a security audit and
 long-term onchain proposal coordination.
 

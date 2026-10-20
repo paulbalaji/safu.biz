@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   createWalletClient,
+  createTestClient,
   encodeFunctionData,
   getAddress,
   http,
+  keccak256,
   parseAbi,
   parseEther,
   parseEventLogs,
@@ -24,6 +27,7 @@ import { foundry } from "viem/chains";
 import { z } from "zod";
 import {
   assertSafeExecutionReceipt,
+  attestSafeRuntime,
   createProposal,
   createSafeCancellationProposal,
   encodeExecuteTransaction,
@@ -42,6 +46,7 @@ import {
   type SafeVersion,
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
+import { officialRuntimeFixture } from "./official-runtime-fixture.js";
 
 // Public local development mnemonic. These accounts must never hold real assets.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
@@ -79,28 +84,124 @@ async function freePort() {
   return address.port;
 }
 
+async function rpcLedgerProxy(upstream: string) {
+  const methods: string[] = [];
+  let failure: Error | undefined;
+  const server = createHttpServer(async (request, response) => {
+    try {
+      assert.equal(request.method, "POST");
+      assert.equal(request.url, "/");
+      let bytes = 0;
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        bytes += buffer.byteLength;
+        assert.ok(bytes <= 1_048_576, "RPC fixture request exceeds 1 MiB");
+        chunks.push(buffer);
+      }
+      const body = Buffer.concat(chunks);
+      const packet: unknown = JSON.parse(body.toString("utf8"));
+      const requests = z
+        .union([
+          z.object({ method: z.string().min(1) }),
+          z
+            .array(z.object({ method: z.string().min(1) }))
+            .min(1)
+            .max(32),
+        ])
+        .parse(packet);
+      for (const entry of Array.isArray(requests) ? requests : [requests])
+        methods.push(entry.method);
+      assert.ok(methods.length <= 4096, "RPC fixture request ledger exceeded");
+      const upstreamResponse = await fetch(upstream, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
+      assert.equal(upstreamResponse.status, 200);
+      const declared = Number(upstreamResponse.headers.get("content-length"));
+      assert.ok(!Number.isFinite(declared) || declared <= 1_048_576);
+      if (!upstreamResponse.body) throw new Error("RPC fixture response body is missing");
+      const outputChunks: Buffer[] = [];
+      let outputBytes = 0;
+      for await (const chunk of upstreamResponse.body) {
+        const buffer = Buffer.from(chunk);
+        outputBytes += buffer.byteLength;
+        assert.ok(outputBytes <= 1_048_576, "RPC fixture response exceeds 1 MiB");
+        outputChunks.push(buffer);
+      }
+      const output = Buffer.concat(outputChunks);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(output);
+    } catch (error) {
+      failure ??= error instanceof Error ? error : new Error("RPC fixture bridge failed");
+      if (!response.headersSent) response.writeHead(502, { "content-type": "text/plain" });
+      response.end("RPC fixture bridge refused");
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("RPC proxy failed to bind");
+  return {
+    rpcUrl: `http://127.0.0.1:${address.port}`,
+    methods,
+    assertHealthy: () => {
+      if (failure) throw failure;
+    },
+    close: () =>
+      new Promise<void>((resolveClose, reject) =>
+        server.close((error) => (error ? reject(error) : resolveClose())),
+      ),
+  };
+}
+
 function developmentKey(index: number): Hex {
   const key = mnemonicToAccount(DEV_MNEMONIC, { addressIndex: index }).getHdKey().privateKey;
   if (!key) throw new Error("Local development key is unavailable");
   return toHex(key);
 }
 
-function cli(arguments_: string[], options: { key?: Hex; refusal?: RegExp } = {}) {
+async function cli(arguments_: string[], options: { key?: Hex; refusal?: RegExp } = {}) {
   const environment = { ...process.env };
   delete environment.SAFU_PRIVATE_KEY;
   if (options.key) environment.SAFU_PRIVATE_KEY = options.key;
-  const result = spawnSync(process.execPath, [resolve("apps/cli/dist/index.js"), ...arguments_], {
-    encoding: "utf8",
+  const child = spawn(process.execPath, [resolve("apps/cli/dist/index.js"), ...arguments_], {
     env: environment,
-    timeout: 30_000,
-    maxBuffer: 2 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  if (result.error) throw result.error;
+  let stdout = "";
+  let stderr = "";
+  let outputBytes = 0;
+  let failure: Error | undefined;
+  const capture = (target: "stdout" | "stderr", chunk: Buffer) => {
+    outputBytes += chunk.byteLength;
+    if (outputBytes > 2 * 1024 * 1024) {
+      failure ??= new Error("CLI fixture output exceeded 2 MiB");
+      child.kill("SIGKILL");
+      return;
+    }
+    if (target === "stdout") stdout += chunk.toString("utf8");
+    else stderr += chunk.toString("utf8");
+  };
+  child.stdout.on("data", (chunk: Buffer) => capture("stdout", chunk));
+  child.stderr.on("data", (chunk: Buffer) => capture("stderr", chunk));
+  const timer = setTimeout(() => {
+    failure ??= new Error("CLI fixture exceeded 30 seconds");
+    child.kill("SIGKILL");
+  }, 30_000);
+  const result = await new Promise<{ status: number | null }>((resolveResult, reject) => {
+    child.once("error", reject);
+    child.once("close", (status) => resolveResult({ status }));
+  }).finally(() => clearTimeout(timer));
+  if (failure) throw failure;
   if (options.refusal) {
     assert.equal(result.status, 1, "CLI should refuse the operation");
-    assert.match(result.stderr, options.refusal);
-  } else assert.equal(result.status, 0, `CLI failed: ${result.stderr}`);
-  return result.stdout;
+    assert.match(stderr, options.refusal);
+  } else assert.equal(result.status, 0, `CLI failed: ${stderr}`);
+  return stdout;
 }
 
 async function releaseBytecode(version: SafeVersion, contract: string): Promise<Hex> {
@@ -114,7 +215,7 @@ async function releaseBytecode(version: SafeVersion, contract: string): Promise<
 async function main() {
   const directory = await mkdtemp(join(tmpdir(), "safu-safe-versions-"));
   const port = await freePort();
-  const rpcUrl = `http://127.0.0.1:${port}`;
+  const anvilRpcUrl = `http://127.0.0.1:${port}`;
   const anvil = spawn(
     "anvil",
     ["--host", "127.0.0.1", "--port", String(port), "--chain-id", "31337", "--silent"],
@@ -124,8 +225,18 @@ async function main() {
   anvil.on("error", (error: Error) => {
     startupError = error;
   });
-  const client = connect(rpcUrl);
-  const wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
+  const client = connect(anvilRpcUrl);
+  const wallet = createWalletClient({
+    account: deployer,
+    chain: foundry,
+    transport: http(anvilRpcUrl),
+  });
+  const control = createTestClient({
+    chain: foundry,
+    mode: "anvil",
+    transport: http(anvilRpcUrl, { retryCount: 0 }),
+  });
+  let bridge: Awaited<ReturnType<typeof rpcLedgerProxy>> | undefined;
   const results: {
     version: SafeVersion;
     layer: string;
@@ -136,6 +247,7 @@ async function main() {
     gasUsed: string;
     approvals: "typed" | "mixed" | "native-only";
     nativeV: number[];
+    executionPath: "attested-cli" | "compiled-contract-oracle";
   }[] = [];
   const cancellationResults: {
     version: SafeVersion;
@@ -167,6 +279,9 @@ async function main() {
       }
     }
     await waitForAnvil();
+    const rpcBridge = await rpcLedgerProxy(anvilRpcUrl);
+    bridge = rpcBridge;
+    const rpcUrl = rpcBridge.rpcUrl;
 
     async function deploy(version: SafeVersion, name: string): Promise<Address> {
       const hash = await wallet.deployContract({
@@ -182,10 +297,22 @@ async function main() {
 
     async function checkVariant(variant: (typeof variants)[number], index: number) {
       const prefix = variant.version === "1.3.0" ? "GnosisSafe" : "Safe";
+      const officialRuntime =
+        variant.version === "1.4.0"
+          ? undefined
+          : await officialRuntimeFixture(variant.version, variant.layer);
       const singleton = await deploy(
         variant.version,
         `${prefix}${variant.layer === "L2" ? "L2" : ""}`,
       );
+      if (officialRuntime) {
+        await control.setCode({ address: singleton, bytecode: officialRuntime.singleton.runtime });
+        await control.mine({ blocks: 1 });
+        assert.equal(
+          keccak256((await client.getCode({ address: singleton })) ?? "0x"),
+          officialRuntime.singleton.runtimeCodeHash,
+        );
+      }
       const factory = await deploy(variant.version, `${prefix}ProxyFactory`);
       const factoryAbi = variant.version === "1.3.0" ? legacyFactoryAbi : indexedFactoryAbi;
       const initializer = encodeFunctionData({
@@ -219,6 +346,40 @@ async function main() {
         if (!event)
           throw new Error("Release factory did not emit its expected ProxyCreation event");
         const created = getAddress(event.args.proxy);
+        if (officialRuntime) {
+          const before = await Promise.all([
+            client.readContract({ address: created, abi: safeAbi, functionName: "VERSION" }),
+            client.readContract({ address: created, abi: safeAbi, functionName: "getOwners" }),
+            client.readContract({ address: created, abi: safeAbi, functionName: "getThreshold" }),
+            client.readContract({ address: created, abi: safeAbi, functionName: "nonce" }),
+            client.getStorageAt({ address: created, slot: "0x0" }),
+          ]);
+          await control.setCode({ address: created, bytecode: officialRuntime.proxy.runtime });
+          await control.mine({ blocks: 1 });
+          const after = await Promise.all([
+            client.readContract({ address: created, abi: safeAbi, functionName: "VERSION" }),
+            client.readContract({ address: created, abi: safeAbi, functionName: "getOwners" }),
+            client.readContract({ address: created, abi: safeAbi, functionName: "getThreshold" }),
+            client.readContract({ address: created, abi: safeAbi, functionName: "nonce" }),
+            client.getStorageAt({ address: created, slot: "0x0" }),
+          ]);
+          assert.deepEqual(
+            after,
+            before,
+            "Runtime installation must preserve initialized Safe state",
+          );
+          const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+          const attestation = await attestSafeRuntime({
+            client,
+            safe: created,
+            expectedVersion: variant.version,
+            blockNumber,
+          });
+          assert.equal(attestation.proxyCodeHash, officialRuntime.proxy.runtimeCodeHash);
+          assert.equal(attestation.singleton, singleton);
+          assert.equal(attestation.singletonCodeHash, officialRuntime.singleton.runtimeCodeHash);
+          assert.equal(attestation.variant, variant.layer === "L2" ? "SafeL2" : "Safe");
+        }
         const funding = await client.waitForTransactionReceipt({
           hash: await wallet.sendTransaction({ to: created, value: parseEther("1") }),
         });
@@ -229,7 +390,7 @@ async function main() {
       async function checkApprovals(mode: "typed" | "mixed" | "native-only", nonceValue: number) {
         const stem = join(directory, `${variant.version}-${variant.layer}-${mode}`);
         const proposalFile = `${stem}-proposal.json`;
-        cli([
+        await cli([
           "propose",
           "--chain-id",
           "31337",
@@ -246,20 +407,20 @@ async function main() {
         ]);
         const proposal = parseProposal(JSON.parse(await readFile(proposalFile, "utf8")));
         const inspection = proposalInspectionSchema.parse(
-          JSON.parse(cli(["inspect", "--proposal", proposalFile, "--rpc-url", rpcUrl])),
+          JSON.parse(await cli(["inspect", "--proposal", proposalFile, "--rpc-url", rpcUrl])),
         );
         assert.equal(inspection.version, variant.version);
         assert.equal(inspection.contractHash, proposal.safeTxHash);
         assert.equal(inspection.nonceMatches, true);
         const firstSignatureFile = `${stem}-owner-one.json`;
         const secondSignatureFile = `${stem}-owner-two.json`;
-        cli(
+        await cli(
           ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", firstSignatureFile],
           {
             key: developmentKey(1),
           },
         );
-        cli(
+        await cli(
           ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", secondSignatureFile],
           {
             key: developmentKey(2),
@@ -292,7 +453,7 @@ async function main() {
         await writeFile(secondSignatureFile, JSON.stringify(second), { mode: 0o600 });
         const signaturesFile = `${stem}-approvals.json`;
         await writeFile(signaturesFile, JSON.stringify([...second, ...first]), { mode: 0o600 });
-        cli(
+        await cli(
           [
             "sign",
             "--proposal",
@@ -304,7 +465,7 @@ async function main() {
           ],
           { key: developmentKey(4), refusal: /not a current Safe owner/ },
         );
-        cli(
+        await cli(
           [
             "simulate",
             "--proposal",
@@ -314,20 +475,78 @@ async function main() {
             "--rpc-url",
             rpcUrl,
           ],
-          { key: developmentKey(0), refusal: /Insufficient signatures/ },
+          {
+            key: developmentKey(0),
+            refusal: officialRuntime
+              ? /Insufficient signatures/
+              : /unsupported Safe runtime attestation context/,
+          },
         );
-        cli(
-          [
-            "simulate",
-            "--proposal",
-            proposalFile,
-            "--signatures",
-            signaturesFile,
-            "--rpc-url",
-            rpcUrl,
-          ],
-          { key: developmentKey(0) },
-        );
+        if (!officialRuntime)
+          await assert.rejects(
+            prepareSafeExecution(proposal, first, client, deployer.address),
+            /Insufficient signatures/,
+          );
+        if (officialRuntime) {
+          await cli(
+            [
+              "simulate",
+              "--proposal",
+              proposalFile,
+              "--signatures",
+              signaturesFile,
+              "--rpc-url",
+              rpcUrl,
+            ],
+            { key: developmentKey(0) },
+          );
+        } else {
+          const requestStart = rpcBridge.methods.length;
+          const stateBefore = await Promise.all([
+            client.getTransactionCount({ address: deployer.address }),
+            client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+            client.getBalance({ address: safe }),
+            client.getBalance({ address: recipient }),
+          ]);
+          const unsupported = /unsupported Safe runtime attestation context/;
+          await cli(
+            [
+              "simulate",
+              "--proposal",
+              proposalFile,
+              "--signatures",
+              signaturesFile,
+              "--rpc-url",
+              rpcUrl,
+            ],
+            { key: developmentKey(0), refusal: unsupported },
+          );
+          await cli(
+            [
+              "execute",
+              "--proposal",
+              proposalFile,
+              "--signatures",
+              signaturesFile,
+              "--rpc-url",
+              rpcUrl,
+            ],
+            { key: developmentKey(0), refusal: unsupported },
+          );
+          const refusedMethods = rpcBridge.methods.slice(requestStart);
+          assert.ok(!refusedMethods.includes("eth_estimateGas"));
+          assert.ok(!refusedMethods.some((method) => method.startsWith("eth_send")));
+          assert.deepEqual(
+            await Promise.all([
+              client.getTransactionCount({ address: deployer.address }),
+              client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+              client.getBalance({ address: safe }),
+              client.getBalance({ address: recipient }),
+            ]),
+            stateBefore,
+            "Unsupported CLI execution must not change payer, Safe, or recipient state",
+          );
+        }
         const expectedRecords = [...first, ...second].sort((a, b) =>
           BigInt(a.owner) < BigInt(b.owner) ? -1 : 1,
         );
@@ -363,7 +582,7 @@ async function main() {
           await writeFile(duplicateFile, JSON.stringify([...first, await nativeApproval(0)]), {
             mode: 0o600,
           });
-          cli(
+          await cli(
             [
               "simulate",
               "--proposal",
@@ -377,24 +596,32 @@ async function main() {
           );
         }
         const before = await client.getBalance({ address: recipient });
-        const execution = z
-          .object({ transactionHash: z.string().regex(/^0x[0-9a-f]{64}$/), gasUsed: z.string() })
-          .parse(
-            JSON.parse(
-              cli(
-                [
-                  "execute",
-                  "--proposal",
-                  proposalFile,
-                  "--signatures",
-                  signaturesFile,
-                  "--rpc-url",
-                  rpcUrl,
-                ],
-                { key: developmentKey(0) },
-              ),
-            ),
-          );
+        const execution = officialRuntime
+          ? z
+              .object({
+                transactionHash: z.string().regex(/^0x[0-9a-f]{64}$/),
+                gasUsed: z.string(),
+              })
+              .parse(
+                JSON.parse(
+                  await cli(
+                    [
+                      "execute",
+                      "--proposal",
+                      proposalFile,
+                      "--signatures",
+                      signaturesFile,
+                      "--rpc-url",
+                      rpcUrl,
+                    ],
+                    { key: developmentKey(0) },
+                  ),
+                ),
+              )
+          : await executeOwned(proposal, [...first, ...second]).then((receipt) => ({
+              transactionHash: receipt.transactionHash,
+              gasUsed: receipt.gasUsed.toString(),
+            }));
         assert.equal(await client.getBalance({ address: recipient }), before + parseEther("0.01"));
         const nonce = await client.readContract({
           address: safe,
@@ -416,18 +643,25 @@ async function main() {
         });
         assert.equal(success.length, 1);
         assert.equal(success[0]?.args.txHash, proposal.safeTxHash);
-        cli(
-          [
-            "execute",
-            "--proposal",
-            proposalFile,
-            "--signatures",
-            signaturesFile,
-            "--rpc-url",
-            rpcUrl,
-          ],
-          { key: developmentKey(0), refusal: /nonce does not match/ },
-        );
+        if (officialRuntime) {
+          await cli(
+            [
+              "execute",
+              "--proposal",
+              proposalFile,
+              "--signatures",
+              signaturesFile,
+              "--rpc-url",
+              rpcUrl,
+            ],
+            { key: developmentKey(0), refusal: /nonce does not match/ },
+          );
+        } else {
+          await assert.rejects(
+            prepareSafeExecution(proposal, [...first, ...second], client, deployer.address),
+            /nonce does not match/,
+          );
+        }
         results.push({
           version: variant.version,
           layer: variant.layer,
@@ -440,9 +674,10 @@ async function main() {
           nativeV: [...first, ...second]
             .map((entry) => Number.parseInt(entry.signature.slice(-2), 16))
             .filter((v) => v === 31 || v === 32),
+          executionPath: officialRuntime ? "attested-cli" : "compiled-contract-oracle",
         });
         process.stderr.write(
-          `Verified Safe ${variant.version} ${variant.layer} ${mode}: canonical hash, original approval bytes, native effect, and replay refusal\n`,
+          `Verified Safe ${variant.version} ${variant.layer} ${mode}: canonical hash, original approval bytes, native effect, ${officialRuntime ? "attested CLI execution" : "CLI runtime refusal plus compiled contract oracle"}, and replay refusal\n`,
         );
       }
 
@@ -662,10 +897,14 @@ async function main() {
     assert.equal(results.length, 24);
     assert.equal(cancellationResults.length, 8);
     assert.deepEqual([...observedNativeV].sort(), [31, 32]);
+    rpcBridge.assertHealthy();
     process.stdout.write(
-      `${JSON.stringify({ network: "isolated Anvil", variants: results, cancellations: cancellationResults, verified: ["canonical contract hash", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal", "cancellation contract hash and exact ExecutionSuccess", "target signatures rejected for cancellation", "raw Safe GS020 insufficient-signature refusal", "raw Safe GS026 wrong-hash, stale and future-nonce refusals", "cancellation first makes ordinary same-nonce transaction stale", "ordinary first makes same-nonce cancellation stale", "queued cancellation approvals do not execute before the predecessor", "fresh current-state checks admit queued cancellation after predecessor", "cancellation preserves Safe and recipient balances"] }, null, 2)}\n`,
+      `${JSON.stringify({ network: "isolated Anvil", variants: results, cancellations: cancellationResults, verified: ["canonical contract hash", "official singleton runtime installation before initialization and proxy runtime installation after initialization", "six attested CLI simulate and execute lifecycles", "two Safe1.4.0 CLI refusals before estimation or broadcast", "six official-runtime contract behavior oracles and two compiled Safe1.4.0 contract behavior oracles", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal", "cancellation contract hash and exact ExecutionSuccess", "target signatures rejected for cancellation", "raw Safe GS020 insufficient-signature refusal", "raw Safe GS026 wrong-hash, stale and future-nonce refusals", "cancellation first makes ordinary same-nonce transaction stale", "ordinary first makes same-nonce cancellation stale", "queued cancellation approvals do not execute before the predecessor", "fresh current-state checks admit queued cancellation after predecessor", "cancellation preserves Safe and recipient balances"] }, null, 2)}\n`,
     );
   } finally {
+    if (bridge) {
+      await bridge.close();
+    }
     if (anvil.exitCode === null && anvil.signalCode === null && anvil.pid) {
       anvil.kill("SIGTERM");
       await Promise.race([once(anvil, "exit"), delay(2000)]);

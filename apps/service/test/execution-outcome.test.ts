@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createPublicClient, custom, toEventSelector } from "viem";
-import { executionReferenceSchema, MAX_EXECUTION_DATA_BYTES } from "@safu/core";
-import { readExecutionLookup } from "../src/execution-outcome.js";
+import {
+  executionReferenceSchema,
+  MAX_EXECUTION_DATA_BYTES,
+  readExecutionLookup,
+} from "@safu/core";
 
 const safe = "0x4444444444444444444444444444444444444444";
 const sender = "0x1111111111111111111111111111111111111111";

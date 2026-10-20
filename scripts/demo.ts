@@ -12,10 +12,10 @@ import {
   encodeFunctionData,
   getAddress,
   http,
+  keccak256,
   numberToHex,
   parseAbi,
   parseEther,
-  parseEventLogs,
   toHex,
   zeroAddress,
   type Address,
@@ -31,19 +31,17 @@ import {
   multiSendAbi,
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
+import { officialRuntimeFixture } from "./official-runtime-fixture.js";
 
 // Public Anvil development mnemonic. Never use these accounts on a public chain.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
 const deployer = mnemonicToAccount(DEV_MNEMONIC, { addressIndex: 0 });
 const owners = [1, 2, 3].map((addressIndex) => mnemonicToAccount(DEV_MNEMONIC, { addressIndex }));
 const recipient = mnemonicToAccount(DEV_MNEMONIC, { addressIndex: 4 }).address;
-const factoryAbi = parseAbi([
-  "function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)",
-  "event ProxyCreation(address indexed proxy, address singleton)",
-]);
 const setupAbi = parseAbi([
   "function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address payable paymentReceiver)",
 ]);
+const proxyAbi = parseAbi(["constructor(address singleton)"]);
 const tokenAbi = parseAbi([
   "constructor(address holder, uint256 amount)",
   "function transfer(address to, uint256 amount) returns (bool)",
@@ -130,44 +128,64 @@ async function main() {
     await waitForAnvil();
     assert.equal(await client.getChainId(), 31337);
 
-    async function deploy(relative: string): Promise<Address> {
-      const hash = await wallet.deployContract({ abi: [], bytecode: await bytecode(relative) });
+    async function deployedAddress(hash: Hex): Promise<Address> {
       const receipt = await client.waitForTransactionReceipt({ hash });
       if (!receipt.contractAddress || receipt.status !== "success")
         throw new Error("Fixture deployment failed");
       return getAddress(receipt.contractAddress);
     }
-    const singleton = await deploy("Safe.sol/Safe.json");
-    const factory = await deploy("SafeProxyFactory.sol/SafeProxyFactory.json");
+    async function deployBytecode(deploymentBytecode: Hex): Promise<Address> {
+      return deployedAddress(
+        await wallet.deployContract({ abi: [], bytecode: deploymentBytecode }),
+      );
+    }
+    async function deploy(relative: string): Promise<Address> {
+      return deployBytecode(await bytecode(relative));
+    }
+    const official = await officialRuntimeFixture("1.5.0", "base");
+    const singleton = await deployBytecode(official.singleton.bytecode);
+    assert.equal(
+      keccak256((await client.getCode({ address: singleton })) ?? "0x"),
+      official.singleton.runtimeCodeHash,
+    );
+    const safe = await deployedAddress(
+      await wallet.deployContract({
+        abi: proxyAbi,
+        bytecode: official.proxy.bytecode,
+        args: [singleton],
+      }),
+    );
+    const initialized = await client.waitForTransactionReceipt({
+      hash: await wallet.writeContract({
+        address: safe,
+        abi: setupAbi,
+        functionName: "setup",
+        args: [
+          owners.map((owner) => owner.address),
+          2n,
+          zeroAddress,
+          "0x",
+          zeroAddress,
+          zeroAddress,
+          0n,
+          zeroAddress,
+        ],
+      }),
+    });
+    assert.equal(initialized.status, "success");
+    assert.equal(
+      keccak256((await client.getCode({ address: safe })) ?? "0x"),
+      official.proxy.runtimeCodeHash,
+    );
+    assert.deepEqual(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "getOwners" }),
+      owners.map((owner) => owner.address),
+    );
+    assert.equal(
+      await client.readContract({ address: safe, abi: safeAbi, functionName: "getThreshold" }),
+      2n,
+    );
     const multiSend = await deploy("MultiSendCallOnly.sol/MultiSendCallOnly.json");
-    const initializer = encodeFunctionData({
-      abi: setupAbi,
-      functionName: "setup",
-      args: [
-        owners.map((owner) => owner.address),
-        2n,
-        zeroAddress,
-        "0x",
-        zeroAddress,
-        zeroAddress,
-        0n,
-        zeroAddress,
-      ],
-    });
-    const creationHash = await wallet.writeContract({
-      address: factory,
-      abi: factoryAbi,
-      functionName: "createProxyWithNonce",
-      args: [singleton, initializer, 0n],
-    });
-    const creation = await client.waitForTransactionReceipt({ hash: creationHash });
-    const [event] = parseEventLogs({
-      abi: factoryAbi,
-      logs: creation.logs,
-      eventName: "ProxyCreation",
-    });
-    if (!event) throw new Error("Safe proxy creation event missing");
-    const safe = getAddress(event.args.proxy);
     await client.waitForTransactionReceipt({
       hash: await wallet.sendTransaction({ to: safe, value: parseEther("5") }),
     });
