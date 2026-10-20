@@ -36,6 +36,17 @@ Chromium/WebKit switching passed naturally in 4.689 seconds with stable shell,
 current account scope and no wallet/external requests. Independent live review
 passed. No physical-wallet, signing, submission or mined execution proof is claimed.
 
+The next wallet slice reads chain, accounts, then chain and refuses a network
+mismatch. This detects the reproduced simple interleaving; it cannot establish
+atomic identity or exclude ABA transitions. Existing expected-account checks,
+event invalidation, context revisions, fresh authorization and late accepted-hash
+recovery remain. It adds one wallet read per successful identity observation,
+without retries, new permission/sign/send/API calls or an elapsed-time guarantee.
+Independent source review, 140 focused tests, repository checks, the full build,
+1,317 App tests and three build-output controls passed. Held reads exercise the
+interleaving and signing/execution/publication refusal boundaries. Browser
+qualification, final review, CI, deployment and live verification remain pending.
+
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
 `9a843ae55bfb3e0028260db1e4a198608032a7d2` and Worker

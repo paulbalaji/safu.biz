@@ -53,8 +53,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       A separate P3 wallet-observation control reproduced an old-account/new-chain
       composite from concurrent identity reads. No false verified outcome was
       demonstrated. Preserve existing rechecks, event invalidation, signature recovery
-      and exact included-outcome verification. Add a bounded identity fence and interleaved refusal
-      coverage without changing late-hash recovery or retrying a wallet request.
+      and exact included-outcome verification. The chain/accounts/chain fence is
+      implemented locally with interleaved refusal coverage, unchanged late-hash
+      recovery and no retry. Independent source review, 140 focused tests, full
+      checks/build and 1,317 App tests passed. It detects the reproduced simple
+      transition, without claiming atomic identity or ABA protection. Browser
+      qualification, CI and release remain pending.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No
@@ -208,15 +212,18 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Exact assets, protected settings, retained continuity and both-engine Safe
       switching passed independent live review. Mobile density and Review
       composition remain separate.
-- [ ] Release the mobile Activity raw-field density slice. Keep short numeric fields
-      paired at details widths of at least 320px and identity fields full-width.
+- [x] Release the mobile Activity raw-field density slice. PR #125 deployed main
+      `5f88475`, Worker `c56e2bbc-0198-4254-9ec8-8fdb6d2f3a77`. Short numeric fields
+      pair at details widths of at least 320px; identities remain full-width.
       Full checks/build, 1,295 App tests and three build-output controls passed.
-      Six Chromium contexts passed in 21.714 seconds with the same 68 reads and
-      18 captures, exact maximum/mixed/zero values, selection and containment at
-      four widths, plus measured 319px/320px breakpoints. Existing refusal, storage,
-      compact-height and resize-state checks remain. The ordinary 390px fixture's
-      signed-field grid shrank from 442px to 295px; no universal height claim.
-      Source review passed; final review, CI, deployment and live checks remain.
+      Six Chromium contexts passed in 21.714 seconds with 68 reads and 18 captures,
+      exact maximum/mixed/zero values, selection and containment at four widths,
+      and measured 319px/320px breakpoints. Existing refusal, storage, compact-height
+      and resize-state checks remain. The ordinary 390px fixture's signed-field grid
+      shrank from 442px to 295px; no universal height claim. All sixteen PR/main
+      checks passed in 294/292 seconds. Exact assets, protected configuration,
+      retained continuity and strict two-engine switching passed independent live
+      review. Physical-wallet signing and mined execution remain separate.
 - [ ] Bound long nonce presentation in transaction summaries. The maximum-uint
       fixture exposes a narrow nonce column wrapping into many lines despite zero
       horizontal overflow. Keep the full nonce accessible and selectable in exact
