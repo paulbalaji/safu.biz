@@ -720,6 +720,21 @@ try {
             page.on("popup", (candidate) =>
               rememberPopupLifecycle("opener-popup", candidate.url()),
             );
+            const safePath = `/api/safe?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
+            const balancePath = `/api/balance?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
+            const popupBalancePromise = context.waitForEvent("response", {
+              predicate: (response) => {
+                const url = new URL(response.url());
+                return (
+                  response.request().method() === "GET" &&
+                  url.origin === origin &&
+                  `${url.pathname}${url.search}` === balancePath
+                );
+              },
+              timeout: 8_000,
+            });
+            // Observe rejection while popup startup is pending; await before closing it.
+            void popupBalancePromise.catch(() => undefined);
             const popupPromise = context.waitForEvent("page");
             // Observe rejection while click is pending; await the original promise below.
             void popupPromise.catch(() => undefined);
@@ -745,6 +760,8 @@ try {
               await popup.getByTestId("activity-transaction-data").waitFor({
                 timeout: Math.max(1, contentDeadline - Date.now()),
               });
+              stage = "popup-balance";
+              assert.equal((await popupBalancePromise).status(), 200);
               popupLifecycleActive = false;
             } catch (error) {
               let timer: ReturnType<typeof setTimeout> | undefined;
@@ -856,12 +873,21 @@ try {
             assert.equal(new URL(page.url()).pathname, "/");
             await popup.close();
             await link.focus();
-            await page.keyboard.press("Enter");
+            const [keyboardBalance] = await Promise.all([
+              page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return (
+                  response.request().method() === "GET" &&
+                  url.origin === origin &&
+                  `${url.pathname}${url.search}` === balancePath
+                );
+              }),
+              page.keyboard.press("Enter"),
+            ]);
+            assert.equal(keyboardBalance.status(), 200);
             await page.getByTestId("activity-transaction-data").waitFor();
             await page.goBack();
             await page.getByTestId("cross-safe-inbox").waitFor();
-            const safePath = `/api/safe?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
-            const balancePath = `/api/balance?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
             assert.equal(
               ledger.filter((entry) => entry === balancePath).length,
               2,
