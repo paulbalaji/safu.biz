@@ -59,15 +59,20 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       time before adopting it. The [manual publisher and comparison](ci-browser-image.md)
       use a reviewed immutable digest as the code-integrity boundary; ambient
       trusted-job registry write/availability risks remain distinct. See
-      [Depot CI cost and setup](depot-costs.md).
-- [ ] Qualify and ship clean App asset restoration for cached release builds. PR #110's
+      [Depot CI cost and setup](depot-costs.md). PR #111 passed all sixteen PR/main
+      checks. Its first publisher stopped before snapshot creation on pre-existing
+      runner credential locations; diagnostics confirmed the fixed cleanup and
+      actual command interface. Manifest lineage and the finite comparison remain
+      open; no image performance claim follows.
+- [x] Qualify and ship clean App asset restoration for cached release builds. PR #110's
       reused release worktree retained four unreferenced bundles after a cache
       restore; fresh App/service builds produced exact equality for all 172
       qualified outputs. An uncached App-only cleanup predecessor now removes the
       output before every Turbo build or restore. A cache-hit reproduction removed
       four injected stale files and restored exactly the fresh 55-file inventory;
-      full local checks/build passed. CI and merge remain pending. Preserve the
-      release equality gate and refuse stale output.
+      full local checks/build passed. PR #111 and its exact main passed all sixteen
+      checks, and the build tooling is merged. Preserve the release equality gate
+      and refuse stale output.
 - [x] Unify parsed argument presentation across transaction intents and ABI
       candidates: compact address disclosures with saved labels, selectable exact
       monospace values, borderless bytes controls and consistent evidence chevrons.

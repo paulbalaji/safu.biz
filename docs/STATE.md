@@ -38,8 +38,14 @@ credential/canary refusal controls passed locally; no image restoration, setup
 speedup or billing saving is established yet. An uncached App cleanup predecessor
 also prevents stale files surviving Turbo restoration: four injected orphans
 were removed and the cached 55-file inventory exactly matched the fresh build.
-These tooling changes still require CI and merge; see
-[the finite experiment](ci-browser-image.md).
+PR #111 and its exact main `f3c32d09ed6a863decef9e727ac3dc786aba9019` passed all
+sixteen checks in 294 and 278 seconds. The tooling is merged; production runtime
+is still the separately recorded PR #110 release. The first manual publisher
+stopped before snapshot creation on pre-existing runner credential locations.
+Presence-only diagnostics identified them and qualified removal of those fixed
+disposable paths. The publisher correction, trusted manifest lineage, restoration
+and finite comparison remain separate gates; see
+[the experiment](ci-browser-image.md).
 
 The preceding app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
 source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
