@@ -21,6 +21,10 @@ const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_PICKER_SEARCH_DIST ?? resolve(project, "apps/app/dist"));
 const output = process.env.SAFU_PICKER_SEARCH_SCREENSHOTS;
 const selectedEngine = process.env.SAFU_PICKER_SEARCH_ENGINE;
+const selectedTheme = process.env.SAFU_PICKER_SEARCH_THEME;
+if (selectedTheme !== undefined && selectedTheme !== "light")
+  throw new Error("SAFU_PICKER_SEARCH_THEME must be light when set");
+const theme = selectedTheme ?? "dark";
 let engine = "";
 if (selectedEngine && selectedEngine !== "chromium" && selectedEngine !== "webkit")
   throw new Error("Choose chromium or webkit for the saved Safe search checks");
@@ -133,6 +137,7 @@ async function start(name: string, width = 1280): Promise<Fixture> {
   });
   await context.addInitScript(
     (seed) => {
+      localStorage.setItem("safu.theme", seed.theme);
       localStorage.setItem(seed.bookmarkKey, JSON.stringify(seed.bookmarks));
       sessionStorage.setItem(seed.submissionKey, seed.accepted);
       Reflect.set(window, "ethereum", {
@@ -163,7 +168,7 @@ async function start(name: string, width = 1280): Promise<Fixture> {
         true,
       );
     },
-    { bookmarkKey, submissionKey, bookmarks, accepted },
+    { bookmarkKey, submissionKey, bookmarks, accepted, theme },
   );
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -482,6 +487,7 @@ async function scenario(width: number) {
     results.push({
       engine,
       width,
+      theme,
       localActionsHttp: 0,
       wallet: 0,
       bookmarks: 32,

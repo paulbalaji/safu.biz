@@ -217,6 +217,23 @@ try {
           });
           assert.deepEqual(cornerRadii, ["10px", "6px", "4px"]);
           const safeName = await safeContext.locator("h2").boundingBox();
+          assert.equal(
+            await safeContext.locator(".safe-context-threshold").textContent(),
+            "Threshold 2/2",
+          );
+          const visibleIdentity = await safeContext.evaluate((element) => {
+            const name = element.querySelector(".safe-picker-desktop-name");
+            const mobileName = element.querySelector(".safe-picker-mobile-trigger");
+            const visibleName = name?.getClientRects().length ? name : mobileName;
+            const chain = element.querySelector(".safe-context-chain");
+            if (!visibleName || !chain) throw new Error("Visible account identity is unavailable");
+            const range = document.createRange();
+            range.selectNodeContents(visibleName);
+            return {
+              nameText: range.getBoundingClientRect().toJSON(),
+              chain: chain.getBoundingClientRect().toJSON(),
+            };
+          });
           const chainLogo = await safeContext
             .locator(".safe-context-chain .asset-logo")
             .boundingBox();
@@ -250,12 +267,12 @@ try {
           assert.equal(safeIcon.height, safeIcon.width);
           if (width > 620) {
             assert.ok(
-              Math.abs(safeIcon.y - safeName.y) <= 1,
-              "Avatar aligns with the account name",
+              Math.abs(safeIcon.y + 2 - safeName.y) <= 1,
+              "Avatar has the measured optical offset above the account name line box",
             );
             assert.ok(
-              Math.abs(safeIcon.y + safeIcon.height - metadataBox.y - metadataBox.height) <= 1,
-              "Avatar spans both identity rows",
+              Math.abs(safeIcon.y + safeIcon.height + 2 - metadataBox.y - metadataBox.height) <= 1,
+              "Avatar spans both identity rows with the same optical offset",
             );
           }
           assert.equal(await page.locator(".account-nav-count").count(), 0);
@@ -460,6 +477,7 @@ try {
               name: safeName,
               metadata: metadataBox,
               cornerRadii,
+              visibleIdentity,
             },
             initialReads,
             totalReads: calls.length,

@@ -47,6 +47,9 @@
   min-height: var(--target);
   padding-block: var(--space-2);
 }
+.safe-picker-search-control input:focus-visible {
+  outline-offset: -1px;
+}
 .safe-picker-search-control .text-button {
   flex-shrink: 0;
   min-height: var(--target);
@@ -61,8 +64,8 @@
   border-radius: var(--radius-control);
 }
 .safe-picker-list .option-row[aria-current="true"] {
-  border-color: var(--selection-border);
-  background: var(--surface-selected);
+  border-color: var(--border-subtle);
+  background: var(--surface-hover-soft);
 }
 .safe-picker-list .option-row code {
   font-size: var(--text-xs);

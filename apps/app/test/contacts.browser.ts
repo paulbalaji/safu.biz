@@ -191,6 +191,45 @@ try {
           await page.getByTestId("contacts-page").waitFor();
           assert.equal(new URL(page.url()).pathname, `${base}/contacts`);
           assert.equal(calls.length, beforeContacts, "Opening Contacts performs no API work");
+          const browserData = page.locator(".browser-data-entry");
+          const browserDataSummary = browserData.locator(":scope > summary");
+          await browserDataSummary.focus();
+          await page.keyboard.press("Enter");
+          await browserData.getByTestId("browser-data-file").waitFor();
+          const browserDataControls = await browserData.evaluate((element) => {
+            const input = element.querySelector<HTMLInputElement>('input[type="file"]');
+            const button = element.querySelector<HTMLButtonElement>("button");
+            if (!input || !button) throw new Error("Browser-data controls are missing");
+            const bounds = element.getBoundingClientRect();
+            const file = input.getBoundingClientRect();
+            const exportButton = button.getBoundingClientRect();
+            return {
+              fileHeight: file.height,
+              fileButtonMinHeight: getComputedStyle(input, "::file-selector-button").minHeight,
+              exportHeight: exportButton.height,
+              controlsFit:
+                file.left >= bounds.left &&
+                file.right <= bounds.right + 1 &&
+                exportButton.left >= bounds.left &&
+                exportButton.right <= bounds.right + 1,
+              fileInputVisible: getComputedStyle(input).display !== "none" && file.width > 0,
+              pageFits: document.documentElement.scrollWidth <= innerWidth,
+            };
+          });
+          assert.ok(browserDataControls.fileHeight >= 44, "Native file input is a 44px target");
+          assert.ok(
+            Number.parseFloat(browserDataControls.fileButtonMinHeight) >= 44,
+            "Native Choose file button preserves a 44px target",
+          );
+          assert.ok(browserDataControls.exportHeight >= 44, "Export has a 44px target");
+          assert.ok(browserDataControls.controlsFit && browserDataControls.pageFits);
+          assert.equal(browserDataControls.fileInputVisible, true);
+          await page.screenshot({
+            path: resolve(output, `${engine.name()}-${width}-browser-data.png`),
+            fullPage: true,
+          });
+          await browserDataSummary.click();
+          assert.equal(calls.length, beforeContacts, "Browser-data disclosure adds no API work");
           await page.getByTestId("contact-name").fill("Recipient treasury");
           await page.getByTestId("contact-address").fill(recipient);
           await page.getByTestId("save-contact").click();
@@ -493,6 +532,7 @@ try {
             sendSelectionRequests: 0,
             remoteLabelRequests: 0,
             walletRequests: 0,
+            browserDataControls,
           });
         } finally {
           await context.close();

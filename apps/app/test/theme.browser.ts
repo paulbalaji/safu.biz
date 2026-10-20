@@ -108,6 +108,7 @@ const apiReads: ApiRead[] = [];
 const walletCalls: Array<{ engine: string; scenario: string; method: string }> = [];
 const errors: string[] = [];
 const results: unknown[] = [];
+const artworkThemeChanges: unknown[] = [];
 const expectedDiagnostics: Array<{ scenario: string; kind: string }> = [];
 const screenshotPages = new WeakSet<Page>();
 const screenshotCspCounts = new WeakMap<Page, number>();
@@ -257,6 +258,41 @@ async function focusThemeToggle(page: Page) {
   );
 }
 
+async function artworkSnapshot(page: Page) {
+  const icon = page.locator("svg.safe-icon:visible").first();
+  if ((await icon.count()) === 0) return undefined;
+  return icon.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Color measurement context is unavailable");
+    context.fillStyle = style.backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    const backgroundChannel = context.getImageData(0, 0, 1, 1).data[3];
+    if (backgroundChannel === undefined) throw new Error("Background alpha is unavailable");
+    const backgroundAlpha = backgroundChannel / 255;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = style.borderTopColor;
+    context.fillRect(0, 0, 1, 1);
+    const borderChannel = context.getImageData(0, 0, 1, 1).data[3];
+    if (borderChannel === undefined) throw new Error("Border alpha is unavailable");
+    const borderAlpha = borderChannel / 255;
+    return {
+      markup: element.innerHTML,
+      color: style.color,
+      opacity: Number(style.opacity),
+      backgroundAlpha,
+      borderAlpha,
+      glyphs: [...element.querySelectorAll("g")].map((glyph) => ({
+        fill: getComputedStyle(glyph).fill,
+        opacity: Number(getComputedStyle(glyph).fillOpacity),
+      })),
+    };
+  });
+}
+
 async function switchTheme(
   page: Page,
   context: BrowserContext,
@@ -266,6 +302,7 @@ async function switchTheme(
 ) {
   const requestsBefore = apiReads.length;
   const walletBefore = walletCalls.length;
+  const beforeArtwork = await artworkSnapshot(page);
   await focusThemeToggle(page);
   const target = theme === "dark" ? "Use dark theme" : "Use light theme";
   assert.equal(await page.locator(".theme-toggle").getAttribute("aria-label"), target);
@@ -275,6 +312,33 @@ async function switchTheme(
     theme,
   );
   await twoFrames(page);
+  const afterArtwork = await artworkSnapshot(page);
+  if (beforeArtwork) {
+    assert.ok(afterArtwork, "Artwork stays visible through the theme toggle");
+    assert.equal(
+      afterArtwork.markup,
+      beforeArtwork.markup,
+      "Theme toggles retain account geometry",
+    );
+    assert.notEqual(
+      afterArtwork.color,
+      beforeArtwork.color,
+      "Artwork inherits the active theme green",
+    );
+    assert.equal(afterArtwork.opacity, 1, "Only glyphs and surfaces are translucent");
+    assert.ok(afterArtwork.backgroundAlpha > 0 && afterArtwork.backgroundAlpha < 0.1);
+    assert.ok(afterArtwork.borderAlpha > 0.2 && afterArtwork.borderAlpha < 0.3);
+    assert.equal(afterArtwork.glyphs.length, 9);
+    assert.ok(
+      afterArtwork.glyphs.every(
+        (glyph) => glyph.fill === afterArtwork.color && glyph.opacity > 0 && glyph.opacity < 1,
+      ),
+    );
+    const { markup: beforeMarkup, ...beforePaint } = beforeArtwork;
+    const { markup: afterMarkup, ...afterPaint } = afterArtwork;
+    assert.equal(beforeMarkup, afterMarkup);
+    artworkThemeChanges.push({ engine, scenario, theme, before: beforePaint, after: afterPaint });
+  }
   assert.equal(
     apiReads.length,
     requestsBefore,
@@ -673,6 +737,7 @@ try {
         schemaVersion: "safu.theme-browser.v1",
         origin: "owned-loopback",
         results,
+        artworkThemeChanges,
         apiReads,
         walletCalls,
         assetRequests: assetRequests.length,
