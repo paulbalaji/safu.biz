@@ -860,9 +860,37 @@ try {
             await page.getByTestId("activity-transaction-data").waitFor();
             await page.goBack();
             await page.getByTestId("cross-safe-inbox").waitFor();
-            await page.goForward();
+            const safePath = `/api/safe?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
+            const balancePath = `/api/balance?chainId=${fixture.first.chainId}&address=${fixture.first.safe}`;
+            assert.equal(
+              ledger.filter((entry) => entry === balancePath).length,
+              2,
+              "Initial navigation and keyboard-open balance reads started before Forward",
+            );
+            const [finalBalance] = await Promise.all([
+              page.waitForResponse((response) => {
+                const url = new URL(response.url());
+                return (
+                  response.request().method() === "GET" &&
+                  `${url.pathname}${url.search}` === balancePath &&
+                  ledger.filter((entry) => entry === balancePath).length === 3
+                );
+              }),
+              page.goForward(),
+            ]);
+            assert.equal(finalBalance.status(), 200);
             await page.getByTestId("activity-transaction-data").waitFor();
             assert.equal(new URL(page.url()).pathname, exactPath);
+            assert.deepEqual(ledger, [
+              "/api/chains",
+              "/api/chains",
+              safePath,
+              balancePath,
+              safePath,
+              balancePath,
+              safePath,
+              balancePath,
+            ]);
             results.push({ engine: engine.name(), modifierKeyboardBackForward: true, ledger });
           } finally {
             await context.close();
