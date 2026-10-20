@@ -196,9 +196,13 @@ export function createFunctionSignatureLookup(options: {
       cacheBytes += storedBytes;
       return value;
     }
+    // Caller timeout/abort releases its waiter, not a still-running transport or body.
+    const packet = fetchPacket().finally(() => {
+      active -= 1;
+    });
     try {
       return await Promise.race([
-        fetchPacket(),
+        packet,
         new Promise<never>((_, reject) => {
           abortListener = () => reject(unavailable());
           controller.signal.addEventListener("abort", abortListener, { once: true });
@@ -222,7 +226,6 @@ export function createFunctionSignatureLookup(options: {
       clearTimeout(timer);
       if (abortListener) controller.signal.removeEventListener("abort", abortListener);
       requestSignal.removeEventListener("abort", abort);
-      active -= 1;
     }
   };
 }
