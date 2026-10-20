@@ -1,90 +1,99 @@
+/* Shared by the accepted-hash reference and App's wallet-pending attempt panel. */
 .submission-panel {
+  display: grid;
+  gap: var(--space-2);
   min-width: 0;
-  padding: 24px;
-  margin-bottom: 26px;
-  border: 1px solid var(--border-submit);
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
+  background: var(--surface-1);
+}
+.submission-panel > * {
+  margin: 0;
+}
+.submission-included {
+  border-color: var(--border-positive);
   background: var(--surface-success-soft);
 }
-.submission-inner-failure,
-.submission-reverted,
 .submission-unverified {
   border-color: var(--border-warning-muted);
   background: var(--surface-warning-soft);
 }
+.submission-inner-failure,
+.submission-reverted {
+  border-color: var(--border-danger);
+  background: var(--surface-danger);
+}
+.submission-panel > .eyebrow {
+  margin: 0;
+}
+.submission-panel h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
 .submission-heading {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: start;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
 }
 .submission-heading > div {
   min-width: 0;
 }
-.submission-heading .eyebrow {
-  font-size: 9px;
-  margin-bottom: 9px;
-}
-.submission-heading h2 {
-  font-size: 21px;
-  line-height: 1.3;
-  letter-spacing: -0.5px;
-  margin: 0;
-}
-.submission-chain {
-  max-width: 45%;
-  border: 1px solid var(--line);
-  padding: 6px 9px;
-  font: 10px/1.5 var(--mono);
+.submission-heading > .submission-chain {
+  max-width: 100%;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .submission-detail,
-.submission-message {
-  margin: 14px 0 0;
-  font-size: 11px;
-  line-height: 1.8;
+.submission-message,
+.submission-footnote,
+.submission-reference-details {
   color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
 .submission-context {
-  margin: 18px 0 0;
+  display: grid;
+  column-gap: var(--space-4);
 }
 .submission-context > div {
   display: grid;
-  grid-template-columns: 125px minmax(0, 1fr);
-  gap: 14px;
-  border-top: 1px solid var(--line);
-  padding: 11px 0;
+  grid-template-columns: minmax(72px, 128px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
 }
 .submission-context dt {
-  padding-top: 2px;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 .submission-context dd {
   min-width: 0;
   margin: 0;
-  font: 11px/1.8 var(--mono);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
   overflow-wrap: anywhere;
 }
-.submission-context code {
-  overflow-wrap: anywhere;
-}
+/* The read-only hash keeps its compact line metrics so the full value fits without scrolling. */
 .submission-context .submission-hash {
   display: block;
   width: 100%;
   min-width: 0;
-  height: 43px;
+  height: var(--target);
   min-height: 0;
   margin: 0;
   padding: 0;
-  background: transparent;
   border: 0;
   border-radius: 0;
+  background: transparent;
   color: var(--ink);
   resize: none;
-  font: 11px/1.8 var(--mono);
+  font: var(--text-2xs) / var(--leading-normal) var(--mono);
   overflow-wrap: anywhere;
   word-break: break-all;
 }
@@ -92,169 +101,58 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px 22px;
-  margin-top: 18px;
+  gap: var(--space-1) var(--space-3);
 }
-.submission-actions .button {
-  gap: 12px;
-  font-size: 12px;
+.submission-actions .text-button,
+.submission-actions a {
+  min-height: var(--target);
 }
 .submission-actions a {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  line-height: 1.7;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
   text-underline-offset: 4px;
-}
-.submission-footnote {
-  margin: 16px 0 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.8;
-}
-@media (max-width: 600px) {
-  .submission-panel {
-    padding: 21px;
-  }
-  .submission-heading {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .submission-chain {
-    max-width: 100%;
-  }
-  .submission-context > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
-  }
-  .submission-context .submission-hash {
-    height: 63px;
-  }
-}
-@media (max-width: 360px) {
-  .submission-panel {
-    padding: 18px;
-  }
-  .submission-heading h2 {
-    font-size: 19px;
-  }
-}
-
-/* Accepted hashes remain global; only their presentation is compact. The
-   separate wallet-pending attempt keeps its existing recovery layout. */
-.submission-reference {
-  padding: 12px 14px;
-  margin-bottom: 18px;
-}
-.submission-reference .submission-heading {
-  flex-direction: row;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.submission-reference .submission-heading h2 {
-  font-size: 16px;
-  line-height: 1.4;
-  letter-spacing: -0.2px;
-}
-.submission-reference .submission-chain {
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  font: 11px/1.5 var(--sans);
-  color: var(--muted);
-}
-.submission-reference .submission-detail,
-.submission-reference .submission-message {
-  margin-top: 6px;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.submission-reference .submission-context {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 16px;
-  margin-top: 8px;
-}
-.submission-reference .submission-context > div {
-  grid-template-columns: 70px minmax(0, 1fr);
-  gap: 8px;
-  padding: 4px 0;
-}
-.submission-reference .submission-context dt {
-  font-size: 11px;
-  line-height: 1.5;
-}
-.submission-reference .submission-context dd {
-  line-height: 1.5;
-}
-.submission-reference .submission-context .submission-hash {
-  height: 44px;
-  line-height: 1.5;
-}
-.submission-reference .submission-actions {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  margin-top: 6px;
-  gap: 4px 12px;
-}
-.submission-reference .submission-actions .button,
-.submission-reference .submission-actions .text-button,
-.submission-reference .submission-actions a {
-  min-height: 44px;
-}
-.submission-reference .submission-actions .text-button {
-  font-size: 11px;
-  line-height: 1.5;
-  text-align: left;
 }
 .submission-reference-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0 12px;
+  gap: 0 var(--space-3);
 }
 .submission-reference-details {
   flex: 0 0 auto;
   max-width: 100%;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--muted);
 }
 .submission-reference-details[open] {
   flex-basis: 100%;
 }
-.submission-reference-details > summary {
-  display: list-item;
-  width: fit-content;
-  max-width: 100%;
-  min-height: 44px;
-  align-content: center;
-  cursor: pointer;
-}
 .submission-reference-details > p {
-  margin: 0 0 8px;
-  overflow-wrap: anywhere;
+  margin: 0 0 var(--space-2);
 }
 .submission-reference .submission-footnote {
   flex: 1 1 120px;
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
 }
-@media (max-width: 900px) {
+.submission-reference .submission-context > div {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+@media (min-width: 901px) {
   .submission-reference .submission-context {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 600px) {
-  .submission-reference .submission-context .submission-hash {
+  .submission-context > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .submission-context .submission-hash {
     height: 54px;
   }
   .submission-reference .submission-actions {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 10px;
+    gap: var(--space-1) var(--space-2);
   }
   .submission-reference .submission-actions .button,
   .submission-reference .submission-actions .text-button {

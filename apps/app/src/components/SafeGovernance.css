@@ -1,89 +1,101 @@
 .safe-governance {
-  margin-top: 28px;
+  margin-top: var(--space-6);
+}
+.safe-governance .owners-heading {
+  margin-bottom: var(--space-2);
+}
+/* Owner rows: index | address identity | state | actions. */
+.safe-governance .owners-list > li {
+  min-height: 56px;
+  margin-top: 0;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+.safe-governance .owners-list > li:first-child {
+  border-top: 0;
 }
 .owner-policy-actions {
   display: inline-flex;
-  gap: 10px;
+  gap: var(--space-3);
   margin-left: auto;
 }
 .owner-policy-actions .text-button,
 .owner-policy-primary-actions .text-button {
-  font-size: 11px;
+  min-height: var(--target);
+  font-size: var(--text-xs);
 }
 .owner-policy-primary-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-top: 24px;
-}
-.owner-policy-primary-actions .button {
-  padding: 9px 14px;
-  font-size: 11px;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
 }
 .owner-policy-editor {
-  margin-top: 20px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  margin-top: var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
 }
 .owner-policy-editor-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .owner-policy-editor-heading h4 {
   margin: 0;
-  font: 600 14px var(--sans);
+  font: 600 var(--text-md) var(--sans);
 }
 .owner-policy-editor label {
   display: block;
-  margin-top: 16px;
-  font-size: 12px;
+  margin-top: var(--space-4);
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .owner-policy-editor label > input {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .owner-policy-address-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
   align-items: stretch;
-  margin-top: 8px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 .owner-policy-target {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .owner-policy-target code,
 .governance-review code {
-  overflow-wrap: anywhere;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .owner-policy-editor > .button {
-  margin-top: 18px;
+  margin-top: var(--space-4);
 }
 .governance-review {
-  border: 1px solid var(--line);
-  padding: 20px;
-  margin-bottom: 18px;
+  margin-bottom: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
 }
 .governance-review h2 {
-  margin: 8px 0 12px;
-  font-size: 18px;
+  margin: var(--space-2) 0 var(--space-3);
+  font-size: var(--text-xl);
 }
 .governance-review > p:not(.eyebrow) {
-  line-height: 1.75;
+  line-height: var(--leading-normal);
 }
-@media (max-width: 600px) {
+@media (max-width: 620px) {
   .owner-policy-actions {
     width: 100%;
     margin-left: 38px;
   }
   .owner-policy-address-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }

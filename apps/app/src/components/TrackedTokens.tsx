@@ -434,7 +434,7 @@ export function TrackedTokens({
                   )}{" "}
                   {nativeAsset.currency.nativeCurrencySymbol}
                 </p>
-                <details className="asset-onchain-details">
+                <details className="disclosure asset-onchain-details">
                   <summary>Onchain details</summary>
                   <p data-testid="native-base-units">{nativeSnapshot.balance} base units</p>
                   <p>Observed at block {nativeSnapshot.blockNumber}</p>
@@ -683,7 +683,7 @@ export function TrackedTokens({
                                   {formatUnits(BigInt(snapshot.balance), snapshot.decimals)}
                                 </p>
                               )}
-                              <details className="asset-onchain-details">
+                              <details className="disclosure asset-onchain-details">
                                 <summary>Onchain details</summary>
                                 <p className="tracked-token-observed">
                                   {snapshot.symbol
@@ -828,7 +828,7 @@ export function TokenTransferReview({
         </div>
       </dl>
       <p className="field-note">Contract-reported symbol. Delivered amount is unverified.</p>
-      <details className="token-review-details" data-testid="token-review-details">
+      <details className="disclosure token-review-details" data-testid="token-review-details">
         <summary>Token details</summary>
         <dl>
           <div>

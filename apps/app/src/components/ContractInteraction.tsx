@@ -330,7 +330,7 @@ export function ContractInteraction({
               </p>
             )}
             {unavailable.length > 0 && (
-              <details className="contract-unavailable">
+              <details className="disclosure contract-unavailable">
                 <summary>
                   {unavailable.length} {unavailable.length === 1 ? "function is" : "functions are"}{" "}
                   not available in this form
@@ -420,9 +420,9 @@ export function ContractInteraction({
                 })}
               </fieldset>
             )}
-            <details className="contract-source" data-testid="contract-source">
+            <details className="disclosure contract-source" data-testid="contract-source">
               <summary>ABI source and inspected code</summary>
-              <dl>
+              <dl className="facts">
                 <div>
                   <dt>Source</dt>
                   <dd>

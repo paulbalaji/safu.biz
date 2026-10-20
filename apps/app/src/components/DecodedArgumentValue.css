@@ -1,54 +1,66 @@
 .decoded-arguments > div {
   display: grid;
-  grid-template-columns: minmax(80px, 28%) minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: minmax(88px, 28%) minmax(0, 1fr);
   align-items: start;
+  gap: var(--space-2);
 }
 .decoded-arguments dt {
   padding-top: 10px;
   overflow-wrap: anywhere;
-  line-height: 1.5;
+  line-height: var(--leading-normal);
 }
 .decoded-arguments dt small,
 .decoded-arguments dt code {
   display: block;
-  font: 11px/1.5 var(--mono);
+  font: var(--text-2xs) / var(--leading-normal) var(--mono);
 }
 .decoded-arguments dd {
   min-width: 0;
   margin: 0;
 }
+/* Exact decoded text stays mono, selectable and aligned with a 44px row. */
 pre.decoded-argument-value {
+  min-height: var(--target);
   margin: 0;
-  min-height: 44px;
   padding: 10px 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 12px/1.6 var(--mono);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
+}
+/* Focusable exact values match the global focus ring. */
+pre.decoded-argument-value:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .decoded-argument-disclosure {
   min-width: 0;
 }
+/* Inline value disclosure: compact value first, trailing chevron. */
 .decoded-argument-disclosure > summary {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   width: fit-content;
   max-width: 100%;
-  min-height: 44px;
-  gap: 8px;
-  padding: 8px 0;
+  min-height: var(--target);
+  padding: 0 var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
   list-style: none;
   cursor: pointer;
   color: var(--ink);
-  font: 12px/1.5 var(--sans);
+  font: var(--text-xs) / var(--leading-normal) var(--sans);
   overflow-wrap: anywhere;
 }
 .decoded-argument-disclosure > summary::-webkit-details-marker {
   display: none;
 }
+.decoded-argument-disclosure > summary:hover {
+  background: var(--surface-hover);
+}
 .decoded-argument-disclosure > summary > .ui-icon {
   flex-shrink: 0;
   color: var(--muted);
+  transition: transform 120ms ease;
 }
 .decoded-argument-disclosure[open] > summary > .ui-icon {
   transform: rotate(180deg);
@@ -56,8 +68,4 @@ pre.decoded-argument-value {
 .decoded-argument-disclosure > summary .address-identity {
   min-width: 0;
   flex-wrap: wrap;
-}
-.decoded-argument-value:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 4px;
 }

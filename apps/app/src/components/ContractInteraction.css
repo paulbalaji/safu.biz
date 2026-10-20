@@ -1,10 +1,11 @@
+/* Contract form inside .flow-surface; labels and inputs use the shared form rhythm. */
 .contract-form {
   max-width: 780px;
 }
 .contract-target-row {
   display: flex;
   align-items: end;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .contract-target-row > .contract-field {
   flex: 1;
@@ -14,124 +15,97 @@
 }
 .contract-field {
   min-width: 0;
-  margin: 0 0 8px;
-}
-.contract-field label {
-  display: block;
-  margin: 0 0 9px;
+  margin: 0 0 var(--space-2);
 }
 .contract-field label code {
-  margin-left: 7px;
+  margin-left: var(--space-1);
   color: var(--muted);
-  font: 11px var(--mono);
-}
-.contract-field input,
-.contract-field select,
-.contract-field textarea {
-  width: 100%;
-  min-width: 0;
-}
-.contract-field textarea {
-  resize: vertical;
+  font: var(--text-xs) var(--mono);
 }
 .contract-association {
-  margin: 24px 0;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-5) 0;
+  padding: var(--space-4) 0;
+  border-block: 1px solid var(--border-subtle);
 }
 .contract-association p {
-  margin: 0 0 8px;
-}
-.contract-association p:last-child {
-  margin-bottom: 0;
+  margin: 0;
 }
 .contract-inputs {
   min-width: 0;
+  margin: var(--space-5) 0 0;
   padding: 0;
-  margin: 24px 0 0;
   border: 0;
 }
 .contract-inputs legend {
   max-width: 100%;
-  margin-bottom: 20px;
+  margin-bottom: var(--space-3);
   padding: 0;
   overflow-wrap: anywhere;
 }
 .contract-inputs legend code {
-  font: 12px/1.8 var(--mono);
+  font: var(--text-sm) / var(--leading-normal) var(--mono);
 }
 .contract-inputs > .contract-field + .contract-field {
-  margin-top: 22px;
+  margin-top: var(--space-4);
 }
 .contract-error,
 .contract-note {
-  padding: 12px 14px;
-  border-left: 2px solid var(--border-warning-alt);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-warning-alt);
+  border-radius: var(--radius-control);
   background: var(--surface-warning-alt);
   color: var(--candidate-text);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
 .contract-source,
 .contract-unavailable {
-  margin-top: 20px;
-  font-size: 12px;
-  line-height: 1.7;
+  margin-top: var(--space-4);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
-}
-.contract-source summary,
-.contract-unavailable summary {
-  color: var(--muted);
-}
-.contract-source dl {
-  margin: 14px 0;
-  display: grid;
-  gap: 12px;
-}
-.contract-source dt {
-  color: var(--muted);
-  font-size: 11px;
-}
-.contract-source dd {
-  margin: 4px 0 0;
 }
 .contract-source code,
 .contract-unavailable code {
-  font: 10px/1.8 var(--mono);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
   overflow-wrap: anywhere;
 }
 .contract-unavailable ul {
+  display: grid;
+  gap: var(--space-1);
   max-height: 260px;
+  margin: 0;
+  padding: 0;
   overflow: auto;
-  padding-left: 20px;
+  list-style: none;
 }
-.contract-unavailable li + li {
-  margin-top: 14px;
+.contract-unavailable li {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
 }
 .contract-unavailable li p {
-  margin: 4px 0;
+  margin: var(--space-1) 0 0;
   color: var(--muted);
 }
 .contract-submit {
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-subtle);
 }
 .contract-submit > p {
   max-width: 60ch;
-  margin: 0 0 18px;
+  margin: 0 0 var(--space-4);
 }
 @media (max-width: 620px) {
   .contract-target-row {
     display: block;
   }
   .contract-target-row > button {
-    margin-top: 4px;
-    min-height: 44px;
-  }
-  .contract-form {
-    padding: 22px 18px;
+    margin-top: var(--space-1);
   }
 }

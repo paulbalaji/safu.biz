@@ -95,7 +95,7 @@ export function CrossSafeInbox({
           </h2>
         </div>
         {!unavailable && (
-          <span className="inbox-total" data-testid="inbox-total">
+          <span className="badge badge-mono inbox-total" data-testid="inbox-total">
             {projection.rows.length} saved
           </span>
         )}
@@ -218,7 +218,7 @@ export function CrossSafeInbox({
               })}
             </div>
           ) : (
-            <p className="inbox-empty" data-testid="inbox-empty">
+            <p className="empty-state inbox-empty" data-testid="inbox-empty">
               {query.trim()
                 ? "No saved rows match this search."
                 : "No pending rows in saved snapshots."}
@@ -247,7 +247,7 @@ export function CrossSafeInbox({
               </button>
             </nav>
           )}
-          <details className="inbox-coverage">
+          <details className="disclosure inbox-coverage">
             <summary>
               Snapshot coverage ·{" "}
               {coverageGaps.length ? coverageGaps.join(" · ") : "Snapshots saved"}

@@ -89,7 +89,7 @@ export function SubmissionStatus({
             {outcome.title}
           </h2>
         </div>
-        <span className="submission-chain">{chainName}</span>
+        <span className="badge submission-chain">{chainName}</span>
       </div>
       <p className="submission-detail">{outcome.summary ?? outcome.detail}</p>
       <dl className="submission-context">
@@ -118,7 +118,9 @@ export function SubmissionStatus({
         {blockNumber && (
           <div>
             <dt>Inclusion block</dt>
-            <dd>{blockNumber}</dd>
+            <dd>
+              <code>{blockNumber}</code>
+            </dd>
           </div>
         )}
       </dl>
@@ -158,7 +160,7 @@ export function SubmissionStatus({
         )}
       </div>
       <div className="submission-reference-footer">
-        <details className="submission-reference-details">
+        <details className="disclosure submission-reference-details">
           <summary>Reference details</summary>
           {outcome.summary && <p>{outcome.detail}</p>}
           {routineMessage && <p>{message}</p>}

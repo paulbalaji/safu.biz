@@ -63,7 +63,7 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
   const backdrop = useDialogBackdrop(close);
   return (
     <section
-      className="activity-storage-repair"
+      className="panel activity-storage-repair"
       data-testid="activity-storage-repair"
       aria-label="Repair imported snapshots"
     >
@@ -82,7 +82,7 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
           accessible.
         </p>
       ) : (
-        <>
+        <div className="activity-storage-repair-actions">
           {backup?.available ? (
             <button
               className="text-button"
@@ -105,7 +105,7 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
           >
             Reset imported snapshots
           </button>
-        </>
+        </div>
       )}
       {message && (
         <p role="status" data-testid="activity-repair-message">
@@ -115,7 +115,7 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
       <dialog
         {...backdrop}
         ref={dialog}
-        className="activity-reset-dialog"
+        className="dialog activity-reset-dialog"
         data-testid="activity-reset-dialog"
         onCancel={(event) => {
           event.preventDefault();
@@ -123,15 +123,23 @@ export function ActivityStorageRepair({ raw, onReset }: Props) {
         }}
         aria-labelledby="activity-reset-heading"
       >
-        <h2 id="activity-reset-heading">Reset imported snapshots?</h2>
-        <p>
-          This discards unreadable stored snapshots for every Safe and this tab's unsaved source
-          pages. Keep any downloads you need. It does not change onchain accounts or send a
-          transaction.
-        </p>
-        <p>A requested backup download does not confirm the file was saved.</p>
-        {message && <p role="status">{message}</p>}
-        <div className="activity-reset-actions">
+        <div className="dialog-header">
+          <h2 id="activity-reset-heading">Reset imported snapshots?</h2>
+        </div>
+        <div className="dialog-body">
+          <p>
+            This discards unreadable stored snapshots for every Safe and this tab's unsaved source
+            pages. Keep any downloads you need. It does not change onchain accounts or send a
+            transaction.
+          </p>
+          <p>A requested backup download does not confirm the file was saved.</p>
+          {message && (
+            <p className="activity-reset-message" role="status">
+              {message}
+            </p>
+          )}
+        </div>
+        <div className="dialog-footer dialog-actions">
           <button
             className="button button-light"
             data-testid="cancel-activity-reset"

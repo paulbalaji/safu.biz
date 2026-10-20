@@ -427,7 +427,7 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
           );
         })}
         {!rows.length && !searching && (
-          <p className="discovery-empty">
+          <p className="empty-state discovery-empty">
             {checkedNetworks === 0
               ? "Automatic discovery could not check any networks. Import an existing Safe by address or try again later."
               : "No Safes found on the networks checked. You can still import an existing Safe by address."}
@@ -464,7 +464,7 @@ export function ImportSafes({ owner, chains, saved, onImport, onRename, onManual
             : `Import ${selected.size || "selected"} ${selected.size === 1 ? "Safe" : "Safes"}`}
         </button>
       </div>
-      <details className="discovery-coverage">
+      <details className="disclosure discovery-coverage">
         <summary>Network coverage and discovery</summary>
         <p>
           Discovery uses Safe’s public index to suggest accounts. Selected accounts are checked

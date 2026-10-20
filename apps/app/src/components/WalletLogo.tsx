@@ -31,9 +31,9 @@ export function WalletLogo({
   return (
     <span className="wallet-choice-logo" aria-hidden="true">
       {src ? (
-        <img src={src} width="34" height="34" alt="" draggable={false} />
+        <img src={src} width="32" height="32" alt="" draggable={false} />
       ) : (
-        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" focusable="false">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
           <path d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2H5a1 1 0 0 1 0-2h14V4H4Zm12 9h4v4h-4a2 2 0 1 1 0-4Z" />
         </svg>
       )}

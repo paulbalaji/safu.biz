@@ -66,7 +66,7 @@ export function NewTransactionDialog({
     <dialog
       {...backdrop}
       ref={dialog}
-      className="new-transaction-dialog"
+      className="dialog"
       data-testid="new-transaction-dialog"
       aria-labelledby="new-transaction-heading"
       onCancel={(event) => {
@@ -74,40 +74,43 @@ export function NewTransactionDialog({
         close();
       }}
     >
-      <div className="transaction-dialog-heading">
+      <div className="dialog-header">
         <div>
           <p className="eyebrow">{accountName}</p>
           <h2 id="new-transaction-heading">New transaction</h2>
         </div>
         <button
           type="button"
-          className="icon-button"
+          className="dialog-close"
           aria-label="Close new transaction"
           onClick={close}
         >
-          <span aria-hidden="true">×</span>
+          <Icon name="close" size={18} />
         </button>
       </div>
-      <div className="transaction-choices">
-        {choices.map((choice) => (
-          <button
-            key={choice.action}
-            type="button"
-            className="transaction-choice"
-            data-testid={choice.id}
-            ref={choice.action === "send" ? firstChoice : undefined}
-            onClick={() => onChoose(choice.action)}
-          >
-            <span className="transaction-choice-icon">
-              <Icon name={choice.icon} size={22} />
-            </span>
-            <span>
-              <strong>{choice.title}</strong>
-              <small>{choice.detail}</small>
-            </span>
-            <Icon name="arrowRight" />
-          </button>
-        ))}
+      <div className="dialog-body">
+        <ul className="option-list">
+          {choices.map((choice) => (
+            <li key={choice.action}>
+              <button
+                type="button"
+                className="option-row"
+                data-testid={choice.id}
+                ref={choice.action === "send" ? firstChoice : undefined}
+                onClick={() => onChoose(choice.action)}
+              >
+                <span className="option-icon">
+                  <Icon name={choice.icon} size={18} />
+                </span>
+                <span>
+                  <strong>{choice.title}</strong>
+                  <small>{choice.detail}</small>
+                </span>
+                <Icon name="arrowRight" />
+              </button>
+            </li>
+          ))}
+        </ul>
       </div>
     </dialog>
   );

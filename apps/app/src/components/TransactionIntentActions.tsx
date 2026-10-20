@@ -13,7 +13,6 @@ import {
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
 import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
-import { Icon } from "../Icon.js";
 import "./TransactionIntentActions.css";
 import { useContacts } from "../contacts-context.js";
 
@@ -256,7 +255,7 @@ export function TransactionIntentActions({
                   ? "Delegatecall interpretations"
                   : "Compatible interpretations"}
         </strong>
-        <span className="intent-basis">
+        <span className="badge intent-basis">
           {candidate && !administrative
             ? activity?.kind === "contract"
               ? "Target ABI candidate"
@@ -363,7 +362,7 @@ export function TransactionIntentActions({
               : ""}
             {!analysis.structuralComplete ? " · incomplete expansion" : ""}
           </p>
-          <details className="intent-action-list">
+          <details className="disclosure intent-action-list">
             <summary>Action overview</summary>
             <ol>
               {leaves.map((action) => {
@@ -401,12 +400,10 @@ export function TransactionIntentActions({
           </details>
         </>
       )}
-      <details className="intent-evidence">
-        <summary>
-          Interpretation evidence <Icon name="chevronDown" size={12} />
-        </summary>
+      <details className="disclosure intent-evidence">
+        <summary>Interpretation evidence</summary>
         <p>{analysis.advisory}</p>
-        <dl className="intent-evidence-fields">
+        <dl className="facts intent-evidence-fields">
           <div>
             <dt>Target</dt>
             <dd>
@@ -582,7 +579,7 @@ function ActivitySourceProvenance({
 }) {
   if (evidence.kind === "contract")
     return (
-      <dl className="intent-evidence-fields" data-testid="intent-source-provenance">
+      <dl className="facts intent-evidence-fields" data-testid="intent-source-provenance">
         <div>
           <dt>Source-associated target</dt>
           <dd>
@@ -619,7 +616,7 @@ function ActivitySourceProvenance({
           : "The fixed ERC-1967 slot contained the recorded implementation at this block; target dispatch remains unverified."}{" "}
         Later code, behavior, effects and authority remain unverified.
       </p>
-      <dl className="intent-evidence-fields">
+      <dl className="facts intent-evidence-fields">
         <div>
           <dt>Signed target</dt>
           <dd>
@@ -664,7 +661,7 @@ function ActivitySourceProvenance({
         </div>
       </dl>
       {packet.schemaVersion === "safu.erc1167-implementation-abi.v1" && (
-        <details>
+        <details className="disclosure">
           <summary>Observed canonical runtime</summary>
           <code>{packet.targetRuntimeCode}</code>
         </details>

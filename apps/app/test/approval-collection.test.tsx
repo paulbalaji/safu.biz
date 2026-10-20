@@ -289,6 +289,8 @@ describe("approval file presentation", () => {
     expect(markup.indexOf('data-testid="export-handoff"')).toBeLessThan(
       markup.indexOf('data-testid="export-signature"'),
     );
-    expect(markup).not.toMatch(/class="collection-raw"[^>]*open=/);
+    const rawDisclosure = markup.match(/<details\b[^>]*data-testid="collection-raw"[^>]*>/)?.[0];
+    expect(rawDisclosure).toBeDefined();
+    expect(rawDisclosure).not.toMatch(/\bopen=/);
   });
 });

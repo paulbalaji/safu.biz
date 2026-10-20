@@ -319,7 +319,7 @@ export function BatchComposer({
               </button>
               <button
                 type="button"
-                className="text-button"
+                className="text-button batch-row-remove"
                 data-testid="remove-native-payment"
                 aria-label={`Remove action ${index + 1}`}
                 disabled={disabled || draft.rows.length <= 2}
@@ -457,7 +457,7 @@ export function BatchComposer({
         Add action
       </button>
       {draft.source && (
-        <details className="batch-source" data-testid="batch-import-source">
+        <details className="disclosure batch-source" data-testid="batch-import-source">
           <summary>
             Builder file · {draft.source.edited ? "Draft edited" : "Original actions"} ·{" "}
             {draft.source.metadata.checksum === "valid" ? "Original checksum valid" : "No checksum"}

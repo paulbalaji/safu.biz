@@ -1,33 +1,31 @@
 .activity-storage-repair {
-  margin-block: 20px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  font-size: 13px;
-  line-height: 1.7;
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-5);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
-.activity-storage-repair h2,
-.activity-reset-dialog h2 {
-  font-size: 20px;
+.activity-storage-repair h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
 }
-.activity-storage-repair > button {
-  margin: 8px 16px 0 0;
+.activity-storage-repair p {
+  margin: 0;
+  color: var(--muted);
 }
-.activity-reset-dialog {
-  max-width: min(520px, calc(100vw - 32px));
-  padding: 24px;
-  border: 1px solid var(--line);
-  color: var(--ink);
-  background: var(--paper);
-  font-size: 13px;
-  line-height: 1.7;
-}
-.activity-reset-dialog::backdrop {
-  background: var(--popup-shadow);
-}
-.activity-reset-actions {
+.activity-storage-repair-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 20px;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.activity-storage-repair-actions > .text-button {
+  min-height: var(--target);
+}
+.activity-reset-dialog .activity-reset-message {
+  color: var(--ink);
+}
+.activity-storage-repair > p[role="status"] {
+  color: var(--ink);
 }

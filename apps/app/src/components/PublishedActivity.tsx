@@ -53,7 +53,7 @@ export function PublishedActivity(props: PublishedActivityProps) {
         </p>
       )}
       {!props.busy && result?.state === "complete" && !result.records.length && (
-        <p>No proposals found in the checked window.</p>
+        <p className="empty-state">No proposals found in the checked window.</p>
       )}
       {result?.records.map((record) => (
         <div

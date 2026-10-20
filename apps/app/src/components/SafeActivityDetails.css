@@ -1,13 +1,17 @@
+/* Keep meaning and exact data together, with audit in the desktop rail.
+   The same mounted content reads meaning → data → audit on narrow screens. */
 .safe-activity-details {
   grid-column: 1 / -1;
   min-width: 0;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
   container-type: inline-size;
-  border-radius: var(--radius-panel, 12px);
 }
 .safe-activity-details.has-audit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
 }
 .safe-activity-meaning {
   min-width: 0;
@@ -15,66 +19,39 @@
 }
 .safe-activity-details-refusal {
   margin: 0;
-  padding: 12px;
+  padding: var(--space-3);
   color: var(--text-danger);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
-.safe-activity-details-context {
-  margin: 0;
-  padding: 0 12px 9px;
-  display: grid;
-  gap: 4px;
-}
-.safe-activity-details-context > div {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
+.safe-activity-meaning > .delegate-note {
+  margin: 0 var(--space-3) var(--space-3);
+  border-radius: var(--radius-control);
 }
 .safe-activity-transaction-data {
   grid-column: 1 / -1;
   min-width: 0;
-  border-top: 1px solid var(--line);
+  padding-inline: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }
-.safe-activity-transaction-data > summary {
-  min-height: 44px;
-  padding: 12px;
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12px;
-}
-.safe-activity-meaning > .delegate-note {
-  margin: 0 12px 12px;
-}
-.safe-activity-details-context dt {
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.safe-activity-details-context dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-  font: 11px/1.5 var(--mono);
+.safe-activity-details-context {
+  padding-bottom: var(--space-2);
 }
 .safe-activity-details-context code {
-  color: inherit;
-  font: inherit;
   overflow-wrap: anywhere;
   user-select: all;
 }
+/* Focusable exact values match the global focus ring. */
 .safe-activity-details-context code:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .safe-activity-details .exact-fields {
-  padding: 12px;
+  padding: 0 0 var(--space-3);
 }
 .safe-activity-details .section-heading {
   flex-wrap: wrap;
-  gap: 7px;
+  gap: var(--space-2);
 }
 .safe-activity-details .transaction-fields .signed-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -85,10 +62,28 @@
 .safe-activity-details textarea {
   min-width: 0;
 }
+@container (min-width: 800px) {
+  .safe-activity-details.has-audit {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
+    grid-template-areas: "meaning audit" "raw audit";
+    grid-template-rows: auto 1fr;
+  }
+  .safe-activity-details.has-audit > .safe-activity-meaning {
+    grid-area: meaning;
+  }
+  .safe-activity-details.has-audit > .safe-activity-transaction-data {
+    grid-area: raw;
+  }
+  .safe-activity-details.has-audit > .transaction-approval-candidates {
+    grid-area: audit;
+    border-top: 0;
+    border-left: 1px solid var(--border-subtle);
+  }
+}
 @container (max-width: 440px) {
   .safe-activity-details-context > div {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1px;
+    gap: 0;
   }
 }
 @container (width < 320px) {

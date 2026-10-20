@@ -71,7 +71,7 @@ export function NativeBatchReview({
           const targetContact = contacts.resolve(proposal.chainId, payment.to);
           return (
             <li key={index} data-testid="native-batch-payment" data-payment-index={index}>
-              <details className="batch-action-raw batch-review-action">
+              <details className="disclosure batch-action-raw batch-review-action">
                 <summary>
                   <span className="native-batch-position">{index + 1}</span>
                   <span className="batch-review-meaning">
@@ -141,7 +141,7 @@ export function NativeBatchReview({
                     token={tokens?.[index]}
                     contractCall={contractCalls?.[index]}
                   />
-                  <dl>
+                  <dl className="facts">
                     <div>
                       <dt>Operation</dt>
                       <dd>0 · CALL</dd>
@@ -311,20 +311,26 @@ function BatchActionNotes({
 
 export function NativeBatchProof({ proof }: { proof: NativeBatchRuntimeProof }) {
   return (
-    <details className="native-batch-proof" data-testid="native-batch-proof">
+    <details className="disclosure native-batch-proof" data-testid="native-batch-proof">
       <summary>Batch helper code checked at block {proof.blockNumber}</summary>
-      <dl>
+      <dl className="facts">
         <div>
           <dt>Helper contract</dt>
-          <dd data-testid="batch-helper-address">{proof.address}</dd>
+          <dd data-testid="batch-helper-address">
+            <code>{proof.address}</code>
+          </dd>
         </div>
         <div>
           <dt>Runtime code hash</dt>
-          <dd data-testid="batch-helper-code-hash">{proof.codeHash}</dd>
+          <dd data-testid="batch-helper-code-hash">
+            <code>{proof.codeHash}</code>
+          </dd>
         </div>
         <div>
           <dt>Read block hash</dt>
-          <dd>{proof.blockHash}</dd>
+          <dd>
+            <code>{proof.blockHash}</code>
+          </dd>
         </div>
       </dl>
       <p className="field-note">

@@ -1,33 +1,27 @@
 .browser-data-transfer {
   display: grid;
-  gap: 0.8rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--paper);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
 }
-
 .browser-data-entry {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
 }
-
-.browser-data-entry > summary {
-  cursor: pointer;
-  font-weight: 600;
+.browser-data-entry > .browser-data-transfer {
+  margin-top: var(--space-2);
 }
-
-.browser-data-entry[open] > summary {
-  margin-bottom: 0.75rem;
-}
-
 .browser-data-heading,
 .browser-data-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
-
+.browser-data-actions {
+  justify-content: flex-start;
+}
 .browser-data-heading h2,
 .browser-data-heading p,
 .browser-data-preview h3,
@@ -35,128 +29,87 @@
 .browser-data-boundary {
   margin: 0;
 }
-
 .browser-data-heading p,
-.browser-data-boundary,
-.browser-data-preview dt {
+.browser-data-boundary {
   color: var(--muted);
 }
-
+.browser-data-boundary {
+  font-size: var(--text-xs);
+}
 .browser-data-file {
   display: grid;
-  gap: 0.4rem;
-  font-weight: 600;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
-
 .browser-data-file input {
   min-width: 0;
   max-width: 100%;
 }
-
 .browser-data-preview {
   display: grid;
-  gap: 0.75rem;
-  padding-top: 0.8rem;
-  border-top: 1px solid var(--line);
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }
-
-.browser-data-preview dl,
-.browser-data-preview ul {
-  margin: 0;
-}
-
-.browser-data-preview dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-}
-
-.browser-data-preview dt {
-  font-size: 0.78rem;
-}
-
-.browser-data-preview dd {
-  margin: 0.15rem 0 0;
-}
-
-.browser-data-preview summary {
-  cursor: pointer;
-}
-
 .browser-data-preview ul {
   display: grid;
-  gap: 0.65rem;
-  padding: 0.75rem 0 0 1.25rem;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) 0 0 var(--space-5);
 }
-
 .browser-data-preview li {
   display: grid;
-  gap: 0.15rem;
+  gap: 2px;
+  font-size: var(--text-sm);
 }
-
 .browser-data-preview code {
-  font-size: 0.76rem;
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
+  overflow-wrap: anywhere;
 }
-
 .browser-data-conflicts {
   display: flex;
   align-items: flex-start;
-  gap: 0.55rem;
+  gap: var(--space-2);
 }
-
-.browser-data-actions {
-  justify-content: flex-start;
-}
-
-.browser-data-boundary {
-  font-size: 0.82rem;
-}
-
 .bookmark-recovery,
 .bookmark-recovery form,
 .bookmark-recovery ul,
 .bookmark-recovery li,
 .bookmark-recovery label {
   display: grid;
-  gap: 0.65rem;
+  gap: var(--space-2);
   min-width: 0;
 }
-
 .bookmark-recovery {
-  border-top: 1px solid var(--line);
-  padding-top: 0.8rem;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
 }
-
 .bookmark-recovery h3,
 .bookmark-recovery p,
 .bookmark-recovery ul {
   margin: 0;
 }
-
 .bookmark-recovery ul {
   padding: 0;
   list-style: none;
 }
-
 .bookmark-recovery li {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.8rem;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
 }
-
 .bookmark-recovery code,
 .bookmark-recovery bdi {
   overflow-wrap: anywhere;
 }
-
 .bookmark-recovery input,
 .bookmark-recovery button {
-  min-height: 44px;
   min-width: 0;
+  min-height: var(--target);
 }
-
 @media (max-width: 560px) {
   .browser-data-heading {
-    align-items: flex-start;
     flex-direction: column;
+    align-items: flex-start;
   }
 }

@@ -1,101 +1,111 @@
 .cross-safe-inbox {
-  margin: 0 0 28px;
-  padding: 22px 24px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--paper);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-5) var(--space-5) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
 }
 .inbox-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .inbox-heading h2 {
-  margin: 4px 0 0;
-  font-size: 22px;
-  letter-spacing: -0.5px;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xl);
+  letter-spacing: -0.02em;
 }
 .inbox-total {
   flex-shrink: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
-.inbox-note,
-.inbox-empty {
+.inbox-note {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
 .inbox-search {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   max-width: 420px;
-  margin: 18px 0 10px;
+  margin: var(--space-4) 0 var(--space-2);
 }
 .inbox-search input {
   width: 100%;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
+}
+/* Rows: account | nonce + title with one meta line | imported age + chevron. */
+.inbox-rows {
+  margin-inline: calc(-1 * var(--space-3));
 }
 .inbox-row {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(130px, 1fr) minmax(190px, 2fr) minmax(130px, 1fr);
-  gap: 18px;
-  padding: 12px 0;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
   color: inherit;
   text-decoration: none;
-  border-top: 1px solid var(--line);
+  transition: background 120ms ease;
 }
-.inbox-row:hover {
-  background: var(--surface-hover-gentle);
+.inbox-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--space-3) auto;
+  border-top: 1px solid var(--border-subtle);
 }
-.inbox-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-  border-radius: 4px;
+.inbox-row:is(:hover, :focus-visible) {
+  background: var(--surface-hover-soft);
+}
+.inbox-row:is(:hover, :focus-visible)::before,
+.inbox-row:is(:hover, :focus-visible) + .inbox-row::before {
+  border-top-color: transparent;
 }
 .inbox-account,
 .inbox-meaning {
   display: flex;
-  min-width: 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: var(--space-1);
+  min-width: 0;
 }
 .inbox-account {
-  flex-direction: row;
-  flex-wrap: wrap;
+  flex-flow: row wrap;
   align-content: center;
   align-items: baseline;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
 }
+.inbox-title,
 .inbox-call-details {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: var(--space-1) var(--space-2);
 }
 .inbox-account strong,
 .inbox-meaning strong {
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
-  font-size: 14px;
 }
 .inbox-account > span,
 .inbox-account code,
 .inbox-meaning small,
-.inbox-observation {
+.inbox-observation,
+.inbox-meaning .address-identity {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .inbox-account code {
   display: block;
   width: 100%;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .inbox-meaning small {
   max-width: 100%;
@@ -108,23 +118,15 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.inbox-title {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .inbox-nonce {
   color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font: var(--text-sm) / var(--leading-tight) var(--mono);
 }
 .inbox-amount {
-  font-size: 13px;
+  font: var(--text-sm) / var(--leading-tight) var(--mono);
   overflow-wrap: anywhere;
 }
 .inbox-meaning .address-identity {
-  font-size: 12px;
   flex-wrap: wrap;
 }
 .inbox-meaning .inbox-conflict {
@@ -134,34 +136,37 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--space-2);
 }
 .inbox-pagination {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 14px;
-  padding: 12px 0;
-  font-size: 13px;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+}
+.inbox-pagination .text-button {
+  min-height: var(--target);
+}
+.inbox-empty {
+  margin-block: var(--space-2);
 }
 .inbox-coverage {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
   color: var(--muted);
-  font-size: 12px;
-}
-.inbox-coverage summary {
-  cursor: pointer;
+  font-size: var(--text-xs);
 }
 .inbox-coverage ul {
-  list-style: none;
   padding: 0;
+  list-style: none;
 }
 .inbox-coverage li {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 10px 0;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
 }
 .inbox-coverage li a {
   color: inherit;
@@ -169,26 +174,21 @@
 }
 @media (max-width: 680px) {
   .cross-safe-inbox {
-    padding: 18px 14px 12px;
+    padding: var(--space-4) var(--space-3) var(--space-3);
   }
   .inbox-heading {
     align-items: flex-start;
   }
-  .inbox-heading h2 {
-    font-size: 19px;
+  .inbox-rows {
+    margin-inline: calc(-1 * var(--space-2));
   }
   .inbox-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
+    gap: var(--space-2);
+    padding-inline: var(--space-2);
   }
-  .inbox-account {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
-  }
-  .inbox-account code {
-    font-size: 10px;
+  .inbox-row::before {
+    inset-inline: var(--space-2);
   }
   .inbox-observation {
     justify-content: space-between;

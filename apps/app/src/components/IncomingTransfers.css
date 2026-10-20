@@ -1,16 +1,16 @@
 .incoming-transfers {
-  margin-top: 18px;
   min-width: 0;
+  margin-top: var(--space-4);
 }
 .incoming-transfers-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .incoming-transfers-heading h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 500;
 }
 .incoming-transfers-status,
@@ -18,76 +18,132 @@
 .incoming-transfer-from,
 .incoming-transfer-summary > time {
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
 }
 .incoming-transfers-status:empty {
   display: none;
 }
 .incoming-transfer-list {
-  list-style: none;
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
+  list-style: none;
 }
 .incoming-transfer-list > li,
 .safe-activity-list > .incoming-transfer-record {
-  padding: 12px;
-  border-top: 1px solid var(--line);
-  background: var(--paper);
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-1);
 }
+/* Row summary: amount | sender | time | chevron, matching the transaction row rhythm. */
 .incoming-transfer-summary {
   display: grid;
   grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) auto 16px;
-  gap: 4px 12px;
   align-items: center;
-  min-height: 44px;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--target);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
   list-style: none;
+  cursor: pointer;
+}
+.incoming-transfer-summary::-webkit-details-marker {
+  display: none;
+}
+.incoming-transfer-record .incoming-transfer-summary:hover {
+  background: var(--surface-hover);
 }
 .incoming-transfer-summary strong {
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  font-weight: 500;
   color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.incoming-transfer-summary a {
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.incoming-transfer-summary a:hover {
+  text-decoration: underline;
+}
+.incoming-transfer-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
 }
 .incoming-transfer-summary .address-identity {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
   min-width: 0;
+}
+.incoming-transfer-summary .address-identity code {
+  display: inline;
+}
+.incoming-transfer-summary .incoming-transfer-chevron {
+  display: flex;
+  color: var(--muted);
+}
+.incoming-transfer-details[open] > summary .incoming-transfer-chevron {
+  transform: rotate(180deg);
 }
 .incoming-transfer-details {
-  margin-top: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.incoming-transfer-details summary {
-  cursor: pointer;
-}
 .incoming-transfer-details p {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
 }
-.incoming-transfer-details code {
+.incoming-transfer-details code,
+.incoming-transfer-details input {
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
   overflow-wrap: anywhere;
-  font: 10px/1.7 var(--mono);
 }
 .incoming-transfer-details label {
   display: grid;
-  gap: 4px;
-  margin-top: 8px;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
 }
 .incoming-transfer-details input {
   box-sizing: border-box;
   width: 100%;
-  max-width: 100%;
   min-width: 0;
-  font: 10px/1.7 var(--mono);
+  max-width: 100%;
 }
 .incoming-transfer-details a {
   display: inline-block;
-  margin-top: 8px;
+  margin-top: var(--space-2);
+}
+.incoming-transfer-summary a {
+  margin-top: 0;
+}
+.incoming-transfer-record > .incoming-transfer-details > :last-child {
+  margin-bottom: var(--space-2);
 }
 .incoming-transfer-source-note {
   max-width: 70ch;
 }
-@media (max-width: 600px) {
+.incoming-transfers-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-3);
+}
+.incoming-transfers-compact .incoming-transfers-status {
+  margin: 0;
+}
+.incoming-transfers-compact > details[open] {
+  grid-column: 1 / -1;
+}
+@media (max-width: 620px) {
   .incoming-transfer-summary {
     grid-template-columns: minmax(0, 1fr) auto 16px;
   }
@@ -103,58 +159,4 @@
     grid-column: 2;
     grid-row: 1;
   }
-}
-
-.incoming-transfer-summary a {
-  margin-top: 0;
-  color: inherit;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.incoming-transfer-summary a:hover {
-  text-decoration: underline;
-}
-.incoming-transfer-summary a:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
-}
-
-.incoming-transfer-summary::-webkit-details-marker {
-  display: none;
-}
-.incoming-transfer-from {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.incoming-transfer-summary .address-identity {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.incoming-transfer-summary .address-identity code {
-  display: inline;
-}
-.incoming-transfer-summary .incoming-transfer-chevron {
-  color: var(--muted);
-  display: flex;
-}
-.incoming-transfer-details[open] > summary .incoming-transfer-chevron {
-  transform: rotate(180deg);
-}
-.incoming-transfers-compact {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-top: 12px;
-}
-.incoming-transfers-compact .incoming-transfers-status {
-  margin: 0;
-}
-.incoming-transfers-compact > details[open] {
-  grid-column: 1 / -1;
 }

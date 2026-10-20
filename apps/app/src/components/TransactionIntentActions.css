@@ -1,109 +1,80 @@
+/* Composes .badge, .facts and .disclosure. */
 .transaction-intent-actions {
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
   min-width: 0;
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .intent-title {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .intent-title strong {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
-}
-.intent-basis {
-  color: var(--muted);
-  font-size: 12px;
+  line-height: var(--leading-tight);
 }
 .transaction-intent-actions p {
-  font-size: 12px;
-  line-height: 1.6;
+  margin: var(--space-2) 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
-  margin: 8px 0;
-}
-.transaction-intent-actions summary {
-  font-size: 12px;
-  min-height: 44px;
-  align-content: center;
-  cursor: pointer;
-  color: var(--muted);
 }
 .intent-arguments {
   display: grid;
-  gap: 8px;
-  font-size: 12px;
-  margin: 12px 0;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  font-size: var(--text-xs);
 }
 .intent-arguments dt,
 .intent-action-list small {
   color: var(--muted);
 }
 .intent-arguments dd {
-  margin: 0;
   min-width: 0;
+  margin: 0;
 }
 .intent-arguments pre {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 12px/1.6 var(--mono);
-  margin: 0;
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
 }
 .intent-action-list ol {
-  padding-left: 20px;
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style-position: inside;
 }
 .intent-action-list li {
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: var(--text-xs);
+}
+.intent-action-list li > p {
+  margin: var(--space-1) 0 0;
 }
 .intent-action-list small {
   display: block;
-  line-height: 1.6;
+  line-height: var(--leading-normal);
 }
 .intent-evidence code {
   overflow-wrap: anywhere;
-  font: 12px/1.5 var(--mono);
+  font: var(--text-xs) / var(--leading-normal) var(--mono);
   user-select: all;
 }
-.intent-evidence-fields {
-  display: grid;
-  gap: 6px;
-  margin: 8px 0;
-  font: 12px/1.5 var(--sans);
+/* Exact evidence identifiers select whole; this outranks the .facts default. */
+.intent-evidence dd > code {
+  user-select: all;
 }
-.intent-evidence-fields > div {
-  display: grid;
-  grid-template-columns: minmax(80px, 28%) minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
+dl.intent-evidence-fields {
+  margin: var(--space-2) 0;
 }
 .intent-evidence-fields dt {
-  color: var(--muted);
   overflow-wrap: anywhere;
-}
-.intent-evidence-fields dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.intent-evidence > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  max-width: 100%;
-  list-style: none;
-}
-.intent-evidence > summary::-webkit-details-marker {
-  display: none;
-}
-.intent-evidence > summary > .ui-icon {
-  flex-shrink: 0;
-}
-.intent-evidence[open] > summary > .ui-icon {
-  transform: rotate(180deg);
 }

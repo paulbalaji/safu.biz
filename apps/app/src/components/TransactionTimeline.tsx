@@ -98,7 +98,7 @@ export function TransactionTimeline({
             <small className="transaction-timeline-detail">{entry.detail}</small>
           )}
           {entry.transactionHash && (
-            <details className="transaction-timeline-hash">
+            <details className="disclosure transaction-timeline-hash">
               <summary>Transaction hash</summary>
               <code>{entry.transactionHash}</code>
             </details>
@@ -126,7 +126,7 @@ export function TransactionTimeline({
       </header>
       <ol>{events.slice(0, 4).map(event)}</ol>
       {events.length > 4 && (
-        <details className="transaction-timeline-more">
+        <details className="disclosure transaction-timeline-more">
           <summary>{events.length - 4} more events</summary>
           <ol start={5}>{events.slice(4).map(event)}</ol>
         </details>

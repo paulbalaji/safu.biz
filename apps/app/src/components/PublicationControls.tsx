@@ -44,7 +44,7 @@ export function PublicationControls(props: PublicationControlsProps) {
       )}
       {attempt ? (
         <div className="publication-attempt" data-testid="publication-attempt">
-          <strong>
+          <strong className={`badge${attempt.status === "submitted" ? "" : " badge-warning"}`}>
             {attempt.status === "submitted"
               ? "Publication submitted"
               : "Publication outcome unknown"}
@@ -86,7 +86,7 @@ export function PublicationControls(props: PublicationControlsProps) {
       ) : plan ? (
         <div className="publication-plan" data-testid="publication-plan">
           <strong>{plan.kind === "proposal" ? "Publish proposal" : "Share approval"}</strong>
-          <dl>
+          <dl className="facts">
             <div>
               <dt>Publisher</dt>
               <dd>
@@ -95,11 +95,15 @@ export function PublicationControls(props: PublicationControlsProps) {
             </div>
             <div>
               <dt>Gas limit</dt>
-              <dd>{plan.gasLimit}</dd>
+              <dd>
+                <code>{plan.gasLimit}</code>
+              </dd>
             </div>
             <div>
               <dt>Native value</dt>
-              <dd>0</dd>
+              <dd>
+                <code>0</code>
+              </dd>
             </div>
           </dl>
           <p className="field-note">
@@ -158,20 +162,24 @@ export function PublicationControls(props: PublicationControlsProps) {
     </>
   );
   return (
-    <section className="publication-controls" data-testid="publication-controls" aria-busy={busy}>
+    <section
+      className="publication-controls panel"
+      data-testid="publication-controls"
+      aria-busy={busy}
+    >
       {active ? (
         <>
           <div className="publication-controls-heading">
             <h2>Share onchain</h2>
-            <span className="quiet-badge">Public records</span>
+            <span className="badge">Public records</span>
           </div>
           {content}
         </>
       ) : (
-        <details className="publication-options" data-testid="publication-options">
+        <details className="disclosure publication-options" data-testid="publication-options">
           <summary>
             <span>Share onchain</span>
-            <span className="quiet-badge">Public records · network fee</span>
+            <span className="disclosure-meta">Public records · network fee</span>
           </summary>
           <div className="publication-content">{content}</div>
         </details>
