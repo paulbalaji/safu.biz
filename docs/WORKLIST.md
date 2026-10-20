@@ -51,26 +51,37 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] Unify parsed argument presentation across transaction intents and ABI
+- [ ] Prioritize the trusted Depot browser-image experiment. PR #110's WebKit
+      acquisition took 253.869 seconds in one lane versus 3.790 seconds on main;
+      the complete runs took 512 and 274 seconds. Compare a pinned, immutable
+      browser image against the unchanged workload, preserving all sixteen checks
+      and isolation from untrusted PR writers. Measure pull/setup and total wall
+      time before adopting it. See [Depot CI cost and setup](depot-costs.md).
+- [ ] Make cached release builds restore a clean App asset directory. PR #110's
+      reused release worktree retained four unreferenced bundles after a cache
+      restore; fresh App/service builds produced exact equality for all 172
+      qualified outputs. Preserve that equality gate and refuse stale output.
+- [x] Unify parsed argument presentation across transaction intents and ABI
       candidates: compact address disclosures with saved labels, selectable exact
       monospace values, borderless bytes controls and consistent evidence chevrons.
-      Preserve candidate ambiguity, full bytes and provenance. The shared renderer
-      is implemented; integrated browser qualification and rollout remain pending.
-- [ ] Make expanded transaction details substantially denser: aligned label/value
+      Preserve candidate ambiguity, full bytes and provenance. PR #110 deployed the
+      shared renderer after keyboard disclosure and exact-selection qualification.
+- [x] Make expanded transaction details substantially denser: aligned label/value
       rows, compact audit entries and concise decoding context. Use selectable
       monospace addresses, hashes and amounts with exact-value copy controls.
       Retain every signed field, source record and verification distinction.
-- [ ] Keep loading visually quiet. Use neutral first-load skeletons and retain
+- [x] Keep loading visually quiet. Use neutral first-load skeletons and retain
       same-Safe observations during refresh; never carry another Safe's values
       across a switch. Settled errors must remain explicit and unknown balances
       must never become zero. Respect reduced-motion preferences.
-- [ ] Remove the Overview Transactions heading's ambiguous opposing-arrow glyph.
+- [x] Remove the Overview Transactions heading's ambiguous opposing-arrow glyph.
       Row navigation remains explicit; no transaction reordering is offered.
-- [ ] Release PR #109's portfolio discovery coverage fix after repairing the
-      exact-main composition smoke failure. All sixteen PR checks and both local
-      portfolio browser campaigns passed; main and deployment remain separate gates.
+- [x] Release PR #109's portfolio discovery coverage fix after repairing the
+      exact-main composition smoke failure. PR #110 carries the fix through all
+      sixteen PR/main checks and verified deployment from `570ce8d` as Worker
+      `cc8b3384-ba63-4254-8cdf-37f6299acd07`.
 
-- [ ] Refine the Safe header's avatar/name/metadata alignment and spacing between
+- [x] Refine the Safe header's avatar/name/metadata alignment and spacing between
       network, address/copy and quorum. Add reliable chain logos and contract-scoped
       token logos where available, using pinned public assets and consistent
       accessible fallbacks. Keep full identities and 44px interactive controls.
@@ -78,7 +89,7 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       provenance. Start with canonical DAI on Ethereum and WETH on Ethereum/Base;
       assess issuer artwork and minimum-size guidelines before USDC/USDT. Symbols
       and untrusted metadata must never select an asset logo.
-- [ ] Refine Overview transaction-card title/amount alignment, inset hover/focus
+- [x] Refine Overview transaction-card title/amount alignment, inset hover/focus
       areas, rounded row spacing and dividers. Replace oversized native tooltip
       prose with concise context while keeping full transaction evidence accessible.
 - [ ] Check keyboard focus after discovery succeeds or retries: its status target
