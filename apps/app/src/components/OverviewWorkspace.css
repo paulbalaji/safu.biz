@@ -112,13 +112,15 @@
   border-top-color: transparent;
 }
 .overview-pending-row > .tx-row {
-  grid-template-columns: 56px minmax(0, 1fr) fit-content(50%) 16px;
-  column-gap: var(--space-3);
+  grid-template-columns: 44px minmax(0, 1fr) fit-content(40%) 16px;
+  column-gap: var(--space-2);
   grid-template-areas:
     "nonce title amount chevron"
     "nonce context context chevron"
     "nonce meta meta chevron";
   row-gap: var(--space-1);
+  align-items: start;
+  padding-block: var(--space-3);
   padding-inline: var(--space-3);
 }
 .overview-pending-row .tx-row-nonce {
@@ -140,9 +142,9 @@
   justify-self: end;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
-  font: var(--text-sm) / var(--leading-tight) var(--mono);
+  font: var(--text-xs) / var(--leading-tight) var(--mono);
   font-variant-numeric: tabular-nums lining-nums;
   text-align: right;
 }
@@ -175,6 +177,7 @@
 }
 .overview-pending-row .tx-row > .ui-icon {
   grid-area: chevron;
+  align-self: center;
   color: var(--muted);
 }
 .overview-pending-empty {
@@ -192,6 +195,12 @@
 .overview-holdings .tracked-token-table {
   margin-top: var(--space-2);
 }
+.overview-holdings .tracked-token-name strong {
+  font-size: var(--text-sm);
+}
+.overview-holdings .tracked-token-actions .button {
+  padding-inline: var(--space-2);
+}
 .overview-all-assets {
   margin-top: var(--space-3);
   font-size: var(--text-xs);
@@ -201,6 +210,26 @@
   align-items: center;
   gap: var(--space-2);
   color: inherit;
+}
+@media (min-width: 621px) {
+  .overview-holdings .tracked-token-identity {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+  }
+  .overview-holdings .tracked-token-name {
+    flex: 1 1 64px;
+  }
+  .overview-holdings .tracked-token-identity .tracked-token-details-trigger {
+    align-self: center;
+    min-width: var(--target);
+    min-height: var(--target);
+    max-width: 100%;
+  }
+  .overview-holdings .tracked-token-observed {
+    flex-basis: 100%;
+  }
 }
 .overview-import-complete {
   margin-block: 0 var(--space-2);
@@ -250,7 +279,7 @@
     inset-inline: var(--space-2);
   }
   .overview-pending-row > .tx-row {
-    grid-template-columns: 44px minmax(0, 1fr) fit-content(50%) 16px;
+    grid-template-columns: 44px minmax(0, 1fr) fit-content(40%) 16px;
     column-gap: var(--space-2);
     padding-inline: var(--space-2);
   }

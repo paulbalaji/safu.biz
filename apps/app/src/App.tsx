@@ -4655,9 +4655,12 @@ export function App() {
               />
               <h2>{accountNameControl}</h2>
               <div className="account-meta">
-                <span className="chain-tag safe-context-chain">
+                <span className="safe-context-chain">
                   <ChainLogo chainId={displayedAccount.chainId} />
                   <span>{selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}</span>
+                  <span className="safe-context-policy-separator" aria-hidden="true">
+                    ·
+                  </span>
                 </span>
                 <button
                   type="button"

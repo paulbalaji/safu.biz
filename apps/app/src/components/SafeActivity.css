@@ -304,8 +304,7 @@
   margin-top: var(--space-2);
 }
 
-/* Card header columns line up across cards:
-   nonce | title + meta | counterparty | amount || actions | details. */
+/* Keep meaning and source facts together; reserve a trailing amount/action rail. */
 .safe-activity-transactions .safe-activity-list > li {
   grid-template-columns: minmax(0, 1fr) auto var(--target);
   align-items: center;
@@ -330,14 +329,18 @@
 }
 .safe-activity-transactions .safe-activity-transaction {
   grid-template-columns: 56px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
+  align-items: start;
+  gap: var(--space-1) var(--space-3);
+}
+.safe-activity-transactions .safe-activity-nonce {
+  min-height: var(--target);
+  align-content: start;
 }
 .safe-activity-transactions .safe-activity-summary-toggle {
   grid-column: 2;
-  grid-template-columns: minmax(120px, 1.1fr) minmax(0, 1.25fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
   align-items: center;
-  gap: 2px var(--space-4);
+  gap: 2px var(--space-3);
   min-height: var(--target);
 }
 .safe-activity-transactions .safe-activity-kind {
@@ -346,24 +349,32 @@
 }
 .safe-activity-transactions .safe-activity-target {
   position: relative;
-  grid-column: 2;
-  grid-row: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
+  grid-column: 1;
+  grid-row: 2;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
 }
+.safe-activity-transactions .safe-activity-target .address-identity {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.safe-activity-transactions .safe-activity-target .address-identity code {
+  display: inline;
+}
 .safe-activity-transactions .safe-activity-value {
-  grid-column: 3;
-  grid-row: 1;
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  max-width: 100%;
   justify-self: end;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .safe-activity-transactions .safe-activity-candidates {
-  grid-column: 1 / -1;
-  grid-row: 2;
+  grid-column: 1;
+  grid-row: 3;
 }
 .safe-activity-transactions .safe-activity-reported-status {
   display: none;
@@ -407,7 +418,11 @@
   display: block;
 }
 .safe-activity-transactions .safe-activity-retention {
-  margin-top: var(--space-4);
+  margin-top: var(--space-2);
+  padding-top: var(--space-1);
+}
+.safe-activity-transactions .safe-activity-page-actions:empty {
+  display: none;
 }
 
 /* Expanded evidence stays inside the card; layout lives in SafeActivityDetails.css. */
@@ -494,18 +509,6 @@
     grid-column: 1 / -1;
   }
 }
-@container (max-width: 800px) {
-  .safe-activity-transactions .safe-activity-summary-toggle {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .safe-activity-transactions .safe-activity-value {
-    grid-column: 2;
-  }
-  .safe-activity-transactions .safe-activity-target {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-}
 @container (max-width: 440px) {
   .safe-activity-transactions .safe-activity-list > li {
     grid-template-columns: minmax(0, 1fr) var(--target);
@@ -521,15 +524,23 @@
     align-self: start;
   }
   .safe-activity-transactions .safe-activity-review-action {
-    grid-column: 1 / -1;
+    grid-column: 1;
     grid-row: 2;
+    justify-self: end;
+  }
+  .safe-activity-transactions [data-kind="pending"] > .safe-activity-transaction {
+    grid-column: 1 / -1;
+  }
+  .safe-activity-transactions [data-kind="pending"] > .safe-activity-details-toggle {
+    grid-row: 2;
+    align-self: center;
   }
   .safe-activity-transactions .safe-activity-summary-toggle {
     grid-template-columns: minmax(0, 1fr);
   }
   .safe-activity-transactions .safe-activity-value {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
     justify-self: start;
     text-align: left;
   }

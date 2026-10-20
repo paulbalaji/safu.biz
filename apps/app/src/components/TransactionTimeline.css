@@ -187,13 +187,23 @@
 
 /* Activity audit rail: every interactive line keeps a 44px target. */
 .safe-activity-expanded .transaction-timeline {
-  --timeline-line: var(--target);
+  --timeline-line: 28px;
   padding: 0;
   border: 0;
   background: transparent;
 }
 .safe-activity-expanded .transaction-timeline > header {
-  margin-bottom: 0;
+  margin-bottom: var(--space-1);
+}
+.safe-activity-expanded .transaction-timeline .transaction-timeline-event {
+  column-gap: var(--space-2);
+}
+/* Only actor disclosures need the full target; passive events can remain compact. */
+.safe-activity-expanded .transaction-timeline-event:has(.transaction-timeline-actor) {
+  --timeline-line: var(--target);
+}
+.safe-activity-expanded .transaction-timeline-title {
+  column-gap: var(--space-2);
 }
 .safe-activity-expanded .transaction-timeline .transaction-timeline-event {
   padding-bottom: 0;

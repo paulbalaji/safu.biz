@@ -267,11 +267,11 @@ try {
           assert.equal(safeIcon.height, safeIcon.width);
           if (width > 620) {
             assert.ok(
-              Math.abs(safeIcon.y + 2 - safeName.y) <= 1,
+              Math.abs(safeIcon.y + 3 - safeName.y) <= 1,
               "Avatar has the measured optical offset above the account name line box",
             );
             assert.ok(
-              Math.abs(safeIcon.y + safeIcon.height + 2 - metadataBox.y - metadataBox.height) <= 1,
+              Math.abs(safeIcon.y + safeIcon.height + 3 - metadataBox.y - metadataBox.height) <= 1,
               "Avatar spans both identity rows with the same optical offset",
             );
           }

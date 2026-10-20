@@ -1387,6 +1387,11 @@ try {
               "Pending cards expose native keyboard focus",
             );
           }
+          assert.equal(
+            await page.getByTestId("add-token-address").isVisible(),
+            false,
+            "Overview hides the tracking control whose form belongs to Assets",
+          );
           await page.getByRole("link", { name: "View all assets" }).focus();
           const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
           assert.ok(
@@ -1408,6 +1413,11 @@ try {
             ),
             true,
             `Assets navigation focuses its destination, not ${await page.evaluate(() => document.activeElement?.tagName)}`,
+          );
+          assert.equal(
+            await page.getByTestId("add-token-address").isVisible(),
+            true,
+            "Assets keeps the tracking control available",
           );
           assert.equal(await page.getByTestId("token-row").count(), 8);
           await page.getByTestId("asset-details").first().click();

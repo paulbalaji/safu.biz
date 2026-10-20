@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createProposal, decodeProposal, analyzeTransaction, type SafeProposal } from "@safu/core";
-import type { SafeImportRow } from "@safu/core/safe-import";
+import { safeImportPageSchema, type SafeImportRow } from "@safu/core/safe-import";
 import { zeroAddress, type Hex } from "viem";
-import { SafeActivityDetails } from "../src/components/SafeActivityDetails.js";
+import {
+  SafeActivityDetails,
+  createActivityExplanationReader,
+} from "../src/components/SafeActivityDetails.js";
 import { SafeActivity } from "../src/components/SafeActivity.js";
 import { TransactionExplanation } from "../src/components/TransactionExplanation.js";
 
@@ -373,5 +376,300 @@ describe("transaction explanation lookup policy", () => {
     expect(existing).toContain('data-testid="contract-abi-lookup"');
     expect(offline).not.toContain('data-testid="function-lookup"');
     expect(offline).not.toContain('data-testid="contract-abi-lookup"');
+  });
+});
+
+describe("Activity expansion explanation admission", () => {
+  const tick = () =>
+    Array.from({ length: 8 }).reduce<Promise<void>>(
+      (previous) => previous.then(() => undefined),
+      Promise.resolve(),
+    );
+  it("does not mount a routed detail reader while its Activity pane is inactive", () => {
+    const proposal = make();
+    const imported = {
+      schemaVersion: "safu.safe-import.v1",
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      kind: "pending",
+      offset: 0,
+      source: "safe-transaction-service",
+      retrievedAt: "2026-10-20T00:00:00Z",
+      status: "ok",
+      coverage: "source-page",
+      rows: [
+        {
+          proposal,
+          approvalCandidates: [],
+          examinedApprovals: 0,
+          invalidApprovals: 0,
+          unsupportedApprovals: 0,
+          source: {
+            isExecuted: false,
+            isSuccessful: null,
+            transactionHash: null,
+            blockNumber: null,
+            submissionDate: null,
+            executionDate: null,
+          },
+        },
+      ],
+      examined: 1,
+      rejected: 0,
+      duplicates: 0,
+      nextOffset: null,
+      hasMore: false,
+    } as const;
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        active={false}
+        selectedHash={proposal.safeTxHash}
+        scope={{ chainId: proposal.chainId, safe: proposal.safe }}
+        account={{
+          chainId: proposal.chainId,
+          safe: proposal.safe,
+          pages: [safeImportPageSchema.parse(imported)],
+        }}
+        busy={false}
+        paused={false}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onReview={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html).not.toContain('data-testid="activity-calldata-details"');
+  });
+  it("gives simultaneous explanation regions distinct accessible heading identities", () => {
+    const html = renderToStaticMarkup(
+      <>
+        <SafeActivityDetails id="first" proposal={make()} />
+        <SafeActivityDetails id="second" proposal={make("0x")} />
+      </>,
+    );
+    const labels = [...html.matchAll(/aria-labelledby="([^"]+)"/g)].map((match) => match[1]);
+    expect(labels.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const label of labels) expect(html).toContain(`id="${label}"`);
+  });
+  it("serializes simultaneous rows and reuses canonical per-row results without sharing mutable snapshots", async () => {
+    const first = make();
+    const second = make("0x");
+    let release: (() => void) | undefined;
+    const read = vi.fn(async (proposal: SafeProposal) => {
+      if (proposal.safeTxHash === first.safeTxHash)
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      return decodeProposal(proposal);
+    });
+    const reader = createActivityExplanationReader(read);
+    const a = reader.read(first, new AbortController().signal);
+    const b = reader.read(second, new AbortController().signal);
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
+    release?.();
+    const [firstResult, secondResult] = await Promise.all([a, b]);
+    expect(firstResult?.safeTxHash).toBe(first.safeTxHash);
+    expect(secondResult?.safeTxHash).toBe(second.safeTxHash);
+    expect(read).toHaveBeenCalledTimes(2);
+    if (!firstResult) throw new Error("Missing explanation");
+    firstResult.transaction.data = "0xdeadbeef";
+    expect((await reader.read(first, new AbortController().signal))?.transaction.data).toBe(
+      transfer,
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    reader.clear();
+  });
+  it("removes collapsed or expired queued rows and never starts them after the active read settles", async () => {
+    let release: (() => void) | undefined;
+    const read = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return undefined;
+    });
+    const reader = createActivityExplanationReader(read);
+    const active = reader.read(make(), new AbortController().signal);
+    const collapsed = new AbortController();
+    const queued = reader.read(make("0x"), collapsed.signal);
+    await tick();
+    collapsed.abort();
+    await expect(queued).resolves.toBeUndefined();
+    release?.();
+    await active;
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
+    reader.clear();
+  });
+  it("retains the active transport slot after caller abort until an uncooperative read actually settles", async () => {
+    let release: (() => void) | undefined;
+    const read = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return undefined;
+    });
+    const reader = createActivityExplanationReader(read);
+    const first = new AbortController();
+    const a = reader.read(make(), first.signal);
+    await tick();
+    first.abort();
+    await expect(a).resolves.toBeUndefined();
+    const second = new AbortController();
+    const b = reader.read(make("0x"), second.signal);
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
+    second.abort();
+    await b;
+    release?.();
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
+    reader.clear();
+  });
+  it("disposes active and queued work without starting a stale request or retaining its result", async () => {
+    let release: (() => void) | undefined;
+    let transportSignal: AbortSignal | undefined;
+    const read = vi.fn(async (proposal: SafeProposal, signal: AbortSignal) => {
+      transportSignal = signal;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return decodeProposal(proposal);
+    });
+    const reader = createActivityExplanationReader(read);
+    const a = reader.read(make(), new AbortController().signal);
+    const b = reader.read(make("0x"), new AbortController().signal);
+    await tick();
+    reader.clear();
+    expect(transportSignal?.aborted).toBe(true);
+    await expect(Promise.all([a, b])).resolves.toEqual([undefined, undefined]);
+    release?.();
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
+    const restored = reader.read(make(), new AbortController().signal);
+    await tick();
+    expect(read).toHaveBeenCalledTimes(2);
+    reader.clear();
+    await restored;
+    release?.();
+    await tick();
+  });
+  it("retains occupancy across view changes and ignores late cleanup from the previous view", async () => {
+    let release: (() => void) | undefined;
+    const read = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return undefined;
+    });
+    const reader = createActivityExplanationReader(read);
+    const a = reader.read(make(), new AbortController().signal, "pending");
+    await tick();
+    reader.clear("pending");
+    const b = reader.read(make("0x"), new AbortController().signal, "history");
+    reader.clear("pending");
+    await expect(a).resolves.toBeUndefined();
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
+    release?.();
+    await tick();
+    expect(read).toHaveBeenCalledTimes(2);
+    reader.clear("history");
+    await expect(b).resolves.toBeUndefined();
+    release?.();
+    await tick();
+  });
+  it("caps completed canonical cache entries without evicting them to start more work", async () => {
+    const read = vi.fn(async () => undefined);
+    const reader = createActivityExplanationReader(read);
+    const first = make();
+    await Array.from({ length: 40 }, (_, nonce) => nonce).reduce<Promise<void>>(
+      async (previous, nonce) => {
+        await previous;
+        const proposal = createProposal({
+          chainId: first.chainId,
+          safe: first.safe,
+          transaction: { ...first.transaction, nonce: String(nonce) },
+        });
+        await reader.read(proposal, new AbortController().signal);
+        await tick();
+      },
+      Promise.resolve(),
+    );
+    expect(read).toHaveBeenCalledTimes(40);
+    const overflow = createProposal({
+      chainId: first.chainId,
+      safe: first.safe,
+      transaction: { ...first.transaction, nonce: "40" },
+    });
+    await expect(reader.read(overflow, new AbortController().signal)).resolves.toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(40);
+    reader.clear();
+  });
+  it("shares the existing five-second lifetime between queued waiting and active transport", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), milliseconds);
+      return controller.signal;
+    });
+    let release: (() => void) | undefined;
+    const started: { time: number; signal: AbortSignal }[] = [];
+    const read = vi.fn(async (_proposal: SafeProposal, signal: AbortSignal) => {
+      started.push({ time: Date.now(), signal });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return undefined;
+    });
+    const reader = createActivityExplanationReader(read);
+    try {
+      const beginning = Date.now();
+      const first = reader.read(make(), new AbortController().signal);
+      await tick();
+      await vi.advanceTimersByTimeAsync(1000);
+      const second = reader.read(make("0x"), new AbortController().signal);
+      await vi.advanceTimersByTimeAsync(3000);
+      release?.();
+      await first;
+      await tick();
+      expect(started.map(({ time }) => time - beginning)).toEqual([0, 4000]);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(started[1]?.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(second).resolves.toBeUndefined();
+      expect(started[1]?.signal.aborted).toBe(true);
+      // No fresh five-second window was granted when the queued read started.
+      release?.();
+      await tick();
+    } finally {
+      reader.clear();
+      vi.useRealTimers();
+    }
+  });
+  it("bounds admission to the existing forty-row maximum and refuses an already aborted caller without I/O", async () => {
+    let release: (() => void) | undefined;
+    const read = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return undefined;
+    });
+    const reader = createActivityExplanationReader(read);
+    const signal = new AbortController();
+    const jobs = Array.from({ length: 40 }, () => reader.read(make(), signal.signal));
+    await tick();
+    await expect(reader.read(make(), new AbortController().signal)).resolves.toBeUndefined();
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(reader.read(make(), aborted.signal)).resolves.toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(1);
+    reader.clear();
+    await Promise.all(jobs);
+    release?.();
+    await tick();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });
