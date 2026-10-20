@@ -70,13 +70,16 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       digest. The campaign stopped: A2/B2 were not dispatched, normal CI is unchanged
       and no image is adopted. Investigate supported immutable runner identities
       before proposing another finite campaign; no speedup or saving is proven.
-- [ ] Ship the measured Overview fixture browser reuse improvement. Reuse one
+- [x] Ship the measured Overview fixture browser reuse improvement. Reuse one
       browser per engine while retaining all 58 fresh contexts, serial case order,
       assertions, read limits and 64 captures. One paired local run passed with
       byte-identical results and screenshots: 113.722 seconds baseline versus
       105.118 seconds candidate. This is an 8.604-second local fixture saving,
-      not an end-to-end CI or billing claim. Combined release CI remains open;
-      browser-install steps and all sixteen required checks stay intact.
+      not an end-to-end CI or billing claim. PR #114 merged as `6f2c113` with
+      Contacts alignment and deployed as Worker `863ae7b8-4261-4776-bd0b-5d9132d7478d`.
+      All sixteen PR/main checks passed in 290/267 seconds, followed by exact
+      both-origin assets, protected-runtime and both-engine live switching checks.
+      Browser-install steps and all sixteen required checks stay intact.
 - [x] Resolve the exact-main WebKit two-tab queue-refresh failure before another
       browser-image publication. PR #112 passed all sixteen PR checks, but main
       `35a3278` observed two requests where the concurrency fixture requires one.
@@ -138,10 +141,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 - [x] Compact expanded transactions using correctly scoped observed token units,
       exact-value/address disclosures and shorter audit rows. The same release
       preserves material warnings, imported approval evidence and Review authority.
-- [ ] Align the Contacts mobile Edit/Remove text baselines without reducing their
+- [x] Align the Contacts mobile Edit/Remove text baselines without reducing their
       existing touch targets; the presentation review identified this minor follow-up.
       A Contacts-scoped margin correction is implemented and passed all six
-      existing Chromium/WebKit contexts. Integrated release gates remain open.
+      existing Chromium/WebKit contexts. PR #114 deployed from `6f2c113` after
+      all sixteen PR/main checks, exact assets and protected/live readbacks.
 - [ ] Investigate the measured Chromium mobile-navigation boundary hit-test mismatch.
       Access-intent fixtures now click the visible label within the same row anchor;
       all 144 cases passed. This corrects the fixture target and does not establish
@@ -272,6 +276,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       `/Users/pbio/.local/share/safu/worktree-cleanup/2026-10-18-inactive`.
       Independent restoration and final inventory checks passed. The separate
       original `/Users/pbio/work/safu` repository was left intact.
+      A later pass removed six more unused clean checkouts with normal worktree
+      removal and preserved all branch references. Four obsolete release heads
+      remain reachable from main; the unmerged diagnostic branch and dirty
+      diagnostic checkout were preserved. Active qualification and release roots
+      remain separate from removal candidates.
 - [x] Remove redundant approximation prefixes from portfolio values, balances
       and compact transaction amounts. Keep the estimated-value label and exact
       amounts in existing details and signed fields, plus meaningful tiny-value
@@ -304,8 +313,8 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       qualification passes. PR #104 deployed the default-off configuration as
       Worker `dc45ef41-18b3-4915-8856-9c8d01ff394d`; all sixteen PR/main checks and
       both-origin HTTP/protected readbacks passed. This is not activation or a
-      new browser-cache campaign. Activation still requires final-main source
-      qualification and fresh CPU profiles. The corrected
+      new browser-cache campaign. At that stage, final-main source qualification
+      and fresh CPU profiles were still required. The corrected
       producer is deployed default-off, but its first refreshed runner attempt
       refused before authentication because the verified workload proof omitted
       the module path required by its caller. No preview resources or CPU
@@ -321,8 +330,16 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       readbacks passed. The frozen producer then passed both complete local
       347-request/21-operation/two-restart profiles and both interruption/cleanup
       campaigns. Independent review and main-input equality passed; preserve the
-      earlier verifier timeout and CPU failures. Fresh remote qualification of
-      both profiles remains pending, with activation still held. Before the
+      earlier verifier timeout and CPU failures. Both fresh remote profiles then
+      passed against the reviewed source-equivalence receipt for release `753fac6`:
+      each completed 347 requests, 21 critical operations, 754 distinct normalized
+      numeric records and two persistence boundaries. Maximum CPU was 150 ms for
+      baseline and 58 ms for metadata, below the unchanged 250 ms cap. Independent
+      eight-GET cleanup and protected default-off production checks passed after
+      each. These finite observations prove neither unique invocation counts nor
+      lossless delivery and do not guarantee future CPU. See the
+      [qualification outcome](retained-imports.md#fresh-remote-qualification-20-october-2026).
+      Production activation and live recovery remain held. Before the
       first activation, review the durable default-on config and corresponding
       release-guard change together. After
       independent live acceptance, commit that activated state before unfreezing
@@ -497,7 +514,7 @@ the 24 browser cases now include zero, dust and large native balances.
       replace the fixture's machine-specific Anvil path with the existing tool
       resolver, verify pinned Foundry 1.5 before launch, and document disposable
       loopback state, report limits and child cleanup.
-- [ ] Qualify distributed imported approval metadata separately from the retained
+- [x] Qualify distributed imported approval metadata separately from the retained
       maximum-calldata case. A bounded native workerd/SQLite comparison on the
       final workflow runtime preserved 80 rows and roughly 2.09 MiB per capture,
       but 10,640 metadata records distributed across all pages took 5.85 times
@@ -506,8 +523,12 @@ the 24 browser cases now include zero, dust and large native balances.
       20,400 distinct-owner candidate case and the 347-request/21-critical-operation
       plan; review a bounded additional metadata case before making broader
       qualification claims. Profile parsing, serialization and persistence before
-      deciding whether a runtime optimization is needed. Public activation stays
-      held until the supported cases pass the existing CPU and cleanup gates.
+      deciding whether a runtime optimization is needed. The second CPU correction
+      now passed the fresh distributed-metadata remote campaign: 347 requests,
+      21 critical operations, 754 normalized numeric records, maximum 58 ms against
+      250 ms, two persistence boundaries and independent cleanup. The separate
+      maximum-width baseline peaked at 150 ms. Production activation and live
+      retained recovery remain separate gates.
 - [x] Implement a distinct draft simulation path against owned Anvil fixtures:
       preserve guards and refund policy, disclose simulated owner/threshold/nonce
       assumptions, distinguish Safe failure from RPC success, and prove no persistent
@@ -523,6 +544,26 @@ the 24 browser cases now include zero, dust and large native balances.
       Review also interprets strictly canonical bounded Solidity `Error(string)`
       and `Panic(uint256)` return bytes while preserving the complete raw payload;
       custom and malformed payloads remain unknown.
+
+- [ ] Finish compact named-value presentation for administrative intents. The
+      corrected candidate is implemented and locally qualified, not deployed.
+      Keep exact values selectable, full addresses/bytes available,
+      native disclosure targets consistent and every untrusted interpretation,
+      ambiguity and authority warning intact. Complete integrated review, render
+      qualification, protected CI and rollout before marking this delivered.
+      All 1,243 App tests and twelve mapped administrative vectors passed.
+      Six Activity contexts and twelve Chromium/WebKit access-intent contexts
+      passed with exact canonical fields, bounded reads and no wallet/external
+      calls. Both owned processes exited naturally with unchanged inputs.
+- [ ] Make administrative transaction summaries use semantic values instead of
+      structural calldata pointers. The latest rendered owner-replacement row
+      foregrounds `prevOwner`; show the owners being replaced/added instead while
+      retaining complete structural parameters in transaction data. Apply the
+      same principle to module pointers without implying current membership.
+- [ ] Refine interpretation/evidence metadata typography separately from named
+      transaction values: readable secondary labels, consistent spacing and
+      disclosure controls across Activity and Review. Preserve source provenance
+      and verification distinctions; avoid shrinking or hiding material warnings.
 
 - [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and

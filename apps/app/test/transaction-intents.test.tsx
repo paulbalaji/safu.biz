@@ -28,6 +28,8 @@ import {
 const safe = "0x1111111111111111111111111111111111111111";
 const target = "0x2222222222222222222222222222222222222222";
 const owner = "0x3333333333333333333333333333333333333333";
+const structural = "0x4444444444444444444444444444444444444444";
+const role: Hex = `0x${"ab".repeat(32)}`;
 const abi = parseAbi([
   "function swapOwner(address prevOwner,address oldOwner,address newOwner)",
   "function claimRewards(uint256 epoch)",
@@ -92,12 +94,197 @@ describe("shared advisory transaction meanings", () => {
     });
     const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
     expect(html).toContain("Replace Safe owner");
-    expect(html).toContain(`Replace ${target} with ${owner}`);
+    expect(html).toContain('data-testid="intent-primary-arguments"');
+    expect(html).toContain("Owner to replace");
+    expect(html).toContain("New owner");
+    expect(html).toContain(`aria-label="Show full address for ${target}"`);
+    expect(html).toContain(`aria-label="Show full address for ${owner}"`);
+    expect(html).toContain(`>${target}</pre>`);
+    expect(html).toContain(`>${owner}</pre>`);
+    expect(html).not.toContain(`Replace ${target} with ${owner}`);
     expect(html).toContain("target identity is unverified");
     expect(html).toContain('data-testid="activity-transaction-data"');
+    expect(html).toContain('data-testid="review-data-label"');
+    expect(html).toContain('title="Signed field: data"');
+    expect(html).not.toContain("data ·");
     expect(html).not.toContain('data-testid="transaction-explanation"');
     expect(html).toContain(input.safeTxHash);
   });
+  const compactAdministrativeCalls = [
+    {
+      name: "owner addition",
+      data: encodeFunctionData({
+        abi: parseAbi(["function addOwnerWithThreshold(address owner,uint256 threshold)"]),
+        functionName: "addOwnerWithThreshold",
+        args: [owner, 2n],
+      }),
+      labels: [
+        ["Owner", "address"],
+        ["Approval threshold", "uint256"],
+      ],
+      exact: [owner, "2"],
+      omitted: [],
+    },
+    {
+      name: "owner removal",
+      data: encodeFunctionData({
+        abi: parseAbi(["function removeOwner(address prevOwner,address owner,uint256 threshold)"]),
+        functionName: "removeOwner",
+        args: [structural, owner, 2n],
+      }),
+      labels: [
+        ["Owner", "address"],
+        ["Approval threshold", "uint256"],
+      ],
+      exact: [owner, "2"],
+      omitted: [structural],
+    },
+    {
+      name: "owner replacement",
+      data: encodeFunctionData({
+        abi: parseAbi(["function swapOwner(address prevOwner,address oldOwner,address newOwner)"]),
+        functionName: "swapOwner",
+        args: [structural, target, owner],
+      }),
+      labels: [
+        ["Owner to replace", "address"],
+        ["New owner", "address"],
+      ],
+      exact: [target, owner],
+      omitted: [structural],
+    },
+    {
+      name: "threshold change",
+      data: encodeFunctionData({
+        abi: parseAbi(["function changeThreshold(uint256 threshold)"]),
+        functionName: "changeThreshold",
+        args: [2n],
+      }),
+      labels: [["Approval threshold", "uint256"]],
+      exact: ["2"],
+      omitted: [],
+    },
+    {
+      name: "module enable",
+      data: encodeFunctionData({
+        abi: parseAbi(["function enableModule(address module)"]),
+        functionName: "enableModule",
+        args: [owner],
+      }),
+      labels: [["Module", "address"]],
+      exact: [owner],
+      omitted: [],
+      note: "Modules can execute through the Safe independently of owner signatures.",
+    },
+    {
+      name: "module disable",
+      data: encodeFunctionData({
+        abi: parseAbi(["function disableModule(address prevModule,address module)"]),
+        functionName: "disableModule",
+        args: [structural, owner],
+      }),
+      labels: [["Module", "address"]],
+      exact: [owner],
+      omitted: [structural],
+    },
+    {
+      name: "guard change",
+      data: encodeFunctionData({
+        abi: parseAbi(["function setGuard(address guard)"]),
+        functionName: "setGuard",
+        args: [owner],
+      }),
+      labels: [["Guard", "address"]],
+      exact: [owner],
+      omitted: [],
+    },
+    {
+      name: "fallback handler change",
+      data: encodeFunctionData({
+        abi: parseAbi(["function setFallbackHandler(address handler)"]),
+        functionName: "setFallbackHandler",
+        args: [owner],
+      }),
+      labels: [["Fallback handler", "address"]],
+      exact: [owner],
+      omitted: [],
+    },
+    {
+      name: "ownership transfer",
+      data: encodeFunctionData({
+        abi: parseAbi(["function transferOwnership(address newOwner)"]),
+        functionName: "transferOwnership",
+        args: [owner],
+      }),
+      labels: [["New owner", "address"]],
+      exact: [owner],
+      omitted: [],
+      note: "The target may transfer ownership immediately or start a pending two-step transfer.",
+    },
+    {
+      name: "role grant",
+      data: encodeFunctionData({
+        abi: parseAbi(["function grantRole(bytes32 role,address account)"]),
+        functionName: "grantRole",
+        args: [role, owner],
+      }),
+      labels: [
+        ["Role", "bytes32"],
+        ["Account", "address"],
+      ],
+      exact: [role, owner],
+      omitted: [],
+    },
+    {
+      name: "role revocation",
+      data: encodeFunctionData({
+        abi: parseAbi(["function revokeRole(bytes32 role,address account)"]),
+        functionName: "revokeRole",
+        args: [role, owner],
+      }),
+      labels: [
+        ["Role", "bytes32"],
+        ["Account", "address"],
+      ],
+      exact: [role, owner],
+      omitted: [],
+    },
+    {
+      name: "role renunciation",
+      data: encodeFunctionData({
+        abi: parseAbi(["function renounceRole(bytes32 role,address callerConfirmation)"]),
+        functionName: "renounceRole",
+        args: [role, owner],
+      }),
+      labels: [
+        ["Role", "bytes32"],
+        ["Caller confirmation", "address"],
+      ],
+      exact: [role, owner],
+      omitted: [],
+      note: "The caller confirmation parameter identifies the effective caller in OpenZeppelin AccessControl.",
+    },
+  ] as const;
+  it.each(compactAdministrativeCalls)(
+    "renders exact named values for $name without structural linked-list arguments",
+    ({ data, labels, exact, omitted, ...vector }) => {
+      const input = proposal(data);
+      const html = renderToStaticMarkup(<SafeActivityDetails id="details" proposal={input} />);
+      const primary = html.match(
+        /<dl class="intent-arguments decoded-arguments intent-primary-arguments" data-testid="intent-primary-arguments">[\s\S]*?<\/dl>/,
+      )?.[0];
+      expect(primary).toBeDefined();
+      if (!primary) throw new Error("Missing compact administrative values");
+      expect(primary.match(/<dt>/g) ?? []).toHaveLength(labels.length);
+      for (const [label, type] of labels)
+        expect(primary).toContain(`<dt>${label} <small>${type}</small></dt>`);
+      for (const value of exact) expect(primary).toContain(`>${value}</pre>`);
+      for (const value of omitted) expect(primary).not.toContain(value);
+      if ("note" in vector) expect(html).toContain(vector.note);
+      expect(html).toContain('data-testid="review-data"');
+      expect(html).toContain(input.transaction.data);
+    },
+  );
   it("presents compatible generic methods and exact arguments from the same evidence", () => {
     expect(summarizeTransaction(call, { functionEvidence: directory })).toMatchObject({
       title: "claimRewards",
@@ -327,7 +514,6 @@ const accessAbi = parseAbi([
   "function revokeRole(bytes32 role,address account)",
   "function renounceRole(bytes32 role,address callerConfirmation)",
 ]);
-const role: Hex = `0x${"ab".repeat(32)}`;
 const accessCalls = [
   [
     encodeFunctionData({ abi: accessAbi, functionName: "transferOwnership", args: [owner] }),
