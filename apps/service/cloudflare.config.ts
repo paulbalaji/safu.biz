@@ -1,7 +1,6 @@
 import { bindings, exports, defineConfig } from "cf/config";
 
 export default defineConfig(({ mode }) => {
-  const retainedImports = process.env.SAFU_RETAINED_IMPORTS === "1";
   return {
     worker: {
       name: mode === "prod" ? "safu-app" : "safu-app-preview",
@@ -15,12 +14,9 @@ export default defineConfig(({ mode }) => {
       domains: mode === "prod" ? ["app.safu.biz"] : [],
       exports: {
         SafeImportJob: exports.durableObject({ storage: "sqlite" }),
-        ...(retainedImports
-          ? {
-              SafeImportArchive: exports.durableObject({ storage: "sqlite" }),
-              SafeImportArchiveAdmission: exports.durableObject({ storage: "sqlite" }),
-            }
-          : {}),
+        // Keep these identities in every release and rollback once retained data exists.
+        SafeImportArchive: exports.durableObject({ storage: "sqlite" }),
+        SafeImportArchiveAdmission: exports.durableObject({ storage: "sqlite" }),
       },
       assets: { runWorkerFirst: true, notFoundHandling: "single-page-application" },
       env: {
@@ -29,18 +25,14 @@ export default defineConfig(({ mode }) => {
           worker: mode === "prod" ? "safu-app" : "safu-app-preview",
           exportName: "SafeImportJob",
         }),
-        ...(retainedImports
-          ? {
-              SAFE_IMPORT_ARCHIVES: bindings.durableObject({
-                worker: mode === "prod" ? "safu-app" : "safu-app-preview",
-                exportName: "SafeImportArchive",
-              }),
-              SAFE_IMPORT_ARCHIVE_ADMISSION: bindings.durableObject({
-                worker: mode === "prod" ? "safu-app" : "safu-app-preview",
-                exportName: "SafeImportArchiveAdmission",
-              }),
-            }
-          : {}),
+        SAFE_IMPORT_ARCHIVES: bindings.durableObject({
+          worker: mode === "prod" ? "safu-app" : "safu-app-preview",
+          exportName: "SafeImportArchive",
+        }),
+        SAFE_IMPORT_ARCHIVE_ADMISSION: bindings.durableObject({
+          worker: mode === "prod" ? "safu-app" : "safu-app-preview",
+          exportName: "SafeImportArchiveAdmission",
+        }),
         ALCHEMY_API_KEY: bindings.secret(),
         ...(process.env.SAFU_AUTHENTICATED_DISCOVERY === "1"
           ? { SAFE_API_KEY: bindings.secret() }

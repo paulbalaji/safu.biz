@@ -3,7 +3,43 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
-The latest recorded rollout is [PR #114](https://github.com/paulbalaji/safu.biz/pull/114),
+The retained-import backend is active from qualified main `787c634`, first as
+Worker `adb2492c-f34b-419b-b6be-30f6221aa459` and then same-source redeploy
+`4d2ded29-2e74-45e7-b227-d3c8ab4ce92c`. An ordinary import sealed two pending
+proposals and ten history rows. After the source job expired naturally, fresh
+Chromium/WebKit sessions recovered exact proposal/source evidence and entered
+fresh inspection without source-job or wallet calls. Namespace identities and
+exact capture/proposal/observation bytes survived the redeploy. Both origins served
+all 57 exact assets; protected settings remained 250 ms CPU, standard usage,
+private Alchemy and no publisher. Independent source and live-result reviews remain
+separate evidence. See [retained imports](retained-imports.md#first-live-activation--20-october-2026).
+
+The durable configuration declares all three SQLite classes and self-bindings.
+Its guard runs after builds/cache restoration and immediately before prebuilt
+deployment. Repository checks, 1,352 service tests and 26 guard controls passed;
+all sixteen checks at the reviewed candidate `7006dfb` passed in 292 seconds.
+Final exact-main checks and default-config equivalence remain release gates before
+ordinary deployments resume. Physical wallets, public-chain execution, publication
+and complete independent indexing remain separate.
+
+The latest recorded UI rollout is [PR #115](https://github.com/paulbalaji/safu.biz/pull/115),
+source `787c634ed929c77ed8e9693a00898d9e946b7ba0`, Worker
+`5302bd62-4313-40e5-bec2-0bd263ae2572`. Administrative intents share compact named
+address/value disclosures and selectable exact text. Owner replacement describes
+calldata as “Owner to replace”; it does not imply current membership. Complete
+calldata, structural pointers, native value and material warnings remain available.
+The Calldata heading no longer repeats the raw `data` key.
+
+All 1,243 App tests, twelve administrative mapping vectors, repository checks and
+the full build passed. Six Activity contexts and twelve Chromium/WebKit
+access-intent contexts passed with unchanged bounded reads and no wallet/external
+calls. Independent final source/render review passed. All sixteen PR/main checks
+passed in 283/283 seconds. All 174 App/core outputs matched the qualified build,
+both origins served all 57 exact assets, and live two-engine switching passed.
+Protected readback confirmed 100% rollout, 250 ms CPU, standard usage, private
+Alchemy and no archive/publisher bindings. Retained activation remains separate.
+
+The preceding rollout is [PR #114](https://github.com/paulbalaji/safu.biz/pull/114),
 source `6f2c11346a1700db312a2e40d710b630f66a06b8`, Worker
 `863ae7b8-4261-4776-bd0b-5d9132d7478d`. Contacts Edit/Remove actions share a text
 baseline while preserving their 44 px targets. The Overview fixture reuses one

@@ -2,11 +2,11 @@
 
 This implementation adds shared schemas, a SQLite-backed archive, fixed global
 admission, source-job retention and a read-only HTTP gateway. Cold transaction
-links have a browser consumer. The deployed app currently has no archive bindings,
-and the default production build keeps retained resources disabled. Only the
-separately reviewed flag-enabled activation flow described below may provision
-them. Both isolated remote profiles have passed the finite qualification below;
-production activation and live retained-recovery acceptance remain held.
+links have a browser consumer. Production retained imports are active after the
+finite remote qualification and live acceptance below. Ordinary builds declare
+the archive and admission resources together; the generated-config guard refuses
+missing identities, provider/resource drift and historical default-off artifacts.
+Retained evidence never grants Safe authority.
 
 The first consumer is restoring imported public Safe proposals and their source
 observations after browser loss or the ten-minute import job expires. An exact
@@ -179,9 +179,41 @@ Distinct normalized records do not prove unique invocations or lossless telemetr
 The original proofs retain those explicit limitations and the workload-level
 `fullQualification: false`; their finite-workload, schema, cleanup and aggregate
 result flags passed. Independent source, result and cleanup reviews are complete.
-The [activation sequence](#remaining-activation-and-enrichment-gates) still requires
-a reviewed activation build, durable configuration/guard cutover and independent
-live automatic-import and cold-recovery acceptance.
+The subsequent live activation is recorded below. Durable configuration and its
+release guard are committed together before ordinary releases resume.
+
+## First live activation — 20 October 2026
+
+A separately reviewed flag-enabled build of qualified main
+`787c634ed929c77ed8e9693a00898d9e946b7ba0` activated Worker
+`adb2492c-f34b-419b-b6be-30f6221aa459`. Its 233 runtime/asset files and enabled
+configuration matched the reviewed durable-default candidate. Protected readback
+confirmed 250 ms CPU, standard usage, private Alchemy, no publisher and preserved
+job namespace identity. The personal Worker had no hosted build trigger or deploy
+hook configured.
+
+An ordinary import, with no special purpose, retained two pending proposals and
+ten history rows in one complete capture. The selected pending page matched its
+source bytes exactly. After the source job's natural ten-minute expiry, one
+capability read returned an empty 404 and the private capability file was removed.
+Fresh Chromium and WebKit sessions recovered the exact proposal and source
+observation without another import job or wallet call. Each explicit Review added
+one fresh proposal inspection. The owned browser process exited naturally and
+its process group disappeared.
+
+A same-source redeploy to Worker `4d2ded29-2e74-45e7-b227-d3c8ab4ce92c`
+preserved all three namespace identities. Two public reads recovered the exact
+capture response, page, canonical proposal and original observation. Independent
+source and live-result reviews were separate from these executions. The initial
+acceptance helper's expected-empty-list assumption failed before any job POST;
+its corrected canonical-empty-archive handling and the explicit empty-expiry
+response handling were separately reviewed. That failed epoch remains recorded.
+
+This proves the finite live recovery and persistence path. It does not establish
+complete indexing, permanent retention, historical effects, physical-wallet
+acceptance, public-chain execution or an independently reconstructible onchain
+publication service. Default configuration/guard integration and exact-main
+checks remain release gates before ordinary deployments resume.
 
 ## Controller operations
 
@@ -274,26 +306,20 @@ existing source-import and file paths available.
    Independently confirm preview/collector resources deleted and existing
    production routing and behavior unchanged after each campaign. Those readbacks
    precede activation; they are not activated-runtime acceptance.
-4. Keep retained resources disabled by default. Only a separately reviewed
-   qualified activation build may set `SAFU_RETAINED_IMPORTS=1`, which declares
-   both the archive and admission exports and their bindings together. Routine UI
-   releases omit the flag and must continue to prove those resources absent;
-   routine release tooling must still refuse any flag-enabled output. Bare
-   `cf deploy` with the flag remains capable of activation and must not bypass this
-   hold. Before the first activation, prepare the committed default-on state and
-   its matching release-guard change. Freeze routine deployments during activation
-   and live automatic-import/cold-recovery acceptance. After independent live
-   acceptance, merge the reviewed durable state and guard together, proving the
-   default generated config equals the live resource set before unfreezing
-   releases. A later unset variable must never hide retained evidence. Rollback
-   must preserve namespace identities and data. Check any hosted build/deploy
-   integration; absence of a repo deploy job alone does not establish safety.
+4. Declare all three qualified resources together and validate the exact generated
+   production config after build/cache restoration and before prebuilt deployment.
+   The first activation used the separately reviewed flag-enabled build while
+   ordinary deployments were frozen. Following independent live acceptance, merge
+   the durable default and guard together, prove the default config equals the
+   active resource set, and then resume ordinary releases. An unset variable must
+   never hide retained evidence. Rollback must preserve namespace identities and
+   data. Check hosted build/deploy integrations as well as repository workflows.
 5. Add separately versioned, exact-hash-bound selector/ABI sidecars and finite
    enrichment alarms. They must not replace canonical proposal bytes, block
    source import, start network work from GET, or become authority.
 
-This slice adds no D1 database, global index or automatic ABI work. Only a
-qualified flag-enabled activation would provision archive and admission resources.
+This slice adds no D1 database, global index or automatic ABI work. Archive and
+admission resources use the qualified bounded production configuration.
 D1 should follow an
 actual cross-Safe query consumer, rather than be a prerequisite for individual
 Safe pages or transaction links.
@@ -320,7 +346,7 @@ review confirmed the exact producer and workload inputs. This is local runtime
 evidence for the changed adapter, not Cloudflare billed CPU, remote orchestration,
 merged-main equivalence or activation. The later remote result above separately
 establishes exact-source equivalence and the finite CPU campaigns; activation
-and live retained-recovery acceptance remain held.
+and subsequent live retained-recovery acceptance are recorded above.
 
 The object fixture uses the actual source-job constructor, background lifetime,
 archive/admission classes and real namespace calls across six process restarts.
