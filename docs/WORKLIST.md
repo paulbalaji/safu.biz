@@ -182,6 +182,21 @@ production-completion claim.
 
 ## Active
 
+- [x] Add visible Safe Builder file/drop/paste import and one-call Review.
+      PR #138 shipped main `01316cb5`, Worker
+      `ba3adddf-5ec0-4ed3-8463-9ce2d3cc41c5`, after sixteen PR/main checks passed
+      in 306/288 seconds without retries. The bounded v1.0 subset supports arrays
+      and tuples through shared core validation; one CALL opens ordinary Review,
+      two to eight retain editable batching. Local checks/build, core 1,644 and
+      App 1,345 plus three cleanup tests passed. Six rebased two-engine/three-width
+      cases covered exact fields/hash/source, file/drop/paste, refusals and late
+      completion with 24 ordinary inspections and zero wallet/external calls.
+      Earlier failures and mixed App/core output provenance remain explicit.
+      All 177 outputs/57 packaged assets matched; exact both-origin assets,
+      protected settings, retained continuity and ordinary two-engine switching
+      passed live. This installed-byte/switching readback does not itself prove
+      production Builder interaction or wallet/device/public-chain outcomes.
+
 - [x] Refine inline account identity, sidebar space, assets and transaction details.
       PR #137 shipped main `8dbeebe8`, App Worker
       `1a26b5b1-095e-4263-8670-76815f82b8a3`, after all sixteen final PR/main

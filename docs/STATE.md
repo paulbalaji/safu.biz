@@ -18,7 +18,47 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #137](https://github.com/paulbalaji/safu.biz/pull/137):
+The latest rollout is [PR #138](https://github.com/paulbalaji/safu.biz/pull/138):
+main `01316cb51ebbe8c3e0bc6b4182c4edfd7a434d57`, tree
+`7df3694dbbed19c6fb288ce951de090dfab1a152`, App Worker
+`ba3adddf-5ec0-4ed3-8463-9ce2d3cc41c5` at 100%.
+
+New transaction offers Import Safe JSON through a visible file control, drop or
+explicit paste. The shared parser accepts a bounded Safe Transaction Builder
+v1.0 subset with raw calls, scalar inputs, arrays and tuples. One CALL opens
+ordinary Review directly; two to eight become an editable ordered batch. Atomic
+refusals preserve the draft. Scope, UTF-8/JSON/checksum/type/byte bounds, canonical
+encode/decode checks and stale file-result fences remain. Import never approves
+or submits. Single-call Back/Edit keeps the exact call fields and discards its
+source association; multi-call original evidence and edited status remain.
+See [batch import](native-batches.md#transaction-builder-import) for supported
+limits and provenance, rather than assuming every upstream Builder export fits.
+
+Required checks/build, 1,644 core tests, 1,345 App tests and three cleanup tests
+passed. Six rebased Chromium/WebKit cases at 320/390/1280px passed in 40.061
+seconds with 120 controlled requests, 24 ordinary inspections and no wallet,
+external requests or errors. Exact direct-call fields/hash, original source,
+Back/Edit, file/drop/paste, refusal, scope, cancellation and stale completion
+controls passed. Earlier strict-scope integration and keyboard-focus fixture
+failures remain preserved. The 57 native-captured App outputs and 120 fresh
+compiled/tested core outputs have separate provenance; compiled core files were
+not in the browser campaign snapshot. Independent source, rebase, rendered and
+qualification review passed.
+
+All sixteen PR/exact-main checks passed without retries in 306/288 seconds,
+with 2,646/2,654 summed check-duration seconds, not billing or CPU. Fresh exact-main
+assembly matched all 177 outputs and 57 packaged assets totaling 1,450,960 bytes,
+6,088 more than PR #137. Both App origins served every exact file through 114
+GETs, totaling 2,901,920 bytes. Protected settings/namespaces and two-GET original
+retained continuity passed. Ordinary Chromium/WebKit switching passed in 4.169
+seconds with sixteen GETs per engine, three fresh Safe reads and no import jobs,
+wallet calls, external requests or errors; source/tool/output snapshots stayed
+unchanged. Independent live closeout passed for these installed bytes and desktop
+switches. The captured Overview is loading; this readback does not itself prove
+production Builder interaction, loaded portfolio/queue, latency, devices, wallet
+signing or public-chain execution. Marketing was not redeployed.
+
+The preceding rollout is [PR #137](https://github.com/paulbalaji/safu.biz/pull/137):
 main `8dbeebe8b7c2774216a00d3f48729febbdbdc3c4`, tree
 `9cf9e36365d0206f5835fecbee68df33c82fb13a`, App Worker
 `1a26b5b1-095e-4263-8670-76815f82b8a3` at 100%.
@@ -114,9 +154,11 @@ with two-request sublimits for indexed work and simulation respectively. These
 counters are shared across requests, not global provider quotas. The separate
 per-IP/minute limiter returns `rate_limited` and different copy; provider failures
 follow distinct error paths. The failed endpoint, admitted slot occupiers and
-frequency remain unknown. Latest inspected metadata, at 17:01 UTC on 2026-10-20,
-explicitly reports observability and logs disabled. A bounded 20-minute status
-aggregation returned no matching groups, which establishes neither traffic
+frequency remain unknown. Metadata inspected at 23:37 UTC on 2026-10-20 explicitly
+reports observability, logs and traces disabled; the diagnostic binding is absent.
+The configured invocation-log flag is true despite collection being disabled, so
+future activation must explicitly disable it and qualify the complete platform
+envelope. A bounded earlier 20-minute status aggregation returned no matching groups, which establishes neither traffic
 coverage nor absence of refusals. Two focused admission tests passed. No capacity
 or observability settings changed; attribute the actual consumer before choosing
 a scheduling, retry or capacity fix.
