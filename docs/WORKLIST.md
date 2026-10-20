@@ -64,8 +64,12 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       wallet budget. The independently reviewed correction confirmed exactly 528
       automatic calls from the added fence reads, preserving per-case/API/time
       limits and unchanged permission/send counts. Failed evidence is retained.
-      Final candidate review, CI and release remain pending; real wallets and EVM
-      outcomes remain separate.
+      Final candidate review passed. PR #126's first CI run passed thirteen
+      checks but the owned-chain governance fixture hit its old 40-call wallet
+      limit before any send. Its correction requires exactly 44 calls with fixed
+      method counts, unchanged API/RPC/time limits and one explicit send. Failed
+      CI evidence is retained. Corrected governance qualification, CI and release
+      remain pending; real wallets and EVM outcomes remain separate.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No

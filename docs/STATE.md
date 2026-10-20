@@ -58,7 +58,14 @@ Chromium quorum checks passed in 9.627 seconds with 67 API reads and 79 wallet
 calls. All stages exited naturally with clean process groups, 31 captures and
 837 unchanged inputs. Independent source/runtime review passed. These are
 synthetic browser/provider workflows, not real-wallet or EVM execution proof.
-Final candidate review, CI, deployment and live verification remain pending.
+Final candidate review passed. PR #126's first run passed thirteen checks,
+then the owned-chain governance fixture stopped at its old 40-call wallet ceiling.
+Its prefix contains twelve complete identity observations and the opening chain
+read of the thirteenth; no send occurred. The correction requires exactly 44
+calls: 26 chain reads, 13 account reads, two permissions, two signatures and one
+explicit send. API/RPC limits, single-send checks and timeouts remain unchanged.
+The failed CI epoch is retained. Corrected governance qualification, CI, deployment
+and live verification remain pending.
 
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
