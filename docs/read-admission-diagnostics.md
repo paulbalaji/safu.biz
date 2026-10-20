@@ -83,6 +83,23 @@ diagnostic binding and collection through the reviewed rollback path. No matchin
 rows do not prove absence of refusals. Only this evidence can justify a later
 scheduling/admission change; this slice chooses no capacity increase or retry.
 
+## Optional directory transport lifetime
+
+The selector-directory lookup has its own two slots and does not enter `withRead`.
+A separate correction holds those slots until the raw fetch, body processing and
+late-body cancellation settle. Caller aborts still return the existing 502;
+lookup timeouts still return the existing 504 after three seconds. If transport
+ignores cancellation, a third uncached lookup refuses with the existing directory
+429 until a slot actually settles. Cache hits and ordinary RPC reads retain their
+existing behavior. There is no replacement request, retry or capacity increase.
+
+Three injected controls reproduced excess admission before the correction; all
+39 directory tests passed afterward, including held fetches, a held body cancel,
+late-body cancellation without reading/caching, eventual reuse and unchanged
+ordinary responses. These are local controlled results. They do not prove that
+production transports ignore abort, diagnose the separate `Service is busy`
+message, or establish physical quiescence for the shared `withRead` slots.
+
 ## Local verification and limits
 
 Focused tests cover shared/indexed/simulation saturation and unrelated capacity,
