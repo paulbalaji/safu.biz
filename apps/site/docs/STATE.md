@@ -31,3 +31,11 @@ The architecture page lists supported Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0 base/L
 variants with current EOA signing scope. OpenZeppelin is explicitly under evaluation:
 no contract or product version is shipped yet. This is compatibility information,
 not a repository progress feed.
+
+The account illustration uses a 6px avatar corner. Marketing Worker
+`f3ef6a5b-c47a-4f70-b79a-8e265e558a43` serves this presentation change at 100%.
+Final live verification matched all nine served files across both origins through
+18 GETs, including all four routes, exact stylesheet bytes, MIME and security
+headers. The static site still has zero client scripts. Broader rendered/device
+behavior remains separately qualified; the root worklist tracks cache-policy
+measurement after observing the platform's combined header rules.
