@@ -1,5 +1,6 @@
 import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -13,9 +14,10 @@ import {
   parseProposal,
   safeTypedData,
   validateAndPackSignatures,
+  validateOwnerSignatures,
   type SafeProposal,
 } from "@safu/core";
-import { numberToHex, zeroAddress } from "viem";
+import { numberToHex, zeroAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   createProposalApprovalHandoff,
@@ -30,6 +32,10 @@ const engineName = process.env.SAFU_QUORUM_BROWSER ?? "chromium";
 if (engineName !== "chromium" && engineName !== "webkit")
   throw new Error("SAFU_QUORUM_BROWSER must be chromium or webkit");
 const engine = engineName === "webkit" ? webkit : chromium;
+const measureImports = process.env.SAFU_QUORUM_MEASURE_IMPORT === "1";
+if (process.env.SAFU_QUORUM_MEASURE_IMPORT !== undefined && !measureImports)
+  throw new Error("SAFU_QUORUM_MEASURE_IMPORT must be1 when set");
+let measurementOwners: Address[] = [];
 // macOS WebKit uses Option-Tab to visit all clickable controls; plain Tab skips buttons.
 // https://support.apple.com/guide/safari/cpsh003/mac
 const forwardTab = engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
@@ -115,8 +121,9 @@ const snapshot = (next: SafeProposal) => ({
   version: "1.5.0",
   blockNumber: "123",
   nonce: mode === "future" ? "6" : mode === "stale" || mode === "inconsistent" ? "8" : "7",
-  owners:
-    mode === "removed"
+  owners: measureImports
+    ? measurementOwners
+    : mode === "removed"
       ? [alice.address, payer.address]
       : mode === "three-owner"
         ? [alice.address, bob.address, payer.address]
@@ -543,7 +550,441 @@ async function geometry(page: Page, complete: boolean) {
   );
 }
 
-try {
+type ImportMeasurementEvent = {
+  kind: string;
+  ms: number;
+  count: string;
+  disabled: boolean;
+  status: string;
+  trusted?: boolean;
+  eventMs?: number;
+};
+type ImportMeasurementState = {
+  started: number | null;
+  events: ImportMeasurementEvent[];
+  heartbeat: { callbacks: number; maxGapMs: number; lastMs: number; complete: boolean };
+  overflow: boolean;
+  cleanup: () => void;
+};
+declare global {
+  interface Window {
+    safuApprovalImportMeasurement?: ImportMeasurementState;
+  }
+}
+
+async function observeImport(page: Page, owner: string, expectRemoval: boolean) {
+  await page.evaluate(
+    ({ seedOwner, removing }) => {
+      const collection = document.querySelector(".approval-collection");
+      const input = collection?.querySelector<HTMLInputElement>("[data-testid=approval-files]");
+      if (!collection || !input) throw new Error("Approval measurement controls missing");
+      const state: ImportMeasurementState = {
+        started: null,
+        events: [],
+        heartbeat: { callbacks: 0, maxGapMs: 0, lastMs: 0, complete: false },
+        overflow: false,
+        cleanup() {},
+      };
+      window.safuApprovalImportMeasurement = state;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let frame: number | undefined;
+      let terminalFrame: number | undefined;
+      let previous = "";
+      const observation = {
+        approvalState() {
+          const message =
+            collection?.querySelector("[data-testid=approval-message]")?.textContent ?? "";
+          return {
+            count:
+              collection?.querySelector("[data-testid=approval-count]")?.textContent?.trim() ?? "",
+            disabled: input?.disabled ?? true,
+            status: collection?.querySelector("[data-testid=approval-error]")
+              ? "error"
+              : message.includes("pending file action was stopped")
+                ? "stopped"
+                : message.includes("Imported approval removed")
+                  ? "removed"
+                  : message.includes("owner approval") && message.includes("checked")
+                    ? "checked"
+                    : "none",
+          };
+        },
+        record(kind: string, event?: Event) {
+          if (state.started === null) return;
+          const row = {
+            kind,
+            ms: performance.now() - state.started,
+            ...observation.approvalState(),
+            ...(event
+              ? { trusted: event.isTrusted, eventMs: event.timeStamp - state.started }
+              : {}),
+          };
+          if (
+            state.events.length >= 128 ||
+            new TextEncoder().encode(JSON.stringify([...state.events, row])).length > 64 * 1024
+          ) {
+            state.overflow = true;
+            return;
+          }
+          state.events.push(row);
+        },
+        change(event: Event) {
+          if (event.target !== input || state.started !== null) return;
+          state.started = performance.now();
+          observation.record("file-change", event);
+          timer = setTimeout(() => observation.record("timer"), 0);
+          frame = requestAnimationFrame(observation.heartbeat);
+        },
+        sampleFrame() {
+          if (state.started === null) return;
+          if (state.heartbeat.callbacks >= 2048) {
+            state.overflow = true;
+            return;
+          }
+          const elapsed = performance.now() - state.started;
+          state.heartbeat.maxGapMs = Math.max(
+            state.heartbeat.maxGapMs,
+            elapsed - state.heartbeat.lastMs,
+          );
+          state.heartbeat.lastMs = elapsed;
+          state.heartbeat.callbacks += 1;
+          if (state.heartbeat.callbacks === 1) observation.record("frame");
+        },
+        heartbeat() {
+          observation.sampleFrame();
+          if (!state.heartbeat.complete && !state.overflow)
+            frame = requestAnimationFrame(observation.heartbeat);
+        },
+        pointer(event: Event) {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("[data-testid=remove-approval]")?.getAttribute("aria-label") ===
+              `Remove imported approval from ${seedOwner}`
+          )
+            observation.record(event.type, event);
+        },
+      };
+      const observer = new MutationObserver(() => {
+        if (state.started === null) return;
+        const current = observation.approvalState();
+        const key = JSON.stringify(current);
+        if (key === previous) return;
+        previous = key;
+        observation.record("state");
+        // The seed's prior success is not settlement of this new import.
+        if (
+          !current.disabled &&
+          (current.status === "error" ||
+            current.status === "stopped" ||
+            current.status === "removed" ||
+            (current.status === "checked" && current.count !== "1 / 2"))
+        ) {
+          observation.record("terminal-state");
+          if (terminalFrame !== undefined) cancelAnimationFrame(terminalFrame);
+          // Remove may follow a completed import; keep sampling until its own outcome.
+          const final = !removing || current.status !== "checked";
+          terminalFrame = requestAnimationFrame(() => {
+            observation.record("terminal-frame");
+            if (final) {
+              observation.sampleFrame();
+              state.heartbeat.complete = true;
+              if (frame !== undefined) cancelAnimationFrame(frame);
+            }
+          });
+        }
+      });
+      document.addEventListener("change", observation.change, true);
+      for (const type of ["pointerdown", "pointerup", "click"])
+        document.addEventListener(type, observation.pointer, true);
+      observer.observe(collection, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["disabled"],
+      });
+      state.cleanup = () => {
+        observer.disconnect();
+        document.removeEventListener("change", observation.change, true);
+        for (const type of ["pointerdown", "pointerup", "click"])
+          document.removeEventListener(type, observation.pointer, true);
+        if (timer !== undefined) clearTimeout(timer);
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        if (terminalFrame !== undefined) cancelAnimationFrame(terminalFrame);
+      };
+    },
+    { seedOwner: owner, removing: expectRemoval },
+  );
+}
+
+async function measureApprovalImports(activeBrowser: Browser) {
+  // Public scalar fixture keys only; generation and shared-core validation are outside timing.
+  const accounts = Array.from({ length: 256 }, (_, index) =>
+    privateKeyToAccount(numberToHex(index + 1, { size: 32 })),
+  );
+  const entries = await Promise.all(
+    accounts.map(async (owner) => ({
+      owner: owner.address,
+      signature: await owner.signTypedData(safeTypedData(proposal)),
+    })),
+  );
+  const verified = await validateOwnerSignatures(
+    proposal,
+    entries,
+    accounts.map((owner) => owner.address),
+  );
+  assert.equal(verified.length, 256);
+  const seed = entries[0];
+  const second = entries[1];
+  assert(seed && second);
+  const scenarios = [2, 256].flatMap((count) =>
+    (["valid", "wrong", "remove"] as const).map((action) => ({ count, action })),
+  );
+  await scenarios.reduce<Promise<void>>(async (previous, { count, action }) => {
+    await previous;
+    measurementOwners = accounts.slice(0, count).map((owner) => owner.address);
+    const context = await activeBrowser.newContext({ viewport: { width: 1280, height: 900 } });
+    const sample: { count: number; action: string; passed: boolean; evidence?: unknown } = {
+      count,
+      action,
+      passed: false,
+    };
+    measurements.push(sample);
+    let page: Page | undefined;
+    let baselineApi: number | undefined;
+    let baselineWallet: number | undefined;
+    const commandTimes: { dispatchMs?: number; completeMs?: number; observedChangeMs?: number } =
+      {};
+    try {
+      page = await start(context);
+      await page.waitForFunction(
+        () =>
+          document.querySelector<HTMLInputElement>("[data-testid=approval-files]")?.disabled ===
+          false,
+      );
+      await imports(page, 1);
+      await page.getByTestId("owner-checklist").locator(":scope > summary").click();
+      const remove = page.getByRole("button", {
+        name: `Remove imported approval from ${seed.owner}`,
+        exact: true,
+      });
+      assert.equal(await remove.count(), 1);
+      await remove.scrollIntoViewIfNeeded();
+      assert.equal(await remove.isVisible(), true);
+      assert.equal(await remove.isEnabled(), true);
+      await frames(page);
+      assert.equal(await page.getByTestId("approval-files").isEnabled(), true);
+      baselineApi = ledger.length;
+      baselineWallet = walletCalls.length;
+      const environment = await page.evaluate(() => ({
+        userAgent: navigator.userAgent,
+        hardwareConcurrency: navigator.hardwareConcurrency,
+        visibility: document.visibilityState,
+      }));
+      const initialUrl = page.url();
+      const hash = await page.getByTestId("proposal-hash").textContent();
+      assert.equal(hash, proposal.safeTxHash);
+      const payload = entries
+        .slice(0, count)
+        .map((entry, index) =>
+          action === "wrong" && index === 0 ? { ...entry, signature: second.signature } : entry,
+        );
+      const bytes = Buffer.from(JSON.stringify(payload));
+      assert(bytes.length <= 64 * 1024);
+      await observeImport(page, seed.owner, action === "remove");
+      const measuredPage = page;
+      const click =
+        action === "remove"
+          ? (async () => {
+              // Browser polling can itself wait behind crypto. This observes the
+              // eventual Remove outcome, not a pointer queued during blocked work.
+              await measuredPage.waitForFunction(
+                () =>
+                  window.safuApprovalImportMeasurement?.started !== null &&
+                  window.safuApprovalImportMeasurement?.started !== undefined,
+              );
+              commandTimes.observedChangeMs = performance.now();
+              await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 5));
+              commandTimes.dispatchMs = performance.now();
+              await remove.click();
+              commandTimes.completeMs = performance.now();
+            })()
+          : Promise.resolve();
+      const started = performance.now();
+      const outcomes = await Promise.allSettled([
+        click,
+        page.getByTestId("approval-files").setInputFiles({
+          name: "measured-approvals.json",
+          mimeType: "application/json",
+          buffer: bytes,
+        }),
+      ]);
+      for (const outcome of outcomes) if (outcome.status === "rejected") throw outcome.reason;
+      await page.waitForFunction(
+        () =>
+          document.querySelector<HTMLInputElement>("[data-testid=approval-files]")?.disabled ===
+          false,
+      );
+      if (action === "wrong") {
+        await page.getByTestId("approval-error").waitFor();
+        assert.match(
+          await page.getByTestId("approval-error").innerText(),
+          /invalid, duplicate, wrong-proposal or non-owner approval/,
+        );
+      } else {
+        await page.waitForFunction(
+          ({ count: expectedCount, remove: removing }) => {
+            const message =
+              document.querySelector("[data-testid=approval-message]")?.textContent ?? "";
+            return removing
+              ? message.includes("approval removed") || message.includes("Approval removed")
+              : message.startsWith(`${expectedCount} owner approvals checked.`);
+          },
+          { count, remove: action === "remove" },
+        );
+      }
+      await frames(page);
+      const status = page.getByTestId("approval-message");
+      const message = (await status.count()) ? await status.textContent() : null;
+      const stopped =
+        action === "remove" && message?.includes("pending file action was stopped") === true;
+      const settledObservedMs = performance.now() - started;
+      const expected =
+        action === "wrong"
+          ? [seed]
+          : stopped
+            ? []
+            : verified.filter(
+                (entry) =>
+                  measurementOwners.includes(entry.owner) &&
+                  (action !== "remove" || entry.owner !== seed.owner),
+              );
+      const raw = page.getByTestId("signature-output");
+      const actual: unknown = (await raw.count()) ? JSON.parse(await raw.inputValue()) : [];
+      assert.deepEqual(actual, expected, "Exact imported bytes survive merge/refusal/Remove");
+      assert.equal(await page.getByTestId("approval-count").innerText(), `${expected.length} / 2`);
+      assert.equal(
+        await page
+          .getByTestId("transaction-timeline")
+          .getByTestId("timeline-verified-signature")
+          .count(),
+        expected.length,
+      );
+      assert.equal(await page.getByTestId("transaction-timeline").locator("time").count(), 0);
+      assert.deepEqual(
+        (
+          await page
+            .getByTestId("transaction-timeline")
+            .getByTestId("timeline-verified-signature")
+            .locator("details[title]")
+            .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title")))
+        ).sort(),
+        expected.map((entry) => entry.owner).sort(),
+      );
+      assert.equal(page.url(), initialUrl);
+      assert.equal(await page.getByTestId("proposal-hash").textContent(), hash);
+      assert.equal(ledger.length, baselineApi, "Import and Remove add no API work");
+      assert.equal(walletCalls.length, baselineWallet);
+      assert.equal(walletCalls.length, 0, "Measurement never connects or invokes a wallet");
+      const timing = await page.evaluate(() => {
+        const state = window.safuApprovalImportMeasurement;
+        if (!state || state.started === null || state.overflow)
+          throw new Error("Missing or overflowing measurement ledger");
+        return { events: state.events, heartbeat: state.heartbeat, browserStart: state.started };
+      });
+      assert.equal(timing.events.filter((event) => event.kind === "file-change").length, 1);
+      assert(timing.events.some((event) => event.kind === "timer"));
+      assert(timing.events.some((event) => event.kind === "frame"));
+      assert(timing.events.some((event) => event.kind === "terminal-state"));
+      assert(timing.events.some((event) => event.kind === "terminal-frame"));
+      assert(timing.heartbeat.callbacks > 0);
+      assert.equal(timing.heartbeat.complete, true);
+      assert(Number.isFinite(timing.heartbeat.maxGapMs));
+      if (action === "remove") {
+        const clicks = timing.events.filter((event) => event.kind === "click");
+        assert.equal(clicks.length, 1);
+        assert.equal(clicks[0]?.trusted, true);
+      }
+      sample.evidence = {
+        inputBytes: bytes.length,
+        inputSha256: createHash("sha256").update(bytes).digest("hex"),
+        environment: {
+          ...environment,
+          browserVersion: activeBrowser.version(),
+          node: process.version,
+          platform: process.platform,
+          arch: process.arch,
+        },
+        proposalHash: proposal.safeTxHash,
+        nodeStarted: started,
+        nodeTerminalObservedMs: settledObservedMs,
+        commandTimes,
+        outcome: stopped
+          ? "pending-stopped"
+          : action === "remove"
+            ? "removed-after-import"
+            : action,
+        finalCount: expected.length,
+        finalCollectionSha256: createHash("sha256").update(JSON.stringify(actual)).digest("hex"),
+        timing,
+        apiDelta: ledger.length - baselineApi,
+        walletDelta: walletCalls.length - baselineWallet,
+      };
+      assert(
+        Buffer.byteLength(JSON.stringify(sample)) <= 64 * 1024,
+        "Bounded per-context measurement report",
+      );
+      sample.passed = true;
+    } finally {
+      if (page && !page.isClosed()) {
+        try {
+          const passive = await page.evaluate(() => {
+            const state = window.safuApprovalImportMeasurement;
+            state?.cleanup();
+            return state
+              ? {
+                  started: state.started,
+                  events: state.events,
+                  heartbeat: state.heartbeat,
+                  overflow: state.overflow,
+                }
+              : null;
+          });
+          if (!sample.passed)
+            sample.evidence = {
+              passive,
+              commandTimes,
+              apiDelta: baselineApi === undefined ? null : ledger.length - baselineApi,
+              walletDelta:
+                baselineWallet === undefined ? null : walletCalls.length - baselineWallet,
+            };
+        } catch {
+          if (sample.passed) {
+            sample.passed = false;
+            errors.push("Approval measurement final observation failed");
+          } else sample.evidence = { diagnosticUnavailable: true, commandTimes };
+          // Keep an earlier assertion failure primary; the final errors oracle covers cleanup observation.
+        }
+      }
+      await context.close();
+      measurementOwners = [];
+      if (sample.passed) {
+        assert.equal(ledger.length, baselineApi, "No late API work before context teardown");
+        assert.equal(walletCalls.length, baselineWallet);
+      }
+    }
+  }, Promise.resolve());
+  assert.equal(measurements.length, 6);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(walletCalls, []);
+  console.log(
+    "Approval import UI measurement completed (six contexts; synthetic local signatures; no performance threshold).",
+  );
+}
+
+async function runChecks() {
+  assert(output, "Validated output directory remains available");
   const missingStatic = await fetch(`${origin}/__safu_missing_static_asset__.js`, {
     redirect: "error",
     signal: AbortSignal.timeout(5_000),
@@ -551,6 +992,10 @@ try {
   assert.equal(missingStatic.status, 404, "Missing static files return one 404 response");
   assert.equal(await missingStatic.text(), "");
   browser = await engine.launch();
+  if (measureImports) {
+    await measureApprovalImports(browser);
+    return;
+  }
   const context = await browser.newContext({
     viewport: { width: 390, height: 900 },
     acceptDownloads: true,
@@ -1377,6 +1822,9 @@ try {
   console.log(
     "Quorum actions browser checks passed (controlled API/wallet, genuine local EOA signatures; no EVM execution claim).",
   );
+}
+try {
+  await runChecks();
 } finally {
   try {
     await browser?.close();
@@ -1388,7 +1836,20 @@ try {
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify(
-      { engine: engineName, measurements, ledger, walletCalls, errors, unexpected },
+      {
+        engine: engineName,
+        measurements,
+        ledger,
+        walletCalls,
+        errors,
+        unexpected,
+        ...(measureImports
+          ? {
+              measurementScope:
+                "Real approval-file import and Remove; warm seed; one observation per cell. DOM settlement and rAF opportunities are not painted-pixel or CPU proof. Remove dispatch follows browser polling; queued-pointer latency is unmeasured. Only pending-stopped outcomes witness cancellation.",
+            }
+          : {}),
+      },
       null,
       2,
     ) + "\n",

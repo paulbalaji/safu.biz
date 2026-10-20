@@ -13,6 +13,7 @@
     "scripts/local-coordination-smoke.ts",
     "scripts/app-smoke.ts",
     "scripts/smoke-optional-error-ledger.test.ts",
+    "scripts/ci-memory-observation.test.ts",
     "scripts/wallet-choice-smoke.ts",
     "apps/app/test/token-send.browser.ts",
     "apps/app/test/overview-workspace.browser.ts",
