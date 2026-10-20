@@ -354,6 +354,21 @@ try {
         const details = row.getByTestId("activity-calldata-details");
         await details.locator(".intent-evidence > summary").click();
         await details.getByTestId("intent-implementation-provenance").waitFor();
+        const queueAddresses = details.locator("details.decoded-argument-address");
+        assert.equal(await queueAddresses.count(), 2);
+        await [0, 1].reduce<Promise<void>>(async (previous, argumentIndex) => {
+          await previous;
+          const disclosure = queueAddresses.nth(argumentIndex);
+          assert.equal(await disclosure.getAttribute("open"), null);
+          await disclosure.locator(":scope > summary").focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await disclosure.getAttribute("open"), "");
+        }, Promise.resolve());
+        assert.deepEqual(
+          await queueAddresses.locator("pre.decoded-argument-value").allTextContents(),
+          [owner, token],
+          "Queue evidence keeps both exact decoded addresses available",
+        );
         const detailText = await details.innerText();
         for (const expected of [
           "Implementation ABI candidate",
@@ -373,17 +388,31 @@ try {
         await page.getByTestId("implementation-abi-result").waitFor();
         const reviewCandidate = page.getByTestId("implementation-abi-candidate");
         await reviewCandidate.waitFor();
-        assert.equal(await reviewCandidate.locator("summary").count(), 0);
+        assert.equal(await reviewCandidate.locator(":scope > summary").count(), 0);
+        const reviewAddresses = reviewCandidate.locator("details.decoded-argument-address");
+        assert.equal(await reviewAddresses.count(), 2);
+        await [0, 1].reduce<Promise<void>>(async (previous, argumentIndex) => {
+          await previous;
+          const disclosure = reviewAddresses.nth(argumentIndex);
+          assert.equal(await disclosure.getAttribute("open"), null);
+          await disclosure.locator(":scope > summary").focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await disclosure.getAttribute("open"), "");
+        }, Promise.resolve());
+        assert.deepEqual(
+          await reviewAddresses.locator("pre.decoded-argument-value").allTextContents(),
+          [owner, token],
+          "Review evidence keeps both exact decoded addresses available",
+        );
+        assert.deepEqual(
+          (await reviewCandidate.locator(".decoded-arguments dt").allInnerTexts()).map((label) =>
+            label.trim().replace(/\s+/g, " "),
+          ),
+          ["recipient address", "token address", "data bytes"],
+          "Review keeps each decoded argument name and type",
+        );
         const reviewText = await reviewCandidate.innerText();
-        for (const expected of [
-          "claimRewards(address,address,bytes)",
-          "recipient address",
-          owner,
-          "token address",
-          token,
-          "data bytes",
-          "0x12345678",
-        ])
+        for (const expected of ["claimRewards(address,address,bytes)", owner, token, "0x12345678"])
           assert.ok(reviewText.includes(expected), `Missing visible Review evidence: ${expected}`);
         assert.equal(
           ledger.filter(({ path }) => path.startsWith("/api/contract-abi")).length,
