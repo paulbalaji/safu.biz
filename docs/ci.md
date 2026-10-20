@@ -149,6 +149,33 @@ results were retained. The internal runner completion cause remains unproven.
 The original cancelled attempt and failed aggregate attempts remain evidence;
 this is not a clean sub-five-minute main result. No test or timeout was weakened.
 
+The final PR #127 run at `f7661e4` passed all sixteen checks in 298 seconds
+([Depot workflow](https://depot.dev/orgs/btnr1wk3ww/workflows/cnzj7jlz3h)).
+`transactions-2` was critical at 289 seconds, compared with 231 seconds for
+`transactions-1`. Its browser installation step took about 26 seconds; the
+Details fixture occupied about 21 seconds between logged step starts. The final
+PR #126 candidate `2d0eea6` subsequently passed all sixteen checks in 305 seconds
+([Depot workflow](https://depot.dev/orgs/btnr1wk3ww/workflows/4c0s95c1m8)), with
+`transactions-2` again longest at 296 seconds and `transactions-1` at 229 seconds.
+The subsequent unchanged-allocation main `cbc8d3a` passed all sixteen checks in
+287 seconds ([Depot workflow](https://depot.dev/orgs/btnr1wk3ww/workflows/npmbc6vrwn)):
+`transactions-2` took 279 seconds, `transactions-3` 274 and `transactions-1` 230.
+That baseline has only a five-second gap between its two longest lanes; applying
+the earlier Details duration models about 282 seconds overall, rather than the
+277-second PR #127 model. Runner variation limits either single-run prediction.
+
+The unchanged Details step now runs in `transactions-1`, which has the same build
+and browser prerequisites and uses a separate output directory. This preserves
+every fixture command, case, environment setting, required check and resource
+limit. Applying the earlier 21-second observation to the PR #127 schedule models
+an overall span of about 277 seconds. That is a prediction, not a measured saving
+or a cost claim; the updated allocation still needs CI timing evidence. This
+scheduling change does not address the separate `transactions-3` exit-137 incident
+with near-limit sampled memory use. Its original failure remains evidence, and
+the terminating process or kernel cause remains unconfirmed. Browser-image
+adoption also remains blocked by unresolved immutable-image resolution; no
+image or cache policy changes are included here.
+
 All predecessor fixture commands and required check names remain. `checks` and every shard
 retain the 20-minute limit; the family aggregators and `verify` each retain a
 two-minute limit. The separate coordination and secrets jobs retain their ten-

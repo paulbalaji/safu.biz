@@ -3,9 +3,24 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+The latest rollout is [PR #126](https://github.com/paulbalaji/safu.biz/pull/126):
+main `cbc8d3a45e0a2f7145429099810fde29663dbd70`, tree
+`46b601a863835bfab4e5c3c32a2859f9cbf76bd5`, Worker
+`34e657c5-6a34-4e0e-9ab6-414314c3bf3d` at 100%. Wallet identity checks fence the
+account read with two chain observations and refuse a detected transition. This
+is not an atomic snapshot or ABA protection; existing fresh authorization,
+context invalidation and late accepted-hash recovery remain. All sixteen PR and
+exact-main checks passed in 305 and 287 seconds. All 177 App/core outputs matched
+the qualified candidate; both origins served all 57 exact assets. Protected
+readback preserved the three retained namespaces and runtime settings. Two retained
+GETs preserved the original capture and observation. Chromium/WebKit Safe
+switching passed naturally in 5.217 seconds with stable scope and no wallet or
+external requests. Independent local and live review support only these bounded
+claims. Physical-wallet behavior and public-chain execution remain separate.
+
 The comprehensive frontend pass shipped through [PR #127](https://github.com/paulbalaji/safu.biz/pull/127)
 and its keyboard-fixture correction [PR #128](https://github.com/paulbalaji/safu.biz/pull/128).
-Production is main `f11685a0d67f9c4900ec15baa86f5020064e32ab`, tree
+That presentation release was main `f11685a0d67f9c4900ec15baa86f5020064e32ab`, tree
 `d8e334ec9d919fe5b713cb85b6a7c01b8f2a8b3c`, Worker
 `a610dc5e-d026-42ff-a4a1-377e76b135c9` at 100%. Shared spacing, typography,
 facts, disclosures, dialogs and account headers cover the account workspace,
@@ -56,10 +71,9 @@ Chromium/WebKit switching passed naturally in 4.689 seconds with stable shell,
 current account scope and no wallet/external requests. Independent live review
 passed. No physical-wallet, signing, submission or mined execution proof is claimed.
 
-The pending wallet slice has been rebased onto the frontend release. Its original
-qualification and failed epochs below remain historical. Fresh integrated local
-checks passed; PR CI, release and live verification remain pending.
-The next wallet slice reads chain, accounts, then chain and refuses a network
+PR #126 rebased the wallet slice onto the frontend release and shipped as recorded
+above. Original qualification and failed epochs below remain historical.
+The wallet slice reads chain, accounts, then chain and refuses a network
 mismatch. This detects the reproduced simple interleaving; it cannot establish
 atomic identity or exclude ABA transitions. Existing expected-account checks,
 event invalidation, context revisions, fresh authorization and late accepted-hash
@@ -100,8 +114,8 @@ external requests occurred. Provider choice passed in 11.39 seconds; all 28
 automatic-execution cases passed across Chromium/WebKit in 23.69 seconds with
 306 API reads and the exact 528-call method oracle. Chromium quorum actions
 passed in 10.35 seconds with 67 API reads and 79 wallet calls. These local fixture
-results do not establish physical-wallet or public-chain behavior. Updated PR CI,
-deployment and live verification remain pending.
+results do not establish physical-wallet or public-chain behavior. PR CI, deployment
+and bounded live verification subsequently passed as recorded above.
 
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree
