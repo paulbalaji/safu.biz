@@ -17,6 +17,7 @@ import {
   SUPPORTED_SAFE_VERSIONS,
 } from "@safu/core";
 import { createApp, supportedChains } from "../src/index.js";
+import { type ReadDiagnosticEvent, type ReadDiagnosticSink } from "../src/read-diagnostics.js";
 
 const safe = "0x4444444444444444444444444444444444444444";
 const owner = "0x1111111111111111111111111111111111111111";
@@ -49,6 +50,8 @@ function fixture(
     fail?: boolean;
     wait?: Promise<string>;
     version?: string;
+    readDiagnosticSink?: ReadDiagnosticSink;
+    now?: () => number;
   } = {},
 ) {
   const methods: string[] = [];
@@ -82,7 +85,15 @@ function fixture(
     }),
   });
   const clientFactory = vi.fn(() => client);
-  return { app: createApp({ clientFactory }), clientFactory, methods };
+  return {
+    app: createApp({
+      clientFactory,
+      ...(options.readDiagnosticSink ? { readDiagnosticSink: options.readDiagnosticSink } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    }),
+    clientFactory,
+    methods,
+  };
 }
 
 async function json(response: Response): Promise<unknown> {
@@ -94,8 +105,279 @@ const inspectRequest = (body: unknown) => ({
   body: JSON.stringify(body),
 });
 const safePath = `/api/safe?chainId=31337&address=${safe}`;
+function heldBody(path: string) {
+  const controller = new AbortController();
+  const cancel = vi.fn();
+  const init = {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer PRIVATE_HEADER",
+      "CF-Connecting-IP": "192.0.2.44",
+    },
+    body: new ReadableStream<Uint8Array>({ cancel }),
+    signal: controller.signal,
+    duplex: "half",
+  };
+  const request = new Request(`https://safu.test${path}`, init);
+  return { request, controller, cancel };
+}
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("opt-in read admission observations", () => {
+  it("keeps the original per-IP rate response distinct after the completion emission budget", async () => {
+    const events: ReadDiagnosticEvent[] = [];
+    const app = createApp({ now: () => 0, readDiagnosticSink: (event) => events.push(event) });
+    await Array.from({ length: 30 }).reduce<Promise<void>>(async (previous) => {
+      await previous;
+      expect((await app.request(safePath, {}, {})).status).toBe(404);
+    }, Promise.resolve());
+    const refused = await app.request(safePath, {}, {});
+    expect(refused.status).toBe(429);
+    expect(await json(refused)).toEqual({
+      error: { code: "rate_limited", message: "Too many requests; try again shortly" },
+    });
+    expect(events).toHaveLength(17);
+    expect(events.at(-1)).toMatchObject({
+      outcome: "rate_limited",
+      suppressed: 14,
+      occupants: [],
+      active: { shared: 0, indexed: 0, simulation: 0 },
+    });
+    expect(events.some((event) => event.outcome === "busy")).toBe(false);
+  });
+  it("attributes shared saturation to held operations and removes aborted body occupants", async () => {
+    const events: ReadDiagnosticEvent[] = [];
+    let time = 0;
+    const { app, methods } = fixture({
+      now: () => time,
+      readDiagnosticSink: (event) => events.push(event),
+    });
+    const bodies = Array.from({ length: 8 }, (_, index) =>
+      heldBody(index < 6 ? "/api/proposal/inspect" : "/api/proposal/simulate-draft"),
+    );
+    const pending = bodies.map(({ request }) => app.request(request, undefined, environment));
+    try {
+      time = 245;
+      const refused = await app.request(safePath, {}, environment);
+      expect(refused.status).toBe(429);
+      expect(await json(refused)).toEqual({
+        error: { code: "busy", message: "Service is busy; try again shortly" },
+      });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        operation: "safe",
+        category: "rpc",
+        outcome: "busy",
+        blockedBy: "shared",
+        active: { shared: 8, indexed: 0, simulation: 2 },
+        occupants: [
+          { operation: "proposal-inspect", category: "rpc", count: 6, oldestMs: 245 },
+          { operation: "simulate-draft", category: "simulation", count: 2, oldestMs: 245 },
+        ],
+      });
+      expect(methods).toHaveLength(0);
+    } finally {
+      bodies.forEach(({ controller }) => controller.abort());
+      for (const response of await Promise.all(pending)) expect(response.status).toBe(502);
+    }
+    for (const { cancel } of bodies) expect(cancel).toHaveBeenCalledOnce();
+    expect(events.filter((event) => event.outcome === "aborted")).toHaveLength(8);
+    expect(events.at(-1)).toMatchObject({
+      elapsedMs: 245,
+      active: { shared: 0, indexed: 0, simulation: 0 },
+      occupants: [],
+    });
+    expect((await app.request(safePath, {}, environment)).status).toBe(200);
+    expect(events.at(-1)?.outcome).toBe("complete");
+    const serialized = JSON.stringify(events);
+    for (const value of [
+      "PRIVATE_HEADER",
+      "192.0.2.44",
+      safe,
+      owner,
+      proposal.safeTxHash,
+      "safu.test",
+    ])
+      expect(serialized).not.toContain(value);
+  });
+
+  it("identifies the simulation sublimit while ordinary RPC capacity remains usable", async () => {
+    const events: ReadDiagnosticEvent[] = [];
+    const { app } = fixture({ readDiagnosticSink: (event) => events.push(event) });
+    const bodies = [heldBody("/api/proposal/simulate-draft"), heldBody("/api/proposal/simulate")];
+    const pending = bodies.map(({ request }) => app.request(request, undefined, environment));
+    try {
+      const refused = await app.request("/api/proposal/simulate", inspectRequest({}), environment);
+      expect(refused.status).toBe(429);
+      expect(events[0]).toMatchObject({
+        operation: "simulate",
+        outcome: "busy",
+        blockedBy: "simulation",
+        active: { shared: 2, indexed: 0, simulation: 2 },
+      });
+      expect((await app.request(safePath, {}, environment)).status).toBe(200);
+    } finally {
+      bodies.forEach(({ controller }) => controller.abort());
+      await Promise.all(pending);
+    }
+    expect(events.at(-1)?.active).toEqual({ shared: 0, indexed: 0, simulation: 0 });
+  });
+
+  it("identifies indexed saturation without treating its existing response wrapper as a new error", async () => {
+    const events: ReadDiagnosticEvent[] = [];
+    let time = 0;
+    const { clientFactory } = fixture();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(
+        async () =>
+          new Response(new ReadableStream(), { headers: { "Content-Type": "application/json" } }),
+      );
+    const app = createApp({
+      clientFactory,
+      discoveryFetch: fetcher,
+      discoveryChainPrefixes: { 31337: "fixture" },
+      now: () => time,
+      readDiagnosticSink: (event) => events.push(event),
+    });
+    const path = `/api/discovery?chainId=31337&owner=${owner}`;
+    const controllers = [new AbortController(), new AbortController()];
+    const pending = controllers.map((controller) =>
+      app.request(
+        new Request(`https://safu.test${path}`, { signal: controller.signal }),
+        undefined,
+        environment,
+      ),
+    );
+    try {
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+      time = 1001;
+      const refused = await app.request(path, {}, environment);
+      expect(refused.status).toBe(200);
+      expect(await json(refused)).toMatchObject({ status: "rate_limited" });
+      expect(events[0]).toMatchObject({
+        operation: "discovery",
+        category: "discovery",
+        outcome: "busy",
+        blockedBy: "indexed",
+        active: { shared: 2, indexed: 2, simulation: 0 },
+        occupants: [{ operation: "discovery", category: "discovery", count: 2, oldestMs: 1001 }],
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect((await app.request(safePath, {}, environment)).status).toBe(200);
+    } finally {
+      controllers.forEach((controller) => controller.abort());
+      await Promise.all(pending);
+    }
+    expect(events.at(-1)?.active).toEqual({ shared: 0, indexed: 0, simulation: 0 });
+  });
+
+  it("records deadlines and provider failure without serializing reflected errors", async () => {
+    const events: ReadDiagnosticEvent[] = [];
+    const failed = fixture({ fail: true, readDiagnosticSink: (event) => events.push(event) });
+    expect((await failed.app.request(safePath, {}, environment)).status).toBe(502);
+    expect(events[0]?.outcome).toBe("error");
+    vi.useFakeTimers();
+    const held = fixture({
+      wait: new Promise<string>(() => undefined),
+      readDiagnosticSink: (event) => events.push(event),
+    });
+    const pending = held.app.request(safePath, {}, environment);
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect((await pending).status).toBe(504);
+    expect(events.at(-1)).toMatchObject({
+      outcome: "timeout",
+      elapsedMs: 10_000,
+      active: { shared: 0, indexed: 0, simulation: 0 },
+      occupants: [],
+    });
+    expect(JSON.stringify(events)).not.toMatch(
+      /API_KEY|secret\.example|https?:|0x|provider failed/,
+    );
+  });
+
+  it("defaults off and isolates sink failures from responses and slot release", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const ordinary = fixture();
+    expect((await ordinary.app.request(safePath, {}, environment)).status).toBe(200);
+    expect(log).not.toHaveBeenCalled();
+    expect(
+      (await ordinary.app.request(safePath, {}, { ...environment, SAFU_READ_DIAGNOSTICS: "true" }))
+        .status,
+    ).toBe(200);
+    expect(log).not.toHaveBeenCalled();
+    expect(
+      (await ordinary.app.request(safePath, {}, { ...environment, SAFU_READ_DIAGNOSTICS: "1" }))
+        .status,
+    ).toBe(200);
+    expect(log).toHaveBeenCalledOnce();
+    const failing = fixture({
+      readDiagnosticSink: () => {
+        throw new Error("PRIVATE_SINK_ERROR");
+      },
+    });
+    await Array.from({ length: 9 }).reduce<Promise<void>>(async (previous) => {
+      await previous;
+      expect((await failing.app.request(safePath, {}, environment)).status).toBe(200);
+    }, Promise.resolve());
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it("records a fallback response as timeout and tracks logical admission, not noncooperative work", async () => {
+    vi.useFakeTimers();
+    const events: ReadDiagnosticEvent[] = [];
+    let release: ((value: string) => void) | undefined;
+    const held = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const { app, clientFactory } = fixture({
+      wait: held,
+      readDiagnosticSink: (event) => events.push(event),
+    });
+    const pending = app.request(
+      "/api/import/verify",
+      inspectRequest({
+        owner,
+        safes: [safe, owner, "0x5555555555555555555555555555555555555555"].map((safeAddress) => ({
+          chainId: 31337,
+          safe: safeAddress,
+        })),
+      }),
+      environment,
+    );
+    const complete = release;
+    if (!complete) throw new Error("Uninitialized held RPC fixture");
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clientFactory).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(10_001);
+      const response = await pending;
+      expect(response.status).toBe(200);
+      expect(await json(response)).toMatchObject({
+        results: [{ status: "unavailable" }, { status: "unavailable" }, { status: "unavailable" }],
+      });
+      expect(events.at(-1)).toMatchObject({
+        operation: "import-verify",
+        outcome: "timeout",
+        active: { shared: 0, indexed: 0, simulation: 0 },
+        occupants: [],
+      });
+      // The held client is still unresolved: existing Promise.race releases logical slots.
+      expect(clientFactory).toHaveBeenCalledTimes(2);
+      expect(
+        (await app.request("/api/proposal/inspect", inspectRequest({}), environment)).status,
+      ).toBe(400);
+    } finally {
+      complete("0x7a69");
+      await vi.advanceTimersByTimeAsync(0);
+      await pending;
+    }
+    expect(clientFactory).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("read-only Worker API", () => {

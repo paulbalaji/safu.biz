@@ -34,6 +34,9 @@ export default defineConfig(({ mode }) => {
           exportName: "SafeImportArchiveAdmission",
         }),
         ALCHEMY_API_KEY: bindings.secret(),
+        ...(process.env.SAFU_READ_DIAGNOSTICS === "1"
+          ? { SAFU_READ_DIAGNOSTICS: bindings.text("1") }
+          : {}),
         ...(process.env.SAFU_AUTHENTICATED_DISCOVERY === "1"
           ? { SAFE_API_KEY: bindings.secret() }
           : {}),
