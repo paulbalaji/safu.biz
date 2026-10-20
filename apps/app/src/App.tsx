@@ -5430,7 +5430,7 @@ export function App() {
                                     ) : portfolio.coverage === "unavailable" ? (
                                       "Partial value · asset discovery unavailable"
                                     ) : (
-                                      `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
+                                      `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} not valued`
                                     )
                                   ) : portfolio.cents !== undefined ? (
                                     "Indicative USD value of observed holdings"

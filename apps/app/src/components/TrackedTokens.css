@@ -10,6 +10,21 @@
   border-radius: var(--radius-panel);
   background: var(--surface-1);
 }
+.asset-list-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-2);
+}
+.asset-list-footer > :is(.overview-all-assets, .token-discovery) {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.asset-list-footer > .overview-all-assets a {
+  min-height: var(--target);
+}
 .tracked-token-heading {
   display: flex;
   align-items: center;

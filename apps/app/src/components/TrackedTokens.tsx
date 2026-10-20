@@ -772,15 +772,17 @@ export function TrackedTokens({
             </tbody>
           </table>
         )}
-        {preview && assetsLink && <div className="overview-all-assets">{assetsLink}</div>}
-        <TokenDiscovery
-          safe={safe}
-          disabled={disabled}
-          revision={revision}
-          visible={visible}
-          onCandidates={candidatesChanged}
-          onCoverage={coverageChanged}
-        />
+        <div className="asset-list-footer">
+          {preview && assetsLink && <div className="overview-all-assets">{assetsLink}</div>}
+          <TokenDiscovery
+            safe={safe}
+            disabled={disabled}
+            revision={revision}
+            visible={visible}
+            onCandidates={candidatesChanged}
+            onCoverage={coverageChanged}
+          />
+        </div>
       </div>
     </section>
   );

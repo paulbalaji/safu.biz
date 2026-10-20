@@ -153,7 +153,13 @@ async function open(page: Page, proposal: SafeProposal) {
   });
   await page.getByTestId("import-proposal").click();
   await page.getByTestId("draft-simulation").waitFor();
+  await revealDraftOptions(page);
   await settled(page);
+}
+async function revealDraftOptions(page: Page) {
+  const options = page.getByTestId("draft-preview-options");
+  if ((await options.getAttribute("open")) === null)
+    await options.locator(":scope > summary").click();
 }
 try {
   await (["chromium", "webkit"] as const).reduce<Promise<void>>(async (previous, engine) => {
@@ -564,12 +570,13 @@ try {
       await beginHeld();
       inspectionState = { ...state, blockNumber: "101", owners: [peer, owner] };
       await page.getByRole("button", { name: "Refresh account check", exact: true }).click();
-      await panel.getByLabel("Simulated owner").waitFor();
       await page.waitForFunction(
         (selected) =>
           document.querySelector<HTMLSelectElement>(".draft-owner select")?.value === selected,
         peer,
       );
+      await revealDraftOptions(page);
+      await panel.getByLabel("Simulated owner").waitFor();
       await finishHeld();
       assert.equal(
         await result.count(),

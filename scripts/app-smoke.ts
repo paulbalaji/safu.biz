@@ -1011,6 +1011,7 @@ async function proposalHandoff(
     );
     assert.equal(approverWallet.methods.length, 0, "Import never connects or prompts the wallet");
     const checkRows = async (page: Page, included: Address[]) => {
+      await revealCollectedApprovals(page);
       await page.getByTestId("owner-checklist").waitFor();
       assert.equal(await page.locator('[data-current-owner="true"]').count(), 3);
       await Promise.all(
@@ -3189,6 +3190,9 @@ async function main() {
         await route.fulfill({ response, body: bytes });
       });
       try {
+        const draftOptions = page.getByTestId("draft-preview-options");
+        if ((await draftOptions.getAttribute("open")) === null)
+          await draftOptions.locator(":scope > summary").click();
         await page.getByRole("button", { name: "Simulate draft", exact: true }).click();
         await page
           .getByTestId("draft-simulation-result")

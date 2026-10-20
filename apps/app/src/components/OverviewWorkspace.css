@@ -237,6 +237,7 @@
     padding: var(--space-3);
   }
   .overview-portfolio-actions {
+    column-gap: var(--space-1);
     margin-top: var(--space-3);
   }
   .overview-portfolio-actions .button {
