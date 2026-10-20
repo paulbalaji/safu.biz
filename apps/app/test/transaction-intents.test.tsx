@@ -322,7 +322,7 @@ describe("shared advisory transaction meanings", () => {
     expect(html).toContain("123");
     expect(html).toContain("<dt>Target</dt><dd><code>" + target + "</code></dd>");
     expect(html).toContain("<dt>Source</dt><dd>4byte.directory</dd>");
-    expect(html).toContain("<dt>Retrieved at</dt><dd>2026-10-17T00:00:00Z</dd>");
+    expect(html).toContain("<dt>Retrieved at</dt><dd><code>2026-10-17T00:00:00Z</code></dd>");
     expect(html).toContain("<dt>Interpretation</dt><dd><code>claimRewards(uint256)</code></dd>");
     expect(html).not.toContain("<dt>Observed block</dt>");
     expect(html).toContain("effects and current authority are unverified");
@@ -758,7 +758,7 @@ it("labels rebound target ABI evidence without treating its observation as execu
     );
   const html = render(supplied);
   expect(html).toContain("<dt>Source</dt><dd>sourcify</dd>");
-  expect(html).toContain("<dt>Observed block</dt><dd>123</dd>");
+  expect(html).toContain("<dt>Observed block</dt><dd><code>123</code></dd>");
   expect(html).not.toContain("<dt>Retrieved at</dt>");
   expect(html).toContain("<dt>Interpretation</dt><dd><code>claimRewards(uint256)</code></dd>");
   expect(html).toContain(`<dt>Source-associated target</dt><dd><code>${target}</code></dd>`);
@@ -766,7 +766,9 @@ it("labels rebound target ABI evidence without treating its observation as execu
     `<dt>Target runtime hash</dt><dd><code>${supplied.runtimeCodeHash}</code></dd>`,
   );
   expect(html).toContain(`<dt>ABI digest</dt><dd><code>${supplied.abiDigest}</code></dd>`);
-  expect(html).toContain(supplied.blockHash);
+  expect(html).toContain(
+    `<dt>Observed block</dt><dd><code>123</code> · <code>${supplied.blockHash}</code></dd>`,
+  );
   expect(html).toContain("effects and current authority are unverified");
   expect(render({ ...supplied, chainId: 2 })).toBe("");
   expect(render({ ...supplied, address: owner })).toBe("");
@@ -794,7 +796,13 @@ it("shows exact clone provenance with rebound implementation arguments", () => {
     `<dt>ABI digest</dt><dd><code>${evidence.evidence.implementationAbi.abiDigest}</code></dd>`,
   );
   expect(html).toContain("<dt>Source</dt><dd>sourcify</dd>");
-  expect(html).toContain("<dt>Observed block</dt><dd>123</dd>");
+  expect(html).toContain("<dt>Observed block</dt><dd><code>123</code></dd>");
+  expect(html).toContain(
+    `<dt>Observed block</dt><dd><code>${evidence.evidence.blockNumber}</code> · <code>${evidence.evidence.blockHash}</code></dd>`,
+  );
+  expect(html).toContain(
+    `<dt>Sourcify match</dt><dd><code>${evidence.evidence.implementationAbi.source.matchId}</code></dd>`,
+  );
   expect(html).toContain("Later code, behavior, effects and authority remain unverified");
 });
 

@@ -434,9 +434,11 @@ export function TransactionIntentActions({
               <div>
                 <dt>{activity.kind === "directory" ? "Retrieved at" : "Observed block"}</dt>
                 <dd>
-                  {activity.kind === "directory"
-                    ? activity.decoded.retrievedAt
-                    : activity.decoded.blockNumber}
+                  <code>
+                    {activity.kind === "directory"
+                      ? activity.decoded.retrievedAt
+                      : activity.decoded.blockNumber}
+                  </code>
                 </dd>
               </div>
               <div>
@@ -590,7 +592,8 @@ function ActivitySourceProvenance({
         <div>
           <dt>Observed block</dt>
           <dd>
-            {evidence.evidence.blockNumber} · <code>{evidence.evidence.blockHash}</code>
+            <code>{evidence.evidence.blockNumber}</code> ·{" "}
+            <code>{evidence.evidence.blockHash}</code>
           </dd>
         </div>
         <div>
@@ -632,7 +635,7 @@ function ActivitySourceProvenance({
         <div>
           <dt>Observed block</dt>
           <dd>
-            {packet.blockNumber} · <code>{packet.blockHash}</code>
+            <code>{packet.blockNumber}</code> · <code>{packet.blockHash}</code>
           </dd>
         </div>
         <div>
@@ -655,7 +658,9 @@ function ActivitySourceProvenance({
         </div>
         <div>
           <dt>Sourcify match</dt>
-          <dd>{packet.implementationAbi.source.matchId}</dd>
+          <dd>
+            <code>{packet.implementationAbi.source.matchId}</code>
+          </dd>
         </div>
       </dl>
       {packet.schemaVersion === "safu.erc1167-implementation-abi.v1" && (
