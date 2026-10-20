@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import { isAbsolute, join, relative, resolve, extname } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import { encodeFunctionData, encodePacked, parseAbi, zeroAddress, type Hex } from "viem";
 
@@ -83,6 +83,79 @@ const scenarios = [
   { name: "delegatecall", proposal: make("0xdeadbeef", 1) },
   { name: "batch", proposal: make(batch, 1) },
 ];
+const signedFieldTestIds = [
+  "review-to",
+  "review-value",
+  "review-data",
+  "review-operation",
+  "review-safeTxGas",
+  "review-baseGas",
+  "review-gasPrice",
+  "review-gasToken",
+  "review-refundReceiver",
+  "review-nonce",
+] as const;
+
+async function openDisclosureWithKeyboard(disclosure: Locator, label: string) {
+  assert.equal(await disclosure.getAttribute("open"), null, `${label} starts collapsed`);
+  const summary = disclosure.locator(":scope > summary");
+  await summary.focus();
+  await summary.press("Enter");
+  assert.equal(await disclosure.getAttribute("open"), "", `${label} opens from the keyboard`);
+  assert.equal(
+    await summary.evaluate((node) => node === document.activeElement),
+    true,
+    `${label} keeps focus on its summary`,
+  );
+}
+
+async function assertOrderedKeyboardReachability(
+  page: Page,
+  controls: readonly { label: string; locator: Locator }[],
+  maximumTabs: number,
+) {
+  const observed: string[] = [];
+  let expected = 0;
+  await Array.from({ length: maximumTabs }).reduce<Promise<void>>(async (previous) => {
+    await previous;
+    if (expected === controls.length) return;
+    await page.keyboard.press("Tab");
+    const active = await page.evaluate(() => {
+      const element = document.activeElement;
+      return {
+        escaped: element === null || element === document.body,
+        label:
+          element?.getAttribute("data-testid") ??
+          element?.getAttribute("aria-label") ??
+          element?.textContent?.trim() ??
+          null,
+      };
+    });
+    assert.equal(active.escaped, false, "Keyboard traversal does not escape to the document body");
+    observed.push(active.label ?? "unlabelled control");
+    const matches = await Promise.all(
+      controls.map(async ({ locator }) =>
+        locator.evaluate((node) => node === node.ownerDocument.activeElement),
+      ),
+    );
+    const matched = matches.flatMap((value, index) => (value ? [index] : []));
+    assert.ok(matched.length <= 1, "One required control owns keyboard focus at a time");
+    if (matched.length === 1) {
+      assert.equal(
+        matched[0],
+        expected,
+        `Required controls do not repeat, reverse or skip: ${JSON.stringify(observed)}`,
+      );
+      expected += 1;
+    }
+  }, Promise.resolve());
+  assert.equal(
+    expected,
+    controls.length,
+    `All required controls are keyboard reachable within ${maximumTabs} tabs: ${JSON.stringify(observed)}`,
+  );
+  return observed;
+}
 
 async function serve(dist: string) {
   const server = createServer(async (request, response) => {
@@ -432,6 +505,29 @@ async function inspect(
           true,
           "Keyboard reaches transaction data after the account refresh control",
         );
+        const collectionManage = page.getByTestId("collection-manage");
+        const draftOptions = page.getByTestId("draft-preview-options");
+        const beforeSecondaryDisclosures = {
+          api: calls.length,
+          wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+        };
+        await openDisclosureWithKeyboard(collectionManage, "Approval management");
+        await openDisclosureWithKeyboard(draftOptions, "Draft preview options");
+        assert.equal(await page.getByTestId("approval-files").isVisible(), true);
+        assert.equal(
+          await page.getByRole("button", { name: "Simulate draft", exact: true }).isVisible(),
+          true,
+        );
+        assert.equal(
+          calls.length,
+          beforeSecondaryDisclosures.api,
+          "Opening secondary review controls makes no API request",
+        );
+        assert.deepEqual(
+          await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+          beforeSecondaryDisclosures.wallet,
+          "Opening secondary review controls makes no wallet request",
+        );
       }
       await Promise.all(
         Object.entries(scenario.proposal.transaction).map(async ([field, value]) => {
@@ -534,10 +630,42 @@ async function inspect(
             );
           }
         }
-        const keyboard: (string | null)[] = [];
+        let keyboard: (string | null)[] = [];
         await page.getByTestId("review-data").focus();
-        await Array.from({ length: mode === "candidate" ? 6 : 4 }).reduce<Promise<void>>(
-          async (step) => {
+        if (mode === "candidate") {
+          const collectionManage = page.getByTestId("collection-manage");
+          const draftOptions = page.getByTestId("draft-preview-options");
+          keyboard = await assertOrderedKeyboardReachability(
+            page,
+            [
+              { label: "proposal export", locator: page.getByTestId("export-proposal") },
+              { label: "owner signing", locator: page.getByTestId("sign-proposal") },
+              {
+                label: "approval management disclosure",
+                locator: collectionManage.locator(":scope > summary"),
+              },
+              { label: "approval file input", locator: page.getByTestId("approval-files") },
+              {
+                label: "owner roster disclosure",
+                locator: page.getByTestId("owner-checklist").locator(":scope > summary"),
+              },
+              {
+                label: "execution disclosure",
+                locator: page.getByTestId("execution-details-summary"),
+              },
+              {
+                label: "draft preview disclosure",
+                locator: draftOptions.locator(":scope > summary"),
+              },
+              {
+                label: "draft simulation",
+                locator: page.getByRole("button", { name: "Simulate draft", exact: true }),
+              },
+            ],
+            16,
+          );
+        } else {
+          await Array.from({ length: 4 }).reduce<Promise<void>>(async (step) => {
             await step;
             await page.keyboard.press("Tab");
             keyboard.push(
@@ -549,9 +677,8 @@ async function inspect(
                   null,
               ),
             );
-          },
-          Promise.resolve(),
-        );
+          }, Promise.resolve());
+        }
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.evaluate(
           () =>
@@ -559,16 +686,22 @@ async function inspect(
               requestAnimationFrame(() => requestAnimationFrame(() => done())),
             ),
         );
-        const geometry = await page.evaluate(() => {
+        const geometry = await page.evaluate((fieldIds) => {
           const button = document.querySelector<HTMLElement>("[data-testid=sign-proposal]");
           const collection = document.querySelector<HTMLElement>(".approval-collection");
           const execution = document.querySelector<HTMLElement>("[data-testid=execution-actions]");
           const hash = document.querySelector<HTMLElement>("[data-testid=proposal-hash]");
-          const fields = [
-            ...document.querySelectorAll<HTMLElement>(
-              ".signed-fields [data-testid], [data-testid=review-data]",
-            ),
-          ];
+          const fields: HTMLElement[] = [];
+          for (const fieldId of fieldIds) {
+            const matches = document.querySelectorAll<HTMLElement>(`[data-testid="${fieldId}"]`);
+            if (matches.length !== 1)
+              throw new Error(
+                `Expected one exact signed field ${fieldId}; found ${matches.length}`,
+              );
+            const field = matches.item(0);
+            if (!field) throw new Error(`Exact signed field ${fieldId} is unavailable`);
+            fields.push(field);
+          }
           const address = document.querySelector<HTMLElement>(".review-safe-address");
           if (!button || !collection || !execution || !hash || !address)
             throw new Error("Review sections missing");
@@ -577,11 +710,9 @@ async function inspect(
             content: document.documentElement.scrollWidth,
             buttonTop: button.getBoundingClientRect().top + scrollY,
             documentHeight: document.documentElement.scrollHeight,
-            fieldsBeforeAction:
-              fields.length === 10 &&
-              fields.every((field) =>
-                Boolean(field.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING),
-              ),
+            fieldsBeforeAction: fields.every((field) =>
+              Boolean(field.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING),
+            ),
             addressBeforeAction: Boolean(
               address.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
             ),
@@ -595,7 +726,7 @@ async function inspect(
               collection.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING,
             ),
           };
-        });
+        }, signedFieldTestIds);
         assert.equal(
           geometry.content <= geometry.viewport,
           true,
@@ -610,18 +741,6 @@ async function inspect(
             geometry.actionBeforeCollection,
             true,
             "Owner action precedes peer collection and execution in actual DOM",
-          );
-          assert.deepEqual(
-            keyboard,
-            [
-              "export-proposal",
-              "sign-proposal",
-              "approval-files",
-              "Current owners (2)",
-              "execution-details-summary",
-              "Simulate draft",
-            ],
-            "Tab order follows review, owner action, file admission, owners, execution summary and draft",
           );
           const roster = page.getByTestId("owner-checklist");
           assert.equal(await roster.getAttribute("open"), null);
@@ -690,7 +809,7 @@ try {
     JSON.stringify({ candidate, baseline }, null, 2) + "\n",
   );
   console.log(
-    `Review layout browser checks passed: ${candidate.length} native/refund/delegatecall/batch measurements, all10fields and fullSafe/hash preserved, one signing action before collection/execution, keyboard order, nooverflow, no unintended wallet or background calls. Baseline cases: ${baseline.length}.`,
+    `Review layout browser checks passed: ${candidate.length} native/refund/delegatecall/batch measurements, ten explicit signed-field identities and fullSafe/hash preserved, one signing action before collection/execution, bounded ordered keyboard reachability, nooverflow, no unintended wallet or background calls. Baseline cases: ${baseline.length}.`,
   );
 } finally {
   await browser.close();
