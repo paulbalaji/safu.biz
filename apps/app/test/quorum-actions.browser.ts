@@ -686,6 +686,7 @@ try {
       ...[alice.address, bob.address]
         .sort()
         .map((auditOwner) => `Show full address for ${auditOwner}`),
+      "execution-details-summary",
       "execution-connect-wallet",
     ];
     await expectedKeyboard.reduce<Promise<void>>(async (previous) => {
@@ -704,7 +705,7 @@ try {
     assert.deepEqual(
       keyboard,
       expectedKeyboard,
-      "Keyboard order reaches fee connection after signed fields, export and both audit actors",
+      "Keyboard order reaches fee connection after signed fields, export, both audit actors and execution summary",
     );
     mode = "unknown";
     await refresh(page);

@@ -114,7 +114,7 @@ export function ExecutionActions({
       >
         <summary data-testid="execution-details-summary">
           {deferred && !material
-            ? "Execution becomes available after the current owner quorum"
+            ? "Available after the checks above pass."
             : "Execution controls and checked conditions"}
         </summary>
         <div className="execution-details-body">

@@ -91,12 +91,30 @@ describe("deferred execution disclosure", () => {
     const details = markup.indexOf('data-testid="execution-details"');
 
     expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
-    expect(markup).toContain("Execution becomes available after the current owner quorum");
+    expect(markup).toContain("Available after the checks above pass.");
     expect(markup.indexOf("Collect the current owner quorum")).toBeLessThan(details);
     expect(markup.indexOf("It does not need to be a Safe owner.")).toBeLessThan(details);
     expect(markup.indexOf("From wallet / network fee payer")).toBeGreaterThan(details);
     expect(markup.indexOf('data-testid="simulate-execution"')).toBeGreaterThan(details);
   });
+
+  it.each([
+    ["queued", "This queued proposal cannot execute until its nonce is current."],
+    ["stale", "Refresh the current Safe snapshot before simulating execution."],
+    ["missing inspection", "Inspect this proposal before simulating execution."],
+  ])(
+    "keeps the %s blocker visible without implying quorum is sufficient",
+    (_state, disabledReason) => {
+      const markup = render({ deferred: true, disabledReason });
+      const details = markup.indexOf('data-testid="execution-details"');
+
+      expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
+      expect(markup).toContain("Available after the checks above pass.");
+      expect(markup.indexOf(disabledReason)).toBeGreaterThanOrEqual(0);
+      expect(markup.indexOf(disabledReason)).toBeLessThan(details);
+      expect(markup).not.toContain("after the current owner quorum");
+    },
+  );
 
   it.each([
     ["ready", { deferred: false }],
