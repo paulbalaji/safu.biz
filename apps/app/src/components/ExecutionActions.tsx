@@ -138,7 +138,7 @@ export function ExecutionActions({
               <p className="simulation-result">
                 <span className="badge badge-positive">
                   <Icon name="check" size={14} /> Simulation passed
-                </span>
+                </span>{" "}
                 <span>At block {simulation.blockNumber}</span>
               </p>
               <dl className="facts">

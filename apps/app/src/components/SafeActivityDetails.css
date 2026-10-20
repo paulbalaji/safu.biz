@@ -81,7 +81,7 @@
   }
 }
 @container (max-width: 440px) {
-  .safe-activity-details-context > div {
+  .safe-activity-details-context.facts > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }

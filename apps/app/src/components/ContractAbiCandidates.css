@@ -46,10 +46,8 @@
 }
 .contract-abi-candidates > li {
   min-width: 0;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--candidate-border);
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
+  padding-block: var(--space-1);
+  border-top: 1px solid var(--candidate-border);
 }
 .contract-abi-candidates > li > div {
   padding-block: var(--space-2);

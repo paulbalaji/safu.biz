@@ -62,8 +62,8 @@ export function WalletChooser({
       </div>
       <div className="dialog-body">
         <p id="wallet-choice-disclaimer">
-          Names and identities are supplied by extensions. Logos are hints, not verification by
-          Safu.
+          Wallet names and identities are supplied by extensions. Logos are visual hints, not
+          verification by Safu.
         </p>
         {(busy || warning) && (
           <div className="wallet-choice-status">

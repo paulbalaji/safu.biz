@@ -248,10 +248,12 @@
     grid-template-columns: 44px minmax(0, 1fr) fit-content(50%) 16px;
     padding-inline: var(--space-2);
   }
-  .overview-workspace .tracked-token-table tbody > tr:nth-child(n + 7) {
-    display: none;
-  }
   .overview-workspace :is(a, button) {
     scroll-margin-block: 88px;
+  }
+}
+@media (max-width: 600px) {
+  .overview-workspace .tracked-token-table tbody > tr:nth-child(n + 7) {
+    display: none;
   }
 }
