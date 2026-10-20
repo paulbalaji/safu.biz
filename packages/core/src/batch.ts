@@ -56,6 +56,21 @@ function fields(input: unknown, names: readonly string[]): Record<string, unknow
   return result;
 }
 
+/** One bounded CALL, shared with single-action Builder imports. */
+export function parseBatchAction(input: unknown): BatchAction {
+  const row = fields(input, ["to", "value", "data", "operation"]);
+  if (
+    typeof row.to !== "string" ||
+    row.to.length !== 42 ||
+    typeof row.value !== "string" ||
+    row.value.length > 78 ||
+    typeof row.data !== "string" ||
+    row.data.length > 2 + BATCH_LIMITS.actionDataBytes * 2
+  )
+    throw new Error("Batch action field limit exceeded");
+  return actionSchema.parse(row);
+}
+
 /** Ordered CALL entries only. Unknown calldata remains bytes, never inferred authority. */
 export function parseBatchActions(input: unknown): BatchAction[] {
   if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype)
@@ -76,17 +91,7 @@ export function parseBatchActions(input: unknown): BatchAction[] {
   for (let index = 0; index < length; index++) {
     const property = Object.getOwnPropertyDescriptor(input, String(index));
     if (!property || !("value" in property)) throw new Error("Missing batch action data");
-    const row = fields(property.value, ["to", "value", "data", "operation"]);
-    if (
-      typeof row.to !== "string" ||
-      row.to.length !== 42 ||
-      typeof row.value !== "string" ||
-      row.value.length > 78 ||
-      typeof row.data !== "string" ||
-      row.data.length > 2 + BATCH_LIMITS.actionDataBytes * 2
-    )
-      throw new Error("Batch action field limit exceeded");
-    const action = actionSchema.parse(row);
+    const action = parseBatchAction(property.value);
     packedBytes += 85 + (action.data.length - 2) / 2;
     // Selector, dynamic offset, length word and padded packed entries.
     if (68 + Math.ceil(packedBytes / 32) * 32 > BATCH_LIMITS.calldataBytes)

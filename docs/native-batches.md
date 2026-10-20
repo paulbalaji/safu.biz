@@ -22,21 +22,36 @@ bounded read-only lookups described above. No edit requests a wallet.
 
 ## Transaction Builder import
 
-Import supports bounded Safe Transaction Builder **v1.0** JSON with raw calls or
-flat scalar ABI inputs. The original file and checksum provenance stay in the open
-tab. Editing marks that provenance as changed. A checksum is an integrity check,
-not trusted intent or authorization. Unsupported arrays, tuples, conflicting fields,
+Choose **Import Safe JSON** from New transaction, or use the importer in Batch
+transaction. Choose or drop one file, or explicitly paste its JSON. Import supports
+bounded Safe Transaction Builder **v1.0** JSON with raw calls, scalar ABI inputs,
+arrays and tuples. One imported call opens directly in ordinary Review; two to
+eight calls become an editable ordered batch. Importing never approves or submits.
+For a multi-call draft, the original file and checksum provenance stay in the
+open tab, and editing marks that provenance as changed. A single-call Review
+shows its original source until that Review is left or replaced. Back/Edit keeps
+the exact call fields and discards that source association. A checksum is an integrity check,
+not trusted intent or authorization. Unsupported types, conflicting fields,
 invalid scope or checksum, duplicate keys and malformed inputs reject the whole
 import and preserve the current draft. No partial import or silent encoding fallback
 is used.
 
 Limits are 128 KiB of UTF-8 JSON, depth eight and 2,048 nodes; object keys are at
-most 128 characters. There must be two to eight actions. Each action has a nonzero target, operation zero
+most 128 characters. There must be one to eight imported actions. Each action has a nonzero target, operation zero
 and at most 8 KiB of calldata. The complete encoded batch is limited to 16 KiB.
 Values and their total must fit uint256. Native payment amounts use strict decimal
 conversion; token transfers use the selected observation's units.
 
-The shared `@safu/core/batch` constructor preserves the actions' exact order and
+Complex ABI values retain the existing bounded type, depth, cardinality and value
+budgets. Integer digits are preserved without JavaScript Number conversion;
+malformed UTF-8, ambiguous values and raw/derived calldata disagreement refuse.
+The decoded encoding must roundtrip exactly. Unsupported input can be supplied as
+unambiguous raw calldata within the same limits. A single call uses the selected
+Safe's current observed nonce, operation zero and zero gas/refund fields; fresh
+inspection and the ordinary signing/execution checks still apply. Back/Edit keeps
+its exact recipient, value and calldata in the ordinary Send form.
+
+For two to eight calls, the shared `@safu/core/batch` constructor preserves the actions' exact order and
 wraps them in one Safe DelegateCall, with zero outer native value, zero Safe
 gas/refund fields and one nonce/hash. The wallet sends zero native value to the
 Safe; the Safe supplies the actions' attached value from its own balance.

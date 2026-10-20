@@ -11,6 +11,7 @@ import { formatUnits } from "viem";
 import { emptyContractDraft, type ContractDraft } from "./contract-draft.js";
 import { displayFileName } from "./presentation-text.js";
 import { nativeAmount, safeAddress, type NativeCurrency } from "./proposals.js";
+import type { BuilderSourceEvidence } from "./safe-builder-import.js";
 
 interface RowIdentity {
   id: number;
@@ -33,12 +34,7 @@ export interface BatchDraft {
   revision: number;
   nextId: number;
   rows: BatchRow[];
-  source?: {
-    text: string;
-    fileName: string;
-    metadata: SafeBuilderImport["source"];
-    edited: boolean;
-  };
+  source?: BuilderSourceEvidence;
 }
 export function newBatchRow(id: number, kind: BatchRow["kind"] = "native"): BatchRow {
   const identity = { id, revision: 0 };
@@ -106,7 +102,19 @@ export function importBatchFile(
   scope: { chainId: number; safe: string },
   currency: NativeCurrency,
 ): BatchDraft {
-  const parsed = parseSafeBuilderJson(text, scope);
+  return importBuilderActions(draft, parseSafeBuilderJson(text, scope), text, fileName, currency);
+}
+export function importBuilderActions(
+  draft: BatchDraft,
+  parsed: SafeBuilderImport,
+  text: string,
+  fileName: string,
+  currency: NativeCurrency,
+): BatchDraft {
+  if (parsed.actions.length < BATCH_LIMITS.minActions)
+    throw new Error(
+      "This file has one call. Open it with Import Safe JSON to review a single transaction.",
+    );
   const rows: BatchRow[] = parsed.actions.map((action, index) =>
     action.data === "0x" && BigInt(action.value) > 0n
       ? {

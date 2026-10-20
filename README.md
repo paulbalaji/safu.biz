@@ -196,7 +196,9 @@ and what the ABI evidence establishes.
 
 **Batch transaction** prepares two to eight ordered native payments, ERC-20
 transfers and contract calls with one Safe nonce. Import bounded Safe Transaction
-Builder v1.0 files or edit, reorder and duplicate actions locally. One focused
+Builder v1.0 files or edit, reorder and duplicate actions locally. **Import Safe
+JSON** also accepts file/drop/paste input with bounded arrays and tuples. One
+imported call opens directly in ordinary Review; two to eight remain a batch. One focused
 editor reuses observed token units or the existing scalar ABI composer; Review
 freezes the exact bytes and shows compact expandable actions. It verifies the
 fixed official helper's runtime before approval and execution preparation.

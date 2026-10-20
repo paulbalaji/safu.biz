@@ -162,8 +162,8 @@ describe("Safe Builder bounded v1.0 import", () => {
     ).toThrow("duplicated");
   });
 
-  it.each(["uint256[]", "uint256[1]", "tuple", "tuple[]"])(
-    "refuses unsupported %s without empty-call fallback",
+  it.each(["tuple", "tuple[]"])(
+    "refuses incomplete %s definitions without empty-call fallback",
     (type) => {
       const row = method();
       expect(() =>
@@ -174,7 +174,7 @@ describe("Safe Builder bounded v1.0 import", () => {
             contractInputsValues: { n: "[1]" },
           }),
         ),
-      ).toThrow(/arrays and tuples/);
+      ).toThrow();
     },
   );
 
@@ -188,7 +188,6 @@ describe("Safe Builder bounded v1.0 import", () => {
     { createdAt: -1 },
     { createdAt: 1.5 },
     { transactions: [] },
-    { transactions: [file().transactions[0]] },
     { transactions: Array.from({ length: 9 }, () => file().transactions[0]) },
     { data: {} },
   ])("refuses incompatible envelope %j", (change) => {

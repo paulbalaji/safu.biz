@@ -1,18 +1,41 @@
-import { keccak256, stringToBytes, stringToHex, zeroAddress, type Address, type Hex } from "viem";
+import {
+  encodeFunctionData,
+  keccak256,
+  stringToBytes,
+  stringToHex,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
 import { z } from "zod";
 import { safeTransactionSchema } from "./index.js";
-import { BATCH_LIMITS, parseBatchActions, type BatchAction } from "./batch.js";
-import { CONTRACT_CALL_LIMITS, encodeScalarContractCall } from "./contract-call.js";
+import { BATCH_LIMITS, parseBatchAction, parseBatchActions, type BatchAction } from "./batch.js";
+import { CONTRACT_CALL_LIMITS, normalizeContractCallScalar } from "./contract-call.js";
+import {
+  decodeCanonicalFunction,
+  FUNCTION_SIGNATURE_LIMITS,
+  parseSignature,
+  type FunctionArgumentValue,
+  type Shape,
+} from "./bounded-function.js";
 
 export const SAFE_BUILDER_LIMITS = Object.freeze({
   fileBytes: 128 * 1024,
   nodes: 2048,
   depth: 8,
 });
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+const bareLiteral = Symbol("Builder bare literal");
+interface BareLiteral {
+  [bareLiteral]: string;
+}
+type Json = null | boolean | number | string | BareLiteral | Json[] | { [key: string]: Json };
+
+function isBareLiteral(input: Json): input is BareLiteral {
+  return input !== null && typeof input === "object" && bareLiteral in input;
+}
 
 /** Bounded JSON grammar: reject duplicate keys before native scalar decoding loses them. */
-function readJson(input: unknown): Json {
+function readJson(input: unknown, argument = false): Json {
   if (
     typeof input !== "string" ||
     input.length > SAFE_BUILDER_LIMITS.fileBytes ||
@@ -78,7 +101,12 @@ function readJson(input: unknown): Json {
     }
     const start = at;
     while (at < text.length && !/[\x20\t\n\r,\]}]/.test(text[at] ?? "")) at++;
-    const scalar: unknown = JSON.parse(text.slice(start, at));
+    const token = text.slice(start, at);
+    // Builder array fields may contain unquoted Solidity integer/address literals.
+    // Preserve integer digits before JSON.parse could round them through Number.
+    if (argument && (/^-?(?:0|[1-9][0-9]*)$/.test(token) || /^0x[0-9a-fA-F]*$/.test(token)))
+      return { [bareLiteral]: token };
+    const scalar: unknown = JSON.parse(token);
     if (
       scalar === null ||
       typeof scalar === "boolean" ||
@@ -143,10 +171,8 @@ const fileSchema = z.strictObject({
     .unknown()
     .refine(
       (input) =>
-        Array.isArray(input) &&
-        input.length >= BATCH_LIMITS.minActions &&
-        input.length <= BATCH_LIMITS.maxActions,
-      { message: "Expected 2 to 8 Builder transactions", abort: true },
+        Array.isArray(input) && input.length >= 1 && input.length <= BATCH_LIMITS.maxActions,
+      { message: "Expected 1 to 8 Builder transactions", abort: true },
     )
     .pipe(z.array(transactionSchema)),
 });
@@ -155,6 +181,7 @@ const fileSchema = z.strictObject({
 // Format oracle: safe-global/safe-react-apps@118f25df89f781631386e6b279d812dfc837204a,
 // apps/tx-builder/src/lib/checksum.ts. No upstream implementation is vendored.
 function serialize(value: Json): string {
+  if (isBareLiteral(value)) throw new Error("Unexpected Builder checksum literal");
   if (Array.isArray(value)) return `[${value.map(serialize).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const keys = Object.keys(value).sort();
@@ -187,44 +214,205 @@ export interface SafeBuilderImport {
   };
 }
 
-function transactionData(transaction: z.infer<typeof transactionSchema>): Hex {
-  const method = transaction.contractMethod;
-  let encoded: Hex | undefined;
-  if (method) {
-    if (["receive", "fallback"].includes(method.name))
-      throw new Error("Builder receive/fallback definitions are unsupported; provide raw calldata");
-    const fields = transaction.contractInputsValues ?? {};
-    const keys = new Set<string>();
-    const types: string[] = [];
-    const values: (string | boolean)[] = [];
-    for (const [index, input] of method.inputs.entries()) {
-      if (input.components != null || input.type.includes("[") || input.type.startsWith("tuple"))
-        throw new Error(
-          "Builder arrays and tuples are unsupported; provide an unambiguous raw-data file",
-        );
-      const key = input.name || String(index);
-      if (keys.has(key) || !Object.hasOwn(fields, key))
-        throw new Error("Builder argument names are duplicated or missing");
-      keys.add(key);
-      const value = fields[key];
-      if (value === undefined) throw new Error("Builder argument is missing");
-      const type = input.type === "uint" ? "uint256" : input.type === "int" ? "int256" : input.type;
-      types.push(type);
-      if (type === "bool") {
-        if (value !== "true" && value !== "false")
-          throw new Error("Builder booleans require true or false");
-        values.push(value === "true");
-      } else values.push(value);
-    }
-    if (Object.keys(fields).length !== keys.size)
-      throw new Error("Unexpected Builder argument key");
-    encoded = encodeScalarContractCall({
-      signature: `${method.name}(${types.join(",")})`,
-      values,
-    }).data;
-  } else if (transaction.contractInputsValues != null) {
-    throw new Error("Builder input values have no method definition");
+interface BuilderParameter {
+  name: string;
+  type: string;
+  components: BuilderParameter[] | undefined;
+}
+type EncodedValue = string | boolean | bigint | EncodedValue[];
+interface NormalizedValue {
+  value: FunctionArgumentValue;
+  encoded: EncodedValue;
+  bytes: number;
+}
+
+function parameter(
+  input: z.infer<typeof inputSchema>,
+  budget: { nodes: number },
+  depth = 0,
+): BuilderParameter {
+  if (
+    ++budget.nodes > FUNCTION_SIGNATURE_LIMITS.typeNodes ||
+    depth > FUNCTION_SIGNATURE_LIMITS.depth
+  )
+    throw new Error("Builder ABI complexity limit exceeded");
+  if (input.type.startsWith("tuple")) {
+    const suffix = input.type.slice(5);
+    if (!/^(?:\[(?:[1-9][0-9]{0,2})?\])*$/.test(suffix))
+      throw new Error("Invalid Builder tuple type");
+    const components = z
+      .array(inputSchema)
+      .min(1)
+      .max(CONTRACT_CALL_LIMITS.arguments)
+      .parse(input.components)
+      .map((entry) => parameter(entry, budget, depth + 1));
+    return {
+      name: input.name,
+      type: `(${components.map((entry) => entry.type).join(",")})${suffix}`,
+      components,
+    };
   }
+  if (input.components != null) throw new Error("Unexpected Builder ABI components");
+  const type =
+    input.type === "uint" || input.type.startsWith("uint[")
+      ? `uint256${input.type.slice(4)}`
+      : input.type === "int" || input.type.startsWith("int[")
+        ? `int256${input.type.slice(3)}`
+        : input.type;
+  return { name: input.name, type, components: undefined };
+}
+
+function tupleValues(input: Json, components: BuilderParameter[]): Json[] {
+  if (Array.isArray(input)) {
+    if (input.length !== components.length) throw new Error("Builder tuple length does not match");
+    return input;
+  }
+  if (input === null || typeof input !== "object" || isBareLiteral(input))
+    throw new Error("Builder tuple requires an array or named object");
+  const names = components.map((entry) => entry.name);
+  if (
+    names.some((name) => !name) ||
+    new Set(names).size !== names.length ||
+    Object.keys(input).length !== names.length
+  )
+    throw new Error("Builder tuple names are ambiguous or unexpected");
+  return names.map((name) => {
+    const value = input[name];
+    if (!Object.hasOwn(input, name) || value === undefined)
+      throw new Error("Builder tuple field is missing");
+    return value;
+  });
+}
+
+function sequenceBytes(shapes: readonly Shape[], values: readonly NormalizedValue[]): number {
+  let bytes = 0;
+  for (const [index, value] of values.entries()) {
+    const shape = shapes[index];
+    if (!shape) throw new Error("Builder argument shape is missing");
+    bytes += value.bytes + (shape.size === undefined ? 32 : 0);
+    if (bytes > BATCH_LIMITS.actionDataBytes) throw new Error("Builder calldata exceeds 8 KiB");
+  }
+  return bytes;
+}
+
+function normalizeValue(
+  shape: Shape,
+  definition: BuilderParameter,
+  input: Json,
+  budget: { values: number; dynamicBytes: number },
+): NormalizedValue {
+  if (++budget.values > FUNCTION_SIGNATURE_LIMITS.values)
+    throw new Error("Builder argument value limit exceeded");
+  if (shape.kind === "atom") {
+    if (isBareLiteral(input)) {
+      if (shape.type === "string" || shape.type === "bool")
+        throw new Error("Builder strings require quotes and booleans require true or false");
+      input = input[bareLiteral];
+    }
+    const value =
+      shape.type === "bool" && (input === "true" || input === "false") ? input === "true" : input;
+    if (typeof value !== "string" && typeof value !== "boolean")
+      throw new Error("Builder scalar values require strings or booleans");
+    const normalized = normalizeContractCallScalar(shape.type, value);
+    budget.dynamicBytes += normalized.dynamicBytes;
+    if (budget.dynamicBytes > CONTRACT_CALL_LIMITS.dynamicBytes)
+      throw new Error("Builder dynamic argument byte limit exceeded");
+    return {
+      ...normalized,
+      bytes: shape.size ?? 32 + Math.ceil(normalized.dynamicBytes / 32) * 32,
+    };
+  }
+  let shapes: Shape[], definitions: BuilderParameter[], values: Json[];
+  if (shape.kind === "tuple") {
+    const components = definition.components;
+    if (!components || components.length !== shape.items.length)
+      throw new Error("Builder tuple definition is incomplete");
+    shapes = shape.items;
+    definitions = components;
+    values = tupleValues(input, components);
+  } else {
+    if (
+      !Array.isArray(input) ||
+      input.length > FUNCTION_SIGNATURE_LIMITS.array ||
+      (shape.length !== undefined && input.length !== shape.length)
+    )
+      throw new Error("Builder array length is invalid or exceeds 64 entries");
+    values = input;
+    shapes = values.map(() => shape.item);
+    definitions = values.map(() => definition);
+  }
+  const normalized = values.map((value, index) => {
+    const item = shapes[index],
+      nested = definitions[index];
+    if (!item || !nested) throw new Error("Builder nested argument is missing");
+    return normalizeValue(item, nested, value, budget);
+  });
+  return {
+    value: normalized.map((entry) => entry.value),
+    encoded: normalized.map((entry) => entry.encoded),
+    bytes:
+      sequenceBytes(shapes, normalized) +
+      (shape.kind === "array" && shape.length === undefined ? 32 : 0),
+  };
+}
+
+function encodeMethod(transaction: z.infer<typeof transactionSchema>): Hex | undefined {
+  const method = transaction.contractMethod;
+  if (!method) {
+    if (transaction.contractInputsValues != null)
+      throw new Error("Builder input values have no method definition");
+    return undefined;
+  }
+  if (["receive", "fallback"].includes(method.name))
+    throw new Error("Builder receive/fallback definitions are unsupported; provide raw calldata");
+  const typeBudget = { nodes: 0 };
+  const parameters = method.inputs.map((input) => parameter(input, typeBudget));
+  const signature = `${method.name}(${parameters.map((input) => input.type).join(",")})`;
+  const parsed = parseSignature(signature);
+  const fields = transaction.contractInputsValues ?? {},
+    keys = new Set<string>();
+  const budget = { values: 0, dynamicBytes: 0 };
+  const values = parameters.map((definition, index) => {
+    const key = definition.name || String(index),
+      shape = parsed.shapes[index];
+    if (keys.has(key) || !Object.hasOwn(fields, key))
+      throw new Error("Builder argument names are duplicated or missing");
+    keys.add(key);
+    const value = fields[key];
+    if (value === undefined || !shape) throw new Error("Builder argument is missing");
+    return normalizeValue(
+      shape,
+      definition,
+      shape.kind === "atom" ? value : readJson(value, true),
+      budget,
+    );
+  });
+  if (Object.keys(fields).length !== keys.size) throw new Error("Unexpected Builder argument key");
+  const bytes = 4 + sequenceBytes(parsed.shapes, values);
+  if (bytes > BATCH_LIMITS.actionDataBytes) throw new Error("Builder calldata exceeds 8 KiB");
+  const data = encodeFunctionData({
+    abi: [parsed.abi],
+    functionName: parsed.abi.name,
+    args: values.map((value) => value.encoded),
+  });
+  if ((data.length - 2) / 2 !== bytes)
+    throw new Error("Builder calldata size disagrees with its shape");
+  const decoded = decodeCanonicalFunction(data, parsed, signature, {
+    values: 0,
+    output: 0,
+    examined: 0,
+  });
+  if (
+    !decoded ||
+    JSON.stringify(decoded.map((entry) => entry.value)) !==
+      JSON.stringify(values.map((entry) => entry.value))
+  )
+    throw new Error("Builder arguments did not roundtrip exactly");
+  return data;
+}
+
+function transactionData(transaction: z.infer<typeof transactionSchema>): Hex {
+  const encoded = encodeMethod(transaction);
   if (transaction.data != null) {
     const raw = safeTransactionSchema.shape.data.parse(transaction.data);
     if (encoded !== undefined && encoded !== raw)
@@ -234,7 +422,7 @@ function transactionData(transaction: z.infer<typeof transactionSchema>): Hex {
   return encoded ?? "0x";
 }
 
-/** Atomic, offline import of the bounded Builder v1.0 raw/scalar subset. */
+/** Atomic offline import; one CALL remains direct, 2–8 calls retain the batch boundary. */
 export function parseSafeBuilderJson(text: unknown, scopeInput: unknown): SafeBuilderImport {
   if (
     scopeInput === null ||
@@ -269,10 +457,15 @@ export function parseSafeBuilderJson(text: unknown, scopeInput: unknown): SafeBu
   const checksumValue: Hex | undefined =
     checksum == null ? undefined : `0x${checksum.slice(2).toLowerCase()}`;
   if (checksum != null) {
-    if (original === null || Array.isArray(original) || typeof original !== "object")
+    if (
+      original === null ||
+      Array.isArray(original) ||
+      typeof original !== "object" ||
+      isBareLiteral(original)
+    )
       throw new Error("Expected Builder object");
     const meta = original.meta;
-    if (meta === null || Array.isArray(meta) || typeof meta !== "object")
+    if (meta === null || Array.isArray(meta) || typeof meta !== "object" || isBareLiteral(meta))
       throw new Error("Expected Builder metadata");
     const { checksum: _checksum, ...withoutChecksum } = meta;
     const actual = keccak256(
@@ -280,14 +473,13 @@ export function parseSafeBuilderJson(text: unknown, scopeInput: unknown): SafeBu
     );
     if (actual !== checksum.toLowerCase()) throw new Error("Builder file checksum does not match");
   }
-  const actions = parseBatchActions(
-    file.transactions.map((transaction) => ({
-      to: transaction.to,
-      value: transaction.value,
-      data: transactionData(transaction),
-      operation: 0,
-    })),
-  );
+  const calls = file.transactions.map((transaction) => ({
+    to: transaction.to,
+    value: transaction.value,
+    data: transactionData(transaction),
+    operation: 0,
+  }));
+  const actions = calls.length === 1 ? [parseBatchAction(calls[0])] : parseBatchActions(calls);
   return {
     scope,
     actions,

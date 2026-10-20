@@ -21,22 +21,6 @@
 .batch-toolbar .field-note {
   margin-top: var(--space-1);
 }
-.batch-import {
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-}
-.batch-import input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.batch-import:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 .batch-announcement:empty {
   display: none;
 }
@@ -147,18 +131,6 @@
 .batch-composer > .text-button {
   min-height: var(--target);
 }
-.batch-source {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--border-subtle);
-  overflow-wrap: anywhere;
-}
-.batch-source > p {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-xs);
-}
-.batch-source textarea {
-  font-size: var(--text-xs);
-}
 @media (max-width: 600px) {
   .native-payment-list > li {
     padding: var(--space-3);
@@ -172,8 +144,5 @@
   }
   .batch-focused-editor {
     padding: var(--space-3);
-  }
-  .batch-toolbar .button {
-    width: 100%;
   }
 }

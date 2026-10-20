@@ -2,7 +2,7 @@ import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { useEffect, useRef } from "react";
 import { Icon } from "../Icon.js";
 
-export type TransactionAction = "send" | "batch" | "contract" | "import";
+export type TransactionAction = "send" | "batch" | "builder" | "contract" | "import";
 
 export function NewTransactionDialog({
   accountName,
@@ -52,6 +52,13 @@ export function NewTransactionDialog({
       title: "Batch transaction",
       detail: "Order payments and contract calls in one transaction.",
       id: "create-native-batch",
+    },
+    {
+      action: "builder",
+      icon: "import",
+      title: "Import Safe JSON",
+      detail: "Open a Safe Transaction Builder file, or paste its JSON.",
+      id: "import-safe-json",
     },
     {
       action: "import",
