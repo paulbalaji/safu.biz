@@ -18,7 +18,49 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #135](https://github.com/paulbalaji/safu.biz/pull/135):
+The latest rollout is [PR #137](https://github.com/paulbalaji/safu.biz/pull/137):
+main `8dbeebe8b7c2774216a00d3f48729febbdbdc3c4`, tree
+`9cf9e36365d0206f5835fecbee68df33c82fb13a`, App Worker
+`1a26b5b1-095e-4263-8670-76815f82b8a3` at 100%.
+
+The header now shows its network logo/name inline, followed by address, current
+Threshold and Nonce. Sidebar artwork is 36px with more name space; desktop header
+artwork remains 70px with a small optical alignment adjustment. Overview/Assets
+use a single asset panel and denser transaction, argument and audit rows. Queue
+and History support multiple independent expanded rows. Explanation reads remain
+bounded and scoped; canceled work retains its transport slot until settlement,
+and stale results cannot enter another view or account. Exact transaction fields,
+source evidence, unverified approvals and ordinary execution checks remain.
+
+Local checks/build and 1,341 App tests plus three cleanup tests passed. Six final
+native campaigns covered both-theme workspaces, Overview, Details, incoming
+History and the picker with unchanged source/output snapshots and independent
+review. Details covered four widths in Chromium only; the other campaigns retain
+their recorded engine/width matrices. Earlier clipping/height and fixture-control
+failures remain preserved. Two failed PR CI attempts separately exposed a stale
+header selector and an automatic-execution fixture synchronization timeout. The
+selector and fixture fences were corrected without changing product time, request
+or clock limits. The original timing cause remains unreproduced. All sixteen final
+PR/main checks then passed without retries in 292/279 seconds, with 2,646/2,647
+summed check-duration seconds; these are not billing or CPU measurements.
+
+Fresh exact-main assembly matched all 177 qualified outputs and 57 packaged App
+assets totaling 1,444,872 bytes, 6,144 more than PR #135. Both App origins served
+all exact files through 114 GETs. Protected readback preserved the CPU/usage
+settings, private RPC binding, disabled publisher and three retained namespace
+identities. Two retained GETs preserved the original capture, observation and
+fixed expiry without renewal. Chromium/WebKit switching passed in 3.043 seconds,
+with sixteen GETs per engine, three fresh Safe reads and zero import jobs, wallet
+calls, external requests or page/console errors. Each selection matched current
+Threshold metadata, inline unboxed chain identity, 70px/6px header geometry,
+translucent glyphs and 36px sidebar artwork. Hyper Grants and Hyper RTUs fit one
+line. Source/tool/output snapshots stayed unchanged; independent live closeout
+passed. The Chromium screenshot still shows initial Overview loading, so this
+establishes header/sidebar switching rather than loaded portfolio/queue data,
+production latency, multiple-row interaction, theme toggles, mobile/device or
+wallet/public-chain execution. Marketing was not redeployed.
+
+The preceding rollout is [PR #135](https://github.com/paulbalaji/safu.biz/pull/135):
 main `a5e2444a46da20391d152d1b60b598c5ff6a9bf6`, tree
 `4084ac43f1f1e63800aed0414d641f02c10d6b4f`, App Worker
 `304fb84a-4e6e-42a7-a5f9-1344f8611c46` at 100%.

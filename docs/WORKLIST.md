@@ -182,6 +182,21 @@ production-completion claim.
 
 ## Active
 
+- [x] Refine inline account identity, sidebar space, assets and transaction details.
+      PR #137 shipped main `8dbeebe8`, App Worker
+      `1a26b5b1-095e-4263-8670-76815f82b8a3`, after all sixteen final PR/main
+      checks passed in 292/279 seconds without retries. Queue/History rows expand
+      independently with bounded scoped explanation work. Network identity is
+      unboxed; sidebar artwork grows to 36px; asset/argument/audit layouts are
+      denser. Local checks/build, 1,341 App tests plus three cleanup tests and six
+      final native campaigns passed with independent review. Earlier local/CI
+      failures are preserved; fixture-only corrections retain existing budgets.
+      All 177 outputs and 57 packaged assets match. Both-origin assets, protected
+      settings/namespaces and original retained continuity passed live. Two-engine
+      switching confirms current header/sidebar geometry and one-line Safe names;
+      the screenshot's Overview is loading. Production loaded cards, latency,
+      multi-row interactions, devices and wallet outcomes remain separate.
+
 - [x] Ship theme-aware account artwork and related control styling.
       PR #135 merged as `a5e2444`, tree `4084ac43`, with the same chain/address seed
       and tile geometry, translucent theme paint, explicit Threshold metadata,
