@@ -72,8 +72,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       full build/tests and the ordinary owned-chain governance fixture passed:
       exactly 44 wallet calls, 23 API reads, 140 Worker RPCs and one checked
       governance execution. Provider choice, all 28 two-engine automatic-execution
-      cases and Chromium quorum actions passed again. Updated PR CI and release
-      remain pending; physical wallets and public-chain outcomes remain separate.
+      cases and Chromium quorum actions passed again. PR #126 shipped main
+      `cbc8d3a`, Worker `34e657c5-6a34-4e0e-9ab6-414314c3bf3d`, after all sixteen
+      PR/main checks passed in 305/287 seconds. Exact assets, retained continuity,
+      protected settings and two-engine Safe switching passed independent live
+      closeout. Physical wallets and public-chain outcomes remain separate.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No
@@ -153,6 +156,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       no saving is measured yet. Preserve all sixteen checks, fixture isolation,
       artifact paths and coverage controls. Compare real end-to-end time and cost
       before adopting; this is separate from the runner-memory investigation.
+      The unchanged-allocation wallet main baseline passed in 287 seconds, with
+      only five seconds separating its longest lanes. A prepared two-line move
+      preserves the exact Details command, all 61 fixture commands and sixteen
+      checks; local build/checks and independent source review passed. It is
+      committed locally for the next session, not pushed or measured in CI.
 
 - [x] Remove 23 unused local Safu worktrees after checking clean source, reachable
       commits, active process/file references and pinned dependency revisions.
@@ -252,12 +260,14 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       checks passed in 294/292 seconds. Exact assets, protected configuration,
       retained continuity and strict two-engine switching passed independent live
       review. Physical-wallet signing and mined execution remain separate.
-- [ ] Bound long nonce presentation in transaction summaries. The maximum-uint
+- [x] Bound long nonce presentation in transaction summaries. The maximum-uint
       fixture exposes a narrow nonce column wrapping into many lines despite zero
       horizontal overflow. Keep the full nonce accessible and selectable in exact
       transaction data; make summary identity compact without changing sorting,
       matching, hashes or authorization. Qualify ordinary and maximum nonces with
       keyboard access, account scope and unchanged read budgets.
+      Completed in PR #127/#128: ordinary and maximum nonces are one-line
+      summaries with full accessible names and exact selectable raw values.
 - [ ] Improve diagnostics for abrupt CI process termination. PR #124's first main
       transaction shard exited 137 with 99.16% peak memory; the identical-tree PR
       passed and one scoped retry peaked at 19.32% and passed. The killer remains
@@ -361,7 +371,7 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       Chromium captures and product CSP remain. Preserve the initial failed result.
       Earlier 429s, complete WebKit visual parity, cache billing savings and retained
       activation remain outside that proof.
-- [ ] Prevent optional asset-discovery failures from presenting an unknown portfolio as
+- [x] Prevent optional asset-discovery failures from presenting an unknown portfolio as
       a complete zero. The production Hyper Grants view showed `$0.00` after a bounded
       discovery read returned `429`, even though a later public read found a HYPER
       balance worth about $35,133. Preserve known positive values as partial, keep
@@ -369,7 +379,9 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       native-only price request until discovery settles when no tokens are tracked.
       Qualify failure, retry, pagination, cancellation, refresh and account-switch
       coverage without raising admission limits or adding automatic retries.
-- [ ] Repeat the rendered Safe UI parity pass after the dark-theme release.
+      Completed in PR #109/#110; the existing portfolio coverage and retry
+      fixtures preserve unknown and partial states.
+- [x] Repeat the rendered Safe UI parity pass after the dark-theme release.
       Compare Overview, Queue/History, expanded transaction details, Review,
       audit timelines, account switching, dialogs and mobile states against
       current public Safe captures and upstream workflow documentation. Record
@@ -409,7 +421,10 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       at 390 px with byte-identical desktop captures before the new typography
       integration. Those numbers are a baseline, not acceptance for the combined
       presentation candidate; its integrated browser/release gates remain pending.
-- [ ] Keep the shell stable when switching saved Safes. Preserve the header,
+      PR #127/#128 completes this bounded rendered pass across the named fixtures
+      and sampled independent reviews. Broader workflow and continuing route
+      parity remain open.
+- [x] Keep the shell stable when switching saved Safes. Preserve the header,
       sidebar, navigation and workspace geometry while the new account loads;
       update identity and content without a whole-page loading flash. Keep old
       account data non-actionable, cancel superseded reads, preserve approval-loss
@@ -428,6 +443,8 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       addresses avoidable starts without increasing service limits. PR #105's
       corrected live journey now passes both engines as recorded above; handled
       busy responses remain separate from complete happy-path enrichment proof.
+      Completed by the shipped switching changes; PR #127/#128 retains two-engine
+      shell and account-scope qualification.
 - [x] Remove unused local Safu worktrees without losing unfinished source.
       Removed 250 inactive trees and retained nine active or qualification-bound
       trees. Recovery refs preserve every removed head; verified binary patches
@@ -818,7 +835,7 @@ the 24 browser cases now include zero, dust and large native balances.
       all seven final checks and both-origin live/protected/cache readbacks passed.
       The current PR #91/#92 release also passes eight live observation/refusal
       GETs. See [the observation boundary](safe-extensions.md).
-- [ ] Recheck Review density against actual unsigned, partial/full-quorum,
+- [x] Recheck Review density against actual unsigned, partial/full-quorum,
       queued and submitted renders, including the audit log's position. The latest
       synthetic desktop full-quorum capture puts its first event near the bottom
       of a 900 px viewport and leaves the summary column mostly empty below.
@@ -835,7 +852,10 @@ the 24 browser cases now include zero, dust and large native balances.
       runtime and two-engine warm-cache readbacks passed on source `5f83d28`,
       Worker `85279ee7-fd59-4810-baaa-25f518971f25`. A cohesive audit/action rail
       remains a separate improvement.
-- [ ] Consolidate Review's audit trail, readiness and primary action into one
+      PR #127/#128 requalifies the unsigned, partial/full-quorum, queued and
+      submitted fixture matrix. This is bounded state coverage, not every possible
+      Review render.
+- [x] Consolidate Review's audit trail, readiness and primary action into one
       compact rail, with secondary file management and publication disclosed.
       Preserve natural mobile DOM order, all refusals and exact-data access.
       The integrated rail passes 1,070 App tests and full checks/build. Both-engine
@@ -858,6 +878,8 @@ the 24 browser cases now include zero, dust and large native balances.
       exits and absent owned process groups. Independent source and four-render
       visual review is clear for this slice. CI and deployment remain pending;
       these renders do not establish all-state or full Safe feature parity.
+      The rail and secondary disclosures shipped and were requalified in PR
+      #127/#128; see the frontend release record above.
 - [ ] Further reduce repeated account/transaction headings and routine evidence
       copy in mobile Review after the balanced sharing release. Compare unsigned,
       partial-quorum, complete-quorum and refused states; keep custom/refund,
@@ -1339,7 +1361,7 @@ the 24 browser cases now include zero, dust and large native balances.
       and other account products when assessing the $50 target. Budget email
       notifications alone are not enforcement. Avoid disabling unrelated personal
       projects as a side effect of a Safu safeguard.
-- [ ] Compare self-hosted open-font specimens on real Overview, Queue and Review
+- [x] Compare self-hosted open-font specimens on real Overview, Queue and Review
       layouts before selecting a family. Initial licensed candidates are Geist
       Sans/Mono and IBM Plex Sans/Mono; include current-font and accessibility
       controls. Check O/0, I/l/1, exact addresses/amounts, tabular figures, disabled
@@ -1359,10 +1381,15 @@ the 24 browser cases now include zero, dust and large native balances.
       Stable font URLs revalidate: Chromium reported 300 transfer bytes per warm
       font, while WebKit reported zero. Main JavaScript/CSS transferred zero warm
       bytes in both engines. No Worker invocation or billing saving is inferred.
-- [ ] Refine the common styling with readable small type, consistent weights,
+      The selected production stack is self-hosted Manrope, Space Grotesk and
+      Geist Mono, delivered in PR #108 and retained by PR #127/#128.
+- [x] Refine the common styling with readable small type, consistent weights,
       focus/hover states and clearer interactive borders while preserving Safu's
       green/cream/lime identity. Fix undefined font tokens and hardcoded font
       shorthands through actual consumers, with dense mobile/desktop render checks.
+
+      The shared visual system shipped in PR #127/#128 with sampled desktop/mobile
+      and palette review; further route and workflow refinements remain open.
 
 ## Onchain coordination and recovery
 
