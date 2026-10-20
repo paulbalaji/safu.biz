@@ -53,7 +53,13 @@ exercised.
 The next presentation slice aligns interpretation metadata into labelled rows
 and uses readable monospace identifiers. Existing warnings, exact provenance,
 ambiguity and authority distinctions remain; no reads or wallet actions are added.
-Source tests pass, but rendered qualification, CI and rollout remain pending.
+Repository checks, the full build, 1,290 App tests and three build-output controls
+passed. Six existing Chromium contexts passed in 20.128 seconds with 68 bounded
+reads and 16 captures. They cover Activity and Review evidence labels, keyboard
+disclosures, whole-value monospace selection styling, 44px controls, exact calldata,
+unchanged storage and no overflow, wallet calls or external requests. Independent
+source review passed; CI, deployment and live verification remain pending. This
+slice does not resolve the separate desktop audit-column composition work.
 
 The preceding rollout is [PR #120](https://github.com/paulbalaji/safu.biz/pull/120),
 main `9d49163bee20a7e132c702a3d4c2f131d73fc339`, tree

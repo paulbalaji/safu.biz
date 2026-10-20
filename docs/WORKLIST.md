@@ -649,7 +649,11 @@ the 24 browser cases now include zero, dust and large native balances.
       and verification distinctions; avoid shrinking or hiding material warnings.
       The candidate now aligns target/source/date-or-block/signature rows, separates
       passive provenance from argument controls and uses 12px monospace identifiers.
-      Source tests pass; rendered qualification, CI and deployment remain pending.
+      Repository checks, the full build, 1,290 App tests and three build-output
+      controls passed. Six Chromium contexts passed with 68 reads, 16 captures,
+      exact values, unchanged storage and no wallet/external calls or overflow.
+      Independent source review passed; CI, deployment and live proof remain open.
+      The desktop audit-column composition remains a separate follow-up.
 
 - [x] Ship thirteen canonical contract-administration request explanations across
       queue, details and Review: ownership/roles, upgrades and
