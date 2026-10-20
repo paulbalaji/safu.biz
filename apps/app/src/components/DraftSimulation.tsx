@@ -99,7 +99,7 @@ export function DraftSimulation({
   return (
     <section className="draft-simulation" data-testid="draft-simulation" aria-busy={pending}>
       <details
-        className="draft-preview-options"
+        className="disclosure draft-preview-options"
         data-testid="draft-preview-options"
         open={!secondary || expanded}
         onToggle={(event) => setExpanded(event.currentTarget.open)}
@@ -108,7 +108,7 @@ export function DraftSimulation({
         <div className="draft-simulation-heading">
           <h2>Draft preview</h2>
           <button
-            className="button secondary"
+            className="button button-light"
             type="button"
             onClick={() => void run()}
             disabled={busy || pending || !sender || stale || (queued && !allowQueued)}
@@ -165,27 +165,39 @@ export function DraftSimulation({
       )}
       {result && (
         <div className="draft-simulation-result" data-testid="draft-simulation-result">
-          <strong>
-            {result.outcome === "success"
-              ? "Draft simulation passed"
-              : result.outcome === "safe-failure"
-                ? "Safe returned failure"
-                : "Draft simulation reverted"}
-          </strong>
-          <span>At block {result.blockNumber} · asset effects unavailable</span>
-          <details>
+          <p className="draft-simulation-status">
+            <strong
+              className={`badge ${result.outcome === "success" ? "badge-positive" : "badge-danger"}`}
+            >
+              {result.outcome === "success"
+                ? "Draft simulation passed"
+                : result.outcome === "safe-failure"
+                  ? "Safe returned failure"
+                  : "Draft simulation reverted"}
+            </strong>
+            <span>At block {result.blockNumber} · asset effects unavailable</span>
+          </p>
+          <details className="disclosure">
             <summary>Assumptions and block</summary>
             <ul>
               {result.assumptions.map((assumption) => (
                 <li key={assumption}>{assumption}</li>
               ))}
             </ul>
-            <p>
-              Simulated owner <code>{result.sender}</code>
-            </p>
-            <p>
-              Block hash <code>{result.blockHash}</code>
-            </p>
+            <dl className="facts">
+              <div>
+                <dt>Simulated owner</dt>
+                <dd>
+                  <code>{result.sender}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Block hash</dt>
+                <dd>
+                  <code>{result.blockHash}</code>
+                </dd>
+              </div>
+            </dl>
             <p>
               Installed guards remain active. This preview does not establish execution readiness.
             </p>

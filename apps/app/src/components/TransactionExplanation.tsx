@@ -39,14 +39,17 @@ function nativeValue(value: string, currency: NativeCurrency | undefined) {
     : `${value} native base units`;
 }
 
-function title(call: Call, currency: NativeCurrency | undefined) {
+function heading(
+  call: Call,
+  currency: NativeCurrency | undefined,
+): { action: string; amount?: string } {
   if (call.candidates.some((candidate) => candidate.kind === "batch_candidate"))
-    return "Possible batch";
-  if (call.operation === 1) return "Delegatecall";
+    return { action: "Possible batch" };
+  if (call.operation === 1) return { action: "Delegatecall" };
   if (call.candidates.some((candidate) => candidate.signature.startsWith("setApprovalForAll(")))
-    return "Operator approval";
+    return { action: "Operator approval" };
   if (call.candidates.some((candidate) => candidate.signature.startsWith("approve(")))
-    return "Approval call";
+    return { action: "Approval call" };
   if (
     call.candidates.some((candidate) =>
       /^(?:transfer|transferFrom|safeTransferFrom|safeBatchTransferFrom)\(/.test(
@@ -54,10 +57,12 @@ function title(call: Call, currency: NativeCurrency | undefined) {
       ),
     )
   )
-    return "Transfer call";
+    return { action: "Transfer call" };
   if (call.data === "0x")
-    return call.value === "0" ? "Call address" : `Send ${nativeValue(call.value, currency)}`;
-  return "Contract call";
+    return call.value === "0"
+      ? { action: "Call address" }
+      : { action: "Send", amount: nativeValue(call.value, currency) };
+  return { action: "Contract call" };
 }
 
 function argumentLabel(argument: Argument, signature: string, index: number) {
@@ -126,7 +131,7 @@ function ArgumentValue({
   if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
   if (typeof value !== "string")
     return (
-      <details className="explanation-array">
+      <details className="disclosure explanation-array">
         <summary aria-label={`${label} (${type}). ${value.length} values`}>
           {value.length} values
         </summary>
@@ -151,7 +156,9 @@ function ArgumentValue({
   if (observedTokenAmount !== undefined)
     return (
       <span className="explanation-observed-token-amount">
-        <strong data-testid="explanation-observed-token-amount">{observedTokenAmount}</strong>
+        <strong className="mono-value" data-testid="explanation-observed-token-amount">
+          {observedTokenAmount}
+        </strong>
         <details>
           <summary aria-label={`${label} (${type}). Exact base units`}>
             Exact base units <Icon name="chevronDown" size={12} />
@@ -180,7 +187,7 @@ function CandidateArguments({
   discloseAddresses: boolean;
 }) {
   return (
-    <dl className="explanation-arguments">
+    <dl className="facts explanation-arguments">
       {candidate.arguments.map((argument, index) => {
         const displayAmount =
           candidate.signature === "transfer(address,uint256)" && index === 1
@@ -241,7 +248,9 @@ function BatchCall({
             {index + 1}
           </span>
           <span className="explanation-child-title">
-            <strong>{match ? match.signature.split("(")[0] : title(child, currency)}</strong>
+            <strong>
+              {match ? match.signature.split("(")[0] : heading(child, currency).action}
+            </strong>
             {match && (
               <small>
                 {observed?.kind === "contract" ? "Target ABI candidate" : "Directory candidate"}
@@ -256,7 +265,7 @@ function BatchCall({
               </span>
             )}
           </span>
-          <span className="explanation-operation">
+          <span className="badge badge-mono explanation-operation">
             {child.operation === 1 ? "DELEGATECALL" : "CALL"}
           </span>
         </summary>
@@ -270,7 +279,7 @@ function BatchCall({
               nestedEvidence={nestedEvidence}
               onNestedContract={onNestedContract}
             />
-            <details className="explanation-raw">
+            <details className="disclosure explanation-raw">
               <summary>Raw calldata · {(child.data.length - 2) / 2} bytes</summary>
               <textarea
                 readOnly
@@ -348,7 +357,7 @@ function CallDetails({
   return (
     <>
       <div className="explanation-meaning-grid">
-        <dl className="explanation-call-fields">
+        <dl className="facts explanation-call-fields">
           <div>
             <dt>Target</dt>
             <dd>
@@ -363,7 +372,7 @@ function CallDetails({
           {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (
             <div>
               <dt>{call.operation === 1 ? "Raw value field" : "Native value"}</dt>
-              <dd>{nativeValue(call.value, currency)}</dd>
+              <dd className="mono-value">{nativeValue(call.value, currency)}</dd>
             </div>
           )}
         </dl>
@@ -495,6 +504,7 @@ export function TransactionExplanation({
   observedTokenAmount,
 }: Props) {
   const call = explanation.root;
+  const headline = heading(call, nativeCurrency);
   const activity = variant === "activity";
   return (
     <section
@@ -510,7 +520,10 @@ export function TransactionExplanation({
         )}
         <div>
           <h2 id="transaction-explanation-heading" data-testid="explanation-action">
-            {title(call, nativeCurrency)}
+            <span>{headline.action}</span>
+            {headline.amount && (
+              <code className="explanation-heading-amount">{headline.amount}</code>
+            )}
           </h2>
           {(!activity || call.children !== undefined) && (!compact || call.data !== "0x") && (
             <p>
@@ -526,7 +539,7 @@ export function TransactionExplanation({
         </div>
         {(!activity || call.operation === 1) &&
           (!compact || call.operation === 1 || call.data !== "0x") && (
-            <span className="explanation-operation">
+            <span className="badge badge-mono explanation-operation">
               {call.operation === 1 ? "DELEGATECALL" : "CALL"}
             </span>
           )}
