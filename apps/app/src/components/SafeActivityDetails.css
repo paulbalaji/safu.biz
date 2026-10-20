@@ -62,7 +62,7 @@
 .safe-activity-details textarea {
   min-width: 0;
 }
-@container (min-width: 800px) {
+@container activity-list (min-width: 800px) {
   .safe-activity-details.has-audit {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
     grid-template-areas: "meaning audit" "raw audit";

@@ -224,6 +224,10 @@
   }
 }
 @media (max-width: 620px) {
+  .overview-pending .overview-pending-empty {
+    margin-top: var(--space-2);
+    padding: var(--space-3);
+  }
   .overview-workspace {
     gap: var(--space-2);
   }

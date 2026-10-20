@@ -189,6 +189,7 @@
   border: 0;
   background: transparent;
   container-type: inline-size;
+  container-name: activity-list;
 }
 .safe-activity-tabs {
   display: flex;
