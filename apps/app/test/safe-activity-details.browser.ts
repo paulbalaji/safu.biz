@@ -1014,6 +1014,23 @@ async function runEnrichmentViewport(width: number) {
   );
   await claimRow.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
   assert.equal(await ownerRow.locator(".safe-activity-kind").innerText(), "Replace Safe owner");
+  const ownerSummary = ownerRow.locator(".safe-activity-target");
+  const ownerDescription = `Owner to replace: ${owner} · New owner: ${recipient}`;
+  assert.equal(
+    await ownerSummary.locator('[aria-hidden="true"]').innerText(),
+    "Owner to replace: 0x5555…5555 · New owner: 0x4444…4444",
+  );
+  assert.equal(await ownerSummary.getAttribute("title"), ownerDescription);
+  const ownerSummaryLink = ownerRow.getByTestId("toggle-activity-summary");
+  const descriptionId = await ownerSummaryLink.getAttribute("aria-describedby");
+  assert.ok(descriptionId);
+  assert.equal(await tab.locator(`[id="${descriptionId}"]`).textContent(), ownerDescription);
+  assert.equal(
+    await ownerSummaryLink.locator("button, input, select, textarea, summary, a").count(),
+    0,
+  );
+  assert.equal((await ownerSummary.innerText()).includes(numberToHex(1, { size: 20 })), false);
+
   assert.deepEqual(
     directoryRequests,
     [toFunctionSelector(claimSignature)],
@@ -1123,6 +1140,11 @@ async function runEnrichmentViewport(width: number) {
     `Calldata ${(ownerChange.transaction.data.length - 2) / 2} bytes`,
   );
   assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
+  assert.equal(
+    (await tab.getByTestId("review-data").inputValue()).slice(10, 74),
+    numberToHex(1, { size: 32 }).slice(2),
+    "Exact raw calldata retains the structural prevOwner pointer",
+  );
   assert.equal(await tab.getByTestId("review-to").innerText(), safe);
   await frames(tab);
   assert.equal(

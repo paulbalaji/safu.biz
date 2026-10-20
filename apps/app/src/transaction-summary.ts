@@ -96,7 +96,7 @@ function safeAdministrativeSummary(
         ]
       : intent.kind === "safe_owner_replace"
         ? [
-            ["oldOwner", "Old owner"],
+            ["oldOwner", "Owner to replace"],
             ["newOwner", "New owner"],
           ]
         : intent.kind === "safe_module_disable"

@@ -369,8 +369,8 @@ describe("compact canonical transaction summaries", () => {
         args: [token, safe, recipient],
       }),
       title: "Replace Safe owner",
-      secondary: `Old owner: ${safe} · New owner: ${recipient}`,
-      compact: "Old owner: 0x1111…1111 · New owner: 0x3333…3333",
+      secondary: `Owner to replace: ${safe} · New owner: ${recipient}`,
+      compact: "Owner to replace: 0x1111…1111 · New owner: 0x3333…3333",
     },
     {
       name: "disableModule",
