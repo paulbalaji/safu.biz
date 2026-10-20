@@ -44,8 +44,15 @@ recovery remain. It adds one wallet read per successful identity observation,
 without retries, new permission/sign/send/API calls or an elapsed-time guarantee.
 Independent source review, 140 focused tests, repository checks, the full build,
 1,317 App tests and three build-output controls passed. Held reads exercise the
-interleaving and signing/execution/publication refusal boundaries. Browser
-qualification, final review, CI, deployment and live verification remain pending.
+interleaving and signing/execution/publication refusal boundaries. The first local
+browser epoch passed provider choice, then stopped in automatic execution at its
+old 512-call aggregate wallet ceiling. Completed cases retained the 32-call
+per-case bound. The new fence projects 528 full-matrix calls: 324 chain reads,
+162 account reads, 28 permissions and 14 explicit sends. Independent diagnosis
+supported an exact aggregate/method oracle, preserving API limits, per-case bounds,
+clocks and readiness checks. The failed epoch remains recorded; the corrected
+full run and quorum stage remain unqualified. Final review, CI, deployment and
+live verification remain pending.
 
 The preceding presentation rollout is [PR #124](https://github.com/paulbalaji/safu.biz/pull/124),
 main `217ec14b8e33bc25d2fa8d5c54ae81ccdc040aa1`, tree

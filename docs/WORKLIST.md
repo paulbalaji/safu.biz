@@ -58,7 +58,11 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       recovery and no retry. Independent source review, 140 focused tests, full
       checks/build and 1,317 App tests passed. It detects the reproduced simple
       transition, without claiming atomic identity or ABA protection. Browser
-      qualification, CI and release remain pending.
+      qualification, CI and release remain pending. The first native epoch passed
+      provider choice but exhausted the old automatic-execution aggregate wallet
+      budget. The independently reviewed correction derives exactly 528 calls from
+      the added fence reads, preserving per-case/API/time limits; the corrected
+      full run and quorum stage remain unqualified. Failed evidence is retained.
       A scoped source review of both first-party publishers and their
       verification consumers found no new exploitable issue; existing spam limits,
       RPC trust and public activation gates remain. No
