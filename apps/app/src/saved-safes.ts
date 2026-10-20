@@ -230,6 +230,11 @@ function recoverySnapshot(text: string): SavedSafesRecovery {
     new TextEncoder().encode(text).byteLength > MAX_SAVED_SAFES_BYTES
   )
     throw new AppError("Stored bookmarks exceed the 16 KiB recovery limit. No data was changed.");
+  // Blob converts lone surrogates to U+FFFD; refuse before offering an exact backup.
+  if (/\p{Cs}/u.test(text))
+    throw new AppError(
+      "Stored bookmarks contain invalid Unicode and cannot be downloaded exactly here. Do not clear browser data; manual recovery is required. No data was changed.",
+    );
   let input: unknown;
   try {
     input = JSON.parse(text);

@@ -67,6 +67,38 @@ describe("explicit stored bookmark name recovery", () => {
     });
   });
 
+  it.each(["\ud800", "\udfff"])(
+    "refuses literal unpaired surrogates before a lossy Blob backup or repair",
+    async (surrogate) => {
+      const { storage, data } = memoryStorage();
+      // This raw JSON contains a literal code unit, not JSON.stringify's safe \u escape.
+      const raw = `{"schemaVersion":"${SAVED_SAFES_KEY}","safes":[{"chainId":1,"safe":"${safe}","name":"Team${surrogate}"}]}`;
+      expect(raw).toContain(surrogate);
+      expect(await new Blob([raw]).text()).not.toBe(raw);
+      data.set(SAVED_SAFES_KEY, raw);
+      expect(() => readSavedSafesRecovery(storage)).toThrow(/cannot be downloaded exactly/);
+      expect(() => repairSavedSafeNames(raw, ["Team"], false, storage)).toThrow(
+        /cannot be downloaded exactly/,
+      );
+      expect(storage.setItem).not.toHaveBeenCalled();
+      expect(data.get(SAVED_SAFES_KEY)).toBe(raw);
+    },
+  );
+
+  it("retains an exact downloadable JSON escape and permits explicit surrogate-name repair", async () => {
+    const { storage, data } = memoryStorage();
+    const text = stored([{ ...input, name: "Team\ud800" }]);
+    expect(text).toContain("\\ud800");
+    data.set(SAVED_SAFES_KEY, text);
+    const snapshot = readSavedSafesRecovery(storage);
+    expect(snapshot.safes?.[0]?.needsName).toBe(true);
+    expect(await new Blob([snapshot.text]).text()).toBe(text);
+    expect(data.get(SAVED_SAFES_KEY)).toBe(text);
+    repairSavedSafeNames(snapshot.text, ["Team"], false, storage);
+    expect(loadSavedSafes(storage).safes[0]).toMatchObject({ ...input, name: "Team" });
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     "{invalid",
     JSON.stringify({ schemaVersion: "future", safes: [invalid] }),
