@@ -183,16 +183,27 @@ async function boundedWait<T>(promise: Promise<T>, message: string): Promise<T> 
     if (timer !== undefined) clearTimeout(timer);
   }
 }
+const browsers = new Map<string, Awaited<ReturnType<typeof chromium.launch>>>();
+async function getBrowser(engine: typeof chromium) {
+  const engineName = engine.name();
+  const existing = browsers.get(engineName);
+  if (existing !== undefined) return existing;
+  const browser = await engine.launch(
+    engine === chromium ? { headless: true, channel: "chromium" } : { headless: true },
+  );
+  browsers.set(engineName, browser);
+  return browser;
+}
+let fixtureFailed = false;
+let fixtureFailure: unknown;
 try {
   await serial(nativeModes, async (nativeMode) => {
     serveWalletProbe = ["counterparty", "ordering"].includes(nativeMode);
     const nativeBalance =
       nativeMode === "dust" ? "1" : nativeMode === "large" ? "1000000000000000000000" : "0";
     await serial([chromium, webkit], async (engine) => {
-      const browser = await engine.launch(
-        engine === chromium ? { headless: true, channel: "chromium" } : { headless: true },
-      );
-      try {
+      const browser = await getBrowser(engine);
+      {
         const widths = ["counterparty", "ordering"].includes(nativeMode)
           ? [320, 390, 1280]
           : nativeMode === "review"
@@ -1519,11 +1530,10 @@ try {
           });
           await context.close();
         });
-      } finally {
-        await browser.close();
       }
     });
   });
+  assert.equal(browsers.size, 2, "Overview fixture owns one browser per engine");
   await writeFile(resolve(output, "results.json"), JSON.stringify(evidence, null, 2) + "\n");
   assert.deepEqual(
     reviewFailures,
@@ -1531,6 +1541,28 @@ try {
     "Review identity and New reserve disjoint hit targets at every width",
   );
   console.log(JSON.stringify(evidence, null, 2));
-} finally {
-  server.close();
+} catch (failure) {
+  fixtureFailed = true;
+  fixtureFailure = failure;
 }
+const cleanupResults = await Promise.allSettled(
+  [...browsers.values()].map(async (browser) => browser.close()),
+);
+const cleanupFailures = cleanupResults.flatMap((result) =>
+  result.status === "rejected" ? [result.reason] : [],
+);
+try {
+  server.close();
+} catch (failure) {
+  cleanupFailures.push(failure);
+}
+if (fixtureFailed) {
+  if (cleanupFailures.length > 0)
+    throw new AggregateError(
+      [fixtureFailure, ...cleanupFailures],
+      "Overview fixture and owned cleanup failed",
+    );
+  throw fixtureFailure;
+}
+if (cleanupFailures.length > 0)
+  throw new AggregateError(cleanupFailures, "Overview owned cleanup failed");
