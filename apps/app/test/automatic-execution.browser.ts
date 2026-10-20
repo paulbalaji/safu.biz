@@ -779,6 +779,11 @@ try {
 
                 f.holdWallet();
                 await readyPanel.getByTestId("execute-transaction").click();
+                await pump(
+                  f.page,
+                  () => f.calls.some((entry) => entry.method === "eth_sendTransaction"),
+                  "Explicit Execute reaches the controlled wallet after signature-recovery yields",
+                );
                 await requestStarted(f.sendEntered);
                 await readyPanel
                   .getByTestId("execute-transaction")
