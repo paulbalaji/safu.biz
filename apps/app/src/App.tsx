@@ -100,6 +100,7 @@ import "./components/OverviewWorkspace.css";
 import { CrossSafeInbox } from "./components/CrossSafeInbox.js";
 import { OverviewPending } from "./components/OverviewPending.js";
 import { ChainLogo } from "./components/AssetLogo.js";
+import { AccountIcon } from "./components/AccountIcon.js";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import { ImportSafes } from "./components/ImportSafes.js";
@@ -4527,9 +4528,11 @@ export function App() {
                   openSafePicker();
                 }}
               >
-                <span className="safe-icon small" aria-hidden="true">
-                  {accountName.slice(0, 1).toUpperCase()}
-                </span>
+                <AccountIcon
+                  className="safe-icon small"
+                  chainId={displayedAccount.chainId}
+                  safe={displayedAccount.safe}
+                />
                 <span>
                   <strong>{accountName}</strong>
                   <small>{selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}</small>
@@ -4580,9 +4583,11 @@ export function App() {
                 disabled={chainsLoading}
                 aria-label={`Open ${saved.name}`}
               >
-                <span className="safe-icon small" aria-hidden="true">
-                  {saved.name.slice(0, 1).toUpperCase()}
-                </span>
+                <AccountIcon
+                  className="safe-icon small"
+                  chainId={saved.chainId}
+                  safe={saved.safe}
+                />
                 <span>
                   <strong>{saved.name}</strong>
                   <small>
@@ -4643,9 +4648,11 @@ export function App() {
           )}
           {!routeInvalid && displayedAccount && (
             <div className="safe-context-bar" data-testid="safe-context">
-              <span className="safe-icon" aria-hidden="true">
-                {accountName.slice(0, 1).toUpperCase()}
-              </span>
+              <AccountIcon
+                className="safe-icon"
+                chainId={displayedAccount.chainId}
+                safe={displayedAccount.safe}
+              />
               <h2>{accountNameControl}</h2>
               <div className="account-meta">
                 <span className="chain-tag safe-context-chain">
@@ -4989,9 +4996,11 @@ export function App() {
                         onClick={() => openSaved(saved)}
                         disabled={chainsLoading}
                       >
-                        <span className="safe-icon" aria-hidden="true">
-                          {saved.name.slice(0, 1).toUpperCase()}
-                        </span>
+                        <AccountIcon
+                          className="safe-icon"
+                          chainId={saved.chainId}
+                          safe={saved.safe}
+                        />
                         <span className="saved-safe-details">
                           <strong>{saved.name}</strong>
                           <span className="saved-safe-network">
@@ -5067,9 +5076,11 @@ export function App() {
                       data-chain-id={saved.chainId}
                       key={saved.id}
                     >
-                      <span className="safe-icon" aria-hidden="true">
-                        {saved.name.slice(0, 1).toUpperCase()}
-                      </span>
+                      <AccountIcon
+                        className="safe-icon"
+                        chainId={saved.chainId}
+                        safe={saved.safe}
+                      />
                       <div className="managed-safe-details">
                         {editingSavedId === saved.id ? (
                           <form

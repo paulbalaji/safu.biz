@@ -223,13 +223,11 @@
 .history-filter {
   display: grid;
   grid-template-columns: max-content minmax(180px, 1fr) max-content max-content;
-  align-items: end;
+  align-items: center;
   gap: var(--space-2);
   margin: var(--space-3) 0 var(--space-1);
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--surface-1);
+  padding: 0 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .history-filter label {
   display: grid;
@@ -238,22 +236,48 @@
   color: var(--muted);
   font-size: var(--text-xs);
 }
-.history-filter select,
 .history-filter input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: var(--target);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-1);
   color: var(--ink);
   font: var(--text-xs) var(--sans);
 }
+.history-filter-kind {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+.history-filter-kind > button {
+  flex: 1;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: 600 var(--text-xs) var(--sans);
+  white-space: nowrap;
+}
+.history-filter-kind > button:hover {
+  color: var(--ink);
+  background: var(--surface-popup);
+}
+.history-filter-kind > button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface-highlight);
+}
 .history-filter-export {
   grid-column: 1 / -1;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2) var(--space-3);
   flex-wrap: wrap;
 }
@@ -262,6 +286,9 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--text-xs);
+}
+.history-filter-count {
+  flex: 1;
 }
 .history-filter-export > span {
   flex-basis: 100%;
@@ -459,11 +486,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@container (max-width: 520px) {
+@container (max-width: 760px) {
   .history-filter {
     grid-template-columns: minmax(0, 1fr) max-content max-content;
   }
-  .history-filter > label:first-child {
+  .history-filter-kind {
     grid-column: 1 / -1;
   }
 }

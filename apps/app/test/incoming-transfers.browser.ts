@@ -840,6 +840,21 @@ try {
           const before = ledger.length;
           assert.equal(before, 6);
           const filter = page.getByTestId("history-filter");
+          const recordTypes = filter.getByRole("group", {
+            name: "History record type",
+            exact: true,
+          });
+          assert.equal(await recordTypes.getByRole("button").count(), 3);
+          assert.equal(
+            await recordTypes.getByRole("button").evaluateAll((buttons) =>
+              buttons.every((button) => {
+                const bounds = button.getBoundingClientRect();
+                return bounds.width >= 44 && bounds.height >= 44;
+              }),
+            ),
+            true,
+            "Every History record filter retains a 44px native-button target",
+          );
           const historyPath = origin + `${base}/transactions/history`;
           const invalidQuery = "Treasury\u0085";
           await filter.getByRole("searchbox").fill(invalidQuery);
@@ -857,9 +872,18 @@ try {
           assert.equal(ledger.length, before, "invalid History query makes no API request");
           assert.deepEqual(wallet, [], "invalid History query makes no wallet request");
           assert.deepEqual(errors, [], "invalid History query is a handled refusal");
-          await filter.getByLabel("History record type").selectOption("incoming");
+          await filter
+            .getByRole("group", { name: "History record type", exact: true })
+            .getByRole("button", { name: "Received", exact: true })
+            .click();
           assert.equal(page.url(), historyPath);
-          assert.equal(await filter.getByLabel("History record type").inputValue(), "all");
+          assert.equal(
+            await filter
+              .getByRole("group", { name: "History record type", exact: true })
+              .getByRole("button", { name: "All", exact: true })
+              .getAttribute("aria-pressed"),
+            "true",
+          );
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
           assert.equal(
             await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
@@ -874,8 +898,16 @@ try {
           assert.deepEqual(errors, [], "invalid type change is a handled refusal");
           await filter.getByRole("searchbox").fill("");
           assert.equal(await filter.getByTestId("history-filter-error").count(), 0);
-          await filter.getByLabel("History record type").selectOption("incoming");
+          const receivedFilter = recordTypes.getByRole("button", { name: "Received", exact: true });
+          await receivedFilter.focus();
+          await page.keyboard.press("Enter");
           await page.waitForURL(origin + `${base}/transactions/history?type=received`);
+          assert.equal(await receivedFilter.getAttribute("aria-pressed"), "true");
+          assert.equal(
+            await receivedFilter.evaluate((button) => button === document.activeElement),
+            true,
+            "Keyboard filtering preserves focus on the selected native button",
+          );
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
           assert.equal(
             await page.locator('[data-testid="safe-activity-row"][data-kind="history"]').count(),
@@ -1342,6 +1374,44 @@ try {
           await settle(page);
           assert.equal(creates, 1, "fresh remount uses the tab cache");
         }
+        const sourceSummary = unified
+          ? await page
+              .getByTestId("incoming-source-details")
+              .locator(":scope > summary")
+              .evaluate((summary) => {
+                const bounds = summary.getBoundingClientRect();
+                const style = getComputedStyle(summary);
+                const text = document.createRange();
+                text.selectNodeContents(summary);
+                return {
+                  bounds: bounds.toJSON(),
+                  textBounds: [...text.getClientRects()].map((rect) => rect.toJSON()),
+                  lineHeight: Number.parseFloat(style.lineHeight),
+                  whiteSpace: style.whiteSpace,
+                  width: bounds.width,
+                  height: bounds.height,
+                };
+              })
+          : undefined;
+        if (sourceSummary) {
+          assert.equal(sourceSummary.whiteSpace, "nowrap", "Source label retains intrinsic width");
+          assert.equal(sourceSummary.textBounds.length, 1, "Source label occupies one text line");
+          assert.ok(
+            sourceSummary.width >= 44 && sourceSummary.height >= 44,
+            "Source target is 44px",
+          );
+          const beforeSourceToggle = ledger.length;
+          const details = page.getByTestId("incoming-source-details");
+          const summary = details.locator(":scope > summary");
+          assert.equal(await details.getAttribute("open"), null);
+          await summary.focus();
+          await page.keyboard.press("Enter");
+          assert.notEqual(await details.getAttribute("open"), null);
+          await page.keyboard.press("Enter");
+          assert.equal(await details.getAttribute("open"), null);
+          assert.equal(await summary.evaluate((item) => item === document.activeElement), true);
+          assert.equal(ledger.length, beforeSourceToggle, "Source disclosure makes no API request");
+        }
         const jobCalls = ledger.filter((entry) => entry.path.startsWith("/api/import-jobs"));
         assert.equal(
           ledger.filter((entry) => entry.path.startsWith("/api/safe-extensions?")).length,
@@ -1391,6 +1461,7 @@ try {
           evidenceLedger,
           wallet,
           ...(geometry ? { geometry } : {}),
+          ...(sourceSummary ? { sourceSummary } : {}),
         });
         await context.close();
       }, Promise.resolve());

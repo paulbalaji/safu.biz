@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConfiguredChains } from "@safu/core";
 import type { SavedSafe } from "../saved-safes.js";
 import { Icon } from "../Icon.js";
-import { ChainLogo } from "./AssetLogo.js";
+import { AccountIcon } from "./AccountIcon.js";
 import "./SafePicker.css";
 
 export interface SafePickerProps {
@@ -146,7 +146,11 @@ export function SafePicker(props: SafePickerProps) {
               to download them first, or switch and clear this review.
             </p>
             <span className="safe-picker-target" data-testid="safe-picker-confirm-target">
-              <ChainLogo chainId={pending.chainId} />
+              <AccountIcon
+                className="safe-icon small"
+                chainId={pending.chainId}
+                safe={pending.safe}
+              />
               <span>
                 <small>
                   {props.chains.find((chain) => chain.chainId === pending.chainId)?.name ??
@@ -236,9 +240,11 @@ export function SafePicker(props: SafePickerProps) {
                           props.onSelect(saved.id);
                         }}
                       >
-                        <span className="option-icon">
-                          <ChainLogo chainId={saved.chainId} />
-                        </span>
+                        <AccountIcon
+                          className="safe-icon small"
+                          chainId={saved.chainId}
+                          safe={saved.safe}
+                        />
                         <span>
                           <strong>{saved.name}</strong>
                           <small>

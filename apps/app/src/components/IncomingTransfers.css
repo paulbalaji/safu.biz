@@ -146,7 +146,8 @@
 }
 .incoming-transfers-compact > details > summary {
   box-sizing: border-box;
-  width: 100%;
+  width: max-content;
+  white-space: nowrap;
 }
 @media (max-width: 620px) {
   .incoming-transfer-summary {

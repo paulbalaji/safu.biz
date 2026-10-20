@@ -173,9 +173,9 @@
   --sans: "Manrope", Arial, Helvetica, sans-serif;
   --display: "Space Grotesk", "Manrope", Arial, sans-serif;
   --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --radius-panel: 12px;
-  --radius-control: 8px;
-  --radius-chip: 6px;
+  --radius-panel: 10px;
+  --radius-control: 6px;
+  --radius-chip: 4px;
   /* Shared layout scale. Components use these instead of one-off literals. */
   --space-1: 4px;
   --space-2: 8px;
@@ -1202,9 +1202,8 @@ summary {
   border: 1px solid var(--safe-icon-border);
   border-radius: var(--radius-control);
   background: var(--safe-icon-bg);
-  display: grid;
-  place-items: center;
-  font: 19px var(--mono);
+  display: block;
+  overflow: hidden;
   flex-shrink: 0;
 }
 .safe-icon.small {
@@ -2823,7 +2822,7 @@ summary {
 }
 .safe-context-bar {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
   grid-template-areas:
     "icon name action"
     "icon meta action";
@@ -2837,9 +2836,8 @@ summary {
 }
 .safe-context-bar > .safe-icon {
   grid-area: icon;
-  width: 40px;
-  height: 40px;
-  font-size: var(--text-lg);
+  width: 70px;
+  height: 70px;
 }
 .safe-context-bar h2 {
   grid-area: name;
@@ -3087,7 +3085,7 @@ summary {
     padding-top: 8px;
   }
   .safe-context-bar {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
     grid-template-areas:
       "icon name action"
       "meta meta meta";
@@ -3097,9 +3095,8 @@ summary {
     border-bottom: 0;
   }
   .safe-context-bar > .safe-icon {
-    width: 32px;
-    height: 32px;
-    font-size: var(--text-md);
+    width: 44px;
+    height: 44px;
   }
   .safe-context-bar h2 {
     align-self: center;

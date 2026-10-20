@@ -422,14 +422,20 @@ try {
                     !new URL(r.url()).searchParams.has("mode"),
                   timeout: 10_000,
                 });
-                await page.getByLabel("History record type").selectOption("incoming");
+                await page
+                  .getByRole("group", { name: "History record type", exact: true })
+                  .getByRole("button", { name: "Received", exact: true })
+                  .click();
                 await aborted;
                 assert.equal(
                   ledger.filter((r) => r.path.startsWith("/api/function-signatures")).length,
                   0,
                 );
                 release?.();
-                await page.getByLabel("History record type").selectOption("all");
+                await page
+                  .getByRole("group", { name: "History record type", exact: true })
+                  .getByRole("button", { name: "All", exact: true })
+                  .click();
               }
               assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
               const historyRow = page.locator(
@@ -577,11 +583,17 @@ try {
                 "Details and actor disclosure add no reads",
               );
               const beforeFilter = ledger.length;
-              await page.getByLabel("History record type").selectOption("incoming");
+              await page
+                .getByRole("group", { name: "History record type", exact: true })
+                .getByRole("button", { name: "Received", exact: true })
+                .click();
               await page
                 .getByText("No observed records match this exact filter.", { exact: true })
                 .waitFor();
-              await page.getByLabel("History record type").selectOption("all");
+              await page
+                .getByRole("group", { name: "History record type", exact: true })
+                .getByRole("button", { name: "All", exact: true })
+                .click();
               await historyRow
                 .locator(".safe-activity-kind")
                 .filter({ hasText: /^claimRewards$/ })
