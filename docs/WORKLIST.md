@@ -121,29 +121,42 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
-- [ ] **Top priority: complete a coherent frontend design pass across the app.**
-      Audit and update the shared visual system together: account headers,
-      Overview/Assets/Transactions/Review/Contacts/Settings, compose/import flows,
-      dialogs, lists, disclosures and loading/error states. Standardize spacing,
-      typography, surfaces, control shapes and focus/hover behavior; compact
-      transaction facts and audit rows without shrinking readable text or touch
-      targets. Replace unintended opaque logo backgrounds with licensed transparent
-      variants. Review rendered desktop/mobile pages together, including long values,
-      open disclosures and keyboard focus. Preserve transaction semantics and exact
-      selectable values. Finish focused checks, independent visual review, CI and
-      rollout before marking this delivered; narrow component fixes are insufficient.
-      The integrated candidate covers the shared system and all named account
-      sections, with transparent licensed chain/token logos, compact audit/raw
-      layouts and optional Review tools. Claude Opus agent teams implemented
-      disjoint presentation workstreams; independent source and rendered reviews
-      informed integration. Existing browser fixtures are being qualified in both
-      engines without widening request, overflow, touch or compact-height limits.
-      Local evidence is not a CI, deployment or physical-wallet claim.
+- [x] Complete a coherent frontend design pass across the app. Shared spacing,
+      typography, facts, disclosures, dialogs and account context now cover all
+      account sections, compose flows and Review. Licensed transparent logos,
+      compact audit/raw layouts and preserved optional-tool state passed existing
+      browser limits and independent source/rendered review. PR #127 and the
+      fixture-only PR #128 shipped as main `f11685a`, Worker `a610dc5e-d026-42ff-a4a1-377e76b135c9`.
+      Exact both-origin assets, three-namespace continuity, retained data and
+      Chromium/WebKit Safe switching passed independent live closeout. Initial CI
+      overflows, the corrected focus race and the single scoped main retry remain
+      recorded; this does not prove every state or physical-wallet behavior.
+
+- [ ] Measure and address the recurring transaction-shard memory pressure.
+      Final frontend main's visible-queue fixture ended with exit 137 at 99.48%
+      sampled memory utilization; its unchanged scoped retry passed at 19.13%.
+      The killer and allocation owner remain unconfirmed. Preserve the failed
+      epoch, per-mode workload, all sixteen checks and current serial execution.
+      Attribute process/cgroup peaks across modes before choosing a fixture
+      cleanup, process-lifetime or runner-capacity change. A passing retry is not
+      a capacity fix; do not remove cases or relax behavior/resource assertions.
+
+- [ ] Test one measured CI lane rebalance after confirming current main timings.
+      A successful 298-second run had transactions-2 at 289 seconds, including
+      about 239 seconds of fixture work. Move the entire unchanged Details step
+      (about 21 seconds) to transactions-1, which has the same prerequisites and
+      available capacity. The single-run model predicts about 277 seconds total;
+      no saving is measured yet. Preserve all sixteen checks, fixture isolation,
+      artifact paths and coverage controls. Compare real end-to-end time and cost
+      before adopting; this is separate from the runner-memory investigation.
 
 - [x] Remove 23 unused local Safu worktrees after checking clean source, reachable
       commits, active process/file references and pinned dependency revisions.
       Use ordinary non-force removal; preserve active/dirty roots, Git refs and
       saved evidence. Removed generated dependency/build caches are reconstructible.
+      After the frontend live closeout, removed four further superseded clean
+      worktrees under the same checks, for 27 total. Ordinary removal succeeded
+      and all Git refs remained unchanged; no physical disk saving is claimed.
 - [ ] Prioritize the trusted Depot browser-image experiment. PR #110's WebKit
       acquisition took 253.869 seconds in one lane versus 3.790 seconds on main;
       the complete runs took 512 and 274 seconds. Compare a pinned, immutable
