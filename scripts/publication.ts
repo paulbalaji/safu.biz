@@ -280,7 +280,7 @@ async function main() {
           client,
           safe,
           expectedVersion: version,
-          blockNumber: await client.getBlockNumber(),
+          blockNumber: await client.getBlockNumber({ cacheTime: 0 }),
         });
         assert.equal(attestation.proxyCodeHash, officialRuntime.proxy.runtimeCodeHash);
         assert.equal(attestation.singleton, singleton);

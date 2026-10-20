@@ -368,7 +368,7 @@ async function main() {
             before,
             "Runtime installation must preserve initialized Safe state",
           );
-          const blockNumber = await client.getBlockNumber();
+          const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
           const attestation = await attestSafeRuntime({
             client,
             safe: created,
