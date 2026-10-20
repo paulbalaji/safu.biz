@@ -1361,9 +1361,27 @@ async function runEnrichmentViewport(width: number) {
       true,
       "Exact evidence identifiers retain whole-value selection and the monospace font",
     );
+    const evidenceOverflow = await tab.evaluate(() => ({
+      viewport: innerWidth,
+      scroll: document.documentElement.scrollWidth,
+      outside: Array.from(document.querySelectorAll("*"))
+        .filter((element) => element.getBoundingClientRect().right > innerWidth + 1)
+        .slice(-12)
+        .map((element) => ({
+          tag: element.tagName,
+          class: element.getAttribute("class"),
+          right: element.getBoundingClientRect().right,
+          width: element.getBoundingClientRect().width,
+        })),
+    }));
+    if (evidenceOverflow.scroll > evidenceOverflow.viewport + 1)
+      await tab.screenshot({
+        path: resolve(reportDirectory, `overflow-evidence-${width}-${expectedTarget}.png`),
+        fullPage: true,
+      });
     assert.ok(
-      (await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1,
-      "Expanded evidence stays inside the viewport",
+      evidenceOverflow.scroll <= evidenceOverflow.viewport + 1,
+      `Expanded evidence stays inside the viewport: ${JSON.stringify(evidenceOverflow)}`,
     );
     await tab.keyboard.press("Enter");
     assert.equal(await evidence.getAttribute("open"), null);
