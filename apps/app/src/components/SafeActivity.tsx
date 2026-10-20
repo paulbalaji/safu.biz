@@ -526,7 +526,6 @@ function ScopedSafeActivity({
                 aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained multisig records`}
               >
                 {displayed.filter((item) => item.page.kind === kind).length}
-                {kind === "history" ? " multisig" : ""}
               </span>
             </button>
           ))}
