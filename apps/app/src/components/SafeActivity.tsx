@@ -526,7 +526,6 @@ function ScopedSafeActivity({
                 aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained multisig records`}
               >
                 {displayed.filter((item) => item.page.kind === kind).length}
-                {kind === "history" ? " multisig" : ""}
               </span>
             </button>
           ))}
@@ -686,31 +685,40 @@ function ScopedSafeActivity({
                     });
                   }}
                 >
-                  <label>
-                    <span>Observed records</span>
-                    <select
-                      aria-label="History record type"
-                      value={selectedHistoryFilter?.kind ?? "all"}
-                      onChange={(event) => {
-                        const value = event.currentTarget.value;
-                        applyHistoryFilter({
-                          ...(value === "multisig" || value === "incoming" ? { kind: value } : {}),
-                          ...(historyQueryDraft ? { query: historyQueryDraft } : {}),
-                        });
-                      }}
-                    >
-                      <option value="all">All</option>
-                      <option value="multisig">Multisig</option>
-                      <option value="incoming">Received</option>
-                    </select>
-                  </label>
+                  <div
+                    className="history-filter-kind"
+                    role="group"
+                    aria-label="History record type"
+                  >
+                    {(
+                      [
+                        { kind: undefined, label: "All" },
+                        { kind: "multisig", label: "Multisig" },
+                        { kind: "incoming", label: "Received" },
+                      ] as const
+                    ).map(({ kind: recordKind, label }) => (
+                      <button
+                        key={recordKind ?? "all"}
+                        type="button"
+                        aria-pressed={selectedHistoryFilter?.kind === recordKind}
+                        onClick={() => {
+                          applyHistoryFilter({
+                            ...(recordKind ? { kind: recordKind } : {}),
+                            ...(historyQueryDraft ? { query: historyQueryDraft } : {}),
+                          });
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                   <label className="history-filter-search">
                     <span className="sr-only">Search observed History</span>
                     <input
                       type="search"
                       value={historyQueryDraft}
                       maxLength={80}
-                      placeholder="Exact #nonce, hash, address, or contact"
+                      placeholder="#nonce, hash, address or contact"
                       onChange={(event) => {
                         setHistoryQueryDraft(event.currentTarget.value);
                         setHistoryFilterError(undefined);
@@ -743,6 +751,7 @@ function ScopedSafeActivity({
                       type="button"
                       className="text-button"
                       data-testid="download-observed-history"
+                      aria-label="Download observed History"
                       onClick={() => {
                         try {
                           const snapshot = createObservedHistoryExport({
@@ -768,12 +777,9 @@ function ScopedSafeActivity({
                         }
                       }}
                     >
-                      Download observed History
+                      Export
                     </button>
-                    <span>
-                      Exports the rows shown and their source coverage. Not complete account
-                      history.
-                    </span>
+                    <span>Shown rows and source coverage; not complete account history.</span>
                   </div>
                   {historyFilterError && (
                     <p className="inline-error" role="alert" data-testid="history-filter-error">

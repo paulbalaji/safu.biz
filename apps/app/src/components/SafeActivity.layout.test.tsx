@@ -150,6 +150,42 @@ describe("Safe activity account layouts", () => {
     expect(html.match(/data-testid="toggle-activity-details"/g)).toHaveLength(3);
   });
 
+  it.each([undefined, "multisig", "incoming"] as const)(
+    "exposes native History filter buttons with the routed %s selection and bounded export caveat",
+    (kind) => {
+      const history = page("history");
+      const before = JSON.stringify(history);
+      const unexpected = () => {
+        throw new Error("Rendering History filters must not start work");
+      };
+      const html = renderToStaticMarkup(
+        <SafeActivity
+          layout="transactions"
+          selectedKind="history"
+          selectedHistoryFilter={kind ? { kind } : undefined}
+          scope={{ chainId: 1, safe }}
+          account={{ chainId: 1, safe, pages: [history] }}
+          busy={false}
+          paused={false}
+          onHistoryFilterChange={unexpected}
+          onContinue={unexpected}
+          onClear={unexpected}
+          onReview={unexpected}
+          onExportTransient={unexpected}
+        />,
+      );
+      expect(html).toContain('role="group" aria-label="History record type"');
+      expect(html).not.toContain("<select");
+      expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+      expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
+      const label = kind === "incoming" ? "Received" : kind === "multisig" ? "Multisig" : "All";
+      expect(html).toContain(`<button type="button" aria-pressed="true">${label}</button>`);
+      expect(html).toContain("not complete account history");
+      expect(html).toContain('aria-label="Download observed History"');
+      expect(JSON.stringify(history)).toBe(before);
+    },
+  );
+
   it("keeps candidate approvals and reported outcomes distinct from verified authority", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     try {

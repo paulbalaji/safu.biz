@@ -190,6 +190,10 @@ try {
           page.on("pageerror", (error) => errors.push(error.message));
           await page.goto(origin);
           assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+          const savedArtwork = await page
+            .getByTestId("saved-safe-card")
+            .locator("svg.safe-icon")
+            .innerHTML();
           await page.getByTestId("saved-safe-card").click();
           await settleAutomaticAccountReads(page);
           await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor();
@@ -198,7 +202,20 @@ try {
             "Queue unavailable",
           );
           const safeContext = page.getByTestId("safe-context");
-          const safeIcon = await safeContext.locator(".safe-icon").boundingBox();
+          const safeIcon = await safeContext.locator("svg.safe-icon").boundingBox();
+          assert.equal(await safeContext.locator("svg.safe-icon").innerHTML(), savedArtwork);
+          assert.equal(
+            await safeContext.locator("svg.safe-icon").getAttribute("aria-hidden"),
+            "true",
+          );
+          const metadataBox = await safeContext.locator(".account-meta").boundingBox();
+          const cornerRadii = await safeContext.evaluate((element) => {
+            const styles = getComputedStyle(element);
+            return ["--radius-panel", "--radius-control", "--radius-chip"].map((name) =>
+              styles.getPropertyValue(name).trim(),
+            );
+          });
+          assert.deepEqual(cornerRadii, ["10px", "6px", "4px"]);
           const safeName = await safeContext.locator("h2").boundingBox();
           const chainLogo = await safeContext
             .locator(".safe-context-chain .asset-logo")
@@ -228,6 +245,19 @@ try {
                   6),
             `${engine.name()}/${width}: account identity stays aligned and copy remains a 44px target`,
           );
+          assert.ok(safeIcon && safeName && metadataBox);
+          assert.equal(safeIcon.width, width > 620 ? 70 : 44);
+          assert.equal(safeIcon.height, safeIcon.width);
+          if (width > 620) {
+            assert.ok(
+              Math.abs(safeIcon.y - safeName.y) <= 1,
+              "Avatar aligns with the account name",
+            );
+            assert.ok(
+              Math.abs(safeIcon.y + safeIcon.height - metadataBox.y - metadataBox.height) <= 1,
+              "Avatar spans both identity rows",
+            );
+          }
           assert.equal(await page.locator(".account-nav-count").count(), 0);
           const initialReads = calls.length;
           const initialBookmarks = await page.evaluate(() =>
@@ -425,6 +455,12 @@ try {
           results.push({
             engine: engine.name(),
             width,
+            identityGeometry: {
+              icon: safeIcon,
+              name: safeName,
+              metadata: metadataBox,
+              cornerRadii,
+            },
             initialReads,
             totalReads: calls.length,
             sectionNavigationReads: 0,

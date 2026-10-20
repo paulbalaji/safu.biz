@@ -16,7 +16,9 @@ const pages = async (directory) => {
 const root = resolve("dist");
 const origin = "https://safu.biz";
 const files = await pages(root);
-const routes = files.map((file) => `/${relative(root, file).replace(/index\.html$/, "")}`).sort();
+const routes = files
+  .map((file) => `/${relative(root, file).replace(/index\.html$/, "")}`)
+  .toSorted();
 assert.deepEqual(routes, ["/", "/architecture/", "/roadmap/", "/security/"]);
 await Promise.all(
   files.map(async (file) => {

@@ -240,7 +240,7 @@ h1 {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: #e2eccb;
   font-size: 15px;
   font-weight: 600;

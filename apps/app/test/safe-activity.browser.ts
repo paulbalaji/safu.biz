@@ -3948,7 +3948,10 @@ try {
       );
 
       if (input.name === "history-export-filter-390") {
-        await page.getByLabel("History record type").selectOption("incoming");
+        await page
+          .getByRole("group", { name: "History record type", exact: true })
+          .getByRole("button", { name: "Received", exact: true })
+          .click();
         await page.getByText("Showing 2 of 3 observed records.", { exact: true }).waitFor();
         const downloaded = await downloadObservedHistory(page, scenario);
         assert.deepEqual(downloaded.filter, { kind: "incoming" });
@@ -3982,7 +3985,10 @@ try {
         assert.equal(JSON.stringify(downloaded).includes("approvalCandidates"), false);
         assert.equal(downloaded.completeAccountHistory, false);
         assert.equal(downloaded.browserExportedAtAuthority, "untrusted-browser-clock");
-        await page.getByLabel("History record type").selectOption("multisig");
+        await page
+          .getByRole("group", { name: "History record type", exact: true })
+          .getByRole("button", { name: "Multisig", exact: true })
+          .click();
         await page.getByText("Showing 1 of 3 observed records.", { exact: true }).waitFor();
         await page
           .getByTestId("safe-activity-history")
@@ -3997,7 +4003,10 @@ try {
           "Transaction details never offers the list export",
         );
       } else if (input.name === "history-export-empty-390") {
-        await page.getByLabel("History record type").selectOption("incoming");
+        await page
+          .getByRole("group", { name: "History record type", exact: true })
+          .getByRole("button", { name: "Received", exact: true })
+          .click();
         await page.getByText("Showing 0 of 1 observed records.", { exact: true }).waitFor();
         const downloaded = await downloadObservedHistory(page, scenario);
         assert.deepEqual(downloaded.records, []);
