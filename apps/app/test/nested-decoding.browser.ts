@@ -31,8 +31,9 @@ const claim = (bytes: `0x${string}`) =>
     abi: parseAbi(["function claimRewards(address,address,bytes)"]),
     args: [nestedSafe, nestedTarget, bytes],
   });
+const claimBytes: `0x${string}` = `0x${"ab".repeat(128)}`;
 const original = nestedProposal([
-  packedNestedCall(claim("0x1234")),
+  packedNestedCall(claim(claimBytes)),
   packedNestedCall(claim("0xabcd"), nestedTarget, 0, 1n),
 ]);
 const replacement = nestedProposal([packedNestedCall(toFunctionSelector("other()"))], "8");
@@ -335,6 +336,70 @@ try {
                   /Unverified function candidates/,
                 );
                 assert.equal(ledger.length, 4, "Expanding uses the parent packet without a read");
+                const candidate = child.getByTestId("function-candidate");
+                await candidate.locator(":scope > summary").focus();
+                await page.keyboard.press("Enter");
+                assert.equal(await candidate.getAttribute("open"), "");
+                const argumentsView = child
+                  .getByTestId("function-lookup-result")
+                  .locator(".decoded-arguments");
+                const addresses = argumentsView.locator(".decoded-argument-address");
+                assert.equal(await addresses.count(), 2);
+                await serial(
+                  [...[nestedSafe, nestedTarget].entries()],
+                  async ([argumentIndex, exactAddress]) => {
+                    const addressValue = addresses.nth(argumentIndex);
+                    assert.equal(await addressValue.getAttribute("open"), null);
+                    const summary = addressValue.locator(":scope > summary");
+                    await summary.focus();
+                    await page.keyboard.press("Enter");
+                    const exact = addressValue.locator("pre.decoded-argument-value");
+                    await exact.waitFor({ state: "visible" });
+                    assert.equal(await exact.innerText(), exactAddress);
+                    await exact.focus();
+                    assert.equal(
+                      await page.evaluate(() => window.getSelection()?.toString()),
+                      exactAddress,
+                    );
+                    await summary.focus();
+                    await page.keyboard.press("Enter");
+                    assert.equal(await addressValue.getAttribute("open"), null);
+                  },
+                );
+                const bytes = argumentsView.locator(".intent-argument-value");
+                const bytesSummary = bytes.locator(":scope > summary");
+                assert.match(await bytesSummary.innerText(), /128 bytes/);
+                assert.equal(await bytes.getAttribute("open"), null);
+                await bytesSummary.focus();
+                await page.keyboard.press("Enter");
+                const exactBytes = bytes.locator("pre.decoded-argument-value");
+                await exactBytes.waitFor({ state: "visible" });
+                await exactBytes.focus();
+                assert.equal(
+                  await page.evaluate(() => window.getSelection()?.toString()),
+                  claimBytes,
+                );
+                const valueStyle = await exactBytes.evaluate((element) => {
+                  const style = getComputedStyle(element);
+                  return { font: style.fontFamily, size: style.fontSize, margin: style.marginTop };
+                });
+                assert.match(valueStyle.font, /Geist Mono/);
+                assert.equal(valueStyle.size, "12px");
+                assert.equal(valueStyle.margin, "0px");
+                const controlStyle = await bytesSummary.evaluate((element) => ({
+                  height: element.getBoundingClientRect().height,
+                  border: getComputedStyle(element).borderTopWidth,
+                }));
+                assert(controlStyle.height >= 44);
+                assert.equal(controlStyle.border, "0px");
+                await bytesSummary.focus();
+                await page.keyboard.press("Enter");
+                assert.equal(await bytes.getAttribute("open"), null);
+                assert.equal(
+                  ledger.length,
+                  4,
+                  "Decoded disclosures and exact selection add no reads",
+                );
                 const manual = child.getByTestId("lookup-contract-abi");
                 await revealDecodingOptions(manual);
                 await manual.click();

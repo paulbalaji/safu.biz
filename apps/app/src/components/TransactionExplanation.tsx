@@ -12,6 +12,7 @@ import {
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
 import { AddressIdentity } from "./AddressIdentity.js";
+import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 
 type Explanation = TransactionAnalysis["explanation"];
 type Call = Explanation["root"];
@@ -107,18 +108,17 @@ function AddressValue({
 }
 
 function ArgumentValue({
-  value,
-  type,
+  argument,
   chainId,
   observedTokenAmount,
   discloseAddresses,
 }: {
-  value: Argument["value"];
-  type: Argument["type"];
+  argument: Argument;
   chainId: number;
   observedTokenAmount?: string | undefined;
   discloseAddresses: boolean;
 }) {
+  const { type, value } = argument;
   if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
   if (typeof value !== "string")
     return (
@@ -137,13 +137,6 @@ function ArgumentValue({
         </ol>
       </details>
     );
-  if (value.length > 140)
-    return (
-      <details className="explanation-long-value">
-        <summary>{value.slice(0, 34)}…</summary>
-        <code>{value}</code>
-      </details>
-    );
   if (observedTokenAmount !== undefined)
     return (
       <span className="explanation-observed-token-amount">
@@ -160,7 +153,7 @@ function ArgumentValue({
   return type === "address" ? (
     <AddressValue chainId={chainId} address={value} disclose={discloseAddresses} />
   ) : (
-    <code>{value}</code>
+    <DecodedArgumentValue argument={argument} chainId={chainId} />
   );
 }
 
@@ -189,8 +182,7 @@ function CandidateArguments({
             </dt>
             <dd>
               <ArgumentValue
-                value={argument.value}
-                type={argument.type}
+                argument={argument}
                 chainId={chainId}
                 observedTokenAmount={displayAmount}
                 discloseAddresses={discloseAddresses}
@@ -432,6 +424,7 @@ function CallDetails({
         <FunctionSignatureCandidates
           key={call.data}
           data={call.data}
+          chainId={explanation.chainId}
           evidence={
             nested && "kind" in nested
               ? nested.kind === "directory"

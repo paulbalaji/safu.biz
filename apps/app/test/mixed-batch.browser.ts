@@ -171,7 +171,14 @@ async function start(name: string, width: number): Promise<Fixture> {
     (input) => {
       localStorage.setItem(
         "safu.saved-safes.v1",
-        JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: input }),
+        JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: input.safes }),
+      );
+      localStorage.setItem(
+        "safu.contacts.v1",
+        JSON.stringify({
+          schemaVersion: "safu.contacts.v1",
+          contacts: [{ chainId: 31337, address: input.recipient, name: "Batch recipient" }],
+        }),
       );
       Reflect.set(window, "ethereum", {
         on() {},
@@ -183,10 +190,13 @@ async function start(name: string, width: number): Promise<Fixture> {
         },
       });
     },
-    [
-      { chainId: 31337, safe, name: "Treasury" },
-      { chainId: 31337, safe: other, name: "Operations" },
-    ],
+    {
+      safes: [
+        { chainId: 31337, safe, name: "Treasury" },
+        { chainId: 31337, safe: other, name: "Operations" },
+      ],
+      recipient,
+    },
   );
   let mode: Mode = "good";
   const holds = new Map<
@@ -492,9 +502,30 @@ async function campaign(engine: string, width: number) {
     const raw = page.locator(".batch-action-raw");
     await actions.reduce<Promise<void>>(async (previous, action, index) => {
       await previous;
-      await raw.nth(index).locator("summary").click();
+      await raw.nth(index).locator(":scope > summary").click();
       assert.equal(await raw.nth(index).getByTestId("batch-review-data").inputValue(), action.data);
     }, Promise.resolve());
+    const decodedRecipient = page
+      .getByTestId("native-batch-payment")
+      .nth(1)
+      .locator(".decoded-argument-address");
+    const savedName = decodedRecipient.locator(".contact-match strong");
+    assert.equal(await savedName.innerText(), "Batch recipient");
+    assert.deepEqual(
+      await savedName.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.fontSize, style.marginBlockStart, style.marginBlockEnd];
+      }),
+      ["12px", "0px", "0px"],
+      "Saved decoded contact labels retain the shared compact styling",
+    );
+    await decodedRecipient.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    const exactRecipient = decodedRecipient.locator("pre.decoded-argument-value");
+    await exactRecipient.waitFor({ state: "visible" });
+    await exactRecipient.focus();
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), recipient);
+    assert.equal(api().length, initial + 1, "Contact labels and decoded selection are local");
     await noOverflow(page, `${name}-review`);
     await page.getByTestId("edit-transaction").click();
     await page.getByTestId("move-native-payment-up").nth(7).click();

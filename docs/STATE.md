@@ -3,6 +3,15 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+The next UI release extends the existing compact argument renderer to function
+directory candidates, batch previews and scalar explanation fallbacks. Exact
+address/bytes disclosures and saved labels now share the same typography and
+spacing; specialized boolean, address-array and observed-token displays remain.
+The qualified App candidate passed 1,243 tests, repository checks and fourteen
+Chromium/WebKit contexts with exact keyboard selection, unchanged bounded reads
+and no wallet/external calls. It is integrated onto the durable retained-config
+base; protected CI, deployment and live verification remain separate gates.
+
 The retained-import backend is active from qualified main `787c634`, first as
 Worker `adb2492c-f34b-419b-b6be-30f6221aa459` and then same-source redeploy
 `4d2ded29-2e74-45e7-b227-d3c8ab4ce92c`. An ordinary import sealed two pending

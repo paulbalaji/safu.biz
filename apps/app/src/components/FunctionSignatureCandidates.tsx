@@ -8,17 +8,19 @@ import type { Hex } from "viem";
 import { AppError } from "../api.js";
 import { readSelectorEvidence } from "../evidence-lookup.js";
 import { useAutomaticLookup } from "../use-automatic-lookup.js";
-import { functionArgumentText } from "../function-argument.js";
 import "./FunctionSignatureCandidates.css";
+import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 
 // A keyed instance belongs to exactly one proposal/call/calldata scope. This
 // optional lookup never receives a wallet, approval collection or signing callback.
 export function FunctionSignatureCandidates({
   data,
+  chainId,
   automatic = false,
   evidence,
 }: {
   data: Hex;
+  chainId: number;
   automatic?: boolean;
   evidence?: FunctionSignatures | undefined;
 }) {
@@ -149,14 +151,14 @@ export function FunctionSignatureCandidates({
                       {candidate.arguments.length === 0 ? (
                         <p className="function-lookup-note">No arguments</p>
                       ) : (
-                        <dl>
+                        <dl className="decoded-arguments">
                           {candidate.arguments.map((argument, index) => (
                             <div key={index}>
                               <dt>
                                 Argument {index + 1} <code>{argument.type}</code>
                               </dt>
                               <dd>
-                                <pre>{functionArgumentText(argument)}</pre>
+                                <DecodedArgumentValue argument={argument} chainId={chainId} />
                               </dd>
                             </div>
                           ))}

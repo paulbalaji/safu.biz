@@ -2068,14 +2068,14 @@ async function main() {
     await page.getByTestId("function-lookup-incomplete").waitFor();
     const summaries = await page
       .getByTestId("function-candidate")
-      .locator("summary")
+      .locator(":scope > summary")
       .allTextContents();
     assert.deepEqual(
       summaries,
       lookupPacket.signatures.map((entry) => entry.signature),
     );
-    await page.getByTestId("function-candidate").nth(0).locator("summary").click();
-    await page.getByTestId("function-candidate").nth(1).locator("summary").click();
+    await page.getByTestId("function-candidate").nth(0).locator(":scope > summary").click();
+    await page.getByTestId("function-candidate").nth(1).locator(":scope > summary").click();
     assert.ok(
       (await page.getByTestId("function-candidate").nth(0).textContent())?.includes(
         BigInt(recipient).toString(),

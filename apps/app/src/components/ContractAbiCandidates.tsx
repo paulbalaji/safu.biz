@@ -270,7 +270,7 @@ function ContractAbiLookup({
   return (
     <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
       {automatic && directoryFallback && (
-        <FunctionSignatureCandidates key={data} data={data} automatic />
+        <FunctionSignatureCandidates key={data} data={data} chainId={chainId} automatic />
       )}
       <details className="explanation-decode-options" data-testid="abi-decode-options">
         <summary ref={optionsSummary}>ABI decode options</summary>

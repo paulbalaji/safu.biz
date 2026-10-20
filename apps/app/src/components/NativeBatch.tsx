@@ -7,12 +7,12 @@ import {
 } from "@safu/core";
 import type { BatchAction } from "@safu/core/batch";
 import type { EncodedContractCall } from "@safu/core/contract-call";
-import { functionArgumentText } from "../function-argument.js";
 import { decodeFunctionData, erc20Abi, formatUnits } from "viem";
 import { type NativeBatchRuntimeProof } from "@safu/core/native-batch";
 import { type NativeCurrency } from "../proposals.js";
 import "./NativeBatch.css";
 import { useContacts } from "../contacts-context.js";
+import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 
 export function NativeBatchReview({
   actions,
@@ -107,16 +107,21 @@ export function NativeBatchReview({
                   <span className="native-batch-label">
                     Native base units: <code data-testid="batch-review-value">{payment.value}</code>
                   </span>
-                  {leaf?.arguments.map((argument, argumentIndex) => (
-                    <p className="field-note" key={argumentIndex}>
-                      {argument.name}:{" "}
-                      <code>
-                        {typeof argument.value === "string"
-                          ? argument.value
-                          : JSON.stringify(argument.value)}
-                      </code>
-                    </p>
-                  ))}
+                  {leaf && leaf.arguments.length > 0 && (
+                    <dl className="decoded-arguments">
+                      {leaf.arguments.map((argument, argumentIndex) => (
+                        <div key={argumentIndex}>
+                          <dt>
+                            {argument.name || `Argument ${argumentIndex + 1}`}{" "}
+                            <code>{argument.type}</code>
+                          </dt>
+                          <dd>
+                            <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                   {leaf?.qualifiers.map((qualifier) => (
                     <p className="field-note" key={qualifier}>
                       {qualifier}
@@ -261,14 +266,14 @@ function BatchActionNotes({
           {decoded.candidates.map((candidate, index) => (
             <div key={index}>
               <code>{candidate.signature}</code>
-              <dl>
+              <dl className="decoded-arguments">
                 {candidate.arguments.map((argument, argumentIndex) => (
                   <div key={argumentIndex}>
                     <dt>
                       {argument.name || `Argument ${argumentIndex + 1}`} · {argument.type}
                     </dt>
                     <dd>
-                      <code>{functionArgumentText(argument)}</code>
+                      <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
                     </dd>
                   </div>
                 ))}

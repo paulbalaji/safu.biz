@@ -370,11 +370,19 @@ it("labels closed child summaries and reuses evidence in manual presentation wit
   expect(html).toContain("Directory candidate");
   expect(html).not.toContain('class="explanation-child" open');
   const details = renderToStaticMarkup(
-    <FunctionSignatureCandidates data={claim()} evidence={packet} />,
+    <FunctionSignatureCandidates data={claim()} chainId={1} evidence={packet} />,
   );
   expect(details).toContain(signature);
   expect(details).toContain("Unverified function candidates");
   expect(details).toContain("0x1234");
+  expect(details.match(/class="decoded-argument-value"/g)).toHaveLength(3);
+  expect(
+    details.match(/class="decoded-argument-disclosure decoded-argument-address"/g),
+  ).toHaveLength(2);
+  for (const address of [nestedSafe, nestedTarget]) {
+    expect(details).toContain(`aria-label="Show full address for ${address}"`);
+    expect(details).toContain(`>${address}</pre>`);
+  }
 });
 
 it("strong manual ABI evidence keeps exact target binding and prevents directory-only naming", () => {
