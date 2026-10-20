@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConfiguredChains } from "@safu/core";
 import type { SavedSafe } from "../saved-safes.js";
+import { ChainLogo } from "./AssetLogo.js";
 import "./SafePicker.css";
 
 export interface SafePickerProps {
@@ -143,13 +144,16 @@ export function SafePicker(props: SafePickerProps) {
             Switching to <strong>{pending.name}</strong> clears the approvals collected here. Stay
             to download them first, or switch and clear this review.
           </p>
-          <p className="safe-picker-description" data-testid="safe-picker-confirm-target">
-            <small>
-              {props.chains.find((chain) => chain.chainId === pending.chainId)?.name ??
-                `Chain ${pending.chainId}`}
-            </small>
-            <code>{pending.safe}</code>
-          </p>
+          <span className="safe-picker-account" data-testid="safe-picker-confirm-target">
+            <ChainLogo chainId={pending.chainId} />
+            <span className="safe-picker-description">
+              <small>
+                {props.chains.find((chain) => chain.chainId === pending.chainId)?.name ??
+                  `Chain ${pending.chainId}`}
+              </small>
+              <code>{pending.safe}</code>
+            </span>
+          </span>
           <div>
             <button
               className="button button-light"
@@ -228,10 +232,13 @@ export function SafePicker(props: SafePickerProps) {
                         props.onSelect(saved.id);
                       }}
                     >
-                      <span className="safe-picker-description">
-                        <strong>{saved.name}</strong>
-                        <small>{networkName(saved.chainId)}</small>
-                        <code title={saved.safe}>{short(saved.safe)}</code>
+                      <span className="safe-picker-account">
+                        <ChainLogo chainId={saved.chainId} />
+                        <span className="safe-picker-description">
+                          <strong>{saved.name}</strong>
+                          <small>{networkName(saved.chainId)}</small>
+                          <code title={saved.safe}>{short(saved.safe)}</code>
+                        </span>
                       </span>
                       {current && <span className="safe-picker-current">Current</span>}
                     </button>

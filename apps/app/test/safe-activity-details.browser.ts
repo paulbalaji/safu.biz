@@ -483,16 +483,99 @@ async function runViewport(width: number) {
     "Nested disclosure does not collapse the transaction",
   );
   assert.equal(await tab.getByTestId("review-to").isVisible(), true);
-  await Promise.all(
-    Object.entries(transfer.transaction).map(async ([field, value]) => {
-      const locator = tab.getByTestId(`review-${field}`);
-      assert.equal(
-        field === "data" ? await locator.inputValue() : (await locator.textContent())?.trim(),
-        field === "operation" ? "0 · CALL" : value,
-      );
-    }),
+  assert.deepEqual(
+    await transferRow.locator(".transaction-fields .signed-fields dt").allTextContents(),
+    [
+      "Target",
+      "Value (base units)",
+      "Operation",
+      "Nonce",
+      "Safe tx gas",
+      "Base gas",
+      "Gas price",
+      "Gas token",
+      "Refund receiver",
+    ],
+    "Exact fields show each human label once without a repeated raw key",
   );
-  assert.equal(await tab.getByTestId("activity-details-hash").textContent(), transfer.safeTxHash);
+  await Promise.all(
+    Object.entries(transfer.transaction)
+      .filter(([field]) => field !== "data")
+      .map(async ([field, value]) => {
+        assert.equal(
+          await tab.getByTestId(`review-${field}`).locator(".transaction-copy-value").textContent(),
+          String(value),
+          `${field} retains its exact signed value`,
+        );
+      }),
+  );
+  assert.equal(
+    (await tab.getByTestId("review-operation").innerText()).trim(),
+    "0 · CALL",
+    "Operation keeps its exact value and meaning on one readable line",
+  );
+  assert.equal(
+    await tab.getByTestId("review-operation").locator(".transaction-field-meaning").textContent(),
+    " · CALL",
+  );
+  const calldata = tab.getByTestId("review-data");
+  assert.equal(await calldata.inputValue(), transfer.transaction.data);
+  const targetValue = tab.getByTestId("review-to").locator(".transaction-copy-value");
+  await targetValue.focus();
+  assert.equal(
+    await targetValue.evaluate((element) => element.ownerDocument.getSelection()?.toString()),
+    transfer.transaction.to,
+    "Focusing an exact field selects its complete signed value",
+  );
+  const storedHash = tab.getByTestId("activity-details-hash").locator("code");
+  assert.equal(await storedHash.textContent(), transfer.safeTxHash);
+  await storedHash.focus();
+  assert.equal(
+    await storedHash.evaluate((element) => element.ownerDocument.getSelection()?.toString()),
+    transfer.safeTxHash,
+    "Focusing the stored hash selects the complete value",
+  );
+  await calldata.focus();
+  assert.deepEqual(
+    await calldata.evaluate((element) => {
+      const input = element as HTMLTextAreaElement;
+      return {
+        start: input.selectionStart,
+        end: input.selectionEnd,
+        length: input.value.length,
+      };
+    }),
+    {
+      start: 0,
+      end: transfer.transaction.data.length,
+      length: transfer.transaction.data.length,
+    },
+    "Focusing calldata selects every signed byte",
+  );
+  const density = await transferRow
+    .locator(".transaction-fields .signed-fields")
+    .evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const container = element.closest(".safe-activity-details");
+      if (!(container instanceof HTMLElement))
+        throw new Error("Missing Activity details container");
+      const children = [...element.children].map((child) => child.getBoundingClientRect());
+      return {
+        columns: getComputedStyle(element).gridTemplateColumns.split(/\s+/).filter(Boolean).length,
+        containerWidth: container.clientWidth,
+        width: bounds.width,
+        height: bounds.height,
+        contained: children.every(
+          (child) => child.left >= bounds.left - 1 && child.right <= bounds.right + 1,
+        ),
+      };
+    });
+  assert.equal(
+    density.columns,
+    density.containerWidth <= 440 ? 1 : 2,
+    "Activity exact fields use the compact container-responsive grid",
+  );
+  assert.equal(density.contained, true, "Exact field values stay inside the compact grid");
   await tab.screenshot({ path: resolve(reportDirectory, `transfer-${width}.png`), fullPage: true });
   await transferButton.click();
   assert.equal(await transferButton.getAttribute("aria-expanded"), "false");
@@ -740,6 +823,7 @@ async function runViewport(width: number) {
     keyboard: ["Enter", "Space"],
     oneExpandedRow: true,
     nestedLookupControls: 0,
+    exactFieldDensity: density,
     overflow,
     detailApiRequests: beforeNavigation - requestsBefore,
   });

@@ -51,13 +51,39 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 
 ## Active
 
+- [ ] Unify parsed argument presentation across transaction intents and ABI
+      candidates: compact address disclosures with saved labels, selectable exact
+      monospace values, borderless bytes controls and consistent evidence chevrons.
+      Preserve candidate ambiguity, full bytes and provenance. The shared renderer
+      is implemented; integrated browser qualification and rollout remain pending.
+- [ ] Make expanded transaction details substantially denser: aligned label/value
+      rows, compact audit entries and concise decoding context. Use selectable
+      monospace addresses, hashes and amounts with exact-value copy controls.
+      Retain every signed field, source record and verification distinction.
+- [ ] Keep loading visually quiet. Use neutral first-load skeletons and retain
+      same-Safe observations during refresh; never carry another Safe's values
+      across a switch. Settled errors must remain explicit and unknown balances
+      must never become zero. Respect reduced-motion preferences.
+- [ ] Remove the Overview Transactions heading's ambiguous opposing-arrow glyph.
+      Row navigation remains explicit; no transaction reordering is offered.
+- [ ] Release PR #109's portfolio discovery coverage fix after repairing the
+      exact-main composition smoke failure. All sixteen PR checks and both local
+      portfolio browser campaigns passed; main and deployment remain separate gates.
+
 - [ ] Refine the Safe header's avatar/name/metadata alignment and spacing between
       network, address/copy and quorum. Add reliable chain logos and contract-scoped
       token logos where available, using pinned public assets and consistent
       accessible fallbacks. Keep full identities and 44px interactive controls.
+- [ ] Expand token artwork using exact chain/contract identities and pinned public
+      provenance. Start with canonical DAI on Ethereum and WETH on Ethereum/Base;
+      assess issuer artwork and minimum-size guidelines before USDC/USDT. Symbols
+      and untrusted metadata must never select an asset logo.
 - [ ] Refine Overview transaction-card title/amount alignment, inset hover/focus
       areas, rounded row spacing and dividers. Replace oversized native tooltip
       prose with concise context while keeping full transaction evidence accessible.
+- [ ] Check keyboard focus after discovery succeeds or retries: its status target
+      can become empty after settlement. Confirm behavior in-browser and preserve
+      focus without additional requests or changes to discovery limits.
 - [x] Ship consistent page headings, panel/control rules and self-hosted Manrope,
       Space Grotesk and Geist Mono across account pages. PR #108 is deployed from
       `ad5f6e9` as Worker `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d` after all sixteen

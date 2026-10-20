@@ -5,7 +5,10 @@ import { AppError } from "../src/api.js";
 import {
   ASSET_FAILURE_TTL_MS,
   ASSET_READ_TTL_MS,
+  beginAssetTokenDisplay,
   createTokenSuggestionCache as createQuietTokenSuggestionCache,
+  settleAssetTokenDisplay,
+  type AssetTokenReadState,
 } from "../src/assets-automation.js";
 
 // Existing cache/lifecycle vectors isolate transport from the new quiet-window clock.
@@ -173,5 +176,107 @@ describe("bounded automatic first-page evidence", () => {
     now = 500;
     await cache.load(scope, "0", signal());
     expect(calls).toBe(2);
+  });
+});
+
+describe("scoped asset display continuity", () => {
+  const token = numberToHex(2, { size: 20 });
+  const otherSafe = numberToHex(3, { size: 20 });
+  const reference = { ...scope, token };
+  const observation = {
+    snapshot: {
+      ...reference,
+      blockNumber: "1",
+      blockHash: `0x${"11".repeat(32)}`,
+      balance: "7",
+      decimals: 0,
+      symbol: "TKN",
+    },
+  } as const;
+  const empty = (selectedScope: string, revision: string): AssetTokenReadState => ({
+    scope: selectedScope,
+    revision,
+    results: {},
+    displayResults: {},
+    refreshing: false,
+  });
+
+  it("retains only exact-scope display evidence while a fresh revision remains non-authorizing", () => {
+    const scopeKey = `${scope.chainId}:${scope.safe}`;
+    const settled = settleAssetTokenDisplay(
+      beginAssetTokenDisplay(empty(scopeKey, "0"), scopeKey, "0", {}, [reference], true),
+      scopeKey,
+      "0",
+      { [token]: observation },
+      token,
+      observation,
+      [reference],
+    );
+    const refreshing = beginAssetTokenDisplay(settled, scopeKey, "1", {}, [reference], true);
+    expect(refreshing).toMatchObject({ results: {}, refreshing: true });
+    expect(refreshing.displayResults).toEqual({ [token]: observation });
+  });
+
+  it("retains bounded same-scope display evidence while reads are disabled, then filters on resume", () => {
+    const scopeKey = `${scope.chainId}:${scope.safe}`;
+    const removed = numberToHex(4, { size: 20 });
+    const settled = {
+      ...empty(scopeKey, "0"),
+      displayResults: { [token]: observation, [removed]: observation },
+    };
+    const hidden = beginAssetTokenDisplay(settled, scopeKey, "1", {}, [], false);
+    expect(hidden).toMatchObject({ results: {}, refreshing: false });
+    expect(hidden.displayResults).toEqual({ [token]: observation, [removed]: observation });
+    const resumed = beginAssetTokenDisplay(hidden, scopeKey, "1", {}, [reference], true);
+    expect(resumed).toMatchObject({ results: {}, refreshing: true });
+    expect(resumed.displayResults).toEqual({ [token]: observation });
+  });
+
+  it("drops A on A-to-B and refuses late A revisions after returning to A", () => {
+    const scopeA = `${scope.chainId}:${scope.safe}`;
+    const scopeB = `${scope.chainId}:${otherSafe}`;
+    const tokenB = { ...reference, safe: otherSafe };
+    const a1 = settleAssetTokenDisplay(
+      beginAssetTokenDisplay(empty(scopeA, "a1"), scopeA, "a1", {}, [reference], true),
+      scopeA,
+      "a1",
+      { [token]: observation },
+      token,
+      observation,
+      [reference],
+    );
+    const b = beginAssetTokenDisplay(a1, scopeB, "b1", {}, [tokenB], true);
+    expect(b.displayResults).toEqual({});
+    const a2 = beginAssetTokenDisplay(b, scopeA, "a2", {}, [reference], true);
+    expect(a2.displayResults).toEqual({});
+    expect(
+      settleAssetTokenDisplay(a2, scopeA, "a1", { [token]: observation }, token, observation, [
+        reference,
+      ]),
+    ).toBe(a2);
+  });
+
+  it("replaces optimistic display evidence with a settled current-revision failure", () => {
+    const scopeKey = `${scope.chainId}:${scope.safe}`;
+    const current = beginAssetTokenDisplay(
+      { ...empty(scopeKey, "0"), displayResults: { [token]: observation } },
+      scopeKey,
+      "1",
+      {},
+      [reference],
+      true,
+    );
+    const unavailable = { unavailable: "Current read failed." };
+    const failed = settleAssetTokenDisplay(
+      current,
+      scopeKey,
+      "1",
+      { [token]: unavailable },
+      token,
+      unavailable,
+      [reference],
+    );
+    expect(failed.displayResults).toEqual({ [token]: unavailable });
+    expect(failed.refreshing).toBe(false);
   });
 });

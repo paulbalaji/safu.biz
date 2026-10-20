@@ -3,6 +3,15 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+[PR #109](https://github.com/paulbalaji/safu.biz/pull/109) merged as
+`b730142d91a92108ca9ca669a3fd7085e3765c1b` but is not deployed. It distinguishes
+incomplete token discovery from a confirmed zero portfolio. All sixteen PR checks
+passed in 289 seconds. The App suite, repository checks, seven-package build,
+58-case Overview and 34-case Assets browser campaigns passed. Exact-main CI failed
+its composition smoke on an additional unclassified HTTP 502 console entry;
+the other thirteen checks passed. Deployment remains held while that failure is
+attributed and repaired. The preceding production release below remains current.
+
 The latest app rollout is [PR #108](https://github.com/paulbalaji/safu.biz/pull/108),
 source `ad5f6e9e76b0211a70762926db4d5a49a06d712e`, Worker
 `f27051f5-df1c-4ad3-8fa5-4159d7ba1c7d`. Manrope UI text, Space Grotesk headings

@@ -8,6 +8,7 @@ import {
 import { api, AppError } from "../api.js";
 import { ASSET_READ_TTL_MS, tokenSuggestions } from "../assets-automation.js";
 import type { AssetDiscoveryCoverage } from "../portfolio-summary.js";
+import { LoadingPlaceholder } from "./LoadingPlaceholder.js";
 import "./TokenDiscovery.css";
 
 interface Props {
@@ -93,7 +94,6 @@ function ScopedTokenDiscovery({
   useEffect(() => {
     onCandidates(candidates);
   }, [candidates, onCandidates]);
-  useEffect(() => () => onCandidates([]), [onCandidates]);
   const coverage = tokenDiscoveryCoverage({
     pages,
     pending,
@@ -104,7 +104,6 @@ function ScopedTokenDiscovery({
   useEffect(() => {
     onCoverage(coverage);
   }, [coverage, onCoverage]);
-  useEffect(() => () => onCoverage("unavailable"), [onCoverage]);
   useEffect(() => {
     if (cancelled || !visible || disabled) return;
     if (
@@ -189,15 +188,19 @@ function ScopedTokenDiscovery({
           ref={heading}
           tabIndex={-1}
         >
-          {pending
-            ? "Finding assets…"
-            : cancelled
-              ? "Asset search cancelled. Refresh to search again."
-              : page
-                ? candidates.length === 0
-                  ? "No additional assets found."
-                  : ""
-                : ""}
+          {pending ? (
+            <LoadingPlaceholder label="Finding assets" shape="line" />
+          ) : cancelled ? (
+            "Asset search cancelled. Refresh to search again."
+          ) : page ? (
+            candidates.length === 0 ? (
+              "No additional assets found."
+            ) : (
+              ""
+            )
+          ) : (
+            ""
+          )}
         </p>
         {pending && (
           <button

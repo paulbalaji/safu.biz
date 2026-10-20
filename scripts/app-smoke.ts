@@ -6,6 +6,7 @@ import {
   openTransactionAction,
 } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
+import { SmokeOptionalErrorLedger } from "./smoke-optional-error-ledger.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -327,9 +328,28 @@ async function finishOptionalReadWindow(page: Page) {
   const remaining = (lastTokenDiscoveryResponse.get(page) ?? 0) + 1000 - Date.now();
   if (remaining > 0) await delay(remaining);
 }
+const optionalErrorLedgers = new WeakMap<string[], SmokeOptionalErrorLedger>();
+let optionalErrorPage = 0;
+let optionalErrorResponse = 0;
+const optionalErrorResponses = new WeakMap<object, number>();
+function finishOptionalReadFailures(expectedErrors: string[]) {
+  const ledger = optionalErrorLedgers.get(expectedErrors);
+  assert(ledger);
+  expectedErrors.splice(0, expectedErrors.length, ...ledger.expected(expectedErrors));
+}
 function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors: string[]) {
-  const failures = new Map<string, number>();
-  const observed = (key: string) => failures.set(key, (failures.get(key) ?? 0) + 1);
+  const ledger = optionalErrorLedgers.get(expectedErrors) ?? new SmokeOptionalErrorLedger();
+  optionalErrorLedgers.set(expectedErrors, ledger);
+  const pageIdentity = ++optionalErrorPage;
+  const key = (url: string, status: string | number) => `${pageIdentity}:${url}:${status}`;
+  const observed = (request: object, url: string, status: number) => {
+    let identity = optionalErrorResponses.get(request);
+    if (identity === undefined) {
+      identity = ++optionalErrorResponse;
+      optionalErrorResponses.set(request, identity);
+    }
+    ledger.response(identity, key(url, status));
+  };
   const scopes = new Set<string>();
   refusedImportScopes.set(page, scopes);
   let documentRevision = 0;
@@ -337,7 +357,7 @@ function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors:
   page.on("request", (request) => {
     // History API routes emit framenavigated without replacing the document.
     // Reset only for a main-frame document request, before tagging its reads;
-    // responses from requests started before that navigation remain stale.
+    // UI scope tracking resets; global console evidence spans all documents.
     if (
       request.isNavigationRequest() &&
       request.frame() === page.mainFrame() &&
@@ -345,16 +365,16 @@ function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors:
     ) {
       documentRevision += 1;
       scopes.clear();
-      failures.clear();
     }
     requestDocuments.set(request, documentRevision);
   });
   page.on("response", (response) => {
     const url = new URL(response.url());
-    if (url.origin !== appUrl || requestDocuments.get(response.request()) !== documentRevision)
-      return;
-    if (url.pathname === "/api/token-discovery") lastTokenDiscoveryResponse.set(page, Date.now());
-    if (url.pathname === "/api/token-discovery" && response.status() === 429) {
+    if (url.origin !== appUrl) return;
+    const currentDocument = requestDocuments.get(response.request()) === documentRevision;
+    if (currentDocument && url.pathname === "/api/token-discovery")
+      lastTokenDiscoveryResponse.set(page, Date.now());
+    if (currentDocument && url.pathname === "/api/token-discovery" && response.status() === 429) {
       console.error("Unexpected token-discovery quota", {
         url: response.url(),
         cohort: response.request().headers()["cf-connecting-ip"],
@@ -367,32 +387,27 @@ function observeOptionalReadFailures(page: Page, appUrl: string, expectedErrors:
       const address = url.searchParams.get("safe");
       assert.ok(address);
       assert.equal(getAddress(address), address);
-      observed(`${response.url()}:502`);
+      observed(response.request(), response.url(), 502);
     } else if (url.pathname === "/api/import-jobs" && response.status() === 422) {
       assert.equal(response.request().method(), "POST");
       assert.equal(url.search, "");
       const scope = importJobScopeSchema.parse(response.request().postDataJSON());
       assert.equal(scope.chainId, 31337);
-      scopes.add(scope.safe);
-      observed(`${response.url()}:422`);
+      if (currentDocument) scopes.add(scope.safe);
+      observed(response.request(), response.url(), 422);
     } else if (
       url.pathname === "/api/proposal/simulate" &&
       response.status() === 422 &&
       verifiedRuntimeRefusals.has(response.request())
     ) {
-      observed(`${response.url()}:422`);
+      observed(response.request(), response.url(), 422);
     }
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     const location = message.location().url;
     const status = /Failed to load resource:.*(502|422)/.exec(message.text())?.[1];
-    const key = `${location}:${status}`;
-    const remaining = failures.get(key) ?? 0;
-    if (status && remaining > 0) {
-      failures.set(key, remaining - 1);
-      expectedErrors.push(message.text());
-    }
+    ledger.console(status ? key(location, status) : null, message.text());
   });
 }
 
@@ -845,6 +860,7 @@ async function savedSafePicker(
       "Bookmark actions, confirmation and approval-file import request no wallet",
     );
     assert.deepEqual(blockedExternal, [], "Picker never loads external assets or endpoints");
+    finishOptionalReadFailures(expectedErrors);
     assert.deepEqual(errors, expectedErrors, "Only the explicit non-Safe lookup may fail");
     await tab.close();
   } finally {
@@ -1210,6 +1226,7 @@ async function proposalHandoff(
       "Late inspection of B must not replace restored Safe A",
     );
     assert.equal(await proposer.getByTestId("transaction-review").count(), 0);
+    finishOptionalReadFailures(expectedErrors);
     assert.deepEqual(errors, expectedErrors);
     console.log("Independent browser proposal/approval handoff and current-owner checklist passed");
   } finally {
@@ -3706,6 +3723,7 @@ async function main() {
       signaturesBeforeExecution,
       "Token quorum execution never requests another owner signature",
     );
+    finishOptionalReadFailures(expectedBrowserErrors);
     assert.deepEqual(
       browserErrors,
       expectedBrowserErrors,

@@ -387,11 +387,7 @@ try {
       await openSend(fixture.page, "token");
       assert.equal(await fixture.page.getByTestId("send-max").isDisabled(), true);
     } else {
-      await fixture.page
-        .getByTestId("token-row")
-        .getByTestId("token-balance")
-        .filter({ hasNotText: "Loading…" })
-        .waitFor();
+      await fixture.page.locator('[data-testid="token-row"][aria-busy="false"]').waitFor();
       assert.equal(await fixture.page.getByTestId("send-token").isDisabled(), true);
       await openSend(fixture.page, "native");
       await fixture.page.waitForFunction(

@@ -1,0 +1,13 @@
+.asset-logo {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  flex: 0 0 20px;
+}
+.asset-logo img {
+  display: block;
+  inline-size: 20px;
+  block-size: 20px;
+  object-fit: contain;
+}

@@ -11,6 +11,13 @@ export const ASSET_FAILURE_TTL_MS = 5 * 60_000;
 const MAX_SUGGESTION_SCOPES = 32;
 type Scope = Pick<TokenDiscoveryQuery, "chainId" | "safe">;
 type Settled = { page: TokenDiscoveryPage } | { error: unknown };
+export interface AssetTokenReadState {
+  scope: string;
+  revision: string;
+  results: TokenReadCache["results"];
+  displayResults: TokenReadCache["results"];
+  refreshing: boolean;
+}
 interface SuggestionEntry {
   revision: string;
   at: number;
@@ -125,6 +132,55 @@ export function createTokenSuggestionCache(
 }
 export const tokenSuggestions = createTokenSuggestionCache();
 
+export function beginAssetTokenDisplay(
+  current: AssetTokenReadState,
+  scope: string,
+  revision: string,
+  results: TokenReadCache["results"],
+  tokens: readonly SafeTokenReference[],
+  enabled: boolean,
+): AssetTokenReadState {
+  const wanted = new Set<string>(tokens.map((entry) => entry.token));
+  const previous =
+    current.scope === scope
+      ? Object.fromEntries(
+          Object.entries(current.displayResults).filter(([token]) => !enabled || wanted.has(token)),
+        )
+      : {};
+  return {
+    scope,
+    revision,
+    results,
+    displayResults: { ...previous, ...results },
+    refreshing: enabled && tokens.some((entry) => results[entry.token] === undefined),
+  };
+}
+
+export function settleAssetTokenDisplay(
+  current: AssetTokenReadState,
+  scope: string,
+  revision: string,
+  results: TokenReadCache["results"],
+  token: string,
+  observation: TokenResult,
+  tokens: readonly SafeTokenReference[],
+): AssetTokenReadState {
+  if (current.scope !== scope || current.revision !== revision) return current;
+  const wanted = new Set<string>(tokens.map((entry) => entry.token));
+  return {
+    scope,
+    revision,
+    results,
+    displayResults: {
+      ...Object.fromEntries(
+        Object.entries(current.displayResults).filter(([address]) => wanted.has(address)),
+      ),
+      [token]: observation,
+    },
+    refreshing: tokens.some((entry) => results[entry.token] === undefined),
+  };
+}
+
 const assetsVisible = () =>
   typeof document === "undefined" || document.visibilityState !== "hidden";
 
@@ -139,7 +195,7 @@ export function useAssetsVisible() {
 }
 
 /** A single two-reader queue for the selected Safe's tracked and visible discovered tokens. */
-export function useAssetTokenReads(
+export function useAssetTokenReadState(
   tokens: readonly SafeTokenReference[],
   scope: string,
   revision: string,
@@ -152,11 +208,13 @@ export function useAssetTokenReads(
   const desired = useRef(tokens);
   const activeReads = useRef(new Map<string, AbortController>());
   const kick = useRef<(() => void) | undefined>(undefined);
-  const [state, setState] = useState<{
-    scope: string;
-    revision: string;
-    results: TokenReadCache["results"];
-  }>({ scope, revision, results: {} });
+  const [state, setState] = useState<AssetTokenReadState>({
+    scope,
+    revision,
+    results: {},
+    displayResults: {},
+    refreshing: false,
+  });
   useEffect(() => {
     desired.current = tokens;
     const control = new AbortController();
@@ -183,7 +241,9 @@ export function useAssetTokenReads(
     cache.revision = revision;
     cache.results = retained;
     cache.readAt = at;
-    setState({ scope, revision, results: retained });
+    setState((current) =>
+      beginAssetTokenDisplay(current, scope, revision, retained, tokens, enabled),
+    );
     onResults?.(retained);
     let reading = false;
     async function run(): Promise<void> {
@@ -210,7 +270,7 @@ export function useAssetTokenReads(
         (entry, result) => {
           const cancelled = pending.get(entry.token)?.signal.aborted;
           pending.delete(entry.token);
-          if (cancelled || !assetsVisible()) return;
+          if (control.signal.aborted || cancelled || !assetsVisible()) return;
           if (!desired.current.some((current) => tokenIdentity(current) === tokenIdentity(entry)))
             return;
           const snapshot = "value" in result ? result.value : undefined;
@@ -233,12 +293,34 @@ export function useAssetTokenReads(
               delete cache.readAt[previous];
             }
           }
-          setState({ scope, revision, results: cache.results });
+          setState((current) =>
+            settleAssetTokenDisplay(
+              current,
+              scope,
+              revision,
+              cache.results,
+              entry.token,
+              observation,
+              desired.current,
+            ),
+          );
           onResults?.(cache.results);
         },
       );
       reading = false;
-      if (!control.signal.aborted) await run();
+      if (!control.signal.aborted) {
+        setState((current) =>
+          current.scope === scope && current.revision === revision
+            ? {
+                ...current,
+                refreshing: desired.current.some(
+                  (entry) => cache.results[entry.token] === undefined,
+                ),
+              }
+            : current,
+        );
+        await run();
+      }
     }
     kick.current = () => {
       void run();
@@ -253,8 +335,39 @@ export function useAssetTokenReads(
     desired.current = tokens;
     for (const [token, control] of activeReads.current)
       if (!tokens.some((entry) => entry.token === token)) control.abort();
-    setState({ scope, revision, results: cache.results });
+    setState((current) =>
+      beginAssetTokenDisplay(current, scope, revision, cache.results, tokens, enabled),
+    );
     kick.current?.();
-  }, [tokens, scope, revision, cache]);
-  return state.scope === scope && state.revision === revision ? state.results : {};
+  }, [tokens, scope, revision, cache, enabled]);
+  return state.scope === scope
+    ? {
+        results: state.revision === revision ? state.results : {},
+        displayResults: state.displayResults,
+        refreshing: state.revision === revision ? state.refreshing : enabled && tokens.length > 0,
+      }
+    : { results: {}, displayResults: {}, refreshing: enabled && tokens.length > 0 };
+}
+
+/** Current-revision observations only for transaction-authoring consumers. */
+export function useAssetTokenReads(
+  tokens: readonly SafeTokenReference[],
+  scope: string,
+  revision: string,
+  cache: TokenReadCache,
+  enabled: boolean,
+  refresh: number,
+  onResults?: (results: TokenReadCache["results"]) => void,
+  generation?: string,
+) {
+  return useAssetTokenReadState(
+    tokens,
+    scope,
+    revision,
+    cache,
+    enabled,
+    refresh,
+    onResults,
+    generation,
+  ).results;
 }

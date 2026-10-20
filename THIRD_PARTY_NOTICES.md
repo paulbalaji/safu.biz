@@ -109,3 +109,13 @@ license. Copyright notices and licenses are retained for
 [Provenance](apps/app/public/fonts/PROVENANCE.json) records exact distribution
 URLs, source/license revisions, file sizes and hashes. No third-party font
 service is contacted at runtime.
+
+## Chain and token artwork
+
+The App uses locally bundled SVG artwork from the public
+[Web3Icons repository](https://github.com/0xa3k5/web3icons/tree/3cce0f390cf902f204a1b3d52f485bcc95d2fe9e)
+and [Hyperlane Registry](https://github.com/hyperlane-xyz/hyperlane-registry/tree/cd1b8032e8cb5b1725af802bed00ba500662f189),
+both under the **MIT License**. Exact source paths, revisions, file hashes, and retained license
+copies are listed in [logo provenance](apps/app/public/logos/README.md). Chain and token names or
+marks may be trademarks of their respective owners. Artwork is a visual hint beside exact text and
+contract identity; inclusion does not imply endorsement and never authorizes a transaction.

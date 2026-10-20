@@ -99,6 +99,8 @@ import "./components/ReviewWorkspace.css";
 import "./components/OverviewWorkspace.css";
 import { CrossSafeInbox } from "./components/CrossSafeInbox.js";
 import { OverviewPending } from "./components/OverviewPending.js";
+import { ChainLogo } from "./components/AssetLogo.js";
+import { LoadingPlaceholder } from "./components/LoadingPlaceholder.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import { ImportSafes } from "./components/ImportSafes.js";
 import { ApprovalCollection } from "./components/ApprovalCollection.js";
@@ -271,9 +273,11 @@ function AccountLoadingWorkspace({ loading }: { loading: boolean }) {
       <div className="overview-portfolio">
         <span className="eyebrow">ESTIMATED VALUE</span>
         <div className="overview-portfolio-value" aria-hidden="true">
-          —
+          {loading ? <LoadingPlaceholder label="Loading portfolio" shape="value" /> : "—"}
         </div>
-        <p className="overview-portfolio-note">{loading ? "Loading…" : "Unavailable"}</p>
+        <p className="overview-portfolio-note">
+          {loading ? <LoadingPlaceholder label="Loading account" shape="line" /> : "Unavailable"}
+        </p>
         <div className="overview-portfolio-actions">
           <button className="button button-dark" type="button" disabled>
             <Icon name="arrowUpRight" size={16} /> Send
@@ -281,26 +285,52 @@ function AccountLoadingWorkspace({ loading }: { loading: boolean }) {
           <button className="button button-light" type="button" disabled>
             <Icon name="arrowDown" size={16} /> Receive
           </button>
-          <span className="overview-native-balance">{loading ? "Loading…" : "Unavailable"}</span>
+          <span className="overview-native-balance">
+            {loading ? (
+              <LoadingPlaceholder label="Loading native balance" shape="compact" />
+            ) : (
+              "Unavailable"
+            )}
+          </span>
         </div>
       </div>
       <aside className="overview-pending" aria-labelledby="loading-transactions-heading">
         <div className="overview-section-heading">
           <h2 id="loading-transactions-heading">
-            Transactions <span className="overview-count">—</span>
+            Transactions{" "}
+            <span className="overview-count">
+              {loading ? (
+                <LoadingPlaceholder label="Loading transaction count" shape="compact" />
+              ) : (
+                "—"
+              )}
+            </span>
           </h2>
-          <Icon name="transactions" size={18} />
         </div>
         <div className="overview-pending-empty">
-          <strong>{loading ? "Loading…" : "Unavailable"}</strong>
-          <p>—</p>
+          <strong>
+            {loading ? (
+              <LoadingPlaceholder label="Loading transactions" shape="line" />
+            ) : (
+              "Unavailable"
+            )}
+          </strong>
+          <p>
+            {loading ? (
+              <LoadingPlaceholder label="Loading transaction summary" shape="line" />
+            ) : (
+              "—"
+            )}
+          </p>
         </div>
       </aside>
       <section className="overview-holdings" aria-labelledby="loading-assets-heading">
         <div className="tracked-token-heading">
           <h2 id="loading-assets-heading">Top assets</h2>
         </div>
-        <p className="overview-portfolio-note">{loading ? "Loading…" : "Unavailable"}</p>
+        <p className="overview-portfolio-note">
+          {loading ? <LoadingPlaceholder label="Loading assets" shape="line" /> : "Unavailable"}
+        </p>
       </section>
     </div>
   );
@@ -517,9 +547,26 @@ export function App() {
   const [editingSavedId, setEditingSavedId] = useState<string>();
   const [savedNameDraft, setSavedNameDraft] = useState("");
   const [savedNameError, setSavedNameError] = useState<string>();
-  const [balance, setBalance] = useState<SafeBalanceSnapshot>();
-  const [balanceState, setBalanceState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [balanceObservation, setBalanceObservation] = useState<{
+    scope?: string;
+    revision?: number;
+    snapshot?: SafeBalanceSnapshot;
+    status: "loading" | "refreshing" | "ready" | "unavailable";
+  }>({ status: "loading" });
+  const balanceScope = safe ? activityScope(safe) : undefined;
+  const balance =
+    balanceScope !== undefined && balanceObservation.scope === balanceScope
+      ? balanceObservation.snapshot
+      : undefined;
   const [balanceRevision, setBalanceRevision] = useState(0);
+  const balanceState =
+    balanceScope !== undefined && balanceObservation.scope === balanceScope
+      ? balanceObservation.revision === balanceRevision
+        ? balanceObservation.status
+        : balanceObservation.snapshot
+          ? "refreshing"
+          : "loading"
+      : "loading";
   const [foreground, setForeground] = useState(() => document.visibilityState !== "hidden");
   const assetsObservedAt = useRef(performance.now());
   const assetRefreshContext = useRef({
@@ -1028,13 +1075,16 @@ export function App() {
 
   useEffect(() => {
     if (!safe) {
-      setBalance(undefined);
-      setBalanceState("loading");
+      setBalanceObservation({ status: "loading" });
       return;
     }
+    const scope = activityScope(safe);
     const control = new AbortController();
-    setBalance(undefined);
-    setBalanceState("loading");
+    setBalanceObservation((current) =>
+      current.scope === scope && current.snapshot
+        ? { ...current, revision: balanceRevision, status: "refreshing" }
+        : { scope, revision: balanceRevision, status: "loading" },
+    );
     void api
       .balance(
         safe.chainId,
@@ -1044,14 +1094,19 @@ export function App() {
       .then((result) => {
         if (control.signal.aborted) return;
         if (result.chainId !== safe.chainId || result.safe !== safe.safe) {
-          setBalanceState("unavailable");
+          setBalanceObservation({ scope, revision: balanceRevision, status: "unavailable" });
           return;
         }
-        setBalance(result);
-        setBalanceState("ready");
+        setBalanceObservation({
+          scope,
+          revision: balanceRevision,
+          snapshot: result,
+          status: "ready",
+        });
       })
       .catch(() => {
-        if (!control.signal.aborted) setBalanceState("unavailable");
+        if (!control.signal.aborted)
+          setBalanceObservation({ scope, revision: balanceRevision, status: "unavailable" });
       });
     return () => control.abort();
   }, [safe?.chainId, safe?.safe, balanceRevision]);
@@ -4589,17 +4644,18 @@ export function App() {
                 <span className="safe-icon" aria-hidden="true">
                   {accountName.slice(0, 1).toUpperCase()}
                 </span>
-                <div>
+                <div className="safe-context-details">
                   <h2>{accountNameControl}</h2>
                   <div className="account-meta">
-                    <span className="chain-tag">
-                      {selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}
+                    <span className="chain-tag safe-context-chain">
+                      <ChainLogo chainId={displayedAccount.chainId} />
+                      <span>{selectedChain?.name ?? `Chain ${displayedAccount.chainId}`}</span>
                     </span>
                     <button
                       type="button"
                       className="address-copy"
                       onClick={() => void copyValue(displayedAccount.safe)}
-                      aria-label="Copy Safe address"
+                      aria-label={`Copy Safe address ${short(displayedAccount.safe)}. Full address ${displayedAccount.safe}`}
                     >
                       <code>{short(displayedAccount.safe)}</code>
                       <Icon name="copy" />
@@ -5315,8 +5371,12 @@ export function App() {
                       }
                       renderSummary={
                         accountSection === "overview"
-                          ? (portfolio) => (
-                              <div className="overview-portfolio" data-testid="overview-portfolio">
+                          ? (portfolio, assetState) => (
+                              <div
+                                className="overview-portfolio"
+                                data-testid="overview-portfolio"
+                                aria-busy={assetState.refreshing}
+                              >
                                 <span className="eyebrow">
                                   {portfolio.partial && portfolio.cents !== undefined
                                     ? "PRICED ASSETS"
@@ -5326,26 +5386,37 @@ export function App() {
                                   className="overview-portfolio-value"
                                   data-testid="portfolio-usd-value"
                                 >
-                                  {portfolio.label}
+                                  {portfolio.coverage === "pending" &&
+                                  portfolio.cents === undefined ? (
+                                    <LoadingPlaceholder label="Loading portfolio" shape="value" />
+                                  ) : (
+                                    portfolio.label
+                                  )}
                                 </div>
                                 <p className="overview-portfolio-note">
-                                  {portfolio.partial && portfolio.cents !== undefined
-                                    ? portfolio.coverage === "pending"
-                                      ? "Partial value · asset discovery in progress"
-                                      : portfolio.coverage === "partial"
-                                        ? "Partial value · more assets may be available"
-                                        : portfolio.coverage === "unavailable"
-                                          ? "Partial value · asset discovery unavailable"
-                                          : `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
-                                    : portfolio.cents !== undefined
-                                      ? "Indicative USD value of observed holdings"
-                                      : portfolio.coverage === "pending"
-                                        ? "Asset discovery in progress"
-                                        : portfolio.coverage === "partial"
-                                          ? "More assets may be available"
-                                          : portfolio.coverage === "unavailable"
-                                            ? "Asset discovery unavailable"
-                                            : "Current prices or balances are unavailable"}
+                                  {assetState.refreshing ? (
+                                    <LoadingPlaceholder label="Refreshing assets" shape="line" />
+                                  ) : portfolio.partial && portfolio.cents !== undefined ? (
+                                    portfolio.coverage === "pending" ? (
+                                      "Partial value · asset discovery in progress"
+                                    ) : portfolio.coverage === "partial" ? (
+                                      "Partial value · more assets may be available"
+                                    ) : portfolio.coverage === "unavailable" ? (
+                                      "Partial value · asset discovery unavailable"
+                                    ) : (
+                                      `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} without a current price or balance`
+                                    )
+                                  ) : portfolio.cents !== undefined ? (
+                                    "Indicative USD value of observed holdings"
+                                  ) : portfolio.coverage === "pending" ? (
+                                    "Asset discovery in progress"
+                                  ) : portfolio.coverage === "partial" ? (
+                                    "More assets may be available"
+                                  ) : portfolio.coverage === "unavailable" ? (
+                                    "Asset discovery unavailable"
+                                  ) : (
+                                    "Current prices or balances are unavailable"
+                                  )}
                                 </p>
                                 <div className="overview-portfolio-actions">
                                   <button
@@ -5371,11 +5442,17 @@ export function App() {
                                     className="overview-native-balance"
                                     data-testid="native-balance"
                                   >
-                                    {balanceState === "ready" && balance && selectedChain
-                                      ? `${assetBalanceLabel(balance.balance, selectedChain.nativeCurrencyDecimals)} ${selectedChain.nativeCurrencySymbol}`
-                                      : balanceState === "loading"
-                                        ? "Loading balance…"
-                                        : "Balance unavailable"}
+                                    {balance && selectedChain ? (
+                                      `${assetBalanceLabel(balance.balance, selectedChain.nativeCurrencyDecimals)} ${selectedChain.nativeCurrencySymbol}`
+                                    ) : balanceState === "loading" ||
+                                      balanceState === "refreshing" ? (
+                                      <LoadingPlaceholder
+                                        label="Loading native balance"
+                                        shape="compact"
+                                      />
+                                    ) : (
+                                      "Balance unavailable"
+                                    )}
                                   </span>
                                 </div>
                               </div>

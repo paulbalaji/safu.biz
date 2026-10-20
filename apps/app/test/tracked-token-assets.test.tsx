@@ -5,12 +5,20 @@ import type { SafeTokenSnapshot } from "@safu/core";
 import { TrackedTokens } from "../src/components/TrackedTokens.js";
 import { assetBalanceLabel } from "../src/asset-format.js";
 import { TokenDiscovery } from "../src/components/TokenDiscovery.js";
-import { useAssetsVisible, useAssetTokenReads } from "../src/assets-automation.js";
+import { useAssetsVisible, useAssetTokenReadState } from "../src/assets-automation.js";
 import { useAssetPrices } from "../src/asset-prices.js";
 
 vi.mock("../src/assets-automation.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/assets-automation.js")>();
-  return { ...actual, useAssetsVisible: vi.fn(() => true), useAssetTokenReads: vi.fn(() => ({})) };
+  return {
+    ...actual,
+    useAssetsVisible: vi.fn(() => true),
+    useAssetTokenReadState: vi.fn(() => ({
+      results: {},
+      displayResults: {},
+      refreshing: false,
+    })),
+  };
 });
 vi.mock("../src/components/TokenDiscovery.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/components/TokenDiscovery.js")>();
@@ -18,7 +26,7 @@ vi.mock("../src/components/TokenDiscovery.js", async (importOriginal) => {
 });
 vi.mock("../src/asset-prices.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/asset-prices.js")>();
-  return { ...actual, useAssetPrices: vi.fn(() => []) };
+  return { ...actual, useAssetPrices: vi.fn(() => ({ quotes: [], refreshing: false })) };
 });
 const safe = "0x1111111111111111111111111111111111111111";
 const token = "0x2222222222222222222222222222222222222222";
@@ -62,7 +70,11 @@ function markup(input = props()) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(useAssetsVisible).mockReturnValue(true);
-  vi.mocked(useAssetTokenReads).mockReturnValue({ [token]: { snapshot } });
+  vi.mocked(useAssetTokenReadState).mockReturnValue({
+    results: { [token]: { snapshot } },
+    displayResults: { [token]: { snapshot } },
+    refreshing: false,
+  });
 });
 describe("observed Safe asset table", () => {
   it("keeps compact native and token amounts in one table with exact balances and source context in details", () => {
@@ -99,16 +111,16 @@ describe("observed Safe asset table", () => {
   });
   it("defaults to active while hidden sections and document visibility disable both automatic read consumers", () => {
     markup();
-    expect(vi.mocked(useAssetTokenReads).mock.lastCall?.[4]).toBe(true);
+    expect(vi.mocked(useAssetTokenReadState).mock.lastCall?.[4]).toBe(true);
     expect(vi.mocked(TokenDiscovery).mock.lastCall?.[0].visible).toBe(true);
     const input = props();
     input.active = false;
     expect(markup(input)).toMatch(/data-testid="send-native-asset"[^>]*disabled/);
-    expect(vi.mocked(useAssetTokenReads).mock.lastCall?.[4]).toBe(false);
+    expect(vi.mocked(useAssetTokenReadState).mock.lastCall?.[4]).toBe(false);
     expect(vi.mocked(TokenDiscovery).mock.lastCall?.[0].visible).toBe(false);
     vi.mocked(useAssetsVisible).mockReturnValue(false);
     markup();
-    expect(vi.mocked(useAssetTokenReads).mock.lastCall?.[4]).toBe(false);
+    expect(vi.mocked(useAssetTokenReadState).mock.lastCall?.[4]).toBe(false);
     expect(vi.mocked(TokenDiscovery).mock.lastCall?.[0].visible).toBe(false);
   });
   it("defers only an initial native-only price read while discovery coverage is pending", () => {
@@ -118,6 +130,50 @@ describe("observed Safe asset table", () => {
     expect(vi.mocked(useAssetPrices).mock.lastCall?.[3]).toBe(false);
     markup();
     expect(vi.mocked(useAssetPrices).mock.lastCall?.[3]).toBe(true);
+  });
+  it("keeps same-Safe settled display values during refresh without making them actionable", () => {
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: {},
+      displayResults: { [token]: { snapshot } },
+      refreshing: true,
+    });
+    vi.mocked(useAssetPrices).mockReturnValue({ quotes: [], refreshing: true });
+    const input = props();
+    const renderAside = vi.fn(() => null);
+    input.renderAside = renderAside;
+    const native = input.nativeAsset;
+    if (!native) throw new Error("Missing native fixture");
+    input.nativeAsset = { ...native, status: "refreshing" };
+    const html = markup(input);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('data-testid="native-asset-balance">1 ETH');
+    expect(html).toContain('data-testid="token-balance">1.2345');
+    expect(html).toMatch(/data-testid="send-native-asset"[^>]*disabled/);
+    expect(html).toMatch(/data-testid="send-token"[^>]*disabled/);
+    expect(renderAside).toHaveBeenCalledWith([snapshot]);
+    expect(html).not.toContain("Loading…");
+    expect(html).not.toContain("Unavailable");
+  });
+  it("uses neutral loading geometry before the first scoped observation", () => {
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: {},
+      displayResults: {},
+      refreshing: true,
+    });
+    const input = props();
+    const native = input.nativeAsset;
+    if (!native) throw new Error("Missing native fixture");
+    input.nativeAsset = {
+      currency: native.currency,
+      status: "loading",
+      onSend: native.onSend,
+    };
+    const html = markup(input);
+    expect(html).toContain("loading-placeholder");
+    expect(html).toContain("Loading native balance");
+    expect(html).toContain("Loading token balance");
+    expect(html).not.toContain("Loading…");
+    expect(html).not.toContain("Unavailable");
   });
   it.each(["loading", "unavailable"] as const)(
     "never turns %s native observations into a zero balance",
@@ -130,11 +186,10 @@ describe("observed Safe asset table", () => {
         onSend: vi.fn(),
       };
       const html = markup(input);
-      expect(html).toContain(
-        `data-testid="native-asset-balance">${status === "loading" ? "Loading…" : "Unavailable"}`,
-      );
+      expect(html).toContain('data-testid="native-asset-balance"');
+      expect(html).toContain(status === "loading" ? "Loading native balance" : "Unavailable");
       expect(html).not.toMatch(/data-testid="native-asset-balance">0/);
-      expect(html).not.toMatch(/data-testid="send-native-asset"[^>]*disabled/);
+      expect(html).toMatch(/data-testid="send-native-asset"[^>]*disabled/);
     },
   );
   it.each([
@@ -153,12 +208,16 @@ describe("observed Safe asset table", () => {
     expect(html).not.toContain("987654321");
   });
   it("preserves genuine token zero and unusable-metadata refusal instead of inventing precision", () => {
-    vi.mocked(useAssetTokenReads).mockReturnValue({
-      [token]: { snapshot: { ...snapshot, balance: "0" } },
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: { [token]: { snapshot: { ...snapshot, balance: "0" } } },
+      displayResults: { [token]: { snapshot: { ...snapshot, balance: "0" } } },
+      refreshing: false,
     });
     expect(markup()).toContain('data-testid="token-balance">0');
-    vi.mocked(useAssetTokenReads).mockReturnValue({
-      [token]: { snapshot: { ...snapshot, decimals: null } },
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: { [token]: { snapshot: { ...snapshot, decimals: null } } },
+      displayResults: { [token]: { snapshot: { ...snapshot, decimals: null } } },
+      refreshing: false,
     });
     const html = markup();
     expect(html).toContain("Balance or decimals unavailable.");

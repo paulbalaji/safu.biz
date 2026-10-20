@@ -12,7 +12,8 @@ import {
   nestedFunctionCandidates,
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
-import { functionArgumentText } from "../function-argument.js";
+import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
+import { Icon } from "../Icon.js";
 import "./TransactionIntentActions.css";
 import { useContacts } from "../contacts-context.js";
 
@@ -92,27 +93,6 @@ function intentText(action: IntentAction, currency?: NativeCurrency) {
     default:
       return undefined;
   }
-}
-
-/** Presentation only: the complete canonical-decoder value is retained unchanged. */
-function ArgumentValue({ argument }: { argument: Parameters<typeof functionArgumentText>[0] }) {
-  const text = functionArgumentText(argument);
-  if (text.length <= 160) return <pre>{text}</pre>;
-  const value = argument.value;
-  const size =
-    argument.type === "bytes" && typeof value === "string" && /^0x(?:[0-9a-fA-F]{2})*$/.test(value)
-      ? `${(value.length - 2) / 2} bytes`
-      : argument.type === "string" && typeof value === "string"
-        ? `${Array.from(value).length} characters`
-        : Array.isArray(value)
-          ? `${value.length} items`
-          : "Long formatted value";
-  return (
-    <details className="intent-argument-value">
-      <summary>{size} · Show full value</summary>
-      <pre>{text}</pre>
-    </details>
-  );
 }
 
 /** Advisory action overlay derived locally from canonical bytes, separate from approval authority. */
@@ -268,14 +248,14 @@ export function TransactionIntentActions({
         </p>
       )}
       {candidate && !administrative && (
-        <dl className="intent-arguments">
+        <dl className="intent-arguments decoded-arguments">
           {candidate.arguments.map((argument, index) => (
             <div key={index}>
               <dt>
                 Argument {index + 1} <small>{argument.type}</small>
               </dt>
               <dd>
-                <ArgumentValue argument={argument} />
+                <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
               </dd>
             </div>
           ))}
@@ -329,7 +309,9 @@ export function TransactionIntentActions({
         </>
       )}
       <details className="intent-evidence">
-        <summary>Interpretation evidence</summary>
+        <summary>
+          Interpretation evidence <Icon name="chevronDown" size={12} />
+        </summary>
         <p>{analysis.advisory}</p>
         <p>
           Target <code>{root.target}</code>
@@ -340,14 +322,14 @@ export function TransactionIntentActions({
           </p>
         )}
         {upgradeOrTimelock && (
-          <dl className="intent-arguments" data-testid="intent-exact-arguments">
+          <dl className="intent-arguments decoded-arguments" data-testid="intent-exact-arguments">
             {root.arguments.map((argument) => (
               <div key={argument.name}>
                 <dt>
                   {argument.name} · {argument.type}
                 </dt>
                 <dd>
-                  <ArgumentValue argument={argument} />
+                  <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
                 </dd>
               </div>
             ))}
@@ -387,7 +369,7 @@ export function TransactionIntentActions({
             {activity.decoded.candidates.map((alternative, candidateIndex) => (
               <div key={`${alternative.signature}:${candidateIndex}`}>
                 <code>{alternative.signature}</code>
-                <dl className="intent-arguments">
+                <dl className="intent-arguments decoded-arguments">
                   {alternative.arguments.map((argument, index) => (
                     <div key={index}>
                       <dt>
@@ -397,7 +379,7 @@ export function TransactionIntentActions({
                         · {argument.type}
                       </dt>
                       <dd>
-                        <ArgumentValue argument={argument} />
+                        <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
                       </dd>
                     </div>
                   ))}
@@ -420,14 +402,14 @@ export function TransactionIntentActions({
             {contract.decoded.candidates.map((alternative, candidateIndex) => (
               <div key={`${alternative.signature}:${candidateIndex}`}>
                 <code>{alternative.signature}</code>
-                <dl className="intent-arguments">
+                <dl className="intent-arguments decoded-arguments">
                   {alternative.arguments.map((argument, index) => (
                     <div key={index}>
                       <dt>
                         {argument.name || `Argument ${index + 1}`} · {argument.type}
                       </dt>
                       <dd>
-                        <ArgumentValue argument={argument} />
+                        <DecodedArgumentValue argument={argument} chainId={proposal.chainId} />
                       </dd>
                     </div>
                   ))}
@@ -456,7 +438,7 @@ function ActivitySourceProvenance({
 }) {
   if (evidence.kind === "contract")
     return (
-      <dl className="intent-arguments" data-testid="intent-source-provenance">
+      <dl className="intent-arguments decoded-arguments" data-testid="intent-source-provenance">
         <div>
           <dt>Source-associated target</dt>
           <dd>
@@ -492,7 +474,7 @@ function ActivitySourceProvenance({
           : "The fixed ERC-1967 slot contained the recorded implementation at this block; target dispatch remains unverified."}{" "}
         Later code, behavior, effects and authority remain unverified.
       </p>
-      <dl className="intent-arguments">
+      <dl className="intent-arguments decoded-arguments">
         <div>
           <dt>Signed target</dt>
           <dd>

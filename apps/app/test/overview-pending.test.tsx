@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createProposal, type SafeStateSnapshot, type SafeProposal } from "@safu/core";
+import {
+  createProposal,
+  type SafeProposal,
+  type SafeStateSnapshot,
+  type SafeTokenSnapshot,
+} from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, getAddress, numberToHex, parseAbi, zeroAddress } from "viem";
 import { OverviewPending } from "../src/components/OverviewPending.js";
@@ -76,12 +81,18 @@ function page(
     })),
   });
 }
-function render(pages = [page([7, 8])], importing = false, selected = state, contacts?: Contact[]) {
+function render(
+  pages = [page([7, 8])],
+  importing = false,
+  selected = state,
+  contacts?: Contact[],
+  tokens: SafeTokenSnapshot[] = [],
+) {
   const pending = (
     <OverviewPending
       safe={selected}
       account={{ chainId: 1, safe, pages }}
-      tokens={[]}
+      tokens={tokens}
       currency={{ nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
       importing={importing}
       automaticEvidence={false}
@@ -142,8 +153,13 @@ describe("overview pending actions", () => {
       expect(markup).toContain(`/safes/1/${safe}/transactions/${proposal?.safeTxHash}`);
       expect(markup).toContain("Native transfer");
       expect(markup).toContain("1 ETH");
-      expect(markup).toContain(`title="To: ${target}"`);
+      expect(markup).toContain('src="/logos/chains/ethereum.svg"');
+      expect(markup).toContain('class="overview-pending-amount"');
+      expect(markup).toContain("1 ETH");
+      expect(markup).toContain(`class="sr-only">To: ${target}</span>`);
+      expect(markup).not.toContain(`title="To: ${target}`);
       expect(markup).toContain("0x2222…2222");
+      expect(markup).not.toMatch(/class="overview-pending-row"[^>]*title=/);
       expect(markup).toContain("0 approval candidates");
       expect(markup).not.toContain("Ready to execute");
       expect(markup).not.toContain("overview-attention");
@@ -151,6 +167,31 @@ describe("overview pending actions", () => {
     } finally {
       fetcher.mockRestore();
     }
+  });
+  it("selects token artwork from the exact chain and contract rather than its symbol", () => {
+    const hyper = getAddress("0x93a2db22b7c736b341c32ff666307f4a9ed910f5");
+    const source = page([7], "ok", null, {
+      to: hyper,
+      data: encodeFunctionData({
+        abi: parseAbi(["function transfer(address,uint256)"]),
+        functionName: "transfer",
+        args: [target, 1_000_000_000_000_000_000n],
+      }),
+    });
+    const markup = render([source], false, state, undefined, [
+      {
+        chainId: 1,
+        safe,
+        token: hyper,
+        blockNumber: "123",
+        blockHash: `0x${"ab".repeat(32)}`,
+        balance: "1000000000000000000",
+        symbol: "SPOOF",
+        decimals: 18,
+      },
+    ]);
+    expect(markup).toContain('src="/logos/tokens/hyper-ethereum.svg"');
+    expect(markup).toContain("1 SPOOF");
   });
   it("keeps nonce gaps factual and qualified by the observed state", () => {
     expect(render([page([9])])).toContain("#7–8 not in imported queue · observed nonce #7.");

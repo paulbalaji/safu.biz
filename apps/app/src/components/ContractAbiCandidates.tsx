@@ -14,7 +14,7 @@ import { AppError } from "../api.js";
 import { readContractEvidence, readImplementationEvidence } from "../evidence-lookup.js";
 import { useAutomaticLookup } from "../use-automatic-lookup.js";
 import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
-import { functionArgumentText } from "../function-argument.js";
+import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 import "./ContractAbiCandidates.css";
 
 interface Props {
@@ -386,6 +386,7 @@ function ContractAbiLookup({
             </p>
             <AbiInterpretations
               decoded={implementationResult.decoded}
+              chainId={chainId}
               prefix="implementation-abi"
             />
             <p className="contract-abi-caution" data-testid="implementation-dispatch">
@@ -411,7 +412,7 @@ function ContractAbiLookup({
             <p className="contract-abi-heading">
               <strong>Direct ABI matches code read at block {result.evidence.blockNumber}</strong>
             </p>
-            <AbiInterpretations decoded={result.decoded} prefix="contract-abi" />
+            <AbiInterpretations decoded={result.decoded} chainId={chainId} prefix="contract-abi" />
             <p className="contract-abi-note">
               Sourcify ·{" "}
               {result.evidence.source.runtimeMatch === "exact_match"
@@ -491,7 +492,15 @@ function ContractAbiLookup({
   );
 }
 
-function AbiInterpretations({ decoded, prefix }: { decoded: DecodedCandidates; prefix: string }) {
+function AbiInterpretations({
+  decoded,
+  prefix,
+  chainId,
+}: {
+  decoded: DecodedCandidates;
+  prefix: string;
+  chainId: number;
+}) {
   const inline = decoded.complete && decoded.candidates.length === 1;
   return (
     <>
@@ -520,7 +529,7 @@ function AbiInterpretations({ decoded, prefix }: { decoded: DecodedCandidates; p
                     <code>{candidate.signature}</code>
                   </p>
                 )}
-                <CandidateArguments candidate={candidate} />
+                <CandidateArguments candidate={candidate} chainId={chainId} />
               </>
             );
             return (
@@ -544,18 +553,24 @@ function AbiInterpretations({ decoded, prefix }: { decoded: DecodedCandidates; p
   );
 }
 
-function CandidateArguments({ candidate }: { candidate: DecodedCandidates["candidates"][number] }) {
+function CandidateArguments({
+  candidate,
+  chainId,
+}: {
+  candidate: DecodedCandidates["candidates"][number];
+  chainId: number;
+}) {
   return candidate.arguments.length === 0 ? (
     <p className="contract-abi-note">No arguments</p>
   ) : (
-    <dl>
+    <dl className="decoded-arguments">
       {candidate.arguments.map((argument, argumentIndex) => (
         <div key={argumentIndex}>
           <dt>
             {argument.name || `Argument ${argumentIndex + 1}`} <code>{argument.type}</code>
           </dt>
           <dd>
-            <pre>{functionArgumentText(argument)}</pre>
+            <DecodedArgumentValue argument={argument} chainId={chainId} />
           </dd>
         </div>
       ))}

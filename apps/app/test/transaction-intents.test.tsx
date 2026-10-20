@@ -134,16 +134,59 @@ describe("shared advisory transaction meanings", () => {
           functionEvidence={evidence}
         />,
       );
-      expect(html).toContain(`<pre>${bytes}</pre>`);
+      expect(html).toContain(`>${bytes}</pre>`);
       expect(html).toContain("Directory candidate");
       if (length >= 80) {
+        expect(html).toContain(`>${length} bytes · Show full value</span>`);
         expect(html).toContain(
-          `<details class="intent-argument-value"><summary>${length} bytes · Show full value</summary><pre>${bytes}</pre></details>`,
+          '<details class="decoded-argument-disclosure intent-argument-value">',
         );
-        expect(html).not.toContain('class="intent-argument-value" open');
-      } else expect(html).not.toContain('class="intent-argument-value"');
+        expect(html).not.toContain('intent-argument-value" open');
+      } else expect(html).not.toContain("intent-argument-value");
     },
   );
+
+  it("keeps directory addresses exact and locally labeled without inventing argument roles", () => {
+    const input = proposal(
+      encodeFunctionData({
+        abi: parseAbi(["function claimRewards(address,address,bytes)"]),
+        args: [owner, target, "0x1234"],
+      }),
+    );
+    const evidence = decodeFunctionCandidates(input.transaction.data, {
+      schemaVersion: "safu.function-signatures.v1",
+      source: "4byte.directory",
+      selector: input.transaction.data.slice(0, 10),
+      retrievedAt: "2026-10-17T00:00:00Z",
+      complete: true,
+      signatures: [{ signature: "claimRewards(address,address,bytes)", sourceRecordId: "1" }],
+    });
+    const html = withContact(owner, () =>
+      renderToStaticMarkup(
+        <ContactsProvider>
+          <TransactionIntentActions
+            analysis={analyzeTransaction(input)}
+            functionEvidence={evidence}
+          />
+        </ContactsProvider>,
+      ),
+    );
+    for (const address of [owner, target]) {
+      expect(html).toContain(`aria-label="Show full address for ${address}"`);
+      expect(html).toContain(`>${address}</pre>`);
+      expect(html).toContain(`${address.slice(0, 6)}…${address.slice(-4)}`);
+    }
+    expect(
+      html.match(/<details class="decoded-argument-disclosure decoded-argument-address">/g),
+    ).toHaveLength(2);
+    expect(html).toContain('aria-label="Saved contact"');
+    expect(html).toContain("Argument 1");
+    expect(html).toContain("Argument 2");
+    expect(html).not.toContain("Recipient");
+    expect(html).toContain("Directory candidate");
+    expect(html).toContain("4byte.directory");
+    expect(html).toContain(">0x1234</pre>");
+  });
 
   it("retains escaped long string data inside the closed disclosure", () => {
     const value = `${"text".repeat(50)}\u202e<end>`;

@@ -8,6 +8,7 @@ import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.
 import { useActivityDateNow } from "../use-activity-date-now.js";
 import { Icon } from "../Icon.js";
 import { useContacts } from "../contacts-context.js";
+import { NativeAssetLogo, TokenLogo } from "./AssetLogo.js";
 
 export function OverviewPending({
   safe,
@@ -120,7 +121,6 @@ export function OverviewPending({
         <h2 id="overview-pending-heading">
           Transactions <span className="overview-count">{rows.length}</span>
         </h2>
-        <Icon name="transactions" size={18} />
       </div>
       {rows.length ? (
         <>
@@ -141,6 +141,15 @@ export function OverviewPending({
               });
               const nonce = BigInt(proposal.transaction.nonce);
               const amount = summary.amount?.includes("base units") ? undefined : summary.amount;
+              const amountLogo =
+                summary.assetIdentity?.kind === "native" ? (
+                  <NativeAssetLogo chainId={summary.assetIdentity.chainId} />
+                ) : summary.assetIdentity?.kind === "token" ? (
+                  <TokenLogo
+                    chainId={summary.assetIdentity.chainId}
+                    token={summary.assetIdentity.token}
+                  />
+                ) : null;
               const context = summary.counterparty;
               const contact = context
                 ? contacts.resolve(proposal.chainId, context.address)
@@ -180,7 +189,7 @@ export function OverviewPending({
                 >
                   <span className="overview-pending-nonce">
                     #{proposal.transaction.nonce}
-                    <small>
+                    <small className="overview-pending-state">
                       {nonce === BigInt(safe.nonce)
                         ? "Next"
                         : nonce > BigInt(safe.nonce)
@@ -190,13 +199,18 @@ export function OverviewPending({
                   </span>
                   <span className="overview-pending-meaning">
                     <span className="overview-pending-headline">
-                      <strong>{summary.title}</strong> {amount && <span>{amount}</span>}
+                      <strong>{summary.title}</strong>
+                      {amount && (
+                        <span className="overview-pending-amount">
+                          {amountLogo}
+                          <span>{amount}</span>
+                        </span>
+                      )}
                     </span>
                     {context && (
                       <span
                         className="overview-pending-context"
                         data-testid="overview-counterparty"
-                        title={contextDescription}
                       >
                         <span className="overview-counterparty-role">{contextLabel}</span>
                         <span className="overview-counterparty-identity">

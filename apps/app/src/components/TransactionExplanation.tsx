@@ -317,6 +317,14 @@ function CallDetails({
     call.operation === 0 &&
     call.candidates.length === 0 &&
     !frozenContractEvidence;
+  const argumentsBlock = commonArguments ? (
+    <CandidateArguments
+      candidate={first}
+      chainId={explanation.chainId}
+      observedTokenAmount={call.path.length === 0 ? observedTokenAmount : undefined}
+      discloseAddresses={activity}
+    />
+  ) : null;
   const children = call.children !== undefined && (
     <ol className="explanation-calls" aria-label="Possible batch calls in order">
       {call.children.map((child, index) => (
@@ -335,34 +343,29 @@ function CallDetails({
   );
   return (
     <>
-      <dl className="explanation-call-fields">
-        <div>
-          <dt>Target</dt>
-          <dd>
-            <AddressValue chainId={explanation.chainId} address={call.to} disclose={activity} />
-          </dd>
-        </div>
-        {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (
+      <div className="explanation-meaning-grid">
+        <dl className="explanation-call-fields">
           <div>
-            <dt>{call.operation === 1 ? "Raw value field" : "Native value"}</dt>
-            <dd>{nativeValue(call.value, currency)}</dd>
+            <dt>Target</dt>
+            <dd>
+              <AddressValue chainId={explanation.chainId} address={call.to} disclose={activity} />
+            </dd>
           </div>
-        )}
-      </dl>
+          {(!compact || call.operation === 1 || (call.data !== "0x" && call.value !== "0")) && (
+            <div>
+              <dt>{call.operation === 1 ? "Raw value field" : "Native value"}</dt>
+              <dd>{nativeValue(call.value, currency)}</dd>
+            </div>
+          )}
+        </dl>
+        {argumentsBlock}
+      </div>
       {!activity && standards.length > 0 && (
         <p className="explanation-evidence">
           {call.candidates.some((candidate) => candidate.kind === "batch_candidate")
             ? "Matches a Safe MultiSend encoding. The target implementation is unverified."
             : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}
         </p>
-      )}
-      {commonArguments && (
-        <CandidateArguments
-          candidate={first}
-          chainId={explanation.chainId}
-          observedTokenAmount={call.path.length === 0 ? observedTokenAmount : undefined}
-          discloseAddresses={activity}
-        />
       )}
       {first?.signature === "setApprovalForAll(address,bool)" && (
         <p className="explanation-evidence">
@@ -388,18 +391,13 @@ function CallDetails({
                 : "Calldata interpretation"}
           </summary>
           {activity && (
-            <>
-              <p className="explanation-evidence">
-                {call.selector && `${call.selector} · `}
-                {(call.data.length - 2) / 2} calldata bytes.
-                {standards.length > 0 &&
-                  ` Possible ${standards.join(" / ")} encoding; contract behavior is unverified.`}
-              </p>
-              <p className="explanation-evidence">
-                Calldata interpretation is not an execution result. Source reports, asset effects
-                and current approvals are unverified. Exact signed fields are in Transaction data.
-              </p>
-            </>
+            <p className="explanation-evidence">
+              {call.selector && `${call.selector} · `}
+              {(call.data.length - 2) / 2} calldata bytes.
+              {standards.length > 0 && ` Possible ${standards.join(" / ")} candidate.`} Encoding
+              only, not an execution result. Contract behavior, asset effects, source reports and
+              current approvals are unverified. Exact fields: Transaction data.
+            </p>
           )}
           <ul>
             {call.candidates.map((candidate) => (

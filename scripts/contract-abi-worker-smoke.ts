@@ -1068,7 +1068,7 @@ async function main() {
     assert.equal(
       await displayedImplementation
         .getByTestId("implementation-abi-candidate")
-        .locator("summary")
+        .locator(":scope > summary")
         .count(),
       0,
     );

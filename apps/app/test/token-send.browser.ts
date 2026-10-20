@@ -502,7 +502,13 @@ try {
   held = { safe, release: oldSafeGate.promise };
   heldRelease = () => oldSafeGate.release();
   await page.getByTestId("refresh-tokens").click();
-  await row(token).getByText("Reading token…", { exact: true }).waitFor();
+  await page.waitForFunction(
+    (address) =>
+      document
+        .querySelector(`[data-testid="token-row"][data-token="${address}"]`)
+        ?.getAttribute("aria-busy") === "true",
+    token,
+  );
   await page.getByTestId("account-assets-nav").click();
   await page.getByTestId("add-token-address").click();
   await page.getByTestId("token-address").fill(unavailableToken);

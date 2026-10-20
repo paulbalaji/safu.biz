@@ -47,7 +47,7 @@
 }
 .contract-abi-lookup code,
 .contract-abi-lookup pre {
-  font: 10px/1.7 var(--mono);
+  font: 12px/1.7 var(--mono);
   overflow-wrap: anywhere;
 }
 .contract-abi-lookup pre {
@@ -65,7 +65,7 @@
   font-size: 11px;
 }
 .contract-abi-candidates dt code {
-  margin-left: 6px;
+  margin-left: 0;
 }
 .contract-abi-lookup dd {
   min-width: 0;
@@ -86,4 +86,8 @@
   margin-top: 14px;
   padding-top: 2px;
   min-width: 0;
+}
+
+.contract-abi-candidates .decoded-arguments dd {
+  margin: 0;
 }

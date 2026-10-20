@@ -16,6 +16,9 @@ export interface TransactionSummary {
   title: string;
   target?: Address;
   amount?: string;
+  assetIdentity?:
+    | { kind: "native"; chainId: number }
+    | { kind: "token"; chainId: number; token: Address };
   secondary?: string;
   counterparty?: {
     address: Address;
@@ -155,6 +158,7 @@ export function summarizeTransactionAnalysis(
   }
   if (root.value !== "0") {
     base.amount = nativeAmount(root.value, options.nativeCurrency);
+    base.assetIdentity = { kind: "native", chainId: proposal.chainId };
     if (root.data !== "0x") qualifiers.push("Attached native value");
   }
   if (root.data === "0x")
@@ -223,6 +227,7 @@ export function summarizeTransactionAnalysis(
       title: "Token transfer",
       ...counterpartyArgument(candidate, 0, "recipient"),
       amount,
+      assetIdentity: { kind: "token", chainId: proposal.chainId, token: root.to },
       ...(destination ? { secondary: `To ${destination}` } : {}),
       qualifiers: [
         ...qualifiers,

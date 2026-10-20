@@ -12,6 +12,39 @@ import { waitForOptionalAssetRead } from "./optional-asset-read.js";
 
 export const ASSET_PRICE_MAX_AGE_MS = ASSET_PRICE_LIMITS.maxAgeMs;
 type Quote = AssetPricesResponse["quotes"][number];
+export interface AssetPriceDisplayState {
+  key: string;
+  displayKey: string;
+  quotes: Quote[];
+  refreshing: boolean;
+}
+
+const quoteIdentity = (quote: Pick<Quote, "token">) => quote.token ?? "native";
+
+export function reconcileAssetQuotes(
+  current: readonly Quote[],
+  settled: readonly (Address | null)[],
+  replacements: readonly Quote[],
+): Quote[] {
+  const replaced = new Set(settled.map((token) => token ?? "native"));
+  return [...current.filter((quote) => !replaced.has(quoteIdentity(quote))), ...replacements];
+}
+
+export function settleAssetPricePage(
+  current: AssetPriceDisplayState,
+  key: string,
+  settled: readonly (Address | null)[],
+  replacements: readonly Quote[],
+  refreshing: boolean,
+): AssetPriceDisplayState {
+  return current.key === key
+    ? {
+        ...current,
+        quotes: reconcileAssetQuotes(current.quotes, settled, replacements),
+        refreshing,
+      }
+    : current;
+}
 
 export function freshAssetQuote(quote: Quote, now: number) {
   if (quote.usd === null || quote.observedAt === null) return false;
@@ -140,20 +173,33 @@ export function useAssetPrices(
   revision: string,
 ) {
   const addresses = priceTokenAddresses(tokens).join(",");
+  const displayKey = `${chainId}:${native}:${addresses}`;
   const key = `${chainId}:${native}:${addresses}:${revision}`;
-  const [state, setState] = useState<{ key: string; quotes: Quote[] }>({ key: "", quotes: [] });
+  const [state, setState] = useState<AssetPriceDisplayState>({
+    key: "",
+    displayKey: "",
+    quotes: [],
+    refreshing: false,
+  });
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!enabled || !api.assetPricesAvailable() || (!addresses && !native)) return;
+    setState((current) => ({
+      key,
+      displayKey,
+      quotes: current.displayKey === displayKey ? current.quotes : [],
+      refreshing: true,
+    }));
     const control = new AbortController();
     const hidden = () => document.visibilityState === "hidden";
     const hide = () => {
-      if (hidden()) control.abort();
+      if (!hidden()) return;
+      control.abort();
+      setState((current) => (current.key === key ? { ...current, refreshing: false } : current));
     };
     document.addEventListener("visibilitychange", hide);
     const wanted = addresses ? addresses.split(",").map((address) => getAddress(address)) : [];
     async function load() {
-      const quotes: Quote[] = [];
       const offsets = Array.from(
         { length: Math.ceil(Math.max(wanted.length, 1) / ASSET_PRICE_LIMITS.tokens) },
         (_, index) => index * ASSET_PRICE_LIMITS.tokens,
@@ -171,21 +217,34 @@ export function useAssetPrices(
             AbortSignal.any([control.signal, AbortSignal.timeout(10_000)]),
           );
           if (control.signal.aborted || hidden()) return;
-          quotes.push(...page.quotes);
-          setState({ key, quotes: [...quotes] });
+          setState((current) =>
+            settleAssetPricePage(
+              current,
+              key,
+              page.quotes.map((quote) => quote.token),
+              page.quotes,
+              true,
+            ),
+          );
           setNow(Date.now());
         } catch {
           // A missing indicative quote never changes balance or transaction readiness.
+          if (!control.signal.aborted) {
+            const unread = [...(native && offset === 0 ? [null] : []), ...wanted.slice(offset)];
+            setState((current) => settleAssetPricePage(current, key, unread, [], false));
+          }
           control.abort();
         }
       }, Promise.resolve());
+      if (!control.signal.aborted)
+        setState((current) => settleAssetPricePage(current, key, [], [], false));
     }
     void load();
     return () => {
       control.abort();
       document.removeEventListener("visibilitychange", hide);
     };
-  }, [key, chainId, addresses, native, enabled]);
+  }, [key, displayKey, chainId, addresses, native, enabled]);
   useEffect(() => {
     const expiry = state.quotes
       .filter((quote) => freshAssetQuote(quote, now))
@@ -195,5 +254,16 @@ export function useAssetPrices(
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, expiry - Date.now()));
     return () => window.clearTimeout(timer);
   }, [state, now]);
-  return state.key === key ? state.quotes.filter((quote) => freshAssetQuote(quote, now)) : [];
+  const quotes =
+    state.displayKey === displayKey
+      ? state.quotes.filter((quote) => freshAssetQuote(quote, now))
+      : [];
+  return {
+    quotes,
+    refreshing:
+      enabled &&
+      api.assetPricesAvailable() &&
+      (!!addresses || native) &&
+      (state.key !== key || state.refreshing),
+  };
 }
