@@ -117,6 +117,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
       open disclosures and keyboard focus. Preserve transaction semantics and exact
       selectable values. Finish focused checks, independent visual review, CI and
       rollout before marking this delivered; narrow component fixes are insufficient.
+      The integrated candidate covers the shared system and all named account
+      sections, with transparent licensed chain/token logos, compact audit/raw
+      layouts and optional Review tools. Claude Opus agent teams implemented
+      disjoint presentation workstreams; independent source and rendered reviews
+      informed integration. Existing browser fixtures are being qualified in both
+      engines without widening request, overflow, touch or compact-height limits.
+      Local evidence is not a CI, deployment or physical-wallet claim.
 
 - [x] Remove 23 unused local Safu worktrees after checking clean source, reachable
       commits, active process/file references and pinned dependency revisions.

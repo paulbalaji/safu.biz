@@ -3,6 +3,19 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+A comprehensive frontend candidate is undergoing release qualification. Shared
+spacing, typography, fact rows, disclosures, dialogs and account headers now cover
+the account workspace, compose flows and Review. Licensed transparent logo
+variants replace unintended background tiles; palette-specific adjustments keep
+single-color marks readable. Transaction summaries remain compact beside the
+audit log; opening exact transaction data gives it the full card width. Mobile
+reading order stays meaning, exact data, then audit. Optional Review tools retain
+their mounted state behind compact disclosures. Exact values, fresh authorization,
+wallet actions and resource limits remain separate from these presentation changes.
+An unavailable estimate uses a dash with an explicit settled failure message.
+Local browser qualification and independent source/rendered review are in progress;
+this paragraph does not claim a deployment or complete coverage of every UI state.
+
 The latest presentation rollout is [PR #125](https://github.com/paulbalaji/safu.biz/pull/125),
 main `5f8847576ea4f14109e0a8093ffa29fa4f16c45f`, tree
 `eb566d09ad42e738bae17515ca93cff0d4f54379` and Worker
