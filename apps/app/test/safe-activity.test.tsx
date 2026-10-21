@@ -661,7 +661,7 @@ describe("source page boundary and presentation", () => {
     expect(markup.indexOf(`data-proposal-hash="${hashes[1]}"`)).toBeLessThan(
       markup.indexOf(`data-proposal-hash="${later.proposal.safeTxHash}"`),
     );
-    expect(markup).toContain("Submitted 1m ago");
+    expect(markup).toContain("1m ago");
     expect(markup).toMatch(/datetime="2026-10-17T11:59:00Z"/i);
     expect(markup).toContain("Source-reported submission time");
     expect(markup).toContain("Submission date unavailable");
@@ -1311,4 +1311,66 @@ describe("transaction presentation authority", () => {
     expect(onReview).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
   });
+});
+
+describe("Transaction summary hierarchy", () => {
+  it("keeps pending freshness in Source details and the exact source time accessible", () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:00:00Z"));
+    const record = row();
+    record.source.submissionDate = "2026-10-17T11:59:00Z";
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        account={{ chainId: 1, safe, pages: [page({ rows: [record] })] }}
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    const summaryStart = html.indexOf('data-testid="toggle-activity-summary"');
+    const summary = html.slice(summaryStart, html.indexOf("</a>", summaryStart));
+    expect(summary).toContain("1m ago");
+    expect(summary).not.toContain("Submitted");
+    expect(summary).not.toContain("Pending when imported");
+    expect(summary).toContain('aria-label="Source-reported submission time: 2026-10-17T11:59:00Z"');
+    expect(html).toContain("Pending when imported. This snapshot may be stale or incomplete.");
+    expect(html.indexOf('class="disclosure safe-activity-retention"')).toBeLessThan(
+      html.indexOf('data-testid="safe-activity-pending"'),
+    );
+    expect(html).toContain('data-testid="clear-safe-activity"');
+  });
+
+  it.each([undefined, { kind: "multisig" as const, query: "#7" }])(
+    "keeps History filters initially collapsed and active selection discoverable (%j)",
+    (filter) => {
+      const html = renderToStaticMarkup(
+        <SafeActivity
+          layout="transactions"
+          selectedKind="history"
+          selectedHistoryFilter={filter}
+          onHistoryFilterChange={() => {}}
+          scope={{ chainId: 1, safe }}
+          account={{ chainId: 1, safe, pages: [page({ kind: "history" })] }}
+          busy={false}
+          paused={false}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+        />,
+      );
+      const toggleStart = html.indexOf('data-testid="toggle-history-filter"');
+      const toggle = html.slice(toggleStart, html.indexOf("</button>", toggleStart));
+      expect(toggle).toContain('aria-expanded="false"');
+      expect(toggle).toContain(`aria-pressed="${filter !== undefined}"`);
+      expect(html).not.toContain('data-testid="history-filter"');
+      expect(html).toContain('data-testid="download-observed-history"');
+      expect(html).toContain("not complete account history");
+      expect(html).toContain("Review checks signatures and fresh Safe state");
+    },
+  );
 });

@@ -351,7 +351,7 @@ try {
                 assert.equal(active, 2);
                 if (mode === "clear") {
                   page.on("dialog", (dialog) => void dialog.accept());
-                  await page.getByText("Source and storage", { exact: true }).click();
+                  await page.locator(".safe-activity-retention > summary").click();
                   await page.getByRole("button", { name: "Clear snapshot", exact: true }).click();
                   await row.waitFor({ state: "detached" });
                 } else if (mode === "held-hidden") {

@@ -36,7 +36,6 @@
   grid-column: 1 / -1;
   min-width: 0;
   padding-inline: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
 }
 .safe-activity-details-context {
   padding-bottom: var(--space-2);
@@ -49,9 +48,6 @@
 .safe-activity-meaning .intent-arguments {
   gap: 0;
   margin-block: var(--space-2);
-}
-.safe-activity-meaning .intent-arguments > div + div {
-  border-top: 1px solid var(--border-subtle);
 }
 .safe-activity-details-context code {
   overflow-wrap: anywhere;

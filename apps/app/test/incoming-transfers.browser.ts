@@ -839,6 +839,18 @@ try {
           );
           const before = ledger.length;
           assert.equal(before, 6);
+          assert.equal(await page.getByTestId("history-filter").count(), 0);
+          const filterToggle = page.getByTestId("toggle-history-filter");
+          assert.equal(await filterToggle.getAttribute("aria-expanded"), "false");
+          assert.ok(
+            await filterToggle.evaluate((button) => {
+              const bounds = button.getBoundingClientRect();
+              return bounds.width >= 44 && bounds.height >= 44;
+            }),
+            "History Filter target is 44px",
+          );
+          await filterToggle.focus();
+          await page.keyboard.press("Enter");
           const filter = page.getByTestId("history-filter");
           const recordTypes = filter.getByRole("group", {
             name: "History record type",
@@ -1336,6 +1348,9 @@ try {
           assert.equal(await rows.nth(1).locator("strong").first().innerText(), "Unknown units");
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/collapsed`);
           const beforeExpand = ledger.length;
+          const retentionDisclosure = page.locator(".safe-activity-retention");
+          if ((await retentionDisclosure.getAttribute("open")) === null)
+            await retentionDisclosure.locator(":scope > summary").click();
           await page.getByTestId("incoming-source-details").locator("summary").click();
           await settle(page);
           const expandedVisibility = await Promise.all(
@@ -1377,6 +1392,11 @@ try {
           await page.getByTestId("activity-tab-history").click();
           await settle(page);
           assert.equal(creates, 1, "fresh remount uses the tab cache");
+        }
+        if (unified) {
+          const retentionDisclosure = page.locator(".safe-activity-retention");
+          if ((await retentionDisclosure.getAttribute("open")) === null)
+            await retentionDisclosure.locator(":scope > summary").click();
         }
         const sourceSummary = unified
           ? await page

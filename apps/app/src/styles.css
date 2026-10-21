@@ -558,10 +558,6 @@ summary {
   align-items: baseline;
   gap: var(--space-3);
   padding-block: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
-}
-.facts > div:first-child {
-  border-top: 0;
 }
 .facts dt {
   color: var(--muted);
@@ -2857,7 +2853,6 @@ summary {
   max-width: 1440px;
   margin: 0 auto var(--space-4);
   padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
 }
 .safe-context-bar > .safe-icon {
   grid-area: icon;

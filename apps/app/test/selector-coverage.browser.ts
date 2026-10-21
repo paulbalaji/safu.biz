@@ -422,6 +422,7 @@ try {
                     !new URL(r.url()).searchParams.has("mode"),
                   timeout: 10_000,
                 });
+                await page.getByTestId("toggle-history-filter").click();
                 await page
                   .getByRole("group", { name: "History record type", exact: true })
                   .getByRole("button", { name: "Received", exact: true })
@@ -583,6 +584,9 @@ try {
                 "Details and actor disclosure add no reads",
               );
               const beforeFilter = ledger.length;
+              const filterToggle = page.getByTestId("toggle-history-filter");
+              if ((await filterToggle.getAttribute("aria-expanded")) === "false")
+                await filterToggle.click();
               await page
                 .getByRole("group", { name: "History record type", exact: true })
                 .getByRole("button", { name: "Received", exact: true })

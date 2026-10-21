@@ -168,6 +168,7 @@ function ScopedSafeActivity({
   const selectedKind = routedKind ?? localKind;
   const contacts = useContacts().forChain(scope.chainId);
   const [historyQueryDraft, setHistoryQueryDraft] = useState(selectedHistoryFilter?.query ?? "");
+  const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
   const [historyFilterError, setHistoryFilterError] = useState<string>();
   const [historyExportError, setHistoryExportError] = useState<string>();
   useEffect(() => {
@@ -470,6 +471,115 @@ function ScopedSafeActivity({
       setDownloadError("Could not start the source snapshot download. Please try again.");
     }
   }
+  const historySourcePages = pages
+    .filter((page) => page.kind === "history")
+    .sort((a, b) => a.offset - b.offset);
+  const unfilteredHistoryFeed =
+    layout === "transactions" && !selectedHash
+      ? historyFeed(
+          selectedIncoming ? [] : displayed.filter(({ page }) => page.kind === "history"),
+          incomingRows.filter(
+            (transfer) =>
+              !selectedIncoming ||
+              (incomingKey !== undefined &&
+                matchesIncomingReference(scope, transfer, selectedIncoming)),
+          ),
+          dateNow,
+        )
+      : undefined;
+  const matchingHistoryRecords = new Set(
+    filterHistoryRecords(
+      unfilteredHistoryFeed?.map(({ row }) => row) ?? [],
+      !selectedIncoming ? selectedHistoryFilter : undefined,
+      contacts,
+    ),
+  );
+  const visibleHistoryFeed = unfilteredHistoryFeed?.filter(({ row }) =>
+    matchingHistoryRecords.has(row),
+  );
+  function exportHistory() {
+    try {
+      if (!visibleHistoryFeed) throw new Error("History workspace unavailable");
+      const snapshot = createObservedHistoryExport({
+        scope: { chainId: scope.chainId, safe: scope.safe },
+        filter: selectedHistoryFilter,
+        browserExportedAt: new Date().toISOString(),
+        multisigPages: historySourcePages,
+        multisigLatestAttempt:
+          localPage?.kind === "history" && localPage.status !== "ok" ? localPage : undefined,
+        incomingState,
+        records: visibleHistoryFeed.map(({ row }) => row),
+      });
+      downloadJson(`safu-observed-history-${scope.chainId}-${scope.safe}.json`, snapshot, 0);
+      setHistoryExportError(undefined);
+    } catch {
+      setHistoryExportError("Could not download observed History. Try again.");
+    }
+  }
+  const incomingSourceInDisclosure =
+    hasTabs &&
+    incomingState.kind === "ready" &&
+    incomingState.page.status === "ok" &&
+    !incomingState.stale &&
+    !incomingState.refreshing;
+  const incomingSource =
+    layout === "transactions" && !selectedHash && (incomingTransfers || selectedIncoming) ? (
+      <IncomingTransfersView state={incomingState} scope={scope} currency={currency} hideRows />
+    ) : null;
+  const sourceDisclosure = (
+    <details className="disclosure safe-activity-retention">
+      <summary>Source</summary>
+      <div className="safe-activity-source-content">
+        {selectedKind === "history" && incomingSourceInDisclosure && incomingSource}
+        <p>
+          Stored imports contain multisig proposals and executions from Safe Transaction Service.
+          Incoming transfers are a separate recent source observation and are not retained; module
+          activity is not included.
+        </p>
+        <p>
+          Snapshots may be stale or incomplete. Review checks signatures and fresh Safe state before
+          signing or execution.
+        </p>
+        <p>History exports include shown rows and source coverage, not complete account history.</p>
+        <details className="disclosure safe-activity-import-records">
+          <summary>
+            Import records · {pages.filter((page) => page.status === "ok").length} pages
+          </summary>
+          <ul>
+            {pages
+              .filter((page) => page.status === "ok")
+              .map((page) => (
+                <li
+                  className="safe-activity-source"
+                  data-testid="safe-activity-source"
+                  key={`${page.kind}:${page.offset}`}
+                >
+                  {page.kind === "pending" ? "Queue" : "History"} · offset {page.offset} ·{" "}
+                  <time dateTime={page.retrievedAt}>
+                    {new Date(page.retrievedAt).toLocaleString()}
+                  </time>
+                </li>
+              ))}
+          </ul>
+        </details>
+        <div className="safe-activity-storage-actions">
+          <span>
+            Saved in this browser. Export checked transactions from Review to keep a copy.
+          </span>
+          {(current || localPage) && (
+            <button
+              className="text-button"
+              data-testid="clear-safe-activity"
+              disabled={busy}
+              onClick={onClear}
+            >
+              Clear snapshot
+            </button>
+          )}
+        </div>
+      </div>
+    </details>
+  );
   return (
     <section
       className={`safe-activity${layout === "transactions" ? " safe-activity-transactions" : ""}`}
@@ -539,53 +649,86 @@ function ScopedSafeActivity({
           <code>{selectedHash}</code>
         </div>
       )}
-      {layout === "transactions" && !selectedHash && !selectedIncoming && (
-        <div className="safe-activity-tabs" role="tablist" aria-label="Transaction categories">
-          {(["pending", "history"] as const).map((kind) => (
-            <button
-              key={kind}
-              ref={(button) => {
-                tabs.current[kind] = button;
-              }}
-              id={`${tabsId}-${kind}`}
-              type="button"
-              role="tab"
-              data-testid={`activity-tab-${kind}`}
-              aria-selected={selectedKind === kind}
-              aria-controls={`${tabsId}-panel-${kind}`}
-              tabIndex={selectedKind === kind ? 0 : -1}
-              onClick={() => selectKind(kind)}
-              onKeyDown={(event) => {
-                const next =
-                  event.key === "Home"
-                    ? "pending"
-                    : event.key === "End"
-                      ? "history"
-                      : event.key === "ArrowLeft" || event.key === "ArrowRight"
-                        ? kind === "pending"
-                          ? "history"
-                          : "pending"
-                        : undefined;
-                if (!next) return;
-                event.preventDefault();
-                selectKind(next);
-                tabs.current[next]?.focus();
-              }}
-            >
-              {kind === "pending" ? "Queue" : "History"}
-              <span
-                aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained multisig records`}
+      <div className="safe-activity-toolbar">
+        {layout === "transactions" && !selectedHash && !selectedIncoming && (
+          <div className="safe-activity-tabs" role="tablist" aria-label="Transaction categories">
+            {(["pending", "history"] as const).map((kind) => (
+              <button
+                key={kind}
+                ref={(button) => {
+                  tabs.current[kind] = button;
+                }}
+                id={`${tabsId}-${kind}`}
+                type="button"
+                role="tab"
+                data-testid={`activity-tab-${kind}`}
+                aria-selected={selectedKind === kind}
+                aria-controls={`${tabsId}-panel-${kind}`}
+                tabIndex={selectedKind === kind ? 0 : -1}
+                onClick={() => selectKind(kind)}
+                onKeyDown={(event) => {
+                  const next =
+                    event.key === "Home"
+                      ? "pending"
+                      : event.key === "End"
+                        ? "history"
+                        : event.key === "ArrowLeft" || event.key === "ArrowRight"
+                          ? kind === "pending"
+                            ? "history"
+                            : "pending"
+                          : undefined;
+                  if (!next) return;
+                  event.preventDefault();
+                  selectKind(next);
+                  tabs.current[next]?.focus();
+                }}
               >
-                {displayed.filter((item) => item.page.kind === kind).length}
-              </span>
+                {kind === "pending" ? "Queue" : "History"}
+                <span
+                  aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained multisig records`}
+                >
+                  {displayed.filter((item) => item.page.kind === kind).length}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {hasTabs && selectedKind === "history" && onHistoryFilterChange && (
+          <>
+            <button
+              type="button"
+              className="text-button safe-activity-toolbar-action"
+              data-testid="toggle-history-filter"
+              aria-expanded={historyFilterOpen}
+              aria-controls={`${tabsId}-history-filter`}
+              aria-pressed={selectedHistoryFilter !== undefined}
+              onClick={() => setHistoryFilterOpen((open) => !open)}
+            >
+              Filter
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              className="text-button safe-activity-toolbar-action"
+              data-testid="download-observed-history"
+              aria-label="Download observed History"
+              onClick={exportHistory}
+            >
+              Export
+            </button>
+          </>
+        )}
+        {sourceDisclosure}
+      </div>
+      {hasTabs && selectedKind === "history" && historyExportError && (
+        <p className="inline-error" role="alert" data-testid="history-export-error">
+          {historyExportError}
+        </p>
       )}
       {(["pending", "history"] as const).map((kind) => {
-        const sourcePages = pages
-          .filter((page) => page.kind === kind)
-          .sort((a, b) => a.offset - b.offset);
+        const sourcePages =
+          kind === "history"
+            ? historySourcePages
+            : pages.filter((page) => page.kind === kind).sort((a, b) => a.offset - b.offset);
         const latest = sourcePages.filter((page) => page.status === "ok").at(-1);
         const lastAttempt = sourcePages.at(-1);
         const failure =
@@ -612,30 +755,27 @@ function ScopedSafeActivity({
               : 0,
           );
         const unfilteredFeed =
-          kind === "history" && layout === "transactions" && !selectedHash
-            ? historyFeed(
-                selectedIncoming ? [] : orderedRows,
-                incomingRows.filter(
-                  (transfer) =>
-                    !selectedIncoming ||
-                    (incomingKey !== undefined &&
-                      matchesIncomingReference(scope, transfer, selectedIncoming)),
-                ),
-                dateNow,
-              )
+          kind === "history" && unfilteredHistoryFeed
+            ? unfilteredHistoryFeed
             : orderedRows.map(({ row, page }) => ({
                 row: { kind: "multisig", row, page } satisfies HistoryRecord,
                 group: "",
                 heading: "",
               }));
-        const matchingRecords = new Set(
-          filterHistoryRecords(
-            unfilteredFeed.map(({ row }) => row),
-            kind === "history" && !selectedIncoming ? selectedHistoryFilter : undefined,
-            contacts,
-          ),
-        );
-        const feed = unfilteredFeed.filter(({ row }) => matchingRecords.has(row));
+        const matchingRecords =
+          kind === "history" && unfilteredHistoryFeed
+            ? matchingHistoryRecords
+            : new Set(
+                filterHistoryRecords(
+                  unfilteredFeed.map(({ row }) => row),
+                  kind === "history" && !selectedIncoming ? selectedHistoryFilter : undefined,
+                  contacts,
+                ),
+              );
+        const feed =
+          kind === "history" && visibleHistoryFeed
+            ? visibleHistoryFeed
+            : unfilteredFeed.filter(({ row }) => matchingRecords.has(row));
         const rows = orderedRows;
         const datedRows = feed;
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
@@ -665,21 +805,9 @@ function ScopedSafeActivity({
                     ? "Recent History"
                     : "Recent multisig history"}
               </h3>
-              <span className="quiet-badge">
-                {kind === "pending" ? "Pending when imported" : "Source reports"}
-              </span>
+              {kind === "history" && <span className="quiet-badge">Source reports</span>}
             </div>
-            {kind === "history" &&
-              layout === "transactions" &&
-              !selectedHash &&
-              (incomingTransfers || selectedIncoming) && (
-                <IncomingTransfersView
-                  state={incomingState}
-                  scope={scope}
-                  currency={currency}
-                  hideRows
-                />
-              )}
+            {kind === "history" && !incomingSourceInDisclosure && incomingSource}
             {kind === "history" && selectedIncoming && (
               <>
                 <a
@@ -724,9 +852,11 @@ function ScopedSafeActivity({
             {kind === "history" &&
               selectedKind === "history" &&
               hasTabs &&
-              onHistoryFilterChange && (
+              onHistoryFilterChange &&
+              historyFilterOpen && (
                 <form
                   className="history-filter"
+                  id={`${tabsId}-history-filter`}
                   data-testid="history-filter"
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -792,54 +922,14 @@ function ScopedSafeActivity({
                       Clear
                     </button>
                   )}
-                  <div className="history-filter-export">
-                    <p className="history-filter-count" role="status">
-                      {selectedHistoryFilter
-                        ? `Showing ${feed.length} of ${unfilteredFeed.length} observed records.`
-                        : `${unfilteredFeed.length} observed records.`}
-                    </p>
-                    <button
-                      type="button"
-                      className="text-button"
-                      data-testid="download-observed-history"
-                      aria-label="Download observed History"
-                      onClick={() => {
-                        try {
-                          const snapshot = createObservedHistoryExport({
-                            scope: { chainId: scope.chainId, safe: scope.safe },
-                            filter: selectedHistoryFilter,
-                            browserExportedAt: new Date().toISOString(),
-                            multisigPages: sourcePages,
-                            multisigLatestAttempt:
-                              localPage?.kind === "history" && localPage.status !== "ok"
-                                ? localPage
-                                : undefined,
-                            incomingState,
-                            records: feed.map(({ row }) => row),
-                          });
-                          downloadJson(
-                            `safu-observed-history-${scope.chainId}-${scope.safe}.json`,
-                            snapshot,
-                            0,
-                          );
-                          setHistoryExportError(undefined);
-                        } catch {
-                          setHistoryExportError("Could not download observed History. Try again.");
-                        }
-                      }}
-                    >
-                      Export
-                    </button>
-                    <span>Shown rows and source coverage; not complete account history.</span>
-                  </div>
+                  <p className="history-filter-count" role="status">
+                    {selectedHistoryFilter
+                      ? `Showing ${feed.length} of ${unfilteredFeed.length} observed records.`
+                      : `${unfilteredFeed.length} observed records.`}
+                  </p>
                   {historyFilterError && (
                     <p className="inline-error" role="alert" data-testid="history-filter-error">
                       {historyFilterError}
-                    </p>
-                  )}
-                  {historyExportError && (
-                    <p className="inline-error" role="alert" data-testid="history-export-error">
-                      {historyExportError}
                     </p>
                   )}
                 </form>
@@ -1193,20 +1283,20 @@ function ScopedSafeActivity({
                                     {sourceTime.kind === "future"
                                       ? "Future source date"
                                       : kind === "pending"
-                                        ? submissionAge(sourceTime.iso, dateNow)
+                                        ? submissionAge(sourceTime.iso, dateNow, "compact")
                                         : activityClock.format(sourceTime.milliseconds)}
                                   </time>
                                 )}
                               </span>
-                              <span className="safe-activity-reported-status">
-                                {kind === "pending"
-                                  ? "Pending when imported"
-                                  : row.source.isSuccessful === true
+                              {kind === "history" && (
+                                <span className="safe-activity-reported-status">
+                                  {row.source.isSuccessful === true
                                     ? "Reported success"
                                     : row.source.isSuccessful === false
                                       ? "Reported failure"
                                       : "Reported execution"}
-                              </span>
+                                </span>
+                              )}
                             </span>
                           </>
                         )}
@@ -1378,6 +1468,9 @@ function ScopedSafeActivity({
                     )}
                     <details className="disclosure safe-activity-row-details" hidden={!expanded}>
                       <summary>Source details</summary>
+                      {kind === "pending" && (
+                        <p>Pending when imported. This snapshot may be stale or incomplete.</p>
+                      )}
                       {summary?.qualifiers.map((qualifier, index) => (
                         <p key={index}>{qualifier}</p>
                       ))}
@@ -1478,54 +1571,6 @@ function ScopedSafeActivity({
           </section>
         );
       })}
-      <details className="disclosure safe-activity-retention">
-        <summary>Source and storage</summary>
-        <p>
-          Stored imports contain multisig proposals and executions from Safe Transaction Service.
-          Incoming transfers are a separate recent source observation and are not retained; module
-          activity is not included.
-        </p>
-        <p>
-          Snapshots may be stale or incomplete. Review checks signatures and fresh Safe state before
-          signing or execution.
-        </p>
-        <details className="disclosure safe-activity-import-records">
-          <summary>
-            Import records · {pages.filter((page) => page.status === "ok").length} pages
-          </summary>
-          <ul>
-            {pages
-              .filter((page) => page.status === "ok")
-              .map((page) => (
-                <li
-                  className="safe-activity-source"
-                  data-testid="safe-activity-source"
-                  key={`${page.kind}:${page.offset}`}
-                >
-                  {page.kind === "pending" ? "Queue" : "History"} · offset {page.offset} ·{" "}
-                  <time dateTime={page.retrievedAt}>
-                    {new Date(page.retrievedAt).toLocaleString()}
-                  </time>
-                </li>
-              ))}
-          </ul>
-        </details>
-        <div className="safe-activity-storage-actions">
-          <span>
-            Saved in this browser. Export checked transactions from Review to keep a copy.
-          </span>
-          {(current || localPage) && (
-            <button
-              className="text-button"
-              data-testid="clear-safe-activity"
-              disabled={busy}
-              onClick={onClear}
-            >
-              Clear snapshot
-            </button>
-          )}
-        </div>
-      </details>
     </section>
   );
 }
