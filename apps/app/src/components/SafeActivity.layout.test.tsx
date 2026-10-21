@@ -207,7 +207,7 @@ describe("Safe activity account layouts", () => {
 });
 
 describe("Addressable transaction evidence", () => {
-  it("sorts pending nonces without modifying snapshots or hiding competing proposals", () => {
+  it("sorts active pending nonces without modifying retained older records or hiding competitors", () => {
     const original = page("pending");
     const rows = [makeProposal("1", "12"), makeProposal("2", "6"), ...competing];
     const pages = rows.map((proposal, index) =>
@@ -235,12 +235,13 @@ describe("Addressable transaction evidence", () => {
     );
     const ordered = html.matchAll(/data-proposal-hash="([^"]+)"/g);
     expect([...ordered].map((match) => match[1])).toEqual([
-      rows[1]?.safeTxHash,
       ...competing.map((proposal) => proposal.safeTxHash).sort(),
       rows[0]?.safeTxHash,
     ]);
-    expect(html.match(/data-testid="activity-nonce-position"/g)).toHaveLength(4);
-    expect(html).toContain(">Older nonce</small>");
+    expect(html.match(/data-testid="activity-nonce-position"/g)).toHaveLength(3);
+    expect(html).not.toContain(">Older nonce</small>");
+    expect(html).toContain(`href="/safes/1/${safe}/transactions/${rows[1]?.safeTxHash}"`);
+    expect(html).toContain("Earlier proposal records");
     expect(html).toContain(">Queued</small>");
     expect(html.match(/>Next<\/small>/g)).toHaveLength(2);
     expect(html).toContain("Review checks fresh state");

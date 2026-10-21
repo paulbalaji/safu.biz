@@ -7,7 +7,7 @@ import {
 
 export const INCOMING_TRANSFER_CACHE_LIMITS = Object.freeze({
   scopes: 32,
-  freshMs: 15 * 60_000,
+  freshMs: 60_000,
   failureCooldownMs: 60_000,
   deadlineMs: 30_000,
 });

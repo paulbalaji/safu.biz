@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SafeStateSnapshot } from "@safu/core";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import {
   VisibleQueueRefresh,
   VISIBLE_QUEUE_FRESH_MS,
   recentQueueCheck,
+  VISIBLE_ACTIVITY_REFRESH_MS,
+  watchVisibleActivity,
+  acceptsActivityState,
 } from "../src/visible-queue-refresh.js";
 import {
   SAFE_ACTIVITY_KEY,
@@ -420,4 +424,238 @@ describe("selected visible queue freshness", () => {
     await scheduler.run(scope, f.options);
     expect(f.acquire).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("recurrent selected-account synchronization", () => {
+  it("refreshes history zero at sixty seconds and leaves exact other pages and partial pagination intact", async () => {
+    const f = fixture();
+    const fresh = {
+      ...page("history", now),
+      examined: 2,
+      duplicates: 2,
+      hasMore: true,
+      nextOffset: 2,
+    };
+    f.acquire.mockResolvedValue(fresh);
+    const before = loadSafeActivity(f.storage).accounts[0]?.pages.filter(
+      (p) => p.kind === "pending",
+    );
+    const history = { ...f.options, kind: "history" as const, recurrent: true };
+    await new VisibleQueueRefresh().run(scope, history);
+    const stored = loadSafeActivity(f.storage);
+    expect(stored.accounts[0]?.pages.filter((p) => p.kind === "pending")).toEqual(before);
+    expect(stored.accounts[0]?.pages.find((p) => p.kind === "history")).toEqual(fresh);
+    expect(f.acquire).toHaveBeenCalledOnce();
+    // A new controller/tab must use persisted freshness, not an instance-only cache.
+    await new VisibleQueueRefresh().run(scope, history);
+    expect(f.acquire).toHaveBeenCalledOnce();
+    vi.setSystemTime(now + VISIBLE_ACTIVITY_REFRESH_MS);
+    f.acquire.mockResolvedValue(page("history", now + VISIBLE_ACTIVITY_REFRESH_MS));
+    await new VisibleQueueRefresh().run(scope, { ...history, now: Date.now });
+    expect(f.acquire).toHaveBeenCalledTimes(2);
+  });
+
+  it("persists a history refusal for fifteen minutes without suppressing a pending refresh", async () => {
+    const f = fixture();
+    f.acquire.mockResolvedValue({ ...page("history", now), status: "rate_limited" });
+    const options = { ...f.options, kind: "history" as const, recurrent: true };
+    const before = loadSafeActivity(f.storage).accounts;
+    expect(await new VisibleQueueRefresh().run(scope, options)).toMatchObject({ kind: "failure" });
+    expect(loadSafeActivity(f.storage).accounts).toEqual(before);
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.historyRefresh).toEqual({
+      checkedAt: now,
+      outcome: "rate_limited",
+    });
+    await new VisibleQueueRefresh().run(scope, { ...options, now: () => now + 60_000 });
+    expect(f.acquire).toHaveBeenCalledOnce();
+    f.acquire.mockResolvedValue(page("pending", now));
+    await new VisibleQueueRefresh().run(scope, { ...f.options, recurrent: true });
+    expect(f.acquire).toHaveBeenCalledTimes(2);
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.historyRefresh?.outcome).toBe("rate_limited");
+  });
+
+  it("does not let held history cross a replacement-page fence", async () => {
+    const f = fixture();
+    f.acquire.mockImplementation(async () => {
+      const stored = loadSafeActivity(f.storage);
+      await saveSafeActivityPage(stored.accounts, page("history", now - 1000), {
+        ...f.options,
+        generation: "legacy",
+      });
+      return page("history", now);
+    });
+    const result = await new VisibleQueueRefresh().run(scope, {
+      ...f.options,
+      kind: "history",
+      recurrent: true,
+    });
+    expect(result).toMatchObject({ kind: "page", result: { discarded: "scope" } });
+    expect(
+      loadSafeActivity(f.storage).accounts[0]?.pages.find((p) => p.kind === "history")?.retrievedAt,
+    ).toBe(new Date(now - 1000).toISOString());
+  });
+
+  it("lets navigation resume a cancelled acquisition without imposing a source-refusal cooldown", async () => {
+    const f = fixture();
+    const controller = new VisibleQueueRefresh();
+    f.acquire.mockImplementationOnce(async () => {
+      f.controller.abort();
+      return page("pending", now);
+    });
+    await expect(controller.run(scope, { ...f.options, recurrent: true })).rejects.toThrow();
+    await controller.run(scope, {
+      ...f.options,
+      signal: new AbortController().signal,
+      recurrent: true,
+    });
+    expect(f.acquire).toHaveBeenCalledTimes(2);
+  });
+
+  it("has two idle cycles sixty seconds after settlement, coalesces focus and stops all work on disposal", async () => {
+    vi.useFakeTimers();
+    const focus = new EventTarget();
+    const lifetime = new AbortController();
+    let release: (() => void) | undefined;
+    const run = vi.fn(
+      async () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    watchVisibleActivity(run, lifetime.signal, focus);
+    expect(run).toHaveBeenCalledOnce();
+    focus.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(run).toHaveBeenCalledOnce();
+    release?.();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(run).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(2);
+    release?.();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(run).toHaveBeenCalledTimes(3);
+    lifetime.abort();
+    release?.();
+    focus.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("refresh admission observation and timeout ownership", () => {
+  it("observes the Safe before a held history source and preserves source progress after a failed observation", async () => {
+    const f = fixture();
+    const order: string[] = [];
+    let release: (() => void) | undefined;
+    const onAdmitted = vi.fn(async () => {
+      order.push("safe");
+    });
+    f.acquire.mockImplementationOnce(async () => {
+      order.push("history");
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return page("history", now);
+    });
+    const read = new VisibleQueueRefresh().run(scope, {
+      ...f.options,
+      kind: "history",
+      recurrent: true,
+      onAdmitted,
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(order).toEqual(["safe", "history"]);
+    expect(
+      loadSafeActivity(f.storage).accounts[0]?.pages.find((p) => p.kind === "history")?.retrievedAt,
+    ).not.toBe(new Date(now).toISOString());
+    release?.();
+    await expect(read).resolves.toMatchObject({ kind: "page", result: { persisted: true } });
+    expect(onAdmitted).toHaveBeenCalledOnce();
+  });
+  it("retains the fifteen-minute attempt throttle for deadline aborts", async () => {
+    const f = fixture();
+    const controller = new VisibleQueueRefresh();
+    f.acquire.mockImplementationOnce(async () => {
+      f.controller.abort(new DOMException("Deadline", "TimeoutError"));
+      return page("pending", now);
+    });
+    await expect(controller.run(scope, { ...f.options, recurrent: true })).rejects.toThrow();
+    await controller.run(scope, {
+      ...f.options,
+      signal: new AbortController().signal,
+      recurrent: true,
+    });
+    expect(f.acquire).toHaveBeenCalledOnce();
+  });
+});
+
+it("checks every admission against the latest displayed Safe instead of a captured earlier-cycle state", () => {
+  const initial: SafeStateSnapshot = {
+    ...scope,
+    blockNumber: "80",
+    nonce: "3",
+    version: "1.3.0",
+    owners: [scope.safe],
+    threshold: 1,
+  };
+  const accepted = { ...initial, blockNumber: "100", nonce: "10" };
+  expect(acceptsActivityState(initial, accepted)).toBe(true);
+  const stale = { ...initial, blockNumber: "90", nonce: "3" };
+  expect(acceptsActivityState(initial, stale)).toBe(true); // Why the old captured comparison is insufficient.
+  expect(acceptsActivityState(accepted, stale)).toBe(false);
+  expect(acceptsActivityState(accepted, { ...accepted, chainId: 2 })).toBe(false);
+  expect(acceptsActivityState(undefined, accepted)).toBe(false);
+});
+
+it("allows a fresh admission next cycle after refusing a stale Safe observation without spending a source attempt", async () => {
+  const f = fixture();
+  const controller = new VisibleQueueRefresh();
+  const displayed: SafeStateSnapshot = {
+    ...scope,
+    blockNumber: "100",
+    nonce: "10",
+    version: "1.3.0",
+    owners: [scope.safe],
+    threshold: 1,
+  };
+  const onAdmitted = vi.fn(async () => {
+    if (!acceptsActivityState(displayed, { ...displayed, blockNumber: "90", nonce: "3" }))
+      throw new Error("Stale display observation");
+    return "3";
+  });
+  await expect(
+    controller.run(scope, { ...f.options, recurrent: true, onAdmitted }),
+  ).rejects.toThrow("Stale display observation");
+  expect(f.acquire).not.toHaveBeenCalled();
+  vi.setSystemTime(now + 60_000);
+  onAdmitted.mockImplementationOnce(async () => {
+    const fresh = { ...displayed, blockNumber: "101", nonce: "11" };
+    expect(acceptsActivityState(displayed, fresh)).toBe(true);
+    return fresh.nonce;
+  });
+  f.acquire.mockResolvedValue({ ...page("pending", now + 60_000), nonceFloor: "11" });
+  await expect(
+    controller.run(scope, { ...f.options, now: Date.now, recurrent: true, onAdmitted }),
+  ).resolves.toMatchObject({ kind: "page", result: { persisted: true } });
+  expect(f.acquire).toHaveBeenCalledOnce();
+  expect(f.acquire).toHaveBeenCalledWith(scope, expect.any(AbortSignal), "11");
+});
+
+it("does not reuse an unfiltered normal capture as evidence for a filtered head", async () => {
+  const f = fixture();
+  f.known.mockResolvedValue(page("pending", now));
+  f.acquire.mockResolvedValue({ ...page("pending", now), nonceFloor: "7" });
+  await new VisibleQueueRefresh().run(scope, {
+    ...f.options,
+    recurrent: true,
+    onAdmitted: async () => "7",
+  });
+  expect(f.acquire).toHaveBeenCalledWith(scope, expect.any(AbortSignal), "7");
+  expect(
+    loadSafeActivity(f.storage).accounts[0]?.pages.filter(
+      (p) => p.kind === "pending" && p.offset === 0,
+    ),
+  ).toHaveLength(2);
 });

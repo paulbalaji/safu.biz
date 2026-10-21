@@ -43,6 +43,7 @@ export interface ActivityMutation extends ActivityAccess {
   initialOnly?: boolean;
   /** Exact normalized page zero captured under the per-account refresh lock. */
   refreshPage?: string;
+  refreshKind?: SafeImportQuery["kind"];
 }
 export interface ActivityScopeState extends Scope {
   epoch: ActivityGeneration;
@@ -51,6 +52,7 @@ export interface ActivityScopeState extends Scope {
     checkedAt: number;
     outcome: "unavailable" | "rate_limited" | "auth_required" | "unsupported" | "partial";
   };
+  historyRefresh?: ActivityScopeState["pendingRefresh"];
 }
 export interface SafeActivityAccount extends Scope {
   pages: SafeImportPage[];
@@ -105,7 +107,7 @@ const scopeStatesSchema = z
     "Repeated snapshot automation scope",
   );
 const refreshScopesSchema = z
-  .array(refreshScopeSchema)
+  .array(refreshScopeSchema.extend({ historyRefresh: refreshScopeSchema.shape.pendingRefresh }))
   .max(MAX_SAFE_ACTIVITY_ACCOUNTS)
   .refine(
     (scopes) => new Set(scopes.map(activityScope)).size === scopes.length,
@@ -132,7 +134,8 @@ const storedSchema = z.discriminatedUnion("schemaVersion", [
   }),
 ]);
 export const activityScope = (scope: Scope) => `${scope.chainId}:${scope.safe}`;
-const pageKey = (page: Pick<SafeImportQuery, "kind" | "offset">) => `${page.kind}:${page.offset}`;
+export const activityPageKey = (page: Pick<SafeImportPage, "kind" | "offset" | "nonceFloor">) =>
+  `${page.kind}:${page.offset}:${page.nonceFloor ?? "ordinary"}`;
 
 export class ActivityStorageError extends AppError {
   constructor(
@@ -161,8 +164,13 @@ function grouped(pages: SafeImportPage[]): SafeActivityAccount[] {
       account = { chainId: page.chainId, safe: page.safe, pages: [] };
       accounts.set(key, account);
     }
-    if (account.pages.some((previous) => pageKey(previous) === pageKey(page)))
+    if (account.pages.some((previous) => activityPageKey(previous) === activityPageKey(page)))
       throw new AppError("The saved transaction snapshot contains repeated pages.");
+    if (
+      page.nonceFloor !== undefined &&
+      account.pages.some((previous) => previous.nonceFloor !== undefined)
+    )
+      throw new AppError("Only one filtered pending head can be retained per Safe.");
     account.pages.push(page);
     if (
       account.pages.length > SAFE_IMPORT_LIMITS.pages * 2 ||
@@ -270,12 +278,29 @@ export function safeActivityScopeState(
   );
 }
 export function pendingActivityPage(stored: SafeActivityResult, scope: Scope) {
+  return activityPage(stored, scope, "pending");
+}
+export function activityPage(
+  stored: SafeActivityResult,
+  scope: Scope,
+  kind: SafeImportQuery["kind"],
+) {
   return stored.accounts
     .find((account) => activityScope(account) === activityScope(scope))
-    ?.pages.find((page) => page.kind === "pending" && page.offset === 0);
+    ?.pages.filter((page) => page.kind === kind && page.offset === 0)
+    .toSorted(
+      (left, right) =>
+        Date.parse(right.retrievedAt) - Date.parse(left.retrievedAt) ||
+        Number(left.nonceFloor !== undefined) - Number(right.nonceFloor !== undefined),
+    )[0];
 }
-function checkRefreshPage(stored: SafeActivityResult, scope: Scope, expected: string) {
-  if (JSON.stringify(pendingActivityPage(stored, scope)) !== expected)
+function checkRefreshPage(
+  stored: SafeActivityResult,
+  scope: Scope,
+  expected: string,
+  kind: SafeImportQuery["kind"] = "pending",
+) {
+  if (JSON.stringify(activityPage(stored, scope, kind)) !== expected)
     throw new ActivityStorageError(
       "generation",
       "The imported queue changed. Its late refresh was discarded.",
@@ -289,7 +314,7 @@ export function checkPendingRefreshFence(
   return lockedActivity(options, () => {
     const stored = checkedStore(options, options.generation);
     checkedScope(stored, scope, options.scopeEpoch ?? "legacy");
-    checkRefreshPage(stored, scope, options.refreshPage);
+    checkRefreshPage(stored, scope, options.refreshPage, options.refreshKind);
     const bookmarks = loadSavedSafes(options.storage);
     if (
       bookmarks.warning ||
@@ -306,7 +331,7 @@ export function recordPendingRefreshFailure(
   return lockedActivity(options, () => {
     const stored = checkedStore(options, options.generation);
     checkedScope(stored, scope, options.scopeEpoch ?? "legacy");
-    checkRefreshPage(stored, scope, options.refreshPage);
+    checkRefreshPage(stored, scope, options.refreshPage, options.refreshKind);
     const bookmarks = loadSavedSafes(options.storage);
     if (
       bookmarks.warning ||
@@ -316,7 +341,10 @@ export function recordPendingRefreshFailure(
     const state = safeActivityScopeState(stored, scope);
     const scopes = [
       ...(stored.scopes ?? []).filter((item) => activityScope(item) !== activityScope(scope)),
-      { ...state, pendingRefresh },
+      {
+        ...state,
+        [options.refreshKind === "history" ? "historyRefresh" : "pendingRefresh"]: pendingRefresh,
+      },
     ];
     const saved = serialized(stored.accounts, stored.generation, scopes);
     storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
@@ -462,12 +490,12 @@ export async function saveSafeActivityPage(
           warning: "This Safe's snapshot import changed. Its old page was discarded.",
         };
       if (options.refreshPage !== undefined) {
-        checkRefreshPage(stored, page, options.refreshPage);
-        const previous = pendingActivityPage(stored, page);
+        checkRefreshPage(stored, page, options.refreshPage, options.refreshKind);
+        const previous = activityPage(stored, page, options.refreshKind ?? "pending");
         const retrieved = Date.parse(page.retrievedAt);
         if (
           !previous ||
-          page.kind !== "pending" ||
+          page.kind !== (options.refreshKind ?? "pending") ||
           page.offset !== 0 ||
           page.status !== "ok" ||
           page.rejected !== 0 ||
@@ -501,7 +529,8 @@ export async function saveSafeActivityPage(
           (account) =>
             activityScope(account) === activityScope(page) &&
             account.pages.some(
-              (previous) => pageKey(previous) === pageKey(page) && previous.status === "ok",
+              (previous) =>
+                activityPageKey(previous) === activityPageKey(page) && previous.status === "ok",
             ),
         )
       )
@@ -510,15 +539,20 @@ export async function saveSafeActivityPage(
       const account = next.find((entry) => activityScope(entry) === activityScope(page));
       if (account)
         account.pages = [
-          ...account.pages.filter((previous) => pageKey(previous) !== pageKey(page)),
+          ...account.pages.filter((previous) =>
+            page.nonceFloor !== undefined
+              ? previous.nonceFloor === undefined
+              : activityPageKey(previous) !== activityPageKey(page),
+          ),
           page,
         ];
       else next.push({ chainId: page.chainId, safe: page.safe, pages: [page] });
       const scopes =
-        page.kind === "pending" && page.offset === 0 && page.status === "ok"
+        page.offset === 0 && page.status === "ok"
           ? stored.scopes?.map((state) => {
               if (activityScope(state) !== activityScope(page)) return state;
-              const { pendingRefresh: _refresh, ...rest } = state;
+              const rest = { ...state };
+              delete rest[page.kind === "history" ? "historyRefresh" : "pendingRefresh"];
               return rest;
             })
           : stored.scopes;
@@ -537,7 +571,8 @@ export async function saveSafeActivityPage(
     const current = loadSafeActivity(options.storage);
     if (
       options.refreshPage !== undefined &&
-      JSON.stringify(pendingActivityPage(current, page)) !== options.refreshPage
+      JSON.stringify(activityPage(current, page, options.refreshKind ?? "pending")) !==
+        options.refreshPage
     )
       return {
         ...current,
@@ -754,6 +789,32 @@ export function safeActivityRows(account: SafeActivityAccount | undefined) {
   return [...unique.values()];
 }
 
+/** Display eligibility only. Consumed-nonce source records remain stored and directly reviewable. */
+export function isActivePending(
+  item: { row: SafeImportRow; page: SafeImportPage },
+  currentNonce: string | undefined,
+  head?: SafeImportPage,
+) {
+  return (
+    item.page.kind === "pending" &&
+    !item.row.source.isExecuted &&
+    (currentNonce === undefined ||
+      BigInt(item.row.proposal.transaction.nonce) >= BigInt(currentNonce)) &&
+    !(
+      head?.kind === "pending" &&
+      head.status === "ok" &&
+      head.rejected === 0 &&
+      !head.hasMore &&
+      head.chainId === item.page.chainId &&
+      head.safe === item.page.safe &&
+      Date.parse(head.retrievedAt) <= Date.now() &&
+      Date.parse(item.page.retrievedAt) < Date.parse(head.retrievedAt) &&
+      BigInt(item.row.proposal.transaction.nonce) >= BigInt(head.nonceFloor ?? "0") &&
+      !head.rows.some((row) => row.proposal.safeTxHash === item.row.proposal.safeTxHash)
+    )
+  );
+}
+
 function paceSource(milliseconds: number, signal: AbortSignal) {
   return new Promise<void>((finish, fail) => {
     signal.throwIfAborted();
@@ -786,7 +847,7 @@ export async function readSafeActivityPages(
   if (new Set(queries.map(activityScope)).size > 4)
     throw new AppError("Import transactions for up to 4 Safes at a time.");
   if (
-    new Set(queries.map((query) => `${activityScope(query)}:${pageKey(query)}`)).size !==
+    new Set(queries.map((query) => `${activityScope(query)}:${activityPageKey(query)}`)).size !==
     queries.length
   )
     throw new AppError("Choose distinct pages for this transaction import.");

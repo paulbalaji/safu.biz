@@ -12,6 +12,7 @@ import { assetBalanceLabel } from "../asset-format.js";
 import { IncomingTransferController, type IncomingTransferLoader } from "../incoming-transfers.js";
 import { Icon } from "../Icon.js";
 import { AddressIdentity } from "./AddressIdentity.js";
+import { watchVisibleActivity } from "../visible-queue-refresh.js";
 import "./IncomingTransfers.css";
 
 interface NativeCurrency {
@@ -250,19 +251,20 @@ export function useIncomingTransfers({
   useEffect(() => {
     if (!active || !foreground || !load) return;
     let closed = false;
+    const lifetime = new AbortController();
     const query = { chainId: scope.chainId, safe: scope.safe };
-    const current = controller.current.current(query);
-    setState(
-      current ? { kind: "ready", ...current, refreshing: current.stale } : { kind: "loading" },
-    );
-    void controller.current.read({ chainId: scope.chainId, safe: scope.safe }, load).then(
-      (observation) => {
+    const refresh = async () => {
+      const current = controller.current.current(query);
+      setState(
+        current ? { kind: "ready", ...current, refreshing: current.stale } : { kind: "loading" },
+      );
+      try {
+        const observation = await controller.current.read(query, load);
         if (closed) return;
         if (observation) setState({ kind: "ready", ...observation, refreshing: false });
         else
           setState(current ? { kind: "ready", ...current, refreshing: false } : { kind: "idle" });
-      },
-      () => {
+      } catch {
         if (closed) return;
         const retained = controller.current.current(query);
         setState(
@@ -270,10 +272,13 @@ export function useIncomingTransfers({
             ? { kind: "ready", ...retained, stale: true, refreshing: false }
             : { kind: "error" },
         );
-      },
-    );
+      }
+    };
+    // The shared cache still owns freshness and refusal cooldown; focus never overlaps a read.
+    watchVisibleActivity(refresh, lifetime.signal, window);
     return () => {
       closed = true;
+      lifetime.abort();
       controller.current.cancel();
     };
   }, [active, foreground, load, scope.chainId, scope.safe]);

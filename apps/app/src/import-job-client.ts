@@ -1,6 +1,7 @@
 import {
   IMPORT_JOB_LIMITS,
   importJobScopeSchema,
+  importJobCreateSchema,
   importJobHandleSchema,
   importJobPageResponseSchema,
   importJobTransferResponseSchema,
@@ -279,7 +280,11 @@ export function createImportJobClient(
           if (!matches(result.scope, query) || result.expiresAt !== handle.expiresAt)
             throw new ImportJobClientError();
           if (result.page) {
-            if (result.page.kind !== query.kind || result.page.offset !== query.offset)
+            if (
+              result.page.kind !== query.kind ||
+              result.page.offset !== query.offset ||
+              result.page.nonceFloor !== undefined
+            )
               throw new ImportJobClientError();
             return result.page;
           }
@@ -291,16 +296,24 @@ export function createImportJobClient(
       },
     );
   }
-  async function pageFromHandle(handle: ImportJobHandle, signal: AbortSignal) {
+  async function pageFromHandle(
+    handle: ImportJobHandle,
+    signal: AbortSignal,
+    kind: SafeImportQuery["kind"] = "pending",
+    nonceFloor?: string,
+  ) {
     const result = importJobPageResponseSchema.parse(
-      await request(`/api/import-jobs/${handle.jobId}/pages?kind=pending&offset=0`, signal, {
+      await request(`/api/import-jobs/${handle.jobId}/pages?kind=${kind}&offset=0`, signal, {
         headers: { Authorization: `Bearer ${handle.capability}` },
       }),
     );
     if (
       !matches(result.scope, handle.scope) ||
       result.expiresAt !== handle.expiresAt ||
-      (result.page && (result.page.kind !== "pending" || result.page.offset !== 0))
+      (result.page &&
+        (result.page.kind !== kind ||
+          result.page.offset !== 0 ||
+          result.page.nonceFloor !== nonceFloor))
     )
       throw new ImportJobClientError();
     return result;
@@ -328,9 +341,10 @@ export function createImportJobClient(
   /** One ephemeral capture; never replaces, persists, or cancels the ordinary job reference. */
   async function withEphemeralJob<T>(
     scopeInput: ImportJobScope,
-    purpose: "visible-pending-refresh" | "visible-incoming-transfers",
+    purpose: "visible-pending-refresh" | "visible-history-refresh" | "visible-incoming-transfers",
     parent: AbortSignal,
     read: (handle: ImportJobHandle, signal: AbortSignal) => Promise<T>,
+    nonceFloor?: string,
   ) {
     const scope = importJobScopeSchema.parse(scopeInput);
     const signal = AbortSignal.any([parent, AbortSignal.timeout(30000)]);
@@ -340,7 +354,13 @@ export function createImportJobClient(
     const creating = request("/api/import-jobs", AbortSignal.timeout(5000), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...scope, purpose }),
+      body: JSON.stringify(
+        importJobCreateSchema.parse({
+          ...scope,
+          purpose,
+          ...(nonceFloor !== undefined ? { nonceFloor } : {}),
+        }),
+      ),
     }).then((value) => {
       const handle = importJobHandleSchema.parse(value);
       if (
@@ -360,15 +380,20 @@ export function createImportJobClient(
       await creating.then(remove).catch(() => {});
     }
   }
-  async function refreshPendingPage(scopeInput: ImportJobScope, parent: AbortSignal) {
+  async function refreshPendingPage(
+    scopeInput: ImportJobScope,
+    parent: AbortSignal,
+    kind: SafeImportQuery["kind"] = "pending",
+    nonceFloor?: string,
+  ) {
     return withEphemeralJob(
       scopeInput,
-      "visible-pending-refresh",
+      kind === "pending" ? "visible-pending-refresh" : "visible-history-refresh",
       parent,
       async (handle, signal) => {
         async function poll(attempt: number): Promise<SafeImportPage> {
           if (attempt >= 30) throw new ImportJobClientError();
-          const result = await pageFromHandle(handle, signal);
+          const result = await pageFromHandle(handle, signal, kind, nonceFloor);
           if (result.page) return result.page;
           if (result.state !== "running") throw new ImportJobClientError();
           await wait(signal);
@@ -376,6 +401,7 @@ export function createImportJobClient(
         }
         return await poll(0);
       },
+      nonceFloor,
     );
   }
   async function readIncomingTransferPage(

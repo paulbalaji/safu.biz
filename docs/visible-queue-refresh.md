@@ -1,66 +1,90 @@
-# Automatic queue freshness
+# Selected-account synchronization
 
-This milestone shipped in [PR #84](https://github.com/paulbalaji/safu.biz/pull/84).
-All seven PR and exact-main checks passed; the verified production rollout is
-recorded in [STATE](STATE.md).
-Initial import and continuation already run automatically. Previously, any retained
-page suppressed another automatic import of that kind, so returning to an account
-could show an old pending queue indefinitely.
+The original event-driven pending refresh shipped in [PR #84](https://github.com/paulbalaji/safu.biz/pull/84).
+The current source adds regular selected-account synchronization. Its new browser,
+CI and rollout gates remain pending until recorded in [STATE](STATE.md).
 
-## Behavior
+## Visible account behavior
 
-On entering a saved Safe's Overview or Queue, and on returning either view to the
-foreground, refresh pending page zero when its Safu-assigned retrieval time is
-at least fifteen minutes old. A fresh visit makes no refresh request. This first
-slice has no timer and does not refresh every saved Safe.
+A saved Safe's foreground Overview or transaction list checks pending and multisig
+History page zero sequentially. The next check starts sixty seconds after the
+previous cycle settles; focus and returning to the view can check sooner when
+source freshness permits. Checks do not overlap. Missing-category bootstrap still
+has priority. No saved-account scan runs in the background.
 
-Missing-category initial imports take priority. Exclude History, transaction
-details, Review, other account sections, hidden documents, active dialogs, busy
-wallet/application operations and unreadable or unsaved account state. Navigation,
-hiding, account changes and storage resets abort avoidable work and fence late
-results. Imported timestamps do not establish current nonce or signing readiness.
+Hidden documents, transaction detail/Review routes, other account sections, open
+dialogs, wallet/application work, unreadable storage and unsaved download protection
+pause acquisition. Navigation, hiding, removal and storage resets stop avoidable
+work and fence late writes. Signing and execution keep their independent current
+owner, quorum, hash, nonce, runtime and simulation checks.
 
-The existing private import job is an immutable ten-minute capture. Reading a
-newer cached pending page can reuse it without another upstream request. A stale
-job cannot refresh itself. A separate capability-bound, pending-page-zero-only
-job uses the existing admission and source-start limits, preserving the normal
-job and its explanations. The ephemeral job is deleted after acquisition or
-cancellation. A normal refresh spends one upstream request; only the existing
-bounded recovery from an actual interrupted Durable Object may spend a second.
-Do not reopen the legacy direct-import route in a jobs-enabled deployment.
+An admitted cycle first checks the selected Safe through the existing state API.
+A returned older block or different scope cannot supply the pending nonce floor.
+A failed state read leaves its last observation visible and permits an explicitly
+unfiltered source fallback; it does not establish an active Queue head. Available
+state and pending updates do not wait for a held History read.
 
-## Storage and failure rules
+## Source profiles and pagination
 
-- Use a per-account Web Lock to coordinate cooperating tabs. Recheck freshness
-  while holding it, then fence commit against the original generation, account
-  epoch and exact pending-page-zero serialization.
-- Replace only pending page zero, only with a strictly newer fully parsed `ok`
-  page with no rejected rows. Preserve all history, continuation pages, checked
-  files, signatures, submission evidence and other accounts.
-- Unavailable, rate-limited, unauthorized, unsupported, rejected or partial
-  results retain the old successful page. Record only bounded cooldown metadata
-  in the existing scope record when needed to suppress repeated cross-tab
-  failures. Future or corrupt clocks grant no freshness.
-- An empty successful source page means no proposals in that imported window.
-  It does not prove no pending transactions or cancellation. Keep partial source
-  coverage explicit without a routine explanatory panel.
-- Preserve transient-result/download recovery if a useful result cannot be
-  persisted. Never silently overwrite a peer's newer same-generation page.
+Production background imports use separate capability-bound
+`visible-pending-refresh` and `visible-history-refresh` jobs. Each captures exactly
+one two-row page at offset zero, shares existing admission and source-start limits,
+and never creates archive retention or follows continuations. Pending refresh uses
+`nonce__gte` from the admitted state observation when available. Its parsed page
+records the exact decimal `nonceFloor`; History floors and rows below that floor
+are refused. Ordinary jobs and the legacy direct-import query are unchanged.
+An unfiltered normal-job page cannot stand in for filtered-head evidence.
 
-## Qualification
+The filtered offset belongs to a different source window. It never feeds automatic
+ordinary continuation. The existing Import proposals action restarts an ordinary
+capture at offset zero before its continuation offsets are usable. Source details
+show the filter basis and each observation time. A filtered head remains partial
+coverage even when its source says there is no next filtered page.
 
-Test the exact freshness edge, future clocks, fresh request-free visits,
-same-generation page replacement, remove/re-add and reset races, partial/failure
-preservation, two-tab coalescing, bounded source retries, job deletion and normal
-job preservation. Chromium and WebKit must cover held navigation/hiding, excluded
-routes, rate-limit cooldown and Review/approval-file isolation with exact request
-and wallet ledgers. Existing activity budgets remain intact.
+The selected History view also checks its separate incoming-transfer observation
+on the same settled cadence. Its existing fixed source read covers at most eight
+recent incoming rows, with a sixty-second success cache and failure cooldown.
+It does not capture module activity or establish complete account history.
 
-Periodic polling and cross-device coalescing need a separate measured provider
-budget. [Safe's authentication documentation](https://docs.safe.global/core-api/how-to-use-api-keys),
-checked 2026-10-17, lists unauthenticated exploration limits of two requests per
-second and 5,000 per month. A continuously open fifteen-minute poll alone would
-spend about 2,880 monthly requests before initial imports or additional Safes.
-The authenticated deployment's actual account quota must inform any broader
-cadence; introducing more API keys does not increase an
-[account-level quota](https://docs.safe.global/core-api/api-authentication).
+## Storage, cancellation and failures
+
+Cooperating tabs share the per-account Web Lock. Commits recheck the original
+storage generation, account epoch and exact page serialization. Only a strictly
+newer fully parsed `ok` page without rejected rows can replace its matching head.
+
+An ordinary pending-zero observation and the latest filtered pending-zero
+observation have distinct query identities. Refresh replaces only the previous
+filtered head; ordinary evidence and continuation bytes remain available. The
+existing limits still apply: twenty pages and forty source rows per Safe, thirty-two
+Safes, and a 2 MiB browser store. At capacity, a useful unsaved response follows the
+existing protected download path; earlier records are not silently evicted.
+
+Observed consumed nonces are excluded consistently from the active Queue, its
+count and Overview preview. Same-current-nonce competing hashes remain separate.
+A newer successful pending head with no rejected rows and no next source page
+also excludes older absent hashes from the active Queue within the same scope and
+nonce-floor window. Partial heads, newer records and records below that floor do
+not establish absence. This is current-capture membership, not a claim that a
+proposal was deleted or executed. Original records remain available through
+Source, canonical direct links and export. Indexed outcomes and imported approval
+candidates gain no authority.
+
+Each multisig category retains the existing fifteen-minute refusal/timeout
+backoff. Navigation cancellation does not impose that penalty. A rejected stale
+Safe observation starts no source work and may be checked on the next cycle.
+Incoming retains its sixty-second failure cooldown. Source outages leave earlier
+evidence available; quiet refresh metadata lives in Source. No rejected signing
+request is retried. Upstream `Retry-After` is not retained by the existing import
+schema; no countdown or provider retry promise is implied.
+
+A cycle has a thirty-second observer deadline. Ephemeral creation retains its
+separate five-second deadline so a late capability can still be deleted, using
+bounded cleanup after cancellation. Normal tab job handles and immutable captures
+are preserved. Existing interrupted-job recovery may spend its separately bounded
+second source attempt; ordinary synchronization adds no source retry loop.
+
+A successful active cycle normally spends at most two multisig source-page reads,
+one existing Safe-state HTTP observation, and, only in active History, one incoming
+source-page read. These are selected-consumer bounds under existing admission,
+not a global account quota, provider entitlement, billed CPU measurement or billing
+cap. Browser, Worker, CI and production proof remain separate gates.

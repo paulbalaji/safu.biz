@@ -548,3 +548,100 @@ describe("bounded optional Safe source activity", () => {
     expect(fetcher).toHaveBeenCalledTimes(30);
   });
 });
+
+describe("bounded nonce-filtered visible pending head", () => {
+  it("skips an obsolete prefix with one fixed source GET and records the exact decimal query basis", async () => {
+    const activeProposal = createProposal({
+      chainId: query.chainId,
+      safe: query.safe,
+      transaction: { ...proposal.transaction, nonce: "9007199254740993" },
+    });
+    const active = {
+      ...row(),
+      ...activeProposal.transaction,
+      safeTxHash: activeProposal.safeTxHash,
+    };
+    const obsolete = ["1", "2"].map((value) => {
+      const prior = createProposal({
+        chainId: query.chainId,
+        safe,
+        transaction: { ...proposal.transaction, nonce: "2", value },
+      });
+      return { ...row(), ...prior.transaction, safeTxHash: prior.safeTxHash };
+    });
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (!url.searchParams.has("nonce__gte")) {
+        url.searchParams.set("offset", "2");
+        return Response.json(source(obsolete, 3, url.toString()));
+      }
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        executed: "false",
+        ordering: "nonce,created",
+        trusted: "true",
+        limit: "2",
+        offset: "0",
+        nonce__gte: "9007199254740993",
+      });
+      return Response.json(source([active]));
+    });
+    const unfiltered = await readSafeImportPage({
+      query,
+      retrievedAt: stamp,
+      prefix: "fixture",
+      signal: new AbortController().signal,
+      fetcher,
+    });
+    expect(unfiltered.rows.map(({ proposal: parsed }) => parsed.transaction.nonce)).toEqual([
+      "2",
+      "2",
+    ]);
+    expect(unfiltered.hasMore).toBe(true);
+    expect(
+      unfiltered.rows.some(
+        ({ proposal: parsed }) => parsed.safeTxHash === activeProposal.safeTxHash,
+      ),
+    ).toBe(false);
+    expect(fetcher).toHaveBeenCalledOnce();
+    fetcher.mockClear();
+    const page = await readSafeImportPage({
+      query,
+      nonceFloor: "9007199254740993",
+      retrievedAt: stamp,
+      prefix: "fixture",
+      signal: new AbortController().signal,
+      fetcher,
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(page.status).toBe("ok");
+    expect(page.nonceFloor).toBe("9007199254740993");
+    expect(page.rows.map(({ proposal: parsed }) => parsed.safeTxHash)).toEqual([
+      activeProposal.safeTxHash,
+    ]);
+    expect(page.rows[0]?.proposal.transaction).toEqual(activeProposal.transaction);
+  });
+  it("refuses rows below the requested floor and a continuation that drops the floor", async () => {
+    await Promise.all(
+      [
+        source(),
+        source(
+          [row(), row()],
+          4,
+          `https://api.safe.global/tx-service/fixture/api/v2/safes/${safe}/multisig-transactions/?executed=false&ordering=nonce%2Ccreated&trusted=true&limit=2&offset=2`,
+        ),
+      ].map(async (raw) => {
+        const fetcher = vi.fn<typeof fetch>(async () => Response.json(raw));
+        const page = await readSafeImportPage({
+          query,
+          nonceFloor: "8",
+          retrievedAt: stamp,
+          prefix: "fixture",
+          signal: new AbortController().signal,
+          fetcher,
+        });
+        expect(page).toMatchObject({ status: "unavailable", nonceFloor: "8", rows: [] });
+        expect(fetcher).toHaveBeenCalledOnce();
+      }),
+    );
+  });
+});

@@ -1,5 +1,19 @@
 # Implementation state
 
+Selected-account synchronization is implemented locally and awaiting its new
+browser, exact-head CI and release gates. Foreground Overview and transaction
+lists refresh pending and multisig History heads sequentially, sixty seconds after
+a settled cycle; selected History also refreshes its separate recent incoming
+observation. Existing admission and cancellation bounds remain. Pending heads can
+record an explicit nonce floor from a non-regressing Safe observation, preserving
+ordinary capture evidence and refusing cross-window pagination. Active Queue
+counts and previews exclude observed consumed nonces and older records absent
+from a newer complete source head within its nonce-floor window. Original records
+remain in Source, direct links and export; absence does not establish deletion or
+execution. Source claims grant no authorization. Multisig failure backoff remains
+fifteen minutes; incoming keeps its sixty-second failure cooldown. Coverage remains
+partial. See [synchronization behavior](visible-queue-refresh.md).
+
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 

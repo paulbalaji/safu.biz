@@ -36,11 +36,16 @@ export async function readSafeImportPage(input: {
   fetcher: typeof fetch;
   apiKey?: string;
   retrievedAt: string;
+  nonceFloor?: string;
 }): Promise<SafeImportPage> {
   const query = safeImportQuerySchema.parse(input.query);
   const retrievedAt = input.retrievedAt;
+  const nonceFloor = safeImportPageSchema.shape.nonceFloor.parse(input.nonceFloor);
+  if (nonceFloor !== undefined && (query.kind !== "pending" || query.offset !== 0))
+    throw new Error("A nonce floor requires a pending head observation");
+  const basis = nonceFloor === undefined ? {} : { nonceFloor };
   const empty = (status: Exclude<SafeImportPage["status"], "ok"> = "unavailable") =>
-    emptySafeImportPage(query, status, retrievedAt);
+    safeImportPageSchema.parse({ ...emptySafeImportPage(query, status, retrievedAt), ...basis });
   if (
     input.signal.aborted ||
     !/^[a-z0-9-]{1,40}$/.test(input.prefix) ||
@@ -57,6 +62,7 @@ export async function readSafeImportPage(input: {
     limit: String(SAFE_IMPORT_LIMITS.pageSize),
     offset: String(query.offset),
   }).toString();
+  if (nonceFloor !== undefined) url.searchParams.set("nonce__gte", nonceFloor);
   const headers = new Headers({ Accept: "application/json" });
   if (input.apiKey) headers.set("Authorization", `Bearer ${input.apiKey}`);
   const controller = new AbortController();
@@ -142,7 +148,10 @@ export async function readSafeImportPage(input: {
         return empty();
     }
     controller.signal.throwIfAborted();
-    return normalizeSafeImportPage(raw, query, retrievedAt);
+    return safeImportPageSchema.parse({
+      ...normalizeSafeImportPage(raw, query, retrievedAt),
+      ...basis,
+    });
   }
   try {
     return await Promise.race([read(), cancelled]);

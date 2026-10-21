@@ -203,3 +203,26 @@ it.each(["visible-pending-refresh", "visible-incoming-transfers"])(
     expect(fetcher).toHaveBeenCalledTimes(1);
   },
 );
+
+it("forwards the exact pending floor outside the Safe scope and refuses history floors before creating a job", async () => {
+  const f = fixture();
+  const response = await f.app.request(
+    "/api/import-jobs",
+    start({ ...scope, purpose: "visible-pending-refresh", nonceFloor: "9007199254740993" }),
+    f.env,
+  );
+  expect(response.status).toBe(201);
+  expect(await f.fetcher.mock.calls[0]?.[0].clone().json()).toMatchObject({
+    scope,
+    purpose: "visible-pending-refresh",
+    nonceFloor: "9007199254740993",
+  });
+  const prior = f.namespace.newUniqueId.mock.calls.length;
+  const rejected = await f.app.request(
+    "/api/import-jobs",
+    start({ ...scope, purpose: "visible-history-refresh", nonceFloor: "3" }),
+    f.env,
+  );
+  expect(rejected.status).toBe(400);
+  expect(f.namespace.newUniqueId.mock.calls).toHaveLength(prior);
+});

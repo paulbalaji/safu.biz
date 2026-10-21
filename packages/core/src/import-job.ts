@@ -16,12 +16,19 @@ export type ImportJobScope = z.infer<typeof importJobScopeSchema>;
 /** Omission preserves the ordinary bounded full capture. */
 export const importJobPurposeSchema = z.enum([
   "visible-pending-refresh",
+  "visible-history-refresh",
   "visible-incoming-transfers",
 ]);
 export type ImportJobPurpose = z.infer<typeof importJobPurposeSchema>;
-export const importJobCreateSchema = importJobScopeSchema.extend({
-  purpose: importJobPurposeSchema.optional(),
-});
+export const importJobCreateSchema = importJobScopeSchema
+  .extend({
+    purpose: importJobPurposeSchema.optional(),
+    nonceFloor: safeImportPageSchema.shape.nonceFloor,
+  })
+  .refine(
+    (value) => value.nonceFloor === undefined || value.purpose === "visible-pending-refresh",
+    "A nonce floor requires a visible pending refresh",
+  );
 export const importJobIdSchema = z
   .string()
   .length(64)

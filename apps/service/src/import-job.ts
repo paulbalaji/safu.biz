@@ -44,6 +44,7 @@ type Reason = ImportJobPageResponse["reason"];
 export interface ImportJobRecord {
   scope: ImportJobScope;
   purpose?: ImportJobPurpose | undefined;
+  nonceFloor?: string | undefined;
   capability: string;
   prefix: string;
   expires: number;
@@ -74,15 +75,21 @@ export interface ImportJobStorage extends Values {
   alarm(at: number): Promise<void>;
   clear(): Promise<void>;
 }
-const startSchema = z.strictObject({
-  scope: importJobScopeSchema,
-  purpose: importJobPurposeSchema.optional(),
-  capability: importJobCapabilitySchema,
-  prefix: z
-    .string()
-    .max(40)
-    .regex(/^[a-z0-9-]{1,40}$/),
-});
+const startSchema = z
+  .strictObject({
+    scope: importJobScopeSchema,
+    purpose: importJobPurposeSchema.optional(),
+    nonceFloor: safeImportPageSchema.shape.nonceFloor,
+    capability: importJobCapabilitySchema,
+    prefix: z
+      .string()
+      .max(40)
+      .regex(/^[a-z0-9-]{1,40}$/),
+  })
+  .refine(
+    (value) => value.nonceFloor === undefined || value.purpose === "visible-pending-refresh",
+    "A nonce floor requires a visible pending refresh",
+  );
 const encoder = new TextEncoder();
 const RECORD_BYTES = IMPORT_JOB_LIMITS.storedBytes - 8192;
 const size = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
@@ -211,7 +218,8 @@ export class ImportJobController {
               previous.capability !== start.capability ||
               !sameScope(previous.scope, start.scope) ||
               previous.prefix !== start.prefix ||
-              previous.purpose !== start.purpose
+              previous.purpose !== start.purpose ||
+              previous.nonceFloor !== start.nonceFloor
             )
               return undefined;
             return previous;
@@ -225,12 +233,14 @@ export class ImportJobController {
             queue:
               start.purpose === "visible-pending-refresh"
                 ? [{ kind: "pending", offset: 0 }]
-                : start.purpose === "visible-incoming-transfers"
-                  ? [{ kind: "incoming-transfers" }]
-                  : [
-                      { kind: "pending", offset: 0 },
-                      { kind: "history", offset: 0 },
-                    ],
+                : start.purpose === "visible-history-refresh"
+                  ? [{ kind: "history", offset: 0 }]
+                  : start.purpose === "visible-incoming-transfers"
+                    ? [{ kind: "incoming-transfers" }]
+                    : [
+                        { kind: "pending", offset: 0 },
+                        { kind: "history", offset: 0 },
+                      ],
             pages: [],
             explanations: [],
             nextStart: this.now(),
@@ -463,6 +473,7 @@ export class ImportJobController {
         : safeImportPageSchema.parse(
             await readSafeImportPage({
               query: { ...leased.scope, ...next },
+              ...(leased.nonceFloor !== undefined ? { nonceFloor: leased.nonceFloor } : {}),
               prefix: leased.prefix,
               signal: controller.signal,
               fetcher: this.fetcher,
@@ -513,6 +524,7 @@ export class ImportJobController {
         if (
           page.schemaVersion === "safu.safe-import.v1" &&
           latest.purpose !== "visible-pending-refresh" &&
+          latest.purpose !== "visible-history-refresh" &&
           page.status === "ok" &&
           page.nextOffset !== null &&
           page.offset < (IMPORT_JOB_LIMITS.pagesPerKind - 1) * 2

@@ -4,6 +4,7 @@ import {
   type ActivityGeneration,
   type ActivityScopeState,
   type SafeActivityAccount,
+  activityPage,
 } from "./safe-activity.js";
 import type { RecordedQueueRefreshFailure } from "./visible-queue-refresh.js";
 
@@ -39,13 +40,17 @@ export function summarizePendingPreview(input: {
         )
         .slice(0, SAFE_IMPORT_LIMITS.pages)
     : [];
-  const successful = pages.filter((page) => page.status === "ok");
+  const zero =
+    matching && account ? activityPage({ accounts: [account] }, account, "pending") : undefined;
+  // The existing ten ordinary windows can coexist with one filtered head.
+  // Include that exact head in display clocks without expanding continuation traversal.
+  const clockPages = zero && !pages.includes(zero) ? [...pages, zero] : pages;
+  const successful = clockPages.filter((page) => page.status === "ok");
   const ordered = [...successful].sort(
     (a, b) => Date.parse(a.retrievedAt) - Date.parse(b.retrievedAt),
   );
   const oldest = ordered[0];
   const newest = ordered.at(-1);
-  const zero = pages.find((page) => page.offset === 0);
   const state =
     input.state?.chainId === scope.chainId && input.state.safe === scope.safe
       ? input.state
@@ -68,10 +73,10 @@ export function summarizePendingPreview(input: {
     failure.checkedAt >= Date.parse(zero.retrievedAt)
       ? failure
       : undefined;
-  const byOffset = new Map(pages.map((page) => [page.offset, page]));
+  const byOffset = new Map([...ordered].map((page) => [page.offset, page]));
   const visited = new Set<number>();
   let offset: number | null = 0;
-  let partial = pages.length === 0;
+  let partial = pages.length === 0 || zero?.nonceFloor !== undefined;
   while (offset !== null && visited.size < SAFE_IMPORT_LIMITS.pages) {
     const page = byOffset.get(offset);
     if (!page || page.status !== "ok") {

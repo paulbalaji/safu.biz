@@ -89,6 +89,25 @@ describe("pending preview source display", () => {
     ).toMatchObject({ age: "18m ago", mixed: true, snapshotAt: oldest.retrievedAt });
     expect(summary([page({ kind: "history" })]).hasSnapshot).toBe(false);
   });
+  it("includes the additional filtered head in clocks within the existing twenty-page store", () => {
+    const ordinary = Array.from({ length: 10 }, (_, index) => page({ offset: index * 2 }));
+    const history = Array.from({ length: 9 }, (_, index) =>
+      page({ kind: "history", offset: index * 2 }),
+    );
+    const head = safeImportPageSchema.parse({ ...page({ at: now }), nonceFloor: "7" });
+    const pages = [...ordinary, ...history, head];
+    const before = JSON.stringify(pages);
+    expect(pages).toHaveLength(20);
+    expect(summary(pages)).toMatchObject({
+      hasSnapshot: true,
+      snapshotAt: ordinary[0]?.retrievedAt,
+      age: "8m ago",
+      mixed: true,
+      partial: true,
+      sourceLabel: "Partial source import",
+    });
+    expect(JSON.stringify(pages)).toBe(before);
+  });
   it("does not borrow another account's snapshot or refresh status", () => {
     expect(summary(undefined, { scope: { ...scope, chainId: 10 } }).hasSnapshot).toBe(false);
     expect(

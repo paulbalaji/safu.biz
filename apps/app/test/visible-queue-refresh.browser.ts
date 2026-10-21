@@ -125,7 +125,32 @@ const modes = [
   "jobs",
   "jobs-failure",
   "review-isolation",
+  "regular-sync",
 ] as const;
+// Existing account boot plus one admitted Safe observation and each allowed page-zero read.
+const expectedReads = {
+  overview: 7,
+  foreground: 9,
+  dialog: 9,
+  "wallet-dialog": 9,
+  "held-wallet-dialog": 6,
+  hidden: 3,
+  queue: 6,
+  fresh: 4,
+  history: 6,
+  details: 3,
+  settings: 3,
+  "held-navigation": 6,
+  "held-hidden": 6,
+  "peer-replace": 7,
+  "two-tabs": 10,
+  "rate-limited": 7,
+  partial: 7,
+  jobs: 11,
+  "jobs-failure": 7,
+  "review-isolation": 5,
+  "regular-sync": 30,
+};
 async function settle(page: Page) {
   await page.evaluate(
     () =>
@@ -135,10 +160,30 @@ async function settle(page: Page) {
 async function readPage(page: Page) {
   return page.evaluate((key) => {
     const value = JSON.parse(localStorage.getItem(key) ?? "null");
-    return value.pages.find(
-      (entry: { kind: string; offset: number }) => entry.kind === "pending" && entry.offset === 0,
-    );
+    return value.pages
+      .filter(
+        (entry: { kind: string; offset: number }) => entry.kind === "pending" && entry.offset === 0,
+      )
+      .sort(
+        (left: SafeImportPage, right: SafeImportPage) =>
+          Date.parse(right.retrievedAt) - Date.parse(left.retrievedAt),
+      )[0];
   }, activityKey);
+}
+async function waitForStoredPage(page: Page, expectedPage: SafeImportPage) {
+  await page.waitForFunction(
+    ({ key, expected }) => {
+      const stored = JSON.parse(localStorage.getItem(key) ?? "null");
+      return stored?.pages.some(
+        (item: SafeImportPage) =>
+          item.kind === expected.kind &&
+          item.offset === 0 &&
+          JSON.stringify(item) === JSON.stringify(expected),
+      );
+    },
+    { key: activityKey, expected: expectedPage },
+    { polling: 50, timeout: 10000 },
+  );
 }
 const memoryObservation = startCiMemoryObservation();
 try {
@@ -164,6 +209,26 @@ try {
           external: string[] = [],
           wallet: unknown[] = [];
         let refreshReads = 0;
+        let historyReads = 0;
+        let safeReads = 0;
+        let sourceTime = now;
+        let observedNonce = "7";
+        let historyHeld: Route | undefined;
+        let historyReady: (() => void) | undefined;
+        let jobCreates = 0;
+        const activeHandles = new Map<
+          string,
+          { kind: "pending" | "history"; page: SafeImportPage }
+        >();
+        const refreshKinds: ("pending" | "history")[] = [];
+        const requestedFloors: string[] = [];
+        const regularChecks: {
+          phase: string;
+          requests: number;
+          activeNonce: string;
+          pendingAt: string;
+          historyAt: string;
+        }[] = [];
         let held: Route | undefined;
         let heldPage: "primary" | "peer" | undefined;
         let refreshPeer: Page | undefined;
@@ -174,10 +239,18 @@ try {
           mode === "review-isolation" ||
           mode === "foreground" ||
           mode === "dialog" ||
-          mode === "wallet-dialog";
+          mode === "wallet-dialog" ||
+          mode === "regular-sync";
         const initial = pageZero(fresh);
-        const next = safeImportPageSchema.parse(
-          mode === "rate-limited"
+        const jobs = mode === "jobs" || mode === "jobs-failure" || mode === "regular-sync";
+        // The two-tab scenario isolates its original pending lock ownership;
+        // regular-sync below covers both categories in one serial cycle.
+        const initialHistory = {
+          ...history,
+          retrievedAt: mode === "two-tabs" ? new Date(now).toISOString() : initial.retrievedAt,
+        };
+        const next = safeImportPageSchema.parse({
+          ...(mode === "rate-limited"
             ? { ...pageZero(true), status: "rate_limited", rows: [], examined: 0 }
             : mode === "partial"
               ? { ...pageZero(true), rows: [], examined: 1, rejected: 1 }
@@ -190,15 +263,41 @@ try {
                   ).toISOString(),
                   rows: [],
                   examined: 0,
-                },
-        );
-        const jobs = mode === "jobs" || mode === "jobs-failure";
+                }),
+          ...(jobs ? { nonceFloor: "7" } : {}),
+        });
+        const nextHistory = safeImportPageSchema.parse({
+          ...history,
+          retrievedAt: next.retrievedAt,
+        });
+        const regularPending = () =>
+          safeImportPageSchema.parse({
+            ...pageZero(true),
+            nonceFloor: observedNonce,
+            retrievedAt: new Date(sourceTime).toISOString(),
+            rows: [
+              {
+                ...row,
+                proposal: createProposal({
+                  ...scope,
+                  transaction: { ...proposal.transaction, nonce: observedNonce },
+                }),
+              },
+            ],
+            examined: 1,
+          });
+        const regularHistory = () =>
+          safeImportPageSchema.parse({
+            ...history,
+            retrievedAt: new Date(sourceTime).toISOString(),
+          });
         const handle = {
           jobId: "aa".repeat(32),
           capability: "a0dd0792-fd54-4215-bd1f-a3955725883c",
           scope,
           expiresAt: new Date(now + 600000).toISOString(),
         };
+        const historyHandle = { ...handle, jobId: "bb".repeat(32) };
         await context.exposeFunction("unexpectedRefreshWallet", (value: unknown) => {
           wallet.push(value);
           throw new Error("No wallet");
@@ -237,7 +336,7 @@ try {
               schemaVersion: "safu.safe-activity.v3",
               generation: "legacy",
               scopes: [],
-              pages: [initial, history],
+              pages: [initial, initialHistory],
             },
             account: scope,
             fixtureOrigin: origin,
@@ -265,8 +364,7 @@ try {
           const legacyReads = ledger.filter((entry) => entry.path !== "/api/safe-extensions");
           const settingsReads = ledger.filter((entry) => entry.path === "/api/safe-extensions");
           assert.ok(
-            legacyReads.length <=
-              (mode === "two-tabs" ? 14 : mode === "review-isolation" ? 12 : 10),
+            legacyReads.length <= expectedReads[mode],
             `${engine}/${mode}: bounded API count`,
           );
           assert.ok(settingsReads.length <= 1, `${engine}/${mode}: bounded Settings reads`);
@@ -287,12 +385,20 @@ try {
           const state = {
             ...scope,
             version: "1.5.0",
-            blockNumber: "1",
+            blockNumber: mode === "regular-sync" ? observedNonce : "1",
             owners: [owner],
             threshold: 1,
-            nonce: "7",
+            nonce: observedNonce,
           };
-          if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+          if (url.pathname === "/api/safe") {
+            assert.equal(request.method(), "GET");
+            assert.deepEqual(Object.fromEntries(url.searchParams), {
+              chainId: "1",
+              safe: scope.safe,
+            });
+            safeReads++;
+            return route.fulfill({ json: state });
+          }
           if (url.pathname === "/api/safe-extensions") {
             assert.equal(request.method(), "GET");
             return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
@@ -311,45 +417,99 @@ try {
           if (url.pathname === "/api/import-jobs") {
             assert.equal(jobs, true);
             assert.equal(request.method(), "POST");
+            assert.equal(url.search, "");
+            const body: unknown = request.postDataJSON();
+            assert.ok(body && typeof body === "object" && "purpose" in body);
+            assert.ok(
+              body.purpose === "visible-pending-refresh" ||
+                body.purpose === "visible-history-refresh",
+            );
+            const kind = body.purpose === "visible-pending-refresh" ? "pending" : "history";
             assert.deepEqual(request.postDataJSON(), {
               ...scope,
-              purpose: "visible-pending-refresh",
+              purpose: body.purpose,
+              ...(kind === "pending" ? { nonceFloor: observedNonce } : {}),
             });
-            refreshReads++;
+            if (kind === "pending") requestedFloors.push(observedNonce);
+            refreshKinds.push(kind);
+            if (kind === "pending") refreshReads++;
+            else historyReads++;
             if (mode === "jobs-failure")
               return route.fulfill({ status: 503, json: { error: "unavailable" } });
-            return route.fulfill({ status: 201, json: handle });
+            jobCreates++;
+            const selectedHandle =
+              mode === "regular-sync"
+                ? { ...handle, jobId: String(jobCreates).padStart(64, "0") }
+                : kind === "pending"
+                  ? handle
+                  : historyHandle;
+            activeHandles.set(selectedHandle.jobId, {
+              kind,
+              page:
+                mode === "regular-sync"
+                  ? kind === "pending"
+                    ? regularPending()
+                    : regularHistory()
+                  : kind === "pending"
+                    ? next
+                    : nextHistory,
+            });
+            return route.fulfill({ status: 201, json: selectedHandle });
           }
           if (url.pathname.startsWith("/api/import-jobs/")) {
             assert.equal(jobs, true);
+            const id = url.pathname.split("/")[3];
+            assert.ok(id);
+            const selected = activeHandles.get(id);
+            assert.ok(
+              selected,
+              "Only a currently created ephemeral capability may be read or deleted",
+            );
+            const { kind, page } = selected;
             assert.equal(request.headers().authorization, `Bearer ${handle.capability}`);
             if (request.method() === "DELETE") {
-              assert.equal(url.pathname, `/api/import-jobs/${handle.jobId}`);
+              assert.equal(url.pathname, `/api/import-jobs/${id}`);
+              assert.equal(url.search, "");
+              activeHandles.delete(id);
               return route.fulfill({ status: 204 });
             }
+            assert.equal(request.method(), "GET");
             assert.equal(
               url.pathname + url.search,
-              `/api/import-jobs/${handle.jobId}/pages?kind=pending&offset=0`,
+              `/api/import-jobs/${id}/pages?kind=${kind}&offset=0`,
             );
+            if (mode === "regular-sync" && kind === "history" && historyReads === 2) {
+              assert.equal(historyHeld, undefined);
+              historyHeld = route;
+              historyReady?.();
+              return;
+            }
             return route.fulfill({
               json: {
                 schemaVersion: "safu.import-job.v1",
                 scope,
                 state: "complete",
                 expiresAt: handle.expiresAt,
-                page: next,
+                page,
               },
             });
           }
           if (url.pathname === "/api/safe-import") {
             assert.equal(jobs, false);
             assert.equal(request.method(), "GET");
+            const kind = url.searchParams.get("kind");
+            assert.ok(kind === "pending" || kind === "history");
             assert.deepEqual(Object.fromEntries(url.searchParams), {
               chainId: "1",
               safe: scope.safe,
-              kind: "pending",
+              kind,
               offset: "0",
             });
+            refreshKinds.push(kind);
+            if (kind === "history") {
+              historyReads++;
+              return route.fulfill({ json: nextHistory });
+            }
             const requestPage = pageRoles.get(request.frame().page());
             assert.ok(requestPage, `${engine}/${mode}: refresh belongs to a controlled page`);
             if (
@@ -405,8 +565,16 @@ try {
           if (mode === "wallet-dialog") await tab.getByTestId("connect-wallet").click();
           assert.equal(refreshReads, 0);
           await tab.clock.fastForward(900000);
+          if (mode === "foreground") {
+            await waitForStoredPage(tab, next);
+            await waitForStoredPage(tab, nextHistory);
+          }
           await settle(tab);
-          assert.equal(refreshReads, 0, "Elapsed time alone never polls the source");
+          assert.equal(
+            refreshReads,
+            mode === "foreground" ? 1 : 0,
+            "Idle visible accounts refresh, while an open dialog still blocks source work",
+          );
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {
               configurable: true,
@@ -440,9 +608,199 @@ try {
           else
             await tab.getByRole("button", { name: "Close new transaction", exact: true }).click();
         }
-        if (
-          ["fresh", "hidden", "history", "details", "settings", "review-isolation"].includes(mode)
-        ) {
+        if (mode === "regular-sync") {
+          assert.equal(refreshReads, 0);
+          assert.equal(historyReads, 0);
+          assert.equal(safeReads, 1);
+          // Advance the original context clock only after each observed render
+          // and committed snapshot; no reload or wall-clock sleep drives either cycle.
+          const checkpoint = async (phase: string) => {
+            const pending = regularPending();
+            const historyPage = regularHistory();
+            const active = pending.rows[0];
+            assert.ok(active);
+            await waitForStoredPage(tab, pending);
+            await waitForStoredPage(tab, historyPage);
+            await tab.waitForFunction(
+              ({ hash }) =>
+                document.querySelectorAll(".overview-pending-row").length === 1 &&
+                document
+                  .querySelector(".overview-pending-row")
+                  ?.getAttribute("href")
+                  ?.endsWith(hash) &&
+                document.querySelector(".overview-pending-state")?.textContent === "Next" &&
+                document.querySelector("#overview-pending-heading .badge")?.textContent === "1",
+              { hash: active.proposal.safeTxHash },
+              { polling: 50, timeout: 10000 },
+            );
+            assert.deepEqual(await readPage(tab), pending);
+            assert.deepEqual(
+              await tab.evaluate((key) => {
+                const stored = JSON.parse(localStorage.getItem(key) ?? "null");
+                return stored.pages.find(
+                  (entry: SafeImportPage) =>
+                    entry.kind === "pending" &&
+                    entry.offset === 0 &&
+                    entry.nonceFloor === undefined,
+                );
+              }, activityKey),
+              initial,
+              "The original ordinary page zero remains exact beside the newer filtered head",
+            );
+            assert.equal(
+              await tab.evaluate(() => sessionStorage.getItem("safu.import-job-handles.v1")),
+              null,
+            );
+            regularChecks.push({
+              phase,
+              requests: ledger.length,
+              activeNonce: observedNonce,
+              pendingAt: pending.retrievedAt,
+              historyAt: historyPage.retrievedAt,
+            });
+          };
+          observedNonce = "8";
+          sourceTime = (await tab.evaluate(() => Date.now())) + 60000;
+          await tab.clock.fastForward(60000);
+          await checkpoint("idle-cycle-1");
+          assert.equal(
+            ledger.length,
+            11,
+            "Initial four reads plus one Safe and two disposable page-zero captures",
+          );
+          observedNonce = "9";
+          sourceTime = (await tab.evaluate(() => Date.now())) + 60000;
+          await tab.clock.fastForward(60000);
+          const secondActive = regularPending().rows[0];
+          assert.ok(secondActive);
+          await tab.waitForFunction(
+            ({ hash }) =>
+              document.querySelector(".overview-pending-row")?.getAttribute("href")?.endsWith(hash),
+            { hash: secondActive.proposal.safeTxHash },
+            { polling: 50, timeout: 10000 },
+          );
+          if (!historyHeld)
+            await new Promise<void>((finish, reject) => {
+              const deadline = setTimeout(
+                () => reject(new Error("History did not enter its held response")),
+                10000,
+              );
+              historyReady = () => {
+                clearTimeout(deadline);
+                finish();
+              };
+            });
+          assert.ok(
+            historyHeld,
+            "Second cycle holds History only after the new nonce is displayed",
+          );
+          assert.equal(safeReads, 3, "One current Safe observation for each admitted cycle");
+          assert.equal(await tab.locator(".overview-pending-row").count(), 1);
+          await historyHeld.fulfill({
+            json: {
+              schemaVersion: "safu.import-job.v1",
+              scope,
+              state: "complete",
+              expiresAt: handle.expiresAt,
+              page: regularHistory(),
+            },
+          });
+          await checkpoint("idle-cycle-2-held-history");
+          assert.equal(ledger.length, 18);
+          await tab.evaluate(() => {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => "hidden",
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          });
+          await settle(tab);
+          const hiddenReads = ledger.length;
+          await tab.clock.fastForward(120000);
+          assert.equal(ledger.length, hiddenReads, "Hidden account starts no source or Safe reads");
+          observedNonce = "10";
+          sourceTime = await tab.evaluate(() => Date.now());
+          await tab.evaluate(() => {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => "visible",
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          });
+          await checkpoint("hidden-resume");
+          assert.equal(
+            ledger.length,
+            27,
+            "Resume has the existing two asset reads plus one seven-request cycle",
+          );
+          await tab.getByTestId("account-transactions-nav").click();
+          await tab.waitForFunction(
+            () => document.querySelectorAll('[data-testid="safe-activity-row"]').length === 1,
+            undefined,
+            { polling: 50, timeout: 10000 },
+          );
+          await tab.locator(".safe-activity-retention > summary").click();
+          await tab.getByText("Earlier proposal records", { exact: true }).click();
+          const earlier = tab.locator(
+            `.safe-activity-source-content a[href$="${proposal.safeTxHash}"]`,
+          );
+          assert.equal(await earlier.count(), 1);
+          assert.ok((await earlier.innerText()).includes("#7"));
+          const href = await earlier.getAttribute("href");
+          assert.equal(href, `${base}/transactions/${proposal.safeTxHash}`);
+          assert.equal(ledger.length, 27, "Opening Source does not start source work");
+          await tab.goto(origin + href);
+          await tab.getByTestId("open-imported-proposal").waitFor();
+          assert.equal(await tab.getByTestId("safe-activity-row").count(), 1);
+          assert.ok((await tab.getByTestId("safe-activity-row").innerText()).includes("#7"));
+          assert.deepEqual(await readPage(tab), regularPending());
+          assert.equal(
+            safeReads,
+            5,
+            "Initial, three admitted cycles and the explicit direct-link navigation",
+          );
+          assert.deepEqual(refreshKinds, [
+            "pending",
+            "history",
+            "pending",
+            "history",
+            "pending",
+            "history",
+          ]);
+          assert.equal(jobCreates, 6);
+          assert.deepEqual(requestedFloors, ["8", "9", "10"]);
+          assert.equal(aborted, 0);
+          assert.equal(
+            activeHandles.size,
+            0,
+            "Every disposable capture is deleted, including held History",
+          );
+          assert.deepEqual(
+            ledger
+              .filter((entry) => entry.path.startsWith("/api/import-jobs"))
+              .map((entry) => entry.method),
+            [
+              "POST",
+              "GET",
+              "DELETE",
+              "POST",
+              "GET",
+              "DELETE",
+              "POST",
+              "GET",
+              "DELETE",
+              "POST",
+              "GET",
+              "DELETE",
+              "POST",
+              "GET",
+              "DELETE",
+              "POST",
+              "GET",
+              "DELETE",
+            ],
+          );
+        } else if (["fresh", "hidden", "details", "settings", "review-isolation"].includes(mode)) {
           assert.equal(refreshReads, 0);
           if (mode === "review-isolation") {
             await tab.getByTestId("open-imported-proposal").click();
@@ -633,12 +991,17 @@ try {
             `${engine}/${mode}: exactly one refresh ${JSON.stringify(ledger)}`,
           );
         } else {
-          await tab.waitForFunction(
-            ({ key }) =>
-              JSON.parse(localStorage.getItem(key) ?? "null").schemaVersion ===
-              "safu.safe-activity.v4",
-            { key: activityKey },
-          );
+          if (mode === "jobs-failure")
+            await tab.waitForFunction(
+              ({ key }) =>
+                JSON.parse(localStorage.getItem(key) ?? "null").scopes.some(
+                  (state: { pendingRefresh?: unknown; historyRefresh?: unknown }) =>
+                    state.pendingRefresh && state.historyRefresh,
+                ),
+              { key: activityKey },
+              { polling: 50, timeout: 10000 },
+            );
+          else await waitForStoredPage(tab, nextHistory);
           assert.equal(
             refreshReads,
             1,
@@ -660,34 +1023,14 @@ try {
               ledger
                 .filter((entry) => entry.path.startsWith("/api/import-jobs"))
                 .map((entry) => entry.method),
-              mode === "jobs-failure" ? ["POST"] : ["POST", "GET", "DELETE"],
+              mode === "jobs-failure"
+                ? ["POST", "POST"]
+                : ["POST", "GET", "DELETE", "POST", "GET", "DELETE"],
             );
         }
         assert.deepEqual(wallet, []);
         assert.deepEqual(external, []);
         assert.deepEqual(errors, []);
-        const expectedReads = {
-          overview: 5,
-          foreground: 7,
-          dialog: 7,
-          "wallet-dialog": 7,
-          "held-wallet-dialog": 5,
-          hidden: 3,
-          queue: 4,
-          fresh: 4,
-          history: 3,
-          details: 3,
-          settings: 3,
-          "held-navigation": 5,
-          "held-hidden": 5,
-          "peer-replace": 6,
-          "two-tabs": 9,
-          "rate-limited": 5,
-          partial: 5,
-          jobs: 7,
-          "jobs-failure": 5,
-          "review-isolation": 5,
-        };
         assert.equal(
           ledger.filter((entry) => entry.path !== "/api/safe-extensions").length,
           expectedReads[mode],
@@ -703,7 +1046,80 @@ try {
             ledger.map((entry) => entry.path),
             ["/api/chains", "/api/safe", "/api/balance"],
           );
-        reports.push({ engine, mode, ledger, refreshReads, aborted });
+        const noRefresh = ["fresh", "hidden", "details", "settings", "review-isolation"].includes(
+          mode,
+        );
+        const pendingOnly = [
+          "held-navigation",
+          "held-hidden",
+          "held-wallet-dialog",
+          "peer-replace",
+          "two-tabs",
+        ].includes(mode);
+        assert.equal(
+          safeReads,
+          mode === "regular-sync" ? 5 : mode === "two-tabs" ? 3 : noRefresh ? 1 : 2,
+        );
+        assert.equal(historyReads, mode === "regular-sync" ? 3 : noRefresh || pendingOnly ? 0 : 1);
+        if (mode !== "regular-sync")
+          assert.deepEqual(
+            refreshKinds,
+            noRefresh ? [] : pendingOnly ? ["pending"] : ["pending", "history"],
+          );
+        const expectedLedger: string[] = [];
+        const add = (path: string, count: number, method = "GET") => {
+          for (let index = 0; index < count; index++) expectedLedger.push(`${method} ${path}`);
+        };
+        add(
+          "/api/chains",
+          ["peer-replace", "two-tabs", "review-isolation", "regular-sync"].includes(mode) ? 2 : 1,
+        );
+        add("/api/safe", mode === "regular-sync" ? 5 : mode === "two-tabs" ? 3 : noRefresh ? 1 : 2);
+        add(
+          "/api/balance",
+          mode === "regular-sync"
+            ? 3
+            : ["foreground", "dialog", "wallet-dialog", "two-tabs"].includes(mode)
+              ? 2
+              : 1,
+        );
+        add(
+          "/api/token-discovery",
+          ["queue", "history", "details", "settings", "hidden", "review-isolation"].includes(mode)
+            ? 0
+            : ["foreground", "dialog", "wallet-dialog", "two-tabs", "regular-sync"].includes(mode)
+              ? 2
+              : 1,
+        );
+        if (mode === "review-isolation") add("/api/proposal/inspect", 1, "POST");
+        if (mode === "settings" || mode === "held-navigation") add("/api/safe-extensions", 1);
+        if (jobs) {
+          add("/api/import-jobs", mode === "regular-sync" ? 6 : 2, "POST");
+          if (mode !== "jobs-failure")
+            for (const id of mode === "regular-sync"
+              ? Array.from({ length: 6 }, (_, index) => String(index + 1).padStart(64, "0"))
+              : [handle.jobId, historyHandle.jobId]) {
+              add(`/api/import-jobs/${id}/pages`, 1);
+              add(`/api/import-jobs/${id}`, 1, "DELETE");
+            }
+        } else if (!noRefresh) add("/api/safe-import", pendingOnly ? 1 : 2);
+        assert.deepEqual(
+          ledger.map((entry) => `${entry.method} ${entry.path}`).sort(),
+          expectedLedger.sort(),
+          `${engine}/${mode}: exact method/path multiset; ordered arrival ledger retained`,
+        );
+        reports.push({
+          engine,
+          mode,
+          ledger,
+          refreshReads,
+          historyReads,
+          safeReads,
+          refreshKinds,
+          requestedFloors,
+          aborted,
+          ...(regularChecks.length ? { regularChecks } : {}),
+        });
         await memoryObservation.mark(`${engine}/${mode}:end`);
         await context.close();
         await memoryObservation.mark(`${engine}/${mode}:context-closed`);
@@ -713,9 +1129,17 @@ try {
       await memoryObservation.mark(`${engine}:browser-closed`);
     }
   }, Promise.resolve());
+  assert.equal(reports.length, modes.length * 2);
+  const text = JSON.stringify(reports);
+  assert.ok(
+    Buffer.byteLength(text) <= 60 * 1024,
+    "Result leaves room in the existing 64KiB stdout bound",
+  );
   const report = process.env.SAFU_VISIBLE_REFRESH_REPORT;
-  if (report) await writeFile(report, JSON.stringify(reports, null, 2) + "\n");
-  console.log(JSON.stringify(reports));
+  const formatted = JSON.stringify(reports, null, 2) + "\n";
+  assert.ok(Buffer.byteLength(formatted) <= 512 * 1024, "Bounded native report");
+  if (report) await writeFile(report, formatted);
+  console.log(text);
 } finally {
   try {
     await new Promise<void>((done) => server.close(() => done()));

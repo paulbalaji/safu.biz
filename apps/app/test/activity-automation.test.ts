@@ -219,3 +219,27 @@ describe("bounded scroll continuation", () => {
     ).toBeUndefined();
   });
 });
+
+describe("nonce-filtered head cursor isolation", () => {
+  it("never sends a filtered next offset to the ordinary capture, and resumes after explicit ordinary import", () => {
+    const ordinary = sourcePage({ kind: "pending", rejected: 0, duplicates: 2 });
+    const filtered = sourcePage({
+      kind: "pending",
+      nonceFloor: "7",
+      rejected: 0,
+      duplicates: 2,
+      retrievedAt: "2026-10-17T00:00:00Z",
+    });
+    const account = { ...scope, pages: [ordinary, filtered] };
+    expect(automaticContinuationQuery(scope, "pending", account, stored())).toBeUndefined();
+    const resumed = { ...ordinary, retrievedAt: filtered.retrievedAt };
+    expect(
+      automaticContinuationQuery(
+        scope,
+        "pending",
+        { ...scope, pages: [filtered, resumed] },
+        stored(),
+      ),
+    ).toEqual({ ...scope, kind: "pending", offset: 2 });
+  });
+});
