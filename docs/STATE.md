@@ -3,6 +3,24 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+Account glyphs now use six seeded footprints: two diagonal pairs and four
+three-cell layouts, with 16-unit tiles and four-unit gutters. Every layout spans
+both grid axes. Chain/address seeding, theme-derived color and translucent surfaces
+remain; rendering adds no requests. Five unit tests pass, including 512 bounded
+renders. The original four tests are preserved.
+
+Local isolated rendering passed Chromium/WebKit at DPR 1/2, dark/light and
+30/32/36/48px. Twelve synthetic sample rows contain ten distinct identities;
+each context checks 192 SVGs. All four contexts made zero requests and reported
+zero errors. Four captures totalled 1,999,980 bytes; the owner exited naturally
+in 2.935 seconds with its process group gone and source/output/tool pins stable.
+Root and independent visual review accepted the six-family design. The earlier
+ten-layout candidate passed its technical checks but was visually rejected for
+edge-hugging pairs; its source and captures remain preserved. This qualifies
+isolated component rendering, not full-App integration, installed behavior,
+production delivery or universal perceptual uniqueness. Required CI and rollout
+remain pending for this glyph change.
+
 CI-only PR #129 merged as `09fa014` with all sixteen PR/main checks passing
 without retries in 281/291 seconds. Aggregate runner work was 2,635/2,684 seconds,
 versus the preceding unchanged-allocation main's 287-second span and 2,647 runner
@@ -304,8 +322,13 @@ workspace passed at 9.036 seconds but increased total tests from 61.941 to
 sample observed two visible CPUs with one default Vitest worker per workspace.
 CI now limits concurrent workspace tasks to two. These samples support
 that bounded allocation choice, not a general speedup, billing reduction or
-attribution of the timeout cause. Fresh integrated required CI remains necessary;
-no case deadline, quota or validation boundary changed. See [CI evidence](ci.md).
+attribution of the timeout cause. PR #151 merged as
+`1265eeb439dab7dc23aea19086e69e7437584d7e`; all sixteen PR and exact-main
+checks passed without retries. PR/main spans were 297/279 seconds, with
+2,742/2,660 summed job seconds. These are ordinary CI timestamps, not billing
+or a matched speedup comparison. No case deadline, quota or validation boundary
+changed. Runtime deployment remains separate and native coordination stays off.
+See [CI evidence](ci.md).
 A separate local Worker external-HTTP campaign completed 18 real rate windows
 in 1,026.879 seconds without clock offsets, rate resets or direct SQL seeding.
 It acknowledged 511 writes, retaining 256 records across two Safes, thirty
