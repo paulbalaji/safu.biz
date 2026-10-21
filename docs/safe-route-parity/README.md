@@ -27,12 +27,13 @@ owner lists, threshold, Setup, Security and Contacts. Some references retain
 loaders, blocked artwork or provider errors. The upstream Remove owner fixture
 renders Add owners even in a fresh context, so it remains a failed reference.
 Capturing a header, gate or skeleton never closes the corresponding workflow.
-The current private reference atlas contains 319 captures, preserving earlier
-failed and visually rejected states alongside useful references. Coverage remains
-incomplete: 42 of 68 page cards and 46 of 67 workflow cards have any reference;
-only 29 and 40 respectively have meaningful or partial content references.
-These counts include the two unreleased page additions and do not award complete
-workflow or signing acceptance. Settled Contacts and History-filter dialogs add
+The current private reference atlas contains 403 captures, preserving failed,
+gated, blank and visually rejected states alongside useful references. Coverage
+remains incomplete: 42 of 68 page cards have any reference and 29 have meaningful
+or partial state references; 54 of 67 workflow cards have any reference and 49 have
+meaningful or partial state references. These counts include the two unreleased
+page additions and describe reference availability, not complete workflows,
+hosted-version attestation, signing or authorization acceptance. Settled Contacts and History-filter dialogs add
 interaction references; provider, wallet and fixture gates remain explicit.
 Full-page capture, remaining dialogs, mobile/themes and paired Safu improvements
 remain active work. Reference images and upstream implementation stay outside

@@ -49,20 +49,35 @@ Existing pending items keep their scope.
       using explicitly labelled pinned local upstream fixtures for gated states.
       Retain loaders, refused requests and incomplete captures as failed evidence.
 
-- [ ] Deliver the aligned Contacts presentation. Desktop name/address/action
-      columns and mobile stacking retain the original CRUD, picker and storage
-      behavior. Matched local baseline/final-candidate runs each passed six
-      Chromium/WebKit contexts, twelve captures and exactly the same 78 ordered
-      synthetic API requests. The first candidate's redundant mobile gap was
-      visually rejected and corrected without weakening existing checks.
-      Source review and full build/check passed; CI, merge, rollout and installed
-      rendering remain required.
+- [x] Deliver the aligned Contacts presentation. PR #156 passed all sixteen
+      PR/exact-main checks and shipped in the combined PR #158 App release.
+      Desktop name/address/action columns and mobile stacking retain CRUD, picker
+      and storage behavior. Matched local runs preserved 78 ordered synthetic API
+      calls. Installed Chromium/WebKit passed six contexts and twelve captures in
+      24.573 seconds. The earlier mobile gap and failed installed adapter remain
+      preserved; their correction does not establish real-provider completeness.
 
-- [ ] Simplify transaction and History presentation. Collapse uncommon filters
-      behind understated controls, remove repetitive summary copy and unnecessary
-      decorative dividers, and retain accessible source, freshness and export
-      details. Check the wider app for the same clutter. Qualify keyboard/mobile
-      behavior and existing filter/export/refusal semantics before delivery.
+- [x] Simplify transaction and History presentation. PR #157 passed all sixteen
+      PR/exact-main checks and shipped in the combined PR #158 App release.
+      Quieter filters, source-age copy and decorative rules retain source,
+      freshness, export, independent expansion and refusal behavior. Scoped local
+      and installed synthetic checks passed; broader app simplification and whole
+      workflow parity remain open.
+
+- [x] Update the pinned security dependency/tool closure. PR #158 passed all
+      sixteen PR/exact-main checks and deployed with protected/static/retained and
+      disabled-route readbacks. Node 26.12.1/pnpm 12.14.0, narrowly scoped fixes,
+      compiler equivalence and unchanged quality scope/findings were reviewed.
+      Audit zero is a recorded package result, not comprehensive security proof;
+      managed Node 24's exact patch level remains unknown. The original concurrent
+      local timeout remains preserved. Activation, privacy and cost gates stay open.
+
+- [ ] Deliver the marketing refresh. App typography and a calmer palette retain
+      simple code-native examples and explicit planned-publication boundaries.
+      Local static Chromium/WebKit rendering passed four routes at 1280/390 px,
+      sixteen captures, native keyboard focus, 44 px targets and overflow checks.
+      Earlier focus/adapter failures remain preserved. This light-theme candidate
+      still needs CI, merge, deployment and live static readback; it is not deployed.
 
 ## Current backend priorities
 

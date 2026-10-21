@@ -59,8 +59,8 @@ import Icon from "../components/Icon.astro";
           proposal format.
         </h2>
         <p class="roadmap-stage-copy">
-          The local prototype packages proposals and owner signatures for exchange. Onchain
-          publication comes next.
+          The app reviews Safe activity and packages proposals and owner signatures for exchange.
+          Public onchain coordination is a separate next step.
         </p>
         <div class="roadmap-stage-content">
           <ul class="roadmap-transfer-list" aria-label="Local proposal foundation">
@@ -102,7 +102,9 @@ import Icon from "../components/Icon.astro";
             </li>
           </ul>
         </div>
-        <p class="roadmap-stage-foot">Local prototype. No onchain proposal store yet.</p>
+        <p class="roadmap-stage-foot">
+          Browser and CLI tools are available. Public onchain coordination is not yet enabled.
+        </p>
       </article>
 
       <article class="roadmap-stage roadmap-stage-research" aria-labelledby="research-title">
@@ -159,7 +161,8 @@ import Icon from "../components/Icon.astro";
           </div>
         </div>
         <p class="roadmap-stage-foot">
-          Design and research. The onchain format and publication model remain open.
+          Local publication and reconstruction prototypes. Public rollout and independent recovery
+          remain open.
         </p>
       </article>
 
@@ -288,6 +291,7 @@ import Icon from "../components/Icon.astro";
     max-width: none;
   }
   .roadmap-route {
+    border-radius: var(--radius-panel);
     position: relative;
     padding: 24px;
     border: 1px solid var(--line);
@@ -347,6 +351,7 @@ import Icon from "../components/Icon.astro";
     row-gap: 0;
   }
   .roadmap-stage {
+    border-radius: var(--radius-panel);
     flex-direction: column;
     min-width: 0;
     padding: 27px 25px 23px;
@@ -362,7 +367,7 @@ import Icon from "../components/Icon.astro";
     padding-top: 25px;
   }
   .roadmap-stage-research {
-    background: #e8eadd;
+    background: var(--wash);
   }
   .roadmap-stage-future {
     border-style: dashed;
@@ -462,9 +467,10 @@ import Icon from "../components/Icon.astro";
     font-size: 10px;
   }
   .roadmap-review-sketch {
+    border-radius: var(--radius-control);
     padding: 18px 15px;
     border: 1px solid #c9cebb;
-    background: #f4f3eb;
+    background: var(--paper);
   }
   .roadmap-sketch-label {
     font-family: var(--mono);
@@ -523,7 +529,7 @@ import Icon from "../components/Icon.astro";
   .roadmap-sketch-owners span:last-child {
     padding: 9px 10px;
     border: 1px solid var(--line);
-    background: #fffef8;
+    background: var(--surface);
   }
   .roadmap-research-note {
     display: flex;
