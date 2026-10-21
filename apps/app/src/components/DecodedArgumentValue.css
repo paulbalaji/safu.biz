@@ -36,6 +36,11 @@ pre.decoded-argument-value:focus-visible {
 .decoded-argument-disclosure {
   min-width: 0;
 }
+/* Huge exact values remain selectable in a bounded keyboard-focusable region. */
+.decoded-argument-disclosure > pre.decoded-argument-value {
+  max-height: 24rem;
+  overflow: auto;
+}
 /* Inline value disclosure: compact value first, trailing chevron. */
 .decoded-argument-disclosure > summary {
   display: flex;

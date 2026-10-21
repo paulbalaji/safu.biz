@@ -39,6 +39,8 @@ export type TransactionIntentKind =
   | "upgrade_proxy_setup"
   | "timelock_schedule"
   | "timelock_execute"
+  | "timelock_schedule_batch"
+  | "timelock_execute_batch"
   | "timelock_cancel"
   | "token_transfer"
   | "token_approval"
@@ -201,6 +203,22 @@ const administrativeDefinitions = [
     ),
   },
   {
+    kind: "timelock_schedule_batch",
+    title: "Request timelock batch scheduling",
+    standard: "TimelockController",
+    abi: parseAbiItem(
+      "function scheduleBatch(address[] targets, uint256[] values, bytes[] payloads, bytes32 predecessor, bytes32 salt, uint256 delay)",
+    ),
+  },
+  {
+    kind: "timelock_execute_batch",
+    title: "Request timelock batch execution",
+    standard: "TimelockController",
+    abi: parseAbiItem(
+      "function executeBatch(address[] targets, uint256[] values, bytes[] payloads, bytes32 predecessor, bytes32 salt)",
+    ),
+  },
+  {
     kind: "timelock_cancel",
     title: "Request timelock cancellation",
     standard: "TimelockController",
@@ -219,18 +237,63 @@ const administrativeCandidates = administrativeDefinitions.map((definition) => (
   signature: toFunctionSignature(definition.abi),
 }));
 
-function adminArgument(value: unknown): string | boolean {
+function adminArgument(value: unknown): DecodedArgument["value"] {
+  if (Array.isArray(value) && value.length <= DECODING_LIMITS.array)
+    return value.map((entry: unknown) => {
+      if (typeof entry === "bigint") return entry.toString();
+      if (typeof entry === "string") return entry;
+      throw new Error("Unsupported administrative array argument");
+    });
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "string" || typeof value === "boolean") return value;
   throw new Error("Unsupported administrative argument");
 }
 
-// Each supported administrative ABI has at most one dynamic bytes parameter.
+// Validate all three canonical array tails before any dynamic ABI decoding allocates.
+// Offsets/counts stay bigint until bounded by the existing byte/array limits.
+function timelockBatchEncodingFits(data: Hex, head: number): boolean {
+  const bytes = (data.length - 10) / 2;
+  const word = (at: number) => {
+    if (at < 0 || at + 32 > bytes) throw new Error("Truncated timelock array");
+    return BigInt("0x" + data.slice(10 + at * 2, 74 + at * 2));
+  };
+  try {
+    if (word(0) !== BigInt(head)) return false;
+    const count = word(head);
+    if (count > BigInt(DECODING_LIMITS.array)) return false;
+    const length = Number(count);
+    const values = head + 32 + length * 32;
+    const payloads = values + 32 + length * 32;
+    if (
+      word(32) !== BigInt(values) ||
+      word(values) !== count ||
+      word(64) !== BigInt(payloads) ||
+      word(payloads) !== count
+    )
+      return false;
+    const base = payloads + 32;
+    let cursor = base + length * 32;
+    for (let index = 0; index < length; index++) {
+      if (word(base + index * 32) !== BigInt(cursor - base)) return false;
+      const size = word(cursor);
+      if (size > BigInt(bytes - cursor - 32)) return false;
+      cursor += 32 + Number(((size + 31n) / 32n) * 32n);
+      if (cursor > bytes) return false;
+    }
+    return cursor === bytes;
+  } catch {
+    return false;
+  }
+}
+
+// Other supported administrative ABIs have at most one dynamic bytes parameter.
 // Bound its complete canonical tail before viem can allocate or decode it.
 function administrativeEncodingFits(data: Hex, abi: AbiFunction): boolean {
   const bytes = (data.length - 2) / 2;
   const head = abi.inputs.length * 32;
   if (bytes > DECODING_LIMITS.bytes || bytes < 4 + head) return false;
+  if (abi.name === "scheduleBatch" || abi.name === "executeBatch")
+    return timelockBatchEncodingFits(data, head);
   const dynamicIndex = abi.inputs.findIndex((input) => input.type === "bytes");
   if (dynamicIndex === -1) return bytes === 4 + head;
   const word = (offset: number) => BigInt(`0x${data.slice(10 + offset * 2, 74 + offset * 2)}`);
@@ -339,15 +402,19 @@ function action(call: CallExplanation): TransactionIntentAction {
           "Empty setup bytes do not establish identical behavior across upgrade interface versions.",
         );
     }
-    if (admin.kind === "timelock_schedule")
+    if (admin.kind === "timelock_schedule" || admin.kind === "timelock_schedule_batch")
       qualifiers.push(
         "Scheduling requests a future operation; it does not execute the encoded payload. Delay is a duration in seconds, not an execution timestamp.",
       );
-    if (admin.kind === "timelock_execute")
+    if (admin.kind === "timelock_execute" || admin.kind === "timelock_execute_batch")
       qualifiers.push(
         call.operation === 1
           ? "Safe DELEGATECALL does not establish ordinary timelock execution. Readiness, predecessor completion, permissions, funding and execution effects are unverified."
           : "Requests the encoded CALL from the timelock context. Readiness, predecessor completion, permissions, funding and execution effects are unverified.",
+      );
+    if (admin.kind === "timelock_schedule_batch" || admin.kind === "timelock_execute_batch")
+      qualifiers.push(
+        "Targets, values and opaque payloads are paired by array index in encoded order. These are timelock-context CALL requests, not immediate Safe calls; payloads are not expanded or verified.",
       );
     if (admin.kind === "timelock_cancel")
       qualifiers.push(
@@ -383,16 +450,20 @@ function action(call: CallExplanation): TransactionIntentAction {
   )
     qualifiers.push("Maximum ERC-20 allowance or ERC-721 token ID; token standard is ambiguous.");
   const malformedAdmin =
-    call.status !== "incomplete" &&
-    !admin &&
-    administrativeCandidates.some((definition) => definition.selector === call.selector);
+    call.status !== "incomplete" && !admin
+      ? administrativeCandidates.find((definition) => definition.selector === call.selector)
+      : undefined;
   const issues = call.issues
     .filter((issue) => !admin || issue.code !== "unknown_selector")
     .map((issue) => ({ ...issue }));
   if (malformedAdmin)
     issues.push({
       code: "malformed_admin_calldata",
-      message: "The complete calldata is not a canonical encoding of the administrative candidate.",
+      message:
+        malformedAdmin.kind === "timelock_schedule_batch" ||
+        malformedAdmin.kind === "timelock_execute_batch"
+          ? "Timelock batch interpretation is unavailable for malformed or over-budget arrays; original calldata is retained."
+          : "The complete calldata is not a canonical encoding of the administrative candidate.",
     });
   return {
     path: [...call.path],

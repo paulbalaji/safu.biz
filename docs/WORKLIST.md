@@ -39,6 +39,10 @@ production-completion claim.
       admission controls passed. Original external upload timing, client-disconnect
       propagation, full-store/retained-confirmation cost, billed CPU, production
       resource/activation and actual compatibility-consumer gates remain open.
+      PR #142 passed all sixteen PR/exact-main checks without retries and deployed
+      as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained
+      data/expiry passed live readback; protected storage/settings were preserved.
+      Native routes return the disabled refusal and production logging stays off.
 
 - [ ] Extend the existing import-job/capture owner with versioned optional
       enrichment and explicit reanalysis. Preserve original source and canonical
@@ -1196,6 +1200,11 @@ the 24 browser cases now include zero, dust and large native balances.
       ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
+      The local bounded timelock-batch candidate passed independent compiler-byte
+      oracles and 24 Chromium/WebKit Details-to-Review flows, including maximum
+      payload selection and keyboard scrolling. Original CI cases remain intact;
+      CI/release gates and the other protocol families remain open. See
+      [batch interpretation](timelock-batch-interpretation.md).
 - [ ] Extend the released unsigned-draft and quorum execution previews with
       decision-useful revert reasons, provider-qualified asset changes and bounded
       call traces. Existing simulation is already available before signatures;

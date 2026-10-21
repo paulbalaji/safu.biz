@@ -18,7 +18,27 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #140](https://github.com/paulbalaji/safu.biz/pull/140):
+The latest rollout is [PR #142](https://github.com/paulbalaji/safu.biz/pull/142):
+main `0366669bb6d2179283c06b6c9b1625ebec309638`, tree
+`0d2e744ce43ec3183b4f1c9acca9d6866d569da1`, App Worker
+`3fa87a59-1a97-46fa-b7bf-87a1c04f345c` at 100%. The native proposal and
+confirmation implementation ships disabled, with no native namespace, key,
+scope or activation flag. Both public origins return its closed disabled refusal.
+
+All sixteen PR/exact-main checks passed on their first attempts, spanning
+517/281 seconds across checks and 2,949/2,654 summed attempt-duration seconds.
+The main workflow span was 285 seconds; these are not billed CPU or an established
+CI speedup. The exact merged tree matches the reviewed candidate. Immutable output
+checks covered 61 Worker files, 123 core files and 57 App files. All App bytes
+match the preceding release: 114 live GETs across both origins returned the exact
+2,901,944 bytes. Protected readback preserved all three storage namespace identities,
+250-ms CPU configuration and private provider binding. Two retained GETs preserved
+the original capture, observation and fixed expiry without renewal. Observability,
+logs and traces remain disabled; the configured invocation-log flag is separately
+true. Marketing was not redeployed. This is dormant-code delivery and continuity
+proof, not native activation, production cost or compatibility acceptance.
+
+The preceding rollout is [PR #140](https://github.com/paulbalaji/safu.biz/pull/140):
 main `11b50698e386bf8db58c4cd1425b2926bd660b35`, tree
 `9100d0e407f57adac3b718cf8b0f8b2407588daa`, App Worker
 `30e216a2-90cf-475d-82c2-79adc2a343e9` at 100%.
