@@ -486,6 +486,54 @@ describe("configured native HTTP consumer", () => {
     expect(f.alarms.set).not.toHaveBeenCalled();
     f.database.afterStatement = undefined;
   });
+  it("recovers a failed rate-table initialization on the same controller without resetting storage", async () => {
+    const f = fixture();
+    const execute = f.database.sql.exec;
+    let failures = 0;
+    f.database.sql.exec = (query, ...bindings) => {
+      if (failures === 0 && query.startsWith("CREATE TABLE IF NOT EXISTS native_http_rate")) {
+        failures++;
+        throw new Error("Synthetic rate-table initialization failure");
+      }
+      return execute(query, ...bindings);
+    };
+
+    const failed = await f.direct();
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({
+      error: { code: "native_unavailable", message: "Native coordination request failed." },
+    });
+    expect(
+      f.database.connection
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='native_http_rate'")
+        .get(),
+    ).toBeUndefined();
+    const originalMeta = f.database.connection
+      .prepare("SELECT revision,records,bytes,scopes FROM native_coordination_meta WHERE id=1")
+      .get();
+    expect(originalMeta).toEqual({ revision: 0, records: 0, bytes: 0, scopes: 0 });
+
+    const recovered = await f.direct();
+    expect(recovered.status).toBe(200);
+    expect(nativeCoordinationListSchema.parse(await recovered.json())).toMatchObject({
+      count: 0,
+      results: [],
+      scope,
+    });
+    expect(
+      f.database.connection
+        .prepare("SELECT revision,records,bytes,scopes FROM native_coordination_meta WHERE id=1")
+        .get(),
+    ).toEqual(originalMeta);
+    expect(
+      f.database.connection.prepare("SELECT start,count FROM native_http_rate WHERE id=1").get(),
+    ).toEqual({ start: f.time.now, count: 1 });
+    expect(failures).toBe(1);
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(f.alarms.get).not.toHaveBeenCalled();
+    expect(f.alarms.set).not.toHaveBeenCalled();
+    expect(f.alarms.delete).not.toHaveBeenCalled();
+  });
   it("holds two abandoned body work slots until cancellation actually settles", async () => {
     const f = fixture(),
       releases: (() => void)[] = [];

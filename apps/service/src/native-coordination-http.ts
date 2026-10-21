@@ -198,10 +198,11 @@ export class NativeCoordinationController {
   ) {}
   private storage() {
     if (!this.store) {
-      this.store = nativeCoordinationStore(this.database, this.options);
+      const store = nativeCoordinationStore(this.database, this.options);
       this.database.sql.exec(
         "CREATE TABLE IF NOT EXISTS native_http_rate (id INTEGER PRIMARY KEY CHECK(id=1), start INTEGER NOT NULL, count INTEGER NOT NULL)",
       );
+      this.store = store;
     }
     return this.store;
   }
