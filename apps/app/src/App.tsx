@@ -5491,8 +5491,10 @@ export function App() {
                                       "Partial value · more assets may be available"
                                     ) : portfolio.coverage === "unavailable" ? (
                                       "Partial value · asset discovery unavailable"
-                                    ) : (
+                                    ) : portfolio.missingAssets > 0 ? (
                                       `Partial value · ${portfolio.missingAssets} ${portfolio.missingAssets === 1 ? "asset" : "assets"} not valued`
+                                    ) : (
+                                      "Partial value"
                                     )
                                   ) : portfolio.cents !== undefined ? (
                                     "Indicative USD value of observed holdings"
@@ -5502,8 +5504,17 @@ export function App() {
                                     "More assets may be available"
                                   ) : portfolio.coverage === "unavailable" ? (
                                     "Asset discovery unavailable"
+                                  ) : portfolio.excludedAssets > 0 ? (
+                                    "Portfolio value incomplete"
                                   ) : (
                                     "Current prices or balances are unavailable"
+                                  )}
+                                  {portfolio.excludedAssets > 0 && (
+                                    <span data-testid="portfolio-excluded-assets">
+                                      {" · "}
+                                      {portfolio.excludedAssets} hidden{" "}
+                                      {portfolio.excludedAssets === 1 ? "asset" : "assets"} excluded
+                                    </span>
                                   )}
                                 </p>
                                 <div className="overview-portfolio-actions">

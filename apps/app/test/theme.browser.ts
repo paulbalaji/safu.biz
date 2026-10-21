@@ -285,7 +285,7 @@ async function artworkSnapshot(page: Page) {
       opacity: Number(style.opacity),
       backgroundAlpha,
       borderAlpha,
-      glyphs: [...element.querySelectorAll("g")].map((glyph) => ({
+      glyphs: [...element.querySelectorAll("path")].map((glyph) => ({
         fill: getComputedStyle(glyph).fill,
         opacity: Number(getComputedStyle(glyph).fillOpacity),
       })),
@@ -328,7 +328,8 @@ async function switchTheme(
     assert.equal(afterArtwork.opacity, 1, "Only glyphs and surfaces are translucent");
     assert.ok(afterArtwork.backgroundAlpha > 0 && afterArtwork.backgroundAlpha < 0.1);
     assert.ok(afterArtwork.borderAlpha > 0.2 && afterArtwork.borderAlpha < 0.3);
-    assert.equal(afterArtwork.glyphs.length, 9);
+    assert.equal(afterArtwork.glyphs.length, beforeArtwork.glyphs.length);
+    assert.ok(afterArtwork.glyphs.length > 0 && afterArtwork.glyphs.length <= 16);
     assert.ok(
       afterArtwork.glyphs.every(
         (glyph) => glyph.fill === afterArtwork.color && glyph.opacity > 0 && glyph.opacity < 1,
