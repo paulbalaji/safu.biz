@@ -180,8 +180,10 @@ function CandidateArguments({
   chainId,
   observedTokenAmount,
   discloseAddresses,
+  prominentQuantity = false,
 }: {
   candidate: Candidate;
+  prominentQuantity?: boolean;
   chainId: number;
   observedTokenAmount?: string | undefined;
   discloseAddresses: boolean;
@@ -194,9 +196,26 @@ function CandidateArguments({
             ? observedTokenAmount
             : undefined;
         return (
-          <div key={`${index}:${argument.name}`}>
+          <div
+            key={`${index}:${argument.name}`}
+            className={prominentQuantity && index === 1 ? "activity-transfer-lead" : undefined}
+            data-testid={prominentQuantity && index === 1 ? "activity-transfer-lead" : undefined}
+          >
             <dt>
-              {displayAmount ? "Quantity" : argumentLabel(argument, candidate.signature, index)}
+              {prominentQuantity && index === 1 ? (
+                <>
+                  Send{" "}
+                  <small>
+                    {displayAmount
+                      ? "Quantity"
+                      : argumentLabel(argument, candidate.signature, index)}
+                  </small>
+                </>
+              ) : displayAmount ? (
+                "Quantity"
+              ) : (
+                argumentLabel(argument, candidate.signature, index)
+              )}
             </dt>
             <dd>
               <ArgumentValue
@@ -330,12 +349,18 @@ function CallDetails({
     call.operation === 0 &&
     call.candidates.length === 0 &&
     !frozenContractEvidence;
+  const transferLead =
+    activity &&
+    commonArguments &&
+    first.signature === "transfer(address,uint256)" &&
+    call.operation === 0;
   const argumentsBlock = commonArguments ? (
     <CandidateArguments
       candidate={first}
       chainId={explanation.chainId}
       observedTokenAmount={call.path.length === 0 ? observedTokenAmount : undefined}
       discloseAddresses={activity}
+      prominentQuantity={transferLead}
     />
   ) : null;
   const children = call.children !== undefined && (
@@ -356,7 +381,9 @@ function CallDetails({
   );
   return (
     <>
+      {transferLead && <p className="activity-transfer-basis">Calldata interpretation</p>}
       <div className="explanation-meaning-grid">
+        {transferLead && argumentsBlock}
         <dl className="facts explanation-call-fields">
           <div>
             <dt>Target</dt>
@@ -376,7 +403,7 @@ function CallDetails({
             </div>
           )}
         </dl>
-        {argumentsBlock}
+        {!transferLead && argumentsBlock}
       </div>
       {!activity && standards.length > 0 && (
         <p className="explanation-evidence">

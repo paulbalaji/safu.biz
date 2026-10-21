@@ -1282,3 +1282,38 @@ describe("human-readable timelock request units", () => {
     ).toThrow();
   });
 });
+
+it("gives an Activity candidate a call-and-target lead without changing Review or its provenance", () => {
+  const analysis = analyzeTransaction(call);
+  const before = JSON.stringify(analysis);
+  const render = (variant: "review" | "activity") =>
+    renderToStaticMarkup(
+      <TransactionIntentActions
+        analysis={analysis}
+        functionEvidence={directory}
+        variant={variant}
+      />,
+    );
+  const activity = render("activity");
+  expect(activity).toContain('data-testid="activity-call-lead"');
+  expect(activity).toContain("<span>Call</span><strong>claimRewards</strong><span>on</span>");
+  expect(activity).toContain(`${target.slice(0, 6)}…${target.slice(-4)}`);
+  expect(activity).toContain("Directory candidate");
+  expect(activity).toContain("Interpretation evidence");
+  expect(activity).toContain("4byte.directory");
+  expect(activity).toContain("Argument 1");
+  expect(activity).toContain("uint256");
+  expect(activity).toContain(">123</pre>");
+  expect(render("review")).not.toContain('data-testid="activity-call-lead"');
+  expect(JSON.stringify(analysis)).toBe(before);
+  const incomplete = { ...directory, complete: false };
+  expect(
+    renderToStaticMarkup(
+      <TransactionIntentActions
+        analysis={analysis}
+        functionEvidence={incomplete}
+        variant="activity"
+      />,
+    ),
+  ).not.toContain('data-testid="activity-call-lead"');
+});

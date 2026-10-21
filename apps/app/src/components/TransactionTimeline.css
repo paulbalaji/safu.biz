@@ -200,13 +200,13 @@
 }
 /* Only actor disclosures need the full target; passive events can remain compact. */
 .safe-activity-expanded .transaction-timeline-event:has(.transaction-timeline-actor) {
-  --timeline-line: var(--target);
+  --timeline-line: 24px;
 }
 .safe-activity-expanded .transaction-timeline-title {
   column-gap: var(--space-2);
 }
 .safe-activity-expanded .transaction-timeline .transaction-timeline-event {
-  padding-bottom: 0;
+  padding-bottom: var(--space-1);
 }
 @container (width < 300px) {
   .transaction-timeline-title {
@@ -215,5 +215,47 @@
   .transaction-timeline-title > time,
   .transaction-timeline-title > small {
     min-height: 0;
+  }
+}
+
+/* Activity events read label, actor, time without mixing actor and heading. */
+.safe-activity-expanded .transaction-timeline-heading {
+  display: grid;
+  justify-items: start;
+}
+.safe-activity-expanded .transaction-timeline .transaction-timeline-heading > h3 {
+  min-height: 24px;
+}
+.safe-activity-expanded .transaction-timeline-title > time,
+.safe-activity-expanded .transaction-timeline-title > small {
+  min-height: 24px;
+}
+.safe-activity-expanded .transaction-timeline-actor > summary {
+  min-height: var(--target);
+}
+
+/* An actorless label and short unavailable-time note can share the same line. */
+.safe-activity-expanded
+  .transaction-timeline-event:not(:has(.transaction-timeline-actor))
+  .transaction-timeline-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+/* Roomy activity rails keep the actor beside its label, with its full hit target. */
+@container (min-width: 440px) {
+  .safe-activity-expanded .transaction-timeline-heading {
+    display: flex;
+  }
+  .safe-activity-expanded .transaction-timeline-event:has(.transaction-timeline-actor) {
+    --timeline-line: var(--target);
+  }
+  .safe-activity-expanded
+    .transaction-timeline-event:has(.transaction-timeline-actor)
+    .transaction-timeline-title
+    > :is(time, small) {
+    min-height: var(--target);
   }
 }

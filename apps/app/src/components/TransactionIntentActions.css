@@ -78,3 +78,35 @@ dl.intent-evidence-fields {
 .intent-evidence-fields dt {
   overflow-wrap: anywhere;
 }
+
+/* Activity's leading sentence is separate from interpretation provenance. */
+.activity-intent-actions .intent-title {
+  align-items: baseline;
+  padding-bottom: var(--space-2);
+}
+.intent-call-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+.intent-call-heading > strong {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+.intent-call-heading .address-identity {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.intent-call-heading .address-identity code {
+  font-size: var(--text-xs);
+}

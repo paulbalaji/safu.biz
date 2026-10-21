@@ -673,3 +673,26 @@ describe("Activity expansion explanation admission", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 });
+
+it("leads Activity transfer details with quantity while preserving candidate and exact fields", () => {
+  const input = make();
+  const original = JSON.stringify(input);
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  const html = render(input);
+  expect(html).toContain('data-testid="activity-transfer-lead"');
+  expect(html).toContain("Send <small>Quantity (base units)</small>");
+  expect(html.match(/>7<\/pre>/g)).toHaveLength(1);
+  expect(html).toContain("Calldata interpretation");
+  expect(html).toContain("Transfer call");
+  expect(html).toContain(recipient);
+  expect(html).toContain(target);
+  expect(html).toContain(input.transaction.data);
+  expect(html).toContain('data-testid="review-value"');
+  expect(JSON.stringify(input)).toBe(original);
+  expect(fetcher).not.toHaveBeenCalled();
+  const review = renderToStaticMarkup(
+    <TransactionExplanation explanation={decodeProposal(input)} />,
+  );
+  expect(review).not.toContain('data-testid="activity-transfer-lead"');
+  expect(render(make(transfer, 1))).not.toContain('data-testid="activity-transfer-lead"');
+});

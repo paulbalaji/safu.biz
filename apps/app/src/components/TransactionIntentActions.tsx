@@ -12,6 +12,7 @@ import {
   nestedFunctionCandidates,
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
+import { AddressIdentity } from "./AddressIdentity.js";
 import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 import "./TransactionIntentActions.css";
 import { useContacts } from "../contacts-context.js";
@@ -158,8 +159,10 @@ export function TransactionIntentActions({
   currency,
   frozenContractEvidence,
   nestedEvidence,
+  variant = "review",
 }: {
   analysis: TransactionAnalysis;
+  variant?: "review" | "activity";
   nestedEvidence?: ReadonlyMap<string, ActivityCallEvidence> | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
   currency?: NativeCurrency | undefined;
@@ -239,22 +242,31 @@ export function TransactionIntentActions({
   if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
   return (
     <section
-      className="transaction-intent-actions"
+      className={`transaction-intent-actions${variant === "activity" ? " activity-intent-actions" : ""}`}
       data-testid="transaction-intents"
       aria-label="Possible transaction intent"
     >
       <div className="intent-title">
-        <strong>
-          {administrative
-            ? root.title
-            : candidate
-              ? `${root.operation === 1 ? "Delegatecall: " : ""}${candidate.signature.split("(")[0]}`
-              : root.kind === "batch"
-                ? "Encoded actions"
-                : root.operation === 1
-                  ? "Delegatecall interpretations"
-                  : "Compatible interpretations"}
-        </strong>
+        {variant === "activity" && candidate && !administrative ? (
+          <div className="intent-call-heading" data-testid="activity-call-lead">
+            <span>{root.operation === 1 ? "Delegatecall" : "Call"}</span>
+            <strong>{candidate.signature.split("(")[0]}</strong>
+            <span>{root.operation === 1 ? "to" : "on"}</span>
+            <AddressIdentity chainId={proposal.chainId} address={root.target} compact />
+          </div>
+        ) : (
+          <strong>
+            {administrative
+              ? root.title
+              : candidate
+                ? `${root.operation === 1 ? "Delegatecall: " : ""}${candidate.signature.split("(")[0]}`
+                : root.kind === "batch"
+                  ? "Encoded actions"
+                  : root.operation === 1
+                    ? "Delegatecall interpretations"
+                    : "Compatible interpretations"}
+          </strong>
+        )}
         <span className="badge intent-basis">
           {candidate && !administrative
             ? activity?.kind === "contract"
