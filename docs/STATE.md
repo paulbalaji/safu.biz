@@ -43,11 +43,14 @@ bytes, but the subsequent transaction read returned HTTP 504. One later bounded
 diagnostic returned HTTP 200 in 675 ms with the exact original 1,789 transaction
 bytes, independently schema-checked offline. The failed campaign remains failed;
 these observations do not explain intermittent availability or establish rate
-limiting. Installed recovery qualification also remains open: its first attempt
-reached the scenario assertions but refused additional adapter diagnostics.
-No real provider, signing or execution acceptance follows from these checks.
+limiting. The first installed recovery attempt refused adapter diagnostics and
+remains failed. A subsequent qualification with bounded diagnostic attribution
+passed all four Chromium/WebKit contexts and the original scenario assertions;
+eight expected synthetic HTTP failures and five known WebKit capture diagnostics
+were recorded separately. It does not establish the exact lost diagnostics from
+the earlier attempt. No real provider, signing or execution acceptance follows.
 
-The next transaction presentation candidate aligns meaning, amounts, source times,
+The transaction presentation aligns meaning, amounts, source times,
 reported outcomes and actions; expanded Review and rejection share the audit rail.
 A transfer shows its original decoded quantity once, preserving exact-unit and
 address disclosures. Adaptive fact columns and actor placement retain narrow
@@ -57,8 +60,32 @@ observations, 22 captures and 68 ordered synthetic API calls in 22.612 seconds.
 Earlier 320 px and tablet height failures remain preserved. The corrected source
 passes the unchanged 650/420 px default-detail limits. Four additional local
 Chromium/WebKit decoding contexts passed in 10.677 seconds with the original
-30 synthetic API calls and ten captures. This candidate has not yet passed its
-own CI, merge, deployment or installed rendering gates.
+30 synthetic API calls and ten captures.
+
+[PR #155](https://github.com/paulbalaji/safu.biz/pull/155) passed all sixteen
+exact-head and exact-main checks and merged as
+`035bb2d73fd12830dadc2e41b4fb0ff7e69b0602`. The immutable App-only release
+is installed at 100% as Worker `1ead2021-15b9-415a-9448-0bca57345560`.
+Assembly matched all 241 outputs; both origins served the exact App assets through
+114 GETs. Protected readback preserved provider, CPU and storage identities, with
+native coordination, compatibility writes, diagnostics, logs and traces off.
+Both retained reads returned the original bytes and fixed expiry; the earlier
+504 remains failed evidence with an unresolved cause. Installed presentation and
+decoding passed four Chromium/WebKit contexts in 12.606 seconds, with 30 synthetic
+API calls, 36 exact static reads and ten captures. Independent source and release
+review passed. This proves installed rendering against synthetic APIs, not live
+provider completeness, wallet signing or execution.
+
+The next Contacts presentation candidate aligns desktop Name, Address and Actions
+and stacks the same controls on mobile. It removes redundant mobile section
+padding before the browser-data disclosure; parent navigation clearance remains.
+Full build/check and independent source review passed. Matched baseline and final
+candidate runs each passed six Chromium/WebKit contexts and twelve captures,
+with the same 78 ordered synthetic API requests and existing refusal, peer-tab,
+44 px control and navigation checks. The first candidate passed functional checks
+but retained a visible 112 px mobile gap; its source, outputs and captures remain
+preserved. The corrected local run passed in 21.495 seconds. Its CI, merge,
+rollout and installed-rendering gates remain open.
 
 The preceding verified App-only rollout includes
 [PR #153](https://github.com/paulbalaji/safu.biz/pull/153): main
