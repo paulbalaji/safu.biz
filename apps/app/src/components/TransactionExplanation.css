@@ -1,7 +1,6 @@
 .transaction-explanation {
   min-width: 0;
   padding: var(--space-6);
-  border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-info);
 }
 .explanation-heading {
@@ -54,9 +53,6 @@
 .explanation-meaning-grid {
   display: grid;
   min-width: 0;
-}
-.explanation-meaning-grid > .facts + .facts > div:first-child {
-  border-top: 1px solid var(--border-subtle);
 }
 .transaction-explanation code {
   font: inherit;
@@ -380,9 +376,5 @@
   }
   .activity-explanation .explanation-meaning-grid > .facts + .facts {
     padding-left: var(--space-3);
-    border-left: 1px solid var(--border-subtle);
-  }
-  .activity-explanation .explanation-meaning-grid > .facts + .facts > div:first-child {
-    border-top: 0;
   }
 }

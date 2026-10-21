@@ -1653,7 +1653,7 @@ try {
       await openSaved(page);
       const pending = page.getByTestId("safe-activity-pending");
       const row = pending.locator(`[data-proposal-hash="${proposal.safeTxHash}"]`);
-      await row.getByText("Submitted 1m ago", { exact: true }).waitFor();
+      await row.getByText("1m ago", { exact: true }).waitFor();
       await pending.getByText("Future source date", { exact: true }).waitFor();
       await waitForQuiet(page);
       const reads = ledger.filter((entry) => entry.scenario === scenario.name).length;
@@ -1663,7 +1663,7 @@ try {
         `Two chain loads, Safe, native balance and one token-discovery setup: ${JSON.stringify(ledger.filter((entry) => entry.scenario === scenario.name))}`,
       );
       await page.clock.fastForward(60_000);
-      await row.getByText("Submitted 2m ago", { exact: true }).waitFor();
+      await row.getByText("2m ago", { exact: true }).waitFor();
       assert.equal(
         ledger.filter((entry) => entry.scenario === scenario.name).length,
         reads,
@@ -1674,7 +1674,7 @@ try {
         document.dispatchEvent(new Event("visibilitychange"));
       });
       await page.clock.fastForward(120_000);
-      assert.match((await row.textContent()) ?? "", /Submitted 2m ago/);
+      assert.match((await row.textContent()) ?? "", /2m ago/);
       scenario.dateForegroundReturn = true;
       await page.evaluate(() => {
         Object.defineProperty(document, "visibilityState", {
@@ -1683,7 +1683,7 @@ try {
         });
         document.dispatchEvent(new Event("visibilitychange"));
       });
-      await row.getByText("Submitted 4m ago", { exact: true }).waitFor();
+      await row.getByText("4m ago", { exact: true }).waitFor();
       await waitForQuiet(page);
       assert.equal(ledger.filter((entry) => entry.scenario === scenario.name).length, 6);
       await page.screenshot({
@@ -1744,7 +1744,7 @@ try {
       await frames(page);
       assert.equal(
         await competitor.locator(".safe-activity-age").textContent(),
-        "Submitted 12m ago",
+        "12m ago",
         "An exact-hash transition refreshes time without enabling a detail timer",
       );
       await openActivityCategory(page, "history");
@@ -1754,7 +1754,7 @@ try {
       await frames(page);
       assert.equal(
         await competitor.locator(".safe-activity-age").textContent(),
-        "Submitted 13m ago",
+        "13m ago",
         "History-to-exact-hash navigation refreshes the non-ticking clock",
       );
       assert.equal(
@@ -3948,6 +3948,7 @@ try {
       );
 
       if (input.name === "history-export-filter-390") {
+        await page.getByTestId("toggle-history-filter").click();
         await page
           .getByRole("group", { name: "History record type", exact: true })
           .getByRole("button", { name: "Received", exact: true })
@@ -4003,6 +4004,7 @@ try {
           "Transaction details never offers the list export",
         );
       } else if (input.name === "history-export-empty-390") {
+        await page.getByTestId("toggle-history-filter").click();
         await page
           .getByRole("group", { name: "History record type", exact: true })
           .getByRole("button", { name: "Received", exact: true })

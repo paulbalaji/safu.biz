@@ -1020,6 +1020,7 @@ async function runViewport(width: number) {
   await revealActivityData(tab);
   assert.equal(await tab.getByTestId("review-data").inputValue(), "0xdeadbeef");
   assert.equal(await tab.getByTestId("transaction-explanation").count(), 0);
+  await tab.getByTestId("toggle-history-filter").click();
   const historyFilter = tab.getByTestId("history-filter");
   await historyFilter.getByRole("button", { name: "Received", exact: true }).click();
   assert.equal(

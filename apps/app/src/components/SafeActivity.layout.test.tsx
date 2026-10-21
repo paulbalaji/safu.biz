@@ -151,7 +151,7 @@ describe("Safe activity account layouts", () => {
   });
 
   it.each([undefined, "multisig", "incoming"] as const)(
-    "exposes native History filter buttons with the routed %s selection and bounded export caveat",
+    "keeps native History filters collapsed with the routed %s selection and bounded export caveat",
     (kind) => {
       const history = page("history");
       const before = JSON.stringify(history);
@@ -174,12 +174,14 @@ describe("Safe activity account layouts", () => {
           onExportTransient={unexpected}
         />,
       );
-      expect(html).toContain('role="group" aria-label="History record type"');
+      expect(html).not.toContain('role="group" aria-label="History record type"');
       expect(html).not.toContain("<select");
-      expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
-      expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
-      const label = kind === "incoming" ? "Received" : kind === "multisig" ? "Multisig" : "All";
-      expect(html).toContain(`<button type="button" aria-pressed="true">${label}</button>`);
+      const toggleStart = html.indexOf('data-testid="toggle-history-filter"');
+      const toggle = html.slice(toggleStart, html.indexOf("</button>", toggleStart));
+      expect(toggleStart).toBeGreaterThan(0);
+      expect(toggle).toContain('aria-expanded="false"');
+      expect(toggle).toContain(`aria-pressed="${kind !== undefined}"`);
+      expect(html).not.toContain('data-testid="history-filter"');
       expect(html).toContain("not complete account history");
       expect(html).toContain('aria-label="Download observed History"');
       expect(JSON.stringify(history)).toBe(before);
