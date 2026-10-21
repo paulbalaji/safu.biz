@@ -15,9 +15,9 @@
   "dependencies": {
     "@safu/core": "workspace:*",
     "qrcode.react": "4.2.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "viem": "2.57.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.57.7",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -26,6 +26,6 @@
     "@vitejs/plugin-react": "6.1.2",
     "typescript": "7.0.2",
     "vite": "8.3.4",
-    "vitest": "5.0.4"
+    "vitest": "5.0.5"
   }
 }

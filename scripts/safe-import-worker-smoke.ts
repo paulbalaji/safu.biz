@@ -110,7 +110,7 @@ async function eventually(check: () => Promise<void>, deadline: number): Promise
   }
 }
 async function main() {
-  assert.equal(process.versions.node, "26.10.0");
+  assert.equal(process.versions.node, "26.12.1");
   const reportPath = process.env.SAFU_SAFE_IMPORT_REPORT;
   if (
     reportPath &&

@@ -140,7 +140,7 @@ function sortSignatures(entries: OwnerSignature[]) {
   return [...entries].sort((left, right) => (BigInt(left.owner) < BigInt(right.owner) ? -1 : 1));
 }
 async function main() {
-  assert.equal(process.versions.node, "26.10.0", "Use Node from .nvmrc");
+  assert.equal(process.versions.node, "26.12.1", "Use Node from .nvmrc");
   const reportPath = process.env.SAFU_APPROVAL_REPORT;
   if (
     reportPath &&

@@ -166,7 +166,7 @@ async function cli(args: string[], key?: Hex) {
   }
 }
 async function main() {
-  assert.equal(process.versions.node, "26.10.0", "Use Node from .nvmrc");
+  assert.equal(process.versions.node, "26.12.1", "Use Node from .nvmrc");
   const reportPath = process.env.SAFU_HISTORY_REPORT;
   if (
     reportPath &&
