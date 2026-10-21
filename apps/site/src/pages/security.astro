@@ -329,27 +329,12 @@ const reviewFields = [
     color: var(--muted);
   }
   .authority-model {
+    border-radius: var(--radius-panel);
     margin: 0;
     padding: 25px 26px;
     background: var(--wash);
     border: 1px solid #d6dbc8;
     position: relative;
-  }
-  .authority-model::before,
-  .authority-model::after {
-    content: "+";
-    position: absolute;
-    font-family: var(--mono);
-    font-size: 18px;
-    color: #839477;
-  }
-  .authority-model::before {
-    top: -13px;
-    right: -6px;
-  }
-  .authority-model::after {
-    bottom: -12px;
-    left: -6px;
   }
   .model-heading {
     display: flex;
@@ -537,8 +522,9 @@ const reviewFields = [
     gap: 12px;
   }
   .review-field {
+    border-radius: var(--radius-panel);
     padding: 21px 19px 19px;
-    background: #f8f8f1;
+    background: var(--surface);
     border: 1px solid var(--line);
     display: flex;
     flex-direction: column;

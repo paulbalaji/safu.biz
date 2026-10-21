@@ -1,5 +1,7 @@
 ---
 import "../styles/global.css";
+import manropeLicense from "../../../app/public/fonts/manrope-OFL.txt?url&no-inline";
+import displayLicense from "../../../app/public/fonts/space-grotesk-OFL.txt?url&no-inline";
 interface Props {
   title?: string;
   description?: string;
@@ -25,7 +27,9 @@ const pages = [
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#f4f3eb" />
+    <meta name="theme-color" content="#f6f5ed" />
+    <link rel="license" href={manropeLicense} />
+    <link rel="license" href={displayLicense} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
