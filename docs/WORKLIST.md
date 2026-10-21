@@ -39,6 +39,10 @@ production-completion claim.
       admission controls passed. Original external upload timing, client-disconnect
       propagation, full-store/retained-confirmation cost, billed CPU, production
       resource/activation and actual compatibility-consumer gates remain open.
+      PR #142 passed all sixteen PR/exact-main checks without retries and deployed
+      as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained
+      data/expiry passed live readback; protected storage/settings were preserved.
+      Native routes return the disabled refusal and production logging stays off.
 
 - [ ] Extend the existing import-job/capture owner with versioned optional
       enrichment and explicit reanalysis. Preserve original source and canonical
