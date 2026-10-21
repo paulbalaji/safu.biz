@@ -319,7 +319,10 @@
     width: 42%;
   }
   .tracked-token-table th:nth-child(2) {
-    width: 34%;
+    width: auto;
+  }
+  .tracked-token-table th:last-child {
+    width: 72px;
   }
   .tracked-token-table :is(th, td) {
     padding-inline: var(--space-1);
