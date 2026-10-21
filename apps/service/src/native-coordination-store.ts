@@ -1,14 +1,11 @@
 import { z } from "zod";
-import {
-  safeTransactionSchema,
-  type ProposalInspectionSnapshot,
-  type SafeProposal,
-} from "@safu/core";
+import { type ProposalInspectionSnapshot, type SafeProposal } from "@safu/core";
 import {
   NATIVE_COORDINATION_LIMITS as LIMITS,
   nativeCoordinationBytes,
   nativeCoordinationConfirmationSchema,
   nativeCoordinationRecordSchema,
+  nativeCoordinationQuerySchema,
   nativeCoordinationScopeSchema,
   nativeCoordinationSubmissionSchema,
   validateNativeCoordinationAdmission,
@@ -36,6 +33,13 @@ export class NativeCoordinationFailure extends Error {
     this.name = "NativeCoordinationFailure";
   }
 }
+/** Admission is separate from storage faults; HTTP never reflects this cause/message. */
+export class NativeCoordinationAdmissionFailure extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Native admission is invalid", { cause });
+    this.name = "NativeCoordinationAdmissionFailure";
+  }
+}
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const metaSchema = z.strictObject({
   revision: integer,
@@ -56,20 +60,6 @@ const rowSchema = z.strictObject({
   record: z.string().max(LIMITS.recordBytes),
 });
 const metadataSchema = rowSchema.omit({ record: true });
-const querySchema = z.strictObject({
-  scope: nativeCoordinationScopeSchema,
-  nonceGte: safeTransactionSchema.shape.nonce.default("0"),
-  limit: z.number().int().min(1).max(LIMITS.metadataPage).default(20),
-  cursor: z
-    .strictObject({
-      revision: integer,
-      offset: integer.max(LIMITS.proposals),
-      key: z.string().max(256),
-      count: integer.max(LIMITS.proposals),
-      observedAt: integer,
-    })
-    .optional(),
-});
 const scopeKey = (scope: NativeCoordinationScope) => `${scope.chainId}:${scope.safe}`;
 const recordKey = (scope: NativeCoordinationScope, hash: string) => `${scopeKey(scope)}:${hash}`;
 type Admission = Awaited<ReturnType<typeof validateNativeCoordinationAdmission>>;
@@ -189,6 +179,14 @@ export function nativeCoordinationStore(
     signal.throwIfAborted();
     return { inspection, observedAt, signal };
   }
+  async function admit(...args: Parameters<typeof validateNativeCoordinationAdmission>) {
+    try {
+      return await validateNativeCoordinationAdmission(...args);
+    } catch (error) {
+      args[4].throwIfAborted();
+      throw new NativeCoordinationAdmissionFailure(error);
+    }
+  }
   function commit(admission: Admission, signal: AbortSignal, requireExisting: boolean) {
     return database.transactionSync(() => {
       signal.throwIfAborted();
@@ -292,7 +290,7 @@ export function nativeCoordinationStore(
       if (nativeCoordinationBytes(request) > LIMITS.requestBytes)
         throw new NativeCoordinationFailure(413, "native_request_bytes");
       const observation = await observe(request.proposal, parent);
-      const admitted = await validateNativeCoordinationAdmission(
+      const admitted = await admit(
         request.proposal,
         request.confirmation,
         observation.inspection,
@@ -311,7 +309,7 @@ export function nativeCoordinationStore(
       });
       parent.throwIfAborted();
       const observation = await observe(proposal, parent);
-      const admitted = await validateNativeCoordinationAdmission(
+      const admitted = await admit(
         proposal,
         request.confirmation,
         observation.inspection,
@@ -333,7 +331,7 @@ export function nativeCoordinationStore(
       });
     },
     list(input: unknown, signal: AbortSignal) {
-      const query = querySchema.parse(input),
+      const query = nativeCoordinationQuerySchema.parse(input),
         scope = scopeKey(query.scope),
         nonce = query.nonceGte.padStart(78, "0"),
         key = `${scope}:${nonce}:${query.limit}`;

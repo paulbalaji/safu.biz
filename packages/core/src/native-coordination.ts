@@ -8,6 +8,7 @@ import {
   proposalNonceRelation,
   proposalSchema,
   safeStateSchema,
+  safeTransactionSchema,
   validateOwnerSignatures,
 } from "./index.js";
 
@@ -144,3 +145,44 @@ export async function validateNativeCoordinationAdmission(
     }),
   };
 }
+
+const nativeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const nativeCoordinationCursorSchema = z.strictObject({
+  revision: nativeInteger,
+  offset: nativeInteger.max(NATIVE_COORDINATION_LIMITS.proposals),
+  key: z.string().max(256),
+  count: nativeInteger.max(NATIVE_COORDINATION_LIMITS.proposals),
+  observedAt: nativeInteger,
+});
+export const nativeCoordinationQuerySchema = z.strictObject({
+  scope: nativeCoordinationScopeSchema,
+  nonceGte: safeTransactionSchema.shape.nonce.default("0"),
+  limit: z.number().int().min(1).max(NATIVE_COORDINATION_LIMITS.metadataPage).default(20),
+  cursor: nativeCoordinationCursorSchema.optional(),
+});
+export const nativeCoordinationListSchema = z.strictObject({
+  schemaVersion: z.literal("safu.native-proposals.v1"),
+  coverage: z.literal("retained-native-records"),
+  scope: nativeCoordinationScopeSchema,
+  observedAt: nativeInteger,
+  count: nativeInteger.max(NATIVE_COORDINATION_LIMITS.proposals),
+  revision: nativeInteger,
+  results: z
+    .array(
+      z.strictObject({
+        safeTxHash: proposalSchema.shape.safeTxHash,
+        nonce: safeTransactionSchema.shape.nonce,
+        createdAt: nativeInteger,
+        expiresAt: nativeInteger,
+        confirmations: nativeInteger.min(1).max(NATIVE_COORDINATION_LIMITS.confirmations),
+      }),
+    )
+    .max(NATIVE_COORDINATION_LIMITS.metadataPage),
+  next: nativeCoordinationCursorSchema.nullable(),
+});
+export const nativeCoordinationWriteSchema = z.strictObject({
+  record: nativeCoordinationRecordSchema,
+  created: z.boolean(),
+  confirmationCreated: z.boolean(),
+  observation: nativeCoordinationObservationSchema,
+});

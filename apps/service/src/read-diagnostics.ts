@@ -9,6 +9,7 @@ export type ReadCategory =
   | "publication";
 
 const operations = {
+  "ALL /api/native/*": "native-coordination",
   "GET /api/contract-abi": "contract-abi",
   "GET /api/asset-prices": "asset-prices",
   "GET /api/token-discovery": "token-discovery",
@@ -44,7 +45,7 @@ export type ReadOperation = (typeof operations)[keyof typeof operations] | "othe
 const operationNames: Readonly<Record<string, ReadOperation>> = operations;
 
 export function readOperation(method: string, route: string): ReadOperation {
-  return operationNames[`${method} ${route}`] ?? "other";
+  return operationNames[`${method} ${route}`] ?? operationNames[`ALL ${route}`] ?? "other";
 }
 
 export const READ_DIAGNOSTIC_LIMITS = Object.freeze({

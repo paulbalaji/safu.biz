@@ -2,8 +2,9 @@
 
 The native coordination module retains canonical proposals and individual EOA
 confirmations in a dedicated transactional SQLite store. It is implemented and
-locally tested; it has no HTTP route, Durable Object binding, production resource,
-or activation. Existing retained import/publication archives remain separate.
+locally tested. A default-disabled native HTTP/controller and Durable Object wrapper
+now implement a configured-consumer profile. No binding, production resource,
+configuration activation or deployed native endpoint has been created. Existing retained import/publication archives remain separate.
 
 `@safu/core/native-coordination` defines the strict versioned input and stored
 record schemas. The service-owned `nativeCoordinationStore` uses the actual
@@ -44,8 +45,8 @@ for an already retained owner conflicts rather than replacing prior evidence.
 Expiry is seven days after first insertion and never renews. Expired retained
 identities return 410. Cleanup removes at most 16 identities per transaction,
 starting one day after expiry; canceled or failed batches roll back. There is no
-scheduler in this module, so physical reclamation requires the future service
-owner to call cleanup. Once cleanup removes an identity, the same signed payload
+scheduler in the domain store itself. The default-disabled service wrapper owns
+bounded cleanup alarms; deactivation must retain its binding and class identity. Once cleanup removes an identity, the same signed payload
 may be newly admitted with fresh owner/nonce observations and a new retention
 window. This is finite idempotency, not perpetual replay prevention: existing
 Safe transaction signatures carry no signed retention timestamp.
@@ -69,14 +70,15 @@ scopes. They are not account-wide or global reservations:
 Canceled or timed-out inspection transports retain their admission slot until
 actual settlement; late results cannot commit. JSON byte accounting excludes
 SQLite indexes, pages and metadata, so physical database size can exceed 8 MiB.
-The future HTTP boundary must also cap raw request bytes before parsing.
+The native HTTP boundary caps actual streamed bytes before JSON parsing.
 
 An authorized owner can fill all capacity, including across controlled Safes.
 These caps bound one store's work and retained JSON, not public-write abuse or
-fairness. Before activation the service needs explicit authenticated/rate/fair
-admission ownership, body/concurrency limits, trusted bounded RPC inspection,
-resource naming, cleanup scheduling and runtime qualification. No public write
-endpoint should be activated using these quotas alone.
+fairness. The default-disabled service implements authenticated admission,
+body/concurrency limits, trusted bounded RPC inspection, fixed resource identity
+and cleanup alarms. Configuration, maximum-workload/cost qualification and
+activation review remain required. No public write endpoint should be activated
+using these quotas alone.
 
 ## Read and consumer contract
 
@@ -107,6 +109,123 @@ and its
 The persistence interface follows Cloudflare's
 [SQLite storage API](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
 
+## Configured native HTTP profile (disabled)
+
+The route prefix is
+`/api/native/v1/chains/:chainId/safes/:safe/proposals`. One configured operator
+consumer can submit and confirm canonical proposals, then read individual records
+and metadata. This is separate from the public browser application and hosted
+Safe import APIs. No credential belongs in browser assets or transaction files.
+
+| Method/path                 | Contract                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| POST prefix                 | Existing strict `safu.native-submit.v1`; 201 new identity, 200 retry/merge     |
+| POST `/:hash/confirmations` | Existing strict `safu.native-confirm.v1`; body scope/hash must match route     |
+| GET `/:hash`                | One canonical retained record; no RPC                                          |
+| GET prefix                  | Metadata only; `nonceGte`, `limit` (1–100), optional URL-encoded JSON `cursor` |
+
+The metadata cursor is the shared strict continuation object, not a URL or an
+access credential. Unknown/repeated query keys, noncanonical numeric filters,
+unsupported methods and unknown paths are refused. Route scope is normalized and
+must be explicitly allowlisted before forwarding. Writes preserve all signed
+fields, including the full native uint256 nonce range. Detail/write responses are
+bounded to the record limit plus at most 4 KiB of envelope; metadata is capped at
+64 KiB. Clients validate `nativeCoordinationWriteSchema`,
+`nativeCoordinationRecordSchema` or `nativeCoordinationListSchema` from the core
+subpath and independently compare their requested identity.
+
+All of these server gates are required together:
+
+- Exact `SAFU_NATIVE_COORDINATION_ENABLED="1"`.
+- `NATIVE_COORDINATION` namespace binding; every scope uses the single fixed object
+  name `native-coordination-v1`. Caller data never chooses another store.
+- `SAFU_NATIVE_COORDINATION_SCOPES_JSON`: at most 4 KiB and sixteen distinct,
+  nonzero normalized `(chainId, safe)` pairs.
+- A separate `NATIVE_COORDINATION_API_KEY`: exactly 32 random bytes represented as
+  43 canonical unpadded base64url characters, provisioned as a server secret.
+
+The default configuration provides none of those native bindings or resources;
+this source change does not provision a secret or namespace. Disabled flags return
+JSON 404. Incomplete/malformed enabled configuration returns 503. One bounded
+`Authorization: Bearer <key>` header is required on reads and writes. Missing,
+wrong, comma-joined or malformed credentials return the same sanitized 401 before
+body consumption, SQL or RPC; unauthorized scopes return 403. Credentials are
+rechecked inside the fixed-identity object. The Worker strips caller control
+headers and generates the internal deadline. A binding call to another object ID
+is refused before store initialization. No CORS wildcard, cookie session,
+query-string credential, public cleanup/reset route or signing authority is added.
+
+The actual runtime uses Cloudflare's timing-safe comparison primitive. Local
+workerd qualification observed that primitive and exercised authentication; this
+is not a constant-time benchmark. Node consumer tests inject Node's comparator.
+The local client-disconnect control did not observe either Worker or object
+request-signal cancellation, so disconnect propagation is not established. Errors contain
+fixed codes/messages, never provider details, signatures, key material or raw
+exception messages. Admission validation has a typed error that retains the
+original cause for domain callers; only the HTTP boundary maps it to a fixed 422.
+Storage faults remain unavailable responses, not invalid-signature claims.
+
+The existing isolate-local `withRead` guard still bounds forwarding. A persistent
+single-row object ledger additionally allows thirty authorized profile attempts
+per fixed sixty-second window across all scopes, including refused input. It
+survives object/controller restart; a backward clock fails closed. Two native work
+handlers run without an application queue. Abandoned body work retains its slot
+until actual settlement, and the domain store separately retains its two raw
+inspection slots until provider settlement. Neither limit is a deployment-wide
+provider quota. One consumer can exhaust its own profile; this does not implement
+multiuser fairness or independent read-only roles.
+
+A generated ten-second deadline covers forwarding, body, inspection, validation
+and commit. The native five-second body-phase waiter returns `400/body_timeout`
+independently of raw stream cancellation settlement. Actual local qualification
+observed the internal gateway-to-object response and complete error body at about
+five seconds; the external held-upload complete-response gate still failed. The raw action retains its
+permit until the shared body reader settles; a late body cannot pass the native
+abort guard into admission or RPC. The phase timer ends before inspection starts.
+The shared body reader and its 1 MiB cap remain unchanged; requesting cancellation
+does not prove the underlying source has stopped. RPC uses the shared configured-chain transport: server-selected
+URLs, five-second transport timeout, no retries/redirect following, read-only
+method list and 1 MiB response limit. Core inspection pins Safe fields and the
+contract transaction hash to one fetched block. No HTTP self-call or second
+provider stack was added. Existing public routes and their `AppOptions` injection
+continue to use the same extracted default transport and body reader.
+
+The native inspection owner tracks all started chain-ID, block-number and contract
+read promises. A failed parallel field read drains its siblings before the store
+releases its raw inspection slot. Deadline responses remain prompt while that raw
+owner waits; an aborted owner starts no later method. This native-only drain does
+not change ordinary public API or shared core read behavior. Noncooperative sibling
+transports retain occupancy until they actually settle.
+
+Canonical SQL commit and asynchronous alarm scheduling are separate operations.
+After a successful commit the object ensures a daily cleanup alarm; concurrent
+repair does not move an existing earlier alarm later. When the object knows it
+committed, a subsequent alarm/delivery failure returns `native_commit_uncertain`
+(503, or 504 if canceled/timed out). The outer Worker cannot always know whether
+commit occurred: every POST 5xx or network loss may have committed, including a
+generic outer timeout or response-read failure. Retry the exact same canonical
+identity; never infer absence from the error. An existing identity returns the
+original nonrenewed record and repairs a missing alarm. Authorized re-entry of a
+nonempty store also repairs a missing alarm. Empty validation/refusal/cancellation
+before commit schedules no alarm. A rejected attempt still consumes the profile
+attempt budget; it does not grant a new retention window.
+
+Only the fixed object owns cleanup. An alarm deletes at most sixteen expired
+identities; it schedules no sooner than a minute for a backlog and at most daily
+otherwise, or removes its alarm when empty. It performs no RPC or credential check.
+Future HTTP deactivation must retain the namespace binding/class identity so that
+alarms can continue even with the API flag off or credential rotated. Deactivation
+does not erase tables, reset quotas or renew expiry. SQL/alarm atomicity is not
+claimed. Local restart, nonrenewal and cleanup with the API disabled and credential
+removed passed; arbitrary post-commit delivery/alarm failures and production
+lifecycle remain separate proof obligations.
+
+Stage 1 deliberately has no API Kit/STS compatibility route. The earlier real-SDK
+fixture remains selected injected serialization evidence. A later write profile
+must handle signature-only confirmations with the existing Safe EOA policy,
+including personal-sign bytes, without duplicating recovery. Pending/history,
+next-nonce, delegates and complete STS response schemas remain separate gates.
+
 ## Local qualification
 
 Use the repository's pinned Node and pnpm. Build core before service tests:
@@ -114,7 +233,7 @@ Use the repository's pinned Node and pnpm. Build core before service tests:
 ```sh
 pnpm --filter @safu/core build
 pnpm --filter @safu/core exec vitest run test/native-coordination.test.ts
-pnpm --filter @safu/service exec vitest run test/native-coordination-store.test.ts test/native-coordination-limits.test.ts
+pnpm --filter @safu/service exec vitest run test/native-coordination-store.test.ts test/native-coordination-limits.test.ts test/native-coordination-http.test.ts
 ```
 
 For the standalone real-SDK fixture, create an isolated directory outside the
@@ -136,3 +255,89 @@ fresh exclusive report with `SAFU_NATIVE_COORDINATION_LIMITS_REPORT`; measured
 process CPU, wall time, JSON/physical bytes and SQL statements/returned rows do
 not represent Worker CPU or Cloudflare billed reads/writes. Failed attempts must
 remain distinct from the passing qualification.
+
+The actual local runtime fixture is a separate, serialized qualification. Its
+original default mode keeps the external held-upload response oracle:
+
+```sh
+pnpm exec tsx apps/service/test/native-coordination.worker-smoke.ts
+```
+
+Two preserved default-mode runs failed before restart: the original body control
+returned an overall timeout, and the corrected body waiter still exceeded the
+external complete-response watchdog. The strict external `400/body_timeout`
+response-completion gate at 4.5–7.5 seconds remains failed. Separate controls
+observed immediate fixed 400 and 503 responses return from the fixture Worker in
+6 ms but reach the external client only after its upload ended. The exact local
+transport component responsible is unproven; this is not production ingress proof.
+
+The explicitly selected internal mode keeps the same authentication, validation,
+shared deadline, physical inspection ownership, restart and cleanup controls. Only
+its body oracle uses a held synthetic stream inside workerd, passed through the
+actual gateway and object, and awaits the complete response body:
+
+```sh
+pnpm exec tsx apps/service/test/native-coordination.worker-smoke.ts --internal-body-qualification
+```
+
+On 2026-10-21 this mode passed in 29.078 seconds with three contained Wrangler
+starts, natural exit, no escalation and no remaining owned process group. It made
+38 loopback fixture requests, 12 readiness probes and 35 synthetic read-only RPCs
+with 5,995 request bytes. The internal 81-byte `400/body_timeout` response and full
+text completed in 5.007 seconds. The actual raw body pipe settled, a following
+metadata request succeeded, and canonical record, alarm and RPC count stayed
+unchanged across the body control. Restart retained the exact record and original
+expiry; API-disabled, credential-removed cleanup left no records or alarm and made
+no RPCs. Source, compiled core and tool snapshots stayed unchanged.
+
+The same run passed auth-first empty storage, fixed identity refusal, canonical
+owner merging, the shared ten-second deadline and divergent parallel-read slot
+retention. Client disconnect did not propagate to the Worker or object request
+signals; the held RPCs closed around five seconds under their transport timeout.
+This is local workerd/SQLite evidence. It does not pass the original external
+upload gate, demonstrate cancellation of arbitrary providers, or establish
+production behavior. There is no automatic fallback between modes. Failed runs
+and diagnostic evidence remain preserved separately outside Git.
+
+A separate explicit maximum-admission mode exercises 128 KiB of canonical calldata
+and 256 fresh synthetic Safe owners through the actual gateway/object:
+
+```sh
+pnpm exec tsx apps/service/test/native-coordination.worker-smoke.ts --maximum-admission
+```
+
+On 2026-10-21 one local run passed in 1.672 seconds with natural exit, no escalation,
+no remaining owned process group and unchanged source/core/tool snapshots. It
+performed three inspected writes and two ordinary reads, retaining one proposal
+and two confirmations. Complete-response wall times and wire bytes were:
+
+| Operation   | Wall time | Request bytes | Response bytes | RPC calls |
+| ----------- | --------- | ------------- | -------------- | --------- |
+| Submit      | 104 ms    | 262,894       | 263,332        | 7         |
+| Confirm     | 73 ms     | 419           | 263,713        | 7         |
+| Detail      | 21 ms     | 0             | 263,509        | 0         |
+| Metadata    | 3 ms      | 0             | 399            | 0         |
+| Exact retry | 68 ms     | 262,894       | 263,714        | 7         |
+
+The full campaign made seven loopback fixture requests, four readiness probes
+and 21 RPCs: 790,859 request bytes and 51,515 response bytes. Peak observed RPC
+occupancy was one; this does not measure a maximum concurrent workload. The
+retained canonical JSON was 263,509 bytes, and native SQLite `databaseSize` grew
+from 8,192 to 307,200 bytes. Exact retry preserved the full record and original
+expiry. A cleanup alarm was scheduled. The mode alone uses a measured 262,997-byte
+fixture RPC packet cap to carry maximum calldata; product payload, CPU, rate,
+concurrency and storage limits are unchanged.
+
+These are one local sample's full-response times, including local synthetic RPC
+and response parsing. They do not measure 256 retained confirmations, a full
+8 MiB/256-record store, a 100-row metadata page, or billed Worker CPU. The
+maximum-admission mode does not replace either body qualification mode.
+
+The controlled clock is a trusted local test seam, not a production override.
+Full-store workloads, worst-state confirmation/metadata cost, physical storage
+at capacity and actual Worker CPU/cost still need measured qualification. Local wall
+time, Node CPU, SQL statement counts and a configured 250 ms limit are not billed
+Worker CPU or proof of deployed quota headroom. No quota, CPU limit or production
+setting is raised by this slice. Configuration, resource identity, security
+review, exact-head CI and separately authorized activation/readback remain
+required before any production use.
