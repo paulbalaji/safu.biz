@@ -95,7 +95,7 @@ export function CrossSafeInbox({
           </h2>
         </div>
         {!unavailable && (
-          <span className="badge badge-mono inbox-total" data-testid="inbox-total">
+          <span className="badge badge-numeric inbox-total" data-testid="inbox-total">
             {projection.rows.length} saved
           </span>
         )}

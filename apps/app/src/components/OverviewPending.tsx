@@ -143,7 +143,7 @@ export function OverviewPending({
     <aside className="overview-pending" aria-labelledby="overview-pending-heading">
       <div className="overview-section-heading">
         <h2 id="overview-pending-heading">
-          Transactions <span className="badge badge-mono">{rows.length}</span>
+          Transactions <span className="badge badge-numeric">{rows.length}</span>
         </h2>
       </div>
       {snapshot.snapshotAt && (

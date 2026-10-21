@@ -151,7 +151,7 @@
   align-items: flex-start;
   gap: var(--space-1);
   min-width: 0;
-  font: var(--text-xs) / 20px var(--mono);
+  font: 500 var(--text-xs) / 20px var(--sans);
   font-variant-numeric: tabular-nums lining-nums;
 }
 .overview-pending-amount > span {

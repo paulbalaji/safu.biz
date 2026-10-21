@@ -15,9 +15,9 @@
 :root {
   --paper: #f6f5ed;
   --surface: #fbfaf5;
-  --radius-panel: 2px;
-  --radius-control: 2px;
-  --radius-chip: 2px;
+  --radius-panel: 4px;
+  --radius-control: 4px;
+  --radius-chip: 3px;
   --display: "Space Grotesk", "Manrope", Arial, sans-serif;
   --ink: #183b30;
   --muted: #59695c;

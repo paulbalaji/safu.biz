@@ -5,7 +5,7 @@
 }
 .explanation-heading {
   display: flex;
-  align-items: start;
+  align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
@@ -35,7 +35,8 @@
 }
 .explanation-heading-amount {
   min-width: 0;
-  font: 600 var(--text-xl) / var(--leading-tight) var(--mono);
+  font: 600 var(--text-xl) / var(--leading-tight) var(--sans);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -203,7 +204,8 @@
   height: 24px;
   border: 1px solid var(--border-chip);
   border-radius: var(--radius-chip);
-  font: var(--text-2xs) var(--mono);
+  font: 500 var(--text-2xs) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 .explanation-child-title {
   flex: 1;
@@ -265,6 +267,25 @@
 }
 .compact-explanation .explanation-heading {
   margin-bottom: var(--space-3);
+}
+.review-page .transaction-explanation:not(.activity-explanation) {
+  container-type: inline-size;
+  background: transparent;
+}
+.review-page .transaction-explanation .explanation-meaning-grid .facts > div {
+  grid-template-columns: minmax(72px, 96px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+.review-page .transaction-explanation :is(.function-lookup, .contract-abi-lookup) {
+  border: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+.review-page .transaction-explanation .explanation-evidence,
+.review-page .transaction-explanation .explanation-footnote {
+  margin-block: var(--space-2);
 }
 
 /* Activity: the card header already names the action, so the meaning pane leads
@@ -346,6 +367,10 @@
 }
 @container (max-width: 360px) {
   .explanation-meaning-grid .facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .review-page .transaction-explanation .explanation-meaning-grid .facts > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }

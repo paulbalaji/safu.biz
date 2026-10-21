@@ -139,7 +139,8 @@
   min-height: var(--target);
   border: 1px solid var(--control-border);
   padding: 0 var(--space-3);
-  background: var(--paper);
+  border-radius: var(--radius-control);
+  background: transparent;
   color: var(--ink);
   text-decoration: none;
 }
@@ -148,7 +149,7 @@
 }
 /* The raw collection keeps its class-only markup; styles.css lists it with .disclosure. */
 .collection-raw {
-  border-top: 1px solid var(--border-subtle);
+  min-width: 0;
 }
 .collection-raw > textarea {
   margin-top: var(--space-2);

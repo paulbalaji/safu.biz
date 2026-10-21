@@ -258,7 +258,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           {quorumCollected ? "Approval files" : "Collect approvals"}
         </h2>
         <span
-          className="collection-count badge badge-mono"
+          className="collection-count badge badge-numeric"
           role="group"
           aria-label={
             available
@@ -395,7 +395,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       )}
       <div className="collection-actions">
         <button
-          className="button button-dark"
+          className="button button-light"
           data-testid="export-handoff"
           type="button"
           disabled={disabled || busy || !available || included.length === 0}
