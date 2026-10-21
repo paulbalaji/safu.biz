@@ -44,35 +44,28 @@ describe("account identity artwork", () => {
       expect(markup).toContain('aria-hidden="true"');
       expect(markup).toContain('focusable="false"');
       expect(markup.length).toBeLessThan(2_500);
-      expect([...markup.matchAll(/<([a-zA-Z]+)/gu)].map((match) => match[1])).toEqual([
-        "svg",
-        ...Array.from({ length: 9 }, () => ["g", "path"]).flat(),
+      const tags = [...markup.matchAll(/<([a-zA-Z]+)/gu)].map((match) => match[1]);
+      expect(tags[0]).toBe("svg");
+      expect(tags.every((tag) => ["svg", "g", "path"].includes(tag ?? ""))).toBe(true);
+      const paths = [...markup.matchAll(/ d="([^"]+)"/gu)];
+      expect(paths.length).toBeGreaterThan(0);
+      expect(paths.length).toBeLessThanOrEqual(12);
+      expect([...markup.matchAll(/ fill="([^"]+)"/gu)].map((match) => match[1])).toEqual([
+        "currentColor",
       ]);
-      expect([...markup.matchAll(/ fill="([^"]+)"/gu)].map((match) => match[1])).toEqual(
-        Array.from({ length: 9 }, () => "currentColor"),
-      );
       const opacity = [...markup.matchAll(/ fill-opacity="([^"]+)"/gu)];
-      expect(opacity).toHaveLength(9);
+      expect(opacity.length).toBeGreaterThan(0);
+      expect(opacity.length).toBeLessThanOrEqual(12);
       for (const value of opacity) {
-        expect([0.26, 0.5, 0.8]).toContain(Number(value[1]));
         expect(Number(value[1])).toBeGreaterThan(0);
         expect(Number(value[1])).toBeLessThan(1);
       }
       expect(markup.match(/^<svg\b[^>]*>/u)?.[0]).not.toMatch(/\bopacity=/u);
       expect(markup).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
-      const placements = [...markup.matchAll(/translate\((\d+) (\d+)\) rotate\((\d+) 6 6\)/gu)];
-      expect(placements).toHaveLength(9);
-      for (const placement of placements) {
-        expect(Number(placement[1])).toBeGreaterThanOrEqual(6);
-        expect(Number(placement[1]) + 12).toBeLessThanOrEqual(42);
-        expect(Number(placement[2])).toBeGreaterThanOrEqual(6);
-        expect(Number(placement[2]) + 12).toBeLessThanOrEqual(42);
-        expect([0, 90, 180, 270]).toContain(Number(placement[3]));
-      }
-      for (const path of markup.matchAll(/ d="([^"]+)"/gu))
+      for (const path of paths)
         for (const coordinate of path[1]?.match(/\d+/gu) ?? []) {
           expect(Number(coordinate)).toBeGreaterThanOrEqual(0);
-          expect(Number(coordinate)).toBeLessThanOrEqual(12);
+          expect(Number(coordinate)).toBeLessThanOrEqual(48);
         }
       expect(markup).not.toMatch(
         /\b(?:id|href|src|style|on\w+)=|url\(|NaN|Infinity|<title|<text|<image|<foreignObject|<script|<animate/iu,

@@ -1,7 +1,9 @@
 import {
   safeBalanceSchema,
+  safeTokenReferenceSchema,
   safeTokenSnapshotSchema,
   type SafeBalanceSnapshot,
+  type SafeTokenReference,
   type SafeTokenSnapshot,
 } from "@safu/core";
 import { assetPriceUsdSchema, type AssetPricesResponse } from "@safu/core/asset-prices";
@@ -16,6 +18,7 @@ export type AssetDiscoveryCoverage = "pending" | "partial" | "complete" | "unava
 interface PortfolioInput {
   scope: Scope;
   coverage: AssetDiscoveryCoverage;
+  excludedAssets?: number;
   native?: { snapshot: SafeBalanceSnapshot | undefined; decimals: number } | undefined;
   tokens: readonly { token: string; snapshot: SafeTokenSnapshot | undefined }[];
   prices: { chainId: number; quotes: AssetPricesResponse["quotes"] };
@@ -27,6 +30,8 @@ export interface PortfolioSummary {
   valuedAssets: number;
   missingAssets: number;
   totalAssets: number;
+  /** Discovered assets hidden for this visit, without a tracked observation. */
+  excludedAssets: number;
   cents?: string;
   assetValues: { token: string | null; cents: string }[];
 }
@@ -46,15 +51,40 @@ const unavailable = (
         ? "Assets unavailable"
         : coverage === "partial"
           ? "Value unavailable"
-          : "Price unavailable",
+          : fields.excludedAssets
+            ? "Value unavailable"
+            : "Price unavailable",
   partial: true,
   coverage,
   valuedAssets: 0,
   missingAssets: 0,
   totalAssets: 0,
+  excludedAssets: 0,
   assetValues: [],
   ...fields,
 });
+
+/** Preserve visit hiding without reading hidden suggestions or losing their coverage gap. */
+export function selectPortfolioTokens(
+  scope: Scope,
+  tracked: readonly SafeTokenReference[],
+  candidates: readonly string[],
+  hidden: readonly string[],
+) {
+  const observed = new Map(
+    tracked
+      .filter((entry) => entry.chainId === scope.chainId && entry.safe === scope.safe)
+      .map((entry) => [entry.token, entry]),
+  );
+  const hiddenTokens = new Set(hidden);
+  const excluded = new Set<string>();
+  for (const token of candidates) {
+    const entry = safeTokenReferenceSchema.parse({ ...scope, token });
+    if (hiddenTokens.has(entry.token) && !observed.has(entry.token)) excluded.add(entry.token);
+    else observed.set(entry.token, entry);
+  }
+  return { observedTokens: [...observed.values()], excludedAssets: excluded.size };
+}
 
 function valueFor(
   balance: string | null,
@@ -108,8 +138,11 @@ function dollars(cents: bigint, positive: boolean) {
 
 /** Indicative value of observed holdings only; no RPC, prices, balances or authority are inferred. */
 export function summarizePortfolio(input: PortfolioInput, now = Date.now()): PortfolioSummary {
-  if (input.tokens.length > 32 || input.prices.quotes.length > 33 || !Number.isFinite(now))
+  const excludedAssets = input.excludedAssets ?? 0;
+  if (!Number.isSafeInteger(excludedAssets) || excludedAssets < 0)
     return unavailable(input.coverage);
+  if (input.tokens.length > 32 || input.prices.quotes.length > 33 || !Number.isFinite(now))
+    return unavailable(input.coverage, { excludedAssets });
   const values: { token: string | null; value: Value }[] = [];
   const seen = new Set<string>();
   let missingAssets = 0;
@@ -135,7 +168,11 @@ export function summarizePortfolio(input: PortfolioInput, now = Date.now()): Por
       continue;
     }
     if (seen.has(token))
-      return unavailable(input.coverage, { totalAssets, missingAssets: totalAssets });
+      return unavailable(input.coverage, {
+        totalAssets,
+        missingAssets: totalAssets,
+        excludedAssets,
+      });
     seen.add(token);
     const parsed = safeTokenSnapshotSchema.safeParse(entry.snapshot);
     const matches =
@@ -153,10 +190,15 @@ export function summarizePortfolio(input: PortfolioInput, now = Date.now()): Por
   if (
     !totalAssets ||
     !values.length ||
-    ((missingAssets > 0 || input.coverage !== "complete") &&
+    ((excludedAssets > 0 || missingAssets > 0 || input.coverage !== "complete") &&
       values.every(({ value }) => value.units === 0n))
   )
-    return unavailable(input.coverage, { valuedAssets, missingAssets, totalAssets });
+    return unavailable(input.coverage, {
+      valuedAssets,
+      missingAssets,
+      totalAssets,
+      excludedAssets,
+    });
   const scale = Math.max(0, ...values.map(({ value }) => value.scale));
   const numerator = values.reduce(
     (sum, { value }) => sum + value.units * value.price * 10n ** BigInt(scale - value.scale),
@@ -165,11 +207,12 @@ export function summarizePortfolio(input: PortfolioInput, now = Date.now()): Por
   const cents = (numerator * 100n) / 10n ** BigInt(scale);
   return {
     label: dollars(cents, numerator > 0n),
-    partial: missingAssets > 0 || input.coverage !== "complete",
+    partial: excludedAssets > 0 || missingAssets > 0 || input.coverage !== "complete",
     coverage: input.coverage,
     valuedAssets,
     missingAssets,
     totalAssets,
+    excludedAssets,
     cents: cents.toString(),
     assetValues: values.map(({ token, value }) => ({
       token,

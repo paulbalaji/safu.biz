@@ -20,7 +20,7 @@ function tile(shape: number) {
 export function AccountIcon({ chainId, safe, className }: Props) {
   const identity = safe.toLowerCase();
   const seed = useMemo(
-    () => keccak256(stringToHex(`safu/account-icon/v1:${chainId}:${identity}`)),
+    () => keccak256(stringToHex(`safu/account-icon/v2:${chainId}:${identity}`)),
     [chainId, identity],
   );
   const byte = (index: number) => Number.parseInt(seed.slice(2 + index * 2, 4 + index * 2), 16);
@@ -33,20 +33,21 @@ export function AccountIcon({ chainId, safe, className }: Props) {
       aria-hidden="true"
       focusable="false"
     >
-      {Array.from({ length: 9 }, (_, index) => {
-        const value = byte(index + 1);
-        const color = byte(index + 10) % 3;
-        return (
-          <g
-            key={index}
-            transform={`translate(${6 + (index % 3) * 12} ${6 + Math.floor(index / 3) * 12}) rotate(${((value >> 2) % 4) * 90} 6 6)`}
-            fill="currentColor"
-            fillOpacity={color === 0 ? 0.8 : color === 1 ? 0.5 : 0.26}
-          >
-            <path d={tile(value % 4)} />
-          </g>
-        );
-      })}
+      <g fill="currentColor">
+        {Array.from({ length: 4 }, (_, index) => {
+          const value = byte(index + 1);
+          const tone = byte(index + 5) % 3;
+          return (
+            <g
+              key={index}
+              transform={`translate(${6 + (index % 2) * 18} ${6 + Math.floor(index / 2) * 18}) scale(1.5) rotate(${((value >> 2) % 4) * 90} 6 6)`}
+              fillOpacity={tone === 0 ? 0.8 : tone === 1 ? 0.5 : 0.26}
+            >
+              <path d={tile(value % 4)} />
+            </g>
+          );
+        })}
+      </g>
     </svg>
   );
 }

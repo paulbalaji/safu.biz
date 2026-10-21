@@ -40,6 +40,7 @@ import {
 } from "../assets-automation.js";
 import {
   summarizePortfolio,
+  selectPortfolioTokens,
   type AssetDiscoveryCoverage,
   type PortfolioSummary,
 } from "../portfolio-summary.js";
@@ -236,22 +237,17 @@ export function TrackedTokens({
   const currentDiscovery = matchingDiscoveryScope && discovered.revision === revision;
   const candidates = matchingDiscoveryScope ? discovered.candidates : [];
   const discoveryCoverage = currentDiscovery ? discovered.coverage : "pending";
-  const candidateAddresses = candidates
-    .filter((candidate) => !hidden.includes(candidate.token))
-    .map((candidate) => candidate.token)
-    .join(",");
-  const observedTokens = useMemo(() => {
-    const unique = new Map(tokens.map((entry) => [entry.token, entry]));
-    for (const token of candidateAddresses ? candidateAddresses.split(",") : []) {
-      const entry = safeTokenReferenceSchema.parse({
-        chainId: safe.chainId,
-        safe: safe.safe,
-        token,
-      });
-      unique.set(entry.token, entry);
-    }
-    return [...unique.values()];
-  }, [tokens, candidateAddresses, safe.chainId, safe.safe]);
+  const candidateAddresses = candidates.map((candidate) => candidate.token).join(",");
+  const { observedTokens, excludedAssets } = useMemo(
+    () =>
+      selectPortfolioTokens(
+        { chainId: safe.chainId, safe: safe.safe },
+        tokens,
+        candidateAddresses ? candidateAddresses.split(",") : [],
+        hidden,
+      ),
+    [tokens, candidateAddresses, hidden, safe.chainId, safe.safe],
+  );
   const tokenReads = useAssetTokenReadState(
     visible ? observedTokens : transactionTokens,
     scope,
@@ -285,6 +281,7 @@ export function TrackedTokens({
   const portfolio = summarizePortfolio({
     scope: safe,
     coverage: discoveryCoverage,
+    excludedAssets,
     ...(nativeAsset
       ? {
           native: {

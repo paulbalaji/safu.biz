@@ -1,7 +1,11 @@
 import { getAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import type { SafeTokenSnapshot } from "@safu/core";
-import { summarizePortfolio, type AssetDiscoveryCoverage } from "../src/portfolio-summary.js";
+import {
+  selectPortfolioTokens,
+  summarizePortfolio,
+  type AssetDiscoveryCoverage,
+} from "../src/portfolio-summary.js";
 const safe = getAddress("0x1111111111111111111111111111111111111111");
 const token = getAddress("0x2222222222222222222222222222222222222222");
 const second = getAddress("0x3333333333333333333333333333333333333333");
@@ -116,6 +120,105 @@ describe("observed portfolio summary", () => {
       cents: "0",
     });
   });
+  it("does not turn a hidden positive candidate plus zero native balance into a complete zero", () => {
+    const value = input();
+    value.native.snapshot.balance = "0";
+    expect(summarizePortfolio(value, now)).toMatchObject({ cents: "312", partial: false });
+    const selection = selectPortfolioTokens(value.scope, [], [token], [token]);
+    expect(selection.observedTokens).toEqual([]);
+    const result = summarizePortfolio(
+      { ...value, tokens: [], excludedAssets: selection.excludedAssets },
+      now,
+    );
+    expect(result).toMatchObject({
+      label: "Value unavailable",
+      partial: true,
+      coverage: "complete",
+      valuedAssets: 1,
+      missingAssets: 0,
+      excludedAssets: 1,
+    });
+    expect(result.cents).toBeUndefined();
+    expect(result.assetValues).toEqual([]);
+  });
+  it("keeps a positive observed subtotal partial when hidden candidates are excluded", () => {
+    const value = input();
+    const selection = selectPortfolioTokens(value.scope, [], [token], [token]);
+    expect(
+      summarizePortfolio({ ...value, tokens: [], excludedAssets: selection.excludedAssets }, now),
+    ).toMatchObject({
+      label: "$3,000.00",
+      cents: "300000",
+      partial: true,
+      coverage: "complete",
+      missingAssets: 0,
+      excludedAssets: 1,
+      totalAssets: 1,
+    });
+  });
+  it("counts all hidden candidates once without adding reads or valuing their cached observations", () => {
+    const value = input();
+    const selection = selectPortfolioTokens(
+      value.scope,
+      [],
+      [token, second, token],
+      [token, token, second],
+    );
+    expect(selection).toEqual({ observedTokens: [], excludedAssets: 2 });
+    expect(
+      summarizePortfolio(
+        { ...value, native: undefined, tokens: [], excludedAssets: selection.excludedAssets },
+        now,
+      ),
+    ).toMatchObject({
+      label: "Value unavailable",
+      partial: true,
+      totalAssets: 0,
+      valuedAssets: 0,
+      excludedAssets: 2,
+    });
+  });
+  it("still observes a pinned candidate with a visit-hidden address instead of counting it as excluded", () => {
+    const value = input();
+    const reference = { ...value.scope, token };
+    const selection = selectPortfolioTokens(value.scope, [reference], [token, token], [token]);
+    expect(selection).toEqual({ observedTokens: [reference], excludedAssets: 0 });
+    value.native.snapshot.balance = "0";
+    value.tokens = [{ token, snapshot: { ...snapshot, balance: "0" } }];
+    value.prices.quotes = [];
+    expect(
+      summarizePortfolio({ ...value, excludedAssets: selection.excludedAssets }, now),
+    ).toMatchObject({ cents: "0", partial: false, excludedAssets: 0 });
+  });
+  it.each([
+    { chainId: 10, safe },
+    { chainId: 1, safe: second },
+  ])(
+    "does not carry excluded counts or tracked observations into another account scope",
+    (scope) => {
+      const previous = { chainId: 1, safe, token };
+      expect(selectPortfolioTokens(scope, [previous], [], [token])).toEqual({
+        observedTokens: [],
+        excludedAssets: 0,
+      });
+      const selection = selectPortfolioTokens(scope, [], [second], [token]);
+      expect(selection).toEqual({
+        observedTokens: [{ ...scope, token: second }],
+        excludedAssets: 0,
+      });
+    },
+  );
+  it.each(["pending", "partial", "unavailable"] as const)(
+    "keeps underlying %s discovery coverage when assets are hidden",
+    (coverage) => {
+      const value = input();
+      value.native.snapshot.balance = "0";
+      const result = summarizePortfolio({ ...value, coverage, tokens: [], excludedAssets: 1 }, now);
+      expect(result).toMatchObject({ coverage, partial: true, excludedAssets: 1 });
+      expect(result.cents).toBeUndefined();
+      expect(result.label).not.toBe("$0.00");
+    },
+  );
   it.each(["pending", "partial", "unavailable"] as const)(
     "does not represent an incomplete %s asset universe as zero",
     (coverage) => {
