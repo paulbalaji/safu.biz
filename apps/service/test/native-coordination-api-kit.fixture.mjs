@@ -101,7 +101,7 @@ const signal = AbortSignal.timeout(20_000);
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 async function transport(input, init) {
   signal.throwIfAborted();
-  assert.ok(captures.length < 20, "Fixture request budget exceeded");
+  assert.ok(captures.length < 32, "Fixture request budget exceeded");
   const request = new Request(input, { ...init, signal });
   const url = new URL(request.url);
   assert.equal(url.origin, origin, "No external transport is permitted");
@@ -119,6 +119,7 @@ async function transport(input, init) {
     method: request.method,
     path: url.pathname,
     queryKeys: [...url.searchParams.keys()].sort(),
+    query: Object.fromEntries(url.searchParams),
     bytes: Buffer.byteLength(text),
     bodySha256: digest(text),
     fields: body ? Object.keys(body).sort() : [],
@@ -231,7 +232,81 @@ try {
     beforeUnsupported,
     "Unsupported reads never inspect or manufacture complete queue/nonce",
   );
-  assert.equal(captures.length, 18);
+  const assertSdkFailure = (action, statusCode, code) =>
+    assert.rejects(action, (error) => {
+      assert.equal(error.name, "HttpError");
+      assert.equal(error.statusCode, statusCode);
+      assert.equal(error.data.code, code);
+      assert.equal(error.message, error.data.detail);
+      return true;
+    });
+  await assertSdkFailure(
+    () =>
+      sdk.getPendingTransactions(coordinationSafe, {
+        currentNonce: 7,
+        hasConfirmations: true,
+        ordering: "-nonce",
+        limit: 100,
+        offset: 100,
+      }),
+    501,
+    "native_compat_unsupported",
+  );
+  assert.deepEqual(captures.at(-1).query, {
+    executed: "false",
+    nonce__gte: "7",
+    has_confirmations: "true",
+    ordering: "-nonce",
+    limit: "100",
+    offset: "100",
+  });
+  await assertSdkFailure(
+    () => sdk.getMultisigTransactions(coordinationSafe, { executed: true, limit: 50, offset: 0 }),
+    400,
+    "native_query",
+  );
+  await assertSdkFailure(() => sdk.getServiceInfo(), 404, "native_route");
+  await assertSdkFailure(
+    () => sdk.getSafeDelegates({ safeAddress: coordinationSafe, limit: 100, offset: 0 }),
+    404,
+    "native_route",
+  );
+  await assertSdkFailure(
+    () => sdk.getAllTransactions(coordinationSafe, { limit: 50, offset: 0 }),
+    404,
+    "native_route",
+  );
+  await assertSdkFailure(
+    () => sdk.estimateSafeTransaction(coordinationSafe, direct.proposal.transaction),
+    404,
+    "native_route",
+  );
+  const proposeArgs = {
+    safeAddress: direct.proposal.safe,
+    safeTransactionData: { ...direct.proposal.transaction, nonce: 9 },
+    safeTxHash: direct.proposal.safeTxHash,
+    senderAddress: direct.confirmation.owner,
+    senderSignature: direct.confirmation.signature,
+  };
+  await [
+    { origin: "synthetic untrusted description" },
+    { safeTransactionData: { ...proposeArgs.safeTransactionData, data: null } },
+    {
+      safeTransactionData: {
+        ...proposeArgs.safeTransactionData,
+        nonce: Number.MAX_SAFE_INTEGER + 1,
+      },
+    },
+  ].reduce(async (previous, patch) => {
+    await previous;
+    await assertSdkFailure(
+      () => sdk.proposeTransaction({ ...proposeArgs, ...patch }),
+      400,
+      "native_request",
+    );
+  }, Promise.resolve());
+  assert.equal(inspectionCount, beforeUnsupported);
+  assert.equal(captures.length, 27);
   assert.equal(inspectionCount, 5);
   signal.throwIfAborted();
   const report = {
@@ -246,6 +321,10 @@ try {
       declaredSdkNumericNonce: true,
       actualProductionTranslator: true,
       explicitUnsupportedReadsAndNextNonce: true,
+      exactPendingQuerySerialization: true,
+      sdkStatusCodeAndStructuredErrors: true,
+      sdkOriginNullDataAndUnsafeNonceRefused: true,
+      unsupportedMetadataDelegatesEstimationAndMixedHistoryRefused: true,
       exactTwoOwnerSignatures: true,
       directRestConsumer: true,
       durableRestart: true,
@@ -253,7 +332,7 @@ try {
       externalRequests: 0,
       authorizationHeaders: captures.length,
       credentialValuesRecorded: false,
-      requestLimit: 20,
+      requestLimit: 32,
       deadlineMs: 20000,
     },
   };

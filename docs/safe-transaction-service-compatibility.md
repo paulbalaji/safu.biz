@@ -3,7 +3,8 @@
 A default-off owner-write profile is implemented locally, alongside the existing
 native retained-record APIs. Source tests, types, lint and build pass. A local
 unmodified API Kit 4.2 Node client passed actual Worker/SQLite HTTP qualification
-with synthetic RPC. Protected CI and rollout for this profile remain open.
+with synthetic RPC. Protected CI and its default-off rollout passed, as recorded
+in [implementation state](STATE.md); production activation remains open.
 Neither native coordination nor this profile is activated in production. This is
 not a drop-in Transaction Service or a completed consumer migration.
 
@@ -52,9 +53,11 @@ Safe personal-sign policy. Hex signatures are normalized without changing bytes.
 Custom-host authentication must be configured explicitly in the caller. Existing
 clients may omit hosted keys for custom URLs or assume complete indexed reads;
 those constructors and workflows require changes before migration. There is no
-URL-only compatibility claim. The prepared pinned SDK fixture exercises the
-actual application/controller with SQLite through injected transport; it has not
-yet been executed. The separate actual Worker HTTP result is recorded below.
+URL-only compatibility claim. The pinned SDK fixture also passed against the
+actual application/controller with SQLite through injected transport. The
+[expanded consumer matrix](safe-client-qualification.md) records its 2026-10-21
+query/error/refusal qualification and exact evidence boundary. The separate
+actual Worker HTTP result is recorded below.
 
 ## Local SDK transport qualification
 
