@@ -131,6 +131,22 @@ async function main() {
         assert.ok(source);
         const parsed = new URL(source);
         assert.equal(parsed.origin, "https://api.safe.global");
+        if (parsed.pathname === sources.detailPath) {
+          assert.equal(
+            sourceAvailable,
+            false,
+            "Only explicit retained Review reads detail after source removal",
+          );
+          assert.equal(parsed.search, "");
+          assert.equal(
+            sourceLedger.filter((call) => new URL(call.url).pathname === sources.detailPath).length,
+            0,
+          );
+          sourceLedger.push({ url: source, available: false });
+          response.writeHead(503, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ unavailable: true }));
+          return;
+        }
         assert.equal(parsed.pathname, sources.path);
         assert.equal(parsed.searchParams.get("trusted"), "true");
         assert.equal(parsed.searchParams.get("limit"), "2");
@@ -369,6 +385,7 @@ async function main() {
     };
     sources = {
       path: `/tx-service/fixture/api/v2/safes/${safe}/multisig-transactions/`,
+      detailPath: `/tx-service/fixture/api/v2/multisig-transactions/${proposal.safeTxHash}/`,
       pending: { count: 2, next: null, results: [pending, row(competing)] },
       history: { count: 1, next: null, results: [row(history, true)] },
     };
@@ -451,7 +468,7 @@ async function main() {
       rpcCalls: () => rpcLedger,
       removeSource: () => {
         sourceAvailable = false;
-        sources = { path: sources.path };
+        sources = { path: sources.path, detailPath: sources.detailPath };
       },
       submit: (transaction) =>
         wallet.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),

@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import { openActivityCategory, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -87,6 +88,7 @@ const accepted = JSON.stringify({
   safe,
   transactionHash: numberToHex(777, { size: 32 }),
 });
+const reviewRefreshReads: { scenario: string; path: string }[] = [];
 const requests: { scenario: string; path: string; address: string | null }[] = [];
 const wallet: unknown[] = [],
   external: string[] = [],
@@ -306,13 +308,25 @@ async function start(
     },
   );
   await context.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
+    const request = route.request();
+    const url = new URL(request.url());
     if (url.origin !== origin) {
       external.push(url.origin);
       await route.abort();
       return;
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+      const observation = unavailablePendingReviewFixture(request, [proposal]);
+      assert.equal(asset, "activity", "Only imported activity Review refreshes source approvals");
+      assert.ok(
+        reviewRefreshReads.filter((read) => read.scenario === name).length < 2,
+        "Initial Review and one explicit re-entry only",
+      );
+      assert.ok(reviewRefreshReads.length < 64, "Bounded explicit Review source reads");
+      reviewRefreshReads.push({ scenario: name, path: url.pathname });
+      return route.fulfill({ json: observation });
+    }
     assert.ok(requests.length < 512, "Bounded controlled API ledger");
     requests.push({ scenario: name, path: url.pathname, address: url.searchParams.get("address") });
     if (url.pathname === "/api/safe-import" && bootstrapControl !== undefined) {
@@ -866,6 +880,10 @@ try {
               );
               assert.deepEqual(await draftValues(fixture.page, kind), prepared.draft);
               assert.equal(requests.length, before);
+              assert.equal(
+                reviewRefreshReads.filter((read) => read.scenario === fixture.name).length,
+                kind === "activity" ? 2 : 0,
+              );
             } finally {
               await fixture.context.close();
             }
@@ -1034,7 +1052,11 @@ try {
   assert.deepEqual(external, []);
   await writeFile(
     resolve(reportDirectory, "results.json"),
-    JSON.stringify({ dist, measurements, requests, wallet, errors, external }, null, 2),
+    JSON.stringify(
+      { dist, measurements, requests, reviewRefreshReads, wallet, errors, external },
+      null,
+      2,
+    ),
   );
   console.log(
     JSON.stringify({

@@ -13,7 +13,7 @@ import {
   type OwnerSignature,
   type SafeProposal,
 } from "@safu/core";
-import { safeImportPageSchema } from "@safu/core/safe-import";
+import { safeImportTransactionSchema, safeImportPageSchema } from "@safu/core/safe-import";
 import { z } from "zod";
 
 interface Input {
@@ -359,7 +359,26 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     assert.deepEqual(methods, []);
     const beforeOpenRpc = input.rpcCalls().length;
     await openActivityCategory(page);
+    const detailResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.origin === origin &&
+        url.pathname === `/api/safe-import/transactions/${input.proposal.safeTxHash}`
+      );
+    });
     await mainRow.getByTestId("open-imported-proposal").click();
+    const observedDetail = await detailResponse;
+    assert.equal(observedDetail.request().method(), "GET");
+    assert.deepEqual([...new URL(observedDetail.url()).searchParams.entries()].sort(), [
+      ["chainId", "31337"],
+      ["safe", input.safe],
+    ]);
+    assert.equal(observedDetail.status(), 200);
+    const refreshedSource = safeImportTransactionSchema.parse(await observedDetail.json());
+    assert.equal(refreshedSource.status, "unavailable");
+    assert.equal(refreshedSource.row, null);
+    assert.equal(refreshedSource.safeTxHash, input.proposal.safeTxHash);
+    assert.equal(input.sourceCalls().length, beforeReloadSource + 1);
     await page.getByTestId("transaction-review").waitFor();
     await fields(page, input.proposal);
     await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
@@ -501,8 +520,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     );
     assert.equal(
       input.sourceCalls().length,
-      2,
-      "Source is unavailable throughout Review/simulation/execution",
+      3,
+      "Review adds one exact-hash source read; simulation and execution never consult the unavailable index",
     );
     assert.equal(
       api.filter((entry) => new URL(entry.path, origin).pathname === "/api/proposal/simulate")
@@ -539,6 +558,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     return {
+      reviewRefreshReads: 1,
+      refreshedSourceStatus: refreshedSource.status,
       expectedTokenFailures,
       tokenConsoleErrors,
       verifiedNativeBalance: balance.balance,

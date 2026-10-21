@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import { openActivityCategory, revealExactTransactionFields } from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
@@ -201,6 +202,7 @@ const submission = JSON.stringify({
 const errors: string[] = [],
   external: string[] = [],
   wallet: unknown[] = [];
+const reviewRefreshReads: { width: number; path: string }[] = [];
 const ledger: { width: number; path: string }[] = [];
 const results: unknown[] = [];
 const enrichmentResults: unknown[] = [];
@@ -1317,12 +1319,22 @@ async function runEnrichmentViewport(width: number) {
     });
   });
   await context.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
+    const request = route.request();
+    const url = new URL(request.url());
     if (url.origin !== origin) {
       external.push(url.origin);
       return route.abort();
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+      const observation = unavailablePendingReviewFixture(request, [claim, ownerChange]);
+      assert.ok(
+        !reviewRefreshReads.some((read) => read.width === width && read.path === url.pathname),
+      );
+      assert.ok(reviewRefreshReads.filter((read) => read.width === width).length < 2);
+      reviewRefreshReads.push({ width, path: url.pathname });
+      return route.fulfill({ json: observation });
+    }
     assert.ok(
       ledger.length - requestStart < 10,
       `Each enrichment viewport has at most eight initial reads and two explicit inspections: ${JSON.stringify(
@@ -1757,8 +1769,10 @@ async function runEnrichmentViewport(width: number) {
     path: resolve(reportDirectory, `enriched-review-${width}.png`),
     fullPage: true,
   });
+  assert.equal(reviewRefreshReads.filter((read) => read.width === width).length, 2);
   enrichmentResults.push({
     width,
+    reviewRefreshReads: reviewRefreshReads.filter((read) => read.width === width),
     automaticSelectorRequests: directoryRequests.length,
     automaticAbiRequests: abiRequests,
     safeOwnerIntent: "local calldata interpretation",
@@ -1795,6 +1809,7 @@ try {
         results,
         enrichmentResults,
         ledger,
+        reviewRefreshReads,
         errors,
         external,
         walletCalls: wallet.length,

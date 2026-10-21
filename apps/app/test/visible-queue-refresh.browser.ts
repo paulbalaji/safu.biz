@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
@@ -205,6 +206,7 @@ try {
         // Page clocks belong to their context. Install once before either tab exists.
         await context.clock.install({ time: now });
         const ledger: { path: string; method: string }[] = [];
+        const reviewRefreshReads: string[] = [];
         const errors: string[] = [],
           external: string[] = [],
           wallet: unknown[] = [];
@@ -360,6 +362,13 @@ try {
         await context.route("**/api/**", async (route) => {
           const request = route.request();
           const url = new URL(request.url());
+          if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+            const observation = unavailablePendingReviewFixture(request, [proposal]);
+            assert.equal(mode, "review-isolation");
+            reviewRefreshReads.push(url.pathname);
+            assert.ok(reviewRefreshReads.length <= 1, "Bounded explicit Review source reads");
+            return route.fulfill({ json: observation });
+          }
           ledger.push({ path: url.pathname, method: request.method() });
           const legacyReads = ledger.filter((entry) => entry.path !== "/api/safe-extensions");
           const settingsReads = ledger.filter((entry) => entry.path === "/api/safe-extensions");
@@ -1144,7 +1153,9 @@ try {
           expectedLedger.sort(),
           `${engine}/${mode}: exact method/path multiset; ordered arrival ledger retained`,
         );
+        assert.equal(reviewRefreshReads.length, mode === "review-isolation" ? 1 : 0);
         reports.push({
+          reviewRefreshReads,
           engine,
           mode,
           ledger,

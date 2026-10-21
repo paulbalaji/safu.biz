@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -636,6 +637,7 @@ try {
           websocketAttempts = 0;
         let active: (typeof calls)[number] | undefined;
         let ledger: { method: string; path: string }[] = [];
+        let reviewRefreshReads: string[] = [];
         let requests = 0;
         let allowInspection = false;
         await context.routeWebSocket("**/*", (socket) => {
@@ -690,10 +692,19 @@ try {
         );
         await context.route("**/*", async (route) => {
           try {
-            requests++;
-            assert(requests <= 32 && active);
+            assert(active);
             const request = route.request(),
               url = new URL(request.url());
+            assert.equal(url.origin, origin);
+            if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+              assert(allowInspection);
+              const observation = unavailablePendingReviewFixture(request, [active.proposal]);
+              reviewRefreshReads.push(url.pathname);
+              assert.equal(reviewRefreshReads.length, 1);
+              return await route.fulfill({ json: observation });
+            }
+            requests++;
+            assert(requests <= 32);
             assert.equal(url.origin, origin);
             const method = request.method();
             if (!url.pathname.startsWith("/api/")) {
@@ -775,6 +786,7 @@ try {
             active = call;
             ledger = [];
             requests = 0;
+            reviewRefreshReads = [];
             allowInspection = false;
             const prefix = `${engine.name()}-${width}-${call.key}`;
             activeFlow = {
@@ -888,7 +900,9 @@ try {
                   ),
                   calls.map((candidate) => candidate.proposal),
                 );
+                assert.equal(reviewRefreshReads.length, 1);
                 results.push({
+                  reviewRefreshReads: [...reviewRefreshReads],
                   engine: engine.name(),
                   width,
                   key: call.key,
@@ -942,6 +956,7 @@ try {
       flows: 24,
       requestsPerFlow: 32,
       apiPerFlow: 4,
+      explicitReviewSourceReadsPerFlow: 1,
       flowMs: 30000,
       logicalWorkMs: 170000,
       screenshotsFullPage: false,
