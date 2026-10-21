@@ -13,8 +13,11 @@ research, not hosted-UI or all-feature acceptance. PR #146/#147 delivered larger
 seeded account glyphs, pending amount layout and measured expanded-detail seams.
 Both engines passed the installed rendering check with synthetic APIs; real
 production holdings, every icon pair and full route parity remain unqualified.
-Pending-preview age/coverage is the next presentation slice. Native coordination/
-compatibility, security and cost gates remain ahead of broader feature expansion.
+PR #148–#150 delivered pending-preview age/coverage, ABI argument labels/focus and
+measured mobile asset spacing/error copy. All PR/main checks and installed-App
+rendering passed; synthetic API qualification does not establish real production
+holdings or refusal attribution. Native coordination/compatibility, security and
+cost gates remain ahead of broader feature expansion.
 Existing pending items keep their scope.
 
 ## Current backend priorities
@@ -55,8 +58,16 @@ production-completion claim.
       native APIs and compatibility routes share one domain implementation.
       The [configured native profile](native-coordination.md) is implemented but
       disabled. Local internal-body/restart/cleanup and maximum-calldata/current-owner
-      admission controls passed. Original external upload timing, client-disconnect
-      propagation, full-store/retained-confirmation cost, billed CPU, production
+      admission controls passed. A separate normal-Miniflare external HTTP test
+      passes four unfinished-upload response controls; the original Wrangler
+      external timing failure remains preserved. Local Node/SQLite tests cover
+      256 records, over 97% byte occupancy and one 256-confirmation record, with
+      canonical retry/refusal/expiry/cleanup controls. A separate local Worker
+      HTTP campaign passed eighteen real rate windows: 511 writes, 256 records,
+      97.9% byte occupancy, shared rate-ledger checkpoints, exact retry, paginated
+      metadata and valid capacity refusals. Synthetic RPC and the preceding
+      implementation bound that evidence; the subsequent hash change still needs
+      fresh Linux CI. Client-disconnect propagation, billed Worker CPU, production
       resource/activation and actual compatibility-consumer gates remain open.
       PR #142 passed all sixteen PR/exact-main checks without retries and deployed
       as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained
@@ -80,13 +91,15 @@ production-completion claim.
       scope switching with exact request-count parity. All sixteen PR/main checks
       passed; the PR #147 combined rollout preserved exact assets, settings and
       retained data. This does not establish real production portfolio completeness.
-- [ ] Show age and coverage of imported pending previews, including empty and
+- [x] Show age and coverage of imported pending previews, including empty and
       truncated snapshots and failed refresh after a successful empty capture.
       Counts remain observed rows, not a complete pending index. Preserve source
       pages, refusal evidence and zero additional automatic reads. Local source and
       actual-App qualification passed: same-tab failure commits in 108–109 ms with
       no new requests or source-page changes, plus empty/truncated/mixed/future and
-      combined switch/reset cases. Protected CI, merge and rollout remain open.
+      combined switch/reset cases. PR #148 passed all sixteen PR/main checks and
+      shipped with PR #149/#150. Installed rendering passed both engines with
+      synthetic APIs; complete current Safe-queue coverage is not claimed.
 - [x] Recover from interrupted native-store initialization within the same
       controller. PR #145 delays cache publication until rate-table creation
       succeeds. A real local SQLite regression changes first/next attempts from

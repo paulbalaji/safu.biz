@@ -38,10 +38,56 @@ cases retain first-asset/navigation bounds; longer notes use scrolling and focus
 44px controls. The original harness failure assumed scope-array order stayed fixed;
 existing persistence intentionally appends the changed scope. The corrected oracle
 compares exact scope fields and cardinality by identity, preserving changed-field,
-missing and duplicate refusals. The failed result is retained. CI, merge and App
-rollout for this source remain separate gates.
+missing and duplicate refusals. The failed result is retained. PR #148 passed all
+sixteen PR/main checks, merged and shipped in the rollout below.
 
-The latest App rollout combines PR #145, [PR #146](https://github.com/paulbalaji/safu.biz/pull/146)
+The latest App rollout combines PR #148, PR #149 and
+[PR #150](https://github.com/paulbalaji/safu.biz/pull/150): main
+`73e67f399e4264fc869b4fd0c9044c3d73410cf8`, tree
+`c69b955769813fe51a5c6927ed57f9b3fa5d3700`, Worker
+`1f08a941-590e-47a4-8810-4e4e280df965` at 100%. Pending previews expose source
+age/coverage. Complete, unique ABI input names are primary labels while canonical
+argument positions and types remain visible. Mobile decoded-value focus clears
+the navigation. Asset discovery distinguishes service busy, request-limit and
+timeout failures without adding requests or retries. Mobile asset tables reserve
+enough width for Send while retaining the identity column.
+
+All sixteen checks passed for each PR and exact main. PR #149 initially failed
+with exit 137 in the existing WebKit two-tab queue fixture, before the new clone
+step ran. One recorded retry of its three failed jobs passed; thirteen successful
+jobs were retained. The observed memory rise and passing retry do not attribute
+the killer or establish a capacity fix. PR #150 passed once: PR/main check spans
+were 281/275 seconds, with 2,631/2,633 summed attempt seconds. These are ordinary
+CI timestamps, not billing or a matched speedup measurement.
+
+The local asset qualification passed both engines across 34 cases and 24 geometry
+checkpoints, with the same 484 API-ledger entries and no wallet/external calls.
+The original CSS failed 50 containment/gap checks. An intermediate layout passed
+geometry but wrapped Native asset unnecessarily; its replacement exposed a small
+Unavailable-text overflow. The final layout passes with a minimum 9.125px gap.
+The original harness compilation failure and both layout failures are preserved;
+none was converted to a pass by removing assertions. Long symbols and maximum
+formatted balances still need separate qualification.
+
+Immutable assembly matched all 61 Worker, 57 App and 123 core outputs. Both App
+origins served exact bytes through 114 static GETs, totalling 2,915,394 bytes.
+Protected readback preserved CPU/provider settings and all three storage identities;
+native coordination, diagnostics, logs and traces remain disabled. Two retained
+GETs preserved the original capture, observation and fixed expiry. Both origins
+returned the exact disabled native refusal. Marketing was not redeployed.
+
+The installed-App check passed four Chromium/WebKit contexts at dark320/light1280,
+seven checkpoints each, in 19.412 seconds with natural teardown and stable source,
+outputs and tools. It fetched 36 exact deployed static responses and fulfilled
+72 API requests with synthetic data. All 28 geometry checkpoints passed with a
+minimum 9.125px gap. Sixteen captures totalled 1,519,699 bytes. The strict existing
+WebKit screenshot-CSP classifier admitted exactly eight known diagnostics; every
+other console error remained fatal. This proves installed rendering/interactions
+under synthetic APIs, not production holdings, refusal frequency, provider latency,
+signing, device behavior or universal glyph uniqueness. Busy-copy behavior is
+qualified by the separate local failure cases, not this successful live flow.
+
+The preceding App rollout combines PR #145, [PR #146](https://github.com/paulbalaji/safu.biz/pull/146)
 and [PR #147](https://github.com/paulbalaji/safu.biz/pull/147): main
 `36b5a4356c25c5446cf395d7aa64359efff9d286`, tree
 `ab6667212d7afa059617f49c696585ccb4f6d906`, Worker
@@ -226,9 +272,54 @@ RPC ownership. Local workerd/SQLite tests passed internal body timeout, exact
 restart continuity and API-disabled cleanup through an explicit alarm callback.
 A separate 128-KiB-calldata/256-current-owner sample passed submit, confirmation,
 detail, metadata and exact retry, retaining one record and two confirmations.
-The original external held-upload timing gate remains failed; client-disconnect
-propagation was not observed. Full-store cost, 256 retained confirmations, billed
-Worker CPU, autonomous production alarms and API compatibility remain unqualified.
+The original Wrangler external held-upload timing gate remains failed;
+client-disconnect propagation was not observed. A separate normal Miniflare
+external-HTTP qualification now passes four incomplete-upload controls: full
+responses arrive before the client's end command, and native body timeouts settle
+around five seconds without records, alarms or outbound RPC. This is a distinct
+transport qualification, not a pass for the original Wrangler gate.
+
+Six local Node/SQLite limit tests now include 256 records occupying 8,206,307
+accounted JSON bytes (over 97% of 8 MiB), thirty maximum-calldata records and one
+record retaining 256 confirmations. Exact retry, valid capacity refusals, expiry,
+tombstones and bounded cleanup preserve canonical state. The focused suite passes
+in 12.59 seconds locally under its unchanged 20-second case timeout. These direct
+store admissions do not bypass or qualify the HTTP rate limiter. The first PR #151
+Linux run exceeded that timeout in the new case; fourteen other checks passed.
+One unchanged-case Node worker profile then passed locally in 9.222 seconds and
+identified repeated canonical hashing as the main cost. Native single-owner
+admission now reuses its verified digest with the existing EOA primitive: one
+canonical hash instead of two, without changing public/bulk validation or the
+three storage-validation boundaries. Negative controls fail against the original
+two-hash source. The unchanged case passes locally after this change; its dense
+phase took 6.160 seconds versus the earlier profiled 7.664 seconds. Those samples
+are unmatched and do not establish a benchmark gain or Linux timeout headroom.
+Both Linux failures remain preserved: the first case took 24.379 seconds and
+the single-hash candidate 21.623 seconds against the unchanged 20-second cap.
+A fixed-source Depot allocation experiment retained every test and deadline.
+Default overlapping workspace tests failed the case at 20.359 seconds; one
+workspace passed at 9.036 seconds but increased total tests from 61.941 to
+100.561 seconds. A separate two-workspace sample passed at 9.585 seconds with
+74.487 seconds for all tests. All six workspace test tasks were uncached; each
+sample observed two visible CPUs with one default Vitest worker per workspace.
+CI now limits concurrent workspace tasks to two. These samples support
+that bounded allocation choice, not a general speedup, billing reduction or
+attribution of the timeout cause. Fresh integrated required CI remains necessary;
+no case deadline, quota or validation boundary changed. See [CI evidence](ci.md).
+A separate local Worker external-HTTP campaign completed 18 real rate windows
+in 1,026.879 seconds without clock offsets, rate resets or direct SQL seeding.
+It acknowledged 511 writes, retaining 256 records across two Safes, thirty
+maximum-calldata records and one 256-confirmation record: 8,214,999 accounted
+bytes (97.9% of 8 MiB). The shared persistent ledger reached thirty across both
+Safes and the gateway refused request 31. Exact retry, full-store/new-owner
+refusals and metadata pagination preserved canonical rows, revision and alarm.
+It made 529 native calls, 22 read-only checkpoints, two readiness requests and
+3,598 synthetic RPCs. The final dense confirmation took 68 ms; dense detail took
+21–26 ms and 100-row metadata took 2–3 ms in this single local sample. Source,
+outputs and tools stayed unchanged; the Node owner exited naturally with its
+process group gone. SDK disposal terminated the owned workerd. This campaign
+uses the preceding implementation, so it does not qualify the new hash change,
+API compatibility, production latency, billed CPU or autonomous expiry/alarms.
 No native production namespace, key, binding or activation is configured.
 
 The preceding rollout is [PR #138](https://github.com/paulbalaji/safu.biz/pull/138):
