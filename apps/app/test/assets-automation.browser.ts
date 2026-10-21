@@ -125,31 +125,33 @@ async function measureAssetRows(page: Page, engine: string, checkpoint: string) 
   assert(assetRowMeasurements.length < 24, "Only existing asset viewport checkpoints are measured");
   const readsBefore = ledger.length;
   const geometry = await page.evaluate(() => {
-    const rect = (element: Element | null) => {
-      if (!element) return null;
-      const bounds = element.getBoundingClientRect();
-      return {
-        left: bounds.left,
-        right: bounds.right,
-        top: bounds.top,
-        bottom: bounds.bottom,
-        width: bounds.width,
-        height: bounds.height,
-      };
-    };
-    const textRects = (element: Element | null) => {
-      const text = element?.firstChild;
-      if (!text || text.nodeType !== Node.TEXT_NODE) return [];
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      return [...range.getClientRects()]
-        .filter((bounds) => bounds.width > 0 && bounds.height > 0)
-        .map((bounds) => ({
+    const measurements = {
+      rect(element: Element | null) {
+        if (!element) return null;
+        const bounds = element.getBoundingClientRect();
+        return {
           left: bounds.left,
           right: bounds.right,
           top: bounds.top,
           bottom: bounds.bottom,
-        }));
+          width: bounds.width,
+          height: bounds.height,
+        };
+      },
+      textRects(element: Element | null) {
+        const text = element?.firstChild;
+        if (!text || text.nodeType !== Node.TEXT_NODE) return [];
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return [...range.getClientRects()]
+          .filter((bounds) => bounds.width > 0 && bounds.height > 0)
+          .map((bounds) => ({
+            left: bounds.left,
+            right: bounds.right,
+            top: bounds.top,
+            bottom: bounds.bottom,
+          }));
+      },
     };
     return {
       width: innerWidth,
@@ -163,11 +165,11 @@ async function measureAssetRows(page: Page, engine: string, checkpoint: string) 
         .slice(0, 17)
         .map((element) => ({
           kind: element.getAttribute("data-testid"),
-          balanceCell: rect(element.querySelector(":scope > td:nth-child(2)")),
-          actionCell: rect(element.querySelector(":scope > td:nth-child(3)")),
-          action: rect(element.querySelector(".tracked-token-actions .button")),
-          primary: textRects(element.querySelector(".tracked-token-balance")),
-          fiat: textRects(element.querySelector('[data-testid="asset-usd-value"]')),
+          balanceCell: measurements.rect(element.querySelector(":scope > td:nth-child(2)")),
+          actionCell: measurements.rect(element.querySelector(":scope > td:nth-child(3)")),
+          action: measurements.rect(element.querySelector(".tracked-token-actions .button")),
+          primary: measurements.textRects(element.querySelector(".tracked-token-balance")),
+          fiat: measurements.textRects(element.querySelector('[data-testid="asset-usd-value"]')),
         })),
     };
   });
