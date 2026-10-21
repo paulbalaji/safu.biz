@@ -18,7 +18,57 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #142](https://github.com/paulbalaji/safu.biz/pull/142):
+The latest rollout is [PR #143](https://github.com/paulbalaji/safu.biz/pull/143):
+main `1570aab9c6aa6f790aa008a1dde55d3d7a8a312e`, tree
+`530414019f55b1cd863d57b14c592f55720b4a6f`, App Worker
+`eb3a4a4c-5d63-4e14-ab65-6cfdc94e47cf` at 100%. Canonical bounded Timelock
+batch scheduling/cancellation analysis preserves opaque child payloads and the
+normal exact transaction review. Large decoded values retain exact selection and
+bounded rendering; maximum samples still contain internal horizontal overflow.
+This is interpretation and review support, not a Timelock execution claim.
+
+All sixteen PR/exact-main checks passed once, spanning 301/505 seconds across
+checks and 2,675/2,839 summed attempt-duration seconds. Workflow spans were
+305/507 seconds. Main included a roughly four-minute WebKit download; timestamp
+spans and sampled metrics do not establish billing or its underlying cause.
+Fresh immutable assembly matched the reviewed tree and 61 Worker, 123 core and
+57 App files. Both origins served the exact 2,906,080 App bytes through 114 GETs.
+Protected readback preserved all three storage identities, CPU/provider settings,
+disabled native coordination and disabled observability/logs/traces. Two retained
+GETs preserved the original capture, observation and fixed expiry. Marketing was
+not redeployed. Cloudflare asset upload received a 60-second Retry-After and the
+CLI retried once before success; that evidence is distinct from App admission.
+
+The local maximum-value campaign covered 24 Chromium/WebKit flows at 320/1280px,
+264 full argument selections and 64 Home/End/Home checks, with no wallet calls.
+It completed naturally in 31.811 seconds below its owned-process memory guard.
+Eight maximum observations retained internal horizontal overflow; all-value
+wrapping and horizontal keyboard access remain unqualified. Earlier combined
+candidate and baseline campaigns crossed the same memory guard, and their
+Supervisor cleanup failures remain preserved; they are not passing comparisons.
+
+A live desktop Chromium/WebKit Builder campaign completed naturally in 4.825
+seconds, thirteen requests per engine. It checked six exact arguments, all ten
+signing fields/hash/source, Back and opaque-child/advisory behavior, with no
+wallet, WebSocket, external or import-job requests and no errors. Source/output/
+tool snapshots stayed unchanged and process groups exited. This proves the small
+stated Builder review flow, not maximum production workloads, devices, signing
+or chain execution. Independent release closeout passed for that scope.
+
+The [21 October route comparison](safe-route-parity/README.md) accounts for all
+66 released Safe page files, plus two unreleased development additions. Its
+per-route and reachable-workflow differences are source research; hosted Safe
+UI, authenticated sessions and full feature acceptance remain unobserved.
+
+An isolated synthetic custom-log probe failed its OFF metadata readback, then
+verified deletion and absence. One bounded read-only recovery query captured
+three records; they contain request URL/path and provider correlation metadata.
+The API also omits an emitted empty array. Clean dummy-sentinel scans do not
+establish complete-envelope privacy. Production diagnostics and collection stay
+off; the actual cause of service admission refusals remains unassigned. See the
+[probe result](read-admission-diagnostics.md#isolated-platform-envelope-result-21-october-2026).
+
+The preceding rollout is [PR #142](https://github.com/paulbalaji/safu.biz/pull/142):
 main `0366669bb6d2179283c06b6c9b1625ebec309638`, tree
 `0d2e744ce43ec3183b4f1c9acca9d6866d569da1`, App Worker
 `3fa87a59-1a97-46fa-b7bf-87a1c04f345c` at 100%. The native proposal and

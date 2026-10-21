@@ -83,6 +83,33 @@ diagnostic binding and collection through the reviewed rollback path. No matchin
 rows do not prove absence of refusals. Only this evidence can justify a later
 scheduling/admission change; this slice chooses no capacity increase or retry.
 
+## Isolated platform-envelope result, 21 October 2026
+
+A unique synthetic personal-project Worker tested custom console collection with
+invocation logs and traces configured off. It used no Safu production request,
+storage binding or operational data. The original probe failed its OFF metadata
+readback; it subsequently verified deletion and not-found. The failure remains
+preserved: deletion does not establish the missing OFF readback.
+
+One separately reviewed read-only query recovered the original window after
+deletion. It returned three records in 6,512 bytes; combined with the original
+empty query, the two responses total 7,504 bytes. All returned truncation flags
+are false and nine dummy-sentinel scans are clean. Nevertheless the records
+include request URL/path/method, redacted search and provider/service plus
+request/ray/trace/span correlation metadata. No IP, header, authorization,
+cookie or body fields appeared in this returned sample. The API omits the
+emitted empty `occupants` array and adds a level field, so complete response
+bytes are not an exact emitted event or complete stored-envelope proof.
+
+**Envelope privacy remains unproven; production activation remains false.**
+Ordinary closed application logging does not meet the URL/account-metadata
+exclusion gate above. Hidden retention, other event classes and projection/
+sampling completeness are unqualified. The query's reported scan work is also
+separate from its tiny output and is not a billing bound. No further probe,
+resource recreation or production collection follows from this result. Safu's
+production diagnostics, observability, logs and traces remain off. The “Service
+is busy” cause is still unattributed; no retry or capacity increase is selected.
+
 ## Optional directory transport lifetime
 
 The selector-directory lookup has its own two slots and does not enter `withRead`.
