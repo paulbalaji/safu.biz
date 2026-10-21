@@ -737,12 +737,9 @@ async function start(
         });
       }
       const result = scopedPage(query.safe, query.kind, query.offset);
-      // Preserve this existing unsupported-category observation clock.
-      if (
-        scenario.name === "unsupported-categories" &&
-        query.kind === "pending" &&
-        query.offset === 0
-      )
+      // Both unsupported categories are observed now. Their refusal status
+      // stays unchanged; an old retrieval clock would admit a separate refresh.
+      if (scenario.name === "unsupported-categories" && query.offset === 0)
         result.retrievedAt = new Date().toISOString();
       // Successful retry/resume captures are observed now, not at their old
       // event dates. Failed/quota/late A pages keep their exact original bytes.

@@ -365,7 +365,13 @@ try {
           const settingsReads = ledger.filter((entry) => entry.path === "/api/safe-extensions");
           assert.ok(
             legacyReads.length <= expectedReads[mode],
-            `${engine}/${mode}: bounded API count`,
+            `${engine}/${mode}: bounded API count ${JSON.stringify({
+              requestRole: pageRoles.get(request.frame().page()) ?? "unassigned",
+              ledger,
+              refreshReads,
+              historyReads,
+              safeReads,
+            })}`,
           );
           assert.ok(settingsReads.length <= 1, `${engine}/${mode}: bounded Settings reads`);
           if (url.pathname === "/api/chains")
