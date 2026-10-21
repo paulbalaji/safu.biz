@@ -719,7 +719,9 @@ try {
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {
               configurable: true,
-              get: () => "hidden",
+              get() {
+                return "hidden";
+              },
             });
             document.dispatchEvent(new Event("visibilitychange"));
           });
@@ -737,7 +739,9 @@ try {
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {
               configurable: true,
-              get: () => "visible",
+              get() {
+                return "visible";
+              },
             });
             document.dispatchEvent(new Event("visibilitychange"));
           });
