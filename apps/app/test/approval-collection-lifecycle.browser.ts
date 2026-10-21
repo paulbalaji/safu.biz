@@ -362,7 +362,17 @@ export async function runApprovalLifecycleChecks(options: {
                     if (cancellationExpected) return Reflect.get(state, "readsSettled") === 1;
                     if (successful) {
                       const changes: unknown = Reflect.get(state, "changes");
-                      return Array.isArray(changes) && changes.length === 1;
+                      // The callback runs before React commits the parent entries and status.
+                      const message: unknown = Reflect.get(state, "message");
+                      return (
+                        Array.isArray(changes) &&
+                        changes.length === 1 &&
+                        Reflect.get(state, "count") === "2 / 2" &&
+                        typeof message === "string" &&
+                        message.startsWith("2 owner approvals checked") &&
+                        Reflect.get(state, "error") === null &&
+                        Reflect.get(state, "busy") === false
+                      );
                     }
                     return typeof Reflect.get(state, "error") === "string";
                   },
