@@ -480,7 +480,13 @@ async function main() {
       1n,
     );
     assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
-    assert.equal(sourceLedger.length, 2, "Exactly pending/history source pages, no rescan");
+    assert.equal(
+      sourceLedger.length,
+      3,
+      "Exactly pending/history pages plus one explicit Review detail read",
+    );
+    assert.equal(sourceLedger.filter((call) => !call.available).length, 1);
+    assert.equal(new URL(sourceLedger[2]?.url ?? "").pathname, sources.detailPath);
     const report = {
       qualification:
         "Owned local Osaka Anvil, pristine official Safe1.5 singleton/proxy, genuine mixed typed/native2of3 devEOA approvals and unrelated payer, actual workerd/default bounded RPC/browser. ONLY Safe source fetcher injected; source executed/success/transaction/block history values are synthetic unverified claims, not inclusion. Source removed before reload/open/simulation/one send; original native signature bytes retained. No public provider/transaction/deployment, physical wallet, source entitlement or edge CPU proof.",
