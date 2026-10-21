@@ -166,13 +166,16 @@ export function Contacts({
         </p>
       ) : (
         <div className="contacts-list-surface">
+          <div className="contacts-list-columns" aria-hidden="true">
+            <span>Name</span>
+            <span>Address</span>
+            <span>Actions</span>
+          </div>
           <ul className="contacts-list">
             {matching.map((contact) => (
               <li key={contact.address} data-testid="contact-row">
-                <div>
-                  <strong>{contact.name}</strong>
-                  <code>{contact.address}</code>
-                </div>
+                <strong className="contact-name">{contact.name}</strong>
+                <code className="contact-address">{contact.address}</code>
                 <div className="contact-row-actions">
                   <button
                     type="button"

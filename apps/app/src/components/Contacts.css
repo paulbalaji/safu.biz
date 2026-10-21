@@ -32,9 +32,9 @@
   grid-auto-flow: column;
   align-items: end;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-4);
+  padding: var(--space-3);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface-1);
 }
 .contact-form input {
@@ -67,41 +67,56 @@
 }
 .contacts-list-surface {
   min-width: 0;
-  padding-inline: var(--space-4);
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
   background: var(--surface-1);
+}
+.contacts-list-columns,
+.contacts-list > li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.75fr) minmax(0, 1.5fr) 8rem;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+.contacts-list-columns {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font: 500 var(--text-2xs) / var(--leading-normal) var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.contacts-list-columns > :last-child {
+  text-align: right;
 }
 .contacts-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-/* Contact rows: name over full address | actions. */
+/* Desktop columns share a fixed action edge; mobile keeps the full identity above actions. */
 .contacts-list > li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
   min-height: 56px;
   padding-block: var(--space-2);
 }
 .contacts-list > li + li {
   border-top: 1px solid var(--border-subtle);
 }
-.contacts-list > li > div:first-child,
 .address-identity {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 .contacts-list strong {
+  min-width: 0;
   font-size: var(--text-md);
   font-weight: 500;
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 .contacts-list code {
+  min-width: 0;
   color: var(--muted);
   font: var(--text-xs) / var(--leading-normal) var(--mono);
 }
@@ -117,15 +132,20 @@
 }
 .contact-row-actions {
   display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 .contact-row-actions > button,
 .contact-form-actions > .text-button {
   min-height: var(--target);
 }
+.contact-row-actions > button {
+  min-width: var(--target);
+  justify-content: center;
+}
 .contact-row-actions > .remove-button {
+  display: inline-flex;
   margin-top: 0;
 }
 .contact-address-control {
@@ -140,9 +160,6 @@
   color: var(--ink);
 }
 @media (max-width: 680px) {
-  .contacts-page {
-    padding-bottom: 7rem;
-  }
   .contact-form {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
@@ -152,10 +169,20 @@
   .contact-form-actions {
     grid-row: auto;
   }
-  .contacts-list-heading,
-  .contacts-list > li {
+  .contacts-list-heading {
     flex-direction: column;
     align-items: stretch;
+  }
+  .contacts-list-columns {
+    display: none;
+  }
+  .contacts-list > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    align-items: start;
+  }
+  .contact-row-actions {
+    justify-content: flex-start;
   }
   .contacts-list-heading input,
   .contact-form-actions .button {

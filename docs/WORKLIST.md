@@ -32,15 +32,14 @@ cost gates remain ahead of broader feature expansion.
 
 Existing pending items keep their scope.
 
-- [ ] Finish activity-decoding recovery delivery. Explicit row recovery and truthful
-      lookup status passed controller/App checks, independent source review and four
-      local Chromium/WebKit contexts. Primary titles and named arguments recover
-      without changing automatic budgets or original bytes. Failed timeout, mobile
-      target and fixture-selector evidence is preserved. PR #154 passed all sixteen
-      PR/exact-main checks and deployed; assets and protected settings matched.
-      Installed recovery remains open after an adapter-diagnostic refusal. A retained
-      transaction read returned 504; a later diagnostic returned exact original bytes.
-      Availability attribution, broader decoding and route parity remain open.
+- [x] Deliver bounded activity-decoding recovery and the paired-reference
+      transaction presentation. PR #154/#155 passed all sixteen PR/exact-main
+      checks and deployed. Installed Chromium/WebKit recovery and presentation
+      passed with synthetic APIs after preserving earlier adapter and layout
+      failures. Original transaction bytes, source evidence and current-authorization
+      boundaries remain. Broader decoding, real-provider completeness and
+      availability attribution remain open; the earlier retained-read 504 is
+      preserved and unexplained.
 
 - [ ] Build the comprehensive paired screenshot atlas before the next presentation
       pass. The inventory has 66 released Safe page files and 67 workflow entries;
@@ -50,13 +49,20 @@ Existing pending items keep their scope.
       using explicitly labelled pinned local upstream fixtures for gated states.
       Retain loaders, refused requests and incomplete captures as failed evidence.
 
-- [ ] Deliver the paired-reference transaction presentation candidate. Meaning,
-      amount, source time and reported status have dedicated positions; expanded
-      Review and rejection share the audit rail. Exact source, raw fields and audit
-      evidence remain available. Six local Chromium Details contexts and four local
-      Chromium/WebKit decoding contexts passed unchanged assertions after preserved
-      mobile/tablet height failures. Full build/check passed. Independent final
-      review, CI, merge, rollout and installed rendering remain required.
+- [ ] Deliver the aligned Contacts presentation. Desktop name/address/action
+      columns and mobile stacking retain the original CRUD, picker and storage
+      behavior. Matched local baseline/final-candidate runs each passed six
+      Chromium/WebKit contexts, twelve captures and exactly the same 78 ordered
+      synthetic API requests. The first candidate's redundant mobile gap was
+      visually rejected and corrected without weakening existing checks.
+      Source review and full build/check passed; CI, merge, rollout and installed
+      rendering remain required.
+
+- [ ] Simplify transaction and History presentation. Collapse uncommon filters
+      behind understated controls, remove repetitive summary copy and unnecessary
+      decorative dividers, and retain accessible source, freshness and export
+      details. Check the wider app for the same clutter. Qualify keyboard/mobile
+      behavior and existing filter/export/refusal semantics before delivery.
 
 ## Current backend priorities
 
