@@ -4,6 +4,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { createProposal, safeTypedData } from "../src/index.js";
 import {
   normalizeSafeImportPage,
+  normalizeSafeImportTransaction,
+  safeImportTransactionSchema,
   recoverSafeImportApprovals,
   safeImportPageSchema,
   safeImportQuerySchema,
@@ -81,6 +83,78 @@ const nativeA = await nativeApproval();
 const aSignatureHash = "0x49e8d329aefc88138ec219e281024b48ec154d87efb1dc6b8dd45418f1695119";
 const bSignatureHash = "0xaa289921b7e6200383667876049fca510a08cb9c577940938ad64673c5f9b1c9";
 const nativeASignatureHash = "0xd7e57c3f98b2a4f4dae4e333959906b862c5094a5bea6d25a4f1e06fce4b0841";
+
+describe("one hash-bound pending source observation", () => {
+  const selected = { chainId: query.chainId, safe, safeTxHash: base.safeTxHash };
+  it("shares full canonical fields and preserves approval accounting without claiming quorum", async () => {
+    const observed = normalizeSafeImportTransaction(
+      rawRow(base, [
+        a,
+        b,
+        a,
+        { ...b, signatureType: "CONTRACT_SIGNATURE" },
+        { ...b, signature: "0x" },
+      ]),
+      selected,
+      stamp,
+    );
+    expect(observed.row?.proposal).toEqual(base);
+    expect(observed.row).toMatchObject({
+      examinedApprovals: 5,
+      invalidApprovals: 1,
+      unsupportedApprovals: 1,
+    });
+    expect(observed.row?.approvalCandidates).toHaveLength(3);
+    expect((await recoverSafeImportApprovals(observed.row)).signatures).toHaveLength(2);
+    expect(JSON.stringify(observed)).not.toMatch(/quorum|confirmationsRequired|ignored/);
+  });
+  it("refuses other Safe, chain, hash, executed rows and forged signed fields", () => {
+    const fields = Object.keys(base.transaction);
+    for (const patch of [
+      { safe: other },
+      { safeTxHash: `0x${"ab".repeat(32)}` },
+      { isExecuted: true },
+      ...fields.map((field) => ({
+        [field]:
+          field === "operation"
+            ? 1
+            : field === "data"
+              ? "0xab"
+              : field === "to" || field === "gasToken" || field === "refundReceiver"
+                ? safe
+                : "987",
+      })),
+    ]) {
+      expect(() =>
+        normalizeSafeImportTransaction({ ...rawRow(), ...patch }, selected, stamp),
+      ).toThrow(SafeImportError);
+    }
+    expect(() =>
+      normalizeSafeImportTransaction(rawRow(), { ...selected, chainId: 1 }, stamp),
+    ).toThrow(SafeImportError);
+  });
+  it("requires observation dates and consistent status, scope and row", () => {
+    const observed = normalizeSafeImportTransaction(rawRow(), selected, stamp);
+    expect(
+      safeImportTransactionSchema.safeParse({ ...observed, retrievedAt: undefined }).success,
+    ).toBe(false);
+    expect(
+      safeImportTransactionSchema.safeParse({ ...observed, status: "unavailable" }).success,
+    ).toBe(false);
+    expect(safeImportTransactionSchema.safeParse({ ...observed, row: null }).success).toBe(false);
+    expect(safeImportTransactionSchema.safeParse({ ...observed, safe: other }).success).toBe(false);
+    expect(() =>
+      normalizeSafeImportTransaction(
+        rawRow(
+          base,
+          Array.from({ length: 257 }, () => a),
+        ),
+        selected,
+        stamp,
+      ),
+    ).toThrow(SafeImportError);
+  });
+});
 
 describe("source snapshot canonicalization", () => {
   it("retains every signed field and only whitelisted source claims, JSON-safe", () => {

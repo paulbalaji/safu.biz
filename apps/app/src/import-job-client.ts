@@ -17,6 +17,9 @@ import {
 } from "@safu/core/safe-transfer-activity";
 import {
   safeImportQuerySchema,
+  safeImportTransactionQuerySchema,
+  safeImportTransactionSchema,
+  type SafeImportTransactionQuery,
   type SafeImportQuery,
   type SafeImportPage,
 } from "@safu/core/safe-import";
@@ -404,6 +407,27 @@ export function createImportJobClient(
       nonceFloor,
     );
   }
+  /** Explicit Review only: one hash-bound read, independent of retained job handles. */
+  async function readPendingTransaction(input: SafeImportTransactionQuery, parent: AbortSignal) {
+    const query = safeImportTransactionQuerySchema.parse(input);
+    const signal = AbortSignal.any([parent, AbortSignal.timeout(5000)]);
+    signal.throwIfAborted();
+    const values = new URLSearchParams({ chainId: String(query.chainId), safe: query.safe });
+    const result = safeImportTransactionSchema.parse(
+      await observe(
+        request(`/api/safe-import/transactions/${query.safeTxHash}?${values}`, signal),
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    if (
+      result.chainId !== query.chainId ||
+      result.safe !== query.safe ||
+      result.safeTxHash !== query.safeTxHash
+    )
+      throw new ImportJobClientError();
+    return result;
+  }
   async function readIncomingTransferPage(
     input: SafeTransferActivityQuery,
     parent: AbortSignal,
@@ -470,6 +494,7 @@ export function createImportJobClient(
     readImportJobPage,
     readKnownPendingPage,
     refreshPendingPage,
+    readPendingTransaction,
     readIncomingTransferPage,
     readImportJobExplanation,
     cancelImportJob,
@@ -488,4 +513,5 @@ export const getImportJobPersistenceWarning = client.getImportJobPersistenceWarn
 
 export const readKnownPendingPage = client.readKnownPendingPage;
 export const refreshPendingPage = client.refreshPendingPage;
+export const readPendingTransaction = client.readPendingTransaction;
 export const readIncomingTransferPage = client.readIncomingTransferPage;

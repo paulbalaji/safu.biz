@@ -120,7 +120,7 @@ import { RecoveryEvidence } from "./components/RecoveryEvidence.js";
 import { SafeActivity, type ActivityReviewFeedback } from "./components/SafeActivity.js";
 import { NewTransactionDialog, type TransactionAction } from "./components/NewTransactionDialog.js";
 import { ReceiveDialog } from "./components/ReceiveDialog.js";
-import { recoverActivityInput } from "./activity-input.js";
+import { refreshActivityInput } from "./activity-input.js";
 import { recoverRetainedTransaction, type RetainedTransaction } from "./retained-import-client.js";
 import { summarizeTransactionAnalysis } from "./transaction-summary.js";
 import { ActivityStorageRepair } from "./components/ActivityStorageRepair.js";
@@ -233,6 +233,8 @@ type ReviewExitIntent =
   | { kind: "manage" };
 interface ImportedActivityReview extends TimelineSource {
   retrievedAt: string;
+  retainedAt: string;
+  sourceRefresh: Awaited<ReturnType<typeof refreshActivityInput>>["sourceRefresh"];
   invalidApprovals: number;
   unsupportedApprovals: number;
   signatures: OwnerSignature[];
@@ -1691,13 +1693,6 @@ export function App() {
       activityScope(row.proposal) !== activityScope(safe)
     )
       return;
-    const timelineSource: TimelineSource = {
-      chainId: row.proposal.chainId,
-      safe: row.proposal.safe,
-      hash: row.proposal.safeTxHash,
-      source: structuredClone(row.source),
-      candidates: row.approvalCandidates.map((entry) => ({ ...entry })),
-    };
     const feedbackScope = {
       chainId: safe.chainId,
       safe: safe.safe,
@@ -1734,8 +1729,8 @@ export function App() {
       const selectedRow = {
         ...row,
         proposal: target,
-        source: timelineSource.source,
-        approvalCandidates: [...timelineSource.candidates],
+        source: structuredClone(row.source),
+        approvalCandidates: row.approvalCandidates.map((entry) => ({ ...entry })),
       };
       const fence = await captureSafeActivityFence(safe, { signal });
       if (fence.generation !== activityGenerationRef.current) {
@@ -1765,7 +1760,22 @@ export function App() {
       if (token !== revision.current || signal.aborted) return;
       // Target approvals bind another hash and are unnecessary for a new rejection.
       const recovered =
-        mode === "review" ? await recoverActivityInput(selectedRow, signal) : undefined;
+        mode === "review"
+          ? await refreshActivityInput(
+              selectedRow,
+              selectedPage.retrievedAt,
+              signal,
+              api.refreshActivityTransaction,
+              {
+                beforeRecovery: async () => {
+                  await checkSafeActivityFence(safe, fence, { signal });
+                  signal.throwIfAborted();
+                  if (token !== revision.current)
+                    throw new AppError("The imported transaction context changed.");
+                },
+              },
+            )
+          : undefined;
       if (token !== revision.current || signal.aborted) return;
       if (!chains.some((chain) => chain.chainId === target.chainId))
         throw new AppError("This proposal's network is not configured in this app.");
@@ -1779,9 +1789,14 @@ export function App() {
         ...(recovered
           ? {
               activity: {
-                ...timelineSource,
+                chainId: recovered.proposal.chainId,
+                safe: recovered.proposal.safe,
                 hash: recovered.proposal.safeTxHash,
-                retrievedAt: selectedPage.retrievedAt,
+                source: structuredClone(recovered.row.source),
+                candidates: recovered.row.approvalCandidates.map((entry) => ({ ...entry })),
+                retrievedAt: recovered.retrievedAt,
+                retainedAt: recovered.retainedAt,
+                sourceRefresh: recovered.sourceRefresh,
                 signatures: recovered.signatures,
                 invalidApprovals: recovered.invalidApprovals,
                 unsupportedApprovals: recovered.unsupportedApprovals,
@@ -6696,6 +6711,14 @@ export function App() {
                     </div>
                     <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
                   </div>
+                  {activityReview?.hash === proposal.safeTxHash && (
+                    <p className="review-source-note" data-testid="activity-source-refresh">
+                      {activityReview.sourceRefresh === "ok"
+                        ? `Source approvals refreshed at ${activityReview.retrievedAt}. The original snapshot from ${activityReview.retainedAt} is unchanged.`
+                        : `Source approvals could not be refreshed. Reviewing the retained snapshot from ${activityReview.retainedAt}; it may be stale.`}{" "}
+                      Source records do not establish current owner quorum.
+                    </p>
+                  )}
                   <details
                     key={`transaction-data:${proposal.safeTxHash}`}
                     ref={transactionDataElement}

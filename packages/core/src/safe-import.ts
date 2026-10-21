@@ -122,6 +122,34 @@ export const safeImportRowSchema = z
   });
 export type SafeImportRow = z.infer<typeof safeImportRowSchema>;
 
+export const safeImportTransactionQuerySchema = z.strictObject({
+  chainId,
+  safe: nonzeroAddress,
+  safeTxHash: hash,
+});
+export type SafeImportTransactionQuery = z.infer<typeof safeImportTransactionQuerySchema>;
+export const safeImportTransactionSchema = z
+  .strictObject({
+    schemaVersion: z.literal("safu.safe-import-transaction.v1"),
+    ...safeImportTransactionQuerySchema.shape,
+    source: z.literal("safe-transaction-service"),
+    retrievedAt: date,
+    status: z.enum(["ok", "unsupported", "unavailable", "rate_limited", "auth_required"]),
+    row: safeImportRowSchema.nullable(),
+  })
+  .superRefine((value, context) => {
+    if (
+      (value.status === "ok") !== (value.row !== null) ||
+      (value.row !== null &&
+        (value.row.proposal.chainId !== value.chainId ||
+          value.row.proposal.safe !== value.safe ||
+          value.row.proposal.safeTxHash !== value.safeTxHash ||
+          value.row.source.isExecuted))
+    )
+      context.addIssue({ code: "custom", message: "Imported transaction context disagrees" });
+  });
+export type SafeImportTransaction = z.infer<typeof safeImportTransactionSchema>;
+
 export const safeImportPageSchema = z
   .strictObject({
     schemaVersion: z.literal("safu.safe-import.v1"),
@@ -213,6 +241,109 @@ const rawPageSchema = z.object({
   results: array(z.unknown(), SAFE_IMPORT_LIMITS.pageSize),
 });
 
+function normalizeSafeImportRow(
+  inputRow: unknown,
+  query: Pick<SafeImportQuery, "chainId" | "safe" | "kind">,
+): SafeImportRow {
+  const rawRow = rawRowSchema.parse(inputRow);
+  if (rawRow.safe !== query.safe || rawRow.isExecuted !== (query.kind === "history"))
+    throw new SafeImportError();
+  const proposal = parseProposal({
+    schemaVersion: "safu.proposal.v1",
+    chainId: query.chainId,
+    safe: rawRow.safe,
+    safeTxHash: rawRow.safeTxHash,
+    transaction: {
+      to: rawRow.to,
+      value: rawRow.value,
+      data: rawRow.data ?? "0x",
+      operation: rawRow.operation,
+      safeTxGas: rawRow.safeTxGas,
+      baseGas: rawRow.baseGas,
+      gasPrice: rawRow.gasPrice,
+      gasToken: rawRow.gasToken ?? zeroAddress,
+      refundReceiver: rawRow.refundReceiver ?? zeroAddress,
+      nonce: rawRow.nonce,
+    },
+  });
+  const approvalCandidates: OwnerSignature[] = [];
+  const importedApprovalMetadata: z.infer<typeof safeImportApprovalMetadataSchema>[] = [];
+  let invalidApprovals = 0,
+    unsupportedApprovals = 0;
+  for (const confirmation of rawRow.confirmations) {
+    if (
+      !object(confirmation) ||
+      typeof confirmation.signatureType !== "string" ||
+      confirmation.signatureType.length > 40
+    )
+      invalidApprovals++;
+    else if (confirmation.signatureType !== "EOA" && confirmation.signatureType !== "ETH_SIGN")
+      unsupportedApprovals++;
+    else {
+      const parsed = candidate.safeParse({
+        owner: confirmation.owner,
+        signature: confirmation.signature,
+      });
+      if (parsed.success) {
+        const v = parsed.data.signature.slice(-2);
+        const native = v === "1f" || v === "20";
+        if ((confirmation.signatureType === "ETH_SIGN") === native) {
+          approvalCandidates.push(parsed.data);
+          const submissionDate = date.safeParse(confirmation.submissionDate);
+          if (submissionDate.success)
+            importedApprovalMetadata.push({
+              owner: parsed.data.owner,
+              signatureHash: keccak256(parsed.data.signature),
+              submissionDate: submissionDate.data,
+            });
+        } else invalidApprovals++;
+      } else invalidApprovals++;
+    }
+  }
+  const proposer = nonzeroAddress.safeParse(rawRow.proposer);
+  return {
+    proposal,
+    approvalCandidates,
+    examinedApprovals: rawRow.confirmations.length,
+    invalidApprovals,
+    unsupportedApprovals,
+    source: {
+      isExecuted: rawRow.isExecuted,
+      isSuccessful: rawRow.isSuccessful,
+      transactionHash: rawRow.transactionHash,
+      blockNumber: rawRow.blockNumber?.toString() ?? null,
+      submissionDate: rawRow.submissionDate,
+      executionDate: rawRow.executionDate,
+      ...(proposer.success ? { proposer: proposer.data } : {}),
+      ...(importedApprovalMetadata.length > 0
+        ? { approvalMetadata: importedApprovalMetadata }
+        : {}),
+    },
+  };
+}
+
+/** One hash-bound pending observation; no pagination or authorization claim. */
+export function normalizeSafeImportTransaction(
+  input: unknown,
+  queryInput: unknown,
+  retrievedAt: string,
+): SafeImportTransaction {
+  try {
+    const query = safeImportTransactionQuerySchema.parse(queryInput);
+    const row = normalizeSafeImportRow(input, { ...query, kind: "pending" });
+    return safeImportTransactionSchema.parse({
+      schemaVersion: "safu.safe-import-transaction.v1",
+      ...query,
+      source: "safe-transaction-service",
+      retrievedAt,
+      status: "ok",
+      row,
+    });
+  } catch {
+    throw new SafeImportError();
+  }
+}
+
 /** Normalize source rows, hashing their complete fields without recovering EOAs. */
 export function normalizeSafeImportPage(
   input: unknown,
@@ -234,89 +365,13 @@ export function normalizeSafeImportPage(
       duplicates = 0;
     for (const inputRow of raw.results) {
       try {
-        const rawRow = rawRowSchema.parse(inputRow);
-        if (rawRow.safe !== query.safe || rawRow.isExecuted !== (query.kind === "history"))
-          throw new SafeImportError();
-        const proposal = parseProposal({
-          schemaVersion: "safu.proposal.v1",
-          chainId: query.chainId,
-          safe: rawRow.safe,
-          safeTxHash: rawRow.safeTxHash,
-          transaction: {
-            to: rawRow.to,
-            value: rawRow.value,
-            data: rawRow.data ?? "0x",
-            operation: rawRow.operation,
-            safeTxGas: rawRow.safeTxGas,
-            baseGas: rawRow.baseGas,
-            gasPrice: rawRow.gasPrice,
-            gasToken: rawRow.gasToken ?? zeroAddress,
-            refundReceiver: rawRow.refundReceiver ?? zeroAddress,
-            nonce: rawRow.nonce,
-          },
-        });
-        const approvalCandidates: OwnerSignature[] = [];
-        const importedApprovalMetadata: z.infer<typeof safeImportApprovalMetadataSchema>[] = [];
-        let invalidApprovals = 0,
-          unsupportedApprovals = 0;
-        for (const confirmation of rawRow.confirmations) {
-          if (
-            !object(confirmation) ||
-            typeof confirmation.signatureType !== "string" ||
-            confirmation.signatureType.length > 40
-          )
-            invalidApprovals++;
-          else if (
-            confirmation.signatureType !== "EOA" &&
-            confirmation.signatureType !== "ETH_SIGN"
-          )
-            unsupportedApprovals++;
-          else {
-            const parsed = candidate.safeParse({
-              owner: confirmation.owner,
-              signature: confirmation.signature,
-            });
-            if (parsed.success) {
-              const v = parsed.data.signature.slice(-2);
-              const native = v === "1f" || v === "20";
-              if ((confirmation.signatureType === "ETH_SIGN") === native) {
-                approvalCandidates.push(parsed.data);
-                const submissionDate = date.safeParse(confirmation.submissionDate);
-                if (submissionDate.success)
-                  importedApprovalMetadata.push({
-                    owner: parsed.data.owner,
-                    signatureHash: keccak256(parsed.data.signature),
-                    submissionDate: submissionDate.data,
-                  });
-              } else invalidApprovals++;
-            } else invalidApprovals++;
-          }
-        }
-        if (seen.has(proposal.safeTxHash)) {
+        const row = normalizeSafeImportRow(inputRow, query);
+        if (seen.has(row.proposal.safeTxHash)) {
           duplicates++;
           continue;
         }
-        seen.add(proposal.safeTxHash);
-        const proposer = nonzeroAddress.safeParse(rawRow.proposer);
-        rows.push({
-          proposal,
-          approvalCandidates,
-          examinedApprovals: rawRow.confirmations.length,
-          invalidApprovals,
-          unsupportedApprovals,
-          source: {
-            isExecuted: rawRow.isExecuted,
-            isSuccessful: rawRow.isSuccessful,
-            transactionHash: rawRow.transactionHash,
-            blockNumber: rawRow.blockNumber?.toString() ?? null,
-            submissionDate: rawRow.submissionDate,
-            executionDate: rawRow.executionDate,
-            ...(proposer.success ? { proposer: proposer.data } : {}),
-            ...(importedApprovalMetadata.length > 0
-              ? { approvalMetadata: importedApprovalMetadata }
-              : {}),
-          },
-        });
+        seen.add(row.proposal.safeTxHash);
+        rows.push(row);
       } catch {
         rejected++;
       }

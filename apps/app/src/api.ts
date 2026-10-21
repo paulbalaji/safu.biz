@@ -74,6 +74,7 @@ import {
 import {
   readImportJobPage,
   readKnownPendingPage,
+  readPendingTransaction,
   refreshPendingPage,
   readImportJobExplanation,
   cancelImportJob,
@@ -210,6 +211,7 @@ async function request<T>(
 }
 
 export const api = {
+  refreshActivityTransaction: readPendingTransaction,
   publicationReceipt: (
     input: z.input<typeof publicationReceiptRequestSchema>,
     signal: AbortSignal,

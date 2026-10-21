@@ -42,9 +42,27 @@ source metadata cannot enable signing or execution. Ordinary wallet identity,
 current owner/quorum, recognized runtime, simulation and submission checks still
 apply independently.
 
+Opening a retained pending proposal in **Review** requests one newer source
+observation for that exact transaction hash, independently of its position in the
+two-row Queue head. The response must match the selected chain, Safe and every
+canonical signed field. Review uses the accepted observation's candidates and
+timeline metadata together, while keeping the original retained page unchanged.
+Its source note identifies the observation time and original snapshot time.
+Unsupported or malformed approvals remain excluded, and owner deduplication and
+fresh Safe authority checks still run before any signing or execution readiness.
+
+If the source is unavailable, unsupported, rate limited, requires access, returns
+another transaction or reports execution, Review keeps the original retained row
+and explicitly labels that snapshot as potentially stale. Missing, future and
+older observation dates cannot become a refreshed claim. Navigation or snapshot
+context changes cancel admission rather than falling back into an obsolete
+Review. Rejection preparation and independent file workflows do not request this
+detail lookup. This does not refresh every retained Queue row automatically.
+
 Snapshots imported before personal-sign support retain their original unsupported
-counts; discarded source signatures cannot be recovered from those counts. Clear
-that snapshot and explicitly import it again to collect newly supported approvals.
+counts; discarded signatures cannot be reconstructed from those counts. A newer
+successful Review observation can retrieve newly supported source approvals
+without clearing the original snapshot.
 
 History is read-only and labelled as source-reported execution. A reported hash,
 block or success is not a checked receipt, asset effect or finality proof. Pending
@@ -139,6 +157,16 @@ the durable job continues. Source or storage failures require explicit retry.
 Legacy direct reads remain available only without the job binding in controlled
 local fixtures. Existing owner discovery retains isolate-local source admission;
 these limits do not establish a global provider quota or account spending cap.
+
+Explicit Review uses `GET /api/safe-import/transactions/{hash}?chainId=…&safe=…`,
+including when background jobs are configured. It reads only the fixed allowlisted
+Transaction Service detail endpoint. It shares ordinary discovery admission:
+two active indexed reads, two starts per second and thirty requests per IP per
+minute per isolate. The existing three-second upstream deadline, 1 MiB streamed
+body cap, no redirect and no retry policy apply. Its browser observer stops after
+five seconds, including a transport that does not cooperate with cancellation.
+There is no pagination, new job, snapshot write, wallet request or RPC in this
+lookup; the subsequent fresh Safe inspection is a separate operation.
 
 The optional server-only `SAFE_API_KEY` binding is supported but not provisioned
 by this feature. Safe documents anonymous access for exploration at two requests

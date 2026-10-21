@@ -78,8 +78,13 @@ import {
 } from "./contract-abi.js";
 
 import { discoverSafes } from "./discovery.js";
-import { safeImportQuerySchema } from "@safu/core/safe-import";
-import { emptySafeImportPage, readSafeImportPage } from "./safe-import.js";
+import { safeImportQuerySchema, safeImportTransactionQuerySchema } from "@safu/core/safe-import";
+import {
+  emptySafeImportPage,
+  readSafeImportPage,
+  emptySafeImportTransaction,
+  readSafeImportTransaction,
+} from "./safe-import.js";
 import {
   importJobCreateSchema,
   importJobIdSchema,
@@ -711,6 +716,58 @@ export function createApp(options: AppOptions = {}) {
   app.get("/api/import-jobs/:id/transfers", (context) => jobRequest(context, "transfers"));
   app.delete("/api/import-jobs/:id", (context) => jobRequest(context, "cancel"));
 
+  app.get("/api/safe-import/transactions/:hash", async (context) => {
+    const values = context.req.queries();
+    if (Object.values(values).some((items) => items.length !== 1))
+      throw new ApiError(400, "invalid_request", "Request data is invalid");
+    const raw = z
+      .strictObject({ chainId: chainKey, safe: z.string().length(42) })
+      .parse(Object.fromEntries(Object.entries(values).map(([key, items]) => [key, items[0]])));
+    const query = safeImportTransactionQuerySchema.parse({
+      ...raw,
+      chainId: Number(raw.chainId),
+      safeTxHash: context.req.param("hash"),
+    });
+    const retrievedAt = new Date(now()).toISOString();
+    const empty = (status: "unsupported" | "unavailable" | "rate_limited") =>
+      context.json(emptySafeImportTransaction(query, status, retrievedAt));
+    const prefix = prefixes[query.chainId];
+    if (
+      prefix === undefined ||
+      !configuredChains(context.env).some((chain) => chain.chainId === query.chainId)
+    )
+      return empty("unsupported");
+    const time = now();
+    while (discoveryStarts.length && time - (discoveryStarts[0] ?? time) >= 1000)
+      discoveryStarts.shift();
+    if (discoveryStarts.length >= 2) return empty("rate_limited");
+    try {
+      return await withRead(
+        context,
+        async (signal) => {
+          discoveryStarts.push(time);
+          return context.json(
+            await readSafeImportTransaction({
+              query,
+              prefix,
+              signal,
+              fetcher: options.safeImportFetch ?? fetch,
+              retrievedAt,
+              ...(context.env.SAFE_API_KEY === undefined
+                ? {}
+                : { apiKey: context.env.SAFE_API_KEY }),
+            }),
+          );
+        },
+        "discovery",
+        () => empty("unavailable"),
+      );
+    } catch (error) {
+      return empty(
+        error instanceof ApiError && error.status === 429 ? "rate_limited" : "unavailable",
+      );
+    }
+  });
   app.get("/api/safe-import", async (context) => {
     if (context.env.SAFE_IMPORT_JOBS)
       throw new ApiError(
