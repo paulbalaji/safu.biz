@@ -73,6 +73,8 @@ const foregroundBudgets: {
   balance: number;
   prices: number;
 }[] = [];
+const assetRowMeasurements: Record<string, unknown>[] = [];
+const assetRowFailures: string[] = [];
 const errors: string[] = [],
   external: string[] = [],
   wallet: unknown[] = [],
@@ -118,6 +120,79 @@ async function frames(page: Page) {
     () =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
+}
+async function measureAssetRows(page: Page, engine: string, checkpoint: string) {
+  assert(assetRowMeasurements.length < 24, "Only existing asset viewport checkpoints are measured");
+  const readsBefore = ledger.length;
+  const geometry = await page.evaluate(() => {
+    const rect = (element: Element | null) => {
+      if (!element) return null;
+      const bounds = element.getBoundingClientRect();
+      return {
+        left: bounds.left,
+        right: bounds.right,
+        top: bounds.top,
+        bottom: bounds.bottom,
+        width: bounds.width,
+        height: bounds.height,
+      };
+    };
+    const textRects = (element: Element | null) => {
+      const text = element?.firstChild;
+      if (!text || text.nodeType !== Node.TEXT_NODE) return [];
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return [...range.getClientRects()]
+        .filter((bounds) => bounds.width > 0 && bounds.height > 0)
+        .map((bounds) => ({
+          left: bounds.left,
+          right: bounds.right,
+          top: bounds.top,
+          bottom: bounds.bottom,
+        }));
+    };
+    return {
+      width: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      rows: [
+        ...document.querySelectorAll(
+          '[data-testid="native-asset-row"], [data-testid="token-row"], [data-testid="token-suggestion"]',
+        ),
+      ]
+        .filter((element) => element.getClientRects().length > 0)
+        .slice(0, 17)
+        .map((element) => ({
+          kind: element.getAttribute("data-testid"),
+          balanceCell: rect(element.querySelector(":scope > td:nth-child(2)")),
+          actionCell: rect(element.querySelector(":scope > td:nth-child(3)")),
+          action: rect(element.querySelector(".tracked-token-actions .button")),
+          primary: textRects(element.querySelector(".tracked-token-balance")),
+          fiat: textRects(element.querySelector('[data-testid="asset-usd-value"]')),
+        })),
+    };
+  });
+  assert.equal(ledger.length, readsBefore, "Measuring asset geometry starts no API reads");
+  const failures: string[] = [];
+  if (geometry.documentWidth > geometry.width) failures.push("document-overflow");
+  if (geometry.rows.length === 0 || geometry.rows.length > 16) failures.push("visible-row-bound");
+  for (const [index, row] of geometry.rows.entries()) {
+    const { balanceCell, actionCell, action } = row;
+    if (!balanceCell || !actionCell || !action) {
+      failures.push(`row${index}:missing-cell-or-action`);
+      continue;
+    }
+    if (action.width < 44 || action.height < 44) failures.push(`row${index}:action-target`);
+    if (action.left < actionCell.left || action.right > actionCell.right)
+      failures.push(`row${index}:action-cell-overflow`);
+    if (row.primary.length === 0) failures.push(`row${index}:missing-primary-text`);
+    for (const text of [...row.primary, ...row.fiat]) {
+      if (text.left < balanceCell.left || text.right > balanceCell.right)
+        failures.push(`row${index}:balance-cell-overflow`);
+      if (action.left - text.right < 4) failures.push(`row${index}:balance-action-gap`);
+    }
+  }
+  assetRowMeasurements.push({ engine, checkpoint, readsBefore, ...geometry, failures });
+  assetRowFailures.push(...failures.map((failure) => `${engine}:${checkpoint}:${failure}`));
 }
 async function fixtureDeadline<T>(work: Promise<T>, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -324,7 +399,7 @@ async function start(
         await discoveryHeld.promise;
         return route.fulfill({
           status: 429,
-          json: { error: { code: "busy", message: "Service is busy. Try again shortly." } },
+          json: { error: { code: "busy", message: "Synthetic asset lookup was refused." } },
         });
       }
       if (mode === "unsupported" || mode === "prices-foreground")
@@ -908,12 +983,14 @@ try {
             await page.getByTestId("account-assets-nav").click();
             await frames(page);
             assert.equal(new URL(page.url()).pathname, `/safes/1/${safe}/assets`);
+            await measureAssetRows(page, engine, `${width}:assets`);
             await page.screenshot({
               path: resolve(output, `${engine}-${width}-assets-page.png`),
               fullPage: true,
             });
             await page.getByTestId("account-overview-nav").click();
             await frames(page);
+            await measureAssetRows(page, engine, `${width}:overview`);
             assert.equal(
               fixture.reads().length,
               readsBeforeSections,
@@ -1385,8 +1462,13 @@ try {
             fixture.releaseDiscovery();
             await page
               .getByTestId("token-discovery-error")
-              .filter({ hasText: "Service is busy" })
+              .filter({ hasText: "Safu read capacity was busy." })
               .waitFor();
+            assert.equal(
+              await page.getByTestId("token-discovery-error").textContent(),
+              "Safu read capacity was busy.",
+              "The existing busy code selects closed copy independently of response prose",
+            );
             await page.getByTestId("portfolio-usd-value").filter({ hasText: /^—$/ }).waitFor();
             await page.getByText("Asset discovery unavailable", { exact: true }).waitFor();
             await nativePriceResponse;
@@ -1401,6 +1483,7 @@ try {
               "$0.00",
               "Failed discovery cannot present the unknown portfolio as a complete zero",
             );
+            await measureAssetRows(page, engine, "busy-failed:1280");
             await page.screenshot({
               path: resolve(output, `${engine}-prices-discovery-busy-failed-1280.png`),
               fullPage: true,
@@ -1430,6 +1513,7 @@ try {
               retryBox && retryBox.height >= 44,
               "The mobile retry control remains 44px tall",
             );
+            await measureAssetRows(page, engine, "busy-failed:320");
             await page.screenshot({
               path: resolve(output, `${engine}-prices-discovery-busy-failed-320.png`),
               fullPage: true,
@@ -1576,6 +1660,7 @@ try {
               true,
               "The recovered portfolio state fits the 320px viewport",
             );
+            await measureAssetRows(page, engine, "busy-recovered:320");
             await page.screenshot({
               path: resolve(output, `${engine}-prices-discovery-busy-recovered-320.png`),
               fullPage: true,
@@ -1602,6 +1687,7 @@ try {
                 assert.equal(await suggestion(page, token).isVisible(), true),
               ),
             );
+            await measureAssetRows(page, engine, "busy-recovered:1280");
             await page.screenshot({
               path: resolve(output, `${engine}-prices-discovery-busy-recovered-1280.png`),
               fullPage: true,
@@ -1741,6 +1827,8 @@ try {
   assert.deepEqual(wallet, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
+  assert.equal(assetRowMeasurements.length, 24, "Every existing selected viewport was measured");
+  assert.deepEqual(assetRowFailures, [], "Asset balance text and actions retain a four-pixel gap");
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify(
@@ -1753,6 +1841,17 @@ try {
     `Automatic assets passed: ${results.length} native cases, ${ledger.length} controlled API reads, no wallet/external requests.`,
   );
 } finally {
+  const geometryReport = JSON.stringify(
+    {
+      casesCompleted: results.length,
+      measurements: assetRowMeasurements,
+      failures: assetRowFailures,
+    },
+    null,
+    2,
+  );
+  assert(Buffer.byteLength(geometryReport) <= 4 * 1024 * 1024, "Bounded asset geometry report");
+  await writeFile(resolve(output, "row-geometry.json"), geometryReport, { flag: "wx" });
   await writeFile(resolve(output, "request-ledger.json"), JSON.stringify(ledger, null, 2));
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
 }

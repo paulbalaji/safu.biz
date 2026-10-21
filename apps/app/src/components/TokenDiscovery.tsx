@@ -21,6 +21,26 @@ interface Props {
   visible: boolean;
 }
 
+export function tokenDiscoveryFailure(failure: unknown): { message: string; retryable: boolean } {
+  if (!(failure instanceof AppError))
+    return { message: "Could not find token suggestions. Try again later.", retryable: true };
+  let message: string;
+  switch (failure.code) {
+    case "busy":
+      message = "Safu read capacity was busy.";
+      break;
+    case "rate_limited":
+      message = "Safu's request limit was reached.";
+      break;
+    case "rpc_timeout":
+      message = "Safu's asset read timed out.";
+      break;
+    default:
+      message = failure.message.slice(0, 160);
+  }
+  return { message, retryable: failure.code !== "token_discovery_unsupported" };
+}
+
 export function tokenDiscoveryCoverage(input: {
   pages: readonly TokenDiscoveryPage[];
   pending: boolean;
@@ -153,15 +173,7 @@ function ScopedTokenDiscovery({
       setPages((current) => (query.pageKey === undefined ? [result] : [...current, result]));
     } catch (failure) {
       if (!request.signal.aborted && token === revision.current) {
-        setError({
-          message:
-            failure instanceof AppError
-              ? failure.message.slice(0, 160)
-              : "Could not find token suggestions. Try again later.",
-          retryable: !(
-            failure instanceof AppError && failure.code === "token_discovery_unsupported"
-          ),
-        });
+        setError(tokenDiscoveryFailure(failure));
       }
     } finally {
       if (token === revision.current) {

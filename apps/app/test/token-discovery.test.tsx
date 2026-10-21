@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TokenDiscoveryPage, TokenDiscoveryQuery } from "@safu/core/token-discovery";
 import { api, AppError } from "../src/api.js";
-import { TokenDiscovery, tokenDiscoveryCoverage } from "../src/components/TokenDiscovery.js";
+import { createTokenSuggestionCache } from "../src/assets-automation.js";
+import {
+  TokenDiscovery,
+  tokenDiscoveryCoverage,
+  tokenDiscoveryFailure,
+} from "../src/components/TokenDiscovery.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const token = "0x2222222222222222222222222222222222222222";
@@ -152,7 +157,7 @@ describe("token suggestion boundary", () => {
     ).rejects.toThrow("unexpected account data");
   });
   it("retains a validated unsupported code so discovery can omit a pointless retry", async () => {
-    vi.stubGlobal("fetch", async () =>
+    const fetch = vi.fn(async () =>
       Response.json(
         {
           error: {
@@ -164,11 +169,123 @@ describe("token suggestion boundary", () => {
         { status: 404 },
       ),
     );
+    vi.stubGlobal("fetch", fetch);
     const failure = await api
       .tokenDiscovery({ chainId: 1, safe }, new AbortController().signal)
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AppError);
     expect(failure).toMatchObject({ code: "token_discovery_unsupported" });
+    expect(tokenDiscoveryFailure(failure)).toEqual({
+      message:
+        "Token suggestions are unavailable on this network. Track a token by address instead.",
+      retryable: false,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it.each([
+    ["busy", 429, "Safu read capacity was busy."],
+    ["rate_limited", 429, "Safu's request limit was reached."],
+    ["rpc_timeout", 504, "Safu's asset read timed out."],
+  ] as const)(
+    "maps the validated %s code independently of response prose",
+    async (code, status, message) => {
+      const fetch = vi.fn(async () =>
+        Response.json({ error: { code, message: "An unrelated synthetic response." } }, { status }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const failure = await api
+        .tokenDiscovery({ chainId: 1, safe }, new AbortController().signal)
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(AppError);
+      expect(failure).toMatchObject({ code });
+      expect(tokenDiscoveryFailure(failure)).toEqual({ message, retryable: true });
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+  it.each([
+    undefined,
+    "BUSY",
+    "busy ",
+    "rate-limited",
+    "rpc_timeout.extra",
+    "constructor",
+    "__proto__",
+    "token_discovery_unavailable",
+    "request_cancelled",
+  ])("does not infer a capacity reason from prose or the unknown code %j", (code) => {
+    const message = "Service is busy. Rate limited. The asset read timed out.";
+    expect(tokenDiscoveryFailure(new AppError(message, code))).toEqual({
+      message,
+      retryable: true,
+    });
+  });
+  it.each([undefined, null, 429, ["busy"], { code: "busy" }])(
+    "refuses malformed response code %j without classifying its message",
+    async (code) => {
+      const fetch = vi.fn(async () =>
+        Response.json({ error: { code, message: "Service is busy." } }, { status: 429 }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const failure = await api
+        .tokenDiscovery({ chainId: 1, safe }, new AbortController().signal)
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(AppError);
+      expect(failure).toMatchObject({ code: undefined });
+      expect(tokenDiscoveryFailure(failure)).toEqual({
+        message: "Safu could not complete that request. Try again.",
+        retryable: true,
+      });
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+  it.each([
+    new Error("Service is busy."),
+    { code: "busy", message: "Service is busy." },
+    "busy",
+    null,
+  ])("keeps non-AppError failures neutral", (failure) => {
+    expect(tokenDiscoveryFailure(failure)).toEqual({
+      message: "Could not find token suggestions. Try again later.",
+      retryable: true,
+    });
+  });
+  it("keeps unknown AppError messages bounded plain text for React's error panel", () => {
+    const message = '<img src=x onerror="alert(1)">' + "x".repeat(200);
+    const failure = tokenDiscoveryFailure(new AppError(message, "<script>busy</script>"));
+    expect(failure).toEqual({ message: message.slice(0, 160), retryable: true });
+    const markup = renderToStaticMarkup(<p>{failure.message}</p>);
+    expect(markup).toContain("&lt;img");
+    expect(markup).not.toContain("<img");
+    expect(markup).not.toContain("<script>");
+  });
+  it("replays the same cached refusal without another fetch and reads once on explicit invalidation", async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({ error: { code: "busy", message: "Synthetic refusal." } }, { status: 429 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const cache = createTokenSuggestionCache(
+      api.tokenDiscovery,
+      () => 100,
+      async () => {},
+    );
+    const first = await cache
+      .load({ chainId: 1, safe }, "0:0", new AbortController().signal)
+      .catch((error: unknown) => error);
+    const cached = await cache
+      .load({ chainId: 1, safe }, "0:0", new AbortController().signal)
+      .catch((error: unknown) => error);
+    expect(first).toBeInstanceOf(AppError);
+    expect(cached).toBe(first);
+    expect(tokenDiscoveryFailure(cached)).toEqual({
+      message: "Safu read capacity was busy.",
+      retryable: true,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    cache.invalidate({ chainId: 1, safe });
+    await expect(
+      cache.load({ chainId: 1, safe }, "0:0", new AbortController().signal),
+    ).rejects.toMatchObject({ code: "busy" });
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
   it("preserves partial-label and empty-page continuation evidence rather than inventing a portfolio", async () => {
     const partial = {
