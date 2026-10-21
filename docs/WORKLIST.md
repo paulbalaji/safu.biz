@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-20. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-21. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -19,6 +19,10 @@ production-completion claim.
       separately qualified custom-log-only configuration, full platform-envelope
       privacy evidence, an explicit cost/window bound and rollback/readback.
       Logical admission counts do not establish physical provider quiescence.
+      PR #139's default-off implementation and directory transport-lifetime fix
+      shipped with the verified PR #140 rollout after the earlier main's browser
+      failures were preserved and corrected-source CI passed. Production collection
+      remains off; actual refusal attribution and envelope qualification are open.
 
 - [ ] Add native durable proposal and owner-confirmation coordination for agents,
       API clients and another browser. Keep canonical shared-core validation,

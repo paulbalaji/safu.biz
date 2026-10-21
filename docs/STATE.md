@@ -18,7 +18,73 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #138](https://github.com/paulbalaji/safu.biz/pull/138):
+The latest rollout is [PR #140](https://github.com/paulbalaji/safu.biz/pull/140):
+main `11b50698e386bf8db58c4cd1425b2926bd660b35`, tree
+`9100d0e407f57adac3b718cf8b0f8b2407588daa`, App Worker
+`30e216a2-90cf-475d-82c2-79adc2a343e9` at 100%.
+
+Approval imports now establish mount and proposal-revision fences during layout.
+An artificial earliest-layout file event reproduced dropped input and stale
+revision admission with the previous passive effects. Both fences are required;
+all nine candidate lifecycle controls pass in Chromium and WebKit, including
+unmount, proposal change and held-read refusal. This confirms the component race,
+not its reachability through an ordinary user gesture or the cause of the earlier
+CI timeout. The two-tab queue fixture now waits on the exact peer-adopted page and
+empty DOM with bounded numeric polling; it preserves all forty cases and request
+limits. Other background-tab frame waits remain separately unresolved.
+
+Local required checks/build and 1,345 App tests plus three cleanup controls passed.
+The original-source lifecycle negative control reproduced six expected failures;
+all eighteen candidate controls passed. Both ordinary quorum suites, all forty
+visible-queue cases and the WebKit governance fixture passed under bounded owned
+processes. The six approval measurements per engine preserved exact bytes,
+quorum/provenance and zero API/wallet calls. Maximum valid-file frame gaps were
+32.5/70 ms and settlement 100.5/151 ms for Chromium/WebKit; both pending maximum
+imports stopped on Remove without partial admission. These warm local observations
+are not a matched speedup comparison, paint latency or production measurements.
+See [approval evidence](approval-import-performance.md).
+
+All sixteen PR/exact-main checks passed without retries in 280/285 seconds, with
+2,649/2,656 summed attempt-duration seconds. Fresh exact-main assembly matched all
+177 qualified outputs; 57 packaged App assets total 1,450,972 bytes. Both origins
+served those exact assets through 114 GETs, totaling 2,901,944 bytes. Protected
+settings and all three namespace identities were preserved. Two retained GETs
+preserved the original capture, observation and expiry without renewal. Marketing
+was not redeployed.
+
+A live Chromium/WebKit desktop flow imported a synthetic single raw CALL through
+New transaction, verified all ten fields, the contract hash and original source
+in ordinary Review, then checked exact Back/Edit call fields and discarded source
+association. The two-engine campaign completed naturally in 5.354 seconds with
+thirteen requests per engine: one chain, Safe, balance and read-only inspection
+request each, plus exact static assets. It made no import-job, wallet, WebSocket
+or external request and recorded no errors. Known browser launchers stayed in the
+owned process group; source/output/tool snapshots stayed unchanged. An earlier
+53 ms wrapper refusal occurred before browser or network work because of the
+macOS temporary-directory alias; its evidence is preserved. This proves the
+stated desktop single-call flow, not all upstream formats, mobile/device behavior,
+production approval latency, wallet signing or chain execution. Emergency process
+cleanup remains a separate unexecuted qualification.
+
+This release also carries [PR #139](https://github.com/paulbalaji/safu.biz/pull/139)'s
+default-off read diagnostics and directory transport-lifetime correction. The
+latter holds its two permits until raw fetch/body cancellation settles; caller
+statuses and deadlines are preserved. Three controlled failures reproduced excess
+admission before the fix; all 39 directory tests passed afterward. The integrated
+service suite passed 1,374 tests. Diagnostics retain closed redacted metadata for
+logical admission only; they do not prove physical provider quiescence.
+Production observability, log collection and traces read back as disabled. The
+configured invocation-log flag remains true but collection is off; no activation
+or production refusal attribution is claimed. See [diagnostics](read-admission-diagnostics.md).
+
+PR #139 passed all sixteen PR checks, then its original main failed two browser
+lanes: one WebKit two-tab process exited 137 near the sampled memory ceiling and
+an independent governance test timed out. No blind rerun or isolated deployment
+of that failed main occurred. Logs, metrics and failed controls remain preserved.
+PR #140's clean runs establish corrected-source CI acceptance; neither the memory
+kill cause nor the earlier governance timeout cause is established.
+
+The preceding rollout is [PR #138](https://github.com/paulbalaji/safu.biz/pull/138):
 main `01316cb51ebbe8c3e0bc6b4182c4edfd7a434d57`, tree
 `7df3694dbbed19c6fb288ce951de090dfab1a152`, App Worker
 `ba3adddf-5ec0-4ed3-8463-9ce2d3cc41c5` at 100%.
