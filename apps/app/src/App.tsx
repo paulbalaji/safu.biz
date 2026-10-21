@@ -312,7 +312,7 @@ function AccountLoadingWorkspace({ loading }: { loading: boolean }) {
         <div className="overview-section-heading">
           <h2 id="loading-transactions-heading">
             Transactions{" "}
-            <span className="badge badge-mono">
+            <span className="badge badge-numeric">
               {loading ? (
                 <LoadingPlaceholder label="Loading transaction count" shape="compact" />
               ) : (
@@ -4556,7 +4556,7 @@ export function App() {
             setTheme(next);
           }}
         >
-          <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
+          <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
         </button>
         <button
           className="wallet-button"

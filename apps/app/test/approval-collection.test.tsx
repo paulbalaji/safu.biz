@@ -115,7 +115,7 @@ describe("current-owner approval checklist", () => {
       expect(markup).not.toContain("2 current-owner approvals checked against block");
       expect(markup).toContain("not signatures held elsewhere");
       expect(markup).toContain(
-        'class="button button-dark" data-testid="export-handoff" type="button"',
+        'class="button button-light" data-testid="export-handoff" type="button"',
       );
       expect(markup).not.toContain('data-testid="export-handoff" type="button" disabled=""');
       expect(markup).toContain("Download transaction");

@@ -117,7 +117,7 @@ export function TransactionTimeline({
         <h2 id={heading}>Audit log</h2>
         {progress && (
           <span
-            className="quiet-badge"
+            className="quiet-badge badge-numeric"
             aria-label={`${progress.collected} of ${progress.threshold} current-owner approvals`}
           >
             {progress.collected}/{progress.threshold}

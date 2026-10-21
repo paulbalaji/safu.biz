@@ -144,7 +144,7 @@ export function Contacts({
       <div className="contacts-list-heading">
         <div>
           <h2>Saved contacts</h2>
-          <span className="badge badge-mono">
+          <span className="badge badge-numeric">
             {contacts.length} of {MAX_CONTACTS_PER_CHAIN}
           </span>
         </div>

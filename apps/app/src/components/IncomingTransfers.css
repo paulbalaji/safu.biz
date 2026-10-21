@@ -87,6 +87,8 @@
 }
 .incoming-transfer-summary .address-identity code {
   display: inline;
+  white-space: nowrap;
+  font-family: var(--sans);
 }
 .incoming-transfer-summary .incoming-transfer-chevron {
   display: flex;
