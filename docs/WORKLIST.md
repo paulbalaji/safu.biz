@@ -32,6 +32,21 @@ cost gates remain ahead of broader feature expansion.
 
 Existing pending items keep their scope.
 
+- [ ] Finish activity-decoding recovery delivery. Explicit row recovery and truthful
+      lookup status passed controller/App checks, independent source review and four
+      local Chromium/WebKit contexts. Primary titles and named arguments recover
+      without changing automatic budgets or original bytes. Failed timeout, mobile
+      target and fixture-selector evidence is preserved. Protected CI, rollout and
+      installed recovery remain open; broader decoding and route parity stay open.
+
+- [ ] Build the comprehensive paired screenshot atlas before the next presentation
+      pass. The inventory has 66 released Safe page files and 67 workflow entries;
+      source enumeration is separate from captured coverage. Current hosted Queue
+      and History references include successful detail reads in both engines.
+      Continue the remaining public pages, dialogs, mobile/themes and failure states,
+      using explicitly labelled pinned local upstream fixtures for gated states.
+      Retain loaders, refused requests and incomplete captures as failed evidence.
+
 ## Current backend priorities
 
 The [coordination inventory](safe-ui-parity.md#coordination-and-backend-source-recheck-20-october-2026)
@@ -88,9 +103,11 @@ production-completion claim.
       survived restart byte-exact; explicit retry preserved a commit after one
       synthetic response failure. Unsupported reads and nonce helpers fail rather
       than manufacturing complete queue data. This closes the scoped local
-      owner-write consumer gate; API protected CI/rollout, client disconnects,
-      billed Worker CPU, production resources/activation and broader compatible
-      indexed-read/filter/pagination/nonce behavior remain open.
+      owner-write consumer gate. PR #153 passed all sixteen PR/exact-main checks
+      without retries and shipped default-off; exact assets, protected settings,
+      retained bytes/expiry and both disabled API surfaces passed live readback.
+      Client disconnects, billed Worker CPU, production resources/activation and
+      broader compatible indexed-read/filter/pagination/nonce behavior remain open.
       PR #142 passed all sixteen PR/exact-main checks without retries and deployed
       as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained
       data/expiry passed live readback; protected storage/settings were preserved.

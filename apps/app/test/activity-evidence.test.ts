@@ -10,6 +10,7 @@ import {
 import { implementationAbiEvidenceSchema } from "@safu/core/implementation-abi";
 import {
   encodeFunctionData,
+  getAddress,
   keccak256,
   parseAbi,
   toFunctionSelector,
@@ -17,12 +18,15 @@ import {
   type Address,
   type Hex,
 } from "viem";
+import { AppError } from "../src/api.js";
+import { summarizeTransaction } from "../src/transaction-summary.js";
 import { activityFunctionCandidate } from "../src/activity-interpretation.js";
 import {
   ActivityEvidence,
   activityEvidenceKey,
   type ActivityEvidenceInput,
   type ActivityEvidenceLookups,
+  type ActivityEvidenceStatuses,
 } from "../src/use-activity-evidence.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
@@ -584,4 +588,525 @@ describe("bounded activity ABI evidence", () => {
     expect(calls.implementation).toHaveBeenCalledTimes(1);
     expect(calls.directory).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("deliberate activity decoding recovery", () => {
+  it("recovers a spent transient miss into the shared named primary row without changing fields", async () => {
+    const data = encodeFunctionData({
+      abi: parseAbi(["function claimRewards(address recipient,address token,bytes data)"]),
+      functionName: "claimRewards",
+      args: [safe, another, `0x${"12".repeat(128)}`],
+    });
+    const row = proposal(data);
+    const original = structuredClone(row);
+    let directAttempts = 0;
+    let implementationAttempts = 0;
+    const calls = lookups({
+      contract: async () => {
+        directAttempts++;
+        throw new AppError(
+          "fixed refusal",
+          directAttempts === 1 ? "busy" : "contract_abi_not_found",
+        );
+      },
+      implementation: async () => {
+        implementationAttempts++;
+        if (implementationAttempts === 1) throw new AppError("fixed refusal", "busy");
+        return implementationEvidence(target, [
+          "claimRewards(address recipient,address token,bytes data)",
+        ]);
+      },
+    });
+    const publish = vi.fn();
+    const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+    const controller = new ActivityEvidence(calls);
+    controller.update(input([row]), publish, statuses);
+    await advance();
+    expect(
+      summarizeTransaction(row, {
+        functionEvidence: publish.mock.lastCall?.[0].get(activityEvidenceKey(row)),
+      }).title,
+    ).toBe("Contract call");
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(row))).toMatchObject({
+      pending: false,
+      canRecover: true,
+      message: "Decoding lookup capacity was busy. Try decoding again.",
+    });
+    controller.update(input([row]), publish, statuses);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    const evidence = publish.mock.lastCall?.[0].get(activityEvidenceKey(row));
+    expect(evidence.kind).toBe("implementation");
+    expect(summarizeTransaction(row, { functionEvidence: evidence }).title).toBe("claimRewards");
+    expect(activityFunctionCandidate(row, evidence)?.arguments).toMatchObject([
+      { name: "recipient", value: safe },
+      { name: "token", value: another },
+      { name: "data", value: `0x${"12".repeat(128)}` },
+    ]);
+    expect(row).toEqual(original);
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+    expect(calls.directory).toHaveBeenCalledTimes(1);
+    expect(calls.implementation.mock.lastCall?.[3]).toBe(true);
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers a third selector only deliberately and never farms the automatic generation budget", async () => {
+    const rows = ["first()", "second()", "claim(address,uint256)"].map((signature, index) =>
+      proposal(
+        index === 2
+          ? encodeFunctionData({
+              abi: parseAbi(["function claim(address,uint256)"]),
+              functionName: "claim",
+              args: [another, 7n],
+            })
+          : toFunctionSelector(signature),
+        String(index),
+      ),
+    );
+    const selected = rows[2];
+    if (!selected) throw new Error("Missing selected fixture");
+    const calls = lookups({
+      directory: async (selector) =>
+        directory(selector, selector === "0xaad3ec96" ? ["claim(address,uint256)"] : []),
+    });
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    controller.update(input(rows), publish);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(selected))).toBeUndefined();
+    controller.update(input([selected]), publish);
+    await advance();
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    // Stable source misses are not reloaded. Only the unattempted directory stage remains.
+    calls.contract.mockRejectedValue(new AppError("No source", "contract_abi_not_found"));
+    calls.implementation.mockRejectedValue(new AppError("No source", "contract_abi_not_found"));
+    await advance(60_000);
+    controller.recover(activityEvidenceKey(selected));
+    await advance();
+    expect(calls.directory).toHaveBeenCalledTimes(3);
+    const evidence = publish.mock.lastCall?.[0].get(activityEvidenceKey(selected));
+    expect(summarizeTransaction(selected, { functionEvidence: evidence }).title).toBe("claim");
+    const count = calls.directory.mock.calls.length;
+    controller.update(input(rows), publish);
+    await advance();
+    expect(calls.directory).toHaveBeenCalledTimes(count);
+  });
+
+  it("reuses stable404 and successful no-match ABI stages rather than fetching them again", async () => {
+    const row = proposal(
+      encodeFunctionData({
+        abi: parseAbi(["function redeem(address,uint256)"]),
+        functionName: "redeem",
+        args: [another, 9n],
+      }),
+    );
+    let directoryAttempts = 0;
+    const calls = lookups({
+      contract: async () => {
+        throw new AppError("Missing", "contract_abi_not_found");
+      },
+      implementation: async () => implementationEvidence(target, ["unrelated()"]),
+      directory: async (selector) => {
+        directoryAttempts++;
+        if (directoryAttempts === 1) throw new AppError("Busy", "signature_lookup_rate_limited");
+        return directory(selector, ["redeem(address,uint256)"]);
+      },
+    });
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    controller.update(input([row]), publish);
+    await advance();
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    expect(
+      summarizeTransaction(row, {
+        functionEvidence: publish.mock.lastCall?.[0].get(activityEvidenceKey(row)),
+      }).title,
+    ).toBe("redeem");
+    expect(calls.directory.mock.lastCall?.[2]).toBe(true);
+  });
+
+  it("stops at the shared six-start minute fence without queuing a later retry", async () => {
+    const row = proposal(toFunctionSelector("unknown()"));
+    const calls = lookups();
+    const controller = new ActivityEvidence(calls);
+    const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+    controller.update(input([row]), vi.fn(), statuses);
+    await advance();
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    controller.recover(activityEvidenceKey(row));
+    await advance(61_000);
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+    expect(calls.directory).toHaveBeenCalledTimes(2);
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(row))?.pending).toBe(false);
+  });
+
+  it("cancels selected recovery on scope/hash changes and discards late evidence", async () => {
+    const first = proposal(toFunctionSelector("unknown()"));
+    const second = proposal(toFunctionSelector("unknown()"), "1");
+    const held = deferred<ContractAbiEvidence>();
+    let attempt = 0;
+    const calls = lookups({
+      contract: async () => {
+        attempt++;
+        if (attempt === 1) throw new AppError("Busy", "busy");
+        return held.promise;
+      },
+    });
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    controller.update(input([first]), publish);
+    await advance();
+    controller.recover(activityEvidenceKey(first));
+    await advance(0);
+    const signal = calls.contract.mock.lastCall?.[2];
+    expect(signal?.aborted).toBe(false);
+    controller.update(input([second], { active: false }), publish);
+    expect(signal?.aborted).toBe(true);
+    const count = publish.mock.calls.length;
+    held.resolve(contractEvidence(target, ["unknown()"]));
+    await advance();
+    expect(publish).toHaveBeenCalledTimes(count);
+    controller.recover(activityEvidenceKey(first));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a finite recovery deadline even when a source ignores cancellation", async () => {
+    const row = proposal(toFunctionSelector("unknown()"));
+    const held = deferred<ContractAbiEvidence>();
+    let attempt = 0;
+    const calls = lookups({
+      contract: async () => {
+        attempt++;
+        if (attempt === 1) throw new Error("Unavailable");
+        return held.promise;
+      },
+    });
+    const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+    const publish = vi.fn();
+    const controller = new ActivityEvidence(calls);
+    controller.update(input([row]), publish, statuses);
+    await advance();
+    controller.recover(activityEvidenceKey(row));
+    await advance(25_000);
+    expect(calls.contract.mock.lastCall?.[2].aborted).toBe(true);
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(row))).toMatchObject({
+      pending: false,
+      canRecover: true,
+    });
+    const count = publish.mock.calls.length;
+    held.resolve(contractEvidence(target, ["unknown()"]));
+    await advance();
+    expect(publish).toHaveBeenCalledTimes(count);
+    expect(calls.implementation).toHaveBeenCalledTimes(1);
+  });
+
+  it("never replaces ambiguous or incomplete evidence with a guessed unique directory result", async () => {
+    const row = proposal(`0x42966c68${"00".repeat(32)}`);
+    const calls = lookups({
+      contract: async () =>
+        contractEvidence(target, [
+          "burn(uint256 amount)",
+          "collate_propagate_storage(bytes16 value)",
+        ]),
+      directory: async (selector) => directory(selector, ["burn(uint256)"]),
+    });
+    const controller = new ActivityEvidence(calls);
+    const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+    const publish = vi.fn();
+    controller.update(input([row]), publish, statuses);
+    await advance();
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(row))?.message).toContain(
+      "More than one",
+    );
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(row))?.canRecover).toBe(false);
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.directory).not.toHaveBeenCalled();
+    expect(
+      summarizeTransaction(row, {
+        functionEvidence: publish.mock.lastCall?.[0].get(activityEvidenceKey(row)),
+      }).title,
+    ).toBe("Contract call");
+  });
+});
+
+describe("recovery scope and retained evidence limits", () => {
+  it("refuses a ninth retained target without new work or replenishing automatic targets", async () => {
+    const rows = Array.from({ length: 9 }, (_, index) =>
+      proposal(
+        toFunctionSelector("unknown()"),
+        String(index),
+        getAddress(`0x${(index + 100).toString(16).padStart(40, "0")}`),
+      ),
+    );
+    const calls = lookups({
+      contract: async (_chain, address, _signal, refresh) => {
+        if (!refresh) throw new AppError("Missing", "contract_abi_not_found");
+        return contractEvidence(address, ["unknown()"]);
+      },
+      implementation: async () => {
+        throw new AppError("Missing", "contract_abi_not_found");
+      },
+    });
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+    controller.update(input(rows), publish, statuses);
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+    await rows.slice(2, 8).reduce(async (previous, row) => {
+      await previous;
+      await advance(60_000);
+      controller.update(input([row]), publish, statuses);
+      await advance(0);
+      controller.recover(activityEvidenceKey(row));
+      await advance(1_000);
+      expect(
+        summarizeTransaction(row, {
+          functionEvidence: publish.mock.lastCall?.[0].get(activityEvidenceKey(row)),
+        }).title,
+      ).toBe("unknown");
+    }, Promise.resolve());
+    const ninth = rows[8];
+    if (!ninth) throw new Error("Missing ninth fixture");
+    controller.update(input([ninth]), publish, statuses);
+    await advance(0);
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(ninth))).toMatchObject({
+      canRecover: false,
+      message: "This account's decoding evidence limit was reached.",
+    });
+    const count =
+      calls.contract.mock.calls.length +
+      calls.implementation.mock.calls.length +
+      calls.directory.mock.calls.length;
+    controller.recover(activityEvidenceKey(ninth));
+    controller.update(input(rows), publish, statuses);
+    await advance();
+    expect(
+      calls.contract.mock.calls.length +
+        calls.implementation.mock.calls.length +
+        calls.directory.mock.calls.length,
+    ).toBe(count);
+    expect(calls.contract).toHaveBeenCalledTimes(8);
+    expect(calls.implementation).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses stale or modified proposal keys and late recovery completion after a hash selection change", async () => {
+    const row = proposal(toFunctionSelector("unknown()"));
+    const changed = proposal(toFunctionSelector("unknown()"), "1");
+    const held = deferred<ContractAbiEvidence>();
+    let attempt = 0;
+    const calls = lookups({
+      contract: async () => {
+        attempt++;
+        if (attempt === 1) throw new Error("Unavailable");
+        return held.promise;
+      },
+    });
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    controller.update(input([row]), publish);
+    await advance();
+    controller.recover(activityEvidenceKey(changed));
+    await advance(0);
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    controller.recover(activityEvidenceKey(row));
+    await advance(0);
+    const signal = calls.contract.mock.lastCall?.[2];
+    controller.update(input([changed]), publish);
+    await advance(0);
+    expect(signal?.aborted).toBe(true);
+    const count = publish.mock.calls.length;
+    held.resolve(contractEvidence(target, ["unknown()"]));
+    await advance();
+    expect(publish.mock.calls.length).toBe(count);
+    expect(publish.mock.lastCall?.[0].get(activityEvidenceKey(changed))).toBeUndefined();
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates an old controller when another owner replaces the shared account generation", async () => {
+    const row = proposal(toFunctionSelector("unknown()"));
+    const contexts: NonNullable<ConstructorParameters<typeof ActivityEvidence>[1]> = new Map();
+    const admission = { starts: [] as number[] };
+    const calls = lookups();
+    const oldController = new ActivityEvidence(calls, contexts, admission);
+    oldController.update(input([row]), vi.fn());
+    await advance();
+    const next = new ActivityEvidence(calls, contexts, admission);
+    next.update(input([row], { generation: "next-generation" }), vi.fn());
+    await advance();
+    const count = calls.contract.mock.calls.length;
+    oldController.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(count);
+  });
+});
+
+describe("recovery dispatch ownership", () => {
+  it("coalesces two recovery clicks and preserves600ms dispatch spacing", async () => {
+    const row = proposal(toFunctionSelector("unknown()"));
+    const times: number[] = [];
+    const failure = async () => {
+      times.push(Date.now());
+      throw new Error("Unavailable");
+    };
+    const calls = lookups({ contract: failure, implementation: failure, directory: failure });
+    const controller = new ActivityEvidence(calls);
+    controller.update(input([row]), vi.fn());
+    await advance();
+    controller.recover(activityEvidenceKey(row));
+    controller.recover(activityEvidenceKey(row));
+    await advance(0);
+    expect(times).toHaveLength(4);
+    await advance(599);
+    expect(times).toHaveLength(4);
+    await advance(1);
+    expect(times).toHaveLength(5);
+    await advance(600);
+    expect(times).toHaveLength(6);
+    expect(
+      times.every((time, index) => index === 0 || time - (times[index - 1] ?? time) >= 600),
+    ).toBe(true);
+    await advance(60_000);
+    expect(times).toHaveLength(6);
+  });
+
+  it("does not downgrade incomplete ABI evidence to a directory guess", async () => {
+    const row = proposal(toFunctionSelector("unknown()"));
+    const calls = lookups({
+      contract: async () =>
+        contractAbiEvidenceSchema.parse({
+          ...contractEvidence(target, ["unknown()"]),
+          complete: false,
+          issues: ["Some ABI functions were malformed or unsupported."],
+        }),
+      directory: async (selector) => directory(selector, ["unknown()"]),
+    });
+    const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+    const controller = new ActivityEvidence(calls);
+    const publish = vi.fn();
+    controller.update(input([row]), publish, statuses);
+    await advance();
+    expect(statuses.mock.lastCall?.[0].get(activityEvidenceKey(row))).toMatchObject({
+      canRecover: false,
+      message: "Decoding evidence is incomplete. Review the original transaction.",
+    });
+    controller.recover(activityEvidenceKey(row));
+    await advance();
+    expect(calls.contract).toHaveBeenCalledTimes(1);
+    expect(calls.directory).not.toHaveBeenCalled();
+    expect(
+      summarizeTransaction(row, {
+        functionEvidence: publish.mock.lastCall?.[0].get(activityEvidenceKey(row)),
+      }).title,
+    ).toBe("Contract call");
+  });
+});
+
+it("shares the manual minute fence across different mounted Safe accounts", async () => {
+  const first = proposal(toFunctionSelector("unknown()"));
+  const otherScope: ActivityEvidenceInput["scope"] = { chainId: 1, safe: another };
+  const second = proposal(toFunctionSelector("unknown()"), "0", target, 0, otherScope);
+  const contexts: NonNullable<ConstructorParameters<typeof ActivityEvidence>[1]> = new Map();
+  const admission = { starts: [] as number[] };
+  const calls = lookups();
+  const firstOwner = new ActivityEvidence(calls, contexts, admission);
+  const secondOwner = new ActivityEvidence(calls, contexts, admission);
+  firstOwner.update(input([first]), vi.fn());
+  await advance();
+  secondOwner.update(input([second], { scope: otherScope }), vi.fn());
+  await advance();
+  expect(calls.contract).toHaveBeenCalledTimes(2);
+  expect(calls.implementation).toHaveBeenCalledTimes(2);
+  expect(calls.directory).toHaveBeenCalledTimes(2);
+  firstOwner.recover(activityEvidenceKey(first));
+  secondOwner.recover(activityEvidenceKey(second));
+  await advance(60_000);
+  expect(calls.contract).toHaveBeenCalledTimes(2);
+  expect(calls.implementation).toHaveBeenCalledTimes(2);
+  expect(calls.directory).toHaveBeenCalledTimes(2);
+});
+
+it("clears both evidence and status when the32-account context limit refuses a new scope", async () => {
+  const contexts: NonNullable<ConstructorParameters<typeof ActivityEvidence>[1]> = new Map();
+  const calls = lookups();
+  const statuses = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+  const publish = vi.fn();
+  const row = proposal(toFunctionSelector("unknown()"));
+  const controller = new ActivityEvidence(calls, contexts);
+  controller.update(input([row]), publish, statuses);
+  await advance();
+  expect(statuses.mock.lastCall?.[0].size).toBe(1);
+  const filler = new ActivityEvidence(calls, contexts);
+  for (let index = 0; index < 31; index++) {
+    filler.update(
+      input([], {
+        scope: {
+          chainId: 1,
+          safe: getAddress(`0x${(index + 2000).toString(16).padStart(40, "0")}`),
+        },
+      }),
+      () => {},
+    );
+  }
+  const count = calls.contract.mock.calls.length;
+  controller.update(input([], { scope: { chainId: 1, safe: another } }), publish, statuses);
+  expect(publish.mock.lastCall?.[0].size).toBe(0);
+  expect(statuses.mock.lastCall?.[0].size).toBe(0);
+  controller.recover(activityEvidenceKey(row));
+  await advance();
+  expect(calls.contract).toHaveBeenCalledTimes(count);
+});
+
+it("does not publish a held old generation when its terminal deadline fires after another owner replaces the context", async () => {
+  const row = proposal(toFunctionSelector("unknown()"));
+  const held = deferred<ContractAbiEvidence>();
+  const contexts: NonNullable<ConstructorParameters<typeof ActivityEvidence>[1]> = new Map();
+  let attempt = 0;
+  const calls = lookups({
+    contract: async () => {
+      attempt++;
+      if (attempt === 1) return held.promise;
+      throw new Error("Unavailable");
+    },
+  });
+  const oldPublish = vi.fn();
+  const oldStatus = vi.fn<(value: ActivityEvidenceStatuses) => void>();
+  const oldOwner = new ActivityEvidence(calls, contexts);
+  oldOwner.update(input([row]), oldPublish, oldStatus);
+  await advance(0);
+  const publications = oldPublish.mock.calls.length;
+  const statuses = oldStatus.mock.calls.length;
+  const nextOwner = new ActivityEvidence(calls, contexts);
+  nextOwner.update(input([row], { generation: "replacement-generation" }), vi.fn());
+  await advance(25_000);
+  expect(oldPublish).toHaveBeenCalledTimes(publications);
+  expect(oldStatus).toHaveBeenCalledTimes(statuses);
+  held.resolve(contractEvidence(target, ["unknown()"]));
+  await advance();
+  expect(oldPublish).toHaveBeenCalledTimes(publications);
+  expect(oldStatus).toHaveBeenCalledTimes(statuses);
 });

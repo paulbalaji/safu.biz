@@ -8,7 +8,13 @@ import type { ComponentProps } from "react";
 import type { ActivityEvidenceInput } from "../use-activity-evidence.js";
 import { SafeActivity } from "./SafeActivity.js";
 
-const capture = vi.hoisted(() => vi.fn((_input: ActivityEvidenceInput) => new Map()));
+const capture = vi.hoisted(() =>
+  vi.fn((_input: ActivityEvidenceInput) => ({
+    evidence: new Map(),
+    status: new Map(),
+    recover: () => {},
+  })),
+);
 vi.mock("../use-activity-evidence.js", async (original) => ({
   ...(await original<typeof import("../use-activity-evidence.js")>()),
   useActivityEvidence: capture,

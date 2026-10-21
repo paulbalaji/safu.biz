@@ -130,7 +130,7 @@ export function OverviewPending({
     now: dateNow,
   });
   const hasSnapshot = snapshot.hasSnapshot;
-  const evidence = useActivityEvidence({
+  const { evidence } = useActivityEvidence({
     active: automaticEvidence,
     scope: safe,
     generation: evidenceGeneration,

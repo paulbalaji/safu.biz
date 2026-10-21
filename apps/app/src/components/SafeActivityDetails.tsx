@@ -1,3 +1,4 @@
+import type { ActivityEvidenceStatus } from "../use-activity-evidence.js";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   analyzeTransaction,
@@ -131,6 +132,8 @@ export function SafeActivityDetails({
   proposal,
   currency,
   functionEvidence,
+  decodingStatus,
+  onRecoverDecoding,
   tokenSnapshots,
   explanationReader,
   audit,
@@ -139,6 +142,8 @@ export function SafeActivityDetails({
   proposal: SafeProposal;
   currency?: NativeCurrency | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
+  decodingStatus?: ActivityEvidenceStatus | undefined;
+  onRecoverDecoding?: (() => void) | undefined;
   tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
   explanationReader?: Pick<ReturnType<typeof createActivityExplanationReader>, "read"> | undefined;
   audit?: ReactNode;
@@ -210,6 +215,24 @@ export function SafeActivityDetails({
     >
       <div className="safe-activity-meaning">
         {loading && <p role="status">Preparing transaction details…</p>}
+        {decodingStatus && !semantic && (
+          <div aria-busy={decodingStatus.pending}>
+            <p className="field-note" role="status" data-testid="activity-decoding-status">
+              {decodingStatus.message}
+            </p>
+            {onRecoverDecoding && (
+              <button
+                type="button"
+                className="button button-light"
+                data-testid="recover-activity-decoding"
+                disabled={!decodingStatus.canRecover}
+                onClick={onRecoverDecoding}
+              >
+                {decodingStatus.pending ? "Looking up decoding…" : "Look up decoding"}
+              </button>
+            )}
+          </div>
+        )}
         {analysis && (semantic || intent?.kind === "batch") && (
           <TransactionIntentActions
             analysis={analysis}

@@ -385,7 +385,11 @@ function ScopedSafeActivity({
     contacts,
     dateNow,
   ]);
-  const functionEvidence = useActivityEvidence({
+  const {
+    evidence: functionEvidence,
+    status: decodingStatus,
+    recover: recoverDecoding,
+  } = useActivityEvidence({
     active:
       active &&
       automaticEvidence &&
@@ -1186,6 +1190,10 @@ function ScopedSafeActivity({
                           proposal={row.proposal}
                           explanationReader={explanationReader}
                           functionEvidence={functionEvidence.get(activityEvidenceKey(row.proposal))}
+                          decodingStatus={decodingStatus.get(activityEvidenceKey(row.proposal))}
+                          onRecoverDecoding={() =>
+                            recoverDecoding(activityEvidenceKey(row.proposal))
+                          }
                           currency={currency?.chainId === scope.chainId ? currency : undefined}
                           tokenSnapshots={tokenSnapshots}
                           audit={
