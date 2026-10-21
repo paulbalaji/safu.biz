@@ -121,6 +121,12 @@ const unavailable = {
   auth_required: "The source requires API access. Previously imported records are unchanged.",
 };
 
+function queuePosition(nonce: string, currentNonce?: string) {
+  if (currentNonce === undefined) return;
+  if (BigInt(nonce) < BigInt(currentNonce)) return "Older nonce";
+  return BigInt(nonce) === BigInt(currentNonce) ? "Next" : "Queued";
+}
+
 function approvalGroups(candidates: SafeImportRow["approvalCandidates"]) {
   const groups = new Map<SafeImportPage["safe"], SafeImportRow["approvalCandidates"]>();
   for (const candidate of candidates) {
@@ -1054,7 +1060,7 @@ function ScopedSafeActivity({
               </p>
             )}
             {layout === "transactions" && feed.length > 0 && !selectedHash && (
-              <p className="safe-activity-date-note">Source dates · local time</p>
+              <p className="safe-activity-date-note sr-only">Source dates · local time</p>
             )}
             {kind === "history" && hasTabs && selectedHistoryFilter && feed.length === 0 && (
               <p className="safe-activity-status">No observed records match this exact filter.</p>
@@ -1259,16 +1265,23 @@ function ScopedSafeActivity({
                             title={`Compared with observed Safe nonce ${currentNonce}; Review checks fresh state.`}
                             data-testid="activity-nonce-position"
                           >
-                            {BigInt(row.proposal.transaction.nonce) < BigInt(currentNonce)
-                              ? "Older nonce"
-                              : BigInt(row.proposal.transaction.nonce) > BigInt(currentNonce)
-                                ? "Queued"
-                                : "Next"}
+                            {queuePosition(row.proposal.transaction.nonce, currentNonce)}
                           </small>
                         )}
                       </a>
                       <a
                         className="safe-activity-summary-toggle"
+                        data-has-amount={Boolean(amountLabel)}
+                        data-transfer={Boolean(
+                          amountLabel &&
+                          !summary?.amount?.endsWith(" token base units") &&
+                          counterparty?.role === "recipient" &&
+                          (summary?.assetIdentity?.kind === "token"
+                            ? row.proposal.transaction.value === "0"
+                            : summary?.assetIdentity?.kind === "native" &&
+                              counterparty.basis === "transaction" &&
+                              currency?.chainId === scope.chainId),
+                        )}
                         href={detailsHref}
                         aria-expanded={expanded}
                         aria-controls={expanded ? detailsId : undefined}
@@ -1276,12 +1289,19 @@ function ScopedSafeActivity({
                         onClick={toggleDetails}
                         data-testid="toggle-activity-summary"
                         aria-describedby={
-                          (summary?.secondaryCompact &&
-                            (layout === "transactions" ||
-                              summary.counterparty?.role === "target")) ||
-                          counterparty
-                            ? `${detailsId}-summary`
-                            : undefined
+                          [
+                            (summary?.secondaryCompact &&
+                              (layout === "transactions" ||
+                                summary.counterparty?.role === "target")) ||
+                            counterparty
+                              ? `${detailsId}-summary`
+                              : undefined,
+                            layout === "transactions" && kind === "pending"
+                              ? `${detailsId}-approvals`
+                              : undefined,
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || undefined
                         }
                       >
                         <span
@@ -1310,20 +1330,33 @@ function ScopedSafeActivity({
                           </span>
                         </span>
                         <span className="safe-activity-kind tx-row-title">
+                          {layout === "transactions" && (
+                            <Icon
+                              name={
+                                summary?.counterparty?.role === "recipient"
+                                  ? "arrowUpRight"
+                                  : "code"
+                              }
+                            />
+                          )}
                           {summary?.title ?? "Transaction"}
                         </span>
                         <span
                           className="safe-activity-target"
                           title={
-                            callSignature
-                              ? row.proposal.transaction.to
-                              : (summary?.secondary ?? row.proposal.transaction.to)
+                            counterparty
+                              ? `${transactionCounterpartyLabel(counterparty)}: ${counterparty.address}${summary?.secondary ? ` · ${summary.secondary}` : ""}`
+                              : callSignature
+                                ? row.proposal.transaction.to
+                                : (summary?.secondary ?? row.proposal.transaction.to)
                           }
                         >
                           {counterparty ? (
                             <>
                               <span aria-hidden="true">
-                                {transactionCounterpartyLabel(counterparty)}{" "}
+                                {counterparty.role === "recipient"
+                                  ? "To"
+                                  : transactionCounterpartyLabel(counterparty)}{" "}
                                 <AddressIdentity
                                   chainId={scope.chainId}
                                   address={counterparty.address}
@@ -1341,7 +1374,7 @@ function ScopedSafeActivity({
                           ) : callSignature ? (
                             <>
                               {layout === "transactions" && (
-                                <span className="safe-activity-call-signature">
+                                <span className="safe-activity-call-signature sr-only">
                                   {callSignature}
                                 </span>
                               )}
@@ -1371,12 +1404,25 @@ function ScopedSafeActivity({
                         {layout === "transactions" && (
                           <>
                             {kind === "pending" && (
-                              <span className="safe-activity-candidates tx-row-meta">
-                                {row.approvalCandidates.length} approval{" "}
-                                {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                              <span
+                                className="safe-activity-candidates quiet-badge badge-numeric"
+                                aria-label={`${row.approvalCandidates.length} approval ${row.approvalCandidates.length === 1 ? "candidate" : "candidates"}, imported and not verified until Review`}
+                                data-omitted={row.invalidApprovals + row.unsupportedApprovals > 0}
+                                title={`${row.examinedApprovals} source approvals examined; ${row.invalidApprovals} invalid, ${row.unsupportedApprovals} unsupported. Imported ${page.retrievedAt}. Signatures, current owners and quorum are checked in Review.`}
+                              >
+                                <Icon name="import" size={12} />
+                                <span>{row.approvalCandidates.length}</span>
+                                <span className="sr-only" id={`${detailsId}-approvals`}>
+                                  {row.approvalCandidates.length} imported approval candidates; not
+                                  verified until Review. {row.invalidApprovals} invalid and{" "}
+                                  {row.unsupportedApprovals} unsupported source records omitted.
+                                </span>
                               </span>
                             )}
-                            <span className="safe-activity-row-meta">
+                            <span
+                              className="safe-activity-row-meta"
+                              data-date-kind={sourceTime.kind}
+                            >
                               <span className="safe-activity-time tx-row-meta">
                                 {sourceTime.kind === "unknown" ? (
                                   <span>
@@ -1399,7 +1445,17 @@ function ScopedSafeActivity({
                                 )}
                               </span>
                               {kind === "history" && (
-                                <span className="safe-activity-reported-status">
+                                <span
+                                  className="safe-activity-reported-status"
+                                  data-outcome={
+                                    row.source.isSuccessful === true
+                                      ? "success"
+                                      : row.source.isSuccessful === false
+                                        ? "failure"
+                                        : "unknown"
+                                  }
+                                  title="Source-reported outcome; not a checked receipt."
+                                >
                                   {row.source.isSuccessful === true
                                     ? "Reported success"
                                     : row.source.isSuccessful === false
@@ -1634,6 +1690,33 @@ function ScopedSafeActivity({
                     </details>
                   </li>
                 );
+                const position = queuePosition(row.proposal.transaction.nonce, currentNonce);
+                const previous = feed[rowIndex - 1]?.row;
+                const previousPosition =
+                  previous?.kind === "multisig"
+                    ? queuePosition(previous.row.proposal.transaction.nonce, currentNonce)
+                    : undefined;
+                if (
+                  layout === "transactions" &&
+                  kind === "pending" &&
+                  !selectedHash &&
+                  position &&
+                  position !== previousPosition
+                )
+                  return [
+                    <li
+                      key={`queue-${row.proposal.transaction.nonce}`}
+                      className="safe-activity-queue-divider"
+                      role="presentation"
+                    >
+                      <h3
+                        title={`Compared with observed Safe nonce ${currentNonce}; Review checks fresh state.`}
+                      >
+                        {position}
+                      </h3>
+                    </li>,
+                    element,
+                  ];
                 return group?.heading && group.group !== datedRows[rowIndex - 1]?.group
                   ? [
                       <li

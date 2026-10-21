@@ -224,6 +224,7 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
 async function run(browser: Browser, engine: string, width: number) {
   const context = await browser.newContext({ viewport: { width, height: 960 } });
   const calls: { path: string; method: string; account: string | null }[] = [];
+  const sourceRefreshes: string[] = [];
   let allowInspection = false,
     inspections = 0;
   let expectedInspection = proposal;
@@ -276,6 +277,19 @@ async function run(browser: Browser, engine: string, width: number) {
         return route.abort();
       }
       if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+        assert.ok(allowInspection, "Only explicit Review refreshes source confirmations");
+        assert.equal(request.method(), "GET");
+        assert.equal(url.pathname, `/api/safe-import/transactions/${proposal.safeTxHash}`);
+        assert.equal(url.searchParams.get("chainId"), "31337");
+        assert.equal(url.searchParams.get("safe"), safe);
+        sourceRefreshes.push(url.pathname);
+        assert.ok(sourceRefreshes.length <= 2, "Two explicit imported Reviews refresh once each");
+        return route.fulfill({
+          status: 404,
+          json: { error: "Source unavailable in routing fixture" },
+        });
+      }
       calls.push({
         path: url.pathname,
         method: request.method(),
@@ -847,6 +861,7 @@ async function run(browser: Browser, engine: string, width: number) {
       fullPage: true,
     });
     assert.equal(calls.filter((call) => call.path === "/api/safe-extensions").length, 4);
+    assert.equal(sourceRefreshes.length, 2);
     results.push({
       engine,
       width,
@@ -854,6 +869,7 @@ async function run(browser: Browser, engine: string, width: number) {
       settingsExtensionReads: calls.filter((call) => call.path === "/api/safe-extensions").length,
       reloads: paths.length + 1,
       inspectionRequests: inspections,
+      sourceRefreshes,
       nativeNewTab: true,
       blockedBackStayLeave: true,
       blockedForwardStayLeave: true,

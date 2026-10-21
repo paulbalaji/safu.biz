@@ -1,4 +1,5 @@
 const paths = {
+  code: "M8 6L2 12L8 18 M16 6L22 12L16 18",
   arrowRight: "M5 12H19 M13 6L19 12L13 18",
   arrowLeft: "M19 12H5 M11 6L5 12L11 18",
   arrowUpRight: "M6 18L18 6 M6 6H18V18",

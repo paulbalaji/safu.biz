@@ -19,7 +19,7 @@ describe("bounded read diagnostics", () => {
     const admitted = createApp().routes.filter(
       (route) => route.method !== "ALL" && !unobserved.has(`${route.method} ${route.path}`),
     );
-    expect(admitted).toHaveLength(30);
+    expect(admitted).toHaveLength(31);
     const native = createApp().routes.filter(
       (route) => route.method === "ALL" && route.path === "/api/native/*",
     );
@@ -39,6 +39,8 @@ describe("bounded read diagnostics", () => {
       "retained-transaction",
     );
     expect(readOperation("GET", "/api/import-jobs/:id/pages")).toBe("import-job-pages");
+    expect(readOperation("GET", "/api/safe-import/transactions/:hash")).toBe("safe-import");
+    expect(readOperation("GET", "/api/safe-import/transactions/PRIVATE_HASH")).toBe("other");
     expect(readOperation("POST", "/api/proposal/inspect")).toBe("proposal-inspect");
     expect(readOperation("GET", "/api/safe?address=PRIVATE_QUERY")).toBe("other");
     expect(readOperation("GET", "/api/retained-imports/transactions/PRIVATE_HASH")).toBe("other");

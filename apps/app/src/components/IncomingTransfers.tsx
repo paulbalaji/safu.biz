@@ -12,6 +12,7 @@ import { assetBalanceLabel } from "../asset-format.js";
 import { IncomingTransferController, type IncomingTransferLoader } from "../incoming-transfers.js";
 import { Icon } from "../Icon.js";
 import { AddressIdentity } from "./AddressIdentity.js";
+import { NativeAssetLogo, TokenLogo } from "./AssetLogo.js";
 import { watchVisibleActivity } from "../visible-queue-refresh.js";
 import "./IncomingTransfers.css";
 
@@ -124,6 +125,16 @@ export function IncomingTransferRow({
   const selectedCurrency = currency?.chainId === scope.chainId ? currency : undefined;
   const amount = displayAmount(row, selectedCurrency);
   const exact = exactAmount(row, selectedCurrency);
+  const amountContent = (
+    <>
+      {row.type === "native" ? (
+        selectedCurrency && <NativeAssetLogo chainId={scope.chainId} />
+      ) : (
+        <TokenLogo chainId={scope.chainId} token={row.token.address} />
+      )}
+      <span className="incoming-transfer-amount-label">{amount}</span>
+    </>
+  );
   const link = safeTransactionUrl(transactionUrl, row.transactionHash);
   const self = row.from === scope.safe;
   const senderIdentity = (
@@ -147,7 +158,7 @@ export function IncomingTransferRow({
             </span>
           )}
           {layout === "transactions" && senderIdentity}
-          <strong>
+          <strong className="incoming-transfer-amount">
             {reference.success ? (
               <a
                 href={buildRoute(incomingRoute(reference.data))}
@@ -156,10 +167,10 @@ export function IncomingTransferRow({
                 aria-label={`Received ${amount}; ${row.identity.kind === "log" ? `log ${row.identity.logIndex}` : `trace ${row.identity.traceAddress.join(",") || "root"}`}`}
                 onClick={(event) => onSelect?.(reference.data, event)}
               >
-                {amount}
+                {amountContent}
               </a>
             ) : (
-              amount
+              amountContent
             )}
           </strong>
           {layout === "embedded" && senderIdentity}
@@ -185,6 +196,9 @@ export function IncomingTransferRow({
         <p>Source-reported block {row.blockNumber}</p>
         <p>
           Source-reported execution: <time dateTime={row.executionDate}>{row.executionDate}</time>
+        </p>
+        <p>
+          Sender <code>{row.from}</code>
         </p>
         <p>
           Recipient <code>{row.to}</code>

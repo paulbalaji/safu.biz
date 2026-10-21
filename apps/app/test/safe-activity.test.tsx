@@ -1498,7 +1498,7 @@ describe("label-first transaction counterparties", () => {
         html.indexOf(">", targetStart) + 1,
         html.indexOf('<span class="sr-only"', targetStart),
       );
-      expect(visible).toContain(label);
+      expect(visible).toContain(label === "Decoded to" ? "To" : label);
       expect(visible).toContain("0x3333…3333");
       expect(visible).not.toContain(recipient);
       expect(html).toContain(quantity);

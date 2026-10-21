@@ -330,6 +330,7 @@
   grid-template-columns: minmax(0, 1fr) 90px var(--target);
   align-items: center;
   gap: var(--space-2) var(--space-3);
+  min-height: 72px;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
@@ -359,12 +360,15 @@
 }
 .safe-activity-transactions .safe-activity-summary-toggle {
   grid-column: 2;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 126px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) 80px max-content;
   align-items: center;
   gap: 2px var(--space-3);
   min-height: var(--target);
 }
 .safe-activity-transactions .safe-activity-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   grid-column: 1;
   grid-row: 1;
 }
@@ -389,7 +393,8 @@
 }
 .safe-activity-transactions .safe-activity-value {
   grid-column: 2;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 2;
+  font-weight: 600;
   max-width: 100%;
   justify-self: end;
   text-align: right;
@@ -404,15 +409,18 @@
   gap: 2px;
   min-width: 0;
   grid-column: 3;
-  grid-row: 1 / span 3;
-}
-.safe-activity-call-signature {
-  display: block;
-  overflow-wrap: anywhere;
+  grid-row: 1 / span 2;
 }
 .safe-activity-transactions .safe-activity-candidates {
-  grid-column: 1;
-  grid-row: 3;
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  color: var(--muted);
+  border: 0;
+  background: var(--surface-highlight);
+  font-family: var(--sans);
+  font-size: var(--text-2xs);
+  padding-inline: 6px;
 }
 .safe-activity-transactions .safe-activity-time,
 .safe-activity-transactions .safe-activity-reported-status {
@@ -447,12 +455,16 @@
   grid-column: 1 / -1;
   padding-top: var(--space-1);
 }
-.safe-activity-transactions .safe-activity-list > li.safe-activity-date-divider {
+.safe-activity-transactions
+  .safe-activity-list
+  > li:is(.safe-activity-date-divider, .safe-activity-queue-divider) {
   display: block;
+  min-height: 0;
   padding: var(--space-2) 0 2px;
   border: 0;
   background: transparent;
 }
+.safe-activity-queue-divider h3,
 .safe-activity-date-divider h3 {
   color: var(--muted);
   font-size: var(--text-xs);
@@ -461,6 +473,7 @@
 /* Incoming rows share chronological placement, not the proposal action grid. */
 .safe-activity-transactions .safe-activity-list > li.incoming-transfer-record {
   display: block;
+  padding-block: 0;
 }
 .safe-activity-transactions .safe-activity-page-actions:empty {
   display: none;
@@ -542,7 +555,7 @@
 }
 
 @media (max-width: 600px) {
-  .safe-activity {
+  .safe-activity:not(.safe-activity-transactions) {
     padding: var(--space-5);
   }
   .safe-activity-list > li {
@@ -557,54 +570,76 @@
     grid-column: 1 / -1;
   }
 }
-@container activity-list (min-width: 801px) {
-  .safe-activity-transactions [data-kind="pending"] .safe-activity-summary-toggle {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 100px;
-  }
+/* Nonce position is expressed once by the Queue group heading. */
+.safe-activity-transactions .safe-activity-nonce > small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.safe-activity-transactions [data-kind="history"] .safe-activity-summary-toggle {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) 108px;
+}
+.safe-activity-transactions .safe-activity-reported-status[data-outcome="failure"] {
+  color: var(--text-danger-strong);
+}
+.safe-activity-transactions .safe-activity-candidates[data-omitted="true"] {
+  color: var(--text-warning);
+}
+.safe-activity-transactions .safe-activity-target {
+  padding-left: 24px;
 }
 @container (max-width: 800px) {
-  .safe-activity-transactions .safe-activity-summary-toggle {
+  .safe-activity-transactions .safe-activity-summary-toggle,
+  .safe-activity-transactions [data-kind="history"] .safe-activity-summary-toggle {
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);
-  }
-  .safe-activity-transactions .safe-activity-value {
-    grid-row: 1 / span 2;
   }
   .safe-activity-transactions .safe-activity-row-meta {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .safe-activity-transactions [data-kind="history"] .safe-activity-row-meta {
     grid-column: 1 / -1;
-    grid-row: 4;
+  }
+  .safe-activity-transactions .safe-activity-candidates {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: center;
   }
 }
 @container (max-width: 440px) {
   .safe-activity-transactions .safe-activity-list > li {
-    grid-template-columns: minmax(0, 1fr) var(--target);
+    grid-template-columns: minmax(0, 1fr) 72px var(--target);
+    gap: var(--space-2) var(--space-1);
+    padding-inline: var(--space-2);
   }
   .safe-activity-transactions .safe-activity-transaction {
     grid-column: 1;
-    grid-template-columns: 44px minmax(0, 1fr);
-    column-gap: var(--space-3);
-  }
-  .safe-activity-transactions .safe-activity-details-toggle {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: start;
+    grid-template-columns: var(--target) minmax(0, 1fr);
+    column-gap: var(--space-2);
   }
   .safe-activity-transactions .safe-activity-review-action {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: end;
+    min-width: 0;
+    justify-self: stretch;
   }
-  .safe-activity-transactions [data-kind="pending"] > .safe-activity-transaction {
-    grid-column: 1 / -1;
+  .safe-activity-transactions .safe-activity-review-action > .button {
+    min-width: 0;
+    padding-inline: var(--space-2);
   }
-  .safe-activity-transactions [data-kind="pending"] > .safe-activity-details-toggle {
-    grid-row: 2;
-    align-self: center;
+  .safe-activity-transactions .safe-activity-details-toggle {
+    align-self: start;
   }
-  .safe-activity-transactions .safe-activity-summary-toggle {
+  .safe-activity-transactions .safe-activity-summary-toggle,
+  .safe-activity-transactions [data-kind="history"] .safe-activity-summary-toggle {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .safe-activity-transactions .safe-activity-target {
+    padding-left: 0;
   }
   .safe-activity-transactions .safe-activity-value {
     grid-column: 1;
@@ -612,14 +647,62 @@
     justify-self: start;
     text-align: left;
   }
+  .safe-activity-transactions [data-has-amount="false"] > .safe-activity-value {
+    display: none;
+  }
   .safe-activity-transactions .safe-activity-row-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
     grid-column: 1;
     grid-row: 4;
   }
-  .safe-activity-transactions .safe-activity-reported-status {
-    text-align: left;
+  .safe-activity-transactions .safe-activity-candidates {
+    grid-column: 1;
+    grid-row: 5;
+    justify-self: start;
+  }
+  .safe-activity-transactions [data-kind="pending"] .safe-activity-candidates {
+    grid-row: 4;
+  }
+  .safe-activity-transactions [data-kind="pending"] .safe-activity-row-meta {
+    grid-row: 5;
+  }
+  .safe-activity-transactions
+    [data-kind="pending"]
+    .safe-activity-row-meta[data-date-kind="known"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .safe-activity-transactions [data-kind="pending"] [data-transfer="true"] > .safe-activity-kind {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .safe-activity-transactions [data-kind="pending"] [data-transfer="true"] > .safe-activity-value {
+    grid-row: 1;
+  }
+  .safe-activity-transactions
+    [data-kind="pending"]
+    [data-transfer="true"]
+    > .safe-activity-candidates {
+    grid-row: 3;
+  }
+}
+@container (max-width: 300px) {
+  .safe-activity-transactions .safe-activity-list > li[data-kind="pending"] {
+    grid-template-columns: minmax(0, 1fr) var(--target);
+  }
+  .safe-activity-transactions [data-kind="pending"] > .safe-activity-review-action {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .safe-activity-transactions [data-kind="pending"] > .safe-activity-details-toggle {
+    grid-column: 2;
   }
 }

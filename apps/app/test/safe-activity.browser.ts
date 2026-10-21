@@ -40,7 +40,7 @@ import {
 // Actual built app with controlled same-origin API responses and genuine local
 // EOA signatures. Source claims and wallet absence are deliberate; no EVM proof.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
-const dist = resolve(project, "apps/app/dist");
+const dist = resolve(process.env.SAFU_ACTIVITY_DIST ?? resolve(project, "apps/app/dist"));
 const output = process.env.SAFU_ACTIVITY_SCREENSHOTS;
 const engine = process.env.SAFU_ACTIVITY_BROWSER ?? "chromium";
 if (engine !== "chromium" && engine !== "webkit") throw new Error("Choose chromium or webkit");
@@ -82,6 +82,17 @@ const signatures = await Promise.all(
   })),
 );
 assert.ok(signatures[1]);
+const deeperProposal = createProposal({
+  chainId: proposal.chainId,
+  safe: proposal.safe,
+  transaction: { ...proposal.transaction, nonce: "9" },
+});
+const deeperSignatures = await Promise.all(
+  [alice, bob].map(async (account) => ({
+    owner: account.address,
+    signature: await account.signTypedData(safeTypedData(deeperProposal)),
+  })),
+);
 const cancellation = createSafeCancellationProposal(proposal);
 const cancellationSignatures = await Promise.all(
   [alice, bob].map(async (account) => ({
@@ -148,6 +159,21 @@ const historyRow: SafeImportRow = {
     transactionHash: numberToHex(42, { size: 32 }),
     blockNumber: "42",
     executionDate: "2026-10-16T01:01:00Z",
+  },
+};
+const deeperFreshRow: SafeImportRow = {
+  ...mainRow,
+  proposal: deeperProposal,
+  approvalCandidates: deeperSignatures,
+  examinedApprovals: 2,
+  unsupportedApprovals: 0,
+  source: {
+    ...mainRow.source,
+    approvalMetadata: deeperSignatures.map((entry, index) => ({
+      owner: entry.owner,
+      signatureHash: keccak256(entry.signature),
+      submissionDate: `2026-10-16T01:00:0${index + 1}Z`,
+    })),
   },
 };
 function sourcePage(kind: "pending" | "history", offset: number = 0): SafeImportPage {
@@ -267,10 +293,12 @@ const errors: string[] = [];
 const external: string[] = [];
 const measurements: unknown[] = [];
 const ledger: { scenario: string; path: string; query: string; at: number }[] = [];
+const reviewRefreshReads: { scenario: string; hash: string; query: string }[] = [];
 const tokenSetupReads: { scenario: string; document: string; chainId: number; safe: string }[] = [];
 const tokenSetupKeys = new Set<string>();
 const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
 const expandedWindowReads = new Set<number>();
+const matchedScenarios = new Set([1164, 1280, 390, 320].map((width) => `matched-scan-${width}`));
 const densityScenarios = new Set([390, 1280].map((width) => `review-density-${width}`));
 const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
 const historyExportCaps = new Map([
@@ -457,8 +485,80 @@ async function start(
       });
       return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
     }
+    const refreshedHash = /^\/api\/safe-import\/transactions\/(0x[0-9a-f]{64})$/.exec(
+      url.pathname,
+    )?.[1];
+    if (refreshedHash) {
+      assert.equal(
+        cancellationCaps.has(scenario.name),
+        false,
+        "Rejection does not refresh source approvals",
+      );
+      assert.equal(route.request().method(), "GET");
+      assert.equal(url.searchParams.get("chainId"), "31337");
+      assert.ok([safe, otherSafe].includes(url.searchParams.get("safe") ?? ""));
+      assert.equal([...url.searchParams.keys()].length, 2);
+      assert.ok(
+        reviewRefreshReads.length < 64,
+        "Review detail refreshes have their own finite fixture budget",
+      );
+      reviewRefreshReads.push({ scenario: scenario.name, hash: refreshedHash, query: url.search });
+      if (scenario.name === "fresh-detail-review") {
+        assert.equal(refreshedHash, deeperProposal.safeTxHash);
+        return route.fulfill({
+          json: {
+            schemaVersion: "safu.safe-import-transaction.v1",
+            chainId: 31337,
+            safe,
+            safeTxHash: deeperProposal.safeTxHash,
+            source: "safe-transaction-service",
+            retrievedAt: new Date().toISOString(),
+            status: "ok",
+            row: deeperFreshRow,
+          },
+        });
+      }
+      return route.fulfill({
+        status: 404,
+        json: {
+          error: {
+            code: "not_found",
+            message: "Retained-only fixture; use the exact retained record.",
+          },
+        },
+      });
+    }
     const cancellationCap = cancellationCaps.get(scenario.name);
-    if (cancellationCap !== undefined) {
+    if (scenario.name === "fresh-detail-review") {
+      const previous = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.ok(
+        [
+          "/api/chains",
+          "/api/safe",
+          "/api/balance",
+          "/api/token-discovery",
+          "/api/proposal/inspect",
+        ].includes(url.pathname),
+      );
+      assert.ok(
+        previous.length < 6,
+        "Fresh detail Review has only existing bounded setup and one inspection",
+      );
+      assert.ok(
+        previous.filter((entry) => entry.path === url.pathname).length <
+          (url.pathname === "/api/chains" ? 2 : 1),
+      );
+    } else if (matchedScenarios.has(scenario.name)) {
+      const previous = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.ok(
+        ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname),
+      );
+      assert.ok(previous.length < 5, "Matched scan keeps at most five setup reads");
+      assert.ok(
+        previous.filter((entry) => entry.path === url.pathname).length <
+          (url.pathname === "/api/chains" ? 2 : 1),
+      );
+    } else if (cancellationCap !== undefined) {
       const allowed = [
         "/api/chains",
         "/api/safe",
@@ -568,7 +668,9 @@ async function start(
           !dateScenarios.has(entry.scenario) &&
           !cancellationCaps.has(entry.scenario) &&
           !historyExportCaps.has(entry.scenario) &&
-          !densityScenarios.has(entry.scenario),
+          !densityScenarios.has(entry.scenario) &&
+          !matchedScenarios.has(entry.scenario) &&
+          entry.scenario !== "fresh-detail-review",
       ).length;
       assert.ok(
         existingClassReads < 230,
@@ -1063,6 +1165,182 @@ async function activityReadFault(page: Page, enabled: boolean) {
 try {
   const activeBrowser = await (engine === "webkit" ? webkit : chromium).launch();
   browser = activeBrowser;
+  await [1164, 1280, 390, 320].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    const context = await activeBrowser.newContext({
+      viewport: { width, height: 900 },
+      acceptDownloads: true,
+    });
+    try {
+      const scenario: Scenario = { name: `matched-scan-${width}`, mode: "current", status: "ok" };
+      // Terminal snapshots isolate the same records from the pagination campaign below.
+      const pages = initialPages.map((snapshot) => ({
+        ...snapshot,
+        hasMore: false,
+        nextOffset: null,
+      }));
+      const page = await start(context, scenario, "saved", pages);
+      await openSaved(page);
+      await waitForQuiet(page);
+      const storage = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+      const reads = ledger.length;
+      const rows = page.getByTestId("safe-activity-pending").getByTestId("safe-activity-row");
+      assert.equal(await rows.count(), 2);
+      const importedRow = page.locator(
+        `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`,
+      );
+      const summaryLink = importedRow.getByTestId("toggle-activity-summary");
+      await summaryLink.focus();
+      const description = await summaryLink.evaluate((node) => {
+        return (node.getAttribute("aria-describedby") ?? "")
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .join(" ");
+      });
+      assert.equal(await summaryLink.evaluate((node) => node === document.activeElement), true);
+      assert.match(description, /imported/i);
+      assert.match(description, /not\s+verified\s+until\s+Review/i);
+      assert.match(description, /omitted/i);
+      const geometry = await rows.evaluateAll((elements) =>
+        elements.map((element) => ({
+          hash: element.getAttribute("data-proposal-hash"),
+          height: element.getBoundingClientRect().height,
+          text: (element instanceof HTMLElement ? element.innerText : "").slice(0, 1000),
+          amountLines: (() => {
+            const amount = element.querySelector(".safe-activity-value > span:last-child");
+            if (!amount) return 0;
+            const range = document.createRange();
+            range.selectNodeContents(amount);
+            return range.getClientRects().length;
+          })(),
+          controls: [...element.querySelectorAll("button,a")]
+            .map((node) => ({
+              label: node.getAttribute("aria-label") ?? node.textContent?.trim(),
+              height: node.getBoundingClientRect().height,
+              width: node.getBoundingClientRect().width,
+            }))
+            .filter((node) => node.height > 0),
+        })),
+      );
+      for (const row of geometry)
+        for (const control of row.controls)
+          assert.ok(control.height >= 44 && control.width >= 44, `44px control: ${control.label}`);
+      assert.ok(
+        geometry.every((row) => row.amountLines === 1),
+        "Native amount stays on one line",
+      );
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({
+        path: resolve(output, `matched-queue-${width}.png`),
+        fullPage: true,
+      });
+      await openActivityCategory(page, "history");
+      await waitForQuiet(page);
+      await page.screenshot({
+        path: resolve(output, `matched-history-${width}.png`),
+        fullPage: true,
+      });
+      await openActivityCategory(page, "pending");
+      await rows.first().getByTestId("toggle-activity-summary").click();
+      await rows.nth(1).getByTestId("toggle-activity-summary").click();
+      assert.equal(await rows.locator("[data-testid=activity-calldata-details]").count(), 2);
+      await frames(page);
+      await page.screenshot({
+        path: resolve(output, `matched-expanded-${width}.png`),
+        fullPage: true,
+      });
+      await rows.first().getByTestId("toggle-activity-summary").click();
+      assert.equal(await rows.nth(1).getAttribute("data-expanded"), "true");
+      await rows.nth(1).getByTestId("toggle-activity-summary").click();
+      assert.equal(ledger.length, reads, "Matched local views add no API reads");
+      assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), storage);
+      measurements.push({
+        scenario: scenario.name,
+        width,
+        geometry,
+        setupReads: ledger.filter((entry) => entry.scenario === scenario.name).length,
+      });
+      console.log(JSON.stringify({ matchedViewport: width, geometry }));
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+  const freshContext = await activeBrowser.newContext({ viewport: { width: 1164, height: 900 } });
+  try {
+    const scenario: Scenario = { name: "fresh-detail-review", mode: "current", status: "ok" };
+    const retainedRow = {
+      ...deeperFreshRow,
+      approvalCandidates: deeperSignatures.slice(0, 1),
+      examinedApprovals: 1,
+    };
+    const head = {
+      ...sourcePage("pending"),
+      rows: [mainRow, competingRow],
+      hasMore: true,
+      nextOffset: 2,
+    };
+    const deeper = {
+      ...sourcePage("pending", 2),
+      rows: [retainedRow],
+      examined: 1,
+      hasMore: false,
+      nextOffset: null,
+    };
+    const page = await start(freshContext, scenario, "saved", [
+      head,
+      deeper,
+      sourcePage("history"),
+    ]);
+    await openSaved(page);
+    const row = page.locator(
+      `[data-testid=safe-activity-row][data-proposal-hash="${deeperProposal.safeTxHash}"]`,
+    );
+    await row.waitFor();
+    const stored = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+    await row.getByTestId("open-imported-proposal").click();
+    await page.getByTestId("transaction-review").waitFor();
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "2 / 2",
+    );
+    assert.equal(await page.getByTestId("timeline-verified-signature").count(), 2);
+    assert.equal(await page.getByTestId("activity-source-refresh").isVisible(), true);
+    assert.equal(
+      (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      deeperProposal.safeTxHash,
+    );
+    await revealExactTransactionFields(page);
+    await Object.entries(deeperProposal.transaction).reduce<Promise<void>>(
+      async (previous, [name, value]) => {
+        await previous;
+        const field = page.getByTestId(`review-${name}`);
+        assert.equal(
+          name === "data" ? await field.inputValue() : (await field.textContent())?.trim(),
+          name === "operation" ? "0 · CALL" : String(value),
+        );
+      },
+      Promise.resolve(),
+    );
+    assert.equal(reviewRefreshReads.filter((entry) => entry.scenario === scenario.name).length, 1);
+    assert.equal(inspectReads(scenario).length, 1);
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), activityKey),
+      stored,
+      "Fresh approvals do not replace retained source snapshots",
+    );
+    assert.deepEqual(wallet, []);
+    await page.screenshot({ path: resolve(output, "fresh-detail-review.png"), fullPage: true });
+    measurements.push({
+      scenario: scenario.name,
+      retainedCandidates: 1,
+      freshCandidates: 2,
+      verifiedCurrentOwners: 2,
+      proposalHash: deeperProposal.safeTxHash,
+      retainedOffset: 2,
+      storageUnchanged: true,
+    });
+  } finally {
+    await freshContext.close();
+  }
   await [...cancellationCaps.keys()].reduce<Promise<void>>(async (previous, name) => {
     await previous;
     const width = name.endsWith("1280") ? 1280 : 390;
@@ -1477,7 +1755,7 @@ try {
       );
       assert.ok(
         geometry.timelineY <= (width === 390 ? 900 : 470),
-        "Audit begins next to the reviewed transaction before secondary controls",
+        `Audit begins next to the reviewed transaction before secondary controls: ${JSON.stringify({ width, timelineY: geometry.timelineY, primaryY: geometry.primaryY })}`,
       );
       assert.ok(
         geometry.primaryY <= (width === 390 ? 1325 : 900),
@@ -4283,6 +4561,7 @@ try {
         measurements,
         ledger,
         tokenSetupReads,
+        reviewRefreshReads,
         expandedWindowReads: [...expandedWindowReads],
         wallet,
         external,

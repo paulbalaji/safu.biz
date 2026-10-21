@@ -6659,8 +6659,14 @@ export function App() {
                     <NativeBatchProof proof={nativeBatchProof} />
                   )}
                   {activityReview?.hash === proposal.safeTxHash && (
-                    <p className="review-source-note">
-                      Imported proposal. Source history is unverified.
+                    <p
+                      className="review-source-note"
+                      data-testid="activity-source-refresh"
+                      title={`Source observation: ${activityReview.retrievedAt}. Original retained snapshot: ${activityReview.retainedAt}. Source records do not establish current owner quorum.`}
+                    >
+                      {activityReview.sourceRefresh === "ok"
+                        ? "Source approvals refreshed. Source history is unverified."
+                        : "Source refresh unavailable. Reviewing a retained snapshot; it may be stale."}
                     </p>
                   )}
                   {proposal.transaction.operation === 1 && (
@@ -6711,14 +6717,6 @@ export function App() {
                     </div>
                     <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
                   </div>
-                  {activityReview?.hash === proposal.safeTxHash && (
-                    <p className="review-source-note" data-testid="activity-source-refresh">
-                      {activityReview.sourceRefresh === "ok"
-                        ? `Source approvals refreshed at ${activityReview.retrievedAt}. The original snapshot from ${activityReview.retainedAt} is unchanged.`
-                        : `Source approvals could not be refreshed. Reviewing the retained snapshot from ${activityReview.retainedAt}; it may be stale.`}{" "}
-                      Source records do not establish current owner quorum.
-                    </p>
-                  )}
                   <details
                     key={`transaction-data:${proposal.safeTxHash}`}
                     ref={transactionDataElement}
@@ -6732,7 +6730,8 @@ export function App() {
                     {activityReview?.hash === proposal.safeTxHash && (
                       <p className="message" data-testid="imported-activity-review">
                         Imported from Safe Transaction Service at {activityReview.retrievedAt}.
-                        Source history is unverified. Compatible approvals were checked locally:{" "}
+                        Original retained snapshot: {activityReview.retainedAt}; unchanged. Source
+                        history is unverified. Compatible approvals were checked locally:{" "}
                         {activityReview.invalidApprovals} invalid and{" "}
                         {activityReview.unsupportedApprovals} unsupported records omitted. Current
                         owner eligibility and nonce are checked separately.

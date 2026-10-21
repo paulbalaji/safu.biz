@@ -202,7 +202,9 @@ describe("History summary hierarchy", () => {
         )?.[1];
       expect(amountLane).toBeDefined();
       expect(amountLane).not.toContain(signature);
-      expect(html).toContain(`<span class="safe-activity-call-signature">${signature}</span>`);
+      expect(html).toContain(
+        `<span class="safe-activity-call-signature sr-only">${signature}</span>`,
+      );
       expect(html).toContain("recordMessage");
       expect(html).toContain(target);
       expect(html).not.toContain("verified signatures");
