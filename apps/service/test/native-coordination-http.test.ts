@@ -835,6 +835,107 @@ const postOwner = (value: unknown) => ({ method: "POST", body: JSON.stringify(va
 
 const operations: (0 | 1)[] = [0, 1];
 describe("explicit API Kit owner-write/native-read profile", () => {
+  it("refuses legacy REST proposal, estimation, metadata, delegates, mixed history and deletion without touching the store", async () => {
+    const f = ownerFixture();
+    const hash = coordinationProposal().safeTxHash;
+    const cases = [
+      { method: "POST", path: `/v1/safes/${scope.safe}/multisig-transactions/`, status: 404 },
+      {
+        method: "POST",
+        path: `/v1/safes/${scope.safe}/multisig-transactions/estimations/`,
+        status: 404,
+      },
+      { method: "GET", path: "/v1/about", status: 404 },
+      { method: "GET", path: `/v2/delegates?safe=${scope.safe}&limit=100&offset=0`, status: 404 },
+      { method: "GET", path: `/v2/safes/${scope.safe}/all-transactions/`, status: 404 },
+      { method: "DELETE", path: `/v2/multisig-transactions/${hash}/`, status: 405 },
+      {
+        method: "GET",
+        path: `/v2/safes/${scope.safe}/multisig-transactions/?executed=true&ordering=-executionDate&limit=50&offset=0`,
+        status: 400,
+      },
+    ];
+    await cases.reduce<Promise<void>>(async (previous, { method, path, status }) => {
+      await previous;
+      const response = await f.request(`${ownerBase}${path}`, {
+        method,
+        ...(method === "POST" || method === "DELETE" ? { body: "{}" } : {}),
+      });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({
+        detail: "Native owner API request failed.",
+      });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.has("location")).toBe(false);
+    }, Promise.resolve());
+    expect(f.getByName).not.toHaveBeenCalled();
+    expect(f.database.statements).toBe(0);
+    expect(f.inspect).not.toHaveBeenCalled();
+  });
+  it("keeps empty calldata and every decimal field exact across SDK-compatible and REST nonce forms", async () => {
+    const f = ownerFixture();
+    const submission = await coordinationSubmission(
+      coordinationProposal({
+        value: ((1n << 256n) - 1n).toString(),
+        data: "0x",
+        safeTxGas: "9007199254740993",
+        baseGas: "9007199254740995",
+        gasPrice: "9007199254740997",
+        nonce: String(Number.MAX_SAFE_INTEGER),
+      }),
+    );
+    const flat = flatOwnerSubmission(submission);
+    await [Number.MAX_SAFE_INTEGER, String(Number.MAX_SAFE_INTEGER)].reduce<Promise<void>>(
+      async (previous, nonce) => {
+        await previous;
+        const response = await f.request(proposePath, postOwner({ ...flat, nonce }));
+        expect(response.status).toBe(201);
+        expect(await response.text()).toBe("");
+      },
+      Promise.resolve(),
+    );
+    const record = nativeCoordinationRecordSchema.parse(
+      await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+    );
+    expect(record.proposal).toEqual(submission.proposal);
+    expect(record.confirmations).toHaveLength(1);
+    await ["value", "safeTxGas", "baseGas", "gasPrice"].reduce<Promise<void>>(
+      async (previous, field) => {
+        await previous;
+        expect(
+          (await f.request(proposePath, postOwner({ ...flat, [field]: 9007199254740992 }))).status,
+        ).toBe(400);
+      },
+      Promise.resolve(),
+    );
+    expect(f.inspect).toHaveBeenCalledTimes(2);
+    expect(f.alarms.set).toHaveBeenCalledTimes(1);
+  });
+  it("requires explicit custom-host authentication and refuses nested SDK argument bodies", async () => {
+    const f = ownerFixture();
+    const submission = await coordinationSubmission();
+    const nested = {
+      safeAddress: scope.safe,
+      safeTransactionData: submission.proposal.transaction,
+      safeTxHash: submission.proposal.safeTxHash,
+      senderAddress: submission.confirmation.owner,
+      senderSignature: submission.confirmation.signature,
+    };
+    const noKey = await f.request(proposePath, {
+      ...postOwner(nested),
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(noKey.status).toBe(401);
+    expect(noKey.headers.get("www-authenticate")).toBe('Bearer realm="native-coordination"');
+    expect(await noKey.json()).toEqual({
+      code: "native_unauthorized",
+      detail: "Native owner API request failed.",
+    });
+    expect(f.getByName).not.toHaveBeenCalled();
+    expect((await f.request(proposePath, postOwner(nested))).status).toBe(400);
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(f.alarms.set).not.toHaveBeenCalled();
+  });
   it.each(operations)(
     "preserves all ten CALL/DELEGATECALL fields, typed/personal-sign bytes and retry expiry (%s)",
     async (operation) => {

@@ -1,0 +1,122 @@
+# Safe client qualification
+
+This 2026-10-21 qualification extends the default-off
+[owner-write profile](safe-transaction-service-compatibility.md), using Safu base
+`7b9336e7e4bcca34466586964ee6f1fe46803ac2`. It covers an unmodified public API
+Kit 4.2.0 distribution and synthetic REST contracts. Concrete external consumers
+were inspected read-only to identify requirements; their implementations, data,
+credentials and dependencies are not included or executed here. There is no
+base-URL-only migration or complete Transaction Service compatibility claim.
+
+## Consumer contract matrix
+
+All paths below are relative to
+`/api/native/compat/v1/chains/{chainId}/safes/{safe}/api`. Both feature gates,
+explicit credentials and configured scope are required. A hash alone never
+selects a chain or Safe. The table describes authenticated requests; a missing
+credential returns 401 before routing or storage.
+
+| Consumer operation           | Method and endpoint                                        | Query/body and expected upstream meaning                                                                                     | Safu result and qualification                                                                                                                   |
+| ---------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| API Kit `proposeTransaction` | `POST /v2/safes/{safe}/multisig-transactions/`             | Flat ten signed fields plus `contractTransactionHash`, `sender`, `signature`; optional SDK `origin`                          | Empty 201; actual SDK serialization and native record roundtrip passed. `origin`, null data and unsafe numeric nonce return 400.                |
+| Legacy REST proposal         | `POST /v1/safes/{safe}/multisig-transactions/`             | One inspected client sends nested `safeTransactionData` plus `safeAddress`, `safeTxHash`, `senderAddress`, `senderSignature` | 404 before storage. The same nested shape on v2 returns 400. Argument names alone are insufficient to establish wire compatibility.             |
+| API Kit / REST confirmation  | `POST /v1/multisig-transactions/{hash}/confirmations/`     | Exactly `{ signature }`                                                                                                      | 201 `{ signature }`; shared current-owner validation, atomic append and exact retry. Native detail supplies retained evidence separately.       |
+| Safe info                    | `GET /v1/safes/{safe}/`                                    | Consumers need owners/threshold; API Kit also uses nonce                                                                     | 501, no storage or RPC. No fabricated version, extension state or nonce.                                                                        |
+| Transaction detail           | `GET /v2/multisig-transactions/{hash}/`                    | Signed fields, confirmations, submission/execution metadata                                                                  | 501. Native retained detail is a separate contract, not an upstream response.                                                                   |
+| Confirmation list            | `GET /v1/multisig-transactions/{hash}/confirmations/`      | Paginated owner/signature records                                                                                            | 501. No empty confirmations or inferred coverage.                                                                                               |
+| Pending helper               | `GET /v2/safes/{safe}/multisig-transactions/`              | `executed=false`, `nonce__gte`; optional `has_confirmations`, `ordering`, `limit`, `offset`                                  | Valid supported query forms return 501 without storage/RPC. Actual SDK query values were captured, including `limit=100&offset=100`.            |
+| Executed reconciliation      | Same multisig list GET                                     | One REST consumer uses `executed=true&ordering=-executionDate&limit=50&offset=0`                                             | 400 before storage; these filters are not supported. It cannot be treated as empty executed history.                                            |
+| Generic multisig page        | Same multisig list GET                                     | `count`, `next`, `previous`, `results`; 50/100-row consumers                                                                 | Unfiltered/pending-compatible queries return 501; unknown/repeated keys or unsupported values return 400. No compatible successful page exists. |
+| Estimation                   | `POST /v1/safes/{safe}/multisig-transactions/estimations/` | `{ to, value, data, operation }` to upstream `safeTxGas`                                                                     | 404 before storage. Safu simulation does not substitute for this response or rewrite signed gas fields.                                         |
+| Service metadata             | `GET /v1/about`                                            | Upstream service identity/version                                                                                            | 404; no impersonated upstream release. Actual SDK refusal passed.                                                                               |
+| Delegates                    | `GET /v2/delegates`                                        | `safe`, `delegate`, `delegator`, `label`, `limit`, `offset`                                                                  | 404; no delegate registry or empty-list claim. Actual SDK refusal passed.                                                                       |
+| Signed deletion              | `DELETE /v2/multisig-transactions/{hash}/`                 | `{ safeTxHash, signature }`; separate time-windowed EIP-712 deletion policy; expected upstream 204                           | 405 before storage. No deletion, cancellation or record-expiry translation.                                                                     |
+| Mixed history                | `GET /v2/safes/{safe}/all-transactions/`                   | Multisig/module/incoming variants with distinct pagination semantics                                                         | 404; actual SDK refusal passed. This additional SDK surface was not required by every inspected consumer.                                       |
+
+The [pinned public SDK source][sdk] and [transport][transport] define the upstream
+request behavior. Its pending helper treats `currentNonce: 0` as absent and first
+requests Safe info; a positive value skips that request. `hasConfirmations: false`
+is omitted by this SDK version. `getNextNonce` depends on Safe info and the first
+pending page, choosing its maximum nonce plus one, or rereading Safe info when
+empty. Safu refuses that workflow. Explicit caller nonce selection still needs
+its own account/queue policy and fresh execution checks.
+
+## Cross-cutting contracts
+
+Authentication must be supplied explicitly to API Kit's custom URL. The SDK
+sends its configured Bearer key there. The inspected host-restricted REST and SDK
+constructors omit keys on custom hosts, so changing only their URL produces 401.
+Tests cover that refusal, the Bearer challenge and no storage access. No hosted
+key is an implied Safu credential and no credentials are forwarded elsewhere.
+
+Decimal signed fields stay canonical uint256 strings. Only nonce additionally
+accepts an SDK numeric safe nonnegative integer. Tests independently sign a
+proposal containing maximum uint256 value, gas fields above `2^53`, empty `0x`
+calldata and maximum safe numeric nonce, then read it from native storage after
+both numeric and string nonce submissions. Numeric value/gas fields and rounded
+nonces are refused. Full uint256 string nonce coverage remains in the HTTP suite.
+Null calldata is deliberately refused; no null-to-empty conversion is inferred.
+
+EOA typed signatures retain `v=27/28`; Safe personal-sign retains `v=31/32`.
+Successful confirmation returns the checked supplied signature, normalized only
+for hex case. Contract-owner, approved-hash and malformed encodings are refused.
+There is no signing-method fallback or server authority. Current membership,
+nonce, canonical hash and all transaction fields remain shared-core checks.
+
+Errors are `{ code, detail }` for this profile, with fixed redacted descriptions,
+`Cache-Control: no-store` and no write redirect. The SDK's actual `HttpError`
+retains `statusCode`, structured `data.code`, and the `detail` message for tested
+400/404/501 responses. Native errors retain their own envelope. Existing tests
+separately cover 401/403/405/422/429, unavailable dependencies and uncertain
+committed responses. A POST 5xx is potentially committed; exact retry does not
+renew identity or expiry. No automatic fallback or retry is added here.
+
+Pagination is still a refusal boundary. One inspected REST client advances an
+opaque offset using received row count when `next` exists; another script stops
+when fewer than its requested 100 rows arrive. A successful clamped or partial
+page would mislead either consumer. Native retained-record pages cannot supply
+complete pending/executed history, deletion discovery or a reserved next nonce.
+Implementing those contracts requires explicit coverage, retention, ordering,
+continuation, mutation-race and resource policies before consumer migration.
+
+## Reproducible local evidence
+
+The checked-in fixture imports an existing isolated API Kit 4.2.0 installation,
+checks its unmodified ESM entry SHA-256
+`9ac79a07bf8f144e6d8b53b874b8ffd0c6563d75486a64aa9013a8c75e1abb25`, and records
+its lockfile and transaction-type digests. It uses the SDK's browser transport
+branch with injected same-origin fetch, the actual Safu app/controller, real
+SQLite, local development owners and synthetic inspection. It opens no listener
+and makes no network requests. No SDK dependency or manifest was added to Safu.
+
+After building core, with an isolated pinned installation at `API_KIT_ROOT` and
+a new absolute report path outside the repository:
+
+```sh
+pnpm --filter @safu/core build
+SAFU_NATIVE_COORDINATION_API_KIT_DIR="$API_KIT_ROOT" \
+  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$REPORT_PATH" \
+  pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+pnpm --filter @safu/service exec vitest run test/native-coordination-http.test.ts
+```
+
+The expanded SDK fixture passed 27 injected requests within a 32-request,
+20-second budget, with five synthetic inspections and zero network calls. It
+checked exact proposal fields, both operations, two owner confirmations,
+restart persistence, native metadata-only reads, pending query serialization,
+SDK structured errors and unsupported metadata/delegate/estimation/history reads.
+Origin, null data and unsafe nonce refusals did not inspect. The 38 HTTP tests
+passed, including three new consumer-contract cases; the combined native
+HTTP/store/limits run passed all 55 tests. Service and dependency builds and the
+full format/lint/type/quality checks passed against the original merge base,
+without changing baselines or production code.
+
+This new result is SDK serialization/controller/SQLite evidence. The earlier
+normal Node transport against actual Worker HTTP remains separately recorded in
+the [profile](safe-transaction-service-compatibility.md); it is not a new Worker
+run. Remote CI, merge, production activation, complete indexed reads, socket
+disconnect propagation, real-provider latency/billed CPU, physical devices,
+contract-owner signing and public-chain transaction proof remain separate gates.
+
+[sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
+[transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts
