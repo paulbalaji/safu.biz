@@ -20,12 +20,21 @@ describe("bounded read diagnostics", () => {
       (route) => route.method !== "ALL" && !unobserved.has(`${route.method} ${route.path}`),
     );
     expect(admitted).toHaveLength(30);
-    for (const route of admitted)
+    const native = createApp().routes.filter(
+      (route) => route.method === "ALL" && route.path === "/api/native/*",
+    );
+    expect(native).toHaveLength(1);
+    for (const route of [...admitted, ...native])
       expect(readOperation(route.method, route.path), `${route.method} ${route.path}`).not.toBe(
         "other",
       );
   });
   it("maps registered operations without retaining unregistered path or query contents", () => {
+    expect(readOperation("POST", "/api/native/*")).toBe("native-coordination");
+    expect(readOperation("GET", "/api/native/*")).toBe("native-coordination");
+    expect(readOperation("GET", "/api/native/v1/chains/1/safes/PRIVATE_SCOPE/proposals")).toBe(
+      "other",
+    );
     expect(readOperation("GET", "/api/retained-imports/transactions/:hash")).toBe(
       "retained-transaction",
     );

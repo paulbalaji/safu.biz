@@ -84,6 +84,17 @@ of that failed main occurred. Logs, metrics and failed controls remain preserved
 PR #140's clean runs establish corrected-source CI acceptance; neither the memory
 kill cause nor the earlier governance timeout cause is established.
 
+The source also implements a [disabled native proposal/confirmation profile](native-coordination.md)
+with authenticated scope, canonical validation, atomic finite storage and bounded
+RPC ownership. Local workerd/SQLite tests passed internal body timeout, exact
+restart continuity and API-disabled cleanup through an explicit alarm callback.
+A separate 128-KiB-calldata/256-current-owner sample passed submit, confirmation,
+detail, metadata and exact retry, retaining one record and two confirmations.
+The original external held-upload timing gate remains failed; client-disconnect
+propagation was not observed. Full-store cost, 256 retained confirmations, billed
+Worker CPU, autonomous production alarms and API compatibility remain unqualified.
+No native production namespace, key, binding or activation is configured.
+
 The preceding rollout is [PR #138](https://github.com/paulbalaji/safu.biz/pull/138):
 main `01316cb51ebbe8c3e0bc6b4182c4edfd7a434d57`, tree
 `7df3694dbbed19c6fb288ce951de090dfab1a152`, App Worker
