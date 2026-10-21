@@ -152,7 +152,7 @@ function cliJson(args: string[], key?: Hex) {
   return output;
 }
 async function main() {
-  assert.equal(process.versions.node, "26.10.0");
+  assert.equal(process.versions.node, "26.12.1");
   const reportPath = process.env.SAFU_RECOVERY_EVIDENCE_REPORT;
   if (
     reportPath &&

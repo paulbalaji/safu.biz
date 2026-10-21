@@ -72,8 +72,8 @@ export function verifyBrowserImage({
 }) {
   assert.equal(platform, "linux", "Linux required");
   assert.equal(arch, "x64", "x64 required");
-  assert.equal(nodeVersion, "26.10.0", "Node version mismatch");
-  assert.equal(pnpmVersion, "12.11.2", "pnpm version mismatch");
+  assert.equal(nodeVersion, "26.12.1", "Node version mismatch");
+  assert.equal(pnpmVersion, "12.14.0", "pnpm version mismatch");
   const fields = new Map(
     osRelease
       .split("\n")

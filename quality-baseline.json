@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "policyHash": "ddb4a6a1d9a7236d523b6ce1eef9a07ed11d4e19701f254f40958056848b0386",
+  "policyHash": "3075198c54eeb752a6a781a6a22e120f7473fcf7d4d7d1114b67a3bef4db5a79",
   "scope": [
     "apps/app/src/App.tsx",
     "apps/app/src/api.ts",

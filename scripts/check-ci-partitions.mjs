@@ -203,7 +203,7 @@ for (const [lane, count] of Object.entries(laneCounts)) {
       "node-version-file: .nvmrc",
       "package-manager-cache: false",
       "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86",
-      "version: 12.11.2",
+      "version: 12.14.0",
       "run_install: false",
       "cache: false",
       "pnpm install --frozen-lockfile",

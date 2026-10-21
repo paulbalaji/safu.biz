@@ -162,7 +162,7 @@ async function connectWallet(page: Page) {
 }
 
 async function main() {
-  assert.equal(process.versions.node, "26.10.0");
+  assert.equal(process.versions.node, "26.12.1");
   const reportPath = process.env.SAFU_GOVERNANCE_WORKER_REPORT;
   if (
     !reportPath ||

@@ -15,7 +15,7 @@ When one is introduced, its builds must also use personal Depot infrastructure.
 
 ## Parallel verification
 
-Node comes from `.nvmrc`; pnpm is pinned to 12.11.2, matching `packageManager`.
+Node comes from `.nvmrc`; pnpm is pinned to 12.14.0, matching `packageManager`.
 Foundry is pinned to v1.5.0. Every action uses a complete commit revision. For
 pnpm/action-setup v6, the action pin is the peeled commit
 `0977fd99725f1db4007ccb2928dbb4e90d06cc86`, rather than the annotated tag object.

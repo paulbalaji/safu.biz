@@ -10,7 +10,7 @@ they do not establish a snapshot speedup or billing saving.
 
 The [publisher workflow](../.depot/workflows/browser-image.yml) runs only through
 manual dispatch on main. It checks out no repository and receives no configured
-project secrets. Its inputs are public Node 26.10.0, the lockfile's exact
+project secrets. Its inputs are public Node 26.12.1, the lockfile's exact
 Playwright Core 1.63.0 archive, Chromium/headless shell 1243, WebKit 2359 and FFmpeg
 1011 on Depot Ubuntu 24.04 amd64. Archive integrity and the complete browser
 manifest are checked before installation. Browser files live under
@@ -72,7 +72,7 @@ writable cache.
    publisher plus four consumers: fifty runner-minutes, excluding normal required
    CI. This is a work limit, not an account-wide dollar cap.
 
-Both comparison jobs retain setup-node, pnpm 12.11.2, frozen dependency install,
+Both comparison jobs retain setup-node, pnpm 12.14.0, frozen dependency install,
 the same App build and every workspace-2 fixture command. The baseline retains
 the ordinary browser install command. The snapshot replaces only that step with
 [a local inventory preflight](../scripts/ci-browser-image.mjs), which checks
