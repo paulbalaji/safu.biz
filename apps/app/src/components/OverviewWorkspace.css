@@ -285,6 +285,7 @@
     inset-inline: var(--space-2);
   }
   .overview-pending-row > .tx-row {
+    padding-block: var(--space-2);
     padding-inline: var(--space-2);
   }
   .overview-workspace :is(a, button) {
