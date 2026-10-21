@@ -352,6 +352,22 @@ try {
         );
         await row.getByTestId("toggle-activity-details").click();
         const details = row.getByTestId("activity-calldata-details");
+        const primaryArguments = details.locator(
+          ".safe-activity-meaning > .transaction-intent-actions > .intent-arguments",
+        );
+        const primaryLabels = [
+          "recipient Argument 1 · address",
+          "token Argument 2 · address",
+          "data Argument 3 · bytes",
+        ];
+        assert.deepEqual(
+          (await primaryArguments.locator(":scope > div > dt").allInnerTexts()).map((label) =>
+            label.trim().replace(/\s+/g, " "),
+          ),
+          primaryLabels,
+          "Primary Queue arguments retain ABI names, canonical positions and types",
+        );
+        const beforeArgumentInteractions = ledger.length;
         await details.locator(".intent-evidence > summary").click();
         await details.getByTestId("intent-implementation-provenance").waitFor();
         const queueAddresses = details.locator("details.decoded-argument-address");
@@ -360,7 +376,18 @@ try {
           await previous;
           const disclosure = queueAddresses.nth(argumentIndex);
           assert.equal(await disclosure.getAttribute("open"), null);
-          await disclosure.locator(":scope > summary").focus();
+          const name = argumentIndex === 0 ? "recipient" : "token";
+          const expectedAddress = argumentIndex === 0 ? owner : token;
+          const summary = disclosure.locator(":scope > summary");
+          assert.equal(
+            await summary.getAttribute("aria-label"),
+            `Show full address for ${expectedAddress}. ${name}, argument ${argumentIndex + 1} (address)`,
+          );
+          assert.equal(
+            await disclosure.locator("pre.decoded-argument-value").getAttribute("aria-label"),
+            `${name}, argument ${argumentIndex + 1} (address). Select exact value to copy.`,
+          );
+          await summary.focus();
           await page.keyboard.press("Enter");
           assert.equal(await disclosure.getAttribute("open"), "");
         }, Promise.resolve());
@@ -380,6 +407,86 @@ try {
           implementation,
         ])
           assert.ok(detailText.includes(expected), `Missing Queue evidence: ${expected}`);
+        const exactArgumentValues = primaryArguments.locator("pre.decoded-argument-value");
+        assert.deepEqual(await exactArgumentValues.allTextContents(), [owner, token, "0x12345678"]);
+        const bytesValue = exactArgumentValues.nth(2);
+        assert.equal(
+          await bytesValue.getAttribute("aria-label"),
+          "data, argument 3 (bytes). Select exact value to copy.",
+        );
+        await page.setViewportSize({ width: 320, height: 900 });
+        await page.waitForFunction(() => innerWidth === 320);
+        assert.deepEqual(
+          (await primaryArguments.locator(":scope > div > dt").allInnerTexts()).map((label) =>
+            label.trim().replace(/\s+/g, " "),
+          ),
+          primaryLabels,
+        );
+        const narrowArgumentGeometry = await primaryArguments.evaluate((element) => ({
+          width: innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          rows: [...element.querySelectorAll(":scope > div")].map((argumentRow) => {
+            const label = argumentRow.querySelector("dt")?.getBoundingClientRect();
+            const value = argumentRow.querySelector("dd")?.getBoundingClientRect();
+            const control = (
+              argumentRow.querySelector("summary") ?? argumentRow.querySelector("pre")
+            )?.getBoundingClientRect();
+            return {
+              label: label && { left: label.left, right: label.right },
+              value: value && { left: value.left, right: value.right },
+              controlHeight: control?.height,
+            };
+          }),
+        }));
+        assert(narrowArgumentGeometry.documentWidth <= narrowArgumentGeometry.width + 1);
+        assert.equal(narrowArgumentGeometry.rows.length, 3);
+        for (const argument of narrowArgumentGeometry.rows) {
+          assert(argument.label && argument.value && argument.controlHeight !== undefined);
+          assert(argument.label.left >= -1 && argument.label.right <= 321);
+          assert(argument.value.left >= -1 && argument.value.right <= 321);
+          assert(argument.controlHeight >= 44);
+        }
+        await bytesValue.scrollIntoViewIfNeeded();
+        await bytesValue.focus();
+        const narrowExactFocus = await bytesValue.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          const viewport = window.visualViewport;
+          const top = viewport?.offsetTop ?? 0;
+          const left = viewport?.offsetLeft ?? 0;
+          const bottom = top + (viewport?.height ?? innerHeight);
+          const right = left + (viewport?.width ?? innerWidth);
+          const nav = document.querySelector(".account-navigation")?.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          return {
+            rect: [rect.left, rect.top, rect.right, rect.bottom],
+            viewport: [left, top, right, bottom],
+            navTop: nav?.top,
+            fullyInsideViewport:
+              rect.left >= left && rect.right <= right && rect.top >= top && rect.bottom <= bottom,
+            aboveNavigation: nav === undefined || rect.bottom <= nav.top,
+            ownsCenter: hit !== null && element.contains(hit),
+            focused: document.activeElement === element,
+            selected: window.getSelection()?.toString(),
+          };
+        });
+        assert.equal(narrowExactFocus.focused, true);
+        assert.equal(narrowExactFocus.selected, "0x12345678");
+        assert.equal(
+          narrowExactFocus.fullyInsideViewport,
+          true,
+          JSON.stringify({ engine, narrowExactFocus, narrowArgumentGeometry }),
+        );
+        assert.notEqual(narrowExactFocus.navTop, undefined);
+        assert.equal(narrowExactFocus.aboveNavigation, true);
+        assert.equal(narrowExactFocus.ownsCenter, true);
+        assert.deepEqual(await exactArgumentValues.allTextContents(), [owner, token, "0x12345678"]);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.waitForFunction(() => innerWidth === 1280);
+        assert.equal(
+          ledger.length,
+          beforeArgumentInteractions,
+          "Names, disclosures, exact selection and narrow resize add no API reads",
+        );
         const beforeReview = ledger.filter(({ path }) =>
           path.startsWith("/api/contract-abi"),
         ).length;
@@ -434,7 +541,14 @@ try {
         );
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await page.screenshot({ path: resolve(output, `${engine}.png`), fullPage: true });
-        reports.push({ engine, ledger, walletRequests });
+        reports.push({
+          engine,
+          ledger,
+          walletRequests,
+          primaryLabels,
+          narrowArgumentGeometry,
+          narrowExactFocus,
+        });
         await context.close();
       } finally {
         await browser.close();

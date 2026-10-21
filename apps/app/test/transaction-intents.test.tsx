@@ -19,6 +19,7 @@ import { activityFunctionCandidate } from "../src/activity-interpretation.js";
 import { ContactsProvider } from "../src/contacts-context.js";
 import {
   cloneImplementationPacket,
+  hostileLabel,
   implementation,
   make as implementationProposal,
   owner as implementationOwner,
@@ -319,6 +320,7 @@ describe("shared advisory transaction meanings", () => {
     );
     expect(html).toContain("Directory candidate");
     expect(html).toContain("Argument 1");
+    expect(html).toContain("<dt>Argument 1 <small>uint256</small></dt>");
     expect(html).toContain("123");
     expect(html).toContain("<dt>Target</dt><dd><code>" + target + "</code></dd>");
     expect(html).toContain("<dt>Source</dt><dd>4byte.directory</dd>");
@@ -770,6 +772,9 @@ it("labels rebound target ABI evidence without treating its observation as execu
     `<dt>Observed block</dt><dd><code>123</code> · <code>${supplied.blockHash}</code></dd>`,
   );
   expect(html).toContain("effects and current authority are unverified");
+  expect(html).toContain("<dt>epoch <small>Argument 1 · uint256</small></dt>");
+  expect(html).toContain('aria-label="epoch, argument 1 (uint256). Select exact value to copy."');
+  expect(html).toContain(">123</pre>");
   expect(render({ ...supplied, chainId: 2 })).toBe("");
   expect(render({ ...supplied, address: owner })).toBe("");
 });
@@ -804,6 +809,148 @@ it("shows exact clone provenance with rebound implementation arguments", () => {
     `<dt>Sourcify match</dt><dd><code>${evidence.evidence.implementationAbi.source.matchId}</code></dd>`,
   );
   expect(html).toContain("Later code, behavior, effects and authority remain unverified");
+  expect(html).toContain("<dt>quantity <small>Argument 2 · uint256</small></dt>");
+  expect(html).toContain(
+    'aria-label="quantity, argument 2 (uint256). Select exact value to copy."',
+  );
+  const escapedLabel = "&lt;img src=x onerror=alert(1)&gt;";
+  expect(html).toContain(`<dt>${escapedLabel} <small>Argument 1 · address</small></dt>`);
+  expect(html).toContain(
+    `aria-label="Show full address for ${implementationOwner}. ${escapedLabel}, argument 1 (address)"`,
+  );
+  expect(html).not.toContain(hostileLabel);
+  expect(html).not.toContain("<img");
+});
+
+it.each(["", "   ", "é".repeat(32), "مستلم"])(
+  "preserves bounded ABI labels or uses a positional fallback for %j",
+  (name) => {
+    const evidence = contractAbiEvidenceSchema.parse({
+      schemaVersion: "safu.contract-abi.v1",
+      chainId: call.chainId,
+      address: target,
+      blockNumber: "123",
+      blockHash: `0x${"11".repeat(32)}`,
+      runtimeCodeHash: `0x${"22".repeat(32)}`,
+      ...normalizeContractAbi([
+        { type: "function", name: "claimRewards", inputs: [{ type: "uint256", name }] },
+      ]),
+      source: {
+        provider: "sourcify",
+        matchId: "1",
+        runtimeMatch: "exact_match",
+        retrievedAt: "2026-10-17T00:00:00Z",
+      },
+    });
+    const before = JSON.stringify({ call, evidence });
+    const html = renderToStaticMarkup(
+      <TransactionIntentActions
+        analysis={analyzeTransaction(call)}
+        functionEvidence={{ kind: "contract", evidence }}
+      />,
+    );
+    const label = name.trim() ? `${name}, argument 1` : "Argument 1";
+    expect(html).toContain(
+      name.trim()
+        ? `<dt>${name} <small>Argument 1 · uint256</small></dt>`
+        : "<dt>Argument 1 <small>uint256</small></dt>",
+    );
+    expect(html).toContain(`aria-label="${label} (uint256). Select exact value to copy."`);
+    expect(html).toContain(">123</pre>");
+    expect(html).toContain("Target ABI candidate");
+    expect(JSON.stringify({ call, evidence })).toBe(before);
+  },
+);
+
+it("keeps duplicate ABI names distinct by canonical position without changing values", () => {
+  const input = proposal(
+    encodeFunctionData({
+      abi: parseAbi(["function claimRewards(uint256,uint256,uint256)"]),
+      args: [7n, 11n, 19n],
+    }),
+  );
+  const evidence = contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: input.chainId,
+    address: target,
+    blockNumber: "123",
+    blockHash: `0x${"11".repeat(32)}`,
+    runtimeCodeHash: `0x${"22".repeat(32)}`,
+    ...normalizeContractAbi([
+      {
+        type: "function",
+        name: "claimRewards",
+        inputs: [
+          { type: "uint256", name: "quantity" },
+          { type: "uint256", name: "quantity" },
+          { type: "uint256" },
+        ],
+      },
+    ]),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: "2026-10-17T00:00:00Z",
+    },
+  });
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions
+      analysis={analyzeTransaction(input)}
+      functionEvidence={{ kind: "contract", evidence }}
+    />,
+  );
+  for (const position of [1, 2]) {
+    expect(html).toContain(`<dt>quantity <small>Argument ${position} · uint256</small></dt>`);
+    expect(html).toContain(
+      `aria-label="quantity, argument ${position} (uint256). Select exact value to copy."`,
+    );
+  }
+  expect(html).toContain("<dt>Argument 3 <small>uint256</small></dt>");
+  expect(html).toContain('aria-label="Argument 3 (uint256). Select exact value to copy."');
+  const values = [...html.matchAll(/>(\d+)<\/pre>/g)].map((match) => match[1]);
+  expect(values).toEqual(["7", "11", "19"]);
+  const partial = renderToStaticMarkup(
+    <TransactionIntentActions
+      analysis={analyzeTransaction(input)}
+      functionEvidence={{ kind: "contract", evidence: { ...evidence, complete: false } }}
+    />,
+  );
+  expect(partial).toBe("");
+});
+
+it("does not promote conflicting ABI label variants to a named primary interpretation", () => {
+  const evidence = contractAbiEvidenceSchema.parse({
+    schemaVersion: "safu.contract-abi.v1",
+    chainId: call.chainId,
+    address: target,
+    blockNumber: "123",
+    blockHash: `0x${"11".repeat(32)}`,
+    runtimeCodeHash: `0x${"22".repeat(32)}`,
+    ...normalizeContractAbi([
+      { type: "function", name: "claimRewards", inputs: [{ type: "uint256", name: "epoch" }] },
+      { type: "function", name: "claimRewards", inputs: [{ type: "uint256", name: "quantity" }] },
+    ]),
+    source: {
+      provider: "sourcify",
+      matchId: "1",
+      runtimeMatch: "exact_match",
+      retrievedAt: "2026-10-17T00:00:00Z",
+    },
+  });
+  const html = renderToStaticMarkup(
+    <TransactionIntentActions
+      analysis={analyzeTransaction(call)}
+      functionEvidence={{ kind: "contract", evidence }}
+    />,
+  );
+  expect(html).toContain("Compatible interpretations");
+  const evidenceStart = html.indexOf('<details class="disclosure intent-evidence">');
+  expect(evidenceStart).toBeGreaterThan(0);
+  const primary = html.slice(0, evidenceStart);
+  expect(primary).not.toContain('<dl class="intent-arguments decoded-arguments">');
+  expect(html).toContain("epoch");
+  expect(html).toContain("quantity");
 });
 
 const upgradeFixtures = z
