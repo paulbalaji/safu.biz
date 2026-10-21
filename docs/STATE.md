@@ -294,7 +294,18 @@ three storage-validation boundaries. Negative controls fail against the original
 two-hash source. The unchanged case passes locally after this change; its dense
 phase took 6.160 seconds versus the earlier profiled 7.664 seconds. Those samples
 are unmatched and do not establish a benchmark gain or Linux timeout headroom.
-The original failure remains preserved; fresh integrated CI is still required.
+Both Linux failures remain preserved: the first case took 24.379 seconds and
+the single-hash candidate 21.623 seconds against the unchanged 20-second cap.
+A fixed-source Depot allocation experiment retained every test and deadline.
+Default overlapping workspace tests failed the case at 20.359 seconds; one
+workspace passed at 9.036 seconds but increased total tests from 61.941 to
+100.561 seconds. A separate two-workspace sample passed at 9.585 seconds with
+74.487 seconds for all tests. All six workspace test tasks were uncached; each
+sample observed two visible CPUs with one default Vitest worker per workspace.
+CI now limits concurrent workspace tasks to two. These samples support
+that bounded allocation choice, not a general speedup, billing reduction or
+attribution of the timeout cause. Fresh integrated required CI remains necessary;
+no case deadline, quota or validation boundary changed. See [CI evidence](ci.md).
 A separate local Worker external-HTTP campaign completed 18 real rate windows
 in 1,026.879 seconds without clock offsets, rate resets or direct SQL seeding.
 It acknowledged 511 writes, retaining 256 records across two Safes, thirty

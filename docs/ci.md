@@ -102,6 +102,44 @@ responses are unnecessary. Contract dependency cache inputs include the installe
 script as well as the manifest, lock, and Foundry version; changes to installation
 checks therefore invalidate that local task cache.
 
+### Unit workspace allocation
+
+The `checks` job runs the complete Turbo test graph with at most two concurrent
+workspace tasks. It retains all six workspace test tasks, their full cases,
+contract tests, cache identity, failure propagation and unchanged test deadlines.
+The root `pnpm test` command remains available with its ordinary allocation.
+No required check, browser shard or runner class changes.
+
+The new retained-capacity case initially exceeded its 20-second Linux deadline
+at 24.379 seconds; a reviewed single-hash admission change still failed at
+21.623 seconds. Both failures are preserved. A fixed-source experiment at
+[`0f2b786`](https://github.com/paulbalaji/safu.biz/commit/0f2b786505c57e992fc810768747403aeb09b3cb)
+used identical pinned setup, frozen dependencies, full build/check prerequisites,
+runner class and fresh local-only caches. Each observed two visible CPUs and
+one default Vitest worker per workspace. All six test tasks were cache misses;
+build-cache reuse was identical and job-local.
+
+| Workspace allocation      | Capacity case                      | Complete test command wall |
+| ------------------------- | ---------------------------------- | -------------------------- |
+| Default overlap           | 20.359s, failed unchanged deadline | 61.941s                    |
+| One concurrent workspace  | 9.036s, passed                     | 100.561s                   |
+| Two concurrent workspaces | 9.585s, passed                     | 74.487s                    |
+
+The first two rows ran as one independent-sandbox pair; the third was a separate
+follow-up after full serialization added 38.620 seconds. Two workspaces add
+12.546 seconds against the failed default sample and save 26.074 seconds against
+serialization. The default failure did not finish every capacity-case assertion,
+so these are allocation tradeoffs, not matched completed-work speedup estimates.
+Every successful sample retained 1,672 core, 1,409 App, 177 CLI and 1,411 service
+Vitest cases, three App Node cases, 208 Foundry cases and Site verification, with
+no skips. Fresh required PR and main checks still qualify the integrated change.
+
+The API-dispatched run metadata names the default main revision; explicit
+checkout and passing clean HEAD/tree guards establish the tested source above.
+No test or product timeout, storage limit, validation boundary or production
+setting was relaxed. One pair and one follow-up do not establish timeout
+causality, reliability across future loads, billed CPU or billing savings.
+
 ### Runtime evidence
 
 The earlier serial `verify` job took **18 minutes 15 seconds** at

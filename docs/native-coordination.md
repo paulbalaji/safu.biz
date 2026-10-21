@@ -355,6 +355,17 @@ one in the candidate. The same unchanged case passes locally, but comparison wit
 the profiled baseline is unmatched and fresh Linux CI remains required. No test
 timeout, product quota or service deadline was increased.
 
+The single-hash candidate also exceeded the unchanged Linux case deadline.
+Fixed-source Depot allocation samples then retained all six uncached workspace
+test tasks: default overlap failed at 20.359 seconds, one workspace passed at
+9.036 seconds, and a separate two-workspace sample passed at 9.585 seconds.
+Full-test wall times were 61.941, 100.561 and 74.487 seconds respectively; the
+failed baseline did not finish every capacity-case assertion. CI selects two
+concurrent workspace tasks, preserving every test, deadline and required check.
+This is a bounded allocation tradeoff under observed two-CPU visibility, not
+proof of timeout causality, billing or general headroom; fresh required CI
+remains necessary. See [the allocation evidence](ci.md).
+
 A separate local normal-Miniflare external-HTTP run passed in 32.696 seconds.
 Four one-byte unfinished uploads received complete 400 responses before the
 7.8-second client end command: immediate control responses in about 0.8–0.9 ms,

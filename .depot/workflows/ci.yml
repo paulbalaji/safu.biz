@@ -84,8 +84,8 @@ jobs:
         run: pnpm build
       - name: Check formatting, native quality, types, and quality lifecycle tests
         run: pnpm check
-      - name: Run behavior and contract tests
-        run: pnpm test
+      - name: Run behavior and contract tests with bounded workspace concurrency
+        run: pnpm exec turbo run test --cache local:rw --concurrency=2
       - name: Execute the CLI against an isolated local chain
         run: pnpm demo
       - name: Verify every supported Safe release and L2 variant against the CLI
