@@ -284,6 +284,29 @@ assert(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const results: unknown[] = [];
 const failures: string[] = [];
+type ActiveFlow = {
+  engine: string;
+  width: number;
+  key: string;
+  phase: string;
+  argument: string | null;
+  argumentIndex: number | null;
+};
+let activeFlow: ActiveFlow | null = null;
+const failureEvidence: {
+  flow: ActiveFlow | null;
+  measured: unknown;
+  geometry: unknown;
+  screenshot: string | null;
+  diagnosticError: string | null;
+}[] = [];
+const scrollEdgeFailures: {
+  flow: ActiveFlow | null;
+  requestedEdge: "top" | "bottom";
+  geometry: unknown;
+  screenshot: string | null;
+  diagnosticError: string | null;
+}[] = [];
 const deadline = Date.now() + 170_000;
 async function bounded<T>(operation: Promise<T>, ms: number, label: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -310,6 +333,89 @@ async function geometry(page: Page) {
     viewportHeight: innerHeight,
     documentHeight: document.documentElement.scrollHeight,
   }));
+  if (measured.scrollWidth > measured.viewport + 1 && failureEvidence.length === 0) {
+    const evidence: (typeof failureEvidence)[number] = {
+      flow: activeFlow && { ...activeFlow },
+      measured,
+      geometry: null,
+      screenshot: null,
+      diagnosticError: null,
+    };
+    failureEvidence.push(evidence);
+    try {
+      evidence.geometry = await bounded(
+        page.evaluate(() => {
+          const elements = Array.from(document.querySelectorAll("body *"));
+          const ancestors = [];
+          let current = document.activeElement;
+          while (current && ancestors.length < 8) {
+            const style = getComputedStyle(current);
+            ancestors.push({
+              tag: current.tagName,
+              id: current.id.slice(0, 80),
+              className:
+                typeof current.className === "string" ? current.className.slice(0, 160) : "",
+              rect: current.getBoundingClientRect().toJSON(),
+              scrollWidth: current.scrollWidth,
+              clientWidth: current.clientWidth,
+              whiteSpace: style.whiteSpace,
+              overflowWrap: style.overflowWrap,
+              wordBreak: style.wordBreak,
+              minWidth: style.minWidth,
+              maxWidth: style.maxWidth,
+              display: style.display,
+            });
+            current = current.parentElement;
+          }
+          return {
+            totalElements: elements.length,
+            inspectedElements: Math.min(elements.length, 2000),
+            scrollX,
+            scrollY,
+            visualViewport: visualViewport && {
+              width: visualViewport.width,
+              height: visualViewport.height,
+              offsetLeft: visualViewport.offsetLeft,
+              offsetTop: visualViewport.offsetTop,
+              scale: visualViewport.scale,
+            },
+            activeAncestors: ancestors,
+            offenders: elements
+              .slice(0, 2000)
+              .map((element) => ({
+                tag: element.tagName,
+                id: element.id.slice(0, 80),
+                className:
+                  typeof element.className === "string" ? element.className.slice(0, 160) : "",
+                rect: element.getBoundingClientRect().toJSON(),
+                scrollWidth: element.scrollWidth,
+                clientWidth: element.clientWidth,
+              }))
+              .filter(
+                (element) =>
+                  element.rect.left < -1 ||
+                  element.rect.right > innerWidth + 1 ||
+                  element.scrollWidth > element.clientWidth + 1,
+              )
+              .slice(0, 16),
+          };
+        }),
+        5000,
+        "Failure geometry",
+      );
+      assert(Buffer.byteLength(JSON.stringify(evidence.geometry)) <= 32 * 1024);
+      await capture(page, "layout-failure-viewport.png");
+      evidence.screenshot = "layout-failure-viewport.png";
+    } catch (error) {
+      evidence.diagnosticError =
+        error instanceof Error ? error.message.slice(0, 512) : "Failure diagnostic unavailable";
+    }
+    await writeFile(
+      join(directory, "layout-failure.json"),
+      JSON.stringify(evidence, null, 2) + "\n",
+      { flag: "wx", mode: 0o600 },
+    );
+  }
   assert(measured.scrollWidth <= measured.viewport + 1, "Expanded exact values fit viewport");
   return measured;
 }
@@ -317,6 +423,102 @@ async function capture(page: Page, name: string) {
   const bytes = await bounded(page.screenshot({ fullPage: false }), 10_000, "Viewport capture");
   assert(bytes.length <= 8 * 1024 * 1024);
   await writeFile(join(directory, name), bytes, { flag: "wx", mode: 0o600 });
+}
+async function scrollPosition(exact: Locator) {
+  return exact.evaluate((element) => ({
+    scrollTop: element.scrollTop,
+    scrollLeft: element.scrollLeft,
+    scrollHeight: element.scrollHeight,
+    scrollWidth: element.scrollWidth,
+    clientHeight: element.clientHeight,
+    clientWidth: element.clientWidth,
+  }));
+}
+async function waitScrollEdge(page: Page, edge: "top" | "bottom") {
+  try {
+    await page.waitForFunction(
+      (expected) => {
+        const element = document.activeElement;
+        return (
+          element instanceof HTMLElement &&
+          element.matches("pre.decoded-argument-value") &&
+          (expected === "top"
+            ? element.scrollTop <= 1
+            : element.scrollHeight - element.clientHeight - element.scrollTop <= 1)
+        );
+      },
+      edge,
+      { polling: 50, timeout: 10_000 },
+    );
+  } catch (error) {
+    if (scrollEdgeFailures.length === 0) {
+      const evidence: (typeof scrollEdgeFailures)[number] = {
+        flow: activeFlow && { ...activeFlow },
+        requestedEdge: edge,
+        geometry: null,
+        screenshot: null,
+        diagnosticError: null,
+      };
+      scrollEdgeFailures.push(evidence);
+      try {
+        evidence.geometry = await bounded(
+          page.evaluate(() => {
+            const element = document.activeElement;
+            const style = element && getComputedStyle(element);
+            const selection = window.getSelection();
+            return {
+              viewport: { width: innerWidth, height: innerHeight },
+              windowOffsets: { scrollX, scrollY },
+              documentWidth: document.documentElement.scrollWidth,
+              documentHeight: document.documentElement.scrollHeight,
+              selectionLength: selection?.toString().length ?? 0,
+              documentHasFocus: document.hasFocus(),
+              active: element && {
+                tag: element.tagName,
+                id: element.id.slice(0, 80),
+                className:
+                  typeof element.className === "string" ? element.className.slice(0, 160) : "",
+                isExactPre: element.matches("pre.decoded-argument-value"),
+                rect: element.getBoundingClientRect().toJSON(),
+                scrollTop: element.scrollTop,
+                scrollLeft: element.scrollLeft,
+                scrollHeight: element.scrollHeight,
+                scrollWidth: element.scrollWidth,
+                clientHeight: element.clientHeight,
+                clientWidth: element.clientWidth,
+                overflowX: style?.overflowX,
+                overflowY: style?.overflowY,
+                maxHeight: style?.maxHeight,
+              },
+            };
+          }),
+          5000,
+          "Scroll edge failure geometry",
+        );
+        assert(Buffer.byteLength(JSON.stringify(evidence.geometry)) <= 16 * 1024);
+        await capture(page, "scroll-edge-failure-viewport.png");
+        evidence.screenshot = "scroll-edge-failure-viewport.png";
+      } catch (diagnosticError) {
+        evidence.diagnosticError =
+          diagnosticError instanceof Error
+            ? diagnosticError.message.slice(0, 512)
+            : "Scroll edge diagnostic unavailable";
+      }
+      try {
+        await writeFile(
+          join(directory, "scroll-edge-failure.json"),
+          JSON.stringify(evidence, null, 2) + "\n",
+          { flag: "wx", mode: 0o600 },
+        );
+      } catch (diagnosticError) {
+        evidence.diagnosticError =
+          diagnosticError instanceof Error
+            ? diagnosticError.message.slice(0, 512)
+            : "Scroll edge diagnostic write unavailable";
+      }
+    }
+    throw error;
+  }
 }
 async function argumentsCheck(
   page: Page,
@@ -338,8 +540,19 @@ async function argumentsCheck(
     sha256: string;
     selectionExact: boolean;
     layout: Awaited<ReturnType<typeof geometry>>;
+    scroll: {
+      before: Awaited<ReturnType<typeof scrollPosition>>;
+      top?: Awaited<ReturnType<typeof scrollPosition>>;
+      bottom?: Awaited<ReturnType<typeof scrollPosition>>;
+      returnedTop?: Awaited<ReturnType<typeof scrollPosition>>;
+    };
   }[] = [];
   await serial([...call.argumentsExpected.entries()], async ([argumentIndex, argument]) => {
+    if (activeFlow) {
+      activeFlow.phase = prefix.endsWith("-details") ? "details-argument" : "review-argument";
+      activeFlow.argument = argument.name;
+      activeFlow.argumentIndex = argumentIndex;
+    }
     const row = rows.nth(argumentIndex);
     assert.equal(
       (await row.locator("dt").textContent())?.trim(),
@@ -363,16 +576,28 @@ async function argumentsCheck(
     await exact.focus();
     const selected = await page.evaluate(() => window.getSelection()?.toString() ?? "");
     assert.equal(selected, text);
+    const scroll: (typeof values)[number]["scroll"] = { before: await scrollPosition(exact) };
+    if (scroll.before.scrollHeight > scroll.before.clientHeight + 1) {
+      await exact.evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await page.keyboard.press("Home");
+      await waitScrollEdge(page, "top");
+      scroll.top = await scrollPosition(exact);
+      if (call.profile === "one-maximum" && argument.name === "payloads")
+        await capture(page, `${prefix}-payload-scroll-top.png`);
+      await page.keyboard.press("End");
+      await waitScrollEdge(page, "bottom");
+      scroll.bottom = await scrollPosition(exact);
+      if (call.profile === "one-maximum" && argument.name === "payloads")
+        await capture(page, `${prefix}-payload-scroll-bottom.png`);
+      await page.keyboard.press("Home");
+      await waitScrollEdge(page, "top");
+      scroll.returnedTop = await scrollPosition(exact);
+    }
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     assert.equal(await exact.evaluate((element) => element === document.activeElement), true);
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString() ?? ""), text);
     const layout = await geometry(page);
-    if (call.profile === "one-maximum" && argument.name === "payloads") {
-      await exact.evaluate((element) => element.scrollIntoView({ block: "start" }));
-      await capture(page, `${prefix}-payload-start.png`);
-      await exact.evaluate((element) => element.scrollIntoView({ block: "end" }));
-      await capture(page, `${prefix}-payload-end.png`);
-    }
     values.push({
       name: argument.name,
       type: argument.type,
@@ -380,6 +605,7 @@ async function argumentsCheck(
       sha256: sha(text),
       selectionExact: true,
       layout,
+      scroll,
     });
     if (await disclosure.count()) {
       await disclosure.locator(":scope > summary").focus();
@@ -551,6 +777,14 @@ try {
             requests = 0;
             allowInspection = false;
             const prefix = `${engine.name()}-${width}-${call.key}`;
+            activeFlow = {
+              engine: engine.name(),
+              width,
+              key: call.key,
+              phase: "details-collapsed",
+              argument: null,
+              argumentIndex: null,
+            };
             const original = JSON.stringify(call.proposal),
               started = performance.now();
             await bounded(
@@ -581,6 +815,11 @@ try {
                 );
                 assert.equal(ledger.length, beforeDisclosure);
                 allowInspection = true;
+                if (activeFlow) {
+                  activeFlow.phase = "review-exact-fields";
+                  activeFlow.argument = null;
+                  activeFlow.argumentIndex = null;
+                }
                 await row.getByTestId("open-imported-proposal").click();
                 await page.getByTestId("transaction-review").waitFor();
                 const review = page.getByTestId("transaction-intents");
@@ -707,6 +946,10 @@ try {
       logicalWorkMs: 170000,
       screenshotsFullPage: false,
       screenshotCount: 56,
+      failureScreenshots: 1,
+      failureGeometryElements: 2000,
+      failureGeometryOffenders: 16,
+      failureGeometryAncestors: 8,
       screenshotBytesEach: 8 * 1024 * 1024,
       externalSupervisorRequired: true,
     },
@@ -714,6 +957,9 @@ try {
     after,
     results,
     failures,
+    activeFlow,
+    failureEvidence,
+    scrollEdgeFailures,
   };
   const bytes = JSON.stringify(report, null, 2) + "\n";
   assert(Buffer.byteLength(bytes) <= 512 * 1024);

@@ -1196,6 +1196,11 @@ the 24 browser cases now include zero, dust and large native balances.
       ABI arguments, bounded timelock batches, ERC-4626, permit
       and explicitly recognized router wrappers. Do not recursively treat arbitrary
       `bytes` as executed calls or a proxy slot as dispatch proof.
+      The local bounded timelock-batch candidate passed independent compiler-byte
+      oracles and 24 Chromium/WebKit Details-to-Review flows, including maximum
+      payload selection and keyboard scrolling. Original CI cases remain intact;
+      CI/release gates and the other protocol families remain open. See
+      [batch interpretation](timelock-batch-interpretation.md).
 - [ ] Extend the released unsigned-draft and quorum execution previews with
       decision-useful revert reasons, provider-qualified asset changes and bounded
       call traces. Existing simulation is already available before signatures;

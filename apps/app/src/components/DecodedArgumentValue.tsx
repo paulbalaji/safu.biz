@@ -24,6 +24,20 @@ export function DecodedArgumentValue({
       aria-label={`${context}. Select exact value to copy.`}
       onFocus={(event) => selectExactValue(event.currentTarget)}
       onClick={(event) => selectExactValue(event.currentTarget)}
+      onKeyDown={(event) => {
+        const element = event.currentTarget;
+        if (
+          (event.key !== "Home" && event.key !== "End") ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          element.scrollHeight <= element.clientHeight
+        )
+          return;
+        event.preventDefault();
+        element.scrollTop = event.key === "Home" ? 0 : element.scrollHeight;
+      }}
     >
       {text}
     </pre>
