@@ -1,8 +1,9 @@
 # Safe Transaction Service compatibility
 
 A default-off owner-write profile is implemented locally, alongside the existing
-native retained-record APIs. Source tests, types, lint and build pass. Actual API
-Kit transport and owned-Worker qualification, protected CI and rollout remain open.
+native retained-record APIs. Source tests, types, lint and build pass. A local
+unmodified API Kit 4.2 Node client passed actual Worker/SQLite HTTP qualification
+with synthetic RPC. Protected CI and rollout for this profile remain open.
 Neither native coordination nor this profile is activated in production. This is
 not a drop-in Transaction Service or a completed consumer migration.
 
@@ -53,7 +54,31 @@ clients may omit hosted keys for custom URLs or assume complete indexed reads;
 those constructors and workflows require changes before migration. There is no
 URL-only compatibility claim. The prepared pinned SDK fixture exercises the
 actual application/controller with SQLite through injected transport; it has not
-yet been executed, and it is separate from actual Worker HTTP proof.
+yet been executed. The separate actual Worker HTTP result is recorded below.
+
+## Local SDK transport qualification
+
+An unmodified API Kit 4.2 Node client used its normal node-fetch transport against
+an owned local Worker, the actual gateway/controller and Durable Object SQLite.
+Thirty functional calls comprised thirteen SDK and seventeen direct REST calls,
+plus three read-only checkpoints and two readiness calls. The shared ledger
+charged nineteen attempts; nine inspections made sixty-three synthetic RPCs.
+Seven unsupported SDK read/nonce calls made no inspection or rate charge.
+
+Three records retained two, two and one owner confirmations. Restarting the
+Worker with the same storage preserved their exact detail bytes and fixed expiry,
+and the rate count continued from eleven to nineteen in the same window. One
+synthetic post-commit 503 caused the SDK to reject; a native read proved the
+committed confirmation and an explicit exact retry preserved bytes and expiry.
+This models uncertain delivery; it does not prove socket-disconnect propagation.
+
+Source, compiled outputs and tools stayed stable. The Node owner exited naturally
+in 4.386 seconds with its process group gone and no Supervisor escalation;
+Miniflare disposal terminated both sequential workerd processes with SIGKILL.
+Independent receipt review passed for this local scope. REST measured 23,659 raw
+response bytes; SDK results accounted for 1,474 decoded canonical JSON bytes.
+No independent SDK raw-body cap, production provider latency, billed CPU,
+autonomous expiry, activation or complete Transaction Service parity is established.
 
 ## Contract and consumers
 

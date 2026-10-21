@@ -114,9 +114,11 @@ The persistence interface follows Cloudflare's
 An additional default-off [owner-write compatibility profile](safe-transaction-service-compatibility.md#experimental-owner-write-profile)
 maps a bounded API Kit 4.2 submission/confirmation subset onto this same store.
 It requires a chain-and-Safe-bound base and a separate optional owner-API flag.
-It supplies no compatible indexed reads or nonce helper. Source qualification is
-local; actual SDK transport, Worker qualification and release gates remain open.
-Production native coordination and the compatibility profile remain disabled.
+It supplies no compatible indexed reads or nonce helper. Local unmodified SDK
+transport through the actual Worker/SQLite passed with synthetic RPC, retained
+restart, explicit retry and refusal controls. This is local consumer evidence;
+protected CI, release and activation gates remain separate. Production native
+coordination and the compatibility profile remain disabled.
 
 The route prefix is
 `/api/native/v1/chains/:chainId/safes/:safe/proposals`. One configured operator
