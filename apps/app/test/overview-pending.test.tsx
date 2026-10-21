@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   createProposal,
@@ -87,10 +88,15 @@ function render(
   selected = state,
   contacts?: Contact[],
   tokens: SafeTokenSnapshot[] = [],
+  status: Pick<
+    ComponentProps<typeof OverviewPending>,
+    "generation" | "refreshState" | "refreshFailure"
+  > = {},
 ) {
   const pending = (
     <OverviewPending
       safe={selected}
+      {...status}
       account={{ chainId: 1, safe, pages }}
       tokens={tokens}
       currency={{ nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
@@ -125,14 +131,48 @@ describe("overview pending actions", () => {
       expect(markup).toContain(`dateTime="${date}"`);
       expect(markup).toContain("Source-reported submission:");
       expect(markup).toContain("0 approval candidates");
-      expect(markup).toContain("Pending when imported");
+      expect(markup).toContain("Imported &lt;1m ago");
+      expect(markup).toContain("Source snapshot");
+      expect(markup).not.toContain("Pending when imported");
       expect(markup).not.toContain("Ready to execute");
     } finally {
       clock.mockRestore();
     }
   });
-  it("omits unavailable dates from the compact preview", () => {
-    expect(render([page([7])])).not.toContain("<time");
+  it("keeps the normal retrieval note concise without dropping exact time or source scope", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:08:00Z"));
+    try {
+      const markup = render([page([7])]);
+      expect(markup).toContain("Imported 8m ago</time> · Source snapshot");
+      expect(markup).toContain('dateTime="2026-10-17T12:00:00Z"');
+      expect(markup).toContain("Source snapshot retrieved: 2026-10-17T12:00:00Z");
+      expect(markup).not.toContain("Pending when imported");
+      expect(markup).toContain("Open transactions");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it("keeps import time separate from unavailable source submission dates", () => {
+    const markup = render([page([7])]);
+    expect(markup).not.toContain("Source-reported submission:");
+    expect(markup).toContain("Source snapshot retrieved:");
+  });
+  it("shows a failed automatic refresh after successful empty without claiming an empty current queue", () => {
+    const markup = render([page([])], false, state, undefined, [], {
+      generation: "legacy",
+      refreshState: {
+        chainId: 1,
+        safe,
+        epoch: "legacy",
+        automatic: true,
+        pendingRefresh: { checkedAt: Date.now(), outcome: "unavailable" },
+      },
+    });
+    expect(markup).toContain("No imported pending transactions");
+    expect(markup).toContain("Refresh unavailable");
+    expect(markup).toContain("Last import");
+    expect(markup).toContain('dateTime="2026-10-17T12:00:00Z"');
+    expect(markup).not.toContain("No pending transactions");
   });
   it("prioritizes the observed next nonce and upcoming work over stale imported nonces", () => {
     const markup = render([page([4, 3]), page([2, 9]), page([8, 7])]);

@@ -9,11 +9,25 @@ import {
   safeActivityScopeState,
   saveSafeActivityPage,
   type ActivityAccess,
+  type ActivityGeneration,
+  type ActivityScopeState,
   type SafeActivityWriteResult,
 } from "./safe-activity.js";
 
 export const VISIBLE_QUEUE_FRESH_MS = 15 * 60 * 1000;
 type Scope = Pick<SafeImportQuery, "chainId" | "safe">;
+export interface RecordedQueueRefreshFailure extends Scope {
+  generation: ActivityGeneration;
+  scopeEpoch: ActivityGeneration;
+  /** Existing exact serialized page-zero fence, not a timestamp-only identity. */
+  basePage: string;
+  checkedAt: number;
+  outcome: NonNullable<ActivityScopeState["pendingRefresh"]>["outcome"];
+}
+export type VisibleQueueRefreshResult =
+  | { kind: "page"; result: SafeActivityWriteResult }
+  | { kind: "failure"; failure: RecordedQueueRefreshFailure };
+
 export function recentQueueCheck(at: number, now: number) {
   return (
     Number.isFinite(at) && Number.isFinite(now) && at <= now && now - at < VISIBLE_QUEUE_FRESH_MS
@@ -33,7 +47,7 @@ export class VisibleQueueRefresh {
       now?: () => number;
       monotonic?: () => number;
     },
-  ): Promise<SafeActivityWriteResult | undefined> {
+  ): Promise<VisibleQueueRefreshResult | undefined> {
     const scope = { chainId: input.chainId, safe: input.safe };
     const now = options.now ?? Date.now;
     const monotonic = options.monotonic ?? (() => performance.now());
@@ -82,46 +96,60 @@ export class VisibleQueueRefresh {
           this.attempts.delete(this.attempts.keys().next().value ?? "");
         this.attempts.set(key, { fence: attemptKey, at: monotonic() });
         const mutation = { ...options, ...fence, signal };
+        const recordFailure = async (outcome: RecordedQueueRefreshFailure["outcome"]) => {
+          const failure = { checkedAt: now(), outcome };
+          // The result becomes available only after the exact page/scope fence
+          // and persistence succeed. Persistence errors are never retried here.
+          await recordPendingRefreshFailure(scope, failure, mutation);
+          return {
+            kind: "failure" as const,
+            failure: {
+              ...scope,
+              generation: fence.generation,
+              scopeEpoch: fence.scopeEpoch,
+              basePage: fence.refreshPage,
+              ...failure,
+            },
+          };
+        };
+        let known: SafeImportPage | undefined;
         try {
-          const known = await options.known(scope, signal);
+          known = await options.known(scope, signal);
+        } catch {
           signal.throwIfAborted();
-          await checkPendingRefreshFence(scope, mutation);
-          const next =
-            known &&
-            known.status === "ok" &&
-            known.rejected === 0 &&
-            Date.parse(known.retrievedAt) > Date.parse(page.retrievedAt) &&
-            recentQueueCheck(Date.parse(known.retrievedAt), now())
-              ? known
-              : await options.acquire(scope, signal);
-          signal.throwIfAborted();
-          if (
-            next.status !== "ok" ||
-            next.rejected !== 0 ||
-            Date.parse(next.retrievedAt) > now() ||
-            Date.parse(next.retrievedAt) <= Date.parse(page.retrievedAt)
-          ) {
-            await recordPendingRefreshFailure(
-              scope,
-              {
-                checkedAt: now(),
-                outcome: next.status === "ok" ? "partial" : next.status,
-              },
-              mutation,
-            );
-            return undefined;
-          }
-          return await saveSafeActivityPage(stored.accounts, next, mutation);
-        } catch (error) {
-          signal.throwIfAborted();
-          // Persist only a fixed scheduling outcome; original successful pages remain.
-          await recordPendingRefreshFailure(
-            scope,
-            { checkedAt: now(), outcome: "unavailable" },
-            mutation,
-          );
-          throw error;
+          return recordFailure("unavailable");
         }
+        signal.throwIfAborted();
+        await checkPendingRefreshFence(scope, mutation);
+        let next: SafeImportPage;
+        if (
+          known &&
+          known.status === "ok" &&
+          known.rejected === 0 &&
+          Date.parse(known.retrievedAt) > Date.parse(page.retrievedAt) &&
+          recentQueueCheck(Date.parse(known.retrievedAt), now())
+        )
+          next = known;
+        else {
+          try {
+            next = await options.acquire(scope, signal);
+          } catch {
+            signal.throwIfAborted();
+            return recordFailure("unavailable");
+          }
+        }
+        signal.throwIfAborted();
+        if (
+          next.status !== "ok" ||
+          next.rejected !== 0 ||
+          Date.parse(next.retrievedAt) > now() ||
+          Date.parse(next.retrievedAt) <= Date.parse(page.retrievedAt)
+        )
+          return recordFailure(next.status === "ok" ? "partial" : next.status);
+        return {
+          kind: "page" as const,
+          result: await saveSafeActivityPage(stored.accounts, next, mutation),
+        };
       },
     );
   }

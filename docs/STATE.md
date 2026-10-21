@@ -18,7 +18,73 @@ quorum/provenance and zero additional API/wallet calls passed. Remove completed
 after import in every case; this does not establish pending cancellation or
 queued-pointer latency. The measured scheduling change is released as recorded below.
 
-The latest rollout is [PR #143](https://github.com/paulbalaji/safu.biz/pull/143):
+Pending Overview previews now distinguish retrieval age, source-page coverage,
+three-row truncation and failed refreshes, including successful empty snapshots.
+Only observed rows are counted; a source snapshot never establishes a complete
+current Safe queue. The display reuses saved pages and the existing minute clock.
+The existing refresh returns a fenced fixed failure result after its sole metadata
+write, so the same tab can display failure without reloading token/evidence state.
+Late work still checks account, generation, scope epoch and exact saved page bytes.
+
+Local focused tests passed 68 cases. Four actual-App Chromium/WebKit contexts at
+dark320/light1280 completed naturally in 9.286 seconds with stable source/output/
+tool snapshots. Controlled failed refreshes committed in 108–109 ms with no added
+requests and exact source-page preservation. The 120 locally fulfilled GET attempts
+include four expected aborted source reads; none reached a real service/provider.
+Sixteen captures totalled 1,514,571 bytes. A synthetic peer event exercised scope
+switch/reset, unresolved versus terminal continuation, oldest retrieval time and
+future-date handling; it is not real multipage-concurrency proof. Ordinary compact
+cases retain first-asset/navigation bounds; longer notes use scrolling and focused
+44px controls. The original harness failure assumed scope-array order stayed fixed;
+existing persistence intentionally appends the changed scope. The corrected oracle
+compares exact scope fields and cardinality by identity, preserving changed-field,
+missing and duplicate refusals. The failed result is retained. CI, merge and App
+rollout for this source remain separate gates.
+
+The latest App rollout combines PR #145, [PR #146](https://github.com/paulbalaji/safu.biz/pull/146)
+and [PR #147](https://github.com/paulbalaji/safu.biz/pull/147): main
+`36b5a4356c25c5446cf395d7aa64359efff9d286`, tree
+`ab6667212d7afa059617f49c696585ccb4f6d906`, Worker
+`76c5a180-fe3e-469f-8eaf-4b5dd204d96f` at 100%. Account glyphs use four
+independently seeded larger translucent shapes. Pending amounts occupy their own
+content row. Hidden discovery holdings explicitly reduce portfolio coverage;
+tracking an asset includes it again. Expanded custom-call details have one divider
+and a rail that fills its assigned row. Native-store initialization publishes its
+cache only after both required tables are ready; the native feature stays disabled.
+
+All sixteen checks passed for each PR and exact main. PR #146 check spans were
+279/294 seconds with 2,607/2,676 summed attempt seconds; PR #147 spans were
+278/280 seconds with 2,649/2,615 summed attempt seconds. These timestamps are not
+billing, CPU or a matched speedup comparison. The first UI attempt failed the
+existing mobile first-asset clearance assertion; a scoped 8px row-padding reduction
+passed the unchanged geometry check. The next attempt exposed an obsolete theme
+fixture group count. Counting actual painted paths preserved the palette,
+translucency, stable-markup and zero-additional-request assertions. Both failures
+remain recorded.
+
+Immutable assembly matched all 61 Worker, 57 App and 123 core artifacts. Both App
+origins returned exact bytes through 114 static GETs, totalling 2,907,820 bytes.
+Protected readback preserved CPU/provider settings, all three storage identities,
+and disabled native coordination, diagnostics, logs and traces. Two retained GETs
+preserved the original capture, observation and fixed expiry without renewal.
+Marketing was not redeployed.
+
+The installed-App browser check passed four Chromium/WebKit contexts at dark320
+and light1280, seven checkpoints each, in 18.565 seconds with natural process
+teardown and stable source/output/tool snapshots. It fetched 36 exact deployed
+static responses and fulfilled 72 API requests with synthetic data; all hide,
+track/untrack, positive-partial and account-reset counts matched the qualified
+local flow. Sixteen captures totalled 1,503,233 bytes. The original live check
+failed on WebKit console errors; a bounded diagnostic run identified the exact
+Playwright screenshot synchronization style blocked by the unchanged production
+CSP. The final rule requires precisely one known diagnostic per WebKit screenshot
+and zero per Chromium screenshot; every other console error still fails. Both
+failed runs remain preserved. This proves installed rendering and interactions
+under synthetic APIs, not real production holdings, provider latency, signing,
+public-chain execution, all icon pairs or the full theme/width matrix. Independent
+release closeout passed for this scope.
+
+The preceding rollout is [PR #143](https://github.com/paulbalaji/safu.biz/pull/143):
 main `1570aab9c6aa6f790aa008a1dde55d3d7a8a312e`, tree
 `530414019f55b1cd863d57b14c592f55720b4a6f`, App Worker
 `eb3a4a4c-5d63-4e14-ab65-6cfdc94e47cf` at 100%. Canonical bounded Timelock

@@ -1,6 +1,12 @@
 import type { SafeStateSnapshot, SafeTokenSnapshot, SafeProposal } from "@safu/core";
 import { buildRoute, safeRoute } from "../account-routes.js";
-import { safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
+import {
+  safeActivityRows,
+  type SafeActivityAccount,
+  type ActivityGeneration,
+  type ActivityScopeState,
+} from "../safe-activity.js";
+import { summarizePendingPreview, type PendingPreviewFailure } from "../pending-preview-summary.js";
 import { summarizeTransaction } from "../transaction-summary.js";
 import type { NativeCurrency } from "../proposals.js";
 import { activityEvidenceKey, useActivityEvidence } from "../use-activity-evidence.js";
@@ -13,6 +19,9 @@ import { NativeAssetLogo, TokenLogo } from "./AssetLogo.js";
 export function OverviewPending({
   safe,
   account,
+  generation,
+  refreshState,
+  refreshFailure,
   tokens,
   currency,
   importing,
@@ -23,6 +32,9 @@ export function OverviewPending({
 }: {
   safe: SafeStateSnapshot;
   account: SafeActivityAccount | undefined;
+  generation?: ActivityGeneration | undefined;
+  refreshState?: ActivityScopeState | undefined;
+  refreshFailure?: PendingPreviewFailure | undefined;
   tokens: readonly SafeTokenSnapshot[];
   currency: NativeCurrency | undefined;
   importing: boolean;
@@ -53,13 +65,6 @@ export function OverviewPending({
           ? 1
           : left.row.proposal.safeTxHash.localeCompare(right.row.proposal.safeTxHash);
     });
-  const hasSnapshot = scopedAccount?.pages.some(
-    (page) => page.kind === "pending" && page.status === "ok",
-  );
-  const importedAt = rows
-    .map(({ page }) => page.retrievedAt)
-    .sort()
-    .at(-1);
   const visibleRows = rows.slice(0, 3);
   const observedNonce = BigInt(safe.nonce);
   const visibleUpcomingNonces = [
@@ -104,11 +109,27 @@ export function OverviewPending({
       : undefined,
     firstGap?.start === observedNonce ? `observed nonce #${safe.nonce}` : undefined,
   ].filter((part): part is string => part !== undefined);
+  const importClockContext =
+    scopedAccount?.pages
+      .filter((page) => page.kind === "pending")
+      .map((page) => page.retrievedAt)
+      .join(",") ?? "";
   const dateNow = useActivityDateNow(
-    visibleRows.some(({ row }) => row.source.submissionDate !== null),
+    scopedAccount?.pages.some((page) => page.kind === "pending" && page.status === "ok") === true ||
+      visibleRows.some(({ row }) => row.source.submissionDate !== null),
     true,
-    `${safe.chainId}:${safe.safe}`,
+    `${safe.chainId}:${safe.safe}:${importClockContext}:${refreshFailure?.checkedAt ?? refreshState?.pendingRefresh?.checkedAt ?? ""}`,
   );
+  const snapshot = summarizePendingPreview({
+    scope: safe,
+    account: scopedAccount,
+    rowCount: rows.length,
+    generation,
+    state: refreshState,
+    failure: refreshFailure,
+    now: dateNow,
+  });
+  const hasSnapshot = snapshot.hasSnapshot;
   const evidence = useActivityEvidence({
     active: automaticEvidence,
     scope: safe,
@@ -122,14 +143,29 @@ export function OverviewPending({
           Transactions <span className="badge badge-mono">{rows.length}</span>
         </h2>
       </div>
+      {snapshot.snapshotAt && (
+        <p className="overview-section-note" data-testid="overview-pending-coverage">
+          {snapshot.previewLabel && `${snapshot.previewLabel} · `}
+          {snapshot.failureLabel && `${snapshot.failureLabel} · `}
+          <time
+            dateTime={snapshot.snapshotAt}
+            aria-label={`Source snapshot retrieved: ${snapshot.snapshotAt}`}
+            title={`Source snapshot retrieved: ${sourceDateDetails(snapshot.snapshotAt, dateNow)} · ${snapshot.snapshotAt}`}
+          >
+            {snapshot.ageKind === "known"
+              ? snapshot.mixed
+                ? "Oldest import "
+                : snapshot.failureLabel
+                  ? "Last import "
+                  : "Imported "
+              : ""}
+            {snapshot.age}
+          </time>
+          {` · ${snapshot.sourceLabel}`}
+        </p>
+      )}
       {rows.length ? (
         <>
-          <p
-            className="overview-section-note"
-            title={importedAt ? `Imported ${new Date(importedAt).toLocaleString()}` : undefined}
-          >
-            Pending when imported
-          </p>
           <div className="overview-pending-list">
             {visibleRows.map(({ row }) => {
               const proposal = row.proposal;

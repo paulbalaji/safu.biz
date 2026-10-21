@@ -110,6 +110,131 @@ afterEach(() => {
 });
 
 describe("selected visible queue freshness", () => {
+  it("returns fixed failure metadata only after one fenced persistence", async () => {
+    const f = fixture();
+    f.acquire.mockResolvedValue({ ...page("pending", now), status: "unavailable" });
+    const writes = f.storage.setItem.mock.calls.length;
+    const result = await f.run();
+    expect(result).toEqual({
+      kind: "failure",
+      failure: {
+        ...scope,
+        generation: "legacy",
+        scopeEpoch: "legacy",
+        checkedAt: now,
+        outcome: "unavailable",
+        basePage: JSON.stringify(page()),
+      },
+    });
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.pendingRefresh).toEqual({
+      checkedAt: now,
+      outcome: "unavailable",
+    });
+    expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(page());
+    expect(f.storage.setItem.mock.calls.length - writes).toBe(1);
+    expect(f.known).toHaveBeenCalledOnce();
+    expect(f.acquire).toHaveBeenCalledOnce();
+  });
+  it("rejects failure persistence once without returning display metadata or retrying", async () => {
+    const f = fixture();
+    f.acquire.mockResolvedValue({ ...page("pending", now), status: "unavailable" });
+    const before = f.data.get(SAFE_ACTIVITY_KEY);
+    f.storage.setItem.mockImplementation(() => {
+      throw new Error("Synthetic storage refusal");
+    });
+    f.storage.setItem.mockClear();
+    await expect(f.run()).rejects.toThrow(/Snapshot storage could not be locked/);
+    expect(f.storage.setItem).toHaveBeenCalledOnce();
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(f.acquire).toHaveBeenCalledOnce();
+  });
+  it.each(["known", "acquire"] as const)(
+    "maps operational %s rejection to fixed unavailable metadata without raw errors",
+    async (phase) => {
+      const f = fixture();
+      const original = new Error("Untrusted source reason must not enter display metadata");
+      f[phase].mockRejectedValue(original);
+      const writes = f.storage.setItem.mock.calls.length;
+      const result = await f.run();
+      expect(result?.kind).toBe("failure");
+      expect(result).toMatchObject({ failure: { outcome: "unavailable", checkedAt: now } });
+      expect(JSON.stringify(result)).not.toContain(original.message);
+      expect(f.storage.setItem.mock.calls.length - writes).toBe(1);
+      expect(f.known).toHaveBeenCalledOnce();
+      expect(f.acquire).toHaveBeenCalledTimes(phase === "known" ? 0 : 1);
+      await f.run();
+      expect(f.known).toHaveBeenCalledOnce();
+    },
+  );
+  it.each(["known", "acquire"] as const)(
+    "rejects cancellation during %s without metadata or a persistence write",
+    async (phase) => {
+      const f = fixture();
+      const before = f.data.get(SAFE_ACTIVITY_KEY);
+      f[phase].mockImplementation(async () => {
+        f.controller.abort();
+        throw new Error("Cancelled source operation");
+      });
+      const writes = f.storage.setItem.mock.calls.length;
+      await expect(f.run()).rejects.toThrow();
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+      expect(f.storage.setItem.mock.calls.length).toBe(writes);
+      expect(f.acquire).toHaveBeenCalledTimes(phase === "known" ? 0 : 1);
+    },
+  );
+  it("rejects a same-time page replacement before publishing an unavailable result", async () => {
+    const f = fixture();
+    f.acquire.mockImplementation(async () => {
+      const stored = JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null");
+      stored.pages[0] = { ...page(), examined: 1, duplicates: 1 };
+      f.data.set(SAFE_ACTIVITY_KEY, JSON.stringify(stored));
+      return { ...page("pending", now), status: "unavailable" };
+    });
+    const writes = f.storage.setItem.mock.calls.length;
+    await expect(f.run()).rejects.toThrow(/changed/);
+    expect(f.storage.setItem.mock.calls.length).toBe(writes);
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.pendingRefresh).toBeUndefined();
+  });
+
+  it.each(["generation", "epoch", "bookmark"] as const)(
+    "rejects a %s change during a failed acquisition without writing failure metadata",
+    async (change) => {
+      const f = fixture();
+      let writesAfterChange = 0;
+      let sourceAfterChange: string | undefined;
+      f.acquire.mockImplementation(async () => {
+        const stored = loadSafeActivity(f.storage);
+        if (change === "bookmark") saveSavedSafes([], f.storage);
+        else
+          f.data.set(
+            SAFE_ACTIVITY_KEY,
+            JSON.stringify({
+              schemaVersion: "safu.safe-activity.v4",
+              generation:
+                change === "generation"
+                  ? "11111111-1111-4111-8111-111111111111"
+                  : stored.generation,
+              scopes:
+                change === "epoch"
+                  ? [{ ...scope, epoch: "11111111-1111-4111-8111-111111111111", automatic: true }]
+                  : stored.scopes,
+              pages: stored.accounts.flatMap((account) => account.pages),
+            }),
+          );
+        writesAfterChange = f.storage.setItem.mock.calls.length;
+        sourceAfterChange = f.data.get(SAFE_ACTIVITY_KEY);
+        throw new Error("Source unavailable after context changed");
+      });
+      await expect(f.run()).rejects.toThrow();
+      expect(f.storage.setItem.mock.calls.length).toBe(writesAfterChange);
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(sourceAfterChange);
+      expect(loadSafeActivity(f.storage).scopes?.some((state) => state.pendingRefresh)).not.toBe(
+        true,
+      );
+      expect(f.acquire).toHaveBeenCalledOnce();
+    },
+  );
+
   it("uses the exact fifteen-minute edge and never trusts future/nonfinite clocks", () => {
     expect(recentQueueCheck(now - VISIBLE_QUEUE_FRESH_MS + 1, now)).toBe(true);
     for (const at of [now - VISIBLE_QUEUE_FRESH_MS, now + 1, Infinity, NaN])
@@ -121,7 +246,7 @@ describe("selected visible queue freshness", () => {
     const result = await new VisibleQueueRefresh().run(currentSafe, f.options);
     expect(f.known).toHaveBeenCalledWith(scope, expect.any(AbortSignal));
     expect(f.acquire).toHaveBeenCalledWith(scope, expect.any(AbortSignal));
-    expect(result?.persisted).toBe(true);
+    expect(result).toMatchObject({ kind: "page", result: { persisted: true } });
     expect(f.acquire).toHaveBeenCalledTimes(1);
     expect(loadSafeActivity(f.storage).accounts[0]?.pages).toEqual([
       f.history,
@@ -137,7 +262,7 @@ describe("selected visible queue freshness", () => {
   it("reads a newer known capture without creating source work", async () => {
     const f = fixture();
     f.known.mockResolvedValue(page("pending", now));
-    expect((await f.run())?.persisted).toBe(true);
+    expect(await f.run()).toMatchObject({ kind: "page", result: { persisted: true } });
     expect(f.acquire).not.toHaveBeenCalled();
   });
   it("makes fresh visits request-free", async () => {
@@ -179,7 +304,7 @@ describe("selected visible queue freshness", () => {
       await saveSafeActivityPage([], replacement, { ...f.options, generation: "legacy" });
       return page("pending", now);
     });
-    expect((await f.run())?.discarded).toBe("scope");
+    expect(await f.run()).toMatchObject({ kind: "page", result: { discarded: "scope" } });
     expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(replacement);
   });
   it("rechecks the exact page after known-job lookup before starting avoidable source work", async () => {
@@ -204,7 +329,7 @@ describe("selected visible queue freshness", () => {
       await removeSafeActivity([], scope, { ...f.options, generation: "legacy" });
       return page("pending", now);
     });
-    expect((await f.run())?.discarded).toBe("scope");
+    expect(await f.run()).toMatchObject({ kind: "page", result: { discarded: "scope" } });
     expect(loadSafeActivity(f.storage).accounts).toEqual([]);
   });
   it("aborts before commit and does not record a cooldown for navigation", async () => {
@@ -223,8 +348,10 @@ describe("selected visible queue freshness", () => {
       throw new Error("quota");
     });
     const result = await f.run();
-    expect(result?.persisted).toBe(false);
-    expect(result?.transient).toEqual(page("pending", now));
+    expect(result).toMatchObject({
+      kind: "page",
+      result: { persisted: false, transient: page("pending", now) },
+    });
     expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(page());
   });
   it("gives missing-category imports priority and never writes during v3 hydration", async () => {
@@ -275,7 +402,10 @@ describe("selected visible queue freshness", () => {
       saveSavedSafes(upsertSavedSafe([], { ...scope, name: "Treasury again" }), f.storage);
       return page("pending", now);
     });
-    expect((await f.run())?.discarded).toBeDefined();
+    const result = await f.run();
+    expect(result?.kind).toBe("page");
+    if (result?.kind !== "page") throw new Error("Discarded page result missing");
+    expect(result.result.discarded).toBeDefined();
     expect(loadSafeActivity(f.storage).accounts).toEqual([]);
     expect(loadSafeActivity(f.storage).generation).not.toBe("legacy");
   });
