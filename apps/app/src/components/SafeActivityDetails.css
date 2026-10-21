@@ -17,6 +17,10 @@
   min-width: 0;
   container-type: inline-size;
 }
+.safe-activity-meaning > .transaction-intent-actions {
+  padding-block: var(--space-2);
+  border-bottom: 0;
+}
 .safe-activity-details-refusal {
   margin: 0;
   padding: var(--space-3);
@@ -88,6 +92,7 @@
   }
   .safe-activity-details.has-audit > .transaction-approval-candidates {
     grid-area: audit;
+    align-self: stretch;
     border-top: 0;
     border-left: 1px solid var(--border-subtle);
   }
