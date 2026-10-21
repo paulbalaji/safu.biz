@@ -6,7 +6,10 @@ import {
   safeTransferActivityPageSchema,
   type SafeTransferActivityPage,
 } from "@safu/core/safe-transfer-activity";
-import { IncomingTransfersView } from "../src/components/IncomingTransfers.js";
+import {
+  IncomingTransferRow as ReceivedHistoryRow,
+  IncomingTransfersView,
+} from "../src/components/IncomingTransfers.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const sender = "0x2222222222222222222222222222222222222222";
@@ -347,3 +350,46 @@ it.each([
     expect(incoming).not.toContain('data-testid="continue-safe-activity-history"');
   },
 );
+
+describe("unified received History summary", () => {
+  it("puts direction and sender before the full amount, retaining canonical detail identity and source time", () => {
+    const transfer = page().rows[1];
+    if (!transfer) throw new Error("Missing synthetic transfer");
+    const before = JSON.stringify(transfer);
+    const html = renderToStaticMarkup(
+      <ReceivedHistoryRow row={transfer} scope={scope} layout="transactions" />,
+    );
+    const summary = /<summary class="incoming-transfer-summary">([\s\S]*?)<\/summary>/.exec(
+      html,
+    )?.[1];
+    expect(summary).toBeDefined();
+    expect(summary?.indexOf("Received from")).toBeLessThan(summary?.indexOf("1.2345 SUSD") ?? 0);
+    expect(summary).toContain("0x2222…2222");
+    expect(summary).toContain(`dateTime="${stamp}"`);
+    expect(summary).toContain(`title="Source-reported execution: ${stamp}"`);
+    expect(summary).not.toContain("18 Oct");
+    expect(summary).toContain(`/transactions/history/incoming/${secondHash}/log/7`);
+    expect(html).toContain("1.234567 SUSD");
+    expect(html).toContain("not a checked receipt, balance or finality proof");
+    expect(html).not.toContain("Reported success");
+    expect(JSON.stringify(transfer)).toBe(before);
+  });
+
+  it("preserves standalone dated context, self-transfer identity and independent disclosure selection", () => {
+    const transfer = page().rows[0];
+    if (!transfer) throw new Error("Missing synthetic transfer");
+    const standalone = renderToStaticMarkup(<ReceivedHistoryRow row={transfer} scope={scope} />);
+    const selected = renderToStaticMarkup(
+      <ReceivedHistoryRow row={transfer} scope={scope} layout="transactions" selected />,
+    );
+    const summary = /<summary class="incoming-transfer-summary">([\s\S]*?)<\/summary>/.exec(
+      standalone,
+    )?.[1];
+    expect(summary).toContain("18 Oct");
+    expect(summary).toContain("Self-transfer");
+    expect(summary).not.toContain("incoming-transfer-direction");
+    expect(standalone).not.toContain('class="incoming-transfer-details" open=""');
+    expect(selected).toContain('class="incoming-transfer-details" open=""');
+    expect(selected).toContain(`/transactions/history/incoming/${firstHash}/trace/root`);
+  });
+});

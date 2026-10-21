@@ -677,6 +677,8 @@ async function runViewport(width: number) {
     `Default details stay compact before raw fields are opened (${width}px: ${expandedBox?.height}px)`,
   );
   await dataSummary.focus();
+  const beforeOpenRaw = await transferRow.getByTestId("activity-transaction-data").boundingBox();
+  assert.ok(beforeOpenRaw);
   await tab.keyboard.press("Enter");
   assert.equal(
     await transferButton.getAttribute("aria-expanded"),
@@ -691,11 +693,15 @@ async function runViewport(width: number) {
     const openedAudit = await transferRow.locator(".transaction-approval-candidates").boundingBox();
     assert.ok(openedRaw && openedDetails && openedMeaning && openedAudit);
     assert.ok(
-      Math.abs(openedRaw.x - openedDetails.x) <= 1 &&
-        Math.abs(openedRaw.width - openedDetails.width) <= 1 &&
-        openedRaw.y >=
-          Math.max(openedMeaning.y + openedMeaning.height, openedAudit.y + openedAudit.height) - 1,
-      "Explicitly expanded exact data uses the full desktop card below the meaning and audit",
+      Math.abs(openedRaw.x - beforeOpenRaw.x) <= 1 &&
+        Math.abs(openedRaw.y - beforeOpenRaw.y) <= 1 &&
+        Math.abs(openedRaw.width - beforeOpenRaw.width) <= 1 &&
+        Math.abs(openedRaw.x - openedMeaning.x) <= 1 &&
+        Math.abs(openedRaw.width - openedMeaning.width) <= 1 &&
+        Math.abs(openedRaw.y - (openedMeaning.y + openedMeaning.height)) <= 1 &&
+        openedAudit.x >= openedRaw.x + openedRaw.width - 1 &&
+        openedRaw.x + openedRaw.width <= openedDetails.x + openedDetails.width + 1,
+      "Opening exact data keeps its position and width directly below meaning beside the audit",
     );
     await dataSummary.focus();
     await tab.keyboard.press("Enter");
@@ -704,13 +710,16 @@ async function runViewport(width: number) {
     assert.ok(closedRaw && closedMeaning);
     assert.ok(
       Math.abs(closedRaw.x - closedMeaning.x) <= 1 &&
-        Math.abs(closedRaw.width - closedMeaning.width) <= 1,
-      "Closing exact data restores the compact left column",
+        Math.abs(closedRaw.width - closedMeaning.width) <= 1 &&
+        Math.abs(closedRaw.x - beforeOpenRaw.x) <= 1 &&
+        Math.abs(closedRaw.y - beforeOpenRaw.y) <= 1 &&
+        Math.abs(closedRaw.width - beforeOpenRaw.width) <= 1,
+      "Closing exact data keeps the same compact left-column position and width",
     );
     assert.equal(
       await dataSummary.evaluate((element) => element.ownerDocument.activeElement === element),
       true,
-      "The raw-data summary retains keyboard focus when its width changes",
+      "The raw-data summary retains keyboard focus when closed",
     );
     await tab.keyboard.press("Enter");
   }

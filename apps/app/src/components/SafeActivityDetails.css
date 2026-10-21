@@ -37,6 +37,11 @@
   min-width: 0;
   padding-inline: var(--space-3);
 }
+.safe-activity-details
+  :is(.safe-activity-transaction-data, .explanation-candidates, .intent-evidence)
+  > summary:hover {
+  background: transparent;
+}
 .safe-activity-details-context {
   padding-bottom: var(--space-2);
 }
@@ -88,12 +93,8 @@
   }
   .safe-activity-details.has-audit > .transaction-approval-candidates {
     grid-area: audit;
-    align-self: stretch;
+    align-self: start;
     border-top: 0;
-  }
-  .safe-activity-details.has-audit:has(> .safe-activity-transaction-data[open]) {
-    grid-template-areas: "meaning audit" "raw raw";
-    grid-template-rows: auto auto;
   }
 }
 @container (max-width: 440px) {

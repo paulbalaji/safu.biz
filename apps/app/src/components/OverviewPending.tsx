@@ -7,7 +7,7 @@ import {
   type ActivityScopeState,
 } from "../safe-activity.js";
 import { summarizePendingPreview, type PendingPreviewFailure } from "../pending-preview-summary.js";
-import { summarizeTransaction } from "../transaction-summary.js";
+import { summarizeTransaction, transactionCounterpartyLabel } from "../transaction-summary.js";
 import type { NativeCurrency } from "../proposals.js";
 import { activityEvidenceKey, useActivityEvidence } from "../use-activity-evidence.js";
 import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
@@ -190,18 +190,7 @@ export function OverviewPending({
               const contact = context
                 ? contacts.resolve(proposal.chainId, context.address)
                 : undefined;
-              const contextLabel =
-                context?.basis === "delegatecall"
-                  ? "Code at"
-                  : context?.role === "recipient"
-                    ? context.basis === "calldata"
-                      ? "Decoded to"
-                      : "To"
-                    : context?.role === "approval"
-                      ? "Approval to"
-                      : context?.role === "operator"
-                        ? "Decoded operator"
-                        : "Target";
+              const contextLabel = context ? transactionCounterpartyLabel(context) : "Target";
               const contextDescription = context
                 ? `${contextLabel}: ${context.address}${contact ? ` · Saved contact: ${contact.name}` : ""}${summary.qualifiers.length ? ` · ${summary.qualifiers.join(" · ")}` : ""}`
                 : undefined;

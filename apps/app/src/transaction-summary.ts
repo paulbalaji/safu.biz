@@ -29,6 +29,17 @@ export interface TransactionSummary {
   qualifiers: string[];
   status: "raw" | "candidate" | "invalid";
 }
+export function transactionCounterpartyLabel(
+  counterparty: NonNullable<TransactionSummary["counterparty"]>,
+): string {
+  if (counterparty.basis === "delegatecall") return "Code at";
+  if (counterparty.role === "recipient")
+    return counterparty.basis === "calldata" ? "Decoded to" : "To";
+  if (counterparty.role === "approval") return "Approval to";
+  if (counterparty.role === "operator") return "Decoded operator";
+  return "Target";
+}
+
 export interface TransactionSummaryOptions {
   nativeCurrency?: NativeCurrency | undefined;
   tokens?: readonly SafeTokenSnapshot[] | undefined;
@@ -284,6 +295,7 @@ export function summarizeTransactionAnalysis(
       title: "Approval",
       ...counterpartyArgument(candidate, 0, "approval"),
       secondary: `${quantity} units or token ID · ${destination}`,
+      secondaryCompact: `${quantity} units or token ID`,
       qualifiers: [...qualifiers, "ERC-20 allowance or ERC-721 token approval"],
     };
   if (candidate.signature === "transferFrom(address,address,uint256)")
@@ -292,6 +304,7 @@ export function summarizeTransactionAnalysis(
       title: "Transfer",
       ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `${stringArgument(candidate, 2)} units or token ID · To ${quantity}`,
+      secondaryCompact: `${stringArgument(candidate, 2)} units or token ID`,
       qualifiers: [...qualifiers, "ERC-20 or ERC-721 interpretation"],
     };
   if (candidate.signature === "setApprovalForAll(address,bool)")
@@ -308,6 +321,7 @@ export function summarizeTransactionAnalysis(
       title: "NFT transfer",
       ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `Token #${stringArgument(candidate, 2)} · To ${quantity}`,
+      secondaryCompact: `Token #${stringArgument(candidate, 2)}`,
     };
   if (candidate.signature === "safeTransferFrom(address,address,uint256,uint256,bytes)")
     return {
@@ -315,6 +329,7 @@ export function summarizeTransactionAnalysis(
       title: "NFT transfer",
       ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `${stringArgument(candidate, 3)} units of #${stringArgument(candidate, 2)} · To ${quantity}`,
+      secondaryCompact: `${stringArgument(candidate, 3)} units of #${stringArgument(candidate, 2)}`,
     };
   if (candidate.signature === "safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)") {
     const ids = candidate.arguments[2]?.value;
@@ -330,6 +345,7 @@ export function summarizeTransactionAnalysis(
       title: "NFT batch transfer",
       ...counterpartyArgument(candidate, 1, "recipient"),
       secondary: `${ids.length} token IDs · To ${quantity}`,
+      secondaryCompact: `${ids.length} token IDs`,
     };
   }
   return { ...base, ...(root.selector ? { secondary: root.selector } : {}) };

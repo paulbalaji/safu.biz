@@ -85,10 +85,9 @@ function safeTransactionUrl(
   }
 }
 
-function sourceTime(date: string) {
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
+function sourceTime(date: string, compact = false) {
+  return new Intl.DateTimeFormat(compact ? undefined : "en-GB", {
+    ...(compact ? {} : ({ day: "numeric", month: "short" } as const)),
     hour: "2-digit",
     minute: "2-digit",
   }).format(Date.parse(date));
@@ -100,6 +99,7 @@ export function IncomingTransferRow({
   currency,
   transactionUrl,
   selected = false,
+  layout = "embedded",
   onSelect,
 }: {
   row: SafeTransferActivityRow;
@@ -107,6 +107,7 @@ export function IncomingTransferRow({
   currency?: NativeCurrency | undefined;
   transactionUrl?: IncomingTransfersProps["transactionUrl"];
   selected?: boolean;
+  layout?: "embedded" | "transactions";
   onSelect?(reference: SafeTransferActivityReference, event: MouseEvent<HTMLAnchorElement>): void;
 }) {
   const reference = safeTransferActivityReferenceSchema.safeParse({
@@ -124,10 +125,27 @@ export function IncomingTransferRow({
   const exact = exactAmount(row, selectedCurrency);
   const link = safeTransactionUrl(transactionUrl, row.transactionHash);
   const self = row.from === scope.safe;
+  const senderIdentity = (
+    <span className="incoming-transfer-from">
+      <span>{self ? "Self-transfer" : "Received from"}</span>
+      <AddressIdentity
+        chainId={scope.chainId}
+        address={row.from}
+        compact
+        testId="incoming-transfer-sender"
+      />
+    </span>
+  );
   return (
     <li className="incoming-transfer-record" data-testid="incoming-transfer-row">
       <details className="incoming-transfer-details" ref={details} open={selected || undefined}>
         <summary className="incoming-transfer-summary">
+          {layout === "transactions" && (
+            <span className="incoming-transfer-direction" aria-hidden="true">
+              <Icon name="arrowDown" size={18} />
+            </span>
+          )}
+          {layout === "transactions" && senderIdentity}
           <strong>
             {reference.success ? (
               <a
@@ -143,16 +161,13 @@ export function IncomingTransferRow({
               amount
             )}
           </strong>
-          <span className="incoming-transfer-from">
-            <span>{self ? "Self-transfer" : "Received from"}</span>
-            <AddressIdentity
-              chainId={scope.chainId}
-              address={row.from}
-              compact
-              testId="incoming-transfer-sender"
-            />
-          </span>
-          <time dateTime={row.executionDate}>{sourceTime(row.executionDate)}</time>
+          {layout === "embedded" && senderIdentity}
+          <time
+            dateTime={row.executionDate}
+            title={`Source-reported execution: ${row.executionDate}`}
+          >
+            {sourceTime(row.executionDate, layout === "transactions")}
+          </time>
           <span className="incoming-transfer-chevron" aria-hidden="true">
             <Icon name="chevronDown" />
           </span>

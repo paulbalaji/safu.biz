@@ -282,6 +282,58 @@ describe("local cross-Safe observations", () => {
     expect(html).not.toContain("prevModule:");
   });
 
+  it.each([
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function approve(address,uint256)"]),
+        functionName: "approve",
+        args: ["0x3333333333333333333333333333333333333333", (1n << 256n) - 1n],
+      }),
+      secondary: `${(1n << 256n) - 1n} units or token ID · 0x3333333333333333333333333333333333333333`,
+    },
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function safeTransferFrom(address,address,uint256)"]),
+        functionName: "safeTransferFrom",
+        args: [
+          "0x1111111111111111111111111111111111111111",
+          "0x3333333333333333333333333333333333333333",
+          9007199254740993n,
+        ],
+      }),
+      secondary: "Token #9007199254740993 · To 0x3333333333333333333333333333333333333333",
+    },
+  ])(
+    "keeps the inbox counterparty and exact quantity visible: $secondary",
+    ({ data, secondary }) => {
+      const bookmark = inboxBookmark(0);
+      const { store } = inboxStore([inboxPage(bookmark, [inboxRow(bookmark, 0, data, "0")])]);
+      const before = JSON.stringify(store);
+      const onOpen = vi.fn();
+      const fetcher = vi.spyOn(globalThis, "fetch");
+      try {
+        const html = renderToStaticMarkup(
+          <CrossSafeInbox
+            bookmarks={[bookmark]}
+            accounts={store.accounts}
+            chains={chains}
+            unavailable={false}
+            onOpen={onOpen}
+          />,
+        );
+        expect(html).toContain(
+          `<small class="inbox-secondary" title="${secondary}">${secondary}</small>`,
+        );
+        expect(html).toContain("Pending when imported");
+        expect(JSON.stringify(store)).toBe(before);
+        expect(onOpen).not.toHaveBeenCalled();
+        expect(fetcher).not.toHaveBeenCalled();
+      } finally {
+        fetcher.mockRestore();
+      }
+    },
+  );
+
   it("preserves incomplete calldata flags in compact summaries", () => {
     const safe = inboxBookmark(0);
     const { store } = inboxStore([inboxPage(safe, [inboxRow(safe, 0, "0x8d80ff0a")])]);

@@ -513,3 +513,58 @@ describe("compact canonical transaction summaries", () => {
     }
   });
 });
+
+describe("counterparty quantity summaries", () => {
+  it("keeps the exact maximum approval and standard ambiguity in both summary forms", () => {
+    const maximum = (1n << 256n) - 1n;
+    const data = encodeFunctionData({
+      abi: erc20,
+      functionName: "approve",
+      args: [recipient, maximum],
+    });
+    const input = proposal(data);
+    const before = JSON.stringify(input);
+    const result = summarizeTransaction(input);
+    expect(result.secondary).toBe(`${maximum} units or token ID · ${recipient}`);
+    expect(result.secondaryCompact).toBe(`${maximum} units or token ID`);
+    expect(result.qualifiers).toContain("ERC-20 allowance or ERC-721 token approval");
+    expect(result.secondaryCompact).not.toContain(recipient);
+    expect(result.secondaryCompact).not.toContain("Unlimited");
+    expect(JSON.stringify(input)).toBe(before);
+  });
+  it("preserves NFT IDs and heterogeneous batch counts without rounding or summing", () => {
+    const tokenId = 9007199254740993n;
+    const single = summarizeTransaction(
+      proposal(
+        encodeFunctionData({
+          abi: erc721,
+          functionName: "safeTransferFrom",
+          args: [safe, recipient, tokenId],
+        }),
+      ),
+    );
+    expect(single.secondaryCompact).toBe(`Token #${tokenId}`);
+    expect(single.secondary).toBe(`Token #${tokenId} · To ${recipient}`);
+    const multiple = summarizeTransaction(
+      proposal(
+        encodeFunctionData({
+          abi: erc1155,
+          functionName: "safeTransferFrom",
+          args: [safe, recipient, tokenId, 11n, "0x"],
+        }),
+      ),
+    );
+    expect(multiple.secondaryCompact).toBe(`11 units of #${tokenId}`);
+    const batch = summarizeTransaction(
+      proposal(
+        encodeFunctionData({
+          abi: erc1155,
+          functionName: "safeBatchTransferFrom",
+          args: [safe, recipient, [tokenId, 7n], [11n, 9007199254740993n], "0x"],
+        }),
+      ),
+    );
+    expect(batch.secondaryCompact).toBe("2 token IDs");
+    expect(batch.secondary).toBe(`2 token IDs · To ${recipient}`);
+  });
+});
