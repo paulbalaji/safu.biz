@@ -790,7 +790,7 @@ describe("opaque upgrade and single-operation timelock request encodings", () =>
     },
   );
 
-  it("does not claim familiar overloads, batch timelocks or forged canonical contexts", () => {
+  it("does not claim familiar overloads, malformed batch timelocks or forged canonical contexts", () => {
     for (const signature of [
       "function upgradeTo(address,bytes32)",
       "function cancel(uint256)",
