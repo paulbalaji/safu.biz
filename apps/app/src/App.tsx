@@ -105,6 +105,7 @@ import "./components/ReviewWorkspace.css";
 import "./components/OverviewWorkspace.css";
 import { CrossSafeInbox } from "./components/CrossSafeInbox.js";
 import { OverviewPending } from "./components/OverviewPending.js";
+import type { PendingPreviewFailure } from "./pending-preview-summary.js";
 import { ChainLogo } from "./components/AssetLogo.js";
 import { AccountIcon } from "./components/AccountIcon.js";
 import { LoadingPlaceholder } from "./components/LoadingPlaceholder.js";
@@ -530,6 +531,7 @@ export function App() {
   const activityStopReason = useRef<"pause" | "cancel" | undefined>(undefined);
   const activityAutomation = useMemo(() => new ActivityAutomation(), []);
   const visibleQueueRefresh = useMemo(() => new VisibleQueueRefresh(), []);
+  const [pendingPreviewFailure, setPendingPreviewFailure] = useState<PendingPreviewFailure>();
   const visibleQueueControl = useRef<AbortController | undefined>(undefined);
   const activityOpening = useRef<{ scope: string; token: number; retained?: boolean } | undefined>(
     undefined,
@@ -3914,14 +3916,47 @@ export function App() {
       return;
     const control = new AbortController();
     visibleQueueControl.current = control;
+    const previewAccount = activityAccountsRef.current.find(
+      (account) => activityScope(account) === activityScope(safe),
+    );
+    const previewPage = previewAccount?.pages.find(
+      (page) => page.kind === "pending" && page.offset === 0,
+    );
     void visibleQueueRefresh
       .run(safe, {
         signal: control.signal,
         known: api.knownPendingPage,
         acquire: api.refreshPendingPage,
       })
-      .then((result) => {
-        if (control.signal.aborted || !result || result.discarded) return;
+      .then((outcome) => {
+        if (control.signal.aborted || visibleQueueControl.current !== control || !outcome) return;
+        if (outcome.kind === "failure") {
+          const { failure } = outcome;
+          if (
+            !previewPage ||
+            activityAccountsRef.current.find(
+              (account) => activityScope(account) === activityScope(safe),
+            ) !== previewAccount ||
+            JSON.stringify(previewPage) !== failure.basePage
+          )
+            return;
+          // Retain only fixed display metadata and the already displayed parsed page.
+          // Neither the store memo nor token/evidence generations are invalidated.
+          setPendingPreviewFailure({
+            chainId: failure.chainId,
+            safe: failure.safe,
+            generation: failure.generation,
+            scopeEpoch: failure.scopeEpoch,
+            checkedAt: failure.checkedAt,
+            outcome: failure.outcome,
+            page: previewPage,
+          });
+          return;
+        }
+        const { result } = outcome;
+
+        if (result.discarded) return;
+        setPendingPreviewFailure(undefined);
         rememberActivityAccounts(result.accounts);
         rememberActivityRetention(
           result.transient,
@@ -3931,9 +3966,18 @@ export function App() {
         );
         if (result.warning) setActivityWarning(result.warning);
       })
-      .catch(() => {
-        // Old successful snapshots remain visible. Cooldown and session latches
-        // suppress repeated automatic refusals; explicit imports remain available.
+      .catch((failure: unknown) => {
+        if (
+          control.signal.aborted ||
+          visibleQueueControl.current !== control ||
+          (failure instanceof ActivityStorageError && failure.kind === "generation")
+        )
+          return;
+        // Operational source failures are explicit results. Unexpected storage
+        // or consumer failures receive a closed message, never a raw reason.
+        setActivityMessage(
+          "Queue refresh status could not be updated. Saved snapshots are unchanged.",
+        );
       })
       .finally(() => {
         if (visibleQueueControl.current === control) visibleQueueControl.current = undefined;
@@ -4059,6 +4103,25 @@ export function App() {
   const currentActivityState = safe
     ? safeActivityScopeState(currentActivityStore, safe)
     : undefined;
+  useEffect(() => {
+    setPendingPreviewFailure((failure) =>
+      failure &&
+      safe &&
+      failure.chainId === safe.chainId &&
+      failure.safe === safe.safe &&
+      failure.generation === currentActivityStore.generation &&
+      failure.scopeEpoch === currentActivityState?.epoch &&
+      currentActivityAccount?.pages.includes(failure.page)
+        ? failure
+        : undefined,
+    );
+  }, [
+    safe?.chainId,
+    safe?.safe,
+    currentActivityAccount,
+    currentActivityStore.generation,
+    currentActivityState?.epoch,
+  ]);
   const automaticActivityOffsets: Partial<Record<SafeImportQuery["kind"], number>> = {};
   if (safe && foreground && !activityBusy && !activityProtected)
     for (const kind of ["pending", "history"] as const) {
@@ -5564,6 +5627,9 @@ export function App() {
                               <OverviewPending
                                 safe={accountSafe}
                                 account={currentActivityAccount}
+                                generation={currentActivityStore.generation}
+                                refreshState={currentActivityState}
+                                refreshFailure={pendingPreviewFailure}
                                 tokens={snapshots}
                                 currency={selectedChain}
                                 importing={activityBusy}
