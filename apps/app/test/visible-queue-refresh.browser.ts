@@ -394,7 +394,7 @@ try {
             assert.equal(request.method(), "GET");
             assert.deepEqual(Object.fromEntries(url.searchParams), {
               chainId: "1",
-              safe: scope.safe,
+              address: scope.safe,
             });
             safeReads++;
             return route.fulfill({ json: state });

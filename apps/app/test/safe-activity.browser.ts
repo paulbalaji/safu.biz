@@ -749,6 +749,16 @@ async function start(
         query.offset === 0
       )
         result.retrievedAt = new Date().toISOString();
+      // This generation-fence case observes the replacement now. Its fixed
+      // event dates remain historical; a stale retrieval would independently
+      // admit the regular History refresh exercised by visible-queue-refresh.
+      if (
+        scenario.name === "orphan-readded-during-lock" &&
+        query.safe === otherSafe &&
+        query.kind === "history" &&
+        query.offset === 0
+      )
+        result.retrievedAt = new Date().toISOString();
       return route.fulfill({
         json:
           scenario.status === "ok"
@@ -2280,9 +2290,15 @@ try {
       "One obsolete generation read and one fresh missing-history read",
     );
     assert.ok(
-      sourceReads(scenario).every(
-        (entry) => new URLSearchParams(entry.query).get("kind") === "history",
-      ),
+      sourceReads(scenario).every((entry) => {
+        const query = new URLSearchParams(entry.query);
+        return (
+          query.get("kind") === "history" &&
+          query.get("chainId") === "31337" &&
+          query.get("safe") === otherSafe &&
+          query.get("offset") === "0"
+        );
+      }),
     );
     measurements.push({
       orphanCleanup: "fresh-membership-inside-lock",

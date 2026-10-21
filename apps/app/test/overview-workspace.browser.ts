@@ -1304,6 +1304,59 @@ try {
             return;
           }
           if (nativeMode === "clock") {
+            // Isolate the display-age clock after the original bootstrap ledger.
+            // Only this context uses the existing per-Safe automatic:false
+            // preference; visible-queue-refresh separately proves default idle sync.
+            const clockPreference = await page.evaluate((selectedSafe) => {
+              const key = "safu.safe-activity.v1";
+              const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+              if (
+                !stored ||
+                typeof stored !== "object" ||
+                !("schemaVersion" in stored) ||
+                stored.schemaVersion !== "safu.safe-activity.v4" ||
+                !("pages" in stored) ||
+                !Array.isArray(stored.pages) ||
+                !("scopes" in stored) ||
+                !Array.isArray(stored.scopes)
+              )
+                throw new Error("Expected completed clock-fixture bootstrap store");
+              const scopes: unknown[] = stored.scopes;
+              const selection = {
+                matches(scope: unknown) {
+                  return (
+                    scope !== null &&
+                    typeof scope === "object" &&
+                    "chainId" in scope &&
+                    scope.chainId === 1 &&
+                    "safe" in scope &&
+                    scope.safe === selectedSafe
+                  );
+                },
+              };
+              const prior = scopes.find((scope) => selection.matches(scope));
+              const epoch =
+                prior && typeof prior === "object" && "epoch" in prior ? prior.epoch : "legacy";
+              if (typeof epoch !== "string") throw new Error("Expected clock scope epoch");
+              const preference = { chainId: 1, safe: selectedSafe, epoch, automatic: false };
+              const next = {
+                ...stored,
+                scopes: [...scopes.filter((scope) => !selection.matches(scope)), preference],
+              };
+              localStorage.setItem(key, JSON.stringify(next));
+              window.dispatchEvent(new StorageEvent("storage", { key }));
+              return {
+                automatic: preference.automatic,
+                preservedPages: JSON.stringify(next.pages) === JSON.stringify(stored.pages),
+              };
+            }, safe);
+            assert.deepEqual(clockPreference, { automatic: false, preservedPages: true });
+            await page.evaluate(
+              () =>
+                new Promise<void>((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                ),
+            );
             const beforeAgeTick = reads.length;
             await page.clock.fastForward(60_000);
             await page

@@ -1364,10 +1364,33 @@ try {
                   document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
                     .length === 2,
               );
+              await page.waitForFunction(
+                (addresses) =>
+                  document
+                    .querySelector('[data-testid="tracked-tokens"]')
+                    ?.getAttribute("aria-busy") === "false" &&
+                  addresses.every(
+                    (address) =>
+                      document
+                        .querySelector(`[data-token="${address}"][aria-busy]`)
+                        ?.getAttribute("aria-busy") === "false",
+                  ),
+                [first, second, zero, unavailable],
+              );
               assert.equal(
                 fixture.count(),
                 before + 4,
                 "Expired observations are reread once on visible remount",
+              );
+              assert.deepEqual(
+                fixture
+                  .reads()
+                  .filter((entry) => entry.path === "/api/token")
+                  .slice(before)
+                  .map((entry) => entry.token)
+                  .sort(),
+                [first, second, zero, unavailable].sort(),
+                "Expired refresh observes each positive, zero and unavailable candidate exactly once",
               );
               const nativeReadsBeforeRefresh = fixture
                 .reads()
@@ -1390,10 +1413,33 @@ try {
                   document.querySelectorAll('[data-testid="send-suggested-token"]:enabled')
                     .length === 2,
               );
+              await page.waitForFunction(
+                (addresses) =>
+                  document
+                    .querySelector('[data-testid="tracked-tokens"]')
+                    ?.getAttribute("aria-busy") === "false" &&
+                  addresses.every(
+                    (address) =>
+                      document
+                        .querySelector(`[data-token="${address}"][aria-busy]`)
+                        ?.getAttribute("aria-busy") === "false",
+                  ),
+                [first, second, zero, unavailable],
+              );
               assert.equal(
                 fixture.count(),
                 before + 8,
                 "Manual refresh invalidates usable and unavailable observations",
+              );
+              assert.deepEqual(
+                fixture
+                  .reads()
+                  .filter((entry) => entry.path === "/api/token")
+                  .slice(before + 4)
+                  .map((entry) => entry.token)
+                  .sort(),
+                [first, second, zero, unavailable].sort(),
+                "Manual refresh observes each positive, zero and unavailable candidate exactly once",
               );
               assert.equal(
                 fixture.reads().filter((entry) => entry.path === "/api/balance").length,

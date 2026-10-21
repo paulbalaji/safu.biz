@@ -85,7 +85,7 @@ const pages = saved.map((bookmark) =>
   }),
 );
 // Complete retained categories isolate alias edits from missing-category importing.
-// Fresh pending retrievals isolate alias edits; source/history dates remain intact.
+// Fresh retrievals in both categories isolate alias edits; source event dates remain intact.
 const storedSnapshot = JSON.stringify({
   schemaVersion: "safu.safe-activity.v1",
   pages: pages
@@ -97,9 +97,7 @@ const storedSnapshot = JSON.stringify({
         ),
       ),
     ])
-    .map((page) =>
-      page.kind === "pending" ? { ...page, retrievedAt: new Date().toISOString() } : page,
-    ),
+    .map((page) => ({ ...page, retrievedAt: new Date().toISOString() })),
 });
 const initialBookmarks = JSON.stringify({ schemaVersion: "safu.saved-safes.v1", safes: saved });
 const ledger: { name: string; path: string; query: string }[] = [];
