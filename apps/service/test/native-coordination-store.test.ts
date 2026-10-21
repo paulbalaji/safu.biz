@@ -254,4 +254,121 @@ describe("transactional native coordination store", () => {
     expect(() => store.list({ scope, nonceGte: (1n << 256n).toString() }, signal())).toThrow();
     expect(() => store.list({ scope, limit: 101 }, signal())).toThrow();
   });
+  it("merges signature-only and declared-owner confirmations atomically with exact retry nonrenewal", async () => {
+    const { store, time } = fixture(),
+      first = await coordinationSubmission();
+    const original = await store.submit(first, signal());
+    const [second, third] = await Promise.all([
+      coordinationSubmission(first.proposal, 1),
+      coordinationSubmission(first.proposal, 2),
+    ]);
+    await Promise.all([
+      store.confirmSignature(
+        { scope, safeTxHash: first.proposal.safeTxHash, signature: second.confirmation.signature },
+        signal(),
+      ),
+      store.confirm(
+        {
+          schemaVersion: "safu.native-confirm.v1",
+          scope,
+          safeTxHash: first.proposal.safeTxHash,
+          confirmation: third.confirmation,
+        },
+        signal(),
+      ),
+    ]);
+    const merged = store.get(scope, first.proposal.safeTxHash, signal());
+    expect(
+      merged.confirmations.map((value) => ({ owner: value.owner, signature: value.signature })),
+    ).toEqual(
+      [first.confirmation, second.confirmation, third.confirmation].sort((a, b) =>
+        a.owner.localeCompare(b.owner),
+      ),
+    );
+    time.now += 1000;
+    const retried = await store.confirmSignature(
+      { scope, safeTxHash: first.proposal.safeTxHash, signature: second.confirmation.signature },
+      signal(),
+    );
+    expect(retried).toMatchObject({ created: false, confirmationCreated: false, record: merged });
+    expect(retried.record.expiresAt).toBe(original.record.expiresAt);
+  });
+  it("retains shared raw inspection occupancy and original rows after canceled signature-only writes", async () => {
+    const f = fixture(),
+      first = await coordinationSubmission();
+    const original = await f.store.submit(first, signal());
+    const second = await coordinationSubmission(first.proposal, 1),
+      releases: (() => void)[] = [];
+    f.inspect.mockImplementation(async (proposal) => {
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return coordinationInspection(proposal);
+    });
+    const a = new AbortController(),
+      b = new AbortController();
+    const input = {
+      scope,
+      safeTxHash: first.proposal.safeTxHash,
+      signature: second.confirmation.signature,
+    };
+    const pending = [
+      f.store.confirmSignature(input, a.signal),
+      f.store.confirmSignature(input, b.signal),
+    ];
+    const refused = pending.map((value) => expect(value).rejects.toThrow());
+    await ticks();
+    a.abort();
+    b.abort();
+    await Promise.all(refused);
+    await expect(f.store.confirmSignature(input, signal())).rejects.toMatchObject({
+      status: 429,
+      code: "native_admission_busy",
+    });
+    expect(f.inspect).toHaveBeenCalledTimes(3);
+    for (const release of releases) release();
+    await ticks();
+    expect(f.store.get(scope, first.proposal.safeTxHash, signal())).toEqual(original.record);
+    f.inspect.mockImplementation(async (proposal) => coordinationInspection(proposal));
+    expect((await f.store.confirmSignature(input, signal())).confirmationCreated).toBe(true);
+  });
+  it("refuses missing/expired/consumed/wrong-owner signature-only confirmations without mutating canonical rows", async () => {
+    const f = fixture(),
+      first = await coordinationSubmission(),
+      other = await coordinationSubmission(coordinationProposal({ value: "99" }), 1);
+    await expect(
+      f.store.confirmSignature(
+        { scope, safeTxHash: first.proposal.safeTxHash, signature: first.confirmation.signature },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(f.inspect).not.toHaveBeenCalled();
+    const original = await f.store.submit(first, signal());
+    await expect(
+      f.store.confirmSignature(
+        { scope, safeTxHash: first.proposal.safeTxHash, signature: other.confirmation.signature },
+        signal(),
+      ),
+    ).rejects.toThrow();
+    f.inspect.mockImplementationOnce(async (proposal) => ({
+      ...coordinationInspection(proposal),
+      nonce: "8",
+      nonceMatches: false,
+    }));
+    await expect(
+      f.store.confirmSignature(
+        { scope, safeTxHash: first.proposal.safeTxHash, signature: first.confirmation.signature },
+        signal(),
+      ),
+    ).rejects.toThrow("consumed");
+    expect(f.store.get(scope, first.proposal.safeTxHash, signal())).toEqual(original.record);
+    f.time.now = original.record.expiresAt;
+    await expect(
+      f.store.confirmSignature(
+        { scope, safeTxHash: first.proposal.safeTxHash, signature: first.confirmation.signature },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ status: 410 });
+    expect(
+      f.database.connection.prepare("SELECT revision,records FROM native_coordination_meta").get(),
+    ).toMatchObject({ revision: 1, records: 1 });
+  });
 });

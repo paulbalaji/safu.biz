@@ -24,6 +24,7 @@ import {
   coordinationSubmission,
   coordinationInspection,
   coordinationProposal,
+  coordinationOwners,
 } from "./native-coordination-sqlite.js";
 
 const key = Buffer.alloc(32, 7).toString("base64url");
@@ -63,6 +64,7 @@ function fixture(file?: string) {
   });
   const env = {
     SAFU_NATIVE_COORDINATION_ENABLED: "1",
+    SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "0",
     NATIVE_COORDINATION_API_KEY: key,
     SAFU_NATIVE_COORDINATION_SCOPES_JSON: JSON.stringify([scope]),
     NATIVE_COORDINATION: { getByName },
@@ -808,5 +810,393 @@ describe("configured native HTTP consumer", () => {
     expect(f.database.connection.prepare("SELECT count FROM native_http_rate").get()?.count).toBe(
       31,
     );
+  });
+});
+
+const ownerBase = `https://native.test/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api`;
+const proposePath = `${ownerBase}/v2/safes/${scope.safe}/multisig-transactions/`;
+const confirmationPath = (hash: string) =>
+  `${ownerBase}/v1/multisig-transactions/${hash}/confirmations/`;
+function flatOwnerSubmission(input: Awaited<ReturnType<typeof coordinationSubmission>>) {
+  return {
+    ...input.proposal.transaction,
+    nonce: Number(input.proposal.transaction.nonce),
+    contractTransactionHash: input.proposal.safeTxHash,
+    sender: input.confirmation.owner,
+    signature: input.confirmation.signature,
+  };
+}
+function ownerFixture() {
+  const f = fixture();
+  f.env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED = "1";
+  return f;
+}
+const postOwner = (value: unknown) => ({ method: "POST", body: JSON.stringify(value) });
+
+const operations: (0 | 1)[] = [0, 1];
+describe("explicit API Kit owner-write/native-read profile", () => {
+  it.each(operations)(
+    "preserves all ten CALL/DELEGATECALL fields, typed/personal-sign bytes and retry expiry (%s)",
+    async (operation) => {
+      const f = ownerFixture();
+      const submitted = await coordinationSubmission(coordinationProposal({ operation }));
+      const first = await f.request(proposePath, postOwner(flatOwnerSubmission(submitted)));
+      expect(first.status).toBe(201);
+      expect(await first.text()).toBe("");
+      expect(first.headers.get("cache-control")).toBe("no-store");
+      expect(first.headers.has("x-safu-native-owner-signature")).toBe(false);
+      const initial = nativeCoordinationRecordSchema.parse(
+        await (await f.request(`${base}/${submitted.proposal.safeTxHash}`)).json(),
+      );
+      const second = await coordinationSubmission(submitted.proposal, 1);
+      const typed = await f.request(
+        confirmationPath(submitted.proposal.safeTxHash),
+        postOwner({ signature: second.confirmation.signature.toUpperCase().replace("0X", "0x") }),
+      );
+      expect(typed.status).toBe(201);
+      expect(await typed.json()).toEqual({ signature: second.confirmation.signature });
+      expect(typed.headers.has("x-safu-native-owner-signature")).toBe(false);
+      const owner = coordinationOwners[2];
+      if (!owner) throw new Error("Missing synthetic owner");
+      const personal = await owner.signMessage({ message: { raw: submitted.proposal.safeTxHash } });
+      const signature = `0x${personal.slice(2, 130)}${personal.endsWith("1b") ? "1f" : "20"}`;
+      const confirmed = await f.request(
+        confirmationPath(submitted.proposal.safeTxHash),
+        postOwner({ signature }),
+      );
+      expect(confirmed.status).toBe(201);
+      expect(await confirmed.json()).toEqual({ signature });
+      f.time.now += 1000;
+      expect((await f.request(proposePath, postOwner(flatOwnerSubmission(submitted)))).status).toBe(
+        201,
+      );
+      const retry = await f.request(
+        confirmationPath(submitted.proposal.safeTxHash),
+        postOwner({ signature }),
+      );
+      expect(retry.status).toBe(201);
+      expect(await retry.json()).toEqual({ signature });
+      f.restart();
+      const retained = nativeCoordinationRecordSchema.parse(
+        await (await f.request(`${base}/${submitted.proposal.safeTxHash}`)).json(),
+      );
+      expect(retained.proposal).toEqual(submitted.proposal);
+      expect(retained.createdAt).toBe(initial.createdAt);
+      expect(retained.expiresAt).toBe(initial.expiresAt);
+      expect(retained.confirmations.map((value) => value.signature).sort()).toEqual(
+        [submitted.confirmation.signature, second.confirmation.signature, signature].sort(),
+      );
+      expect(f.getByName.mock.calls.every(([name]) => name === NATIVE_COORDINATION_NAME)).toBe(
+        true,
+      );
+      expect(f.inspect).toHaveBeenCalledTimes(5);
+      expect(f.alarms.set).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("keeps owner API default off and rechecks gates before body/SQL/inspection", async () => {
+    const f = fixture();
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        throw new Error("Body must not be consumed");
+      },
+    });
+    const denied = { method: "POST", body, duplex: "half" };
+    expect((await f.request(proposePath, denied)).status).toBe(404);
+    expect(f.getByName).not.toHaveBeenCalled();
+    f.env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED = "1";
+    expect(
+      (
+        await f.request(proposePath, {
+          ...postOwner({}),
+          headers: { "Content-Type": "application/json" },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await f.direct(
+          proposePath.replace(scope.safe, "0x2222222222222222222222222222222222222222"),
+          postOwner({}),
+        )
+      ).status,
+    ).toBe(403);
+    const inner = f.restart();
+    expect((await inner.fetch(new Request(proposePath, postOwner({})))).status).toBe(401);
+    expect(f.database.statements).toBe(0);
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(f.alarms.get).not.toHaveBeenCalled();
+  });
+  it("returns meaningful501 for info/detail/confirmations/pending without inventing coverage or nonce", async () => {
+    const f = ownerFixture();
+    const hash = coordinationProposal().safeTxHash;
+    await [
+      `${ownerBase}/v1/safes/${scope.safe}/`,
+      `${ownerBase}/v2/multisig-transactions/${hash}/`,
+      confirmationPath(hash),
+      proposePath,
+      `${proposePath}?executed=false&nonce__gte=0&limit=100&offset=0&ordering=-nonce`,
+      `${proposePath}?executed=false&nonce__gte=7&has_confirmations=true`,
+    ].reduce<Promise<void>>(async (previous, path) => {
+      await previous;
+      const response = await f.request(path);
+      expect(response.status).toBe(501);
+      expect(await response.json()).toEqual({
+        code: "native_compat_unsupported",
+        detail:
+          "Safe Transaction Service reads and next nonce are unavailable; use native retained-record reads.",
+      });
+    }, Promise.resolve());
+    expect(f.getByName).not.toHaveBeenCalled();
+    expect(f.database.statements).toBe(0);
+    expect(f.inspect).not.toHaveBeenCalled();
+  });
+  it("refuses cross-scope paths, unsupported filters and duplicate parameters before admission", async () => {
+    const f = ownerFixture();
+    await [
+      "?unknown=1",
+      "?executed=true",
+      "?limit=101",
+      "?limit=1&limit=2",
+      "?nonce__gte=-1",
+      "?offset=01",
+      "?ordering=invalid",
+      "?has_confirmations=other",
+    ].reduce<Promise<void>>(async (previous, query) => {
+      await previous;
+      expect((await f.request(proposePath + query)).status).toBe(400);
+    }, Promise.resolve());
+    const nested = proposePath.replace(
+      `/v2/safes/${scope.safe}/`,
+      `/v2/safes/0x2222222222222222222222222222222222222222/`,
+    );
+    expect((await f.request(nested, postOwner({}))).status).toBe(400);
+    expect(
+      (await f.request(proposePath.replace("/chains/31337/", "/chains/1/"), postOwner({}))).status,
+    ).toBe(403);
+    expect((await f.request(`${ownerBase}/v3/safes/${scope.safe}/`, postOwner({}))).status).toBe(
+      404,
+    );
+    expect((await f.request(proposePath + "?limit=1", postOwner({}))).status).toBe(400);
+    expect((await f.request(proposePath, { method: "DELETE" })).status).toBe(405);
+    expect(f.getByName).not.toHaveBeenCalled();
+    expect(f.database.statements).toBe(0);
+    expect(f.inspect).not.toHaveBeenCalled();
+  });
+  it("strictly refuses unknown/origin/nested/rounded wire fields and hash mismatch without inspecting", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission(),
+      flat = flatOwnerSubmission(submission);
+    await [
+      { ...flat, origin: "untrusted" },
+      { ...flat, unknown: true },
+      { ...submission },
+      { ...flat, nonce: Number.MAX_SAFE_INTEGER + 1 },
+      { ...flat, nonce: 1.5 },
+      { ...flat, nonce: "01" },
+      { ...flat, nonce: "1e3" },
+      { ...flat, data: null },
+      { ...flat, contractTransactionHash: `0x${"00".repeat(32)}` },
+    ].reduce<Promise<void>>(async (previous, body) => {
+      await previous;
+      const response = await f.request(proposePath, postOwner(body));
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain("untrusted");
+    }, Promise.resolve());
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(f.alarms.set).not.toHaveBeenCalled();
+  });
+  it("shares native attempt ledger across aliases and restart without a new store", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission();
+    await Array.from({ length: 30 }).reduce<Promise<void>>(async (previous, _, i) => {
+      await previous;
+      if (i === 15) f.restart();
+      const response =
+        i % 2 === 0
+          ? await f.direct(proposePath, postOwner(flatOwnerSubmission(submission)))
+          : await f.direct();
+      expect(response.status).toBe(i === 0 ? 201 : 200);
+    }, Promise.resolve());
+    const limited = await f.request(
+      confirmationPath(submission.proposal.safeTxHash),
+      postOwner({ signature: submission.confirmation.signature }),
+    );
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toMatchObject({ code: "native_rate_limited" });
+    expect(
+      f.database.connection
+        .prepare("SELECT COUNT(*) AS count FROM native_coordination_proposals")
+        .get()?.count,
+    ).toBe(1);
+    expect(f.inspect).toHaveBeenCalledTimes(15);
+  });
+  it("preserves uncertain committed replies and repairs exact alias retry without renewal", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission();
+    f.alarms.set.mockRejectedValueOnce(
+      new Error("Synthetic provider credential must never escape"),
+    );
+    const uncertain = await f.request(proposePath, postOwner(flatOwnerSubmission(submission)));
+    expect(uncertain.status).toBe(503);
+    expect(await uncertain.json()).toEqual({
+      code: "native_commit_uncertain",
+      detail: "Native owner API request failed.",
+    });
+    const first = nativeCoordinationRecordSchema.parse(
+      await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+    );
+    f.time.now += 1000;
+    f.restart();
+    expect((await f.request(proposePath, postOwner(flatOwnerSubmission(submission)))).status).toBe(
+      201,
+    );
+    expect(
+      nativeCoordinationRecordSchema.parse(
+        await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+      ),
+    ).toEqual(first);
+  });
+  it("validates canonical peer envelopes/signature headers before formatting201", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission();
+    const admitted = nativeCoordinationWriteSchema.parse(
+      await (await f.direct(proposePath, postOwner(flatOwnerSubmission(submission)))).json(),
+    );
+    const sig = submission.confirmation.signature;
+    await [
+      Response.json({ signature: sig }, { status: 201 }),
+      Response.json(admitted, { status: 202 }),
+      Response.json(admitted, { headers: { "x-safu-native-owner-signature": `${sig}, ${sig}` } }),
+      Response.json(admitted),
+      Response.json(admitted, {
+        headers: { "x-safu-native-owner-signature": `0x${"00".repeat(65)}` },
+      }),
+      Response.json(
+        { error: { code: "native_busy", message: "private provider" } },
+        { status: 429, headers: { "x-safu-native-owner-signature": sig } },
+      ),
+    ].reduce<Promise<void>>(async (previous, peer) => {
+      await previous;
+      f.getByName.mockReturnValue({ fetch: async () => peer });
+      const response = await f.request(
+        confirmationPath(submission.proposal.safeTxHash),
+        postOwner({ signature: sig }),
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ code: "native_response" });
+    }, Promise.resolve());
+    f.getByName.mockImplementation(() => ({
+      fetch: async (request) => {
+        expect(request.headers.has("x-safu-native-owner-signature")).toBe(false);
+        return Response.json(admitted, { headers: { "x-safu-native-owner-signature": sig } });
+      },
+    }));
+    const response = await f.request(confirmationPath(submission.proposal.safeTxHash), {
+      ...postOwner({ signature: sig }),
+      headers: { ...f.headers, "x-safu-native-owner-signature": sig },
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ signature: sig });
+    expect(response.headers.has("x-safu-native-owner-signature")).toBe(false);
+  });
+  it("uses the bound scope for hash-only confirmation without scanning another Safe", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission();
+    expect((await f.request(proposePath, postOwner(flatOwnerSubmission(submission)))).status).toBe(
+      201,
+    );
+    const other = "0x2222222222222222222222222222222222222222";
+    f.env.SAFU_NATIVE_COORDINATION_SCOPES_JSON = JSON.stringify([scope, { ...scope, safe: other }]);
+    const response = await f.request(
+      confirmationPath(submission.proposal.safeTxHash).replace(
+        `/safes/${scope.safe}/api/`,
+        `/safes/${other}/api/`,
+      ),
+      postOwner({ signature: submission.confirmation.signature }),
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "native_proposal_missing" });
+    expect(f.inspect).toHaveBeenCalledTimes(1);
+    const record = nativeCoordinationRecordSchema.parse(
+      await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+    );
+    expect(record.confirmations).toHaveLength(1);
+  });
+  it("retains full uint256 string nonces while refusing unsupported signatures and consumed state", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission(
+        coordinationProposal({ nonce: ((1n << 256n) - 1n).toString() }),
+      );
+    const flat = {
+      ...flatOwnerSubmission(submission),
+      nonce: submission.proposal.transaction.nonce,
+    };
+    expect((await f.request(proposePath, postOwner(flat))).status).toBe(201);
+    const detail = nativeCoordinationRecordSchema.parse(
+      await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+    );
+    expect(detail.proposal).toEqual(submission.proposal);
+    const current = await coordinationSubmission();
+    expect((await f.request(proposePath, postOwner(flatOwnerSubmission(current)))).status).toBe(
+      201,
+    );
+    await ["0x", `0x${"ab".repeat(130)}`, `0x${"00".repeat(64)}00`].reduce<Promise<void>>(
+      async (previous, signature) => {
+        await previous;
+        expect(
+          (await f.request(confirmationPath(current.proposal.safeTxHash), postOwner({ signature })))
+            .status,
+        ).toBe(signature.length === 132 ? 422 : 400);
+      },
+      Promise.resolve(),
+    );
+    f.inspect.mockImplementationOnce(async (proposal) => ({
+      ...coordinationInspection(proposal),
+      nonce: "8",
+      nonceMatches: false,
+    }));
+    const consumed = await f.request(
+      confirmationPath(current.proposal.safeTxHash),
+      postOwner({ signature: current.confirmation.signature }),
+    );
+    expect(consumed.status).toBe(422);
+    expect(await consumed.json()).toEqual({
+      code: "native_confirmation_invalid",
+      detail: "Native owner API request failed.",
+    });
+  });
+  it("releases canceled logical actions while retaining raw inspection slots and never commits late alias work", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission(),
+      second = await coordinationSubmission(submission.proposal, 1);
+    await f.request(proposePath, postOwner(flatOwnerSubmission(submission)));
+    const releases: (() => void)[] = [];
+    f.inspect.mockImplementation(async (proposal) => {
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return coordinationInspection(proposal);
+    });
+    const pending = [1, 2].map(() =>
+      f.direct(
+        confirmationPath(submission.proposal.safeTxHash),
+        postOwner({ signature: second.confirmation.signature }),
+        30,
+      ),
+    );
+    expect((await Promise.all(pending)).map((response) => response.status)).toEqual([504, 504]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((await f.direct()).status).toBe(200); // Zero-RPC reads remain available.
+    const third = await f.direct(
+      confirmationPath(submission.proposal.safeTxHash),
+      postOwner({ signature: second.confirmation.signature }),
+    );
+    expect(third.status).toBe(429);
+    expect(await third.json()).toMatchObject({ error: { code: "native_admission_busy" } });
+    for (const release of releases) release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const detail = nativeCoordinationRecordSchema.parse(
+      await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+    );
+    expect(detail.confirmations).toHaveLength(1);
+    expect(f.inspect).toHaveBeenCalledTimes(3);
   });
 });

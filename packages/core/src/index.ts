@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { encodeCanonicalExecuteTransaction } from "./rpc.js";
 import { assertSafeEoaSignature, recoverSafeEoaSigner } from "./ecdsa.js";
-export { assertCanonicalEoaSignature } from "./ecdsa.js";
+export { assertCanonicalEoaSignature, assertSafeEoaSignature } from "./ecdsa.js";
 
 export {
   decodeFunctionCandidates,

@@ -2,6 +2,8 @@ import { z } from "zod";
 import { zeroAddress } from "viem";
 import {
   MAX_OWNER_SIGNATURES,
+  type OwnerSignature,
+  type SafeProposal,
   ownerSignatureSchema,
   parseProposal,
   proposalInspectionSchema,
@@ -104,18 +106,7 @@ export function nativeCoordinationBytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
 
-/** One supported EOA recovery against a trusted, freshly obtained inspection. */
-export async function validateNativeCoordinationAdmission(
-  proposalInput: unknown,
-  confirmationInput: unknown,
-  inspectionInput: unknown,
-  observedAt: number,
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const proposal = parseProposal(proposalInput);
-  nativeCoordinationScopeSchema.parse({ chainId: proposal.chainId, safe: proposal.safe });
-  const confirmation = ownerSignatureSchema.parse(confirmationInput);
+function nativeAdmissionInspection(proposal: SafeProposal, inspectionInput: unknown) {
   const inspection = proposalInspectionSchema.parse(inspectionInput);
   if (
     inspection.chainId !== proposal.chainId ||
@@ -127,15 +118,15 @@ export async function validateNativeCoordinationAdmission(
   if (nonceRelation === "stale") throw new Error("Native admission refuses a consumed nonce");
   if (inspection.nonceMatches !== (nonceRelation === "current"))
     throw new Error("Native admission inspection nonce evidence disagrees");
-  // These schemas already cloned and verified the canonical digest, signature and
-  // bounded unique owners. Reuse the private EOA primitive without parsing and
-  // hashing the complete proposal a second time through the public bulk boundary.
-  if (!inspection.owners.includes(confirmation.owner))
-    throw new Error(`Signer is not a current Safe owner: ${confirmation.owner}`);
-  const recovered = await recoverSafeEoaSigner(proposal.safeTxHash, confirmation.signature);
-  if (recovered !== confirmation.owner)
-    throw new Error(`Signature does not match proposal and owner: ${confirmation.owner}`);
-  signal.throwIfAborted();
+  return { inspection, nonceRelation };
+}
+
+function nativeAdmissionResult(
+  proposal: SafeProposal,
+  confirmation: OwnerSignature,
+  { inspection, nonceRelation }: ReturnType<typeof nativeAdmissionInspection>,
+  observedAt: number,
+) {
   return {
     proposal,
     confirmation,
@@ -149,6 +140,51 @@ export async function validateNativeCoordinationAdmission(
       nonceRelation,
     }),
   };
+}
+
+/** One supported EOA recovery against a trusted, freshly obtained inspection. */
+export async function validateNativeCoordinationAdmission(
+  proposalInput: unknown,
+  confirmationInput: unknown,
+  inspectionInput: unknown,
+  observedAt: number,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const proposal = parseProposal(proposalInput);
+  nativeCoordinationScopeSchema.parse({ chainId: proposal.chainId, safe: proposal.safe });
+  const confirmation = ownerSignatureSchema.parse(confirmationInput);
+  const admission = nativeAdmissionInspection(proposal, inspectionInput);
+  // These schemas already cloned and verified the canonical digest, signature and
+  // bounded unique owners. Reuse the private EOA primitive without parsing and
+  // hashing the complete proposal a second time through the public bulk boundary.
+  if (!admission.inspection.owners.includes(confirmation.owner))
+    throw new Error(`Signer is not a current Safe owner: ${confirmation.owner}`);
+  const recovered = await recoverSafeEoaSigner(proposal.safeTxHash, confirmation.signature);
+  if (recovered !== confirmation.owner)
+    throw new Error(`Signature does not match proposal and owner: ${confirmation.owner}`);
+  signal.throwIfAborted();
+  return nativeAdmissionResult(proposal, confirmation, admission, observedAt);
+}
+
+/** Signature-only consumer boundary; recovered membership is admission evidence only. */
+export async function recoverNativeCoordinationAdmission(
+  proposalInput: unknown,
+  signatureInput: unknown,
+  inspectionInput: unknown,
+  observedAt: number,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const proposal = parseProposal(proposalInput);
+  nativeCoordinationScopeSchema.parse({ chainId: proposal.chainId, safe: proposal.safe });
+  const signature = ownerSignatureSchema.shape.signature.parse(signatureInput);
+  const admission = nativeAdmissionInspection(proposal, inspectionInput);
+  const owner = await recoverSafeEoaSigner(proposal.safeTxHash, signature);
+  if (!admission.inspection.owners.includes(owner))
+    throw new Error(`Signer is not a current Safe owner: ${owner}`);
+  signal.throwIfAborted();
+  return nativeAdmissionResult(proposal, { owner, signature }, admission, observedAt);
 }
 
 const nativeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
