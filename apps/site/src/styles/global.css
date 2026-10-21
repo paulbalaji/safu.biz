@@ -15,9 +15,9 @@
 :root {
   --paper: #f6f5ed;
   --surface: #fbfaf5;
-  --radius-panel: 10px;
-  --radius-control: 6px;
-  --radius-chip: 4px;
+  --radius-panel: 2px;
+  --radius-control: 2px;
+  --radius-chip: 2px;
   --display: "Space Grotesk", "Manrope", Arial, sans-serif;
   --ink: #183b30;
   --muted: #59695c;
@@ -268,7 +268,7 @@ h1 {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: #537046;
   background: color-mix(in srgb, currentColor 6%, transparent);
   border: 1px solid color-mix(in srgb, currentColor 24%, transparent);

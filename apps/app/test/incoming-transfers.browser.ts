@@ -1362,7 +1362,10 @@ try {
             await rows.nth(0).locator(".incoming-transfer-summary > strong").innerText(),
             new RegExp(longSymbol),
           );
-          assert.equal(await rows.nth(1).locator(".incoming-transfer-summary > strong").innerText(), "Unknown units");
+          assert.equal(
+            await rows.nth(1).locator(".incoming-transfer-summary > strong").innerText(),
+            "Unknown units",
+          );
           const beforeExpand = ledger.length;
           const retentionDisclosure = page.locator(".safe-activity-retention");
           if ((await retentionDisclosure.getAttribute("open")) === null)

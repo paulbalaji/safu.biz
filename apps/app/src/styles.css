@@ -173,9 +173,9 @@
   --sans: "Manrope", Arial, Helvetica, sans-serif;
   --display: "Space Grotesk", "Manrope", Arial, sans-serif;
   --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --radius-panel: 10px;
-  --radius-control: 6px;
-  --radius-chip: 4px;
+  --radius-panel: 2px;
+  --radius-control: 2px;
+  --radius-chip: 2px;
   /* Shared layout scale. Components use these instead of one-off literals. */
   --space-1: 4px;
   --space-2: 8px;
@@ -1090,7 +1090,7 @@ summary {
   position: absolute;
   inset: 7px 15px 12px 7px;
   padding: 13px;
-  border-radius: 9px;
+  border-radius: var(--radius-panel);
   transform: rotate(-5deg);
   box-shadow: 5px 5px 0 var(--illustration-shadow);
 }
@@ -1098,7 +1098,7 @@ summary {
   display: block;
   height: 100%;
   border: 1px solid var(--illustration-border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 .safe-door i {
   position: absolute;
