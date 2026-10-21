@@ -1359,10 +1359,10 @@ try {
             "Treasury sender",
           );
           assert.match(
-            await rows.nth(0).locator("strong").first().innerText(),
+            await rows.nth(0).locator(".incoming-transfer-summary > strong").innerText(),
             new RegExp(longSymbol),
           );
-          assert.equal(await rows.nth(1).locator("strong").first().innerText(), "Unknown units");
+          assert.equal(await rows.nth(1).locator(".incoming-transfer-summary > strong").innerText(), "Unknown units");
           const beforeExpand = ledger.length;
           const retentionDisclosure = page.locator(".safe-activity-retention");
           if ((await retentionDisclosure.getAttribute("open")) === null)
@@ -1398,7 +1398,7 @@ try {
         } else {
           await page.getByTestId("incoming-transfer-row").waitFor();
           const row = await page.getByTestId("incoming-transfer-row").innerText();
-          assert.match(row, /^1 ETH\nReceived from\s+0x2222…2222\n/);
+          assert.match(row, /^Received from\s+0x2222…2222\s+1 ETH\n/);
           assert.equal(
             await page
               .locator(".incoming-transfer-record details")

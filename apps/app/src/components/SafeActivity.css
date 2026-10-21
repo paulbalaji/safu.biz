@@ -353,7 +353,7 @@
 }
 .safe-activity-transactions .safe-activity-summary-toggle {
   grid-column: 2;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 100px 126px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 126px;
   align-items: center;
   gap: 2px var(--space-3);
   min-height: var(--target);
@@ -392,7 +392,15 @@
   overflow-wrap: anywhere;
 }
 .safe-activity-transactions .safe-activity-row-meta {
-  display: contents;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  grid-column: 3;
+  grid-row: 1 / span 3;
+}
+.safe-activity-call-signature {
+  display: block;
+  overflow-wrap: anywhere;
 }
 .safe-activity-transactions .safe-activity-candidates {
   grid-column: 1;
@@ -405,14 +413,6 @@
   font-size: var(--text-xs);
   line-height: var(--leading-normal);
   overflow-wrap: anywhere;
-}
-.safe-activity-transactions .safe-activity-time {
-  grid-column: 3;
-  grid-row: 1 / span 3;
-}
-.safe-activity-transactions .safe-activity-reported-status {
-  grid-column: 4;
-  grid-row: 1 / span 3;
 }
 .safe-activity-transactions .safe-activity-time .safe-activity-age {
   white-space: normal;
@@ -561,14 +561,12 @@
   .safe-activity-transactions .safe-activity-value {
     grid-row: 1 / span 2;
   }
-  .safe-activity-transactions .safe-activity-time {
-    grid-column: 1;
+  .safe-activity-transactions .safe-activity-row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    grid-column: 1 / -1;
     grid-row: 4;
-  }
-  .safe-activity-transactions .safe-activity-reported-status {
-    grid-column: 2;
-    grid-row: 3 / span 2;
-    text-align: right;
   }
 }
 @container (max-width: 440px) {

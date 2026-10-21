@@ -218,11 +218,7 @@
   }
 }
 
-/* Activity events read label, actor, time without mixing actor and heading. */
-.safe-activity-expanded .transaction-timeline-heading {
-  display: grid;
-  justify-items: start;
-}
+/* Labels and actor disclosures wrap only when their actual content needs it. */
 .safe-activity-expanded .transaction-timeline .transaction-timeline-heading > h3 {
   min-height: 24px;
 }

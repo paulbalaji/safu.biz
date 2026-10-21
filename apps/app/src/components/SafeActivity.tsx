@@ -17,7 +17,7 @@ import { activityScope, safeActivityRows, type SafeActivityAccount } from "../sa
 import { downloadJson } from "../proposals.js";
 import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
 import { useActivityEvidence, activityEvidenceKey } from "../use-activity-evidence.js";
-import { summarizeTransaction } from "../transaction-summary.js";
+import { summarizeTransaction, transactionCounterpartyLabel } from "../transaction-summary.js";
 import { useActivityDateNow } from "../use-activity-date-now.js";
 import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
 import { SafeActivityDetails, createActivityExplanationReader } from "./SafeActivityDetails.js";
@@ -166,7 +166,8 @@ function ScopedSafeActivity({
     layout === "transactions" && selectedHash === undefined && selectedIncoming === undefined;
   const [localKind, setSelectedKind] = useState<SafeImportQuery["kind"]>("pending");
   const selectedKind = routedKind ?? localKind;
-  const contacts = useContacts().forChain(scope.chainId);
+  const contactBook = useContacts();
+  const contacts = contactBook.forChain(scope.chainId);
   const [historyQueryDraft, setHistoryQueryDraft] = useState(selectedHistoryFilter?.query ?? "");
   const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
   const [historyFilterError, setHistoryFilterError] = useState<string>();
@@ -981,6 +982,7 @@ function ScopedSafeActivity({
                       row={transfer}
                       scope={scope}
                       currency={currency}
+                      layout={layout}
                       selected={selectedIncoming !== undefined}
                       onSelect={(reference, event) => {
                         if (
@@ -1025,12 +1027,13 @@ function ScopedSafeActivity({
                       expansion.hashes.has(row.proposal.safeTxHash)));
 
                 const summary = summaries.get(row.proposal.safeTxHash);
-                const compactRecipient =
-                  layout === "transactions" &&
-                  summary?.counterparty?.role === "recipient" &&
-                  summary.secondary === `To ${summary.counterparty.address}`
-                    ? summary.counterparty.address
+                const counterparty =
+                  layout === "transactions" && summary?.counterparty?.role !== "target"
+                    ? summary?.counterparty
                     : undefined;
+                const counterpartyContact = counterparty
+                  ? contactBook.resolve(scope.chainId, counterparty.address)
+                  : undefined;
                 const amountLabel = summary?.amount?.endsWith(" token base units")
                   ? "Token amount unavailable"
                   : (summary?.amount ??
@@ -1186,7 +1189,10 @@ function ScopedSafeActivity({
                         onClick={toggleDetails}
                         data-testid="toggle-activity-summary"
                         aria-describedby={
-                          summary?.secondaryCompact || compactRecipient
+                          (summary?.secondaryCompact &&
+                            (layout === "transactions" ||
+                              summary.counterparty?.role === "target")) ||
+                          counterparty
                             ? `${detailsId}-summary`
                             : undefined
                         }
@@ -1212,7 +1218,9 @@ function ScopedSafeActivity({
                               token={summary.assetIdentity.token}
                             />
                           ) : null}
-                          <span>{amountLabel ?? callSignature}</span>
+                          <span>
+                            {amountLabel ?? (layout === "transactions" ? undefined : callSignature)}
+                          </span>
                         </span>
                         <span className="safe-activity-kind tx-row-title">
                           {summary?.title ?? "Transaction"}
@@ -1225,30 +1233,43 @@ function ScopedSafeActivity({
                               : (summary?.secondary ?? row.proposal.transaction.to)
                           }
                         >
-                          {callSignature ? (
-                            <span>
-                              Target{" "}
-                              <AddressIdentity
-                                chainId={scope.chainId}
-                                address={row.proposal.transaction.to}
-                                compact
-                              />
-                            </span>
-                          ) : compactRecipient ? (
+                          {counterparty ? (
                             <>
                               <span aria-hidden="true">
-                                To{" "}
+                                {transactionCounterpartyLabel(counterparty)}{" "}
                                 <AddressIdentity
                                   chainId={scope.chainId}
-                                  address={compactRecipient}
+                                  address={counterparty.address}
+                                  compact
+                                />
+                                {summary?.secondaryCompact && <> · {summary.secondaryCompact}</>}
+                              </span>
+                              <span className="sr-only" id={`${detailsId}-summary`}>
+                                {transactionCounterpartyLabel(counterparty)}: {counterparty.address}
+                                {counterpartyContact &&
+                                  ` · Saved contact: ${counterpartyContact.name}`}
+                                {summary?.secondary && ` · ${summary.secondary}`}
+                              </span>
+                            </>
+                          ) : callSignature ? (
+                            <>
+                              {layout === "transactions" && (
+                                <span className="safe-activity-call-signature">
+                                  {callSignature}
+                                </span>
+                              )}
+                              <span>
+                                Target{" "}
+                                <AddressIdentity
+                                  chainId={scope.chainId}
+                                  address={row.proposal.transaction.to}
                                   compact
                                 />
                               </span>
-                              <span className="sr-only" id={`${detailsId}-summary`}>
-                                {summary?.secondary}
-                              </span>
                             </>
-                          ) : summary?.secondaryCompact ? (
+                          ) : summary?.secondaryCompact &&
+                            (layout === "transactions" ||
+                              summary.counterparty?.role === "target") ? (
                             <>
                               <span aria-hidden="true">{summary.secondaryCompact}</span>
                               <span className="sr-only" id={`${detailsId}-summary`}>
@@ -1262,11 +1283,13 @@ function ScopedSafeActivity({
                         </span>
                         {layout === "transactions" && (
                           <>
-                            <span className="safe-activity-row-meta">
+                            {kind === "pending" && (
                               <span className="safe-activity-candidates tx-row-meta">
                                 {row.approvalCandidates.length} approval{" "}
                                 {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
                               </span>
+                            )}
+                            <span className="safe-activity-row-meta">
                               <span className="safe-activity-time tx-row-meta">
                                 {sourceTime.kind === "unknown" ? (
                                   <span>

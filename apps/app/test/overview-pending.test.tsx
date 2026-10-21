@@ -407,3 +407,43 @@ describe("overview pending actions", () => {
     },
   );
 });
+
+describe("Overview counterparty labels", () => {
+  it.each([
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function transfer(address,uint256)"]),
+        functionName: "transfer",
+        args: [target, 7n],
+      }),
+      label: "Decoded to",
+    },
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function setApprovalForAll(address,bool)"]),
+        functionName: "setApprovalForAll",
+        args: [target, false],
+      }),
+      label: "Decoded operator",
+    },
+    {
+      data: encodeFunctionData({
+        abi: parseAbi(["function safeTransferFrom(address,address,uint256)"]),
+        functionName: "safeTransferFrom",
+        args: [safe, target, 9007199254740993n],
+      }),
+      label: "Decoded to",
+    },
+  ])(
+    "keeps $label consistent with the transaction row without changing proposal data",
+    ({ data, label }) => {
+      const pages = [page([7], "ok", null, { data })];
+      const before = JSON.stringify(pages);
+      const html = render(pages);
+      expect(html).toContain(`overview-counterparty-role">${label}`);
+      expect(html).toContain(`${label}: ${target}`);
+      expect(html).toContain("0x2222…2222");
+      expect(JSON.stringify(pages)).toBe(before);
+    },
+  );
+});

@@ -167,3 +167,87 @@
     grid-row: 1;
   }
 }
+
+/* Unified History uses the same nonce/direction, meaning, amount, time and toggle
+   tracks. Standalone incoming lists retain their dated amount-first summary. */
+.safe-activity-transactions .incoming-transfer-summary {
+  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.8fr) 126px var(--target);
+  margin-inline: 0;
+  padding: 0;
+}
+.safe-activity-transactions .incoming-transfer-direction {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.safe-activity-transactions .incoming-transfer-from {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  gap: 2px;
+}
+.safe-activity-transactions .incoming-transfer-from > span:first-child {
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.safe-activity-transactions .incoming-transfer-summary > strong {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  text-align: right;
+}
+.safe-activity-transactions .incoming-transfer-summary > strong > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  min-width: var(--target);
+  max-width: 100%;
+}
+.safe-activity-transactions .incoming-transfer-summary > time {
+  grid-column: 4;
+  grid-row: 1;
+}
+.safe-activity-transactions .incoming-transfer-chevron {
+  grid-column: 5;
+  grid-row: 1 / span 2;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--target);
+}
+@container (max-width: 800px) {
+  .safe-activity-transactions .incoming-transfer-summary {
+    grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.7fr) var(--target);
+  }
+  .safe-activity-transactions .incoming-transfer-summary > time {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+  .safe-activity-transactions .incoming-transfer-chevron {
+    grid-column: 4;
+  }
+}
+@container (max-width: 440px) {
+  .safe-activity-transactions .incoming-transfer-summary {
+    grid-template-columns: 44px minmax(0, 1fr) var(--target);
+  }
+  .safe-activity-transactions .incoming-transfer-summary > strong {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    text-align: left;
+  }
+  .safe-activity-transactions .incoming-transfer-summary > time {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .safe-activity-transactions .incoming-transfer-chevron {
+    grid-column: 3;
+    grid-row: 1 / span 3;
+    align-self: start;
+  }
+}

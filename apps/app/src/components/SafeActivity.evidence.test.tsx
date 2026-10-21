@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createProposal } from "@safu/core";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import { safeTransferActivityReferenceSchema } from "@safu/core/safe-transfer-activity";
-import { zeroAddress } from "viem";
+import { encodeFunctionData, parseAbi, toFunctionSelector, zeroAddress } from "viem";
+import { functionSignaturesSchema } from "@safu/core";
+import { activityEvidenceKey } from "../use-activity-evidence.js";
 import type { ComponentProps } from "react";
 import type { ActivityEvidenceInput } from "../use-activity-evidence.js";
 import { SafeActivity } from "./SafeActivity.js";
@@ -139,4 +141,73 @@ describe("visible Activity selector consumers", () => {
   ])("does not start optional work when its consumer is blocked: %j", (extra) => {
     expect(render(extra).input.active).toBe(false);
   });
+});
+
+describe("History summary hierarchy", () => {
+  it("keeps reported outcomes visible without repeating imported approval counts in collapsed rows", () => {
+    const { html } = render();
+    const historyRows = [...html.matchAll(/<li[^>]*data-kind="history"[^>]*>([\s\S]*?)<\/li>/g)];
+    expect(historyRows).toHaveLength(2);
+    for (const historyRow of historyRows)
+      expect(historyRow[1]).not.toContain('class="safe-activity-candidates tx-row-meta"');
+    expect(html).toContain("Reported execution");
+    expect(html).toContain("not a checked receipt, asset effect or finality proof");
+    expect(html).not.toContain("verified signatures");
+  });
+
+  it.each(["0", "1000000000000000000"])(
+    "keeps a decoded method beside its target and native value %s in the amount lane",
+    (value) => {
+      const signature = "recordMessage(bytes)";
+      const abi = parseAbi(["function recordMessage(bytes message)"]);
+      const sourcePage = page("history", "1");
+      const sourceRow = sourcePage.rows[0];
+      if (!sourceRow) throw new Error("Missing synthetic row");
+      const proposal = createProposal({
+        ...scope,
+        transaction: {
+          ...sourceRow.proposal.transaction,
+          value,
+          data: encodeFunctionData({ abi, functionName: "recordMessage", args: ["0x1234"] }),
+        },
+      });
+      sourcePage.rows = [{ ...sourceRow, proposal }];
+      capture.mockReturnValueOnce({
+        evidence: new Map([
+          [
+            activityEvidenceKey(proposal),
+            {
+              kind: "directory",
+              evidence: functionSignaturesSchema.parse({
+                schemaVersion: "safu.function-signatures.v1",
+                selector: toFunctionSelector(signature),
+                source: "4byte.directory",
+                retrievedAt: "2026-10-17T00:00:00Z",
+                complete: true,
+                signatures: [{ signature, sourceRecordId: "1" }],
+              }),
+            },
+          ],
+        ]),
+        status: new Map(),
+        recover: () => {},
+      });
+      const { html } = render({
+        account: { ...scope, pages: [sourcePage] },
+        currency: { chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 },
+      });
+      const amountLane =
+        /class="safe-activity-value tx-row-amount"[^>]*>([\s\S]*?)<span class="safe-activity-kind/.exec(
+          html,
+        )?.[1];
+      expect(amountLane).toBeDefined();
+      expect(amountLane).not.toContain(signature);
+      expect(html).toContain(`<span class="safe-activity-call-signature">${signature}</span>`);
+      expect(html).toContain("recordMessage");
+      expect(html).toContain(target);
+      expect(html).not.toContain("verified signatures");
+      if (value !== "0") expect(amountLane).toContain("1 ETH");
+      expect(sourcePage.rows[0]?.proposal.transaction.data).toBe(proposal.transaction.data);
+    },
+  );
 });

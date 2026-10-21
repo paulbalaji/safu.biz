@@ -7,7 +7,9 @@ import {
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { numberToHex, zeroAddress, type Address } from "viem";
+import { encodeFunctionData, numberToHex, parseAbi, zeroAddress, type Address } from "viem";
+import { ContactsProvider } from "../src/contacts-context.js";
+import type { Contact } from "../src/contacts.js";
 import {
   loadSafeActivity,
   captureActivityGeneration,
@@ -1373,4 +1375,169 @@ describe("Transaction summary hierarchy", () => {
       expect(html).toContain("Review checks signatures and fresh Safe state");
     },
   );
+});
+
+describe("label-first transaction counterparties", () => {
+  const recipient: Address = "0x3333333333333333333333333333333333333333";
+  const tokenId = 9007199254740993n;
+  const maximum = (1n << 256n) - 1n;
+  const tokenAbi = parseAbi([
+    "function approve(address,uint256)",
+    "function transferFrom(address,address,uint256)",
+    "function setApprovalForAll(address,bool)",
+    "function safeTransferFrom(address,address,uint256)",
+    "function safeTransferFrom(address,address,uint256,uint256,bytes)",
+    "function safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)",
+  ]);
+  function renderCounterparty(
+    data: `0x${string}`,
+    contacts: Contact[] = [],
+    kind: "pending" | "history" = "pending",
+    layout: "transactions" | "embedded" = "transactions",
+  ) {
+    const record = row({}, "0", data);
+    record.source.isExecuted = kind === "history";
+    record.source.isSuccessful = kind === "history" ? false : null;
+    const before = JSON.stringify(record);
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: () => JSON.stringify({ schemaVersion: "safu.contacts.v1", contacts }),
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ContactsProvider>
+        <SafeActivity
+          layout={layout}
+          selectedKind={kind}
+          scope={{ chainId: 1, safe }}
+          account={{ chainId: 1, safe, pages: [page({ kind, rows: [record] })] }}
+          busy={false}
+          paused={false}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+        />
+      </ContactsProvider>,
+    );
+    expect(JSON.stringify(record)).toBe(before);
+    return html;
+  }
+  it.each([
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "approve",
+        args: [recipient, maximum],
+      }),
+      label: "Approval to",
+      quantity: `${maximum} units or token ID`,
+    },
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "transferFrom",
+        args: [safe, recipient, tokenId],
+      }),
+      label: "Decoded to",
+      quantity: `${tokenId} units or token ID`,
+    },
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "setApprovalForAll",
+        args: [recipient, true],
+      }),
+      label: "Decoded operator",
+      quantity: "Enable operator",
+    },
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "setApprovalForAll",
+        args: [recipient, false],
+      }),
+      label: "Decoded operator",
+      quantity: "Revoke operator",
+    },
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "safeTransferFrom",
+        args: [safe, recipient, tokenId],
+      }),
+      label: "Decoded to",
+      quantity: `Token #${tokenId}`,
+    },
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "safeTransferFrom",
+        args: [safe, recipient, tokenId, 11n, "0x"],
+      }),
+      label: "Decoded to",
+      quantity: `11 units of #${tokenId}`,
+    },
+    {
+      data: encodeFunctionData({
+        abi: tokenAbi,
+        functionName: "safeBatchTransferFrom",
+        args: [safe, recipient, [tokenId, 7n], [11n, 19n], "0x"],
+      }),
+      label: "Decoded to",
+      quantity: "2 token IDs",
+    },
+  ])(
+    "keeps $label and $quantity visible, exact and distinct from verified approvals",
+    ({ data, label, quantity }) => {
+      const fetcher = vi.spyOn(globalThis, "fetch");
+      const html = renderCounterparty(data);
+      const targetStart = html.indexOf('class="safe-activity-target"');
+      const visible = html.slice(
+        html.indexOf(">", targetStart) + 1,
+        html.indexOf('<span class="sr-only"', targetStart),
+      );
+      expect(visible).toContain(label);
+      expect(visible).toContain("0x3333…3333");
+      expect(visible).not.toContain(recipient);
+      expect(html).toContain(quantity);
+      if (!quantity.endsWith("operator")) expect(visible).toContain(quantity);
+      expect(html).toContain(`${label}: ${recipient}`);
+      expect(html).toContain("0 approval candidates");
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+  it("binds advisory names to the chain without replacing the canonical recipient or reported outcome", () => {
+    const data = encodeFunctionData({
+      abi: tokenAbi,
+      functionName: "approve",
+      args: [recipient, 7n],
+    });
+    const contacts: Contact[] = [
+      { chainId: 10, address: recipient, name: "Other chain" },
+      { chainId: 1, address: other, name: "Other address" },
+      { chainId: 1, address: recipient, name: "Treasury <advisory>" },
+    ];
+    const html = renderCounterparty(data, contacts, "history");
+    expect(html).toContain("Treasury &lt;advisory&gt;");
+    expect(html).toContain("Saved contact: Treasury &lt;advisory&gt;");
+    expect(html).toContain(`${recipient} · Saved contact:`);
+    expect(html).toContain("7 units or token ID");
+    expect(html).toContain("Reported failure");
+    expect(html).not.toContain("Other chain");
+    expect(html).not.toContain("Other address");
+    const unmatched = renderCounterparty(data, contacts.slice(0, 2));
+    expect(unmatched).not.toContain("contact-provenance");
+    expect(unmatched).toContain("0x3333…3333");
+  });
+  it("retains the existing full secondary in the embedded consumer", () => {
+    const data = encodeFunctionData({
+      abi: tokenAbi,
+      functionName: "approve",
+      args: [recipient, 7n],
+    });
+    const html = renderCounterparty(data, [], "pending", "embedded");
+    expect(html).toContain(`7 units or token ID · ${recipient}`);
+    expect(html).not.toContain(`Approval to: ${recipient}`);
+  });
 });
