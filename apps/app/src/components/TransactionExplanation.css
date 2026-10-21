@@ -376,6 +376,5 @@
   }
   .activity-explanation .explanation-meaning-grid > .facts + .facts {
     padding-left: var(--space-3);
-    border-left: 1px solid var(--border-subtle);
   }
 }

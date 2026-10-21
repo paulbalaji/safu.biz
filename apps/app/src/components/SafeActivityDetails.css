@@ -90,7 +90,6 @@
     grid-area: audit;
     align-self: stretch;
     border-top: 0;
-    border-left: 1px solid var(--border-subtle);
   }
   .safe-activity-details.has-audit:has(> .safe-activity-transaction-data[open]) {
     grid-template-areas: "meaning audit" "raw raw";

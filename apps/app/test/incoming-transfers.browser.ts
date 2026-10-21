@@ -833,10 +833,17 @@ try {
             await page.getByTestId("safe-activity-history").innerText(),
             /Execution date unavailable/,
           );
+          const incomingCoverageDisclosure = page.locator(".safe-activity-retention");
+          const incomingCoverageWasOpen =
+            (await incomingCoverageDisclosure.getAttribute("open")) !== null;
+          if (!incomingCoverageWasOpen)
+            await incomingCoverageDisclosure.locator(":scope > summary").click();
           assert.match(
             await page.locator(".incoming-transfers-status").innerText(),
             /Partial source page/,
           );
+          if (!incomingCoverageWasOpen)
+            await incomingCoverageDisclosure.locator(":scope > summary").click();
           const before = ledger.length;
           assert.equal(before, 6);
           assert.equal(await page.getByTestId("history-filter").count(), 0);
@@ -949,10 +956,16 @@ try {
             1,
           );
           assert.match(await filter.innerText(), /Showing 1 of 6 observed records/);
+          const filteredCoverageWasOpen =
+            (await incomingCoverageDisclosure.getAttribute("open")) !== null;
+          if (!filteredCoverageWasOpen)
+            await incomingCoverageDisclosure.locator(":scope > summary").click();
           assert.match(
             await page.locator(".incoming-transfers-status").innerText(),
             /Partial source page/,
           );
+          if (!filteredCoverageWasOpen)
+            await incomingCoverageDisclosure.locator(":scope > summary").click();
           assert.equal(ledger.length, before, "History filters make no API request");
           await page.goBack();
           await page.waitForURL(origin + `${base}/transactions/history`);
