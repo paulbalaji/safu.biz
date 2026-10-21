@@ -9,10 +9,13 @@ Detailed implementation evidence and public-chain limits live in [STATE](STATE.m
 The [complete route/workflow comparison](safe-route-parity/README.md) covers all
 66 released Safe page files and separately lists two unreleased additions. Its
 three chapters map differences and acceptance cases to this backlog; it is source
-research, not hosted-UI or all-feature acceptance. Immediate presentation work is
-small-size account-icon distinction, pending amount layout and measured expanded-
-detail spacing. Native coordination/compatibility, security and cost gates remain
-ahead of broader feature expansion. Existing pending items keep their scope.
+research, not hosted-UI or all-feature acceptance. PR #146/#147 delivered larger
+seeded account glyphs, pending amount layout and measured expanded-detail seams.
+Both engines passed the installed rendering check with synthetic APIs; real
+production holdings, every icon pair and full route parity remain unqualified.
+Pending-preview age/coverage is the next presentation slice. Native coordination/
+compatibility, security and cost gates remain ahead of broader feature expansion.
+Existing pending items keep their scope.
 
 ## Current backend priorities
 
@@ -70,20 +73,27 @@ production-completion claim.
 
 ## Findings from the current route audit
 
-- [ ] Preserve truthful portfolio coverage when visit-hidden discovery suggestions
-      are excluded. At the audited baseline, hiding the sole positive holding can
-      leave a completed-discovery `$0.00` with no exclusion warning. Keep existing
-      read/privacy budgets and explicitly disclose excluded assets; qualify zero,
-      positive partial, tracked/hidden overlap and scope-switch cases.
+- [x] Preserve truthful portfolio coverage when visit-hidden discovery suggestions
+      are excluded. PR #146 replaced the audited false `$0.00` with unavailable or
+      partial coverage and an excluded-asset count. Paired local and installed-App
+      synthetic flows cover zero, positive partial, tracked/hidden overlap and
+      scope switching with exact request-count parity. All sixteen PR/main checks
+      passed; the PR #147 combined rollout preserved exact assets, settings and
+      retained data. This does not establish real production portfolio completeness.
 - [ ] Show age and coverage of imported pending previews, including empty and
       truncated snapshots and failed refresh after a successful empty capture.
       Counts remain observed rows, not a complete pending index. Preserve source
-      pages, refusal evidence and zero additional automatic reads.
-- [ ] Recover from interrupted native-store initialization within the same
-      controller. A failed rate-table creation must not publish a partially
-      initialized cached store. Qualify first refusal, next successful attempt,
-      retained canonical tables and unchanged auth/rate/RPC behavior. The native
-      feature remains disabled; this is availability, not an authorization bypass.
+      pages, refusal evidence and zero additional automatic reads. Local source and
+      actual-App qualification passed: same-tab failure commits in 108–109 ms with
+      no new requests or source-page changes, plus empty/truncated/mixed/future and
+      combined switch/reset cases. Protected CI, merge and rollout remain open.
+- [x] Recover from interrupted native-store initialization within the same
+      controller. PR #145 delays cache publication until rate-table creation
+      succeeds. A real local SQLite regression changes first/next attempts from
+      503/503 to 503/200 with unchanged canonical tables and zero RPC/alarms.
+      All sixteen PR/main checks passed; the code shipped with the PR #147 App
+      rollout. The native feature remains disabled. This is availability correction,
+      not native activation, platform fault injection or an authorization bypass.
 
 ## Scheduled after the next major milestone
 
