@@ -453,7 +453,7 @@ describe("active preview count from observed Safe nonce", () => {
     const first = page([6, 7]);
     const other = page([7], "ok", undefined, { value: "2" });
     const markup = render([first, { ...other, offset: 2 }]);
-    expect(markup).toContain('class="badge badge-mono">2</span>');
+    expect(markup).toContain('class="badge badge-numeric">2</span>');
     expect(markup).not.toContain(`/transactions/${first.rows[0]?.proposal.safeTxHash}`);
     expect(markup).toContain(`/transactions/${first.rows[1]?.proposal.safeTxHash}`);
     expect(markup).toContain(`/transactions/${other.rows[0]?.proposal.safeTxHash}`);
@@ -465,7 +465,7 @@ it("does not keep a withdrawn current-nonce proposal active after a complete fil
   const before = JSON.stringify(original);
   const empty = { ...page([]), nonceFloor: "7", retrievedAt: "2026-10-18T00:00:00Z" };
   const html = render([original, empty]);
-  expect(html).toContain('class="badge badge-mono">0</span>');
+  expect(html).toContain('class="badge badge-numeric">0</span>');
   expect(html).not.toContain(`/transactions/${original.rows[0]?.proposal.safeTxHash}`);
   expect(html).toContain("Partial source import");
   expect(JSON.stringify(original)).toBe(before);
