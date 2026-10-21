@@ -34,6 +34,11 @@ production-completion claim.
       actual serialized requests, statuses, errors, filters, pagination and next-nonce
       behavior. Partial imports cannot stand in for complete pending/history data;
       native APIs and compatibility routes share one domain implementation.
+      The [configured native profile](native-coordination.md) is implemented but
+      disabled. Local internal-body/restart/cleanup and maximum-calldata/current-owner
+      admission controls passed. Original external upload timing, client-disconnect
+      propagation, full-store/retained-confirmation cost, billed CPU, production
+      resource/activation and actual compatibility-consumer gates remain open.
 
 - [ ] Extend the existing import-job/capture owner with versioned optional
       enrichment and explicit reanalysis. Preserve original source and canonical
