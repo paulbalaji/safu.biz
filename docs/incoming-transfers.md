@@ -23,8 +23,9 @@ discards late results. Clearing automatic imports suppresses incoming reads too;
 the existing explicit resume control restores eligibility.
 
 A tab-memory cache holds at most 32 account scopes. Successful observations remain
-fresh for fifteen minutes. The next eligible entry or foreground event can refresh
-an older observation; there is no polling timer. Concurrent observers share work,
+fresh for sixty seconds. The selected foreground History view checks again sixty
+seconds after its previous cycle settles, and on eligible focus/entry events.
+Hidden, paused and inactive views stop those checks. Concurrent observers share work,
 and the final observer leaving cancels it. Structured source failures and responses
 with omitted records retain previous successful rows, marked stale, with a one-minute
 cooldown. A clean bounded page with more source records remains a valid observation.

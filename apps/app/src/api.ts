@@ -286,19 +286,23 @@ export const api = {
   refreshPendingPage: async (
     scope: { chainId: number; safe: SafeImportQuery["safe"] },
     signal: AbortSignal,
+    kind: SafeImportQuery["kind"] = "pending",
+    nonceFloor?: string,
   ) => {
     if (!importModeKnown) throw new AppError("Wait for the import source configuration.");
-    if (backgroundImports) return refreshPendingPage(scope, signal);
-    const query = safeImportQuerySchema.parse({ ...scope, kind: "pending", offset: 0 });
+    if (backgroundImports) return refreshPendingPage(scope, signal, kind, nonceFloor);
+    if (nonceFloor !== undefined)
+      throw new AppError("Nonce-filtered refresh requires background imports.");
+    const query = safeImportQuerySchema.parse({ ...scope, kind, offset: 0 });
     const page = await request(
-      `/api/safe-import?${new URLSearchParams({ chainId: String(query.chainId), safe: query.safe, kind: "pending", offset: "0" })}`,
+      `/api/safe-import?${new URLSearchParams({ chainId: String(query.chainId), safe: query.safe, kind, offset: "0" })}`,
       safeImportPageSchema,
       signal,
     );
     if (
       page.chainId !== query.chainId ||
       page.safe !== query.safe ||
-      page.kind !== "pending" ||
+      page.kind !== kind ||
       page.offset !== 0
     )
       throw new AppError("The imported transactions do not match this Safe or requested page.");

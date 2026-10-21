@@ -95,6 +95,9 @@ it("binds a typed explanation to the requested Safe/hash and availability", () =
 it("accepts only the exact one-page refresh purpose without weakening ordinary job scope", () => {
   expect(importJobCreateSchema.parse(scope)).toEqual(scope);
   expect(
+    importJobCreateSchema.parse({ ...scope, purpose: "visible-history-refresh" }).purpose,
+  ).toBe("visible-history-refresh");
+  expect(
     importJobCreateSchema.parse({ ...scope, purpose: "visible-pending-refresh" }).purpose,
   ).toBe("visible-pending-refresh");
   expect(
@@ -132,4 +135,44 @@ it("binds an incoming transfer page to the exact job scope", () => {
     importJobTransferResponseSchema.safeParse({ ...status, page: { ...page, chainId: 10 } })
       .success,
   ).toBe(false);
+});
+
+it("keeps nonce-floor precision and confines filtered evidence to pending page zero", () => {
+  const floors = ["0", "9007199254740993", ((1n << 256n) - 1n).toString()];
+  for (const nonceFloor of floors) {
+    const input = { ...scope, purpose: "visible-pending-refresh", nonceFloor };
+    expect(importJobCreateSchema.parse(JSON.parse(JSON.stringify(input)))).toEqual(input);
+    for (const purpose of [undefined, "visible-history-refresh", "visible-incoming-transfers"])
+      expect(importJobCreateSchema.safeParse({ ...scope, purpose, nonceFloor }).success).toBe(
+        false,
+      );
+    for (const kind of ["pending", "history"])
+      for (let offset = 0; offset <= 18; offset += 2) {
+        const page = {
+          schemaVersion: "safu.safe-import.v1",
+          ...scope,
+          kind,
+          offset,
+          nonceFloor,
+          source: "safe-transaction-service",
+          retrievedAt: status.expiresAt,
+          status: "ok",
+          coverage: "source-page",
+          rows: [],
+          examined: 0,
+          rejected: 0,
+          duplicates: 0,
+          nextOffset: null,
+          hasMore: false,
+        };
+        expect(importJobPageResponseSchema.safeParse({ ...status, page }).success).toBe(
+          kind === "pending" && offset === 0,
+        );
+      }
+  }
+  for (const nonceFloor of ["01", "-1", (1n << 256n).toString(), 3, null])
+    expect(
+      importJobCreateSchema.safeParse({ ...scope, purpose: "visible-pending-refresh", nonceFloor })
+        .success,
+    ).toBe(false);
 });

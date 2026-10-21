@@ -1,6 +1,10 @@
 import { useReviewNestedEvidence } from "./use-activity-evidence.js";
 import type { SafeTransferActivityReference } from "@safu/core/safe-transfer-activity";
-import { VisibleQueueRefresh } from "./visible-queue-refresh.js";
+import {
+  VisibleQueueRefresh,
+  watchVisibleActivity,
+  acceptsActivityState,
+} from "./visible-queue-refresh.js";
 import {
   useCallback,
   useEffect,
@@ -138,6 +142,8 @@ import {
   activityScope,
   loadSafeActivity,
   safeActivityRows,
+  isActivePending,
+  activityPage,
   saveSafeActivityPage,
   removeSafeActivity,
   readSafeActivityPages,
@@ -353,6 +359,8 @@ export function App() {
   const [chainId, setChainId] = useState("");
   const [address, setAddress] = useState("");
   const [safe, setSafe] = useState<SafeStateSnapshot>();
+  const safeDisplayRef = useRef(safe);
+  safeDisplayRef.current = safe;
   const [accountDisplayScope, setAccountDisplayScope] = useState<AccountDisplayScope | undefined>(
     () => {
       const route = parseRoute(`${location.pathname}${location.search}${location.hash}`);
@@ -533,6 +541,11 @@ export function App() {
   const visibleQueueRefresh = useMemo(() => new VisibleQueueRefresh(), []);
   const [pendingPreviewFailure, setPendingPreviewFailure] = useState<PendingPreviewFailure>();
   const visibleQueueControl = useRef<AbortController | undefined>(undefined);
+  const [activityRefreshNote, setActivityRefreshNote] = useState<{ scope: string; text: string }>();
+  const [activityRefreshCheck, setActivityRefreshCheck] = useState<{
+    kind: SafeImportQuery["kind"];
+    at: number;
+  }>();
   const activityOpening = useRef<{ scope: string; token: number; retained?: boolean } | undefined>(
     undefined,
   );
@@ -3910,79 +3923,127 @@ export function App() {
       safePickerOpen ||
       !(
         accountSection === "overview" ||
-        (accountSection === "transactions" && transactionKind === "pending" && !transactionHash)
+        (accountSection === "transactions" && !transactionHash && !incomingReference)
       )
     )
       return;
-    const control = new AbortController();
-    visibleQueueControl.current = control;
-    const previewAccount = activityAccountsRef.current.find(
-      (account) => activityScope(account) === activityScope(safe),
-    );
-    const previewPage = previewAccount?.pages.find(
-      (page) => page.kind === "pending" && page.offset === 0,
-    );
-    void visibleQueueRefresh
-      .run(safe, {
-        signal: control.signal,
-        known: api.knownPendingPage,
-        acquire: api.refreshPendingPage,
-      })
-      .then((outcome) => {
-        if (control.signal.aborted || visibleQueueControl.current !== control || !outcome) return;
-        if (outcome.kind === "failure") {
-          const { failure } = outcome;
-          if (
-            !previewPage ||
-            activityAccountsRef.current.find(
-              (account) => activityScope(account) === activityScope(safe),
-            ) !== previewAccount ||
-            JSON.stringify(previewPage) !== failure.basePage
-          )
+    const lifetime = new AbortController();
+    const selectedScopeRevision = scopeRevision.current;
+    const refresh = async () => {
+      if (lifetime.signal.aborted || visibleQueueControl.current) return;
+      const control = new AbortController();
+      const signal = AbortSignal.any([lifetime.signal, control.signal, AbortSignal.timeout(30000)]);
+      visibleQueueControl.current = control;
+      let observed = false;
+      let nonceFloor: string | undefined;
+      const note = (text: string) => setActivityRefreshNote({ scope: activityScope(safe), text });
+      try {
+        const cycleFence = await captureSafeActivityFence(safe, { signal });
+        const observe = async (operationSignal: AbortSignal) => {
+          if (observed) return nonceFloor;
+          observed = true;
+          let current: SafeStateSnapshot;
+          try {
+            current = await api.safe(safe.chainId, safe.safe, operationSignal);
+          } catch {
+            operationSignal.throwIfAborted();
+            note(
+              "Current Safe state could not be refreshed. The last checked nonce is still shown.",
+            );
             return;
-          // Retain only fixed display metadata and the already displayed parsed page.
-          // Neither the store memo nor token/evidence generations are invalidated.
-          setPendingPreviewFailure({
-            chainId: failure.chainId,
-            safe: failure.safe,
-            generation: failure.generation,
-            scopeEpoch: failure.scopeEpoch,
-            checkedAt: failure.checkedAt,
-            outcome: failure.outcome,
-            page: previewPage,
+          }
+          operationSignal.throwIfAborted();
+          await checkSafeActivityFence(safe, cycleFence, { signal: operationSignal });
+          if (
+            selectedScopeRevision !== scopeRevision.current ||
+            !acceptsActivityState(safeDisplayRef.current, current)
+          )
+            throw new AppError(
+              "The Safe observation no longer matches the displayed account state.",
+            );
+          safeDisplayRef.current = current;
+          setSafe(current);
+          setActivityRefreshNote(undefined);
+          nonceFloor = api.backgroundImportsAvailable() ? current.nonce : undefined;
+          return nonceFloor;
+        };
+        // One selected account only; shared page locks and admission serialize source work.
+        await (["pending", "history"] as const).reduce<Promise<boolean>>(async (previous, kind) => {
+          if (!(await previous)) return false;
+          signal.throwIfAborted();
+          await checkSafeActivityFence(safe, cycleFence, { signal });
+          const previewAccount = activityAccountsRef.current.find(
+            (account) => activityScope(account) === activityScope(safe),
+          );
+          const previewPage = activityPage(
+            { accounts: previewAccount ? [previewAccount] : [] },
+            safe,
+            kind,
+          );
+          const outcome = await visibleQueueRefresh.run(safe, {
+            signal,
+            kind,
+            recurrent: true,
+            onAdmitted: observe,
+            known: kind === "pending" ? api.knownPendingPage : async () => undefined,
+            acquire: (scope, operationSignal, floor) =>
+              api.refreshPendingPage(scope, operationSignal, kind, floor),
           });
-          return;
-        }
-        const { result } = outcome;
-
-        if (result.discarded) return;
-        setPendingPreviewFailure(undefined);
-        rememberActivityAccounts(result.accounts);
-        rememberActivityRetention(
-          result.transient,
-          result.warning !== undefined &&
-            result.transient?.status === "ok" &&
-            result.transient.rows.length > 0,
-        );
-        if (result.warning) setActivityWarning(result.warning);
-      })
-      .catch((failure: unknown) => {
+          if (signal.aborted || visibleQueueControl.current !== control) return false;
+          if (!outcome) return true;
+          if (outcome.kind === "failure") {
+            setActivityRefreshCheck({ kind, at: outcome.failure.checkedAt });
+            if (kind === "history") return true;
+            const { failure } = outcome;
+            if (
+              !previewPage ||
+              activityAccountsRef.current.find(
+                (account) => activityScope(account) === activityScope(safe),
+              ) !== previewAccount ||
+              JSON.stringify(previewPage) !== failure.basePage
+            )
+              return true;
+            setPendingPreviewFailure({
+              chainId: failure.chainId,
+              safe: failure.safe,
+              generation: failure.generation,
+              scopeEpoch: failure.scopeEpoch,
+              checkedAt: failure.checkedAt,
+              outcome: failure.outcome,
+              page: previewPage,
+            });
+            return true;
+          }
+          const { result } = outcome;
+          if (result.discarded) return false;
+          if (kind === "pending") setPendingPreviewFailure(undefined);
+          rememberActivityAccounts(result.accounts);
+          rememberActivityRetention(
+            result.transient,
+            result.warning !== undefined &&
+              result.transient?.status === "ok" &&
+              result.transient.rows.length > 0,
+          );
+          if (result.warning) setActivityWarning(result.warning);
+          if (result.warning || result.transient) return false;
+          return true;
+        }, Promise.resolve(true));
+      } catch (failure: unknown) {
         if (
-          control.signal.aborted ||
+          signal.aborted ||
           visibleQueueControl.current !== control ||
           (failure instanceof ActivityStorageError && failure.kind === "generation")
         )
           return;
-        // Operational source failures are explicit results. Unexpected storage
-        // or consumer failures receive a closed message, never a raw reason.
-        setActivityMessage(
-          "Queue refresh status could not be updated. Saved snapshots are unchanged.",
+        note(
+          "Automatic refresh did not finish. Source pages retain their individual observation times.",
         );
-      })
-      .finally(() => {
+      } finally {
         if (visibleQueueControl.current === control) visibleQueueControl.current = undefined;
-      });
-    return () => control.abort();
+      }
+    };
+    watchVisibleActivity(refresh, lifetime.signal, window);
+    return () => lifetime.abort();
   }, [
     safe?.chainId,
     safe?.safe,
@@ -4001,10 +4062,11 @@ export function App() {
     receiveOpen,
     safePickerOpen,
     visibleQueueRefresh,
+    incomingReference,
   ]);
   const currentActivityStore = useMemo(
     () => loadSafeActivity(),
-    [activityAccounts, activityQueue, activityUnreadable, savedSafes],
+    [activityAccounts, activityQueue, activityUnreadable, savedSafes, activityRefreshCheck],
   );
   useEffect(() => {
     if (sendAgainPrefill && !hasCurrentSendAgainSource(sendAgainPrefill)) {
@@ -4097,8 +4159,11 @@ export function App() {
       incomingReference,
     ],
   );
+  const currentPendingHead = safe ? activityPage(currentActivityStore, safe, "pending") : undefined;
   const importedPendingCount = currentActivityAccount
-    ? safeActivityRows(currentActivityAccount).filter(({ page }) => page.kind === "pending").length
+    ? safeActivityRows(currentActivityAccount).filter((item) =>
+        isActivePending(item, safe?.nonce, currentPendingHead),
+      ).length
     : 0;
   const currentActivityState = safe
     ? safeActivityScopeState(currentActivityStore, safe)
@@ -5800,6 +5865,12 @@ export function App() {
                           retainedLookup.key === exactRetainedKey)) && (
                         <SafeActivity
                           layout="transactions"
+                          refreshState={currentActivityState}
+                          refreshNote={
+                            activityRefreshNote?.scope === activityScope(accountSafe)
+                              ? activityRefreshNote.text
+                              : undefined
+                          }
                           active={accountSection === "transactions" && !retainedFirst}
                           automaticEvidence={
                             foreground &&

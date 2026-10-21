@@ -73,9 +73,15 @@ There is no public RPC fallback.
 
 ## Independent recovery
 
-The Safe index is an import-time source. Opening an account does not continually
-refresh retained index pages. Scroll continuation reads the finite job's next page;
-Clear suppresses automatic importing until the user explicitly resumes it.
+Ordinary jobs remain immutable captures. A selected foreground Overview or
+transaction list separately refreshes pending and History heads through bounded,
+disposable one-page jobs. Pending can carry an explicit observed-nonce floor;
+History cannot. Filtered offsets never enter ordinary continuation, and the
+original capture and its capability are preserved. See
+[selected-account synchronization](visible-queue-refresh.md) for cadence, refusal
+cooldowns, query identities and remaining qualification gates. Scroll continuation
+reads the ordinary job's next page. Clear suppresses automatic importing until
+the user explicitly resumes it.
 Canonical files, CLI inspection, exact-receipt recovery and onchain publication
 reconstruction remain independent paths. A source outage does not remove saved
 Safe aliases or make already retained transaction bytes unavailable.

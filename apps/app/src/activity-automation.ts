@@ -6,6 +6,7 @@ import {
 import { AppError } from "./api.js";
 import {
   activityScope,
+  activityPage,
   safeActivityScopeState,
   type ActivityFence,
   type SafeActivityResult,
@@ -180,6 +181,9 @@ export function automaticContinuationQuery(
   )
     return undefined;
   const pages = account.pages.filter((page) => page.kind === kind);
+  // A filtered head's offset belongs to its nonce-filtered source window, not the ordinary job.
+  if (activityPage({ accounts: [account] }, scope, kind)?.nonceFloor !== undefined)
+    return undefined;
   if (
     pages.length === 0 ||
     pages.length >= SAFE_IMPORT_LIMITS.pages ||

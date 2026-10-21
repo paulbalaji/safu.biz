@@ -22,6 +22,7 @@ import {
   saveSafeActivityPage,
   removeSafeActivity,
   safeActivityRows,
+  isActivePending,
   SAFE_ACTIVITY_KEY,
   MAX_SAFE_ACTIVITY_BYTES,
   captureSafeActivityFence,
@@ -1541,3 +1542,230 @@ describe("label-first transaction counterparties", () => {
     expect(html).not.toContain(`Approval to: ${recipient}`);
   });
 });
+
+describe("observed-nonce active Queue", () => {
+  it("excludes consumed-nonce competitors without suppressing different hashes at the current nonce", () => {
+    const old = row({}, "1");
+    const current = {
+      ...row({}, "2"),
+      proposal: createProposal({
+        chainId: 1,
+        safe,
+        transaction: { ...row().proposal.transaction, nonce: "8" },
+      }),
+    };
+    const competitor = {
+      ...current,
+      proposal: createProposal({
+        chainId: 1,
+        safe,
+        transaction: { ...current.proposal.transaction, value: "3" },
+      }),
+    };
+    const executedCompetitor = {
+      ...old,
+      proposal: createProposal({
+        chainId: 1,
+        safe,
+        transaction: { ...old.proposal.transaction, value: "9" },
+      }),
+      source: { ...old.source, isExecuted: true },
+    };
+    const account = {
+      chainId: 1,
+      safe,
+      pages: [
+        page({ rows: [old, current] }),
+        page({ offset: 2, rows: [competitor] }),
+        page({ kind: "history", rows: [executedCompetitor], retrievedAt: "2026-10-17T00:00:00Z" }),
+      ],
+    };
+    const exact = JSON.stringify(account);
+    expect(
+      safeActivityRows(account)
+        .filter((item) => isActivePending(item, "8"))
+        .map(({ row: record }) => record.proposal.safeTxHash),
+    ).toEqual([current.proposal.safeTxHash, competitor.proposal.safeTxHash]);
+    expect(JSON.stringify(account)).toBe(exact);
+    const properties = {
+      scope: { chainId: 1, safe },
+      account,
+      currentNonce: "8",
+      busy: false,
+      paused: false,
+      onReview() {},
+      onContinue() {},
+      onClear() {},
+      onExportTransient() {},
+    };
+    const list = renderToStaticMarkup(
+      <SafeActivity {...properties} layout="transactions" selectedKind="pending" />,
+    );
+    expect(list).toContain("Earlier proposal records");
+    expect(list).toContain(`/transactions/${old.proposal.safeTxHash}`);
+    expect(list).not.toContain(`data-proposal-hash="${old.proposal.safeTxHash}"`);
+    expect(list).toContain(`data-proposal-hash="${current.proposal.safeTxHash}"`);
+    expect(list).toContain(`data-proposal-hash="${competitor.proposal.safeTxHash}"`);
+    const direct = renderToStaticMarkup(
+      <SafeActivity
+        {...properties}
+        layout="transactions"
+        selectedKind="pending"
+        selectedHash={old.proposal.safeTxHash}
+      />,
+    );
+    expect(direct).toContain(`data-proposal-hash="${old.proposal.safeTxHash}"`);
+    expect(direct).toContain("Older nonce");
+  });
+});
+
+describe("ordinary and nonce-filtered query identities", () => {
+  function filtered(nonce: string, retrievedAt: string) {
+    const original = row();
+    const record = {
+      ...original,
+      proposal: createProposal({
+        chainId: 1,
+        safe,
+        transaction: { ...original.proposal.transaction, nonce },
+      }),
+    };
+    return page({ nonceFloor: nonce, retrievedAt, rows: [record] });
+  }
+  it("retains ordinary evidence once, replaces the prior floor and resumes an explicit ordinary head", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    const ordinary = page();
+    const original = JSON.stringify(ordinary);
+    let stored = await saveSafeActivityPage([], ordinary, mutation(storage));
+    stored = await saveSafeActivityPage(
+      stored.accounts,
+      filtered("8", "2026-10-17T00:00:00Z"),
+      mutation(storage),
+    );
+    expect(stored.accounts[0]?.pages).toHaveLength(2);
+    stored = await saveSafeActivityPage(
+      stored.accounts,
+      filtered("9", "2026-10-18T00:00:00Z"),
+      mutation(storage),
+    );
+    expect(stored.accounts[0]?.pages).toHaveLength(2);
+    expect(
+      stored.accounts[0]?.pages.filter((p) => p.nonceFloor !== undefined).map((p) => p.nonceFloor),
+    ).toEqual(["9"]);
+    expect(JSON.stringify(stored.accounts[0]?.pages.find((p) => p.nonceFloor === undefined))).toBe(
+      original,
+    );
+    const resumed = { ...ordinary, retrievedAt: "2026-10-18T00:00:00Z" };
+    stored = await saveSafeActivityPage(stored.accounts, resumed, mutation(storage));
+    expect(stored.accounts[0]?.pages.filter((p) => p.nonceFloor === undefined)).toEqual([resumed]);
+    expect(JSON.stringify(ordinary)).toBe(original);
+  });
+  it("keeps the existing twenty-page quota and recovers an unsaved filtered response without erasing evidence", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    let stored = await saveSafeActivityPage([], page(), mutation(storage));
+    const queries = (["pending", "history"] as const).flatMap((kind) =>
+      Array.from({ length: 10 }, (_, index) => ({ kind, offset: index * 2 })),
+    );
+    stored = await queries.reduce(
+      async (previous, query) =>
+        saveSafeActivityPage((await previous).accounts, page(query), mutation(storage)),
+      Promise.resolve(stored),
+    );
+
+    const before = JSON.stringify(loadSafeActivity(storage));
+    const fresh = filtered("8", "2026-10-17T00:00:00Z");
+    const result = await saveSafeActivityPage(stored.accounts, fresh, mutation(storage));
+    expect(result.persisted).toBe(false);
+    expect(result.transient).toEqual(fresh);
+    expect(result.warning).toMatch(/kept only in this tab/);
+    expect(JSON.stringify(loadSafeActivity(storage))).toBe(before);
+    expect(loadSafeActivity(storage).accounts[0]?.pages).toHaveLength(20);
+  });
+});
+
+it("uses complete current-head membership only within its observed scope, time and nonce window", () => {
+  const record = row();
+  const previous = page({ rows: [record] });
+  const item = { row: record, page: previous };
+  const head = page({
+    rows: [],
+    examined: 0,
+    nonceFloor: "7",
+    retrievedAt: "2026-10-17T00:00:00Z",
+  });
+  const before = JSON.stringify(previous);
+  expect(isActivePending(item, "7", head)).toBe(false);
+  expect(isActivePending(item, "7", { ...head, hasMore: true })).toBe(true);
+  expect(
+    isActivePending(
+      { ...item, page: { ...previous, retrievedAt: "2026-10-18T00:00:00Z" } },
+      "7",
+      head,
+    ),
+  ).toBe(true);
+  expect(isActivePending(item, "7", { ...head, chainId: 2 })).toBe(true);
+  expect(isActivePending(item, "7", { ...head, nonceFloor: "8" })).toBe(true);
+  expect(JSON.stringify(previous)).toBe(before);
+});
+
+it.each(["absent", "present", "partial"] as const)(
+  "keeps rejection eligibility consistent with %s current-head cancellation evidence",
+  (membership) => {
+    const proposal = row();
+    const cancellation = {
+      ...proposal,
+      proposal: createProposal({
+        chainId: 1,
+        safe,
+        transaction: { ...proposal.proposal.transaction, to: safe, value: "0" },
+      }),
+    };
+    const ordinary = page({ rows: [cancellation] });
+    const head = page({
+      nonceFloor: "7",
+      retrievedAt: "2026-10-17T00:00:00Z",
+      rows: membership === "present" ? [proposal, cancellation] : [proposal],
+      examined: membership === "absent" ? 1 : 2,
+      duplicates: membership === "partial" ? 1 : 0,
+      hasMore: membership === "partial",
+      nextOffset: membership === "partial" ? 2 : null,
+    });
+    const account = { chainId: 1, safe, pages: [ordinary, head] };
+    const before = JSON.stringify(account);
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        scope={{ chainId: 1, safe }}
+        account={account}
+        layout="transactions"
+        selectedKind="pending"
+        selectedHash={proposal.proposal.safeTxHash}
+        currentNonce="7"
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onReject={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    if (membership === "absent") {
+      expect(html).toContain('data-testid="prepare-rejection"');
+      expect(html).toContain(`/transactions/${cancellation.proposal.safeTxHash}`);
+      expect(html).not.toContain(`data-proposal-hash="${cancellation.proposal.safeTxHash}"`);
+    } else {
+      expect(html).not.toContain('data-testid="prepare-rejection"');
+      expect(
+        safeActivityRows(account).some(
+          (item) =>
+            isActivePending(item, "7", head) &&
+            item.row.proposal.safeTxHash === cancellation.proposal.safeTxHash,
+        ),
+      ).toBe(true);
+    }
+    expect(html).toContain(`data-proposal-hash="${proposal.proposal.safeTxHash}"`);
+    expect(JSON.stringify(account)).toBe(before);
+  },
+);

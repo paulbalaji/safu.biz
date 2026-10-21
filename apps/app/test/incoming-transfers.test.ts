@@ -110,7 +110,7 @@ describe("incoming transfer observation controller", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("coalesces one scoped load, keeps it fresh for 15 minutes and refreshes on the next read", async () => {
+  it("coalesces one scoped load, keeps it fresh for sixty seconds and refreshes on the next read", async () => {
     let now = 0;
     let release: ((value: SafeTransferActivityPage) => void) | undefined;
     const cache = new IncomingTransferObservationCache(() => now);
@@ -125,10 +125,10 @@ describe("incoming transfer observation controller", () => {
       { page: page(), stale: false },
       { page: page(), stale: false },
     ]);
-    now = 899_999;
+    now = 59_999;
     await cache.read(query, load, new AbortController().signal);
     expect(load).toHaveBeenCalledTimes(1);
-    now = 900_000;
+    now = 60_000;
     load.mockResolvedValueOnce(page({ retrievedAt: "2026-10-18T01:15:00Z" }));
     await cache.read(query, load, new AbortController().signal);
     expect(load).toHaveBeenCalledTimes(2);

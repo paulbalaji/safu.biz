@@ -243,6 +243,9 @@ try {
               executionDate: null,
             },
           });
+          // This retained-ordering case starts with freshly retrieved pages;
+          // its source submission dates stay historical. Idle acquisition is
+          // independently exercised by visible-queue-refresh, not native links.
           const orderingActivity = JSON.stringify({
             schemaVersion: "safu.safe-activity.v1",
             pages: [
@@ -253,7 +256,7 @@ try {
                 kind: "pending",
                 offset: 0,
                 source: "safe-transaction-service",
-                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                retrievedAt: new Date(clockNow).toISOString(),
                 status: "ok",
                 coverage: "source-page",
                 examined: 2,
@@ -270,7 +273,7 @@ try {
                 kind: "pending",
                 offset: 2,
                 source: "safe-transaction-service",
-                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                retrievedAt: new Date(clockNow).toISOString(),
                 status: "ok",
                 coverage: "source-page",
                 examined: 1,
@@ -287,7 +290,7 @@ try {
                 kind: "history",
                 offset: 0,
                 source: "safe-transaction-service",
-                retrievedAt: new Date(clockNow - 60_000).toISOString(),
+                retrievedAt: new Date(clockNow).toISOString(),
                 status: "ok",
                 coverage: "source-page",
                 examined: 0,
@@ -1139,6 +1142,16 @@ try {
                 .sort((left, right) => left.safeTxHash.localeCompare(right.safeTxHash)),
               queuedProposal,
             ];
+            assert.deepEqual(
+              expectedProposals.map((entry) => entry.transaction.nonce),
+              ["7", "7", "9"],
+              "Both current-nonce competitors and the future proposal remain active",
+            );
+            assert.notEqual(
+              expectedProposals[0]?.safeTxHash,
+              expectedProposals[1]?.safeTxHash,
+              "Current-nonce competitors retain distinct canonical identities",
+            );
             const expectedPaths = expectedProposals.map(
               (entry) => `/safes/1/${safe}/transactions/${entry.safeTxHash}`,
             );
@@ -1304,6 +1317,59 @@ try {
             return;
           }
           if (nativeMode === "clock") {
+            // Isolate the display-age clock after the original bootstrap ledger.
+            // Only this context uses the existing per-Safe automatic:false
+            // preference; visible-queue-refresh separately proves default idle sync.
+            const clockPreference = await page.evaluate((selectedSafe) => {
+              const key = "safu.safe-activity.v1";
+              const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+              if (
+                !stored ||
+                typeof stored !== "object" ||
+                !("schemaVersion" in stored) ||
+                stored.schemaVersion !== "safu.safe-activity.v4" ||
+                !("pages" in stored) ||
+                !Array.isArray(stored.pages) ||
+                !("scopes" in stored) ||
+                !Array.isArray(stored.scopes)
+              )
+                throw new Error("Expected completed clock-fixture bootstrap store");
+              const scopes: unknown[] = stored.scopes;
+              const selection = {
+                matches(scope: unknown) {
+                  return (
+                    scope !== null &&
+                    typeof scope === "object" &&
+                    "chainId" in scope &&
+                    scope.chainId === 1 &&
+                    "safe" in scope &&
+                    scope.safe === selectedSafe
+                  );
+                },
+              };
+              const prior = scopes.find((scope) => selection.matches(scope));
+              const epoch =
+                prior && typeof prior === "object" && "epoch" in prior ? prior.epoch : "legacy";
+              if (typeof epoch !== "string") throw new Error("Expected clock scope epoch");
+              const preference = { chainId: 1, safe: selectedSafe, epoch, automatic: false };
+              const next = {
+                ...stored,
+                scopes: [...scopes.filter((scope) => !selection.matches(scope)), preference],
+              };
+              localStorage.setItem(key, JSON.stringify(next));
+              window.dispatchEvent(new StorageEvent("storage", { key }));
+              return {
+                automatic: preference.automatic,
+                preservedPages: JSON.stringify(next.pages) === JSON.stringify(stored.pages),
+              };
+            }, safe);
+            assert.deepEqual(clockPreference, { automatic: false, preservedPages: true });
+            await page.evaluate(
+              () =>
+                new Promise<void>((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                ),
+            );
             const beforeAgeTick = reads.length;
             await page.clock.fastForward(60_000);
             await page

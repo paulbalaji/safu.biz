@@ -2,6 +2,8 @@ import type { SafeStateSnapshot, SafeTokenSnapshot, SafeProposal } from "@safu/c
 import { buildRoute, safeRoute } from "../account-routes.js";
 import {
   safeActivityRows,
+  isActivePending,
+  activityPage,
   type SafeActivityAccount,
   type ActivityGeneration,
   type ActivityScopeState,
@@ -46,12 +48,13 @@ export function OverviewPending({
   const contacts = useContacts();
   const scopedAccount =
     account?.chainId === safe.chainId && account.safe === safe.safe ? account : undefined;
+  const head = activityPage({ accounts: scopedAccount ? [scopedAccount] : [] }, safe, "pending");
   const rows = safeActivityRows(scopedAccount)
     .filter(
-      ({ page, row }) =>
-        page.kind === "pending" &&
-        row.proposal.chainId === safe.chainId &&
-        row.proposal.safe === safe.safe,
+      (item) =>
+        isActivePending(item, safe.nonce, head) &&
+        item.row.proposal.chainId === safe.chainId &&
+        item.row.proposal.safe === safe.safe,
     )
     .sort((left, right) => {
       const leftEarlier = BigInt(left.row.proposal.transaction.nonce) < BigInt(safe.nonce);

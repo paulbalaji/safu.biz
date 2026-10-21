@@ -737,15 +737,36 @@ async function start(
         });
       }
       const result = scopedPage(query.safe, query.kind, query.offset);
-      // These initial-category campaigns observe a page retrieved now, then reuse it.
-      // Keep A's recovery download bytes, event/refusal fields and other scenario clocks.
+      // Both unsupported categories are observed now. Their refusal status
+      // stays unchanged; an old retrieval clock would admit a separate refresh.
+      if (scenario.name === "unsupported-categories" && query.offset === 0)
+        result.retrievedAt = new Date().toISOString();
+      // Successful retry/resume captures are observed now, not at their old
+      // event dates. Failed/quota/late A pages keep their exact original bytes.
       if (
-        (scenario.name === "initial-and-retained" ||
-          scenario.name === "unsupported-categories" ||
-          (scenario.name === "deleted-inflight-retains-other-queue-read-error" &&
-            query.safe === otherSafe) ||
-          (scenario.name === "protected-recovery-other-safe" && query.safe === otherSafe)) &&
-        query.kind === "pending" &&
+        scenario.status === "ok" &&
+        query.chainId === 31337 &&
+        query.offset === 0 &&
+        ((scenario.name === "empty-failure-quota" && query.safe === safe) ||
+          (query.safe === otherSafe &&
+            [
+              "protected-recovery-other-safe",
+              "deleted-inflight-retains-other-queue",
+              "deleted-inflight-retains-other-queue-read-error",
+            ].includes(scenario.name)))
+      )
+        result.retrievedAt = new Date().toISOString();
+      // Pagination/retention tests reuse both initial observations. Their
+      // historical event dates do not make a just-retrieved History head stale.
+      if (scenario.name === "initial-and-retained" && query.offset === 0)
+        result.retrievedAt = new Date().toISOString();
+      // This generation-fence case observes the replacement now. Its fixed
+      // event dates remain historical; a stale retrieval would independently
+      // admit the regular History refresh exercised by visible-queue-refresh.
+      if (
+        scenario.name === "orphan-readded-during-lock" &&
+        query.safe === otherSafe &&
+        query.kind === "history" &&
         query.offset === 0
       )
         result.retrievedAt = new Date().toISOString();
@@ -2280,9 +2301,15 @@ try {
       "One obsolete generation read and one fresh missing-history read",
     );
     assert.ok(
-      sourceReads(scenario).every(
-        (entry) => new URLSearchParams(entry.query).get("kind") === "history",
-      ),
+      sourceReads(scenario).every((entry) => {
+        const query = new URLSearchParams(entry.query);
+        return (
+          query.get("kind") === "history" &&
+          query.get("chainId") === "31337" &&
+          query.get("safe") === otherSafe &&
+          query.get("offset") === "0"
+        );
+      }),
     );
     measurements.push({
       orphanCleanup: "fresh-membership-inside-lock",
@@ -2972,7 +2999,16 @@ try {
     }, Promise.resolve());
     await waitForQuiet(page);
     const retainedReadCount = SAFE_IMPORT_LIMITS.pages + 1;
-    assert.equal(sourceReads(scenario).length, retainedReadCount);
+    assert.equal(
+      sourceReads(scenario).length,
+      retainedReadCount,
+      `Exactly eleven pagination reads: ${JSON.stringify({
+        count: sourceReads(scenario).length,
+        queries: sourceReads(scenario)
+          .slice(0, 16)
+          .map((entry) => entry.query),
+      })}`,
+    );
     assert.deepEqual(
       sourceReads(scenario).map((entry) => {
         const query = new URLSearchParams(entry.query);
@@ -3535,11 +3571,12 @@ try {
           key: activityKey,
           // Recovery of a freshly retrieved page is request-free; stale recovery is
           // covered separately by the visible refresh fixture.
-          pages: initialPages.map((snapshot) =>
-            snapshot.kind === "pending"
-              ? { ...snapshot, retrievedAt: new Date().toISOString() }
-              : snapshot,
-          ),
+          // Both restored categories are current observations; an old History
+          // clock would independently admit refresh during this storage-only test.
+          pages: initialPages.map((snapshot) => ({
+            ...snapshot,
+            retrievedAt: new Date().toISOString(),
+          })),
         },
       );
       await page.getByTestId("safe-activity-row").first().waitFor();
@@ -4145,25 +4182,30 @@ try {
             safes: [input.bookmark, input.otherBookmark],
           }),
         );
+        // This peer writes fresh observations while exercising local row
+        // replacement and scope-safe clearing, not the recurring source producer.
+        const retrievedAt = new Date().toISOString();
         const pages = input.initialPages.map((snapshot) => ({
           ...snapshot,
+          retrievedAt,
           safe: input.otherSafe,
           rows: [],
           examined: 0,
           nextOffset: null,
           hasMore: false,
         }));
-        const updated = input.initialPages.map((snapshot) =>
-          snapshot.kind === "pending"
+        const updated = input.initialPages.map((snapshot) => ({
+          ...snapshot,
+          retrievedAt,
+          ...(snapshot.kind === "pending"
             ? {
-                ...snapshot,
                 rows: snapshot.rows.slice(1),
                 examined: 1,
                 nextOffset: null,
                 hasMore: false,
               }
-            : snapshot,
-        );
+            : {}),
+        }));
         localStorage.setItem(
           input.activityKey,
           JSON.stringify({ schemaVersion: input.activityKey, pages: [...updated, ...pages] }),

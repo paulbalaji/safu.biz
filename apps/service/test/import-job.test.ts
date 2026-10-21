@@ -73,7 +73,7 @@ function fixture(
       now = value;
     },
     alarm: () => alarmAt,
-    start: (purpose?: string) =>
+    start: (purpose?: string, nonceFloor?: string) =>
       controller.fetch(
         new Request("https://job/start", {
           method: "POST",
@@ -82,6 +82,7 @@ function fixture(
             capability,
             prefix: "eth",
             ...(purpose ? { purpose } : {}),
+            ...(nonceFloor !== undefined ? { nonceFloor } : {}),
           }),
         }),
       ),
@@ -487,6 +488,38 @@ it("charges source attempts only after admission and clears retained payloads on
 });
 
 describe("one-page visible refresh job", () => {
+  it("captures only history zero through shared admission without crawling or creating retention", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("executed")).toBe("true");
+      expect(url.searchParams.get("ordering")).toBe("-nonce,-created");
+      expect(url.searchParams.get("offset")).toBe("0");
+      url.searchParams.set("offset", "2");
+      return Response.json({
+        count: 4,
+        next: url.toString(),
+        results: [sourceRow("0", true), sourceRow("1", true)],
+      });
+    });
+    const f = fixture(fetcher);
+    const register = vi.spyOn(f.admission, "register");
+    const source = vi.spyOn(f.admission, "source");
+    expect((await f.start("visible-history-refresh")).status).toBe(200);
+    expect(f.record()?.queue).toEqual([{ kind: "history", offset: 0 }]);
+    await f.controller.alarm();
+    expect(register).toHaveBeenCalledOnce();
+    expect(source).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(f.record()).toMatchObject({ state: "complete", queue: [] });
+    expect(f.record()?.retention).toBeUndefined();
+    expect(f.record()?.pages.map(({ kind, offset }) => ({ kind, offset }))).toEqual([
+      { kind: "history", offset: 0 },
+    ]);
+    await f.controller.alarm();
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect((await f.cancel()).status).toBe(204);
+    expect(f.record()?.pages).toEqual([]);
+  });
   it("shares admission but stops after pending zero even when the source advertises continuation", async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const next = new URL(String(input));
@@ -577,4 +610,29 @@ describe("one-page visible incoming transfer job", () => {
       ).status,
     ).toBe(404);
   });
+});
+
+it("binds one filtered pending capture to its original nonce floor and fixed expiry", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    expect(new URL(String(input)).searchParams.get("nonce__gte")).toBe("3");
+    return Response.json({ count: 1, next: null, results: [sourceRow("3")] });
+  });
+  const f = fixture(fetcher);
+  expect((await f.start("visible-pending-refresh", "3")).status).toBe(200);
+  const expires = f.record()?.expires;
+  await f.controller.alarm();
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(f.record()?.pages[0]).toMatchObject({
+    nonceFloor: "3",
+    kind: "pending",
+    offset: 0,
+    status: "ok",
+  });
+  expect(f.record()?.retention).toBeUndefined();
+  expect((await f.start("visible-pending-refresh", "4")).status).toBe(409);
+  expect(f.record()?.expires).toBe(expires);
+  const other = fixture(fetcher);
+  const register = vi.spyOn(other.admission, "register");
+  expect((await other.start("visible-history-refresh", "3")).status).toBe(400);
+  expect(register).not.toHaveBeenCalled();
 });

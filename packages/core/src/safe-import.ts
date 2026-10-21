@@ -128,6 +128,8 @@ export const safeImportPageSchema = z
     chainId,
     safe: nonzeroAddress,
     kind: z.enum(["pending", "history"]),
+    /** Only a visible pending-head observation; never an ordinary offset cursor. */
+    nonceFloor: uint.optional(),
     offset,
     source: z.literal("safe-transaction-service"),
     retrievedAt: date,
@@ -141,12 +143,17 @@ export const safeImportPageSchema = z
     hasMore: z.boolean(),
   })
   .superRefine((page, context) => {
+    const nonceFloor = page.nonceFloor;
     const expectedNext =
       page.hasMore && page.offset < SAFE_IMPORT_LIMITS.maxOffset
         ? page.offset + SAFE_IMPORT_LIMITS.pageSize
         : null;
     if (
       page.nextOffset !== expectedNext ||
+      (nonceFloor !== undefined &&
+        (page.kind !== "pending" ||
+          page.offset !== 0 ||
+          page.rows.some((row) => BigInt(row.proposal.transaction.nonce) < BigInt(nonceFloor)))) ||
       page.rows.length + page.rejected + page.duplicates !== page.examined ||
       (page.hasMore && page.examined !== SAFE_IMPORT_LIMITS.pageSize) ||
       (page.status !== "ok" && (page.examined !== 0 || page.hasMore)) ||

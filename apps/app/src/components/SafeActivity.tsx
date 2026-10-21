@@ -13,7 +13,15 @@ import {
   type SafeImportQuery,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { activityScope, safeActivityRows, type SafeActivityAccount } from "../safe-activity.js";
+import {
+  activityScope,
+  activityPage,
+  activityPageKey,
+  safeActivityRows,
+  isActivePending,
+  type ActivityScopeState,
+  type SafeActivityAccount,
+} from "../safe-activity.js";
 import { downloadJson } from "../proposals.js";
 import { buildRoute, safeRoute, type TransactionKind } from "../account-routes.js";
 import { useActivityEvidence, activityEvidenceKey } from "../use-activity-evidence.js";
@@ -58,6 +66,8 @@ export interface ActivityReviewFeedback {
 }
 
 interface Props {
+  refreshState?: ActivityScopeState | undefined;
+  refreshNote?: string | undefined;
   layout?: "embedded" | "transactions";
   active?: boolean | undefined;
   automaticEvidence?: boolean | undefined;
@@ -125,6 +135,8 @@ export function SafeActivity(props: Props) {
   return <ScopedSafeActivity key={activityScope(props.scope)} {...props} />;
 }
 function ScopedSafeActivity({
+  refreshState,
+  refreshNote,
   layout = "embedded",
   active = true,
   automaticEvidence = false,
@@ -333,10 +345,12 @@ function ScopedSafeActivity({
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
   const pages = useMemo(() => {
-    const retained = [...(current?.pages ?? [])];
+    let retained = [...(current?.pages ?? [])];
     if (localPage?.status === "ok") {
+      if (localPage.nonceFloor !== undefined)
+        retained = retained.filter((page) => page.nonceFloor === undefined);
       const index = retained.findIndex(
-        (page) => page.kind === localPage.kind && page.offset === localPage.offset,
+        (page) => activityPageKey(page) === activityPageKey(localPage),
       );
       if (index < 0) retained.push(localPage);
       else retained[index] = localPage;
@@ -347,26 +361,33 @@ function ScopedSafeActivity({
     () => safeActivityRows({ ...scope, pages }),
     [scope.chainId, scope.safe, pages],
   );
+  const pendingHead = useMemo(
+    () => activityPage({ accounts: [{ ...scope, pages }] }, scope, "pending"),
+    [scope.chainId, scope.safe, pages],
+  );
   const cancellationNonces = useMemo(
     () =>
       new Set(
         displayed
           .filter(
             ({ row, page }) =>
-              page.kind === "pending" &&
-              !row.source.isExecuted &&
+              isActivePending({ row, page }, currentNonce, pendingHead) &&
               row.proposal.transaction.data === "0x" &&
               row.proposal.transaction.to === row.proposal.safe &&
               isSafeCancellationProposal(row.proposal),
           )
           .map(({ row }) => row.proposal.transaction.nonce),
       ),
-    [displayed],
+    [displayed, currentNonce, pendingHead],
   );
   const evidenceProposals = useMemo(() => {
     if (selectedIncoming) return [];
     const rows = displayed.filter(({ row, page }) =>
-      selectedHash ? row.proposal.safeTxHash === selectedHash : page.kind === selectedKind,
+      selectedHash
+        ? row.proposal.safeTxHash === selectedHash
+        : selectedKind === "pending"
+          ? isActivePending({ row, page }, currentNonce, pendingHead)
+          : page.kind === selectedKind,
     );
     const records =
       selectedKind === "history" && !selectedHash
@@ -385,6 +406,8 @@ function ScopedSafeActivity({
     displayed,
     selectedKind,
     selectedHash,
+    currentNonce,
+    pendingHead,
     selectedIncoming,
     selectedHistoryFilter,
     contacts,
@@ -531,6 +554,20 @@ function ScopedSafeActivity({
     <details className="disclosure safe-activity-retention">
       <summary>Source</summary>
       <div className="safe-activity-source-content">
+        {refreshNote && <p>{refreshNote}</p>}
+        {(["pending", "history"] as const).map((kind) => {
+          const check =
+            kind === "pending" ? refreshState?.pendingRefresh : refreshState?.historyRefresh;
+          return check ? (
+            <p key={kind}>
+              {kind === "pending" ? "Queue" : "History"} refresh: {check.outcome}. Last check{" "}
+              <time dateTime={new Date(check.checkedAt).toISOString()}>
+                {new Date(check.checkedAt).toLocaleString()}
+              </time>
+              . Previous source pages remain available.
+            </p>
+          ) : null;
+        })}
         {selectedKind === "history" && incomingSourceInDisclosure && incomingSource}
         <p>
           Stored imports contain multisig proposals and executions from Safe Transaction Service.
@@ -542,6 +579,39 @@ function ScopedSafeActivity({
           signing or execution.
         </p>
         <p>History exports include shown rows and source coverage, not complete account history.</p>
+        {displayed.some(
+          (item) =>
+            item.page.kind === "pending" && !isActivePending(item, currentNonce, pendingHead),
+        ) && (
+          <details className="disclosure">
+            <summary>Earlier proposal records</summary>
+            <p>
+              These source records are outside the active Queue. Review rechecks current Safe state.
+            </p>
+            <ul>
+              {displayed
+                .filter(
+                  (item) =>
+                    item.page.kind === "pending" &&
+                    !isActivePending(item, currentNonce, pendingHead),
+                )
+                .map(({ row }) => (
+                  <li key={row.proposal.safeTxHash}>
+                    <a
+                      className="back-link"
+                      aria-label={`Earlier proposal nonce ${row.proposal.transaction.nonce}, ${row.proposal.safeTxHash}`}
+                      href={buildRoute(
+                        safeRoute(scope, "transactions", "pending", row.proposal.safeTxHash),
+                      )}
+                    >
+                      #{row.proposal.transaction.nonce} · {row.proposal.safeTxHash.slice(0, 10)}…
+                      {row.proposal.safeTxHash.slice(-8)}
+                    </a>
+                  </li>
+                ))}
+            </ul>
+          </details>
+        )}
         <details className="disclosure safe-activity-import-records">
           <summary>
             Import records · {pages.filter((page) => page.status === "ok").length} pages
@@ -553,9 +623,12 @@ function ScopedSafeActivity({
                 <li
                   className="safe-activity-source"
                   data-testid="safe-activity-source"
-                  key={`${page.kind}:${page.offset}`}
+                  key={activityPageKey(page)}
                 >
                   {page.kind === "pending" ? "Queue" : "History"} · offset {page.offset} ·{" "}
+                  {page.nonceFloor !== undefined && (
+                    <>nonce ≥ {page.nonceFloor} · filtered page only · </>
+                  )}
                   <time dateTime={page.retrievedAt}>
                     {new Date(page.retrievedAt).toLocaleString()}
                   </time>
@@ -686,9 +759,15 @@ function ScopedSafeActivity({
               >
                 {kind === "pending" ? "Queue" : "History"}
                 <span
-                  aria-label={`${displayed.filter((item) => item.page.kind === kind).length} retained multisig records`}
+                  aria-label={`${displayed.filter((item) => item.page.kind === kind && (kind === "history" || isActivePending(item, currentNonce, pendingHead))).length} ${kind === "history" ? "retained multisig records" : "active imported proposals"}`}
                 >
-                  {displayed.filter((item) => item.page.kind === kind).length}
+                  {
+                    displayed.filter(
+                      (item) =>
+                        item.page.kind === kind &&
+                        (kind === "history" || isActivePending(item, currentNonce, pendingHead)),
+                    ).length
+                  }
                 </span>
               </button>
             ))}
@@ -730,7 +809,9 @@ function ScopedSafeActivity({
           kind === "history"
             ? historySourcePages
             : pages.filter((page) => page.kind === kind).sort((a, b) => a.offset - b.offset);
-        const latest = sourcePages.filter((page) => page.status === "ok").at(-1);
+        const head = activityPage({ accounts: [{ ...scope, pages }] }, scope, kind);
+        const filteredHead = head?.nonceFloor !== undefined ? head : undefined;
+        const latest = filteredHead ?? sourcePages.filter((page) => page.status === "ok").at(-1);
         const lastAttempt = sourcePages.at(-1);
         const failure =
           localPage?.kind === kind && localPage.status !== "ok"
@@ -742,6 +823,9 @@ function ScopedSafeActivity({
           .filter(
             (item) =>
               item.page.kind === kind &&
+              (kind !== "pending" ||
+                selectedHash !== undefined ||
+                isActivePending(item, currentNonce, pendingHead)) &&
               (!selectedHash || item.row.proposal.safeTxHash === selectedHash),
           )
           .sort((left, right) =>
@@ -781,7 +865,9 @@ function ScopedSafeActivity({
         const datedRows = feed;
         const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
         const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
-        const next = failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0);
+        const next = filteredHead
+          ? 0
+          : (failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0));
         return (
           <section
             className="safe-activity-category"
@@ -962,8 +1048,9 @@ function ScopedSafeActivity({
             )}
             {!selectedIncoming && latest && rows.length === 0 && (
               <p className="safe-activity-status">
-                No {kind === "pending" ? "proposals" : "multisig records"} in the retained source
-                pages.
+                {kind === "pending"
+                  ? "No proposals in the active Queue."
+                  : "No multisig records in the retained source pages."}
               </p>
             )}
             {layout === "transactions" && feed.length > 0 && !selectedHash && (
@@ -1575,7 +1662,7 @@ function ScopedSafeActivity({
                     disabled={busy || importing || paused}
                     onClick={() => onContinue(kind, next)}
                   >
-                    {latest ? "More" : "Import"}{" "}
+                    {filteredHead ? "Import" : latest ? "More" : "Import"}{" "}
                     {kind === "pending" ? "proposals" : "multisig history"}
                   </button>
                 )}

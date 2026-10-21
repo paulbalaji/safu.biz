@@ -593,7 +593,9 @@ export function createApp(options: AppOptions = {}) {
           throw new ApiError(400, "invalid_request", "Request origin is invalid.");
         if (Object.keys(context.req.queries()).length)
           throw new ApiError(400, "invalid_request", "Request data is invalid.");
-        const { purpose, ...scope } = importJobCreateSchema.parse(await readJson(context.req.raw));
+        const { purpose, nonceFloor, ...scope } = importJobCreateSchema.parse(
+          await readJson(context.req.raw),
+        );
         selectedChain(context, scope.chainId);
         const prefix = prefixes[scope.chainId];
         if (prefix === undefined)
@@ -609,7 +611,13 @@ export function createApp(options: AppOptions = {}) {
           new Request("https://import-job.internal/start", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ scope, prefix, capability, ...(purpose ? { purpose } : {}) }),
+            body: JSON.stringify({
+              scope,
+              prefix,
+              capability,
+              ...(purpose ? { purpose } : {}),
+              ...(nonceFloor !== undefined ? { nonceFloor } : {}),
+            }),
             signal,
           }),
         );

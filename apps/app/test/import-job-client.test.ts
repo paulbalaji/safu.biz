@@ -342,6 +342,57 @@ it("caps session jobs at 32 exact scopes before any additional creation request"
 });
 
 describe("visible refresh capabilities", () => {
+  it("reads fresh history zero from its own disposable capture while preserving a stale normal job", async () => {
+    const f = fixture();
+    const signal = new AbortController().signal;
+    await f.client.readImportJobPage(query, signal);
+    const saved = f.saved();
+    const ephemeral = { ...f.handle, jobId: "dd".repeat(32) };
+    const history = { ...f.page, kind: "history" };
+    f.fetcher.mockImplementationOnce(async (_input, init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...scope,
+        purpose: "visible-history-refresh",
+      });
+      return Response.json(ephemeral, { status: 201 });
+    });
+    f.fetcher.mockImplementationOnce(async (input) => {
+      expect(String(input)).toBe(`/api/import-jobs/${ephemeral.jobId}/pages?kind=history&offset=0`);
+      return Response.json({ ...f.status, page: history });
+    });
+    expect(await f.client.refreshPendingPage(scope, signal, "history")).toEqual(history);
+    expect(f.saved()).toBe(saved);
+    expect(f.ledger.at(-1)?.path).toBe(`/api/import-jobs/${ephemeral.jobId}`);
+    expect(f.ledger.at(-1)?.method).toBe("DELETE");
+    await f.client.readImportJobPage(query, signal);
+    expect(f.ledger.at(-1)?.path).toContain(f.handle.jobId);
+  });
+  it("refuses a pending response in a history capture and still deletes the exact capability", async () => {
+    const f = fixture();
+    await expect(
+      f.client.refreshPendingPage(scope, new AbortController().signal, "history"),
+    ).rejects.toThrow();
+    expect(f.ledger.map(({ method }) => method)).toEqual(["POST", "GET", "DELETE"]);
+    expect(f.saved()).toBeNull();
+  });
+  it("deletes late history creation after navigation without any source-page polling", async () => {
+    const f = fixture();
+    let release: ((response: Response) => void) | undefined;
+    f.fetcher.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const controller = new AbortController();
+    const read = f.client.refreshPendingPage(scope, controller.signal, "history");
+    const rejected = expect(read).rejects.toThrow();
+    await vi.waitFor(() => expect(release).toBeDefined());
+    controller.abort();
+    release?.(Response.json(f.handle));
+    await rejected;
+    expect(f.ledger.map(({ method }) => method)).toEqual(["DELETE"]);
+  });
   it("never creates a normal job from a missing known-page lookup", async () => {
     const f = fixture();
     expect(
@@ -427,4 +478,34 @@ describe("visible refresh capabilities", () => {
     expect(f.ledger.at(-1)?.method).toBe("DELETE");
     expect(f.ledger.some((entry) => entry.path.includes("/pages?kind=history"))).toBe(false);
   });
+});
+
+it("requires exact filtered capture evidence and never sends a floor on History or ordinary imports", async () => {
+  const f = fixture();
+  const floor = "9007199254740993";
+  f.fetcher.mockImplementationOnce(async (_input, init) => {
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ...scope,
+      purpose: "visible-pending-refresh",
+      nonceFloor: floor,
+    });
+    return Response.json(f.handle);
+  });
+  f.fetcher.mockImplementationOnce(async () =>
+    Response.json({ ...f.status, page: { ...f.page, nonceFloor: floor } }),
+  );
+  expect(
+    await f.client.refreshPendingPage(scope, new AbortController().signal, "pending", floor),
+  ).toEqual({ ...f.page, nonceFloor: floor });
+  expect(f.ledger.map(({ method }) => method)).toEqual(["DELETE"]);
+  const missing = fixture();
+  await expect(
+    missing.client.refreshPendingPage(scope, new AbortController().signal, "pending", floor),
+  ).rejects.toThrow();
+  expect(missing.ledger.map(({ method }) => method)).toEqual(["POST", "GET", "DELETE"]);
+  const invalid = fixture();
+  await expect(
+    invalid.client.refreshPendingPage(scope, new AbortController().signal, "history", floor),
+  ).rejects.toThrow();
+  expect(invalid.ledger).toEqual([]);
 });
