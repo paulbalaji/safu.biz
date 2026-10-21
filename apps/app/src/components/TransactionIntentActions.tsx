@@ -337,20 +337,25 @@ export function TransactionIntentActions({
       )}
       {candidate && !administrative && (
         <dl className="intent-arguments decoded-arguments">
-          {candidate.arguments.map((argument, index) => (
-            <div key={index}>
-              <dt>
-                Argument {index + 1} <small>{argument.type}</small>
-              </dt>
-              <dd>
-                <DecodedArgumentValue
-                  label={`Argument ${index + 1}`}
-                  argument={argument}
-                  chainId={proposal.chainId}
-                />
-              </dd>
-            </div>
-          ))}
+          {candidate.arguments.map((argument, index) => {
+            const name = "name" in argument && argument.name.trim() ? argument.name : undefined;
+            const position = `Argument ${index + 1}`;
+            return (
+              <div key={index}>
+                <dt>
+                  {name ?? position}{" "}
+                  <small>{name ? `${position} · ${argument.type}` : argument.type}</small>
+                </dt>
+                <dd>
+                  <DecodedArgumentValue
+                    label={name ? `${name}, argument ${index + 1}` : position}
+                    argument={argument}
+                    chainId={proposal.chainId}
+                  />
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       )}
       {root.kind === "batch" && (

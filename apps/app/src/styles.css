@@ -3114,7 +3114,9 @@ summary {
 }
 
 @media (max-width: 620px) {
-  .account-workspace :is(button, input, select, textarea) {
+  .account-workspace :is(button, input, select, textarea),
+  .account-workspace .decoded-argument-disclosure > summary,
+  .account-workspace pre.decoded-argument-value {
     scroll-margin-block-end: 100px;
   }
 }
