@@ -720,6 +720,9 @@ try {
           assert.equal(ledger.length, hiddenReads, "Hidden account starts no source or Safe reads");
           observedNonce = "10";
           sourceTime = await tab.evaluate(() => Date.now());
+          const resumedAssets = ["/api/balance", "/api/token-discovery"].map((path) =>
+            tab.waitForResponse((response) => new URL(response.url()).pathname === path),
+          );
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {
               configurable: true,
@@ -727,11 +730,14 @@ try {
             });
             document.dispatchEvent(new Event("visibilitychange"));
           });
+          await Promise.all(
+            (await Promise.all(resumedAssets)).map((response) => response.finished()),
+          );
           await checkpoint("hidden-resume");
           assert.equal(
             ledger.length,
             27,
-            "Resume has the existing two asset reads plus one seven-request cycle",
+            `Resume has the existing two asset reads plus one seven-request cycle: ${JSON.stringify(ledger)}`,
           );
           await tab.getByTestId("account-transactions-nav").click();
           await tab.waitForFunction(

@@ -740,14 +740,17 @@ async function start(
       // These initial-category campaigns observe a page retrieved now, then reuse it.
       // Keep A's recovery download bytes, event/refusal fields and other scenario clocks.
       if (
-        (scenario.name === "initial-and-retained" ||
-          scenario.name === "unsupported-categories" ||
+        (scenario.name === "unsupported-categories" ||
           (scenario.name === "deleted-inflight-retains-other-queue-read-error" &&
             query.safe === otherSafe) ||
           (scenario.name === "protected-recovery-other-safe" && query.safe === otherSafe)) &&
         query.kind === "pending" &&
         query.offset === 0
       )
+        result.retrievedAt = new Date().toISOString();
+      // Pagination/retention tests reuse both initial observations. Their
+      // historical event dates do not make a just-retrieved History head stale.
+      if (scenario.name === "initial-and-retained" && query.offset === 0)
         result.retrievedAt = new Date().toISOString();
       // This generation-fence case observes the replacement now. Its fixed
       // event dates remain historical; a stale retrieval would independently
@@ -2988,7 +2991,16 @@ try {
     }, Promise.resolve());
     await waitForQuiet(page);
     const retainedReadCount = SAFE_IMPORT_LIMITS.pages + 1;
-    assert.equal(sourceReads(scenario).length, retainedReadCount);
+    assert.equal(
+      sourceReads(scenario).length,
+      retainedReadCount,
+      `Exactly eleven pagination reads: ${JSON.stringify({
+        count: sourceReads(scenario).length,
+        queries: sourceReads(scenario)
+          .slice(0, 16)
+          .map((entry) => entry.query),
+      })}`,
+    );
     assert.deepEqual(
       sourceReads(scenario).map((entry) => {
         const query = new URLSearchParams(entry.query);

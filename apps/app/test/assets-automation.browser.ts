@@ -28,11 +28,20 @@ const first = tokens[0],
   zero = tokens[2],
   unavailable = tokens[3];
 assert.ok(first && second && zero && unavailable);
-// Transaction-source checks are already observed as unsupported for these saved Safes.
-// Otherwise their paced bootstrap races context teardown and the exact asset-read budget.
-// Fresh retrievals isolate this fixture; source/history event dates stay unchanged.
+// Asset reads are isolated from regular transaction-source synchronization using
+// the existing per-account pause preference. The separate visible-refresh fixture
+// covers default automatic sync; these source/history page bytes stay unchanged.
 const activity = JSON.stringify({
-  schemaVersion: "safu.safe-activity.v1",
+  schemaVersion: "safu.safe-activity.v4",
+  generation: "11111111-1111-4111-8111-111111111111",
+  scopes: [
+    { chainId: 1, safe },
+    { chainId: 8453, safe: other },
+  ].map((scope) => ({
+    ...scope,
+    epoch: "22222222-2222-4222-8222-222222222222",
+    automatic: false,
+  })),
   pages: [
     { chainId: 1, safe },
     { chainId: 8453, safe: other },
@@ -493,6 +502,11 @@ async function start(
     else errors.push(message.text());
   });
   await page.goto(origin);
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+    activity,
+    "Both asset fixture scopes remain explicitly paused with exact original page bytes",
+  );
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
   if (openAssets) await page.getByTestId("account-assets-nav").click();
@@ -1859,7 +1873,7 @@ try {
   assert.equal(
     legacyLedger.length - transientHeldDiscoveries.length,
     240,
-    "The required 20-case asset-read ledger is exact after attributed transient Safe A starts",
+    `The required 20-case asset-read ledger is exact after attributed transient Safe A starts: ${JSON.stringify(legacyLedger)}`,
   );
   assert.equal(
     ledger.filter((entry) => !entry.name.includes("-prices") && entry.path === "/api/asset-prices")
