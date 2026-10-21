@@ -1156,7 +1156,11 @@ try {
           await assertNoIncomingWalletCalls(popup);
           await assertNoIncomingWalletCalls(page);
           await popup.close();
+          const mergedSource = page.locator(".safe-activity-retention");
+          const mergedSourceWasOpen = (await mergedSource.getAttribute("open")) !== null;
+          if (!mergedSourceWasOpen) await mergedSource.locator(":scope > summary").click();
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/merged`);
+          if (!mergedSourceWasOpen) await mergedSource.locator(":scope > summary").click();
           await page.screenshot({
             path: resolve(
               screenshotDirectory,
@@ -1346,11 +1350,11 @@ try {
             new RegExp(longSymbol),
           );
           assert.equal(await rows.nth(1).locator("strong").first().innerText(), "Unknown units");
-          await assertNoHorizontalOverflow(page, `${engine}/${mode}/collapsed`);
           const beforeExpand = ledger.length;
           const retentionDisclosure = page.locator(".safe-activity-retention");
           if ((await retentionDisclosure.getAttribute("open")) === null)
             await retentionDisclosure.locator(":scope > summary").click();
+          await assertNoHorizontalOverflow(page, `${engine}/${mode}/collapsed`);
           await page.getByTestId("incoming-source-details").locator("summary").click();
           await settle(page);
           const expandedVisibility = await Promise.all(
