@@ -16,6 +16,16 @@ The [20 October coordination/backend source recheck](#coordination-and-backend-s
 adds an implementation inventory and the next three backend slices. Older dated
 rollout evidence below remains historical; this research does not relabel it.
 
+## Complete current route comparison
+
+The [21 October route inventory](safe-route-parity/README.md) supersedes the
+older summary below for current source coverage: all 66 page files in Safe
+web-v1.103.0, including internal/error/redirect entries, plus two separately
+classified unreleased development additions. Three chapters compare actual Safu
+routes, reachable modal flows, state/recovery/accessibility expectations and
+backend contracts. This is source evidence, not current hosted Safe UI or full
+feature acceptance. The historical observations below retain their original scope.
+
 ## Reference and method
 
 The official Safe frontend was inspected from an unchanged local checkout at

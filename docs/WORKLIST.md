@@ -4,6 +4,16 @@ Updated 2026-10-21. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
+## Route parity and current presentation work
+
+The [complete route/workflow comparison](safe-route-parity/README.md) covers all
+66 released Safe page files and separately lists two unreleased additions. Its
+three chapters map differences and acceptance cases to this backlog; it is source
+research, not hosted-UI or all-feature acceptance. Immediate presentation work is
+small-size account-icon distinction, pending amount layout and measured expanded-
+detail spacing. Native coordination/compatibility, security and cost gates remain
+ahead of broader feature expansion. Existing pending items keep their scope.
+
 ## Current backend priorities
 
 The [coordination inventory](safe-ui-parity.md#coordination-and-backend-source-recheck-20-october-2026)
@@ -23,6 +33,12 @@ production-completion claim.
       shipped with the verified PR #140 rollout after the earlier main's browser
       failures were preserved and corrected-source CI passed. Production collection
       remains off; actual refusal attribution and envelope qualification are open.
+      The isolated synthetic platform probe failed OFF metadata readback and
+      verified resource deletion. One read-only recovery query captured three
+      custom events containing request URL/path and correlation metadata; the
+      returned source also omits an emitted empty array. Envelope privacy remains
+      unproven despite clean dummy-sentinel scans. Do not activate production
+      logging or infer the App refusal cause from this result.
 
 - [ ] Add native durable proposal and owner-confirmation coordination for agents,
       API clients and another browser. Keep canonical shared-core validation,
@@ -51,6 +67,23 @@ production-completion claim.
       version change, cancellation/expiry and enrichment failure after source
       success. Measure maximum CPU, RPC, storage and response cost; unavailable
       optional evidence must preserve ordinary raw review and signing.
+
+## Findings from the current route audit
+
+- [ ] Preserve truthful portfolio coverage when visit-hidden discovery suggestions
+      are excluded. At the audited baseline, hiding the sole positive holding can
+      leave a completed-discovery `$0.00` with no exclusion warning. Keep existing
+      read/privacy budgets and explicitly disclose excluded assets; qualify zero,
+      positive partial, tracked/hidden overlap and scope-switch cases.
+- [ ] Show age and coverage of imported pending previews, including empty and
+      truncated snapshots and failed refresh after a successful empty capture.
+      Counts remain observed rows, not a complete pending index. Preserve source
+      pages, refusal evidence and zero additional automatic reads.
+- [ ] Recover from interrupted native-store initialization within the same
+      controller. A failed rate-table creation must not publish a partially
+      initialized cached store. Qualify first refusal, next successful attempt,
+      retained canonical tables and unchanged auth/rate/RPC behavior. The native
+      feature remains disabled; this is availability, not an authorization bypass.
 
 ## Scheduled after the next major milestone
 
