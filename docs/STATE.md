@@ -3,6 +3,47 @@
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
 
+Activity decoding now distinguishes unavailable evidence, exhausted lookup budgets,
+incomplete or ambiguous candidates, and a completed lookup with no match. An
+explicit row action can recover interrupted lookups through the existing direct
+ABI, implementation ABI and selector sources. It reuses stable misses and valid
+evidence, updates the primary transaction title, and retains exact original fields.
+Automatic attempt limits are unchanged; recovery keeps shared admission and
+spacing, a 25-second bound per action, at most three stages and bounded retained
+targets/selectors. Evidence grants no execution authority.
+
+Thirty-two controller tests passed, preserving the original seventeen test bodies;
+the App suite passed 1,425 tests plus cleanup controls. Independent review found
+and corrected stale-generation timeout publication. Its regression fails with
+the prior code and passes with the correction. The first browser recovery attempt found an undersized mobile
+button; the corrected control retains the 44 px assertion. A later fixture selector
+matched both the title and decoded heading; scoping it to the primary title fixed
+the oracle without changing product behavior. All failed evidence is retained.
+
+The corrected local built-App fixture passed four Chromium/WebKit contexts in
+10.714 seconds with natural teardown and unchanged source, outputs and tools.
+Thirty synthetic API calls comprised 28 GETs and two existing read-only inspection
+POSTs; recovery itself used GETs and made no wallet calls. Ten captures totalled
+1,456,045 bytes. Recovery updated the title and named arguments, preserved storage,
+URL and exact bytes, and passed mobile target/focus/navigation checks. This is
+local synthetic evidence; protected CI, rollout and installed recovery remain open.
+
+The latest verified App-only rollout includes
+[PR #153](https://github.com/paulbalaji/safu.biz/pull/153): main
+`616899867d2eefb1989627f2a30af71cf2c91bd9`, tree
+`277e3352a18a8deaebe89d3dd12c45f090edd017`, Worker
+`08320938-12e8-4b76-af79-30ec2d91e7dc` at 100%. Native coordination and
+owner-write compatibility remain disabled. All sixteen PR/exact-main checks
+passed without retries. Their spans were 298/295 seconds, with 2,769/2,744
+summed job seconds; these are ordinary timestamps, not billing measurements.
+Immutable assembly matched all 241 Worker/App/core outputs. Both origins served
+all 57 exact App assets through 114 GETs, totalling 2,915,604 bytes. Protected
+readback preserved storage identities and provider/CPU settings, with native
+flags, diagnostics, logs and traces off. Retained capture bytes and fixed expiry
+were unchanged. Both origins returned the disabled native and compatibility
+refusals. App bytes are unchanged from the installed glyph check below; this
+rollout adds no new installed-browser or production owner-write proof.
+
 Account glyphs now use six seeded footprints: two diagonal pairs and four
 three-cell layouts, with 16-unit tiles and four-unit gutters. Every layout spans
 both grid axes. Chain/address seeding, theme-derived color and translucent surfaces
@@ -20,7 +61,7 @@ edge-hugging pairs; its source and captures remain preserved. This qualifies
 isolated component rendering; the installed rollout below is separate evidence.
 Neither establishes universal perceptual uniqueness.
 
-The latest App rollout combines PR #151 and
+The preceding App rollout combines PR #151 and
 [PR #152](https://github.com/paulbalaji/safu.biz/pull/152): main
 `25f8ac5e53056ef628d83018b6be7115dcc93fcd`, tree
 `cbba2654e339026ab00a53e3d9619b9f686b7968`, Worker
@@ -61,8 +102,10 @@ The Node owner exited naturally in 4.386 seconds with stable source/output/tools
 Miniflare disposal killed both sequential workerd processes. REST raw response
 bytes and SDK decoded JSON accounting are distinct. This is local consumer proof,
 not production activation, billed CPU, client-disconnect propagation or complete
-Transaction Service compatibility. Required CI and rollout for this API slice
-remain open. See the [compatibility profile](safe-transaction-service-compatibility.md).
+Transaction Service compatibility. Protected CI and the default-off rollout
+passed as recorded above. Production activation, client-disconnect propagation,
+billed CPU and broader indexed-read compatibility remain open. See the
+[compatibility profile](safe-transaction-service-compatibility.md).
 
 CI-only PR #129 merged as `09fa014` with all sixteen PR/main checks passing
 without retries in 281/291 seconds. Aggregate runner work was 2,635/2,684 seconds,

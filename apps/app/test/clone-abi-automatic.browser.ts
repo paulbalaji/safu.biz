@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { chromium, webkit, type Route } from "playwright";
 import {
   contractAbiEvidenceSchema,
   createProposal,
@@ -185,7 +185,9 @@ try {
       const browser = await launcher.launch();
       try {
         const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-        const ledger: { method: string; path: string }[] = [];
+        let ledger: { method: string; path: string }[] = [];
+        let recoveryMode = false;
+        let implementationAttempts = 0;
         let walletRequests = 0;
         await context.addInitScript(
           ({ activity: source, bookmarks: saved }) => {
@@ -207,7 +209,7 @@ try {
           walletRequests++;
           throw new Error("No wallet operation is authorized in this fixture");
         });
-        await context.route("**/*", async (route) => {
+        const routeSynthetic = async (route: Route) => {
           const request = route.request();
           const url = new URL(request.url());
           assert.equal(url.origin, origin, "No external request is allowed");
@@ -270,14 +272,32 @@ try {
                 status: 404,
                 json: {
                   error: {
-                    code: "contract_abi_unavailable",
+                    code: recoveryMode ? "contract_abi_not_found" : "contract_abi_unavailable",
                     message:
                       "Contract ABI lookup is unavailable. The original transaction is still available.",
                   },
                 },
               });
             assert.equal(url.searchParams.get("mode"), "implementation");
+            if (recoveryMode && ++implementationAttempts === 1)
+              return route.fulfill({
+                status: 429,
+                json: { error: { code: "busy", message: "Service is busy; try again shortly." } },
+              });
             return route.fulfill({ json: cloneEvidence });
+          }
+          if (recoveryMode && url.pathname === "/api/function-signatures") {
+            assert.equal(url.searchParams.get("selector"), "0x5d0b5205");
+            return route.fulfill({
+              status: 502,
+              json: {
+                error: {
+                  code: "signature_lookup_unavailable",
+                  message:
+                    "Function lookup is unavailable. You can still review the original transaction.",
+                },
+              },
+            });
           }
           if (url.pathname === "/api/proposal/inspect") {
             const input = parseProposal(request.postDataJSON());
@@ -302,7 +322,8 @@ try {
               json: { error: { code: "unavailable", message: "Fixture has no retained job" } },
             });
           throw new Error(`Unexpected request ${request.method()} ${url.pathname}${url.search}`);
-        });
+        };
+        await context.route("**/*", routeSynthetic);
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
         page.on("pageerror", (error) => errors.push(`${engine}: ${error.message}`));
@@ -550,6 +571,261 @@ try {
           narrowExactFocus,
         });
         await context.close();
+
+        // A second fresh context exercises the same real App after transient optional failure.
+        // Automatic and manual lookups share the same unchanged browser admission owner.
+        recoveryMode = true;
+        ledger = [];
+        walletRequests = 0;
+        const recoveryContext = await browser.newContext({
+          viewport: { width: 1280, height: 900 },
+        });
+        try {
+          await recoveryContext.addInitScript(
+            ({ activity: source, bookmarks: saved }) => {
+              localStorage.setItem("safu.safe-activity.v1", source);
+              localStorage.setItem("safu.saved-safes.v1", saved);
+              Reflect.set(window, "ethereum", {
+                on() {},
+                removeListener() {},
+                request() {
+                  const bridge: unknown = Reflect.get(window, "__cloneWalletRequest");
+                  if (typeof bridge !== "function")
+                    throw new Error("Missing wallet request ledger");
+                  return bridge();
+                },
+              });
+            },
+            { activity, bookmarks },
+          );
+          await recoveryContext.exposeFunction("__cloneWalletRequest", () => {
+            walletRequests++;
+            throw new Error("No wallet operation is authorized in this fixture");
+          });
+          await recoveryContext.route("**/*", routeSynthetic);
+          const recoveryPage = await recoveryContext.newPage();
+          recoveryPage.setDefaultTimeout(10_000);
+          recoveryPage.on("pageerror", (error) =>
+            errors.push(`${engine} recovery: ${error.message}`),
+          );
+          const directoryFailure = recoveryPage.waitForResponse(
+            (response) =>
+              response.url().endsWith("/api/function-signatures?selector=0x5d0b5205") &&
+              response.status() === 502,
+          );
+          await recoveryPage.goto(`${origin}/safes/1/${safe}`);
+          await (await directoryFailure).finished();
+          await recoveryPage.getByTestId("overview-open-transactions").click();
+          const recoveryRow = recoveryPage.locator(
+            `[data-testid="safe-activity-row"][data-proposal-hash="${proposal.safeTxHash}"]`,
+          );
+          await recoveryRow.getByText("Contract call", { exact: true }).waitFor();
+          await recoveryRow.getByTestId("toggle-activity-details").click();
+          const recoveryDetails = recoveryRow.getByTestId("activity-calldata-details");
+          const recoverButton = recoveryDetails.getByTestId("recover-activity-decoding");
+          await recoveryPage.waitForFunction(() => {
+            const button = document.querySelector('[data-testid="recover-activity-decoding"]');
+            return button instanceof HTMLButtonElement && !button.disabled;
+          });
+          assert.match(
+            await recoveryDetails.getByTestId("activity-decoding-status").innerText(),
+            /Decoding lookup capacity was busy/,
+          );
+          assert.equal(await recoveryRow.getByText("claimRewards", { exact: true }).count(), 0);
+          const beforeRecovery = ledger.slice();
+          const beforeStored = await recoveryPage.evaluate(() =>
+            localStorage.getItem("safu.safe-activity.v1"),
+          );
+          const beforeUrl = recoveryPage.url();
+          await recoveryPage.screenshot({
+            path: resolve(output, `${engine}-recovery-before-1280.png`),
+            fullPage: true,
+          });
+          await recoveryPage.setViewportSize({ width: 320, height: 900 });
+          await recoverButton.scrollIntoViewIfNeeded();
+          await recoverButton.focus();
+          const recoveryControl = await recoverButton.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const nav = document.querySelector(".account-navigation")?.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            );
+            return {
+              width: rect.width,
+              height: rect.height,
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+              navTop: nav?.top,
+              viewportHeight: innerHeight,
+              focused: document.activeElement === element,
+              ownsCenter: hit !== null && element.contains(hit),
+            };
+          });
+          assert(recoveryControl.width >= 44 && recoveryControl.height >= 44);
+          assert(recoveryControl.left >= 0 && recoveryControl.right <= 320);
+          assert(
+            recoveryControl.top >= 0 && recoveryControl.bottom <= recoveryControl.viewportHeight,
+          );
+          assert(
+            recoveryControl.navTop !== undefined &&
+              recoveryControl.bottom <= recoveryControl.navTop,
+          );
+          assert(recoveryControl.focused && recoveryControl.ownsCenter);
+          await recoveryPage.screenshot({
+            path: resolve(output, `${engine}-recovery-before-320.png`),
+            fullPage: true,
+          });
+          await recoverButton.click();
+          await recoveryRow.locator(".tx-row-title", { hasText: /^claimRewards$/ }).waitFor();
+          assert.equal(await recoveryRow.locator(".tx-row-title").innerText(), "claimRewards");
+          const recoveredArguments = recoveryDetails.locator(
+            ".safe-activity-meaning > .transaction-intent-actions > .intent-arguments",
+          );
+          assert.deepEqual(
+            (await recoveredArguments.locator(":scope > div > dt").allInnerTexts()).map((label) =>
+              label.trim().replace(/\s+/g, " "),
+            ),
+            primaryLabels,
+          );
+          await serial([0, 1], async (argumentIndex) => {
+            const disclosure = recoveredArguments
+              .locator("details.decoded-argument-address")
+              .nth(argumentIndex);
+            const expectedAddress = argumentIndex === 0 ? owner : token;
+            const name = argumentIndex === 0 ? "recipient" : "token";
+            const summary = disclosure.locator(":scope > summary");
+            assert.equal(
+              await summary.getAttribute("aria-label"),
+              `Show full address for ${expectedAddress}. ${name}, argument ${argumentIndex + 1} (address)`,
+            );
+            await summary.focus();
+            await recoveryPage.keyboard.press("Enter");
+            assert.equal(await disclosure.getAttribute("open"), "");
+          });
+          const recoveredValues = recoveredArguments.locator("pre.decoded-argument-value");
+          assert.deepEqual(await recoveredValues.allTextContents(), [owner, token, "0x12345678"]);
+          const recoveredBytes = recoveredValues.nth(2);
+          assert.equal(
+            await recoveredBytes.getAttribute("aria-label"),
+            "data, argument 3 (bytes). Select exact value to copy.",
+          );
+          await recoveredBytes.scrollIntoViewIfNeeded();
+          await recoveredBytes.focus();
+          const recoveredGeometry = await recoveredBytes.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const nav = document.querySelector(".account-navigation")?.getBoundingClientRect();
+            const viewport = window.visualViewport;
+            const left = viewport?.offsetLeft ?? 0;
+            const top = viewport?.offsetTop ?? 0;
+            const right = left + (viewport?.width ?? innerWidth);
+            const bottom = top + (viewport?.height ?? innerHeight);
+            const hit = document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            );
+            return {
+              rect: [rect.left, rect.top, rect.right, rect.bottom],
+              navTop: nav?.top,
+              documentWidth: document.documentElement.scrollWidth,
+              focused: document.activeElement === element,
+              selected: window.getSelection()?.toString(),
+              fullyInsideViewport:
+                rect.left >= left &&
+                rect.right <= right &&
+                rect.top >= top &&
+                rect.bottom <= bottom,
+              aboveNavigation: nav !== undefined && rect.bottom <= nav.top,
+              ownsCenter: hit !== null && element.contains(hit),
+            };
+          });
+          assert(
+            recoveredGeometry.focused &&
+              recoveredGeometry.fullyInsideViewport &&
+              recoveredGeometry.aboveNavigation &&
+              recoveredGeometry.ownsCenter,
+            JSON.stringify({ engine, recoveredGeometry }),
+          );
+          assert.equal(recoveredGeometry.selected, "0x12345678");
+          assert(recoveredGeometry.documentWidth <= 321);
+          await recoveryPage.screenshot({
+            path: resolve(output, `${engine}-recovery-after-320.png`),
+            fullPage: true,
+          });
+          await recoveryPage.setViewportSize({ width: 1280, height: 900 });
+          await recoveryDetails.locator(".intent-evidence > summary").click();
+          const recoveredProvenance = recoveryDetails.getByTestId(
+            "intent-implementation-provenance",
+          );
+          await recoveredProvenance.waitFor();
+          const recoveryText = await recoveryDetails.innerText();
+          for (const expected of [
+            "Implementation ABI candidate",
+            "Canonical ERC-1167 runtime observed at this block",
+            target,
+            implementation,
+          ])
+            assert(recoveryText.includes(expected));
+          assert.deepEqual(
+            ledger.slice(beforeRecovery.length),
+            [
+              {
+                method: "GET",
+                path: `/api/contract-abi?chainId=1&address=${target}&mode=implementation`,
+              },
+            ],
+            "Recovery reuses the stable404 and performs only the failed implementation stage",
+          );
+          assert.deepEqual(
+            beforeRecovery.filter(({ path }) => path.startsWith("/api/contract-abi")),
+            [
+              { method: "GET", path: `/api/contract-abi?chainId=1&address=${target}` },
+              {
+                method: "GET",
+                path: `/api/contract-abi?chainId=1&address=${target}&mode=implementation`,
+              },
+            ],
+          );
+          assert.equal(
+            beforeRecovery.filter(({ path }) => path.startsWith("/api/function-signatures")).length,
+            1,
+          );
+          assert.equal(implementationAttempts, 2);
+          assert.equal(ledger.length, 8);
+          assert(ledger.every(({ method }) => method === "GET"));
+          assert.equal(
+            ledger.some(({ path }) => /import-jobs|inspect|simulate|approval|execution/.test(path)),
+            false,
+          );
+          assert.equal(
+            await recoveryPage.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+            beforeStored,
+          );
+          assert.equal(recoveryPage.url(), beforeUrl);
+          assert.equal(walletRequests, 0);
+          assert.equal(await recoveryPage.getByTestId("transaction-review").count(), 0);
+          assert(
+            await recoveryPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          );
+          await recoveryPage.screenshot({
+            path: resolve(output, `${engine}-recovery-after-1280.png`),
+            fullPage: true,
+          });
+          reports.push({
+            engine,
+            scenario: "explicit-recovery",
+            ledger,
+            walletRequests,
+            primaryLabels,
+            recoveryControl,
+            recoveredGeometry,
+            canonicalProposalUnchanged: true,
+          });
+        } finally {
+          await recoveryContext.close();
+        }
       } finally {
         await browser.close();
       }
@@ -564,4 +840,4 @@ try {
   server.close();
   await once(server, "close");
 }
-console.log(JSON.stringify({ engines: reports.length, errors: errors.length }));
+console.log(JSON.stringify({ engines: 2, contexts: reports.length, errors: errors.length }));

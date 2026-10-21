@@ -1393,6 +1393,51 @@ try {
             "Overview hides the tracking control whose form belongs to Assets",
           );
           await page.getByRole("link", { name: "View all assets" }).focus();
+          // Native focus does not wait for the resulting scroll/layout to settle.
+          try {
+            await page.waitForFunction(
+              (mobile) => {
+                const target = document.querySelector(".overview-all-assets a");
+                if (!(target instanceof HTMLAnchorElement) || target !== document.activeElement)
+                  return false;
+                const rect = target.getBoundingClientRect();
+                return (
+                  target.isConnected &&
+                  rect.width > 0 &&
+                  rect.height > 0 &&
+                  (!mobile || rect.bottom < 830)
+                );
+              },
+              width <= 600,
+              { polling: "raf", timeout: 2_000 },
+            );
+          } catch (failure) {
+            const state = await page.evaluate(() => {
+              const target = document.querySelector(".overview-all-assets a");
+              const active = document.activeElement;
+              return {
+                connected: target?.isConnected ?? false,
+                focused: target === active,
+                rect: target?.getBoundingClientRect().toJSON() ?? null,
+                active: active ? { tag: active.tagName, id: active.id.slice(0, 80) } : null,
+                viewport: { width: innerWidth, height: innerHeight },
+                scroll: { x: scrollX, y: scrollY, root: document.scrollingElement?.scrollTop },
+                nav: document
+                  .querySelector(".account-navigation")
+                  ?.getBoundingClientRect()
+                  .toJSON(),
+              };
+            });
+            throw new Error(
+              `Asset action focus readiness: ${JSON.stringify({
+                engine: engine.name(),
+                nativeMode,
+                width,
+                state,
+              })}`,
+              { cause: failure },
+            );
+          }
           const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
           assert.ok(
             focused && (width > 600 || focused.y + focused.height < 830),
