@@ -215,7 +215,7 @@ try {
               styles.getPropertyValue(name).trim(),
             );
           });
-          assert.deepEqual(cornerRadii, ["10px", "6px", "4px"]);
+          assert.deepEqual(cornerRadii, ["2px", "2px", "2px"]);
           const safeName = await safeContext.locator("h2").boundingBox();
           assert.equal(
             await safeContext.locator(".safe-context-threshold").textContent(),
