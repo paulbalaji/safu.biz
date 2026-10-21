@@ -17,9 +17,52 @@ in 2.935 seconds with its process group gone and source/output/tool pins stable.
 Root and independent visual review accepted the six-family design. The earlier
 ten-layout candidate passed its technical checks but was visually rejected for
 edge-hugging pairs; its source and captures remain preserved. This qualifies
-isolated component rendering, not full-App integration, installed behavior,
-production delivery or universal perceptual uniqueness. Required CI and rollout
-remain pending for this glyph change.
+isolated component rendering; the installed rollout below is separate evidence.
+Neither establishes universal perceptual uniqueness.
+
+The latest App rollout combines PR #151 and
+[PR #152](https://github.com/paulbalaji/safu.biz/pull/152): main
+`25f8ac5e53056ef628d83018b6be7115dcc93fcd`, tree
+`cbba2654e339026ab00a53e3d9619b9f686b7968`, Worker
+`ab950f9c-e6e1-4e88-be1a-346983684f2b` at 100%. The six-footprint glyphs
+are installed; native coordination remains off. All sixteen PR/exact-main checks
+passed without retries. PR #152 spans were 299/293 seconds with 2,838/2,667 summed
+job seconds; these timestamps are not billing or a matched speedup comparison.
+
+Immutable assembly matched all 61 Worker, 57 App and 123 core outputs. Both origins
+served exact App bytes through 114 GETs, totalling 2,915,604 bytes. Protected
+readback preserved CPU/provider settings and all three storage identities, with
+native coordination, diagnostics, logs and traces off. Two retained GETs preserved
+the original capture and fixed expiry. Both origins returned the disabled native
+refusal. Marketing was not redeployed.
+
+The installed-App check passed four Chromium/WebKit contexts at dark320/light1280,
+seven checkpoints each, in 20.567 seconds with natural teardown and stable source,
+outputs and tools. It fetched 36 exact static responses and fulfilled 72 API reads
+with synthetic data. All 28 checkpoints passed; sixteen captures totalled
+1,510,623 bytes. The unchanged strict WebKit screenshot-CSP rule admitted eight
+known diagnostics and no other console errors. Root reviewed representative
+captures. This proves installed rendering and interactions under synthetic APIs,
+not production holdings, provider/refusal frequency, signing, devices, all icon
+pairs or complete route/theme coverage.
+
+The first local assembly check failed the existing bounded-memory-observer test
+because no sample snapshot was emitted. The unchanged focused case and subsequent
+full check passed; the first failure is preserved. No sample deadline, assertion
+or source changed, and no underlying capacity fix is established.
+
+An experimental default-off owner-write compatibility profile is implemented and
+locally qualified with unmodified API Kit 4.2 over actual Worker/SQLite HTTP.
+Thirteen SDK and seventeen direct REST calls produced nineteen shared ledger
+charges and sixty-three synthetic RPCs. Three records survived restart byte-exact;
+a synthetic post-commit 503 and explicit exact retry preserved confirmation bytes
+and fixed expiry. Unsupported indexed reads and nonce helpers fail explicitly.
+The Node owner exited naturally in 4.386 seconds with stable source/output/tools;
+Miniflare disposal killed both sequential workerd processes. REST raw response
+bytes and SDK decoded JSON accounting are distinct. This is local consumer proof,
+not production activation, billed CPU, client-disconnect propagation or complete
+Transaction Service compatibility. Required CI and rollout for this API slice
+remain open. See the [compatibility profile](safe-transaction-service-compatibility.md).
 
 CI-only PR #129 merged as `09fa014` with all sixteen PR/main checks passing
 without retries in 281/291 seconds. Aggregate runner work was 2,635/2,684 seconds,
@@ -59,7 +102,7 @@ compares exact scope fields and cardinality by identity, preserving changed-fiel
 missing and duplicate refusals. The failed result is retained. PR #148 passed all
 sixteen PR/main checks, merged and shipped in the rollout below.
 
-The latest App rollout combines PR #148, PR #149 and
+The preceding App rollout combines PR #148, PR #149 and
 [PR #150](https://github.com/paulbalaji/safu.biz/pull/150): main
 `73e67f399e4264fc869b4fd0c9044c3d73410cf8`, tree
 `c69b955769813fe51a5c6927ed57f9b3fa5d3700`, Worker
@@ -327,7 +370,8 @@ attribution of the timeout cause. PR #151 merged as
 checks passed without retries. PR/main spans were 297/279 seconds, with
 2,742/2,660 summed job seconds. These are ordinary CI timestamps, not billing
 or a matched speedup comparison. No case deadline, quota or validation boundary
-changed. Runtime deployment remains separate and native coordination stays off.
+changed. Its dormant runtime code shipped with PR #152; native coordination
+stays off.
 See [CI evidence](ci.md).
 A separate local Worker external-HTTP campaign completed 18 real rate windows
 in 1,026.879 seconds without clock offsets, rate resets or direct SQL seeding.

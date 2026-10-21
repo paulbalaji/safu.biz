@@ -1,21 +1,24 @@
-/** Real pinned API Kit serialization through an injected, network-free transport.
- * Run with tsx after core build; this is not a deployed STS compatibility route. */
+/** Pinned API Kit owner writes through the actual app/controller and real SQLite.
+ * Injected transport only; actual Worker/SDK HTTP qualification remains separate. */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
-import { recoverAddress } from "viem";
-import { z } from "zod";
-import { createProposal, safeTransactionSchema } from "@safu/core";
 import {
   NATIVE_COORDINATION_LIMITS,
-  nativeCoordinationSubmissionSchema,
+  nativeCoordinationWriteSchema,
+  nativeCoordinationRecordSchema,
+  nativeCoordinationListSchema,
 } from "@safu/core/native-coordination";
-import { nativeCoordinationStore } from "../src/native-coordination-store.ts";
+import { createApp } from "../src/index.ts";
+import {
+  NativeCoordinationController,
+  NATIVE_COORDINATION_NAME,
+} from "../src/native-coordination-http.ts";
 import {
   CoordinationSqlite,
   coordinationInspection,
@@ -45,107 +48,111 @@ const pins = {
   sdkEntry: digest(await readFile(sdkEntry)),
   scratchLock: digest(await readFile(join(sdkRoot, "pnpm-lock.yaml"))),
 };
+assert.equal(
+  pins.sdkEntry,
+  "9ac79a07bf8f144e6d8b53b874b8ffd0c6563d75486a64aa9013a8c75e1abb25",
+  "Exact pinned unmodified API Kit4.2 distribution",
+);
 const { default: SafeApiKit } = await import(pathToFileURL(sdkEntry).href);
 assert.equal(typeof SafeApiKit, "function");
-const flatSchema = z.strictObject({
-  ...safeTransactionSchema.shape,
-  nonce: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(String),
-  contractTransactionHash: nativeCoordinationSubmissionSchema.shape.proposal.shape.safeTxHash,
-  sender: nativeCoordinationSubmissionSchema.shape.confirmation.shape.owner,
-  signature: nativeCoordinationSubmissionSchema.shape.confirmation.shape.signature,
-  origin: z.literal("safu-native-fixture"),
-});
-const confirmationSchema = z.strictObject({
-  signature: nativeCoordinationSubmissionSchema.shape.confirmation.shape.signature,
-});
 const directory = await mkdtemp(join(tmpdir(), "safu-native-sdk-"));
 let database = new CoordinationSqlite(join(directory, "native.sqlite"));
-const dependencies = {
-  inspect: async (proposal) => coordinationInspection(proposal),
-  now: () => 1_000_000,
-};
-let store = nativeCoordinationStore(database, dependencies);
-const origin = "https://native-coordination.invalid";
+const key = Buffer.alloc(32, 7).toString("base64url");
 const scope = { chainId: 31337, safe: coordinationSafe };
+let alarm = null,
+  inspectionCount = 0;
+const getByName = (name) => {
+  assert.equal(name, NATIVE_COORDINATION_NAME);
+  return { fetch: (request) => controller.fetch(request) };
+};
+const bindings = {
+  SAFU_NATIVE_COORDINATION_ENABLED: "1",
+  SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "1",
+  NATIVE_COORDINATION_API_KEY: key,
+  SAFU_NATIVE_COORDINATION_SCOPES_JSON: JSON.stringify([scope]),
+  NATIVE_COORDINATION: { getByName },
+};
+const createController = () =>
+  new NativeCoordinationController(database, bindings, {
+    now: () => 1_000_000,
+    equal: timingSafeEqual,
+    inspect: async (proposal) => {
+      inspectionCount++;
+      return coordinationInspection(proposal);
+    },
+    alarms: {
+      get: async () => alarm,
+      set: async (at) => {
+        alarm = at;
+      },
+      delete: async () => {
+        alarm = null;
+      },
+    },
+  });
+let controller = createController();
+const app = createApp({ now: () => 1_000_000, nativeCredentialEqual: timingSafeEqual });
+const origin = "https://native-coordination.invalid";
+const ownerBase = `${origin}/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api`;
+const nativeBase = `${origin}/api/native/v1/chains/${scope.chainId}/safes/${scope.safe}/proposals`;
 const captures = [];
 const started = performance.now();
 const signal = AbortSignal.timeout(20_000);
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 async function transport(input, init) {
   signal.throwIfAborted();
-  assert.ok(captures.length < 12, "Fixture request budget exceeded");
+  assert.ok(captures.length < 20, "Fixture request budget exceeded");
   const request = new Request(input, { ...init, signal });
   const url = new URL(request.url);
   assert.equal(url.origin, origin, "No external transport is permitted");
-  assert.equal(request.headers.has("authorization"), false);
+  assert.equal(
+    request.headers.get("authorization"),
+    `Bearer ${key}`,
+    "SDK custom-host Bearer must actually be present",
+  );
+  // Only this injected test transport consumes bytes before forwarding a fresh
+  // synthetic Request. Production forwarding never clones or rereads POSTs.
   const text = await request.text();
   assert.ok(Buffer.byteLength(text) <= NATIVE_COORDINATION_LIMITS.requestBytes);
+  const body = text ? JSON.parse(text) : undefined;
   const capture = {
     method: request.method,
     path: url.pathname,
+    queryKeys: [...url.searchParams.keys()].sort(),
     bytes: Buffer.byteLength(text),
     bodySha256: digest(text),
+    fields: body ? Object.keys(body).sort() : [],
+    authorizationPresent: true,
   };
   captures.push(capture);
-  let result;
-  if (
-    request.method === "POST" &&
-    url.pathname === `/api/v2/safes/${coordinationSafe}/multisig-transactions/`
-  ) {
-    const flat = flatSchema.parse(JSON.parse(text));
-    const { contractTransactionHash, sender, signature, origin: source, ...transaction } = flat;
-    assert.equal(source, "safu-native-fixture");
-    const proposal = createProposal({ ...scope, transaction });
-    assert.equal(proposal.safeTxHash, contractTransactionHash);
-    result = await store.submit(
-      {
-        schemaVersion: "safu.native-submit.v1",
-        proposal,
-        confirmation: { owner: sender, signature },
-      },
-      signal,
-    );
-    capture.fields = Object.keys(flat).sort();
-    capture.numericWireNonce = Number.isSafeInteger(JSON.parse(text).nonce);
-    capture.safeTxHash = result.record.proposal.safeTxHash;
-    capture.status = 201;
-    return new Response(null, { status: 201 });
-  }
-  const confirm = /^\/api\/v1\/multisig-transactions\/(0x[0-9a-f]{64})\/confirmations\/$/.exec(
-    url.pathname,
+  const response = await app.request(
+    new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      signal: request.signal,
+      ...(text ? { body: text } : {}),
+    }),
+    undefined,
+    bindings,
   );
-  if (request.method === "POST" && confirm) {
-    const { signature } = confirmationSchema.parse(JSON.parse(text));
-    const hash = confirm[1];
-    const owner = await recoverAddress({ hash, signature });
-    result = await store.confirm(
-      {
-        schemaVersion: "safu.native-confirm.v1",
-        scope,
-        safeTxHash: hash,
-        confirmation: { owner, signature },
-      },
-      signal,
-    );
-    capture.fields = Object.keys(JSON.parse(text));
-    capture.safeTxHash = result.record.proposal.safeTxHash;
-    capture.status = 201;
-    return new Response(null, { status: 201 });
-  }
-  if (request.method === "POST" && url.pathname === "/native/proposals")
-    result = await store.submit(JSON.parse(text), signal);
-  else if (request.method === "GET" && url.pathname === "/native/proposals")
-    result = store.list({ scope, limit: 100 }, signal);
-  else if (request.method === "GET" && /^\/native\/proposals\/0x[0-9a-f]{64}$/.test(url.pathname))
-    result = store.get(scope, url.pathname.split("/").at(-1), signal);
-  else throw new Error("Unexpected fixture route");
-  capture.status = 200;
-  return Response.json(result);
+  capture.status = response.status;
+  assert.equal(
+    response.headers.has("x-safu-native-owner-signature"),
+    false,
+    "Internal signature header never escapes",
+  );
+  return response;
 }
+const nativeCall = (url, init = {}) =>
+  transport(url, {
+    ...init,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+  });
+
 try {
   // API Kit's own documented browser transport branch; no socket/server/fetch fallback.
   Object.defineProperty(globalThis, "window", { configurable: true, value: { fetch: transport } });
-  const sdk = new SafeApiKit({ chainId: 31337n, txServiceUrl: `${origin}/api` });
+  const sdk = new SafeApiKit({ chainId: 31337n, txServiceUrl: ownerBase, apiKey: key });
   const expected = [];
   await [0, 1].reduce(async (previous, operation) => {
     await previous;
@@ -159,11 +166,14 @@ try {
       safeTxHash: proposal.safeTxHash,
       senderAddress: first.confirmation.owner,
       senderSignature: first.confirmation.signature,
-      origin: "safu-native-fixture",
     });
-    await sdk.confirmTransaction(proposal.safeTxHash, second.confirmation.signature);
-    const response = await transport(`${origin}/native/proposals/${proposal.safeTxHash}`);
-    const detail = await response.json();
+    assert.deepEqual(
+      await sdk.confirmTransaction(proposal.safeTxHash, second.confirmation.signature),
+      { signature: second.confirmation.signature },
+    );
+    const response = await nativeCall(`${nativeBase}/${proposal.safeTxHash}`);
+    assert.equal(response.status, 200);
+    const detail = nativeCoordinationRecordSchema.parse(await response.json());
     assert.deepEqual(detail.proposal, proposal);
     assert.deepEqual(
       detail.confirmations
@@ -176,19 +186,26 @@ try {
     expected.push(detail);
   }, Promise.resolve());
   const direct = await coordinationSubmission(coordinationProposal({ nonce: "9" }));
-  const directResponse = await transport(`${origin}/native/proposals`, {
+  const directResponse = await nativeCall(nativeBase, {
     method: "POST",
     body: JSON.stringify(direct),
   });
-  const directResult = await directResponse.json();
+  const directResult = nativeCoordinationWriteSchema.parse(await directResponse.json());
   assert.deepEqual(directResult.record.proposal, direct.proposal);
   expected.push(directResult.record);
   database.close();
   database = new CoordinationSqlite(join(directory, "native.sqlite"));
-  store = nativeCoordinationStore(database, dependencies);
-  for (const record of expected)
-    assert.deepEqual(store.get(scope, record.proposal.safeTxHash, signal), record);
-  const page = await (await transport(`${origin}/native/proposals`)).json();
+  controller = createController();
+  await expected.reduce(async (previous, record) => {
+    await previous;
+    assert.deepEqual(
+      nativeCoordinationRecordSchema.parse(
+        await (await nativeCall(`${nativeBase}/${record.proposal.safeTxHash}`)).json(),
+      ),
+      record,
+    );
+  }, Promise.resolve());
+  const page = nativeCoordinationListSchema.parse(await (await nativeCall(nativeBase)).json());
   assert.equal(page.count, 3);
   assert.equal(page.results.length, 3);
   assert.equal(page.next, null);
@@ -196,11 +213,30 @@ try {
   assert.ok(
     page.results.every((row) => !Object.hasOwn(row, "proposal") && !Object.hasOwn(row, "data")),
   );
-  assert.equal(captures.length, 8);
+  const beforeUnsupported = inspectionCount;
+  await [
+    () => sdk.getSafeInfo(coordinationSafe),
+    () => sdk.getTransaction(direct.proposal.safeTxHash),
+    () => sdk.getTransactionConfirmations(direct.proposal.safeTxHash),
+    () => sdk.getPendingTransactions(coordinationSafe),
+    () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 0 }),
+    () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 7 }),
+    () => sdk.getNextNonce(coordinationSafe),
+  ].reduce(async (previous, action) => {
+    await previous;
+    await assert.rejects(action, /Safe Transaction Service reads and next nonce are unavailable/);
+  }, Promise.resolve());
+  assert.equal(
+    inspectionCount,
+    beforeUnsupported,
+    "Unsupported reads never inspect or manufacture complete queue/nonce",
+  );
+  assert.equal(captures.length, 18);
+  assert.equal(inspectionCount, 5);
   signal.throwIfAborted();
   const report = {
     scope:
-      "Local real API Kit4.2 serialization using injected transport and real SQLite. No network, HTTP deployment, Worker or STS drop-in claim.",
+      "Local real API Kit4.2 serialization through actual app/controller/SQLite with injected transport. No network, Worker, external HTTP or STS replacement proof.",
     pins,
     wallMs: performance.now() - started,
     requests: captures,
@@ -208,13 +244,16 @@ try {
       operations: [0, 1],
       exactTenFieldsAndHashes: true,
       declaredSdkNumericNonce: true,
+      actualProductionTranslator: true,
+      explicitUnsupportedReadsAndNextNonce: true,
       exactTwoOwnerSignatures: true,
       directRestConsumer: true,
       durableRestart: true,
       metadataOnly: true,
       externalRequests: 0,
-      authorizationHeaders: 0,
-      requestLimit: 12,
+      authorizationHeaders: captures.length,
+      credentialValuesRecorded: false,
+      requestLimit: 20,
       deadlineMs: 20000,
     },
   };

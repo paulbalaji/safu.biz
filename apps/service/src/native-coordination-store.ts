@@ -9,6 +9,7 @@ import {
   nativeCoordinationScopeSchema,
   nativeCoordinationSubmissionSchema,
   validateNativeCoordinationAdmission,
+  recoverNativeCoordinationAdmission,
   type NativeCoordinationScope,
 } from "@safu/core/native-coordination";
 
@@ -40,6 +41,11 @@ export class NativeCoordinationAdmissionFailure extends Error {
     this.name = "NativeCoordinationAdmissionFailure";
   }
 }
+const signatureConfirmationSchema = z.strictObject({
+  scope: nativeCoordinationScopeSchema,
+  safeTxHash: nativeCoordinationConfirmationSchema.shape.safeTxHash,
+  signature: nativeCoordinationSubmissionSchema.shape.confirmation.shape.signature,
+});
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const metaSchema = z.strictObject({
   revision: integer,
@@ -283,6 +289,45 @@ export function nativeCoordinationStore(
       };
     });
   }
+  async function confirmExisting(
+    request:
+      | z.infer<typeof nativeCoordinationConfirmationSchema>
+      | z.infer<typeof signatureConfirmationSchema>,
+    parent: AbortSignal,
+  ) {
+    parent.throwIfAborted();
+    const proposal = database.transactionSync(() => {
+      const row = saved(recordKey(request.scope, request.safeTxHash));
+      if (!row) throw new NativeCoordinationFailure(404, "native_proposal_missing");
+      return live(row, clock()).proposal;
+    });
+    parent.throwIfAborted();
+    const observation = await observe(proposal, parent);
+    let admitted: Admission;
+    if ("confirmation" in request) {
+      admitted = await admit(
+        proposal,
+        request.confirmation,
+        observation.inspection,
+        observation.observedAt,
+        observation.signal,
+      );
+    } else {
+      try {
+        admitted = await recoverNativeCoordinationAdmission(
+          proposal,
+          request.signature,
+          observation.inspection,
+          observation.observedAt,
+          observation.signal,
+        );
+      } catch (error) {
+        observation.signal.throwIfAborted();
+        throw new NativeCoordinationAdmissionFailure(error);
+      }
+    }
+    return commit(admitted, observation.signal, true);
+  }
   return {
     async submit(input: unknown, parent: AbortSignal) {
       parent.throwIfAborted();
@@ -301,22 +346,11 @@ export function nativeCoordinationStore(
     },
     async confirm(input: unknown, parent: AbortSignal) {
       parent.throwIfAborted();
-      const request = nativeCoordinationConfirmationSchema.parse(input);
-      const proposal = database.transactionSync(() => {
-        const row = saved(recordKey(request.scope, request.safeTxHash));
-        if (!row) throw new NativeCoordinationFailure(404, "native_proposal_missing");
-        return live(row, clock()).proposal;
-      });
+      return confirmExisting(nativeCoordinationConfirmationSchema.parse(input), parent);
+    },
+    async confirmSignature(input: unknown, parent: AbortSignal) {
       parent.throwIfAborted();
-      const observation = await observe(proposal, parent);
-      const admitted = await admit(
-        proposal,
-        request.confirmation,
-        observation.inspection,
-        observation.observedAt,
-        observation.signal,
-      );
-      return commit(admitted, observation.signal, true);
+      return confirmExisting(signatureConfirmationSchema.parse(input), parent);
     },
     get(scopeInput: unknown, hashInput: unknown, signal: AbortSignal) {
       const scope = nativeCoordinationScopeSchema.parse(scopeInput),

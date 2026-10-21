@@ -1,9 +1,84 @@
-# Safe Transaction Service compatibility: assessment
+# Safe Transaction Service compatibility
 
-Assessed on 2026-10-20 against Safu `a9b320c285e72f25589d40b30b6d4158eec35831`.
-This is research for a possible base-URL migration path followed by richer
-Safu-native APIs. No compatibility route, adapter, storage migration or adoption
-is implemented or qualified. Safu is not currently a drop-in Transaction Service.
+A default-off owner-write profile is implemented locally, alongside the existing
+native retained-record APIs. Source tests, types, lint and build pass. A local
+unmodified API Kit 4.2 Node client passed actual Worker/SQLite HTTP qualification
+with synthetic RPC. Protected CI and rollout for this profile remain open.
+Neither native coordination nor this profile is activated in production. This is
+not a drop-in Transaction Service or a completed consumer migration.
+
+The assessment below was recorded on 2026-10-20 against
+`a9b320c285e72f25589d40b30b6d4158eec35831`; its gap matrix preserves that baseline.
+The current bounded implementation is described here and in
+[native coordination](native-coordination.md).
+
+## Experimental owner-write profile
+
+The selected API Kit 4.2.0 consumer uses a base ending in
+`/api/native/compat/v1/chains/{chainId}/safes/{safe}/api`. Binding both chain and
+Safe supplies the context missing from upstream hash-only confirmation requests.
+The nested Safe in a submission URL must match this bound scope. Requests never
+select another object, infer scope by scanning records or fall back to a hosted
+Transaction Service.
+
+| Method and path relative to that base                                             | Implemented contract                                                                                                                                                            |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v2/safes/{safe}/multisig-transactions/`                                    | Flat canonical transaction fields plus `contractTransactionHash`, `sender` and `signature`; successful admission returns empty 201.                                             |
+| `POST /v1/multisig-transactions/{hash}/confirmations/`                            | Strict `{ signature }`; recover one current EOA owner and append through the existing native store; successful admission returns 201 `{ signature }`.                           |
+| Recognized Safe info, transaction detail, confirmation-list and pending-list GETs | Explicit 501 with a fixed explanation; no fabricated records, complete queue or suggested nonce. Other unsupported paths/methods and malformed/repeated query keys are refused. |
+
+API Kit's `getNextNonce` depends on unsupported reads and therefore fails; it
+cannot interpret retained-only coverage as a complete pending queue. Continue
+using the strict native detail/metadata schemas for retained records, whose
+finite retention and coverage are explicit. A successful write is coordination
+evidence, not signing readiness, a quorum, nonce reservation or execution.
+
+The profile requires the existing native feature, credential and scope gates plus
+the exact optional `SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED="1"` gate. It creates
+no second store, index or namespace. Both aliases use the existing atomic commit,
+persistent attempt ledger, fresh inspection, payload/record quotas, deadlines and
+fixed retention. The outer gateway validates the canonical native response and
+requested scope/hash before formatting an SDK response. Native API responses are
+unchanged. Lost responses and POST 5xx remain potentially committed; an explicit
+exact retry preserves the original identity and expiry.
+
+Numeric nonces must be safe nonnegative integers; canonical uint256 strings retain
+their precision for REST callers. All ten signed fields and canonical hash must
+agree. This initial profile requires canonical hex data, including `0x` for empty
+data; null data, supplied `origin`, unknown fields, delegates and contract-owner
+signatures are refused. Supported EOA encodings follow the shared typed-data and
+Safe personal-sign policy. Hex signatures are normalized without changing bytes.
+
+Custom-host authentication must be configured explicitly in the caller. Existing
+clients may omit hosted keys for custom URLs or assume complete indexed reads;
+those constructors and workflows require changes before migration. There is no
+URL-only compatibility claim. The prepared pinned SDK fixture exercises the
+actual application/controller with SQLite through injected transport; it has not
+yet been executed. The separate actual Worker HTTP result is recorded below.
+
+## Local SDK transport qualification
+
+An unmodified API Kit 4.2 Node client used its normal node-fetch transport against
+an owned local Worker, the actual gateway/controller and Durable Object SQLite.
+Thirty functional calls comprised thirteen SDK and seventeen direct REST calls,
+plus three read-only checkpoints and two readiness calls. The shared ledger
+charged nineteen attempts; nine inspections made sixty-three synthetic RPCs.
+Seven unsupported SDK read/nonce calls made no inspection or rate charge.
+
+Three records retained two, two and one owner confirmations. Restarting the
+Worker with the same storage preserved their exact detail bytes and fixed expiry,
+and the rate count continued from eleven to nineteen in the same window. One
+synthetic post-commit 503 caused the SDK to reject; a native read proved the
+committed confirmation and an explicit exact retry preserved bytes and expiry.
+This models uncertain delivery; it does not prove socket-disconnect propagation.
+
+Source, compiled outputs and tools stayed stable. The Node owner exited naturally
+in 4.386 seconds with its process group gone and no Supervisor escalation;
+Miniflare disposal terminated both sequential workerd processes with SIGKILL.
+Independent receipt review passed for this local scope. REST measured 23,659 raw
+response bytes; SDK results accounted for 1,474 decoded canonical JSON bytes.
+No independent SDK raw-body cap, production provider latency, billed CPU,
+autonomous expiry, activation or complete Transaction Service parity is established.
 
 ## Contract and consumers
 
@@ -20,7 +95,7 @@ identities are deliberately excluded from this public assessment.
 Primary-source pins:
 
 - [API Kit 4.2.0 source][kit-pinned], matching one inspected consumer dependency;
-  [current SDK source][kit-current] at `7fa0f0a3d4b644cb40e81fea35df441876ce1561`,
+  [second SDK source snapshot][kit-current] at `7fa0f0a3d4b644cb40e81fea35df441876ce1561`,
   whose package manifest declares API Kit 5.0.4. These are source pins, not registry
   tarball or current deployment attestations. The relevant request code is
   identical at these two pins.
@@ -33,7 +108,11 @@ Primary-source pins:
   Hosted Bearer-key policy, custom-service constructor behavior and service
   OpenAPI security declarations are different layers; none supplies Safu auth.
 
-## Gap matrix
+## Assessment gap matrix (2026-10-20)
+
+This historical matrix predates the configured native store and the experimental
+owner-write profile above. It remains a record of the broader integration scope;
+it is not the current supported-route inventory.
 
 Paths below are relative to a chain-bound base ending in `/api`. API Kit uses a
 mix of v1 and v2. A proposed compatibility base must bind chain context before

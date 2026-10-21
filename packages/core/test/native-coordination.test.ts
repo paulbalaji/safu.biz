@@ -20,6 +20,8 @@ import {
 import * as ecdsa from "../src/ecdsa.js";
 import {
   NATIVE_COORDINATION_LIMITS,
+  nativeCoordinationConfirmationSchema,
+  recoverNativeCoordinationAdmission,
   nativeCoordinationRecordSchema,
   nativeCoordinationSubmissionSchema,
   validateNativeCoordinationAdmission,
@@ -468,6 +470,339 @@ describe("native admission canonical-hash ownership", () => {
         ),
       ).rejects.toThrow("Stopped after recovery");
       expect(recovery).toHaveBeenCalledTimes(1);
+    } finally {
+      recovery.mockRestore();
+    }
+  });
+});
+
+describe("native signature-only admission", () => {
+  it.each([0, 1] as const)(
+    "recovers signature-only typed and Safe personal approvals with the same operation %i admission evidence",
+    async (operation) => {
+      const subject = proposal({ operation });
+      expect(subject.safeTxHash).toBe(contractHash(subject));
+      const typed = await first.sign({ hash: subject.safeTxHash });
+      const prefixed = await first.signMessage({ message: { raw: subject.safeTxHash } });
+      const personal: Hex = `0x${prefixed.slice(2, 130)}${prefixed.endsWith("1b") ? "1f" : "20"}`;
+      await Promise.all(
+        [typed, personal].flatMap((signature) =>
+          ["7", "6"].map(async (nonce) => {
+            const state = inspection(subject, nonce);
+            expect(
+              await recoverNativeCoordinationAdmission(subject, signature, state, 1000, signal()),
+            ).toEqual(await validate(subject, signature, state));
+          }),
+        ),
+      );
+    },
+  );
+  it("recovers only the actual current owner and keeps owner-required native envelopes strict", async () => {
+    const subject = proposal();
+    const signature = await second.sign({ hash: subject.safeTxHash });
+    expect(
+      (
+        await recoverNativeCoordinationAdmission(
+          subject,
+          signature,
+          inspection(subject),
+          1000,
+          signal(),
+        )
+      ).confirmation,
+    ).toEqual({ owner: second.address, signature });
+    await expect(validate(subject, signature)).rejects.toThrow("does not match");
+    for (const confirmation of [
+      { signature },
+      { owner: first.address, signature, delegate: true },
+    ]) {
+      expect(() =>
+        nativeCoordinationSubmissionSchema.parse({
+          schemaVersion: "safu.native-submit.v1",
+          proposal: subject,
+          confirmation,
+        }),
+      ).toThrow();
+      expect(() =>
+        nativeCoordinationConfirmationSchema.parse({
+          schemaVersion: "safu.native-confirm.v1",
+          scope: { chainId: subject.chainId, safe: subject.safe },
+          safeTxHash: subject.safeTxHash,
+          confirmation,
+        }),
+      ).toThrow();
+    }
+    await expect(
+      recoverNativeCoordinationAdmission(
+        subject,
+        { signature },
+        inspection(subject),
+        1000,
+        signal(),
+      ),
+    ).rejects.toThrow();
+  });
+  it("refuses mismatched/stale inspection and malformed canonical fields before signature recovery", async () => {
+    const subject = proposal();
+    const signature = await first.sign({ hash: subject.safeTxHash });
+    const recovery = vi.spyOn(ecdsa, "recoverSafeEoaSigner");
+    try {
+      await Promise.all(
+        [
+          { chainId: 1 },
+          { safe: target },
+          { contractHash: `0x${"ff".repeat(32)}` },
+          { nonce: "8", nonceMatches: false },
+          { nonceMatches: false },
+          { version: "9.0.0" },
+        ].map((patch) =>
+          expect(
+            recoverNativeCoordinationAdmission(
+              subject,
+              signature,
+              { ...inspection(subject), ...patch },
+              1000,
+              signal(),
+            ),
+          ).rejects.toThrow(),
+        ),
+      );
+      await expect(
+        recoverNativeCoordinationAdmission(
+          { ...subject, transaction: { ...subject.transaction, nonce: "8" } },
+          signature,
+          inspection(subject),
+          1000,
+          signal(),
+        ),
+      ).rejects.toThrow();
+      expect(recovery).not.toHaveBeenCalled();
+      await expect(
+        recoverNativeCoordinationAdmission(
+          subject,
+          signature,
+          { ...inspection(subject), owners: [second.address], threshold: 1 },
+          1000,
+          signal(),
+        ),
+      ).rejects.toThrow("current Safe owner");
+      expect(recovery).toHaveBeenCalledTimes(1);
+    } finally {
+      recovery.mockRestore();
+    }
+  });
+  it("refuses signatures for each changed signed field, chain or Safe without owner guessing", async () => {
+    const subject = proposal();
+    const signature = await first.sign({ hash: subject.safeTxHash });
+    const mutations: Partial<SafeTransaction>[] = [
+      { to: second.address },
+      { value: "9007199254740994" },
+      { data: "0x0103" },
+      { operation: 1 },
+      { safeTxGas: "124" },
+      { baseGas: "457" },
+      { gasPrice: "8" },
+      { gasToken: target },
+      { refundReceiver: first.address },
+      { nonce: "8" },
+    ];
+    const changed = [
+      ...mutations.map((patch) => proposal(patch)),
+      createProposal({ chainId: 1, safe, transaction: subject.transaction }),
+      createProposal({ chainId: subject.chainId, safe: target, transaction: subject.transaction }),
+    ];
+    await Promise.all(
+      changed.map(async (next) => {
+        expect(next.safeTxHash).toBe(contractHash(next));
+        await expect(
+          recoverNativeCoordinationAdmission(next, signature, inspection(next), 1000, signal()),
+        ).rejects.toThrow("current Safe owner");
+      }),
+    );
+  });
+  it("refuses unsupported signature encodings and invalid admission observations", async () => {
+    const subject = proposal();
+    const signature = await first.sign({ hash: subject.safeTxHash });
+    const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+    const highS = (order - BigInt(`0x${signature.slice(66, 130)}`)).toString(16).padStart(64, "0");
+    await Promise.all(
+      [
+        undefined,
+        null,
+        "0x",
+        signature.slice(0, -2),
+        `${signature}00`,
+        `${signature.slice(0, -2)}00`,
+        `${signature.slice(0, -2)}01`,
+        `0x${"00".repeat(32)}${signature.slice(66)}`,
+        `0x${signature.slice(2, 66)}${highS}1b`,
+      ].map((invalid) =>
+        expect(
+          recoverNativeCoordinationAdmission(subject, invalid, inspection(subject), 1000, signal()),
+        ).rejects.toThrow(),
+      ),
+    );
+    await expect(
+      recoverNativeCoordinationAdmission(subject, signature, inspection(subject), -1, signal()),
+    ).rejects.toThrow();
+  });
+  it("honors cancellation before recovery and after exactly one genuine recovery", async () => {
+    const subject = proposal();
+    const signature = await first.sign({ hash: subject.safeTxHash });
+    const cancelled = new Error("Synthetic native owner cancellation");
+    const controller = new AbortController();
+    controller.abort(cancelled);
+    const original = ecdsa.recoverSafeEoaSigner;
+    const recovery = vi.spyOn(ecdsa, "recoverSafeEoaSigner");
+    try {
+      await expect(
+        recoverNativeCoordinationAdmission(
+          subject,
+          signature,
+          inspection(subject),
+          1000,
+          controller.signal,
+        ),
+      ).rejects.toBe(cancelled);
+      expect(recovery).not.toHaveBeenCalled();
+      const during = new AbortController();
+      recovery.mockImplementationOnce(async (...args) => {
+        const owner = await original(...args);
+        during.abort(cancelled);
+        return owner;
+      });
+      await expect(
+        recoverNativeCoordinationAdmission(
+          subject,
+          signature,
+          inspection(subject),
+          1000,
+          during.signal,
+        ),
+      ).rejects.toBe(cancelled);
+      expect(recovery).toHaveBeenCalledExactlyOnceWith(subject.safeTxHash, signature);
+    } finally {
+      recovery.mockRestore();
+    }
+  });
+  it("captures canonical proposal and trusted current observation before awaiting recovery", async () => {
+    const subject = proposal();
+    const state = inspection(subject);
+    const signature = await first.sign({ hash: subject.safeTxHash });
+    const expected = await validate(subject, signature, state);
+    let release: (() => void) | undefined;
+    let entered: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const original = ecdsa.recoverSafeEoaSigner;
+    const recovery = vi
+      .spyOn(ecdsa, "recoverSafeEoaSigner")
+      .mockImplementationOnce(async (...args) => {
+        entered?.();
+        await held;
+        return original(...args);
+      });
+    try {
+      const pending = recoverNativeCoordinationAdmission(subject, signature, state, 1000, signal());
+      await started;
+      subject.transaction.value = "1234";
+      state.owners.splice(0, 1);
+      state.threshold = 1;
+      state.nonce = "9";
+      state.blockNumber = "999";
+      state.contractHash = `0x${"ff".repeat(32)}`;
+      release?.();
+      expect(await pending).toEqual(expected);
+      expect(recovery).toHaveBeenCalledExactlyOnceWith(expected.proposal.safeTxHash, signature);
+    } finally {
+      release?.();
+      recovery.mockRestore();
+    }
+  });
+});
+
+describe("native signature-only canonical-hash ownership", () => {
+  it.each([
+    { native: false, ownerCount: 3 },
+    { native: true, ownerCount: 3 },
+    { native: false, ownerCount: 256 },
+    { native: true, ownerCount: 256 },
+  ])(
+    "signature-only hashes once and recovers once for $ownerCount owners, native=$native",
+    async ({ native, ownerCount }) => {
+      const subject = proposal({ data: `0x${"ab".repeat(128 * 1024)}` });
+      expect(subject.safeTxHash).toBe(contractHash(subject));
+      const signed = native
+        ? await first.signMessage({ message: { raw: subject.safeTxHash } })
+        : await first.sign({ hash: subject.safeTxHash });
+      const signature: Hex = native
+        ? `0x${signed.slice(2, 130)}${signed.endsWith("1b") ? "1f" : "20"}`
+        : signed;
+      const owners: Address[] = [
+        first.address,
+        second.address,
+        ...Array.from({ length: ownerCount - 2 }, (_, index) =>
+          numberToHex(index + 1, { size: 20 }),
+        ),
+      ];
+      const recovery = vi.spyOn(ecdsa, "recoverSafeEoaSigner");
+      try {
+        vi.mocked(hashTypedData).mockClear();
+        const admitted = await recoverNativeCoordinationAdmission(
+          subject,
+          signature,
+          inspection(subject, "7", owners),
+          1000,
+          signal(),
+        );
+        expect(hashTypedData).toHaveBeenCalledTimes(1);
+        expect(recovery).toHaveBeenCalledExactlyOnceWith(subject.safeTxHash, signature);
+        expect(admitted.proposal).toEqual(subject);
+        expect(admitted.confirmation).toEqual({ owner: first.address, signature });
+      } finally {
+        recovery.mockRestore();
+      }
+    },
+  );
+
+  it("refuses invalid owner sets before recovery and never guesses a personal-sign method", async () => {
+    const subject = proposal();
+    const signed = await first.signMessage({ message: { raw: subject.safeTxHash } });
+    const personal: Hex = `0x${signed.slice(2, 130)}${signed.endsWith("1b") ? "1f" : "20"}`;
+    const recovery = vi.spyOn(ecdsa, "recoverSafeEoaSigner");
+    try {
+      await Promise.all(
+        [
+          [],
+          [first.address, first.address],
+          Array.from({ length: 257 }, (_, index) => numberToHex(index + 1, { size: 20 })),
+        ].map((owners) =>
+          expect(
+            recoverNativeCoordinationAdmission(
+              subject,
+              personal,
+              { ...inspection(subject), owners, threshold: 1 },
+              1000,
+              signal(),
+            ),
+          ).rejects.toThrow(),
+        ),
+      );
+      expect(recovery).not.toHaveBeenCalled();
+      // Removing Safe's explicit personal-sign tag must not trigger another method.
+      await expect(
+        recoverNativeCoordinationAdmission(subject, signed, inspection(subject), 1000, signal()),
+      ).rejects.toThrow("current Safe owner");
+      expect(recovery).toHaveBeenCalledExactlyOnceWith(subject.safeTxHash, signed);
+      recovery.mockClear();
+      await expect(
+        recoverNativeCoordinationAdmission(subject, personal, inspection(subject), 1000, signal()),
+      ).resolves.toMatchObject({ confirmation: { owner: first.address, signature: personal } });
+      expect(recovery).toHaveBeenCalledExactlyOnceWith(subject.safeTxHash, personal);
     } finally {
       recovery.mockRestore();
     }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Hono } from "hono";
+import { createProposal, safeTransactionSchema, assertSafeEoaSignature } from "@safu/core";
 import {
   nativeCoordinationScopeSchema,
   nativeCoordinationSubmissionSchema,
@@ -24,6 +25,7 @@ import type { ServiceBindings } from "./index.js";
 export const NATIVE_COORDINATION_NAME = "native-coordination-v1";
 export interface NativeBindings {
   SAFU_NATIVE_COORDINATION_ENABLED?: string;
+  SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED?: string;
   SAFU_NATIVE_COORDINATION_SCOPES_JSON?: string;
   NATIVE_COORDINATION_API_KEY?: string;
   NATIVE_COORDINATION?: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
@@ -33,6 +35,132 @@ const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const rateSchema = z.strictObject({ start: integer, count: integer.max(30) });
 const day = 86_400_000;
 const deadlineHeader = "x-safu-native-deadline";
+const signatureHeader = "x-safu-native-owner-signature";
+const compatPrefix =
+  /^\/api\/native\/compat\/v1\/chains\/([1-9][0-9]{0,15})\/safes\/(0x[0-9a-fA-F]{40})\/api(\/.*)$/;
+const signatureSchema = nativeCoordinationSubmissionSchema.shape.confirmation.shape.signature;
+const compatConfirmationSchema = z.strictObject({ signature: signatureSchema });
+const compatSubmissionSchema = z.strictObject({
+  ...safeTransactionSchema.shape,
+  nonce: z.union([
+    safeTransactionSchema.shape.nonce,
+    z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(String),
+  ]),
+  contractTransactionHash: nativeCoordinationConfirmationSchema.shape.safeTxHash,
+  sender: nativeCoordinationSubmissionSchema.shape.confirmation.shape.owner,
+  signature: signatureSchema,
+});
+function isCompat(request: Request) {
+  return new URL(request.url).pathname.startsWith("/api/native/compat/");
+}
+function compatFailure(status: number, code: string) {
+  const response = failure(status, code);
+  return new Response(
+    JSON.stringify({
+      code,
+      detail:
+        code === "native_compat_unsupported"
+          ? "Safe Transaction Service reads and next nonce are unavailable; use native retained-record reads."
+          : "Native owner API request failed.",
+    }),
+    { status, headers: response.headers },
+  );
+}
+function compatibilityRoute(request: Request, scopes: NativeCoordinationScope[], url: URL) {
+  const matched = compatPrefix.exec(url.pathname);
+  if (!matched) throw new ApiError(404, "native_route", "Unavailable");
+  const scope = nativeCoordinationScopeSchema.parse({
+    chainId: Number(matched[1]),
+    safe: matched[2],
+  });
+  if (!scopes.some((allowed) => sameScope(allowed, scope)))
+    throw new ApiError(403, "native_scope", "Forbidden");
+  const path = matched[3] ?? "";
+  const safePath = /^\/(v1|v2)\/safes\/(0x[0-9a-fA-F]{40})\/(multisig-transactions\/)?$/.exec(path);
+  const hashPath = /^\/(v1|v2)\/multisig-transactions\/(0x[0-9a-f]{64})\/(confirmations\/)?$/.exec(
+    path,
+  );
+  if (safePath) {
+    const nested = nativeCoordinationScopeSchema.parse({
+      chainId: scope.chainId,
+      safe: safePath[2],
+    });
+    if (!sameScope(nested, scope)) throw new ApiError(400, "native_identity", "Invalid request");
+  }
+  const proposalPath = safePath?.[1] === "v2" && Boolean(safePath[3]);
+  const infoPath = safePath?.[1] === "v1" && !safePath[3];
+  const confirmationPath = hashPath?.[1] === "v1" && Boolean(hashPath[3]);
+  const detailPath = hashPath?.[1] === "v2" && !hashPath[3];
+  if (!proposalPath && !infoPath && !confirmationPath && !detailPath)
+    throw new ApiError(404, "native_route", "Unavailable");
+  const kind =
+    request.method === "POST" && proposalPath
+      ? "submit"
+      : request.method === "POST" && confirmationPath
+        ? "confirmSignature"
+        : request.method === "GET"
+          ? "unsupported"
+          : undefined;
+  if (!kind) throw new ApiError(405, "native_method", "Invalid method");
+  const values = Object.fromEntries(url.searchParams);
+  const pendingKeys = [
+    "executed",
+    "nonce__gte",
+    "has_confirmations",
+    "ordering",
+    "limit",
+    "offset",
+  ];
+  if (
+    [...url.searchParams.keys()].some((key) => url.searchParams.getAll(key).length !== 1) ||
+    Object.keys(values).some(
+      (key) => kind !== "unsupported" || !proposalPath || !pendingKeys.includes(key),
+    )
+  )
+    throw new ApiError(400, "native_query", "Invalid query");
+  if (
+    (values.executed !== undefined && values.executed !== "false") ||
+    (values.has_confirmations !== undefined &&
+      !["true", "false"].includes(values.has_confirmations)) ||
+    (values.ordering !== undefined &&
+      !["nonce", "-nonce", "submissionDate", "-submissionDate"].includes(values.ordering))
+  )
+    throw new ApiError(400, "native_query", "Invalid query");
+  try {
+    if (values.nonce__gte !== undefined) safeTransactionSchema.shape.nonce.parse(values.nonce__gte);
+    if (values.limit !== undefined)
+      z.string()
+        .regex(/^[1-9][0-9]{0,2}$/)
+        .refine((value) => Number(value) <= 100)
+        .parse(values.limit);
+    if (values.offset !== undefined)
+      z.string()
+        .regex(/^(0|[1-9][0-9]{0,15})$/)
+        .refine((value) => Number.isSafeInteger(Number(value)))
+        .parse(values.offset);
+  } catch {
+    throw new ApiError(400, "native_query", "Invalid query");
+  }
+  return {
+    scope,
+    hash: hashPath?.[2],
+    kind,
+    query: undefined,
+    compat: kind === "submit" ? "propose" : kind === "confirmSignature" ? "confirm" : "unsupported",
+  };
+}
+function compatibilitySubmission(value: unknown, scope: NativeCoordinationScope) {
+  const { contractTransactionHash, sender, signature, ...transaction } =
+    compatSubmissionSchema.parse(value);
+  const proposal = createProposal({ ...scope, transaction });
+  if (proposal.safeTxHash !== contractTransactionHash)
+    throw new ApiError(400, "native_identity", "Invalid request");
+  return nativeCoordinationSubmissionSchema.parse({
+    schemaVersion: "safu.native-submit.v1",
+    proposal,
+    confirmation: { owner: sender, signature },
+  });
+}
 const prefix =
   /^\/api\/native\/v1\/chains\/([1-9][0-9]{0,15})\/safes\/(0x[0-9a-fA-F]{40})\/proposals(?:\/(0x[0-9a-f]{64})(\/confirmations)?)?$/;
 function failure(status: number, code: string) {
@@ -70,6 +198,8 @@ function runtimeEqual(left: Uint8Array, right: Uint8Array) {
   return crypto.subtle.timingSafeEqual(left, right);
 }
 function authorize(request: Request, env: NativeBindings, equal: NativeCredentialEqual) {
+  if (isCompat(request) && env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED !== "1")
+    throw new ApiError(404, "native_unavailable", "Unavailable");
   if (env.SAFU_NATIVE_COORDINATION_ENABLED !== "1")
     throw new ApiError(404, "native_unavailable", "Unavailable");
   const source = env.SAFU_NATIVE_COORDINATION_SCOPES_JSON;
@@ -100,6 +230,7 @@ function route(request: Request, scopes: NativeCoordinationScope[]) {
   const url = new URL(request.url);
   if (url.pathname.length > 512 || url.search.length > 2048)
     throw new ApiError(400, "native_request", "Invalid request");
+  if (isCompat(request)) return compatibilityRoute(request, scopes, url);
   const matched = prefix.exec(url.pathname);
   if (!matched) throw new ApiError(404, "native_route", "Unavailable");
   const scope = nativeCoordinationScopeSchema.parse({
@@ -148,7 +279,7 @@ function route(request: Request, scopes: NativeCoordinationScope[]) {
       throw new ApiError(400, "native_query", "Invalid query");
     }
   }
-  return { scope, hash, kind, query };
+  return { scope, hash, kind, query, compat: undefined };
 }
 function sameScope(left: NativeCoordinationScope, right: NativeCoordinationScope) {
   return left.chainId === right.chainId && left.safe === right.safe;
@@ -166,15 +297,15 @@ function boundedResponse(value: unknown, maximum: number, status = 200) {
     },
   });
 }
-function caught(error: unknown, signal?: AbortSignal, committed = false) {
-  if (committed) return failure(signal?.aborted ? 504 : 503, "native_commit_uncertain");
-  if (signal?.aborted) return failure(504, "native_timeout");
+function caught(error: unknown, signal?: AbortSignal, committed = false, respond = failure) {
+  if (committed) return respond(signal?.aborted ? 504 : 503, "native_commit_uncertain");
+  if (signal?.aborted) return respond(504, "native_timeout");
   if (error instanceof NativeCoordinationAdmissionFailure)
-    return failure(422, "native_confirmation_invalid");
+    return respond(422, "native_confirmation_invalid");
   if (error instanceof ApiError || error instanceof NativeCoordinationFailure)
-    return failure(error.status, error.code);
-  if (error instanceof z.ZodError) return failure(400, "native_request");
-  return failure(503, "native_unavailable");
+    return respond(error.status, error.code);
+  if (error instanceof z.ZodError) return respond(400, "native_request");
+  return respond(503, "native_unavailable");
 }
 
 /** Node-testable actual HTTP owner; the native wrapper alone supplies SQL, alarms and RPC. */
@@ -239,6 +370,7 @@ export class NativeCoordinationController {
         request,
         authorize(request, this.env, this.options.equal ?? runtimeEqual),
       );
+      if (selected.kind === "unsupported") return failure(501, "native_compat_unsupported");
       const rawDeadline = request.headers.get(deadlineHeader);
       if (!rawDeadline || !/^[0-9]{1,16}$/.test(rawDeadline))
         throw new ApiError(400, "native_deadline", "Invalid request");
@@ -281,9 +413,13 @@ export class NativeCoordinationController {
           const value = await readJson(request, bodySignal);
           bodySignal.throwIfAborted();
           input =
-            selected.kind === "submit"
-              ? nativeCoordinationSubmissionSchema.parse(value)
-              : nativeCoordinationConfirmationSchema.parse(value);
+            selected.compat === "propose"
+              ? compatibilitySubmission(value, selected.scope)
+              : selected.compat === "confirm"
+                ? compatConfirmationSchema.parse(value)
+                : selected.kind === "submit"
+                  ? nativeCoordinationSubmissionSchema.parse(value)
+                  : nativeCoordinationConfirmationSchema.parse(value);
         } catch (error) {
           if (error instanceof z.ZodError)
             throw new ApiError(400, "native_request", "Invalid request");
@@ -304,20 +440,33 @@ export class NativeCoordinationController {
               confirmation.safeTxHash !== selected.hash))
         )
           throw new ApiError(400, "native_identity", "Invalid request");
+        const signatureOnly =
+          selected.compat === "confirm" ? compatConfirmationSchema.parse(input) : undefined;
         actionSignal.throwIfAborted();
         const result = submission
           ? await store.submit(submission, actionSignal)
-          : await store.confirm(confirmation, actionSignal);
+          : signatureOnly
+            ? await store.confirmSignature(
+                {
+                  scope: selected.scope,
+                  safeTxHash: selected.hash,
+                  signature: signatureOnly.signature,
+                },
+                actionSignal,
+              )
+            : await store.confirm(confirmation, actionSignal);
         committed = true;
         // Canonical SQL is committed. Alarm/delivery failure is an uncertain response,
         // never evidence that the signed record was not retained. Exact retry repairs it.
         await this.repairAlarm(actionSignal);
         actionSignal.throwIfAborted();
-        return boundedResponse(
+        const response = boundedResponse(
           nativeCoordinationWriteSchema.parse(result),
           LIMITS.recordBytes + 4096,
           result.created ? 201 : 200,
         );
+        if (signatureOnly) response.headers.set(signatureHeader, signatureOnly.signature);
+        return response;
       })()
         .catch((error: unknown) => {
           if (error instanceof z.ZodError) throw new ApiError(503, "native_storage", "Unavailable");
@@ -409,12 +558,14 @@ export function mountNativeCoordinationRoutes(
   },
 ) {
   app.all("/api/native/*", async (context) => {
+    const formatFailure = isCompat(context.req.raw) ? compatFailure : failure;
     const deadline = options.now() + 10_000;
     try {
       const selected = route(
         context.req.raw,
         authorize(context.req.raw, context.env, options.equal ?? runtimeEqual),
       );
+      if (selected.kind === "unsupported") return compatFailure(501, "native_compat_unsupported");
       const namespace = context.env.NATIVE_COORDINATION;
       if (!namespace) throw new ApiError(503, "native_configuration", "Unavailable");
       return await options.run(context, async (signal) => {
@@ -432,6 +583,8 @@ export function mountNativeCoordinationRoutes(
           const maximum = selected.kind === "list" ? 64 * 1024 : LIMITS.recordBytes + 4096;
           const body = await readJson(response, signal, maximum);
           if (!response.ok) {
+            if (selected.compat && response.headers.has(signatureHeader))
+              throw new ApiError(503, "native_response", "Unavailable");
             const parsed = z
               .strictObject({
                 error: z.strictObject({
@@ -444,7 +597,7 @@ export function mountNativeCoordinationRoutes(
                 }),
               })
               .parse(body);
-            return failure(
+            return formatFailure(
               [400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429, 503, 504].includes(
                 response.status,
               )
@@ -453,6 +606,8 @@ export function mountNativeCoordinationRoutes(
               parsed.error.code,
             );
           }
+          if (selected.compat && ![200, 201].includes(response.status))
+            throw new ApiError(503, "native_response", "Unavailable");
           const value =
             selected.kind === "list"
               ? nativeCoordinationListSchema.parse(body)
@@ -468,6 +623,26 @@ export function mountNativeCoordinationRoutes(
           )
             throw new ApiError(503, "native_response", "Unavailable");
           signal.throwIfAborted();
+          if (selected.compat === "propose") {
+            if (response.headers.has(signatureHeader))
+              throw new ApiError(503, "native_response", "Unavailable");
+            return new Response(null, {
+              status: 201,
+              headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+            });
+          }
+          if (selected.compat === "confirm") {
+            const signature = signatureSchema.parse(response.headers.get(signatureHeader));
+            assertSafeEoaSignature(signature);
+            const write = nativeCoordinationWriteSchema.parse(value);
+            if (
+              !write.record.confirmations.some(
+                (confirmation) => confirmation.signature === signature,
+              )
+            )
+              throw new ApiError(503, "native_response", "Unavailable");
+            return boundedResponse({ signature }, 4096, 201);
+          }
           return boundedResponse(value, maximum, response.status);
         } catch {
           signal.throwIfAborted();
@@ -475,7 +650,7 @@ export function mountNativeCoordinationRoutes(
         }
       });
     } catch (error) {
-      return caught(error);
+      return caught(error, undefined, false, formatFailure);
     }
   });
 }

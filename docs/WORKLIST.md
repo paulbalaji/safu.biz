@@ -19,14 +19,16 @@ rendering passed; synthetic API qualification does not establish real production
 holdings or refusal attribution. Native coordination/compatibility, security and
 cost gates remain ahead of broader feature expansion.
 
-- [ ] Deliver more distinct account glyphs at sidebar sizes. Six seeded footprints
+- [x] Deliver more distinct account glyphs at sidebar sizes. Six seeded footprints
       with visible gutters preserve the existing translucent Safu palette and add
       no requests. Five unit tests and isolated Chromium/WebKit DPR 1/2 rendering
       at 30/32/36/48px passed; twelve sample rows contain ten distinct identities.
       Root and independent visual review accepted the refined design. The earlier
-      technically passing, visually rejected layout remains preserved. Full-App
-      CI, merge and installed rollout gates remain open; no universal uniqueness
-      claim follows from representative samples.
+      technically passing, visually rejected layout remains preserved. PR #152
+      passed all sixteen PR/exact-main checks without retries and deployed.
+      Exact assets, settings and retained data passed readback; four installed-App
+      Chromium/WebKit contexts passed with synthetic APIs. Representative captures
+      were reviewed; no universal uniqueness claim follows from these samples.
 
 Existing pending items keep their scope.
 
@@ -79,9 +81,16 @@ production-completion claim.
       implementation bound that evidence. PR #151's single-hash admission and
       bounded workspace-test allocation passed all sixteen PR/exact-main checks
       without retries. Earlier Linux timeout failures remain recorded; no case
-      cap or storage-validation boundary changed. Runtime rollout remains separate.
-      Client-disconnect propagation, billed Worker CPU, production
-      resource/activation and actual compatibility-consumer gates remain open.
+      cap or storage-validation boundary changed. Its dormant runtime code shipped
+      with PR #152. The new default-off owner-write profile passed local unmodified
+      API Kit 4.2 Node transport through the actual Worker/SQLite: thirty functional
+      calls, nineteen shared charges and sixty-three synthetic RPCs. Three records
+      survived restart byte-exact; explicit retry preserved a commit after one
+      synthetic response failure. Unsupported reads and nonce helpers fail rather
+      than manufacturing complete queue data. This closes the scoped local
+      owner-write consumer gate; API protected CI/rollout, client disconnects,
+      billed Worker CPU, production resources/activation and broader compatible
+      indexed-read/filter/pagination/nonce behavior remain open.
       PR #142 passed all sixteen PR/exact-main checks without retries and deployed
       as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained
       data/expiry passed live readback; protected storage/settings were preserved.
@@ -120,6 +129,12 @@ production-completion claim.
       All sixteen PR/main checks passed; the code shipped with the PR #147 App
       rollout. The native feature remains disabled. This is availability correction,
       not native activation, platform fault injection or an authorization bypass.
+
+- [ ] Make the memory-observer positive-bound test deterministic within its existing
+      sample deadline. PR #152's first local release check emitted no snapshot;
+      the unchanged isolated case and full check then passed. Preserve that failed
+      evidence, positive process/ancestor-bound assertions and held-read/deadline
+      refusals. No timeout increase, assertion removal or capacity-fix claim.
 
 ## Scheduled after the next major milestone
 
