@@ -166,6 +166,7 @@ try {
         let refreshReads = 0;
         let held: Route | undefined;
         let heldPage: "primary" | "peer" | undefined;
+        let refreshPeer: Page | undefined;
         let aborted = 0;
         const pageRoles = new Map<Page, "primary" | "peer">();
         const fresh =
@@ -507,6 +508,7 @@ try {
             if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:peer-create`);
             const peer = await context.newPage();
             pageRoles.set(peer, "peer");
+            if (mode === "two-tabs") refreshPeer = peer;
             assert.equal(peer.clock, context.clock);
             if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:peer-created`);
             const peerAccountReady = (
@@ -557,19 +559,68 @@ try {
           if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:held-fulfill`);
           await held.fulfill({ json: next }).catch(() => {});
           if (mode === "two-tabs") await memoryObservation.mark(`${engine}/${mode}:held-fulfilled`);
-          await settle(tab);
           if (mode === "two-tabs") {
-            await memoryObservation.mark(`${engine}/${mode}:primary-settled`);
-            await tab.waitForFunction(
-              ({ key, at }) =>
-                JSON.parse(localStorage.getItem(key) ?? "null").pages.some(
-                  (entry: { kind: string; retrievedAt: string }) =>
-                    entry.kind === "pending" && entry.retrievedAt === at,
-                ),
-              { key: activityKey, at: next.retrievedAt },
+            assert.ok(refreshPeer);
+            assert.equal(next.rows.length, 0);
+            // The held owner may be a native background tab. Wait for the actual
+            // shared snapshot and both rendered results, without depending on rAF.
+            await Promise.all(
+              [tab, refreshPeer].map(async (page) => {
+                await page.waitForFunction(
+                  ({ key, expected }) => {
+                    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+                    if (
+                      stored === null ||
+                      typeof stored !== "object" ||
+                      !("pages" in stored) ||
+                      !Array.isArray(stored.pages)
+                    )
+                      return false;
+                    const pages: unknown[] = stored.pages;
+                    const pending = pages.find(
+                      (entry) =>
+                        entry !== null &&
+                        typeof entry === "object" &&
+                        "chainId" in entry &&
+                        entry.chainId === expected.chainId &&
+                        "safe" in entry &&
+                        entry.safe === expected.safe &&
+                        "kind" in entry &&
+                        entry.kind === "pending" &&
+                        "offset" in entry &&
+                        entry.offset === 0,
+                    );
+                    const empty = document.querySelector(".overview-pending-empty strong");
+                    return (
+                      JSON.stringify(pending) === JSON.stringify(expected) &&
+                      document.querySelectorAll(".overview-pending-row").length === 0 &&
+                      document.querySelector("#overview-pending-heading .badge")?.textContent ===
+                        "0" &&
+                      empty !== null &&
+                      empty.textContent?.trim() === "No imported pending transactions" &&
+                      empty.getClientRects().length > 0 &&
+                      getComputedStyle(empty).visibility !== "hidden"
+                    );
+                  },
+                  { key: activityKey, expected: next },
+                  { polling: 50, timeout: 10000 },
+                );
+                assert.deepEqual(await readPage(page), next);
+                assert.equal(await page.locator(".overview-pending-row").count(), 0);
+                assert.equal(
+                  await page.locator(".overview-pending-empty strong").innerText(),
+                  "No imported pending transactions",
+                );
+              }),
             );
             await memoryObservation.mark(`${engine}/${mode}:storage-updated`);
+            assert.equal(
+              aborted,
+              0,
+              `${engine}/${mode}: completed foreground refresh stays active`,
+            );
           } else {
+            await settle(tab);
             assert.equal(
               (await readPage(tab)).retrievedAt,
               mode === "peer-replace" ? new Date(now - 100).toISOString() : initial.retrievedAt,

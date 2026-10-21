@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import {
   proposalNonceRelation,
   validateOwnerSignatures,
@@ -83,7 +83,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     live.current.onMessage?.(value);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -91,7 +91,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       live.current.onBusyChange?.(false);
     };
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     revision.current += 1;
     setBusy(false);
     live.current.onBusyChange?.(false);

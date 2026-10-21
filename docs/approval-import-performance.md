@@ -102,3 +102,26 @@ protected settings, original retained-data continuity and two-engine ordinary
 Safe switching passed live. Those readbacks establish installation and ordinary
 inspection, not production approval-import latency. The remaining 61 ms local
 gap, queued-pointer latency and physical-device behavior remain unqualified.
+
+## Lifecycle readiness follow-up — 21 October 2026
+
+The collection's mount and context-revision fences now run before paint. An
+enabled file input could previously receive an early change before the mount
+effect, or have its new operation invalidated by a later context effect. The
+correction preserves the existing signature checks, atomic admission and stale
+result fences; it adds no recovery work or signing method.
+
+A fresh local regression observation reused all six measurement cells and exact
+payloads per engine. Two-entry valid imports settled in 3.7/6 ms in
+Chromium/WebKit. The 256-entry valid imports settled in 100.5/151 ms, with largest
+frame gaps of 32.5/70 ms. The 256-entry Remove stopped pending work in both engines:
+the final collection was empty, with settlement at 73.5/90 ms and largest gaps
+of 17.6/20 ms. Every cell preserved exact bytes, quorum and provenance with zero
+additional API or wallet calls.
+
+These are single warm macOS observations with an external process/RSS observer
+and an explicit browser process-group ownership condition. They are regression
+evidence, not a matched performance comparison, production latency or painted
+pixels. The valid-file WebKit gap still needs attribution before another
+optimization. The correction does not establish the cause of the separate
+ordinary-governance CI timeout or the queue fixture's memory-pressure failure.

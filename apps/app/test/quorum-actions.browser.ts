@@ -1,3 +1,4 @@
+import { runApprovalLifecycleChecks } from "./approval-collection-lifecycle.browser.js";
 import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -991,6 +992,11 @@ async function runChecks() {
   });
   assert.equal(missingStatic.status, 404, "Missing static files return one 404 response");
   assert.equal(await missingStatic.text(), "");
+  if (!measureImports)
+    await runApprovalLifecycleChecks({
+      engines: [engineName === "webkit" ? "webkit" : "chromium"],
+      output: resolve(output, "approval-lifecycle"),
+    });
   browser = await engine.launch();
   if (measureImports) {
     await measureApprovalImports(browser);
