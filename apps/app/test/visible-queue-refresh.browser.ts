@@ -149,7 +149,7 @@ const expectedReads = {
   jobs: 11,
   "jobs-failure": 7,
   "review-isolation": 5,
-  "regular-sync": 30,
+  "regular-sync": 29,
 };
 async function settle(page: Page) {
   await page.evaluate(
@@ -609,6 +609,15 @@ try {
             await tab.getByRole("button", { name: "Close new transaction", exact: true }).click();
         }
         if (mode === "regular-sync") {
+          const discoveryError = tab.getByTestId("token-discovery-error");
+          await discoveryError.waitFor();
+          const discoveryFailure = await discoveryError.textContent();
+          const discoveryFailureAt = await tab.evaluate(() => Date.now());
+          assert.equal(
+            ledger.filter((entry) => entry.path === "/api/token-discovery").length,
+            1,
+            "The initial unsupported discovery is observed exactly once",
+          );
           assert.equal(refreshReads, 0);
           assert.equal(historyReads, 0);
           assert.equal(safeReads, 1);
@@ -720,8 +729,10 @@ try {
           assert.equal(ledger.length, hiddenReads, "Hidden account starts no source or Safe reads");
           observedNonce = "10";
           sourceTime = await tab.evaluate(() => Date.now());
-          const resumedAssets = ["/api/balance", "/api/token-discovery"].map((path) =>
-            tab.waitForResponse((response) => new URL(response.url()).pathname === path),
+          // The initial discovery422 remains cached for five minutes, including
+          // revision changes. This four-minute timeline resumes only native balance.
+          const resumedBalance = tab.waitForResponse(
+            (response) => new URL(response.url()).pathname === "/api/balance",
           );
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", {
@@ -730,15 +741,24 @@ try {
             });
             document.dispatchEvent(new Event("visibilitychange"));
           });
-          await Promise.all(
-            (await Promise.all(resumedAssets)).map((response) => response.finished()),
-          );
+          await (await resumedBalance).finished();
           await checkpoint("hidden-resume");
           assert.equal(
             ledger.length,
-            27,
-            `Resume has the existing two asset reads plus one seven-request cycle: ${JSON.stringify(ledger)}`,
+            26,
+            `Resume has one balance read plus one seven-request cycle: ${JSON.stringify(ledger)}`,
           );
+          const discoveryFailureAge = (await tab.evaluate(() => Date.now())) - discoveryFailureAt;
+          assert.ok(
+            discoveryFailureAge >= 240000 && discoveryFailureAge < 300000,
+            `The four-minute timeline stays within the five-minute discovery refusal: ${discoveryFailureAge}`,
+          );
+          assert.equal(
+            ledger.filter((entry) => entry.path === "/api/token-discovery").length,
+            1,
+            "The warm discovery refusal survives foreground revision without another HTTP lookup",
+          );
+          assert.equal(await discoveryError.textContent(), discoveryFailure);
           await tab.getByTestId("account-transactions-nav").click();
           await tab.waitForFunction(
             () => document.querySelectorAll('[data-testid="safe-activity-row"]').length === 1,
@@ -754,7 +774,7 @@ try {
           assert.ok((await earlier.innerText()).includes("#7"));
           const href = await earlier.getAttribute("href");
           assert.equal(href, `${base}/transactions/${proposal.safeTxHash}`);
-          assert.equal(ledger.length, 27, "Opening Source does not start source work");
+          assert.equal(ledger.length, 26, "Opening Source does not start source work");
           await tab.goto(origin + href);
           await tab.getByTestId("open-imported-proposal").waitFor();
           assert.equal(await tab.getByTestId("safe-activity-row").count(), 1);
@@ -1093,7 +1113,7 @@ try {
           "/api/token-discovery",
           ["queue", "history", "details", "settings", "hidden", "review-isolation"].includes(mode)
             ? 0
-            : ["foreground", "dialog", "wallet-dialog", "two-tabs", "regular-sync"].includes(mode)
+            : ["foreground", "dialog", "wallet-dialog", "two-tabs"].includes(mode)
               ? 2
               : 1,
         );
