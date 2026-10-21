@@ -316,7 +316,7 @@
     min-height: var(--target);
   }
   .tracked-token-table th:first-child {
-    width: auto;
+    width: 42%;
   }
   .tracked-token-table th:nth-child(2) {
     width: auto;
