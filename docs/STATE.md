@@ -76,16 +76,70 @@ API calls, 36 exact static reads and ten captures. Independent source and releas
 review passed. This proves installed rendering against synthetic APIs, not live
 provider completeness, wallet signing or execution.
 
-The next Contacts presentation candidate aligns desktop Name, Address and Actions
-and stacks the same controls on mobile. It removes redundant mobile section
-padding before the browser-data disclosure; parent navigation clearance remains.
-Full build/check and independent source review passed. Matched baseline and final
-candidate runs each passed six Chromium/WebKit contexts and twelve captures,
-with the same 78 ordered synthetic API requests and existing refusal, peer-tab,
-44 px control and navigation checks. The first candidate passed functional checks
-but retained a visible 112 px mobile gap; its source, outputs and captures remain
-preserved. The corrected local run passed in 21.495 seconds. Its CI, merge,
-rollout and installed-rendering gates remain open.
+Contacts now aligns desktop Name, Address and Actions and stacks the same
+controls on mobile. Redundant mobile section padding is removed while parent
+navigation clearance, local CRUD, picker and browser-data semantics remain.
+Matched local baseline and final-candidate runs each passed six Chromium/WebKit
+contexts, twelve captures and the same 78 ordered synthetic API requests, including
+refusal, peer-tab, 44 px control and navigation checks. The first candidate's
+112 px mobile gap and its captures remain preserved. The corrected local run
+passed in 21.495 seconds. [PR #156](https://github.com/paulbalaji/safu.biz/pull/156)
+merged as `149509f178828a637f09df1ebd262e83b3da3628` after all sixteen PR and
+exact-main checks passed.
+
+[PR #157](https://github.com/paulbalaji/safu.biz/pull/157) merged as
+`8a92c51acf97056aee5f320a1c2451175c1bbbe2`, simplifying transaction and History
+filters, repetitive source-age copy and decorative rules. Exact values, source
+freshness, export, independent row expansion and refusal behavior remain. All
+sixteen PR/exact-main checks passed; earlier failed CI and fixture evidence is
+preserved.
+
+[PR #158](https://github.com/paulbalaji/safu.biz/pull/158) merged as
+`40e32b24ca6340b97afce064546e804840af74c9`. It pins Node 26.12.1 and pnpm
+12.14.0, updates affected dependencies and uses narrowly scoped transitive
+security resolutions. Independent review, all 200 forced compiler-artifact
+comparisons and unchanged quality scope/findings passed. The recorded package
+audit reported zero findings; this is not a comprehensive security audit or an
+absence-of-vulnerabilities claim. The exact managed Node 24 patch level remains
+unknown. The original concurrent local App timeout remains preserved; later
+required checks passed.
+
+The combined App-only release is installed at 100% as Worker
+`925ee32a-11fe-4a87-bdfe-48dec4ce6b66`, main
+`40e32b24ca6340b97afce064546e804840af74c9`, tree
+`587df87cc8031e435d7469fb243576ff6ea070d7`. All sixteen PR #158/exact-main
+checks passed. Assembly matched 241 outputs; both origins returned all 57 exact
+App assets through 114 GETs totalling 2,940,740 bytes. Protected readback preserved
+storage identities, CPU 250 and provider settings. Native coordination,
+owner-write compatibility and diagnostics remain disabled; observability, logs
+and traces are off. Invocation-log configuration remains true separately from
+enabled collection. Four native/compatibility GETs confirmed disabled responses.
+The original two retained reads preserved 4,340 capture bytes, 1,789 transaction
+bytes, producer and fixed expiry. The earlier retained-read 504 remains
+unexplained.
+
+Installed Recovery passed four Chromium/WebKit contexts in 12.810 seconds with
+30 synthetic API calls and ten captures. Installed Contacts subsequently passed
+six contexts in 24.573 seconds with 78 ordered synthetic API calls and twelve
+captures. Source/output/tool hashes stayed unchanged and teardown was natural.
+Exact controlled synthetic HTTP failures and active-capture WebKit diagnostics
+were recorded separately; unmatched errors remained fatal. The earlier failed
+installed Contacts adapter remains failed, and its six bare diagnostics do not
+establish their original cause. These checks qualify installed rendering with
+synthetic APIs, not real-provider completeness, production Contacts data, signing,
+execution or full route parity.
+
+The marketing candidate now uses the App's typography and restrained palette,
+keeping simple code-native examples and planned-publication boundaries. Full
+build/check passed. Root-executed local static rendering passed all four routes
+at 1280/390 px in Chromium/WebKit: sixteen full-page captures in 4.854 seconds,
+92 local GETs and zero external requests. Eight exact active-capture WebKit
+screenshot diagnostics were recorded separately; all other errors remained fatal.
+Fonts, native keyboard focus, 44 px navigation targets and overflow checks passed;
+representative desktop/mobile captures from every route were reviewed. The
+same-tree rebase preserved all source and fourteen dist files. This is local
+light-theme marketing evidence; CI, merge, deployment and live asset readback
+remain open.
 
 The preceding verified App-only rollout includes
 [PR #153](https://github.com/paulbalaji/safu.biz/pull/153): main

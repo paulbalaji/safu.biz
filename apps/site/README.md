@@ -8,8 +8,8 @@ One static website at `safu.biz`, with four pages:
 - `/roadmap/`: current, in-progress, and future features.
 
 There is no separate docs website. Developer instructions live in the repository;
-personal engineering lessons stay in the research gist. `app.safu.biz` is reserved
-for the future application.
+personal engineering lessons stay in the research gist. The browser application
+is served at `app.safu.biz`; this workspace serves the product website at `safu.biz`.
 
 ## Development
 
