@@ -333,9 +333,35 @@ and response parsing. They do not measure 256 retained confirmations, a full
 8 MiB/256-record store, a 100-row metadata page, or billed Worker CPU. The
 maximum-admission mode does not replace either body qualification mode.
 
+Additional local Node/SQLite qualification fills 256 records across two Safes,
+including thirty maximum-calldata records and one 256-confirmation record. It
+accounts for 8,206,307 JSON bytes (97.83% of the 8 MiB quota) and 8,912,896 physical
+SQLite bytes. Dense detail and 100-row metadata responses are 356,693 and 16,166
+bytes. Exact retry and valid new-record/new-owner refusals preserve canonical rows;
+expiry/tombstone and sixteen cleanup batches of sixteen preserve their existing
+boundaries. The six-case suite passed locally in 12.59 seconds with its unchanged
+20-second case timeout. These are direct store tests, not 511 HTTP writes through
+the persistent thirty-attempt/minute limiter. Linux timeout headroom, full-state
+Worker latency and billed cost remain separate gates.
+
+A separate local normal-Miniflare external-HTTP run passed in 32.696 seconds.
+Four one-byte unfinished uploads received complete 400 responses before the
+7.8-second client end command: immediate control responses in about 0.8–0.9 ms,
+and native `body_timeout` responses in about 5.012 seconds. Raw native body pipes
+settled around five seconds. Fourteen fixture/readiness requests sent four upload
+bytes and made zero outbound calls; records, alarms and canonical metadata stayed
+empty. Source/output/tool snapshots stayed unchanged and the Node owner exited
+naturally. SDK disposal explicitly terminated its owned workerd; this is not a
+natural workerd-exit claim. Response completion preceded socket close, which itself
+preceded the client end command; sockets were not held open for the entire period.
+This public-SDK listener/direct-socket qualification does not pass the preserved
+Wrangler-front-door failure or demonstrate disconnect propagation, production
+transport behavior, CPU enforcement or billing.
+
 The controlled clock is a trusted local test seam, not a production override.
-Full-store workloads, worst-state confirmation/metadata cost, physical storage
-at capacity and actual Worker CPU/cost still need measured qualification. Local wall
+A genuine staged full-store HTTP campaign across real rate windows is prepared
+but unexecuted. Worst-state Worker confirmation/metadata cost and actual CPU/cost
+still need measured qualification. Local wall
 time, Node CPU, SQL statement counts and a configured 250 ms limit are not billed
 Worker CPU or proof of deployed quota headroom. No quota, CPU limit or production
 setting is raised by this slice. Configuration, resource identity, security
