@@ -36,8 +36,11 @@ Existing pending items keep their scope.
       lookup status passed controller/App checks, independent source review and four
       local Chromium/WebKit contexts. Primary titles and named arguments recover
       without changing automatic budgets or original bytes. Failed timeout, mobile
-      target and fixture-selector evidence is preserved. Protected CI, rollout and
-      installed recovery remain open; broader decoding and route parity stay open.
+      target and fixture-selector evidence is preserved. PR #154 passed all sixteen
+      PR/exact-main checks and deployed; assets and protected settings matched.
+      Installed recovery remains open after an adapter-diagnostic refusal. A retained
+      transaction read returned 504; a later diagnostic returned exact original bytes.
+      Availability attribution, broader decoding and route parity remain open.
 
 - [ ] Build the comprehensive paired screenshot atlas before the next presentation
       pass. The inventory has 66 released Safe page files and 67 workflow entries;
@@ -46,6 +49,14 @@ Existing pending items keep their scope.
       Continue the remaining public pages, dialogs, mobile/themes and failure states,
       using explicitly labelled pinned local upstream fixtures for gated states.
       Retain loaders, refused requests and incomplete captures as failed evidence.
+
+- [ ] Deliver the paired-reference transaction presentation candidate. Meaning,
+      amount, source time and reported status have dedicated positions; expanded
+      Review and rejection share the audit rail. Exact source, raw fields and audit
+      evidence remain available. Six local Chromium Details contexts and four local
+      Chromium/WebKit decoding contexts passed unchanged assertions after preserved
+      mobile/tablet height failures. Full build/check passed. Independent final
+      review, CI, merge, rollout and installed rendering remain required.
 
 ## Current backend priorities
 

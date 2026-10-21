@@ -10,10 +10,26 @@ Safe's released source is pinned to
 [`f201c8b2`](https://github.com/safe-global/safe-wallet-monorepo/releases/tag/web-v1.103.0).
 Development-only differences use `3d9e5160`. The Safu baseline is
 [`1570aab9`](https://github.com/paulbalaji/safu.biz/tree/1570aab9c6aa6f790aa008a1dde55d3d7a8a312e).
-These references do not establish the version or enabled features of the hosted
-Safe application. **Current hosted Safe UI, authenticated sessions, wallets and
-public-chain execution are unobserved by this comparison.** Earlier observations
-in the [workflow history](../safe-ui-parity.md) keep their original dates and scope.
+These references do not establish the exact commit or enabled features of the
+hosted Safe application. The original comparison below is source research.
+A subsequent anonymous capture campaign observed 17 hosted routes in Chromium
+and WebKit, plus redirects and wallet or Workspace gates; the visible footer
+reported v1.103.0. Pinned upstream Storybook fixtures add synthetic gated-state
+references. Neither authenticated workflows nor public-chain execution follows
+from these captures. Earlier observations in the
+[workflow history](../safe-ui-parity.md) keep their original dates and scope.
+
+The screenshot inventory separates all 66 released route files from 67 workflow
+entries. The built upstream fixture exposes 42 page variants for 40 components;
+26 released route files have no page story and need other evidence. Current
+captures include transaction and confirmation states, onboarding, batching,
+owner lists, threshold, Setup, Security and Contacts. Some references retain
+loaders, blocked artwork or provider errors. The upstream Remove owner fixture
+renders Add owners even in a fresh context, so it remains a failed reference.
+Capturing a header, gate or skeleton never closes the corresponding workflow.
+Full-page capture, remaining dialogs, mobile/themes and paired Safu improvements
+remain active work. Reference images and upstream implementation stay outside
+this MIT repository; no Safe implementation or assets are incorporated.
 
 ## Comparison chapters
 

@@ -21,6 +21,7 @@ import { summarizeTransaction } from "../transaction-summary.js";
 import { useActivityDateNow } from "../use-activity-date-now.js";
 import { sourceDate, sourceDateDetails, submissionAge } from "../activity-dates.js";
 import { SafeActivityDetails, createActivityExplanationReader } from "./SafeActivityDetails.js";
+import { NativeAssetLogo, TokenLogo } from "./AssetLogo.js";
 import { AddressIdentity } from "./AddressIdentity.js";
 import { TransactionTimeline } from "./TransactionTimeline.js";
 import { Icon } from "../Icon.js";
@@ -45,6 +46,8 @@ import {
 import { createObservedHistoryExport } from "../history-export.js";
 import { classifySendAgain, prepareSendAgain } from "../send-again.js";
 import "./SafeActivity.css";
+
+const activityClock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 export interface ActivityReviewFeedback {
   chainId: number;
@@ -938,6 +941,19 @@ function ScopedSafeActivity({
                   summary.secondary === `To ${summary.counterparty.address}`
                     ? summary.counterparty.address
                     : undefined;
+                const amountLabel = summary?.amount?.endsWith(" token base units")
+                  ? "Token amount unavailable"
+                  : (summary?.amount ??
+                    (row.proposal.transaction.value === "0"
+                      ? undefined
+                      : currency?.chainId === scope.chainId
+                        ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
+                        : `${row.proposal.transaction.value} base units`));
+                const callSignature =
+                  summary?.status === "candidate" &&
+                  summary.secondary?.startsWith(`${summary.title}(`)
+                    ? summary.secondary
+                    : undefined;
                 const sendAgainCandidate = expanded ? classifySendAgain(row.proposal) : undefined;
                 const approvals = expanded ? approvalGroups(row.approvalCandidates) : undefined;
                 const sendAgain =
@@ -985,7 +1001,50 @@ function ScopedSafeActivity({
                   ),
                 );
                 const group = datedRows[rowIndex];
-                const sourceTime = sourceDate(row.source.submissionDate, dateNow);
+                const sourceTime = sourceDate(
+                  kind === "history" ? row.source.executionDate : row.source.submissionDate,
+                  dateNow,
+                );
+                const reviewAction = kind === "pending" && (
+                  <div className="safe-activity-review-action">
+                    {feedback && (
+                      <p
+                        id={feedbackId}
+                        className={
+                          feedback.status === "error"
+                            ? "safe-activity-review-error"
+                            : "safe-activity-review-pending"
+                        }
+                        role={feedback.status === "error" ? "alert" : "status"}
+                        data-testid={
+                          feedback.status === "error"
+                            ? "activity-review-error"
+                            : "activity-review-pending"
+                        }
+                      >
+                        {feedback.message}
+                      </p>
+                    )}
+                    <button
+                      className="button button-light"
+                      data-testid="open-imported-proposal"
+                      aria-describedby={feedback ? feedbackId : undefined}
+                      disabled={busy}
+                      onClick={() => onReview(row, page)}
+                    >
+                      Review
+                    </button>
+                    {feedback?.status === "pending" && onCancelReview && (
+                      <button
+                        className="text-button"
+                        data-testid="cancel-imported-proposal"
+                        onClick={onCancelReview}
+                      >
+                        Cancel check
+                      </button>
+                    )}
+                  </div>
+                );
                 const element = (
                   <li
                     key={row.proposal.safeTxHash}
@@ -1045,29 +1104,47 @@ function ScopedSafeActivity({
                         <span
                           className="safe-activity-value tx-row-amount"
                           title={
-                            (summary?.amount ? `${summary.amount} · Native value: ` : "") +
+                            (callSignature && !amountLabel
+                              ? `${callSignature} · Native value: `
+                              : summary?.amount
+                                ? `${summary.amount} · Native value: `
+                                : "") +
                             (currency?.chainId === scope.chainId
                               ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol} · ${row.proposal.transaction.value} base units`
                               : `${row.proposal.transaction.value} base units`)
                           }
                         >
-                          {(summary?.amount?.endsWith(" token base units")
-                            ? "Token amount unavailable"
-                            : summary?.amount) ??
-                            (row.proposal.transaction.value === "0"
-                              ? ""
-                              : currency?.chainId === scope.chainId
-                                ? `${formatUnits(BigInt(row.proposal.transaction.value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
-                                : `${row.proposal.transaction.value} base units`)}
+                          {amountLabel && summary?.assetIdentity?.kind === "native" ? (
+                            <NativeAssetLogo chainId={summary.assetIdentity.chainId} />
+                          ) : amountLabel && summary?.assetIdentity?.kind === "token" ? (
+                            <TokenLogo
+                              chainId={summary.assetIdentity.chainId}
+                              token={summary.assetIdentity.token}
+                            />
+                          ) : null}
+                          <span>{amountLabel ?? callSignature}</span>
                         </span>
                         <span className="safe-activity-kind tx-row-title">
                           {summary?.title ?? "Transaction"}
                         </span>
                         <span
                           className="safe-activity-target"
-                          title={summary?.secondary ?? row.proposal.transaction.to}
+                          title={
+                            callSignature
+                              ? row.proposal.transaction.to
+                              : (summary?.secondary ?? row.proposal.transaction.to)
+                          }
                         >
-                          {compactRecipient ? (
+                          {callSignature ? (
+                            <span>
+                              Target{" "}
+                              <AddressIdentity
+                                chainId={scope.chainId}
+                                address={row.proposal.transaction.to}
+                                compact
+                              />
+                            </span>
+                          ) : compactRecipient ? (
                             <>
                               <span aria-hidden="true">
                                 To{" "}
@@ -1095,82 +1172,47 @@ function ScopedSafeActivity({
                         </span>
                         {layout === "transactions" && (
                           <>
-                            <span className="safe-activity-candidates tx-row-meta">
-                              {row.approvalCandidates.length} approval{" "}
-                              {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
-                              {kind === "pending" && (
-                                <>
-                                  <span aria-hidden="true"> · </span>
-                                  {sourceTime.kind === "unknown" ? (
-                                    <span className="safe-activity-age">
-                                      Submission date unavailable
-                                    </span>
-                                  ) : (
-                                    <time
-                                      className="safe-activity-age"
-                                      dateTime={sourceTime.iso}
-                                      title={`Source-reported submission: ${sourceDateDetails(sourceTime.iso, dateNow)} · ${sourceTime.iso}`}
-                                      aria-label={`Source-reported submission time: ${sourceTime.iso}`}
-                                    >
-                                      {submissionAge(sourceTime.iso, dateNow)}
-                                    </time>
-                                  )}
-                                </>
-                              )}
-                            </span>
-                            <span className="safe-activity-reported-status">
-                              {kind === "pending"
-                                ? "Pending when imported"
-                                : row.source.isSuccessful === true
-                                  ? "Reported success"
-                                  : row.source.isSuccessful === false
-                                    ? "Reported failure"
-                                    : "Reported execution"}
+                            <span className="safe-activity-row-meta">
+                              <span className="safe-activity-candidates tx-row-meta">
+                                {row.approvalCandidates.length} approval{" "}
+                                {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                              </span>
+                              <span className="safe-activity-time tx-row-meta">
+                                {sourceTime.kind === "unknown" ? (
+                                  <span>
+                                    {kind === "pending" ? "Submission" : "Execution"} date
+                                    unavailable
+                                  </span>
+                                ) : (
+                                  <time
+                                    className="safe-activity-age"
+                                    dateTime={sourceTime.iso}
+                                    title={`Source-reported ${kind === "pending" ? "submission" : "execution"}: ${sourceDateDetails(sourceTime.iso, dateNow)} · ${sourceTime.iso}`}
+                                    aria-label={`Source-reported ${kind === "pending" ? "submission" : "execution"} time: ${sourceTime.iso}`}
+                                  >
+                                    {sourceTime.kind === "future"
+                                      ? "Future source date"
+                                      : kind === "pending"
+                                        ? submissionAge(sourceTime.iso, dateNow)
+                                        : activityClock.format(sourceTime.milliseconds)}
+                                  </time>
+                                )}
+                              </span>
+                              <span className="safe-activity-reported-status">
+                                {kind === "pending"
+                                  ? "Pending when imported"
+                                  : row.source.isSuccessful === true
+                                    ? "Reported success"
+                                    : row.source.isSuccessful === false
+                                      ? "Reported failure"
+                                      : "Reported execution"}
+                              </span>
                             </span>
                           </>
                         )}
                       </a>
                     </div>
-                    {kind === "pending" && (
-                      <div className="safe-activity-review-action">
-                        {feedback && (
-                          <p
-                            id={feedbackId}
-                            className={
-                              feedback.status === "error"
-                                ? "safe-activity-review-error"
-                                : "safe-activity-review-pending"
-                            }
-                            role={feedback.status === "error" ? "alert" : "status"}
-                            data-testid={
-                              feedback.status === "error"
-                                ? "activity-review-error"
-                                : "activity-review-pending"
-                            }
-                          >
-                            {feedback.message}
-                          </p>
-                        )}
-                        <button
-                          className="button button-light"
-                          data-testid="open-imported-proposal"
-                          aria-describedby={feedback ? feedbackId : undefined}
-                          disabled={busy}
-                          onClick={() => onReview(row, page)}
-                        >
-                          Review
-                        </button>
-                        {feedback?.status === "pending" && onCancelReview && (
-                          <button
-                            className="text-button"
-                            data-testid="cancel-imported-proposal"
-                            onClick={onCancelReview}
-                          >
-                            Cancel check
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    {!expanded && reviewAction}
                     <a
                       className="text-button safe-activity-details-toggle"
                       href={detailsHref}
@@ -1211,11 +1253,18 @@ function ScopedSafeActivity({
                                   now: dateNow,
                                 }}
                               />
+                              <p
+                                className="transaction-candidate-note"
+                                title="Source-reported activity. Signatures and execution are unverified here."
+                              >
+                                Source-reported · unverified
+                              </p>
                               <div
                                 className="safe-activity-row-actions"
                                 role="group"
                                 aria-label="Transaction actions"
                               >
+                                {reviewAction}
                                 {sendAgain && (
                                   <button
                                     type="button"

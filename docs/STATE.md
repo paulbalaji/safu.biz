@@ -26,9 +26,41 @@ Thirty synthetic API calls comprised 28 GETs and two existing read-only inspecti
 POSTs; recovery itself used GETs and made no wallet calls. Ten captures totalled
 1,456,045 bytes. Recovery updated the title and named arguments, preserved storage,
 URL and exact bytes, and passed mobile target/focus/navigation checks. This is
-local synthetic evidence; protected CI, rollout and installed recovery remain open.
+local synthetic evidence. [PR #154](https://github.com/paulbalaji/safu.biz/pull/154)
+passed all sixteen PR and exact-main checks and merged as
+`b30915f2c1ed84202023305312a0a145b194789b`. The first CI attempt failed an
+Overview focus assertion; its failed evidence remains preserved. A bounded
+fixture-readiness wait retains the same focus action and original geometry limit;
+all 58 Overview cases subsequently passed locally and in CI. Matched local
+controls did not establish the cause of the initial Linux failure.
 
-The latest verified App-only rollout includes
+The decoding App was deployed at 100% as Worker
+`32a32589-d416-49c2-988e-d5520a7cf707`. Both origins served all 57 exact App
+assets through 114 GETs. Protected readback preserved storage identities, CPU and
+provider settings; native coordination, owner-write compatibility, diagnostics,
+logs and traces remain off. The retained capture read returned its original
+bytes, but the subsequent transaction read returned HTTP 504. One later bounded
+diagnostic returned HTTP 200 in 675 ms with the exact original 1,789 transaction
+bytes, independently schema-checked offline. The failed campaign remains failed;
+these observations do not explain intermittent availability or establish rate
+limiting. Installed recovery qualification also remains open: its first attempt
+reached the scenario assertions but refused additional adapter diagnostics.
+No real provider, signing or execution acceptance follows from these checks.
+
+The next transaction presentation candidate aligns meaning, amounts, source times,
+reported outcomes and actions; expanded Review and rejection share the audit rail.
+A transfer shows its original decoded quantity once, preserving exact-unit and
+address disclosures. Adaptive fact columns and actor placement retain narrow
+layouts and all audit events. The full build/check and 185 focused tests passed.
+Rendered Details passed six Chromium contexts, 241 original assertions, 25 geometry
+observations, 22 captures and 68 ordered synthetic API calls in 22.612 seconds.
+Earlier 320 px and tablet height failures remain preserved. The corrected source
+passes the unchanged 650/420 px default-detail limits. Four additional local
+Chromium/WebKit decoding contexts passed in 10.677 seconds with the original
+30 synthetic API calls and ten captures. This candidate has not yet passed its
+own CI, merge, deployment or installed rendering gates.
+
+The preceding verified App-only rollout includes
 [PR #153](https://github.com/paulbalaji/safu.biz/pull/153): main
 `616899867d2eefb1989627f2a30af71cf2c91bd9`, tree
 `277e3352a18a8deaebe89d3dd12c45f090edd017`, Worker

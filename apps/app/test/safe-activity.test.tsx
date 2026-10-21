@@ -1236,3 +1236,79 @@ describe("Activity action placement", () => {
     },
   );
 });
+
+describe("transaction presentation authority", () => {
+  it.each([true, false, null])("keeps a reported History outcome qualified (%s)", (outcome) => {
+    const original = row();
+    const record = {
+      ...original,
+      source: {
+        ...original.source,
+        isExecuted: true,
+        isSuccessful: outcome,
+        executionDate: "2026-10-17T11:59:00Z",
+      },
+    };
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        selectedKind="history"
+        scope={{ chainId: 1, safe }}
+        account={{ chainId: 1, safe, pages: [page({ kind: "history", rows: [record] })] }}
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html).toContain(
+      outcome === true
+        ? "Reported success"
+        : outcome === false
+          ? "Reported failure"
+          : "Reported execution",
+    );
+    expect(html).toContain('class="safe-activity-time tx-row-meta"');
+    expect(html).toContain("Source-reported execution time: 2026-10-17T11:59:00Z");
+    expect(html).toContain("not a checked receipt, asset effect or finality proof");
+    expect(html).not.toContain('data-testid="open-imported-proposal"');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("puts the only expanded Review action beside rejection while retaining source uncertainty", () => {
+    const record = row();
+    const onReview = vi.fn();
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        selectedKind="pending"
+        selectedHash={record.proposal.safeTxHash}
+        scope={{ chainId: 1, safe }}
+        currentNonce="7"
+        account={{ chainId: 1, safe, pages: [page({ rows: [record] })] }}
+        busy={true}
+        paused={false}
+        onReview={onReview}
+        onReject={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    const audit = html.indexOf('class="transaction-approval-candidates"');
+    const actions = html.indexOf('class="safe-activity-row-actions"', audit);
+    expect(html.match(/data-testid="open-imported-proposal"/g)).toHaveLength(1);
+    expect(html.indexOf('data-testid="open-imported-proposal"')).toBeGreaterThan(actions);
+    expect(html.indexOf('data-testid="prepare-rejection"')).toBeGreaterThan(actions);
+    expect(html).toMatch(/data-testid="open-imported-proposal"[^>]*disabled=""/);
+    expect(html).toContain(
+      "Source-reported activity. Signatures and execution are unverified here.",
+    );
+    expect(html).toContain(record.proposal.safeTxHash);
+    expect(onReview).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

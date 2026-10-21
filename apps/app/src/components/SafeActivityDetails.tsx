@@ -238,6 +238,7 @@ export function SafeActivityDetails({
             analysis={analysis}
             functionEvidence={functionEvidence}
             currency={currency}
+            variant="activity"
           />
         )}
         {explanation && !semantic ? (

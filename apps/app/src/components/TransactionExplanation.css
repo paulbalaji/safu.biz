@@ -359,3 +359,30 @@
     gap: var(--space-2);
   }
 }
+
+.activity-transfer-basis {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+.activity-explanation .activity-transfer-lead > dt > small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* Wide stacked meaning panes can show both existing fact groups together. */
+@container (min-width: 480px) {
+  .activity-explanation .explanation-meaning-grid:has(> .facts + .facts) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .activity-explanation .explanation-meaning-grid > .facts + .facts {
+    padding-left: var(--space-3);
+    border-left: 1px solid var(--border-subtle);
+  }
+  .activity-explanation .explanation-meaning-grid > .facts + .facts > div:first-child {
+    border-top: 0;
+  }
+}
