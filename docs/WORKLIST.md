@@ -18,6 +18,16 @@ measured mobile asset spacing/error copy. All PR/main checks and installed-App
 rendering passed; synthetic API qualification does not establish real production
 holdings or refusal attribution. Native coordination/compatibility, security and
 cost gates remain ahead of broader feature expansion.
+
+- [ ] Deliver more distinct account glyphs at sidebar sizes. Six seeded footprints
+      with visible gutters preserve the existing translucent Safu palette and add
+      no requests. Five unit tests and isolated Chromium/WebKit DPR 1/2 rendering
+      at 30/32/36/48px passed; twelve sample rows contain ten distinct identities.
+      Root and independent visual review accepted the refined design. The earlier
+      technically passing, visually rejected layout remains preserved. Full-App
+      CI, merge and installed rollout gates remain open; no universal uniqueness
+      claim follows from representative samples.
+
 Existing pending items keep their scope.
 
 ## Current backend priorities
@@ -66,8 +76,11 @@ production-completion claim.
       HTTP campaign passed eighteen real rate windows: 511 writes, 256 records,
       97.9% byte occupancy, shared rate-ledger checkpoints, exact retry, paginated
       metadata and valid capacity refusals. Synthetic RPC and the preceding
-      implementation bound that evidence; the subsequent hash change still needs
-      fresh Linux CI. Client-disconnect propagation, billed Worker CPU, production
+      implementation bound that evidence. PR #151's single-hash admission and
+      bounded workspace-test allocation passed all sixteen PR/exact-main checks
+      without retries. Earlier Linux timeout failures remain recorded; no case
+      cap or storage-validation boundary changed. Runtime rollout remains separate.
+      Client-disconnect propagation, billed Worker CPU, production
       resource/activation and actual compatibility-consumer gates remain open.
       PR #142 passed all sixteen PR/exact-main checks without retries and deployed
       as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained
