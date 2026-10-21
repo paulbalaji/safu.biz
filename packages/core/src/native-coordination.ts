@@ -9,8 +9,8 @@ import {
   proposalSchema,
   safeStateSchema,
   safeTransactionSchema,
-  validateOwnerSignatures,
 } from "./index.js";
+import { recoverSafeEoaSigner } from "./ecdsa.js";
 
 /** Initial per-store profile; none of these limits is an account-wide reservation. */
 export const NATIVE_COORDINATION_LIMITS = Object.freeze({
@@ -127,13 +127,18 @@ export async function validateNativeCoordinationAdmission(
   if (nonceRelation === "stale") throw new Error("Native admission refuses a consumed nonce");
   if (inspection.nonceMatches !== (nonceRelation === "current"))
     throw new Error("Native admission inspection nonce evidence disagrees");
-  const signatures = await validateOwnerSignatures(proposal, [confirmation], inspection.owners);
+  // These schemas already cloned and verified the canonical digest, signature and
+  // bounded unique owners. Reuse the private EOA primitive without parsing and
+  // hashing the complete proposal a second time through the public bulk boundary.
+  if (!inspection.owners.includes(confirmation.owner))
+    throw new Error(`Signer is not a current Safe owner: ${confirmation.owner}`);
+  const recovered = await recoverSafeEoaSigner(proposal.safeTxHash, confirmation.signature);
+  if (recovered !== confirmation.owner)
+    throw new Error(`Signature does not match proposal and owner: ${confirmation.owner}`);
   signal.throwIfAborted();
-  const validated = signatures[0];
-  if (!validated) throw new Error("Native admission requires one current-owner confirmation");
   return {
     proposal,
-    confirmation: validated,
+    confirmation,
     observation: nativeCoordinationObservationSchema.parse({
       observedAt,
       blockNumber: inspection.blockNumber,

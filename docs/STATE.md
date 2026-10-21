@@ -284,9 +284,31 @@ accounted JSON bytes (over 97% of 8 MiB), thirty maximum-calldata records and on
 record retaining 256 confirmations. Exact retry, valid capacity refusals, expiry,
 tombstones and bounded cleanup preserve canonical state. The focused suite passes
 in 12.59 seconds locally under its unchanged 20-second case timeout. These direct
-store admissions do not bypass or qualify the HTTP rate limiter. A staged genuine
-HTTP campaign is being prepared; full-store Worker cost, billed CPU, autonomous
-production alarms and actual compatibility consumers remain unqualified.
+store admissions do not bypass or qualify the HTTP rate limiter. The first PR #151
+Linux run exceeded that timeout in the new case; fourteen other checks passed.
+One unchanged-case Node worker profile then passed locally in 9.222 seconds and
+identified repeated canonical hashing as the main cost. Native single-owner
+admission now reuses its verified digest with the existing EOA primitive: one
+canonical hash instead of two, without changing public/bulk validation or the
+three storage-validation boundaries. Negative controls fail against the original
+two-hash source. The unchanged case passes locally after this change; its dense
+phase took 6.160 seconds versus the earlier profiled 7.664 seconds. Those samples
+are unmatched and do not establish a benchmark gain or Linux timeout headroom.
+The original failure remains preserved; fresh integrated CI is still required.
+A separate local Worker external-HTTP campaign completed 18 real rate windows
+in 1,026.879 seconds without clock offsets, rate resets or direct SQL seeding.
+It acknowledged 511 writes, retaining 256 records across two Safes, thirty
+maximum-calldata records and one 256-confirmation record: 8,214,999 accounted
+bytes (97.9% of 8 MiB). The shared persistent ledger reached thirty across both
+Safes and the gateway refused request 31. Exact retry, full-store/new-owner
+refusals and metadata pagination preserved canonical rows, revision and alarm.
+It made 529 native calls, 22 read-only checkpoints, two readiness requests and
+3,598 synthetic RPCs. The final dense confirmation took 68 ms; dense detail took
+21–26 ms and 100-row metadata took 2–3 ms in this single local sample. Source,
+outputs and tools stayed unchanged; the Node owner exited naturally with its
+process group gone. SDK disposal terminated the owned workerd. This campaign
+uses the preceding implementation, so it does not qualify the new hash change,
+API compatibility, production latency, billed CPU or autonomous expiry/alarms.
 No native production namespace, key, binding or activation is configured.
 
 The preceding rollout is [PR #138](https://github.com/paulbalaji/safu.biz/pull/138):

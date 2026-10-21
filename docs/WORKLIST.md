@@ -62,9 +62,12 @@ production-completion claim.
       passes four unfinished-upload response controls; the original Wrangler
       external timing failure remains preserved. Local Node/SQLite tests cover
       256 records, over 97% byte occupancy and one 256-confirmation record, with
-      canonical retry/refusal/expiry/cleanup controls. Genuine rate-window HTTP
-      capacity qualification is prepared but unexecuted. Client-disconnect
-      propagation, full-store Worker cost, billed CPU, production
+      canonical retry/refusal/expiry/cleanup controls. A separate local Worker
+      HTTP campaign passed eighteen real rate windows: 511 writes, 256 records,
+      97.9% byte occupancy, shared rate-ledger checkpoints, exact retry, paginated
+      metadata and valid capacity refusals. Synthetic RPC and the preceding
+      implementation bound that evidence; the subsequent hash change still needs
+      fresh Linux CI. Client-disconnect propagation, billed Worker CPU, production
       resource/activation and actual compatibility-consumer gates remain open.
       PR #142 passed all sixteen PR/exact-main checks without retries and deployed
       as Worker `3fa87a59-1a97-46fa-b7bf-87a1c04f345c`. Exact App assets and retained

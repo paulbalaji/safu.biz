@@ -344,6 +344,17 @@ boundaries. The six-case suite passed locally in 12.59 seconds with its unchange
 the persistent thirty-attempt/minute limiter. Linux timeout headroom, full-state
 Worker latency and billed cost remain separate gates.
 
+The initial Linux PR run exceeded that 20-second timeout. One unchanged-case
+Node worker CPU profile passed locally in 9.222 seconds; canonical hashing was
+the dominant sampled cost. A narrow core change removes the duplicate hash
+between native admission and single-owner recovery. Unknown proposals, fresh
+inspection, supported EOA encoding, current/exact owner and cancellation still
+validate; public bulk validation and all three storage-validation boundaries are
+unchanged. Negative controls observe two hashes in the original admission and
+one in the candidate. The same unchanged case passes locally, but comparison with
+the profiled baseline is unmatched and fresh Linux CI remains required. No test
+timeout, product quota or service deadline was increased.
+
 A separate local normal-Miniflare external-HTTP run passed in 32.696 seconds.
 Four one-byte unfinished uploads received complete 400 responses before the
 7.8-second client end command: immediate control responses in about 0.8–0.9 ms,
@@ -358,12 +369,41 @@ This public-SDK listener/direct-socket qualification does not pass the preserved
 Wrangler-front-door failure or demonstrate disconnect propagation, production
 transport behavior, CPU enforcement or billing.
 
-The controlled clock is a trusted local test seam, not a production override.
-A genuine staged full-store HTTP campaign across real rate windows is prepared
-but unexecuted. Worst-state Worker confirmation/metadata cost and actual CPU/cost
-still need measured qualification. Local wall
-time, Node CPU, SQL statement counts and a configured 250 ms limit are not billed
-Worker CPU or proof of deployed quota headroom. No quota, CPU limit or production
+A separate ordinary-Miniflare Worker external-HTTP campaign completed eighteen
+real rate windows in 1,026.879 seconds. It used one persistent SQLite object,
+ordinary gateway/DO admission and synthetic block-pinned RPC, with no clock
+offset, rate reset, SQL seeding or limiter bypass. Across two Safes, 511 accepted
+writes retained 256 records, thirty maximum-calldata records and one record with
+256 confirmations. Accounted JSON occupied 8,214,999 bytes (97.9% of 8 MiB);
+physical database size was 8,552,448 bytes. A read-only checkpoint observed the
+shared persistent rate ledger at thirty after both Safes had been accessed;
+the outer gateway refused request 31. This does not independently exercise a
+31st request at the inner DO limiter.
+
+The complete campaign made 529 native requests, 22 read-only checkpoints, two
+readiness probes and 3,598 synthetic RPCs. All fixture/readiness responses totalled 89,159,098
+bytes; RPC request/response bytes were 76,016,148/8,834,036, with peak RPC occupancy
+one. The last dense confirmation completed in 68 ms with a 359,978-byte response;
+dense detail took 21–26 ms for 359,775 bytes, and 100-row metadata took 2–3 ms for
+17,176–17,178 bytes. These are full-response local samples, not a latency
+percentile or maximum-concurrency benchmark.
+
+Ordered 100+28 metadata pages per Safe, exact retry and valid new-record/new-owner
+refusals preserved canonical table digests, revision and the original alarm.
+Maximum observed owned RSS was 667,856 KiB; state including journal files was
+13,382,944 bytes. Source/output/tool snapshots stayed identical. The Node owner
+exited naturally with its process group gone and no supervisor escalation;
+SDK disposal explicitly terminated its owned workerd. Earlier environment-guard
+and wrong-error-code fixture failures remain preserved. The corrected oracle
+requires the gateway's existing exact `rate_limited` code.
+
+This campaign qualifies the preceding implementation under local synthetic RPC;
+it does not qualify the subsequent hash optimization or API compatibility slice.
+The controlled clock in separate tests is a trusted local seam, not a production
+override. Actual elapsed expiry, autonomous alarms, disconnect propagation and
+production behavior remain open. Local wall time, Node CPU, SQL statement counts
+and a configured 250 ms limit are not billed Worker CPU or proof of deployed
+quota headroom. No quota, CPU limit or production
 setting is raised by this slice. Configuration, resource identity, security
 review, exact-head CI and separately authorized activation/readback remain
 required before any production use.
