@@ -519,6 +519,20 @@ describe("transaction explanation lookup policy", () => {
     expect(markup.match(/<details/g)).toHaveLength(3);
     expect(markup).not.toContain(" open=");
     expect(markup).toContain("<h3>Calldata interpretation</h3>");
+    const meaningIndex = markup.indexOf('class="explanation-meaning-grid"');
+    expect(meaningIndex).toBeGreaterThan(0);
+    const header = markup.slice(0, meaningIndex);
+    expect(header).toContain("Transfer call");
+    expect(header).toContain(">CALL</span>");
+    expect(header).not.toContain("0xa9059cbb");
+    expect(header).not.toContain("calldata bytes");
+    const encoding =
+      '<p class="explanation-evidence" data-testid="review-decoding-encoding">0xa9059cbb · 68 calldata bytes</p>';
+    expect(markup).toContain(encoding);
+    const decodingStart = markup.indexOf('data-testid="review-decoding-details"');
+    expect(decodingStart).toBeGreaterThan(0);
+    expect(markup.indexOf(encoding)).toBeGreaterThan(decodingStart);
+    expect(markup.indexOf(encoding)).toBeLessThan(markup.indexOf("</details>", decodingStart));
     expect(markup).toContain("<h3>Function decode options</h3>");
     expect(markup).toContain("<h3>ABI decode options</h3>");
     expect(markup).toContain(
@@ -535,20 +549,63 @@ describe("transaction explanation lookup policy", () => {
     expect(JSON.stringify(proposal)).toBe(before);
   });
   it.each([
-    { name: "unknown selector", proposal: make("0xdeadbeef"), allowLookups: true },
-    { name: "truncated transfer", proposal: make("0xa9059cbb"), allowLookups: true },
-    { name: "native transfer", proposal: make("0x"), allowLookups: true },
-    { name: "delegatecall", proposal: make(transfer, 1), allowLookups: true },
-    { name: "batch", proposal: make(batch(2)), allowLookups: true },
-    { name: "offline transfer", proposal: make(), allowLookups: false },
-  ])("retains the existing disclosure policy for $name", ({ proposal, allowLookups }) => {
-    const before = JSON.stringify(proposal);
-    const markup = renderToStaticMarkup(
-      <TransactionExplanation explanation={decodeProposal(proposal)} allowLookups={allowLookups} />,
-    );
-    expect(markup).not.toContain('data-testid="review-decoding-details"');
-    expect(JSON.stringify(proposal)).toBe(before);
-  });
+    {
+      name: "unknown selector",
+      proposal: make("0xdeadbeef"),
+      allowLookups: true,
+      headerDiagnostic: "0xdeadbeef · 4 calldata bytes",
+    },
+    {
+      name: "truncated transfer",
+      proposal: make("0xa9059cbb"),
+      allowLookups: true,
+      headerDiagnostic: "0xa9059cbb · 4 calldata bytes",
+    },
+    {
+      name: "native transfer",
+      proposal: make("0x"),
+      allowLookups: true,
+      headerDiagnostic: "Empty calldata",
+    },
+    {
+      name: "delegatecall",
+      proposal: make(transfer, 1),
+      allowLookups: true,
+      headerDiagnostic: "0xa9059cbb · 68 calldata bytes",
+    },
+    {
+      name: "batch",
+      proposal: make(batch(2)),
+      allowLookups: true,
+      headerDiagnostic: "2 calls in encoded order",
+    },
+    {
+      name: "offline transfer",
+      proposal: make(),
+      allowLookups: false,
+      headerDiagnostic: "0xa9059cbb · 68 calldata bytes",
+    },
+  ])(
+    "retains the existing header and disclosure policy for $name",
+    ({ proposal, allowLookups, headerDiagnostic }) => {
+      const before = JSON.stringify(proposal);
+      const fetcher = vi.spyOn(globalThis, "fetch");
+      const markup = renderToStaticMarkup(
+        <TransactionExplanation
+          explanation={decodeProposal(proposal)}
+          allowLookups={allowLookups}
+        />,
+      );
+      const meaningIndex = markup.indexOf('class="explanation-meaning-grid"');
+      expect(meaningIndex).toBeGreaterThan(0);
+      const header = markup.slice(0, meaningIndex);
+      expect(header).toContain(headerDiagnostic);
+      expect(markup).not.toContain('data-testid="review-decoding-details"');
+      expect(markup).not.toContain('data-testid="review-decoding-encoding"');
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(JSON.stringify(proposal)).toBe(before);
+    },
+  );
   it("preserves existing interactive lookups by default and removes both in the offline consumer", () => {
     const explanation = decodeProposal(make());
     const existing = renderToStaticMarkup(<TransactionExplanation explanation={explanation} />);

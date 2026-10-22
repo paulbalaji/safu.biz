@@ -562,6 +562,9 @@ function CallDetails({
                     <div className="explanation-decoding-details-body">
                       <section className="explanation-candidates">
                         <h3>Calldata interpretation</h3>
+                        <p className="explanation-evidence" data-testid="review-decoding-encoding">
+                          {`${call.selector} · ${(call.data.length - 2) / 2} calldata bytes`}
+                        </p>
                         {interpretations}
                       </section>
                       <section data-testid="function-decode-options">
@@ -620,6 +623,7 @@ export function TransactionExplanation({
   const call = explanation.root;
   const headline = heading(call, nativeCurrency);
   const activity = variant === "activity";
+  const groupedTransfer = !activity && allowLookups && recognizedRootTransfer(call);
   return (
     <section
       className={`transaction-explanation${compact ? " compact-explanation" : ""}${activity ? " activity-explanation" : ""}`}
@@ -640,17 +644,19 @@ export function TransactionExplanation({
           >
             <span>{headline.action}</span>
           </h2>
-          {(!activity || call.children !== undefined) && (!compact || call.data !== "0x") && (
-            <p>
-              {call.children !== undefined
-                ? call.status === "incomplete"
-                  ? `${call.children.length} expanded ${call.children.length === 1 ? "call" : "calls"} · interpretation incomplete`
-                  : `${call.children.length} ${call.children.length === 1 ? "call" : "calls"} in encoded order`
-                : call.data === "0x"
-                  ? "Empty calldata"
-                  : `${call.selector ? `${call.selector} · ` : ""}${(call.data.length - 2) / 2} calldata bytes`}
-            </p>
-          )}
+          {!groupedTransfer &&
+            (!activity || call.children !== undefined) &&
+            (!compact || call.data !== "0x") && (
+              <p>
+                {call.children !== undefined
+                  ? call.status === "incomplete"
+                    ? `${call.children.length} expanded ${call.children.length === 1 ? "call" : "calls"} · interpretation incomplete`
+                    : `${call.children.length} ${call.children.length === 1 ? "call" : "calls"} in encoded order`
+                  : call.data === "0x"
+                    ? "Empty calldata"
+                    : `${call.selector ? `${call.selector} · ` : ""}${(call.data.length - 2) / 2} calldata bytes`}
+              </p>
+            )}
         </div>
         {headline.amount && (
           <span className="explanation-heading-amount" id={amountId}>
