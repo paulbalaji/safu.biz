@@ -13,7 +13,7 @@ import {
   type OwnerSignature,
   type SafeProposal,
 } from "@safu/core";
-import { safeImportPageSchema } from "@safu/core/safe-import";
+import { safeImportTransactionSchema, safeImportPageSchema } from "@safu/core/safe-import";
 import { z } from "zod";
 
 interface Input {
@@ -133,6 +133,44 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       }
     }
   };
+  const detailPattern = `${origin}/api/safe-import/transactions/${input.proposal.safeTxHash}?*`;
+  let detailCaptureFailure: unknown;
+  let reviewDetailReads = 0;
+  let allowReviewDetail = false;
+  let refreshedSource: z.infer<typeof safeImportTransactionSchema> | undefined;
+  const captureReviewDetail = async (route: Route) => {
+    try {
+      const request = route.request();
+      const url = new URL(request.url());
+      assert.ok(allowReviewDetail, "Only explicit Review refreshes this retained proposal");
+      assert.equal(++reviewDetailReads, 1, "Exactly one actual Worker detail request");
+      assert.equal(request.method(), "GET");
+      assert.equal(url.pathname, `/api/safe-import/transactions/${input.proposal.safeTxHash}`);
+      assert.deepEqual([...url.searchParams.entries()].sort(), [
+        ["chainId", "31337"],
+        ["safe", input.safe],
+      ]);
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+      const bytes = await response.body();
+      assert.equal(response.status(), 200);
+      assert.ok(bytes.byteLength <= 4096);
+      refreshedSource = safeImportTransactionSchema.parse(JSON.parse(bytes.toString("utf8")));
+      assert.equal(refreshedSource.chainId, input.proposal.chainId);
+      assert.equal(refreshedSource.safe, input.safe);
+      assert.equal(refreshedSource.safeTxHash, input.proposal.safeTxHash);
+      assert.equal(refreshedSource.status, "unavailable");
+      assert.equal(refreshedSource.row, null);
+      // Capture actual Worker bytes before Review replaces the current page state.
+      await route.fulfill({ response, body: bytes });
+    } catch (failure) {
+      detailCaptureFailure ??= failure;
+      try {
+        await route.abort();
+      } catch (abortFailure) {
+        detailCaptureFailure ??= abortFailure;
+      }
+    }
+  };
   const tokenConsoleErrors: string[] = [];
   let transactionHash: Hex | undefined;
   let reviewedFees: { gas: bigint; gasPrice: bigint } | undefined;
@@ -178,6 +216,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       }
     });
     await page.route(tokenPattern, captureTokenRefusal);
+    await page.route(detailPattern, captureReviewDetail);
     await page.exposeFunction("__safuImportWallet", async (serialized: string) => {
       const request: unknown = JSON.parse(serialized);
       assert.ok(object(request));
@@ -359,8 +398,13 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     assert.deepEqual(methods, []);
     const beforeOpenRpc = input.rpcCalls().length;
     await openActivityCategory(page);
+    allowReviewDetail = true;
     await mainRow.getByTestId("open-imported-proposal").click();
     await page.getByTestId("transaction-review").waitFor();
+    if (detailCaptureFailure) throw detailCaptureFailure;
+    assert.equal(reviewDetailReads, 1);
+    assert.ok(refreshedSource);
+    assert.equal(input.sourceCalls().length, beforeReloadSource + 1);
     await fields(page, input.proposal);
     await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
     const provenance = page.getByTestId("imported-activity-review");
@@ -501,8 +545,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     );
     assert.equal(
       input.sourceCalls().length,
-      2,
-      "Source is unavailable throughout Review/simulation/execution",
+      3,
+      "Review adds one exact-hash source read; simulation and execution never consult the unavailable index",
     );
     assert.equal(
       api.filter((entry) => new URL(entry.path, origin).pathname === "/api/proposal/simulate")
@@ -516,6 +560,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       "The first actual receipt verifies inclusion without another manual check",
     );
     if (tokenCaptureFailure) throw tokenCaptureFailure;
+    if (detailCaptureFailure) throw detailCaptureFailure;
+    assert.equal(reviewDetailReads, 1);
     assert.equal(
       expectedTokenFailures.length,
       2,
@@ -539,6 +585,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     return {
+      reviewRefreshReads: reviewDetailReads,
+      refreshedSourceStatus: refreshedSource.status,
       expectedTokenFailures,
       tokenConsoleErrors,
       verifiedNativeBalance: balance.balance,
@@ -566,6 +614,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
             methods,
             errors,
             external,
+            reviewDetailReads,
+            refreshedSource,
             expectedTokenFailures,
             tokenConsoleErrors,
             body: await page.locator("body").innerText(),
@@ -579,7 +629,10 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     throw error;
   } finally {
     const page = context.pages()[0];
-    if (page) await page.unroute(tokenPattern, captureTokenRefusal);
+    if (page) {
+      await page.unroute(detailPattern, captureReviewDetail);
+      await page.unroute(tokenPattern, captureTokenRefusal);
+    }
     await context.close();
   }
 }

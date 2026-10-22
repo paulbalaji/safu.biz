@@ -1,5 +1,10 @@
 import {
   normalizeSafeImportPage,
+  normalizeSafeImportTransaction,
+  safeImportTransactionSchema,
+  safeImportTransactionQuerySchema,
+  type SafeImportTransaction,
+  type SafeImportTransactionQuery,
   SAFE_IMPORT_LIMITS,
   safeImportPageSchema,
   safeImportQuerySchema,
@@ -63,6 +68,82 @@ export async function readSafeImportPage(input: {
     offset: String(query.offset),
   }).toString();
   if (nonceFloor !== undefined) url.searchParams.set("nonce__gte", nonceFloor);
+  return readSafeSource(input, url, empty, (raw) => {
+    // Treat the continuation as evidence only. Never request a URL from a record.
+    if (raw !== null && typeof raw === "object" && "next" in raw && raw.next !== null) {
+      if (typeof raw.next !== "string" || raw.next.length > 2048) return empty();
+      const next = new URL(raw.next);
+      const expected = new URL(url);
+      expected.searchParams.set("offset", String(query.offset + SAFE_IMPORT_LIMITS.pageSize));
+      if (
+        next.origin !== expected.origin ||
+        next.pathname !== expected.pathname ||
+        next.username ||
+        next.password ||
+        next.hash ||
+        [...next.searchParams.keys()].length !== [...expected.searchParams.keys()].length ||
+        [...expected.searchParams].some(
+          ([key, value]) =>
+            next.searchParams.getAll(key).length !== 1 || next.searchParams.get(key) !== value,
+        )
+      )
+        return empty();
+    }
+    return safeImportPageSchema.parse({
+      ...normalizeSafeImportPage(raw, query, retrievedAt),
+      ...basis,
+    });
+  });
+}
+
+export function emptySafeImportTransaction(
+  query: SafeImportTransactionQuery,
+  status: Exclude<SafeImportTransaction["status"], "ok">,
+  retrievedAt: string,
+): SafeImportTransaction {
+  return safeImportTransactionSchema.parse({
+    schemaVersion: "safu.safe-import-transaction.v1",
+    ...query,
+    source: "safe-transaction-service",
+    retrievedAt,
+    status,
+    row: null,
+  });
+}
+
+/** One fixed allowlisted source detail; never RPC, pagination, redirects or retry. */
+export async function readSafeImportTransaction(input: {
+  query: SafeImportTransactionQuery;
+  prefix: string;
+  signal: AbortSignal;
+  fetcher: typeof fetch;
+  apiKey?: string;
+  retrievedAt: string;
+}): Promise<SafeImportTransaction> {
+  const query = safeImportTransactionQuerySchema.parse(input.query);
+  const empty = (status: Exclude<SafeImportTransaction["status"], "ok"> = "unavailable") =>
+    emptySafeImportTransaction(query, status, input.retrievedAt);
+  const url = new URL(
+    `https://api.safe.global/tx-service/${input.prefix}/api/v2/multisig-transactions/${query.safeTxHash}/`,
+  );
+  return readSafeSource(input, url, empty, (raw) =>
+    normalizeSafeImportTransaction(raw, query, input.retrievedAt),
+  );
+}
+
+/** Shared physical bounds for the two fixed Safe source reads. */
+async function readSafeSource<T>(
+  input: { prefix: string; signal: AbortSignal; fetcher: typeof fetch; apiKey?: string },
+  url: URL,
+  empty: (status?: "unavailable" | "rate_limited" | "auth_required") => T,
+  project: (raw: unknown) => T,
+): Promise<T> {
+  if (
+    input.signal.aborted ||
+    !/^[a-z0-9-]{1,40}$/.test(input.prefix) ||
+    (input.apiKey !== undefined && !/^[A-Za-z0-9._-]{1,4096}$/.test(input.apiKey))
+  )
+    return empty();
   const headers = new Headers({ Accept: "application/json" });
   if (input.apiKey) headers.set("Authorization", `Bearer ${input.apiKey}`);
   const controller = new AbortController();
@@ -72,7 +153,7 @@ export async function readSafeImportPage(input: {
   if (parentSignal.aborted) controller.abort();
   const timer = setTimeout(abort, 3000);
   let releaseAbort: (() => void) | undefined;
-  const cancelled = new Promise<SafeImportPage>((resolve) => {
+  const cancelled = new Promise<T>((resolve) => {
     releaseAbort = () => resolve(empty());
     controller.signal.addEventListener("abort", releaseAbort, { once: true });
     if (controller.signal.aborted) releaseAbort();
@@ -127,31 +208,7 @@ export async function readSafeImportPage(input: {
     const raw: unknown = JSON.parse(
       new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes.subarray(0, length)),
     );
-    // Treat the continuation as evidence only. Never request a URL from a record.
-    if (raw !== null && typeof raw === "object" && "next" in raw && raw.next !== null) {
-      if (typeof raw.next !== "string" || raw.next.length > 2048) return empty();
-      const next = new URL(raw.next);
-      const expected = new URL(url);
-      expected.searchParams.set("offset", String(query.offset + SAFE_IMPORT_LIMITS.pageSize));
-      if (
-        next.origin !== expected.origin ||
-        next.pathname !== expected.pathname ||
-        next.username ||
-        next.password ||
-        next.hash ||
-        [...next.searchParams.keys()].length !== [...expected.searchParams.keys()].length ||
-        [...expected.searchParams].some(
-          ([key, value]) =>
-            next.searchParams.getAll(key).length !== 1 || next.searchParams.get(key) !== value,
-        )
-      )
-        return empty();
-    }
-    controller.signal.throwIfAborted();
-    return safeImportPageSchema.parse({
-      ...normalizeSafeImportPage(raw, query, retrievedAt),
-      ...basis,
-    });
+    return project(raw);
   }
   try {
     return await Promise.race([read(), cancelled]);

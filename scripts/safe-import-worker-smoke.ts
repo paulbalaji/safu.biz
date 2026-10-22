@@ -131,6 +131,22 @@ async function main() {
         assert.ok(source);
         const parsed = new URL(source);
         assert.equal(parsed.origin, "https://api.safe.global");
+        if (parsed.pathname === sources.detailPath) {
+          assert.equal(
+            sourceAvailable,
+            false,
+            "Only explicit retained Review reads detail after source removal",
+          );
+          assert.equal(parsed.search, "");
+          assert.equal(
+            sourceLedger.filter((call) => new URL(call.url).pathname === sources.detailPath).length,
+            0,
+          );
+          sourceLedger.push({ url: source, available: false });
+          response.writeHead(503, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ unavailable: true }));
+          return;
+        }
         assert.equal(parsed.pathname, sources.path);
         assert.equal(parsed.searchParams.get("trusted"), "true");
         assert.equal(parsed.searchParams.get("limit"), "2");
@@ -369,6 +385,7 @@ async function main() {
     };
     sources = {
       path: `/tx-service/fixture/api/v2/safes/${safe}/multisig-transactions/`,
+      detailPath: `/tx-service/fixture/api/v2/multisig-transactions/${proposal.safeTxHash}/`,
       pending: { count: 2, next: null, results: [pending, row(competing)] },
       history: { count: 1, next: null, results: [row(history, true)] },
     };
@@ -451,7 +468,7 @@ async function main() {
       rpcCalls: () => rpcLedger,
       removeSource: () => {
         sourceAvailable = false;
-        sources = { path: sources.path };
+        sources = { path: sources.path, detailPath: sources.detailPath };
       },
       submit: (transaction) =>
         wallet.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
@@ -463,7 +480,13 @@ async function main() {
       1n,
     );
     assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
-    assert.equal(sourceLedger.length, 2, "Exactly pending/history source pages, no rescan");
+    assert.equal(
+      sourceLedger.length,
+      3,
+      "Exactly pending/history pages plus one explicit Review detail read",
+    );
+    assert.equal(sourceLedger.filter((call) => !call.available).length, 1);
+    assert.equal(new URL(sourceLedger[2]?.url ?? "").pathname, sources.detailPath);
     const report = {
       qualification:
         "Owned local Osaka Anvil, pristine official Safe1.5 singleton/proxy, genuine mixed typed/native2of3 devEOA approvals and unrelated payer, actual workerd/default bounded RPC/browser. ONLY Safe source fetcher injected; source executed/success/transaction/block history values are synthetic unverified claims, not inclusion. Source removed before reload/open/simulation/one send; original native signature bytes retained. No public provider/transaction/deployment, physical wallet, source entitlement or edge CPU proof.",

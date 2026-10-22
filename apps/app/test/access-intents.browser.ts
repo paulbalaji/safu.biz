@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import { openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -197,6 +198,7 @@ async function run(
     { source: activity, saved: bookmarks, mode, expectedOrigin: origin },
   );
   context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
+  const reviewRefreshReads: string[] = [];
   let allowInspection = false;
   await context.route("**/*", async (route) => {
     const request = route.request(),
@@ -206,6 +208,18 @@ async function run(
       return route.abort();
     }
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+      const observation = unavailablePendingReviewFixture(
+        request,
+        calls.map((call) => call.proposal),
+      );
+      assert.equal(mode, "queue", "Only a saved local pending row refreshes source approvals");
+      assert.ok(allowInspection, "Source refresh requires explicit Review");
+      assert.ok(!reviewRefreshReads.includes(url.pathname), "One refresh per proposal");
+      reviewRefreshReads.push(url.pathname);
+      assert.ok(reviewRefreshReads.length <= calls.length, "Bounded explicit Review source reads");
+      return route.fulfill({ json: observation });
+    }
     ledger.push({ method: request.method(), path: url.pathname });
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -408,7 +422,15 @@ async function run(
           fullPage: true,
         });
     });
-    results.push({ engine, width, mode, requests: ledger, transactions: calls.length });
+    assert.equal(reviewRefreshReads.length, mode === "queue" ? calls.length : 0);
+    results.push({
+      engine,
+      width,
+      mode,
+      requests: ledger,
+      reviewRefreshReads,
+      transactions: calls.length,
+    });
   } finally {
     await context.close();
   }

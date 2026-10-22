@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProposal, decodeProposal } from "@safu/core";
 import { importJobScopeSchema } from "@safu/core/import-job";
-import { safeImportQuerySchema } from "@safu/core/safe-import";
+import {
+  safeImportQuerySchema,
+  safeImportTransactionSchema,
+  safeImportTransactionQuerySchema,
+} from "@safu/core/safe-import";
 import { createImportJobClient } from "../src/import-job-client.js";
 const scope = importJobScopeSchema.parse({
   chainId: 1,
@@ -56,6 +60,99 @@ function fixture() {
 }
 afterEach(() => vi.useRealTimers());
 describe("tab-scoped durable import consumer", () => {
+  it("reads one explicit pending hash without creating or changing retained job handles", async () => {
+    const safeTxHash = `0x${"ab".repeat(32)}`;
+    const observation = safeImportTransactionSchema.parse({
+      schemaVersion: "safu.safe-import-transaction.v1",
+      ...scope,
+      safeTxHash,
+      source: "safe-transaction-service",
+      retrievedAt: new Date().toISOString(),
+      status: "unsupported",
+      row: null,
+    });
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(observation));
+    const setItem = vi.fn();
+    const client = createImportJobClient(fetcher, { storage: { getItem: () => null, setItem } });
+    const result = await client.readPendingTransaction(
+      { ...scope, safeTxHash: observation.safeTxHash },
+      new AbortController().signal,
+    );
+    expect(result).toEqual(observation);
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [path, init] = fetcher.mock.calls[0] ?? [];
+    expect(String(path)).toBe(
+      `/api/safe-import/transactions/${safeTxHash}?chainId=1&safe=${scope.safe}`,
+    );
+    expect(init?.method).toBeUndefined();
+    expect(init?.redirect).toBe("error");
+    expect(init?.cache).toBe("no-store");
+    expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+  it("refuses malformed observation dates, wrong context and excessive response bytes", async () => {
+    const safeTxHash = `0x${"ab".repeat(32)}`;
+    const transactionQuery = safeImportTransactionQuerySchema.parse({ ...scope, safeTxHash });
+    const observation = {
+      schemaVersion: "safu.safe-import-transaction.v1",
+      ...transactionQuery,
+      source: "safe-transaction-service",
+      retrievedAt: new Date().toISOString(),
+      status: "unavailable",
+      row: null,
+    };
+    await [
+      { ...observation, retrievedAt: undefined },
+      { ...observation, chainId: 2 },
+      { ...observation, safeTxHash: `0x${"cd".repeat(32)}` },
+    ].reduce<Promise<void>>(async (previous, body) => {
+      await previous;
+      const client = createImportJobClient(
+        vi.fn<typeof fetch>(async () => Response.json(body)),
+        { storage: null },
+      );
+      await expect(
+        client.readPendingTransaction(transactionQuery, new AbortController().signal),
+      ).rejects.toThrow();
+    }, Promise.resolve());
+    const cancelled = vi.fn();
+    const client = createImportJobClient(
+      vi.fn<typeof fetch>(
+        async () =>
+          new Response(new ReadableStream({ cancel: cancelled }), {
+            headers: {
+              "Content-Type": "application/json",
+              "Content-Length": String(1024 * 1024 + 1),
+            },
+          }),
+      ),
+      { storage: null },
+    );
+    await expect(
+      client.readPendingTransaction(transactionQuery, new AbortController().signal),
+    ).rejects.toThrow();
+    expect(cancelled).toHaveBeenCalledOnce();
+  });
+  it("bounds a noncooperative source-detail fetch to the five-second client signal", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const fetcher = vi.fn<typeof fetch>(() => new Promise(() => {}));
+    try {
+      const client = createImportJobClient(fetcher, { storage: null });
+      const pending = client.readPendingTransaction(
+        { ...scope, safeTxHash: `0x${"ab".repeat(32)}` },
+        new AbortController().signal,
+      );
+      const rejected = expect(pending).rejects.toThrow();
+      deadline.abort(new DOMException("Timed out", "TimeoutError"));
+      await rejected;
+      expect(timeout).toHaveBeenCalledWith(5000);
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
   it("deduplicates concurrent categories to one Safe job and preserves exact page identity", async () => {
     const f = fixture();
     const signal = new AbortController().signal;

@@ -116,7 +116,11 @@ describe("Safe activity account layouts", () => {
       );
       expect(html).toContain("Remove Safe owner");
       const summaryId = `activity-calldata-1-${safe}-${proposal.safeTxHash}-summary`;
-      expect(html).toContain(`aria-describedby="${summaryId}"`);
+      const approvalsId = `activity-calldata-1-${safe}-${proposal.safeTxHash}-approvals`;
+      expect(html).toContain(`aria-describedby="${summaryId} ${approvalsId}"`);
+      expect(html).toContain(
+        `id="${approvalsId}">0 imported approval candidates; not verified until Review.`,
+      );
       expect(html).toContain(
         `<span class="safe-activity-target" title="Owner: ${owner} · Threshold: 2"><span aria-hidden="true">Owner: 0x3333…3333 · Threshold: 2</span><span class="sr-only" id="${summaryId}">Owner: ${owner} · Threshold: 2</span></span>`,
       );
@@ -242,6 +246,9 @@ describe("Addressable transaction evidence", () => {
     expect(html).not.toContain(">Older nonce</small>");
     expect(html).toContain(`href="/safes/1/${safe}/transactions/${rows[1]?.safeTxHash}"`);
     expect(html).toContain("Earlier proposal records");
+    expect(html.match(/class="safe-activity-queue-divider"/g)).toHaveLength(2);
+    expect(html.match(/>Next<\/h3>/g)).toHaveLength(1);
+    expect(html.match(/>Queued<\/h3>/g)).toHaveLength(1);
     expect(html).toContain(">Queued</small>");
     expect(html.match(/>Next<\/small>/g)).toHaveLength(2);
     expect(html).toContain("Review checks fresh state");

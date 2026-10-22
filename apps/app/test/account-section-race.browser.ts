@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -140,6 +141,7 @@ async function run(width: number) {
     const inspectionSettled = new Promise<void>((done) => {
       settled = done;
     });
+    const reviewRefreshReads: string[] = [];
     let inspectionAborted = false;
     let inspectionFailure: string | undefined;
     await context.route("**/*", async (route) => {
@@ -150,6 +152,12 @@ async function run(width: number) {
         return route.abort();
       }
       if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+        const observation = unavailablePendingReviewFixture(request, [proposal]);
+        reviewRefreshReads.push(url.pathname);
+        assert.ok(reviewRefreshReads.length <= 1, "Bounded explicit Review source reads");
+        return route.fulfill({ json: observation });
+      }
       assert.ok(requests.length < 20, "Bounded exact account fixture ledger");
       assert.equal(request.method(), url.pathname === "/api/proposal/inspect" ? "POST" : "GET");
       requests.push({ scenario, path: url.pathname, method: request.method() });
@@ -339,8 +347,10 @@ async function run(width: number) {
         "/api/proposal/inspect",
       ].sort(),
     );
+    assert.equal(reviewRefreshReads.length, 1);
     results.push({
       scenario,
+      reviewRefreshReads,
       abortedAtNavigation,
       inspectionFailure,
       lateReview: false,

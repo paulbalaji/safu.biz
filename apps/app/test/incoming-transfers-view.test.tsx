@@ -352,6 +352,61 @@ it.each([
 );
 
 describe("unified received History summary", () => {
+  it("uses only curated chain and contract artwork while preserving unknown units and exact sender fields", () => {
+    const native = page().rows[0];
+    const erc20 = page().rows[1];
+    if (!native || erc20?.type !== "erc20") throw new Error("Missing incoming fixtures");
+    const currency = { chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 };
+    const nativeHtml = renderToStaticMarkup(
+      <ReceivedHistoryRow row={native} scope={scope} currency={currency} layout="transactions" />,
+    );
+    expect(nativeHtml).toContain('src="/logos/chains/ethereum.svg"');
+    const wrongCurrency = renderToStaticMarkup(
+      <ReceivedHistoryRow
+        row={native}
+        scope={scope}
+        currency={{ ...currency, chainId: 8453 }}
+        layout="transactions"
+      />,
+    );
+    expect(wrongCurrency).toContain("Unknown units");
+    expect(wrongCurrency).not.toContain("/logos/chains/ethereum.svg");
+    const knownContract = {
+      ...erc20,
+      token: {
+        ...erc20.token,
+        address: getAddress("0x93a2db22b7c736b341c32ff666307f4a9ed910f5"),
+        metadata: {
+          ...erc20.token.metadata,
+          source: "safe-transaction-service" as const,
+          name: "Untrusted name",
+          symbol: "DAI",
+          decimals: 6,
+        },
+      },
+    };
+    const known = renderToStaticMarkup(
+      <ReceivedHistoryRow row={knownContract} scope={scope} layout="transactions" />,
+    );
+    expect(known).toContain('src="/logos/tokens/hyper-ethereum.svg"');
+    expect(known).not.toContain('src="/logos/tokens/dai.svg"');
+    expect(known).toContain(`Sender <code>${sender}</code>`);
+    expect(known).toContain(`Recipient <code>${safe}</code>`);
+    expect(known).toContain("Exact raw value");
+    const otherChain = renderToStaticMarkup(
+      <ReceivedHistoryRow
+        row={knownContract}
+        scope={{ ...scope, chainId: 8453 }}
+        layout="transactions"
+      />,
+    );
+    expect(otherChain).not.toContain("/logos/tokens/hyper-ethereum.svg");
+    const unknownContract = renderToStaticMarkup(
+      <ReceivedHistoryRow row={erc20} scope={scope} layout="transactions" />,
+    );
+    expect(unknownContract).not.toContain("<img");
+  });
+
   it("puts direction and sender before the full amount, retaining canonical detail identity and source time", () => {
     const transfer = page().rows[1];
     if (!transfer) throw new Error("Missing synthetic transfer");

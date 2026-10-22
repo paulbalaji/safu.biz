@@ -9,9 +9,13 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createProposal, safeTypedData } from "@safu/core";
-import { SAFE_IMPORT_LIMITS, safeImportPageSchema } from "@safu/core/safe-import";
+import {
+  SAFE_IMPORT_LIMITS,
+  safeImportPageSchema,
+  safeImportTransactionSchema,
+} from "@safu/core/safe-import";
 import { createApp } from "../src/index.js";
-import { readSafeImportPage } from "../src/safe-import.js";
+import { readSafeImportPage, readSafeImportTransaction } from "../src/safe-import.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const recipient = "0x2222222222222222222222222222222222222222";
@@ -59,6 +63,8 @@ const source = (
   next: string | null = null,
 ) => ({ count, next, results });
 const response = () => Response.json(source());
+const detailQuery = { chainId: 31337, safe, safeTxHash: proposal.safeTxHash } as const;
+const detailPath = `/api/safe-import/transactions/${proposal.safeTxHash}?chainId=31337&safe=${safe}`;
 function fixture(
   fetcher = vi.fn<typeof fetch>().mockImplementation(async () => response()),
   now = () => Date.parse(stamp),
@@ -94,6 +100,216 @@ const continuation = (offset = 2) => {
   return url;
 };
 afterEach(() => vi.useRealTimers());
+
+describe("explicit hash-bound pending source detail", () => {
+  it("uses one fixed public detail endpoint, independently of jobs, with no RPC or capture writes", async () => {
+    const owner = privateKeyToAccount(`0x${"11".repeat(32)}`);
+    const signature = await owner.signTypedData(safeTypedData(proposal));
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        ...row(),
+        confirmations: [{ owner: owner.address, signature, signatureType: "EOA" }],
+      }),
+    );
+    const f = fixture(fetcher);
+    const jobs = {
+      getByName: vi.fn(() => {
+        throw new Error("Must not start an import job");
+      }),
+    };
+    const result = await f.app.request(
+      detailPath,
+      {},
+      { ...env, SAFE_IMPORT_JOBS: jobs, SAFE_API_KEY: "synthetic.key" },
+    );
+    expect(result.status).toBe(200);
+    expect(result.headers.get("Cache-Control")).toBe("no-store");
+    const parsed = safeImportTransactionSchema.parse(await result.json());
+    expect(parsed).toMatchObject({ ...detailQuery, status: "ok", retrievedAt: stamp });
+    expect(parsed.row?.proposal).toEqual(proposal);
+    expect(parsed.row?.approvalCandidates).toEqual([{ owner: owner.address, signature }]);
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, init] = fetcher.mock.calls[0] ?? [];
+    expect(String(url)).toBe(
+      `https://api.safe.global/tx-service/fixture/api/v2/multisig-transactions/${proposal.safeTxHash}/`,
+    );
+    expect(init?.redirect).toBe("manual");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic.key");
+    expect(jobs.getByName).not.toHaveBeenCalled();
+    expect(f.clientFactory).not.toHaveBeenCalled();
+    expect(JSON.stringify(parsed)).not.toContain("synthetic.key");
+  });
+  it("refuses malformed, repeated and unknown scope selectors before source work", async () => {
+    const f = fixture();
+    await [
+      detailPath + "&safe=" + safe,
+      detailPath + "&url=https://bad.invalid",
+      detailPath.replace("chainId=31337", "chainId=031337"),
+      detailPath.replace(proposal.safeTxHash, "not-a-hash"),
+      detailPath.replace(safe, zeroAddress),
+    ].reduce<Promise<void>>(async (previous, requestPath) => {
+      await previous;
+      expect((await f.app.request(requestPath, {}, env)).status).toBe(400);
+    }, Promise.resolve());
+    const unsupported = await f.app.request(
+      detailPath.replace("chainId=31337", "chainId=1"),
+      {},
+      env,
+    );
+    expect(await unsupported.json()).toMatchObject({ status: "unsupported", row: null });
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.clientFactory).not.toHaveBeenCalled();
+  });
+  it("returns structured refusal for another Safe/hash, forged fields and nonpending data", async () => {
+    await [
+      { safe: recipient },
+      { safeTxHash: `0x${"ab".repeat(32)}` },
+      { value: "99" },
+      { isExecuted: true },
+    ].reduce<Promise<void>>(async (previous, patch) => {
+      await previous;
+      const f = fixture(vi.fn<typeof fetch>(async () => Response.json({ ...row(), ...patch })));
+      expect(await (await f.app.request(detailPath, {}, env)).json()).toMatchObject({
+        ...detailQuery,
+        status: "unavailable",
+        row: null,
+      });
+    }, Promise.resolve());
+  });
+  it.each([401, 403, 429, 404, 503, 302])(
+    "never retries or redirects upstream status %s",
+    async (status) => {
+      const cancel = vi.fn();
+      const fetcher = vi.fn<typeof fetch>(
+        async () =>
+          new Response(new ReadableStream({ cancel }), {
+            status,
+            headers: { Location: "https://bad.invalid" },
+          }),
+      );
+      const result = await readSafeImportTransaction({
+        query: detailQuery,
+        prefix: "fixture",
+        signal: new AbortController().signal,
+        fetcher,
+        retrievedAt: stamp,
+      });
+      expect(result.status).toBe(
+        status === 401 || status === 403
+          ? "auth_required"
+          : status === 429
+            ? "rate_limited"
+            : "unavailable",
+      );
+      expect(result.row).toBeNull();
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(cancel).toHaveBeenCalledOnce();
+    },
+  );
+  it("shares existing starts-per-second admission with ordinary source pages", async () => {
+    const f = fixture(
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).includes(`/multisig-transactions/${proposal.safeTxHash}/`)
+          ? Response.json(row())
+          : response(),
+      ),
+    );
+    expect(
+      safeImportPageSchema.parse(await (await f.app.request(path, {}, env)).json()).status,
+    ).toBe("ok");
+    expect(
+      safeImportTransactionSchema.parse(await (await f.app.request(detailPath, {}, env)).json())
+        .status,
+    ).toBe("ok");
+    expect(await (await f.app.request(detailPath, {}, env)).json()).toMatchObject({
+      status: "rate_limited",
+      row: null,
+    });
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("bounds declared and streamed bodies, and aborts a held body at three seconds", async () => {
+    const cancel = vi.fn();
+    const declared = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new ReadableStream({ cancel }), {
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": String(SAFE_IMPORT_LIMITS.responseBytes + 1),
+          },
+        }),
+    );
+    expect(
+      (
+        await readSafeImportTransaction({
+          query: detailQuery,
+          prefix: "fixture",
+          signal: new AbortController().signal,
+          fetcher: declared,
+          retrievedAt: stamp,
+        })
+      ).status,
+    ).toBe("unavailable");
+    expect(cancel).toHaveBeenCalledOnce();
+    const streamed = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(SAFE_IMPORT_LIMITS.responseBytes + 1));
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    expect(
+      (
+        await readSafeImportTransaction({
+          query: detailQuery,
+          prefix: "fixture",
+          signal: new AbortController().signal,
+          fetcher: streamed,
+          retrievedAt: stamp,
+        })
+      ).status,
+    ).toBe("unavailable");
+    vi.useFakeTimers();
+    const bodyCancel = vi.fn();
+    const held = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new ReadableStream({ cancel: bodyCancel }), {
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const pending = readSafeImportTransaction({
+      query: detailQuery,
+      prefix: "fixture",
+      signal: new AbortController().signal,
+      fetcher: held,
+      retrievedAt: stamp,
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await pending).status).toBe("unavailable");
+    expect(held.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(bodyCancel).toHaveBeenCalledOnce();
+  });
+  it("starts no source work after cancellation", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetcher = vi.fn<typeof fetch>();
+    expect(
+      (
+        await readSafeImportTransaction({
+          query: detailQuery,
+          prefix: "fixture",
+          signal: controller.signal,
+          fetcher,
+          retrievedAt: stamp,
+        })
+      ).status,
+    ).toBe("unavailable");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
 
 describe("bounded optional Safe source activity", () => {
   it("requests one fixed source page with native global fetch receiver, not a chain client", async () => {

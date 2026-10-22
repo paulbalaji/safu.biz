@@ -55,12 +55,23 @@
 .incoming-transfer-record .incoming-transfer-summary:hover {
   background: var(--surface-hover);
 }
-.incoming-transfer-summary strong {
+.incoming-transfer-summary > strong {
   min-width: 0;
   color: var(--ink);
   font-size: var(--text-md);
   font-weight: 500;
   font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.incoming-transfer-amount,
+.incoming-transfer-amount > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.incoming-transfer-amount-label {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .incoming-transfer-summary a {
@@ -173,7 +184,8 @@
 /* Unified History uses the same nonce/direction, meaning, amount, time and toggle
    tracks. Standalone incoming lists retain their dated amount-first summary. */
 .safe-activity-transactions .incoming-transfer-summary {
-  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.8fr) 126px var(--target);
+  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.8fr) 108px var(--target);
+  min-height: 72px;
   margin-inline: 0;
   padding: 0;
 }
@@ -182,7 +194,7 @@
   align-items: center;
   min-height: var(--target);
   grid-column: 1;
-  grid-row: 1 / span 2;
+  grid-row: 1;
 }
 .safe-activity-transactions .incoming-transfer-from {
   display: grid;
@@ -215,7 +227,7 @@
 }
 .safe-activity-transactions .incoming-transfer-chevron {
   grid-column: 5;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   align-items: center;
   justify-content: center;
   min-width: var(--target);
@@ -226,16 +238,25 @@
     grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.7fr) var(--target);
   }
   .safe-activity-transactions .incoming-transfer-summary > time {
-    grid-column: 2 / 4;
+    grid-column: 2;
     grid-row: 2;
+  }
+  .safe-activity-transactions .incoming-transfer-direction,
+  .safe-activity-transactions .incoming-transfer-summary > strong {
+    grid-row: 1 / span 2;
   }
   .safe-activity-transactions .incoming-transfer-chevron {
     grid-column: 4;
+    grid-row: 1 / span 2;
   }
 }
 @container (max-width: 440px) {
   .safe-activity-transactions .incoming-transfer-summary {
     grid-template-columns: 44px minmax(0, 1fr) var(--target);
+  }
+  .safe-activity-transactions .incoming-transfer-direction {
+    grid-row: 1 / span 3;
+    align-self: start;
   }
   .safe-activity-transactions .incoming-transfer-summary > strong {
     grid-column: 2;

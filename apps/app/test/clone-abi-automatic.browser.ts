@@ -1,3 +1,4 @@
+import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -186,6 +187,7 @@ try {
       try {
         const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
         let ledger: { method: string; path: string }[] = [];
+        const reviewRefreshReads: string[] = [];
         let recoveryMode = false;
         let implementationAttempts = 0;
         let walletRequests = 0;
@@ -214,6 +216,12 @@ try {
           const url = new URL(request.url());
           assert.equal(url.origin, origin, "No external request is allowed");
           if (!url.pathname.startsWith("/api/")) return route.continue();
+          if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+            const observation = unavailablePendingReviewFixture(request, [proposal]);
+            reviewRefreshReads.push(url.pathname);
+            assert.ok(reviewRefreshReads.length <= 1, "Bounded explicit Review source reads");
+            return route.fulfill({ json: observation });
+          }
           ledger.push({ method: request.method(), path: url.pathname + url.search });
           if (url.pathname === "/api/chains")
             return route.fulfill({
@@ -346,6 +354,7 @@ try {
             JSON.stringify({
               engine,
               ledger,
+              reviewRefreshReads,
               url: page.url(),
               body: (await page.locator("body").innerText()).slice(0, 2000),
             }),
@@ -565,6 +574,7 @@ try {
         reports.push({
           engine,
           ledger,
+          reviewRefreshReads,
           walletRequests,
           primaryLabels,
           narrowArgumentGeometry,
@@ -575,6 +585,7 @@ try {
         // A second fresh context exercises the same real App after transient optional failure.
         // Automatic and manual lookups share the same unchanged browser admission owner.
         recoveryMode = true;
+        assert.equal(reviewRefreshReads.length, 1);
         ledger = [];
         walletRequests = 0;
         const recoveryContext = await browser.newContext({
@@ -817,6 +828,7 @@ try {
             engine,
             scenario: "explicit-recovery",
             ledger,
+            reviewRefreshReads,
             walletRequests,
             primaryLabels,
             recoveryControl,

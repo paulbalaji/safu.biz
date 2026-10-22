@@ -20,6 +20,7 @@ const operations = {
   "GET /api/import-jobs/:id/transfers": "import-job-transfers",
   "DELETE /api/import-jobs/:id": "import-job-cancel",
   "GET /api/safe-import": "safe-import",
+  "GET /api/safe-import/transactions/:hash": "safe-import",
   "POST /api/import/verify": "import-verify",
   "GET /api/safe": "safe",
   "GET /api/safe-extensions": "safe-extensions",

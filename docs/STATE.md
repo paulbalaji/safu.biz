@@ -1,7 +1,6 @@
 # Implementation state
 
-Selected-account synchronization is implemented locally and awaiting its new
-browser, exact-head CI and release gates. Foreground Overview and transaction
+Selected-account synchronization is implemented. Foreground Overview and transaction
 lists refresh pending and multisig History heads sequentially, sixty seconds after
 a settled cycle; selected History also refreshes its separate recent incoming
 observation. Existing admission and cancellation bounds remain. Pending heads can
@@ -13,6 +12,26 @@ remain in Source, direct links and export; absence does not establish deletion o
 execution. Source claims grant no authorization. Multisig failure backoff remains
 fifteen minutes; incoming keeps its sixty-second failure cooldown. Coverage remains
 partial. See [synchronization behavior](visible-queue-refresh.md).
+
+Explicit Review of an imported pending proposal now reads its hash-bound source
+detail before local signature recovery and fresh Safe inspection. Accepted updates
+must match every original signed field and hash; their observation time and
+signature candidates feed Review together. This observation is ephemeral. Original
+snapshots and file-based Review remain independent. Unavailable or mismatched source
+data leaves the original snapshot intact and visibly identifies its possible
+staleness; cancellation admits no later recovery or inspection. Source reports do
+not establish current owner quorum. See [activity behavior](safe-activity.md).
+
+Queue and History now prioritize meaning, amount, time and action, with compact
+imported-candidate descriptions and one nonce-position heading per group. Native
+and received transfers use curated chain/contract artwork. Exact fields, decoded
+address roles, omitted approvals and reported-outcome qualifications remain
+available. A controlled before/after comparison covers four widths; final local
+activity and canonical-route fixtures passed with zero wallet or external browser
+requests. The deeper queued-row case recovered two fresh compatible signatures
+from a retained one-signature snapshot without changing storage. These are local
+synthetic results, not live account or physical-wallet proof. Exact-head CI and
+deployment remain separate gates. See the [comparison scope](safe-route-parity/queue-history-comparison.md).
 
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.

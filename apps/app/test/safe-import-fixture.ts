@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { safeImportPageSchema, safeImportQuerySchema } from "@safu/core/safe-import";
+import {
+  safeImportPageSchema,
+  safeImportQuerySchema,
+  safeImportTransactionSchema,
+} from "@safu/core/safe-import";
 
 /** Controlled older-UI fixtures have no source index; never fabricate empty success. */
 export function unsupportedSafeImportFixture(url: URL) {
@@ -89,5 +93,31 @@ export async function settleAutomaticAccountReads(page: import("playwright").Pag
       history ||= value.kind === "history";
     }
     return pending && history;
+  });
+}
+
+/** A named Review may read only its original pending proposal, without changing its snapshot. */
+export function unavailablePendingReviewFixture(
+  request: Pick<import("playwright").Request, "method" | "url">,
+  proposals: readonly import("@safu/core").SafeProposal[],
+) {
+  const url = new URL(request.url());
+  assert.equal(request.method(), "GET");
+  assert.deepEqual([...url.searchParams.keys()].sort(), ["chainId", "safe"]);
+  const proposal = proposals.find(
+    (candidate) => url.pathname === `/api/safe-import/transactions/${candidate.safeTxHash}`,
+  );
+  assert.ok(proposal, "Only an explicitly known pending proposal may refresh source approvals");
+  assert.equal(url.searchParams.get("chainId"), String(proposal.chainId));
+  assert.equal(url.searchParams.get("safe"), proposal.safe);
+  return safeImportTransactionSchema.parse({
+    schemaVersion: "safu.safe-import-transaction.v1",
+    chainId: proposal.chainId,
+    safe: proposal.safe,
+    safeTxHash: proposal.safeTxHash,
+    source: "safe-transaction-service",
+    retrievedAt: new Date().toISOString(),
+    status: "unavailable",
+    row: null,
   });
 }
