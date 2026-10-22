@@ -278,7 +278,7 @@ function replacePeerPending({ key, replacement }: { key: string; replacement: Sa
 const discoveryCampaign = process.env.SAFU_VISIBLE_HISTORY_DISCOVERY;
 assert.ok(discoveryCampaign === undefined || discoveryCampaign === "1");
 async function runHistoryDiscovery(browser: Browser, engine: string) {
-  await (["burst", "deadline"] as const).reduce<Promise<void>>(async (previous, mode) => {
+  await (["burst", "deadline", "quota"] as const).reduce<Promise<void>>(async (previous, mode) => {
     await previous;
     const context = await browser.newContext({
       viewport: { width: 390, height: 900 },
@@ -413,7 +413,7 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
         const url = new URL(request.url());
         ledger.push({ method: request.method(), path: url.pathname + url.search });
         assert.ok(
-          ledger.length <= (mode === "burst" ? 15 : 12),
+          ledger.length <= (mode === "deadline" ? 12 : 15),
           `${engine}/${mode}: ${JSON.stringify(ledger)}`,
         );
         if (url.pathname === "/api/chains") {
@@ -493,7 +493,7 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
         }
         assert.equal(request.method(), "GET");
         if (id === incomingHandle.jobId) {
-          assert.equal(mode, "burst");
+          assert.ok(mode === "burst" || mode === "quota");
           assert.equal(url.pathname + url.search, `/api/import-jobs/${id}/transfers`);
           return route.fulfill({
             json: {
@@ -625,6 +625,18 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
         await held.abort();
         held = undefined;
       } else {
+        if (mode === "quota")
+          await tab.evaluate((key) => {
+            const write = Storage.prototype.setItem;
+            const quota = {
+              setItem(this: Storage, name: string, value: string) {
+                if (name === key)
+                  throw new DOMException("Controlled History window quota", "QuotaExceededError");
+                return write.call(this, name, value);
+              },
+            };
+            Storage.prototype.setItem = quota.setItem;
+          }, activityKey);
         await held.fulfill({
           json: {
             schemaVersion: "safu.import-job.v1",
@@ -636,107 +648,202 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
           },
         });
         held = undefined;
-        await waitForStoredPage(tab, tail);
-        const raw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
-        assert.ok(raw);
-        const accepted = loadSafeActivity({
-          getItem: (key) => (key === activityKey ? raw : null),
-          setItem() {
-            throw new Error("Read only");
-          },
-        });
-        assert.deepEqual(accepted.scopes?.[0]?.historyDiscovery, {
-          checkpoint: {
-            hashes: head.rows.map((record) => record.proposal.safeTxHash),
-            observation: { kind: "history", offset: 0, retrievedAt: observedAt },
-          },
-        });
-        const entries = accepted.accounts[0]?.entries;
-        assert.ok(entries);
-        assert.ok(
-          entries.some(
-            (entry) =>
-              entry.role === "retained-history" &&
-              JSON.stringify(entry.page) === JSON.stringify(tail),
-          ),
-        );
-        for (const original of [pending, oldHead, oldTail])
+        if (mode === "quota") {
+          await tab.getByTestId("activity-recovery").waitFor();
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+          assert.equal(ledger.length, 12);
+          await tab.getByTestId("account-transactions-nav").click();
+          await tab.getByTestId("activity-tab-history").click();
+          const snapshot = tab.getByRole("button", {
+            name: "Download source snapshot",
+            exact: true,
+          });
+          await snapshot.waitFor();
+          await tab.evaluate(() => {
+            const original = URL.createObjectURL;
+            Reflect.set(window, "__restoreDiscoveryDownload", {
+              restore() {
+                URL.createObjectURL = original;
+              },
+            });
+            const fault = {
+              create(): string {
+                throw new Error("Controlled download preparation failure");
+              },
+            };
+            URL.createObjectURL = fault.create;
+          });
+          await snapshot.click();
+          await tab
+            .getByText("Could not start the source snapshot download. Please try again.", {
+              exact: true,
+            })
+            .waitFor();
+          assert.equal(
+            await tab.getByTestId("activity-recovery").count(),
+            1,
+            "Failed download preparation never acknowledges the protected set",
+          );
+          assert.equal(ledger.length, 12, "Failed export cannot release incoming/source work");
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+          await tab.evaluate(() => {
+            const control: unknown = Reflect.get(window, "__restoreDiscoveryDownload");
+            if (
+              !control ||
+              typeof control !== "object" ||
+              !("restore" in control) ||
+              typeof control.restore !== "function"
+            )
+              throw new Error("Missing download fault cleanup");
+            control.restore();
+            Reflect.deleteProperty(window, "__restoreDiscoveryDownload");
+          });
+          const pendingDownload = tab.waitForEvent("download");
+          await snapshot.click();
+          const download = await pendingDownload;
+          const path = await download.path();
+          assert.ok(path);
+          const bytes = await readFile(path);
+          assert.ok(bytes.byteLength <= 2 * 1024 * 1024);
+          const packet: unknown = JSON.parse(bytes.toString("utf8"));
+          assert.ok(Array.isArray(packet));
+          assert.deepEqual(
+            packet.map((entry: unknown) => safeImportPageSchema.parse(entry)),
+            [head, tail],
+          );
+          await tab.getByTestId("activity-recovery").waitFor({ state: "detached" });
+          await tab
+            .getByText(
+              "The incoming-transfer source is unavailable. Existing History is unchanged.",
+              { exact: true },
+            )
+            .first()
+            .waitFor();
+          assert.equal(
+            ledger.length,
+            15,
+            "Only the independently resumed incoming capture adds three HTTP requests",
+          );
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+          const stillRetained = loadSafeActivity({
+            getItem: (key) => (key === activityKey ? before : null),
+            setItem() {
+              throw new Error("Read only");
+            },
+          });
+          assert.deepEqual(stillRetained.scopes?.[0]?.historyDiscovery?.checkpoint, checkpoint);
+          assert.ok(
+            stillRetained.accounts.every((account) =>
+              account.entries.every(
+                ({ page: retained }) =>
+                  retained.retrievedAt !== observedAt || retained.kind !== "history",
+              ),
+            ),
+          );
+          await capture();
+        } else {
+          await waitForStoredPage(tab, tail);
+          const raw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+          assert.ok(raw);
+          const accepted = loadSafeActivity({
+            getItem: (key) => (key === activityKey ? raw : null),
+            setItem() {
+              throw new Error("Read only");
+            },
+          });
+          assert.deepEqual(accepted.scopes?.[0]?.historyDiscovery, {
+            checkpoint: {
+              hashes: head.rows.map((record) => record.proposal.safeTxHash),
+              observation: { kind: "history", offset: 0, retrievedAt: observedAt },
+            },
+          });
+          const entries = accepted.accounts[0]?.entries;
+          assert.ok(entries);
           assert.ok(
             entries.some(
               (entry) =>
-                entry.role === "ordinary" &&
-                JSON.stringify(entry.page) === JSON.stringify(original),
+                entry.role === "retained-history" &&
+                JSON.stringify(entry.page) === JSON.stringify(tail),
             ),
           );
-        await tab.getByTestId("account-transactions-nav").click();
-        await tab.getByTestId("activity-tab-history").click();
-        const section = tab.getByTestId("safe-activity-history");
-        await section.locator(`[data-proposal-hash="${unknown.proposal.safeTxHash}"]`).waitFor();
-        await tab
-          .getByText(
-            "The incoming-transfer source is unavailable. Existing History is unchanged.",
-            { exact: true },
-          )
-          .first()
-          .waitFor();
-        assert.equal(ledger.length, 15);
-        const snapshots = entries.filter((entry) => entry.page.kind === "history");
-        assert.equal(await section.getByTestId("safe-activity-row").count(), 7);
-        assert.equal(await tab.getByTestId("history-discovery-gap").count(), 0);
-        assert.equal(await section.getByTestId("open-imported-proposal").count(), 0);
-        await capture();
-        await tab.getByTestId("toggle-history-filter").click();
-        await tab.getByRole("searchbox", { name: "Search observed History" }).fill("#7");
-        await tab.getByRole("searchbox", { name: "Search observed History" }).press("Enter");
-        await tab.waitForFunction(
-          () =>
-            document
-              .querySelector('[data-testid="safe-activity-history"]')
-              ?.querySelectorAll('[data-testid="safe-activity-row"]').length === 1,
-        );
-        const pendingExport = tab.waitForEvent("download");
-        await tab.getByTestId("download-observed-history").click();
-        const exported = await pendingExport;
-        const path = await exported.path();
-        assert.ok(path);
-        const text = await readFile(path, "utf8");
-        assert.ok(Buffer.byteLength(text) <= 8 * 1024 * 1024);
-        const packet = observedHistoryExportSchema.parse(JSON.parse(text));
-        assert.equal(packet.completeAccountHistory, false);
-        assert.equal(packet.records.length, 1);
-        const seventh = packet.records[0];
-        assert.ok(seventh?.kind === "multisig");
-        assert.deepEqual(seventh.proposal, unknown.proposal);
-        assert.deepEqual(seventh.source, unknown.source);
-        assert.deepEqual(seventh.sourcePage, {
-          role: "retained-history",
-          offset: 2,
-          retrievedAt: observedAt,
-        });
-        assert.equal(packet.coverage.multisig.length, snapshots.length);
-        const selectedRow = section.locator(
-          `[data-proposal-hash="${unknown.proposal.safeTxHash}"]`,
-        );
-        const reported = selectedRow.locator(".safe-activity-reported-status");
-        assert.equal(await reported.innerText(), "Reported execution");
-        assert.equal(
-          await reported.getAttribute("title"),
-          "Source-reported outcome; not a checked receipt.",
-        );
-        await selectedRow.locator("a.safe-activity-nonce").click();
-        await tab.waitForURL(
-          (url) => url.pathname === `${base}/transactions/${unknown.proposal.safeTxHash}`,
-        );
-        assert.equal(
-          await tab.getByTestId("safe-activity-row").count(),
-          1,
-          "A canonical hash detail has exactly one History surface",
-        );
-        await tab.getByText("Source-reported · unverified", { exact: true }).waitFor();
-        assert.equal(await tab.getByTestId("open-imported-proposal").count(), 0);
-        assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), raw);
+          for (const original of [pending, oldHead, oldTail])
+            assert.ok(
+              entries.some(
+                (entry) =>
+                  entry.role === "ordinary" &&
+                  JSON.stringify(entry.page) === JSON.stringify(original),
+              ),
+            );
+          await tab.getByTestId("account-transactions-nav").click();
+          await tab.getByTestId("activity-tab-history").click();
+          const section = tab.getByTestId("safe-activity-history");
+          await section.locator(`[data-proposal-hash="${unknown.proposal.safeTxHash}"]`).waitFor();
+          await tab
+            .getByText(
+              "The incoming-transfer source is unavailable. Existing History is unchanged.",
+              { exact: true },
+            )
+            .first()
+            .waitFor();
+          assert.equal(ledger.length, 15);
+          const snapshots = entries.filter((entry) => entry.page.kind === "history");
+          assert.equal(await section.getByTestId("safe-activity-row").count(), 7);
+          assert.equal(await tab.getByTestId("history-discovery-gap").count(), 0);
+          assert.equal(await section.getByTestId("open-imported-proposal").count(), 0);
+          await capture();
+          await tab.getByTestId("toggle-history-filter").click();
+          await tab.getByRole("searchbox", { name: "Search observed History" }).fill("#7");
+          await tab.getByRole("searchbox", { name: "Search observed History" }).press("Enter");
+          await tab.waitForFunction(
+            () =>
+              document
+                .querySelector('[data-testid="safe-activity-history"]')
+                ?.querySelectorAll('[data-testid="safe-activity-row"]').length === 1,
+          );
+          const pendingExport = tab.waitForEvent("download");
+          await tab.getByTestId("download-observed-history").click();
+          const exported = await pendingExport;
+          const path = await exported.path();
+          assert.ok(path);
+          const text = await readFile(path, "utf8");
+          assert.ok(Buffer.byteLength(text) <= 8 * 1024 * 1024);
+          const packet = observedHistoryExportSchema.parse(JSON.parse(text));
+          assert.equal(packet.completeAccountHistory, false);
+          assert.equal(packet.records.length, 1);
+          const seventh = packet.records[0];
+          assert.ok(seventh?.kind === "multisig");
+          assert.deepEqual(seventh.proposal, unknown.proposal);
+          assert.deepEqual(seventh.source, unknown.source);
+          assert.deepEqual(seventh.sourcePage, {
+            role: "retained-history",
+            offset: 2,
+            retrievedAt: observedAt,
+          });
+          assert.equal(packet.coverage.multisig.length, snapshots.length);
+          const selectedRow = section.locator(
+            `[data-proposal-hash="${unknown.proposal.safeTxHash}"]`,
+          );
+          const reported = selectedRow.locator(".safe-activity-reported-status");
+          assert.equal(await reported.innerText(), "Reported execution");
+          assert.equal(
+            await reported.getAttribute("title"),
+            "Source-reported outcome; not a checked receipt.",
+          );
+          await selectedRow.locator("a.safe-activity-nonce").click();
+          await tab.waitForURL(
+            (url) => url.pathname === `${base}/transactions/${unknown.proposal.safeTxHash}`,
+          );
+          assert.equal(
+            await tab.getByTestId("safe-activity-row").count(),
+            1,
+            "A canonical hash detail has exactly one History surface",
+          );
+          await tab.getByText("Source-reported · unverified", { exact: true }).waitFor();
+          assert.equal(await tab.getByTestId("open-imported-proposal").count(), 0);
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), raw);
+        }
       }
-      assert.equal(ledger.length, mode === "burst" ? 15 : 12);
+      assert.equal(ledger.length, mode === "deadline" ? 12 : 15);
       assert.equal(active.size, 0);
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
@@ -746,7 +853,7 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
         `GET /api/balance?chainId=1&address=${scope.safe}`,
         `GET /api/token-discovery?chainId=1&safe=${scope.safe}`,
         `GET /api/safe?chainId=1&address=${scope.safe}`,
-        ...[handle, historyHandle, ...(mode === "burst" ? [incomingHandle] : [])].flatMap(
+        ...[handle, historyHandle, ...(mode !== "deadline" ? [incomingHandle] : [])].flatMap(
           (selected) => [
             "POST /api/import-jobs",
             `GET /api/import-jobs/${selected.jobId}/${selected === incomingHandle ? "transfers" : `pages?kind=${selected === handle ? "pending" : "history"}&offset=0`}`,
@@ -1892,7 +1999,7 @@ try {
       await memoryObservation.mark(`${engine}:browser-closed`);
     }
   }, Promise.resolve());
-  assert.equal(reports.length, discoveryCampaign === "1" ? 4 : modes.length * 2);
+  assert.equal(reports.length, discoveryCampaign === "1" ? 6 : modes.length * 2);
   const text = JSON.stringify(reports);
   assert.ok(
     Buffer.byteLength(text) <= 60 * 1024,

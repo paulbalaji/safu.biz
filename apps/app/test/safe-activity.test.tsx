@@ -12,6 +12,7 @@ import { ContactsProvider } from "../src/contacts-context.js";
 import type { Contact } from "../src/contacts.js";
 import {
   loadSafeActivity,
+  matchesRetainedActivityPages,
   captureActivityGeneration,
   checkActivityGeneration,
   admitSafeActivity,
@@ -2818,4 +2819,28 @@ describe("atomic History discovery checkpoint", () => {
     ).toMatchObject({ persisted: false, discarded: "scope" });
     expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(replacement);
   });
+});
+
+it("acknowledges only every exact retained page in order, including an empty terminal observation", () => {
+  const head = page({ kind: "history" });
+  const terminal = page({
+    kind: "history",
+    offset: 2,
+    rows: [],
+    examined: 0,
+    hasMore: false,
+    nextOffset: null,
+  });
+  const window = [head, terminal];
+  expect(matchesRetainedActivityPages(window, [...window])).toBe(true);
+  expect(matchesRetainedActivityPages([head], [head])).toBe(true);
+  expect(matchesRetainedActivityPages(window, [head])).toBe(false);
+  expect(matchesRetainedActivityPages(window, [terminal])).toBe(false);
+  expect(matchesRetainedActivityPages(window, [terminal, head])).toBe(false);
+  expect(matchesRetainedActivityPages(window, [head, safeImportPageSchema.parse(terminal)])).toBe(
+    false,
+  );
+  const replacement = page({ kind: "history", retrievedAt: "2026-10-22T10:00:00Z" });
+  expect(matchesRetainedActivityPages([replacement, terminal], window)).toBe(false);
+  expect(matchesRetainedActivityPages([], [])).toBe(false);
 });

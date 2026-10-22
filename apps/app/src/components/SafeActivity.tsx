@@ -112,7 +112,7 @@ interface Props {
   onSendAgain?(row: SafeImportRow, page: SafeImportPage): void;
   onReject?(row: SafeImportRow, page: SafeImportPage): void;
   onClear(): void;
-  onExportTransient(page: SafeImportPage): void;
+  onExportTransient(pages: readonly SafeImportPage[]): void;
   incomingTransfers?: IncomingTransferLoader | undefined;
   incomingTransfersActive?: boolean | undefined;
 }
@@ -510,11 +510,11 @@ function ScopedSafeActivity({
     try {
       downloadJson(
         `safu-source-${scope.chainId}-${scope.safe}-${page.kind}-${page.offset}.json`,
-        page,
+        localPages.length > 1 ? localPages : page,
         0,
       );
       setDownloadError(undefined);
-      onExportTransient(page);
+      onExportTransient(localPages);
     } catch {
       setDownloadError("Could not start the source snapshot download. Please try again.");
     }
@@ -730,8 +730,8 @@ function ScopedSafeActivity({
       )}
       {localPage?.status === "ok" && (
         <p className="safe-activity-note">
-          This source page is kept only in this tab. A requested download does not confirm the file
-          was saved.
+          {localPages.length > 1 ? "These source pages are" : "This source page is"} kept only in
+          this tab. A requested download does not confirm the file was saved.
         </p>
       )}
       {downloadError && (

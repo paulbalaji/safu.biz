@@ -1180,6 +1180,18 @@ export async function resetUnreadableSafeActivity(
   }
 }
 
+/** A download may release protection only for the complete still-owned observation set. */
+export function matchesRetainedActivityPages(
+  retained: readonly SafeImportPage[],
+  downloaded: readonly SafeImportPage[],
+) {
+  return (
+    retained.length > 0 &&
+    retained.length === downloaded.length &&
+    retained.every((page, index) => page === downloaded[index])
+  );
+}
+
 /** Latest observation within the requested view wins display only, never Safe authority.
  * Omitting kind preserves the cross-category pending/reconciliation projection. */
 export function safeActivityRows(

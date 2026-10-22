@@ -146,6 +146,7 @@ import {
   resetUnreadableSafeActivity,
   activityScope,
   activityPages,
+  matchesRetainedActivityPages,
   activityRefreshFence,
   loadSafeActivity,
   safeActivityRows,
@@ -1599,9 +1600,10 @@ export function App() {
       .slice(0, 8);
     void runActivityBatch(batch);
   }
-  function activityDownloadRequested(page: SafeImportPage) {
+  function activityDownloadRequested(pages: readonly SafeImportPage[]) {
     const retained = activityRetentionRef.current;
-    if (!retained || retained.pages[0] !== page) return;
+    const page = pages[0];
+    if (!retained || !page || !matchesRetainedActivityPages(retained.pages, pages)) return;
     const remaining = activityQueueRef.current.filter(
       (query) => activityQueryKey(query) !== activityQueryKey(page),
     );
@@ -5046,15 +5048,16 @@ export function App() {
                 className="text-button"
                 data-testid="download-activity-recovery"
                 onClick={() => {
+                  if (!activityRecoveryPages) return;
                   try {
                     downloadJson(
                       `safu-source-${activityRecoveryPage.chainId}-${activityRecoveryPage.safe}-${activityRecoveryPage.kind}-${activityRecoveryPage.offset}.json`,
-                      activityRecoveryPages && activityRecoveryPages.length > 1
+                      activityRecoveryPages.length > 1
                         ? activityRecoveryPages
                         : activityRecoveryPage,
                       0,
                     );
-                    activityDownloadRequested(activityRecoveryPage);
+                    activityDownloadRequested(activityRecoveryPages);
                   } catch {
                     setActivityMessage(
                       "Could not start the source snapshot download. The page is still kept in this tab; please try again.",
