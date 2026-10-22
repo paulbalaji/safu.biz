@@ -313,6 +313,12 @@
   gap: var(--space-2);
   padding-block: var(--space-2);
 }
+.review-transfer-arguments .review-transfer-quantity > dd {
+  font-weight: 600;
+}
+.review-page .explanation-address > summary .address-identity > code {
+  white-space: nowrap;
+}
 .review-page .transaction-explanation :is(.function-lookup, .contract-abi-lookup) {
   border: 0;
   margin-top: 0;

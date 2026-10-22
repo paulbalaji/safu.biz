@@ -202,16 +202,26 @@ function CandidateArguments({
   observedTokenAmount,
   discloseAddresses,
   prominentQuantity = false,
+  quantityFirst = false,
 }: {
   candidate: Candidate;
   prominentQuantity?: boolean;
+  quantityFirst?: boolean;
   chainId: number;
   observedTokenAmount?: string | undefined;
   discloseAddresses: boolean;
 }) {
+  const argumentsWithPositions = candidate.arguments.map((argument, index) => ({
+    argument,
+    index,
+  }));
+  // Simple transfer Review leads with quantity while retaining encoded argument positions.
+  if (quantityFirst) argumentsWithPositions.reverse();
   return (
-    <dl className="facts explanation-arguments">
-      {candidate.arguments.map((argument, index) => {
+    <dl
+      className={`facts explanation-arguments${quantityFirst ? " review-transfer-arguments" : ""}`}
+    >
+      {argumentsWithPositions.map(({ argument, index }) => {
         const displayAmount =
           candidate.signature === "transfer(address,uint256)" && index === 1
             ? observedTokenAmount
@@ -219,7 +229,13 @@ function CandidateArguments({
         return (
           <div
             key={`${index}:${argument.name}`}
-            className={prominentQuantity && index === 1 ? "activity-transfer-lead" : undefined}
+            className={
+              prominentQuantity && index === 1
+                ? "activity-transfer-lead"
+                : quantityFirst && index === 1
+                  ? "review-transfer-quantity"
+                  : undefined
+            }
             data-testid={prominentQuantity && index === 1 ? "activity-transfer-lead" : undefined}
           >
             <dt>
@@ -382,8 +398,9 @@ function CallDetails({
       candidate={first}
       chainId={explanation.chainId}
       observedTokenAmount={call.path.length === 0 ? observedTokenAmount : undefined}
-      discloseAddresses={activity}
+      discloseAddresses={activity || knownTransfer}
       prominentQuantity={transferLead}
+      quantityFirst={knownTransfer}
     />
   ) : null;
   const functionLookupProps = {
@@ -453,7 +470,7 @@ function CallDetails({
     <>
       {transferLead && <p className="activity-transfer-basis">Calldata interpretation</p>}
       <div className="explanation-meaning-grid">
-        {transferLead && argumentsBlock}
+        {(transferLead || knownTransfer) && argumentsBlock}
         <dl className="facts explanation-call-fields">
           <div>
             <dt>Target</dt>
@@ -462,7 +479,7 @@ function CallDetails({
                 label="Target"
                 chainId={explanation.chainId}
                 address={call.to}
-                disclose={activity}
+                disclose={activity || knownTransfer}
               />
             </dd>
           </div>
@@ -473,7 +490,7 @@ function CallDetails({
             </div>
           )}
         </dl>
-        {!transferLead && argumentsBlock}
+        {!transferLead && !knownTransfer && argumentsBlock}
       </div>
       {!activity && standards.length > 0 && (
         <p className="explanation-evidence">

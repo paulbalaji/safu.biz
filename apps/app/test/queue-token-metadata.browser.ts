@@ -16,11 +16,22 @@ import { encodeFunctionData, numberToHex, parseAbi, zeroAddress } from "viem";
 
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_QUEUE_TOKEN_DIST ?? resolve(project, "apps/app/dist"));
-const output = process.env.SAFU_QUEUE_TOKEN_REPORT;
-if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+const requestedOutput = process.env.SAFU_QUEUE_TOKEN_REPORT;
+if (
+  !requestedOutput ||
+  !isAbsolute(requestedOutput) ||
+  !relative(project, requestedOutput).startsWith("..")
+)
   throw new Error("Set SAFU_QUEUE_TOKEN_REPORT outside the repository");
+const output = requestedOutput;
 await mkdir(output, { recursive: true });
 const baseline = process.env.SAFU_QUEUE_TOKEN_BASELINE === "1";
+const transferVectors = process.env.SAFU_QUEUE_TOKEN_TRANSFER_VECTORS === "1";
+assert.ok(
+  process.env.SAFU_QUEUE_TOKEN_TRANSFER_VECTORS === undefined || transferVectors,
+  "Only the named transfer-vector profile is supported",
+);
+assert.ok(!baseline || !transferVectors, "Baseline and transfer-vector profiles are separate");
 const safe = "0x1111111111111111111111111111111111111111";
 const other = "0x3333333333333333333333333333333333333333";
 const recipient = "0x2222222222222222222222222222222222222222";
@@ -80,11 +91,14 @@ const pages = Array.from({ length: 5 }, (_, i) =>
     hasMore: i !== 4,
   }),
 );
-const initialProposal = proposals[0],
-  initialPage = pages[0];
-assert.ok(initialProposal && initialPage);
-const initialRow = initialPage.rows[0];
-assert.ok(initialRow);
+const firstProposal = proposals[0],
+  firstPage = pages[0];
+if (!firstProposal || !firstPage) throw new Error("Missing canonical transfer fixture");
+const initialProposal = firstProposal,
+  initialPage = firstPage;
+const firstRow = initialPage.rows[0];
+if (!firstRow) throw new Error("Missing canonical transfer source row");
+const initialRow = firstRow;
 const admin = createProposal({
   chainId: 31337,
   safe,
@@ -148,6 +162,7 @@ assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const reports: unknown[] = [];
 const importedReviewStages: unknown[] = [];
+const transferVectorReports: unknown[] = [];
 const errors: string[] = [];
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -161,7 +176,486 @@ async function until(predicate: () => boolean, attempts = 100): Promise<void> {
   await new Promise<void>((complete) => setTimeout(complete, 20));
   await until(predicate, attempts - 1);
 }
-try {
+async function runTransferVectors() {
+  const vectors = [
+    { name: "known", units: "1500001", known: true },
+    { name: "unknown", units: "1500001", known: false },
+    {
+      name: "unknown-max",
+      units: "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      known: false,
+    },
+  ];
+  await serial(
+    [
+      ["chromium", chromium],
+      ["webkit", webkit],
+    ] as const,
+    async ([engine, launcher]) => {
+      const browser = await launcher.launch();
+      try {
+        await serial(vectors, async (vector) => {
+          const proposal = createProposal({
+            chainId: initialProposal.chainId,
+            safe: initialProposal.safe,
+            transaction: {
+              ...initialProposal.transaction,
+              data: encodeFunctionData({
+                abi: parseAbi(["function transfer(address,uint256)"]),
+                functionName: "transfer",
+                args: [recipient, BigInt(vector.units)],
+              }),
+            },
+          });
+          const source = JSON.stringify({
+            schemaVersion: "safu.safe-activity.v3",
+            generation: "legacy",
+            pages: [
+              safeImportPageSchema.parse({
+                ...initialPage,
+                rows: [{ ...initialRow, proposal }],
+                examined: 1,
+                hasMore: false,
+                nextOffset: null,
+              }),
+            ],
+            scopes: [{ chainId: 31337, safe, epoch: "legacy", automatic: false }],
+          });
+          const originalProposal = JSON.stringify(proposal);
+          const context = await browser.newContext({ viewport: { width: 390, height: 900 } });
+          try {
+            const ledger: { method: string; path: string }[] = [];
+            const wallet: unknown[] = [];
+            const counts = new Map<string, number>();
+            let reviewing = false;
+            let tokenFulfilled = false;
+            await context.exposeFunction("unexpectedTransferVectorWallet", (input: unknown) => {
+              wallet.push(input);
+              throw new Error("Transfer presentation must not query a wallet");
+            });
+            await context.addInitScript(
+              ({ source: seedSource, safe: seedSafe, token }) => {
+                localStorage.setItem("safu.safe-activity.v1", seedSource);
+                localStorage.setItem(
+                  "safu.saved-safes.v1",
+                  JSON.stringify({
+                    schemaVersion: "safu.saved-safes.v1",
+                    safes: [{ chainId: 31337, safe: seedSafe, name: "Transfer vector" }],
+                  }),
+                );
+                localStorage.setItem(
+                  "safu.tracked-tokens.v1",
+                  JSON.stringify({
+                    schemaVersion: "safu.tracked-tokens.v1",
+                    tokens: [{ chainId: 31337, safe: seedSafe, token }],
+                  }),
+                );
+                Reflect.set(window, "ethereum", {
+                  on() {},
+                  removeListener() {},
+                  request(input: unknown) {
+                    const bridge: unknown = Reflect.get(window, "unexpectedTransferVectorWallet");
+                    if (typeof bridge !== "function")
+                      throw new Error("Missing wallet refusal ledger");
+                    return bridge(input);
+                  },
+                });
+              },
+              { source, safe, token: proposal.transaction.to },
+            );
+            await context.route("**/*", async (route) => {
+              const request = route.request();
+              const url = new URL(request.url());
+              assert.equal(url.origin, origin, "No external requests");
+              if (!url.pathname.startsWith("/api/")) return route.continue();
+              ledger.push({ method: request.method(), path: url.pathname + url.search });
+              assert.ok(ledger.length <= 6, "Four boot reads and two explicit Review reads");
+              const key = `${request.method()} ${url.pathname}`;
+              counts.set(key, (counts.get(key) ?? 0) + 1);
+              assert.equal(counts.get(key), 1, `No repeated vector request: ${key}`);
+              if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+                assert.equal(reviewing, true);
+                assert.equal(ledger.length, 5);
+                return route.fulfill({
+                  json: unavailablePendingReviewFixture(request, [proposal]),
+                });
+              }
+              if (url.pathname === "/api/proposal/inspect") {
+                assert.equal(reviewing, true);
+                assert.equal(ledger.length, 6);
+                assert.equal(request.method(), "POST");
+                assert.equal(url.search, "");
+                assert.deepEqual(parseProposal(request.postDataJSON()), proposal);
+                assert.deepEqual(request.postDataJSON(), proposal);
+                return route.fulfill({
+                  json: proposalInspectionSchema.parse({
+                    chainId: 31337,
+                    safe,
+                    version: "1.5.0",
+                    blockNumber: "123",
+                    nonce: "7",
+                    owners: [recipient],
+                    threshold: 1,
+                    contractHash: proposal.safeTxHash,
+                    nonceMatches: true,
+                  }),
+                });
+              }
+              assert.equal(reviewing, false, "Presentation cannot start another account read");
+              assert.equal(request.method(), "GET");
+              if (url.pathname === "/api/chains") {
+                assert.equal(url.search, "");
+                return route.fulfill({
+                  json: {
+                    chains: [
+                      {
+                        chainId: 31337,
+                        name: "Local fixture",
+                        nativeCurrencySymbol: "ETH",
+                        nativeCurrencyDecimals: 18,
+                      },
+                    ],
+                  },
+                });
+              }
+              assert.equal(url.searchParams.get("chainId"), "31337");
+              assert.equal(url.searchParams.get("address"), safe);
+              if (url.pathname === "/api/token") {
+                assert.deepEqual([...url.searchParams.keys()].sort(), [
+                  "address",
+                  "chainId",
+                  "token",
+                ]);
+                assert.equal(url.searchParams.get("token"), proposal.transaction.to);
+                if (!vector.known) {
+                  await route.fulfill({
+                    status: 503,
+                    json: { error: { code: "unavailable", message: "Token unavailable" } },
+                  });
+                  tokenFulfilled = true;
+                  return;
+                }
+                return route.fulfill({
+                  json: {
+                    chainId: 31337,
+                    safe,
+                    token: proposal.transaction.to,
+                    blockNumber: "123",
+                    blockHash: `0x${"ab".repeat(32)}`,
+                    balance: "10000000",
+                    decimals: 6,
+                    symbol: "UNIT",
+                  },
+                });
+              }
+              assert.deepEqual([...url.searchParams.keys()].sort(), ["address", "chainId"]);
+              if (url.pathname === "/api/safe")
+                return route.fulfill({
+                  json: {
+                    chainId: 31337,
+                    safe,
+                    version: "1.5.0",
+                    blockNumber: "123",
+                    nonce: "7",
+                    owners: [recipient],
+                    threshold: 1,
+                  },
+                });
+              if (url.pathname === "/api/balance")
+                return route.fulfill({
+                  json: {
+                    chainId: 31337,
+                    safe,
+                    blockNumber: "123",
+                    balance: "0",
+                  },
+                });
+              throw new Error(`Unexpected vector request ${key}`);
+            });
+            const page = await context.newPage();
+            page.setDefaultTimeout(10_000);
+            page.on("pageerror", (error) => errors.push(error.message));
+            const tokenUrl = new URL("/api/token", origin);
+            tokenUrl.searchParams.set("chainId", "31337");
+            tokenUrl.searchParams.set("address", safe);
+            tokenUrl.searchParams.set("token", proposal.transaction.to);
+            const tokenResponse = page.waitForResponse(
+              (response) =>
+                response.request().method() === "GET" && response.url() === tokenUrl.href,
+            );
+            const tokenFinished = page.waitForEvent("requestfinished", {
+              predicate: (request) => request.method() === "GET" && request.url() === tokenUrl.href,
+              timeout: 10_000,
+            });
+            await page.goto(`${origin}/safes/31337/${safe}/transactions/${proposal.safeTxHash}`);
+            const row = page.locator(
+              `[data-testid="safe-activity-row"][data-proposal-hash="${proposal.safeTxHash}"]`,
+            );
+            await row.waitFor();
+            await row
+              .getByTestId("toggle-activity-summary")
+              .getByText(vector.known ? "1.5 UNIT" : "Token amount unavailable", { exact: true })
+              .waitFor();
+            await until(() => ledger.length === 4);
+            const deliveredToken = await tokenResponse;
+            assert.equal(deliveredToken.status(), vector.known ? 200 : 503);
+            await tokenFinished;
+            if (!vector.known) {
+              await until(() => tokenFulfilled);
+              assert.deepEqual(await deliveredToken.json(), {
+                error: { code: "unavailable", message: "Token unavailable" },
+              });
+              await page.evaluate(
+                () =>
+                  new Promise<void>((done) =>
+                    requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                  ),
+              );
+            }
+            assert.deepEqual([...counts.keys()].sort(), [
+              "GET /api/balance",
+              "GET /api/chains",
+              "GET /api/safe",
+              "GET /api/token",
+            ]);
+            assert.equal(
+              await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+              source,
+            );
+            reviewing = true;
+            await row.getByTestId("open-imported-proposal").click();
+            const review = page.getByTestId("transaction-review");
+            await review.waitFor();
+            const explanation = review.getByTestId("transaction-explanation");
+            const argumentsBlock = explanation.locator(
+              ".explanation-meaning-grid > .explanation-arguments",
+            );
+            assert.deepEqual(await argumentsBlock.locator(":scope > div > dt").allTextContents(), [
+              vector.known ? "Quantity" : "Quantity (base units)",
+              "Recipient",
+            ]);
+            assert.equal(
+              await argumentsBlock.evaluate((element) =>
+                element.nextElementSibling?.classList.contains("explanation-call-fields"),
+              ),
+              true,
+            );
+            const quantity = argumentsBlock.locator(":scope > .review-transfer-quantity");
+            const knownAmount = quantity.getByTestId("explanation-observed-token-amount");
+            const exactQuantity = vector.known
+              ? quantity.locator(".explanation-observed-token-amount > details > code")
+              : quantity.locator(".decoded-argument-value");
+            assert.equal(await knownAmount.count(), vector.known ? 1 : 0);
+            if (vector.known) {
+              assert.equal(await knownAmount.innerText(), "1.500001 UNIT");
+              const units = quantity.locator(".explanation-observed-token-amount > details");
+              const summary = units.locator(":scope > summary");
+              assert.equal(
+                await summary.getAttribute("aria-label"),
+                "Quantity, argument 2 (uint256). Exact base units",
+              );
+              assert.equal(await exactQuantity.isVisible(), false);
+              await summary.focus();
+              await page.keyboard.press("Enter");
+              assert.equal(await exactQuantity.isVisible(), true);
+              assert.equal(await exactQuantity.innerText(), vector.units);
+              await page.keyboard.press("Enter");
+              assert.equal(await exactQuantity.isVisible(), false);
+            } else {
+              assert.equal(await exactQuantity.isVisible(), true);
+              assert.equal(await exactQuantity.innerText(), vector.units);
+              assert.equal(
+                await exactQuantity.getAttribute("aria-label"),
+                "Quantity (base units), argument 2 (uint256). Select exact value to copy.",
+              );
+            }
+            const transactionData = review.getByTestId("transaction-data-disclosure");
+            await transactionData.locator(":scope > summary").click();
+            await serial(Object.entries(proposal.transaction), async ([field, value]) => {
+              assert.equal(
+                field === "data"
+                  ? await review.getByTestId("review-data").inputValue()
+                  : await transactionData
+                      .getByTestId(`review-${field}`)
+                      .locator(".transaction-copy-value")
+                      .textContent(),
+                String(value),
+              );
+            });
+            assert.equal(await review.getByTestId("review-safe-address-exact").textContent(), safe);
+            await transactionData.locator(":scope > summary").click();
+            const settledLedger = [...ledger];
+            assert.equal(settledLedger.length, 6);
+            const states: unknown[] = [];
+            const result = {
+              engine,
+              name: vector.name,
+              units: vector.units,
+              known: vector.known,
+              canonicalProposal: proposal,
+              source,
+              ledger,
+              walletCalls: wallet,
+              tokenResponse: {
+                status: deliveredToken.status(),
+                requestFinished: true,
+                refusalFulfilled: vector.known ? undefined : tokenFulfilled,
+              },
+              states,
+              afterAssertionsPassed: false,
+            };
+            transferVectorReports.push(result);
+            await serial([320, 390, 1280], async (width) => {
+              await page.setViewportSize({ width, height: 900 });
+              await serial(["dark", "light"] as const, async (theme) => {
+                if ((await page.locator("html").getAttribute("data-theme")) !== theme)
+                  await page
+                    .getByRole("button", { name: `Use ${theme} theme`, exact: true })
+                    .click();
+                await page.waitForFunction(
+                  (expected) => document.documentElement.dataset.theme === expected,
+                  theme,
+                );
+                await page.evaluate(
+                  () =>
+                    new Promise<void>((done) =>
+                      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                    ),
+                );
+                const reviewHeading = review.getByRole("heading", {
+                  name: "Review transaction",
+                  exact: true,
+                });
+                await reviewHeading.click();
+                await page.evaluate(() => window.getSelection()?.removeAllRanges());
+                await page.evaluate(
+                  () =>
+                    new Promise<void>((done) =>
+                      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                    ),
+                );
+                assert.equal(
+                  await reviewHeading.evaluate((element) => document.activeElement === element),
+                  true,
+                );
+                assert.equal(await page.evaluate(() => window.getSelection()?.rangeCount ?? 0), 0);
+                assert.equal(
+                  await page.evaluate(() => window.getSelection()?.toString() ?? ""),
+                  "",
+                );
+                await page.screenshot({
+                  path: resolve(output, `${engine}-${vector.name}-${width}-${theme}.png`),
+                  fullPage: true,
+                });
+                await serial(
+                  [
+                    { role: "Recipient", address: recipient, label: "Recipient, argument 1" },
+                    { role: "Target", address: proposal.transaction.to, label: "Target" },
+                  ],
+                  async ({ role, address: fieldAddress, label }) => {
+                    const field = explanation
+                      .locator(".explanation-meaning-grid > dl > div")
+                      .filter({ has: page.getByText(role, { exact: true }) });
+                    const disclosure = field.locator(".explanation-address");
+                    const summary = disclosure.locator(":scope > summary");
+                    const full = disclosure.locator(":scope > div code");
+                    assert.equal(
+                      await summary.getAttribute("aria-label"),
+                      `Show full address for ${fieldAddress}. ${label} (address)`,
+                    );
+                    assert.equal(
+                      await summary.locator("code").innerText(),
+                      `${fieldAddress.slice(0, 6)}…${fieldAddress.slice(-4)}`,
+                    );
+                    const target = await summary.boundingBox();
+                    assert.ok(target && target.width >= 44 && target.height >= 44);
+                    assert.equal(await disclosure.getAttribute("open"), null);
+                    assert.equal(await full.isVisible(), false);
+                    await summary.focus();
+                    assert.equal(
+                      await summary.evaluate((node) => node === document.activeElement),
+                      true,
+                    );
+                    await page.keyboard.press("Enter");
+                    assert.equal(await disclosure.getAttribute("open"), "");
+                    assert.equal(await full.isVisible(), true);
+                    assert.equal(await full.innerText(), fieldAddress);
+                    await page.keyboard.press("Enter");
+                    assert.equal(await disclosure.getAttribute("open"), null);
+                    assert.equal(await full.isVisible(), false);
+                  },
+                );
+                if (vector.known) assert.equal(await knownAmount.innerText(), "1.500001 UNIT");
+                else {
+                  assert.equal(await exactQuantity.innerText(), vector.units);
+                  assert.equal(await exactQuantity.isVisible(), true);
+                  await exactQuantity.focus();
+                  assert.equal(
+                    await exactQuantity.evaluate(() => window.getSelection()?.toString()),
+                    vector.units,
+                  );
+                  const geometry = await exactQuantity.evaluate((element) => {
+                    const range = document.createRange();
+                    range.selectNodeContents(element);
+                    return {
+                      clientWidth: element.clientWidth,
+                      scrollWidth: element.scrollWidth,
+                      clientHeight: element.clientHeight,
+                      scrollHeight: element.scrollHeight,
+                      fragments: [...range.getClientRects()].map((rect) => ({
+                        left: rect.left,
+                        right: rect.right,
+                      })),
+                    };
+                  });
+                  assert.ok(geometry.scrollWidth <= geometry.clientWidth + 1);
+                  assert.ok(geometry.scrollHeight <= geometry.clientHeight + 1);
+                  assert.ok(
+                    geometry.fragments.length > 0 &&
+                      geometry.fragments.every((rect) => rect.left >= 0 && rect.right <= width + 1),
+                  );
+                }
+                assert.match(
+                  await explanation.innerText(),
+                  /Token type, behavior and effects are unverified/,
+                );
+                assert.equal(
+                  await review.getByTestId("proposal-hash").innerText(),
+                  proposal.safeTxHash,
+                );
+                assert.equal(JSON.stringify(proposal), originalProposal);
+                assert.equal(
+                  await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                  source,
+                );
+                assert.deepEqual(ledger, settledLedger);
+                assert.deepEqual(wallet, []);
+                assert.equal(
+                  await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+                  false,
+                );
+                states.push({
+                  width,
+                  theme,
+                  overflow: false,
+                  neutralCapture: true,
+                  keyboardCopyVerifiedAfterCapture: !vector.known,
+                });
+              });
+            });
+            result.afterAssertionsPassed = true;
+          } finally {
+            await context.close();
+          }
+        });
+      } finally {
+        await browser.close();
+      }
+    },
+  );
+  assert.equal(transferVectorReports.length, 6);
+}
+async function runQueueCampaign() {
   await serial(
     [
       ["chromium", chromium],
@@ -263,7 +757,10 @@ try {
                   if (url.pathname.startsWith("/api/safe-import/transactions/")) {
                     assert.equal(reviewReads.length, 0);
                     const observation = unavailablePendingReviewFixture(request, [initialProposal]);
-                    reviewReads.push({ method: request.method(), path: url.pathname + url.search });
+                    reviewReads.push({
+                      method: request.method(),
+                      path: url.pathname + url.search,
+                    });
                     return route.fulfill({ json: observation });
                   }
                   assert.equal(reviewReads.length, 1);
@@ -316,7 +813,12 @@ try {
                       candidates: [],
                       examined: 0,
                       nextPageKey: null,
-                      skipped: { zeroBalance: 0, failedBalance: 0, invalidEntry: 0, duplicate: 0 },
+                      skipped: {
+                        zeroBalance: 0,
+                        failedBalance: 0,
+                        invalidEntry: 0,
+                        duplicate: 0,
+                      },
                       labelsIncomplete: false,
                     },
                   });
@@ -780,9 +1282,89 @@ try {
                   await review.getByTestId("review-safe-address-exact").textContent(),
                   safe,
                 );
-                assert.match(
-                  await explanation.locator(".explanation-arguments").innerText(),
-                  new RegExp(recipient),
+                const transferArguments = explanation.locator(
+                  ".explanation-meaning-grid > .explanation-arguments",
+                );
+                assert.deepEqual(
+                  await transferArguments.locator(":scope > div > dt").allTextContents(),
+                  ["Quantity", "Recipient"],
+                );
+                assert.equal(
+                  await unitsSummary.getAttribute("aria-label"),
+                  "Quantity, argument 2 (uint256). Exact base units",
+                );
+                assert.deepEqual(
+                  await explanation
+                    .locator(".explanation-meaning-grid > dl")
+                    .evaluateAll((elements) =>
+                      elements.map((element) => ({
+                        arguments: element.classList.contains("explanation-arguments"),
+                        target: element.classList.contains("explanation-call-fields"),
+                      })),
+                    ),
+                  [
+                    { arguments: true, target: false },
+                    { arguments: false, target: true },
+                  ],
+                );
+                await serial(
+                  [
+                    { role: "Recipient", address: recipient, label: "Recipient, argument 1" },
+                    {
+                      role: "Target",
+                      address: initialProposal.transaction.to,
+                      label: "Target",
+                    },
+                  ],
+                  async ({ role, address: fieldAddress, label }) => {
+                    const field = explanation
+                      .locator(".explanation-meaning-grid > dl > div")
+                      .filter({ has: page.getByText(role, { exact: true }) });
+                    const disclosure = field.locator(".explanation-address");
+                    const summary = disclosure.locator(":scope > summary");
+                    const fullAddress = disclosure.locator(":scope > div code");
+                    assert.equal(await disclosure.count(), 1);
+                    assert.equal(
+                      await summary.getAttribute("aria-label"),
+                      `Show full address for ${fieldAddress}. ${label} (address)`,
+                    );
+                    assert.equal(
+                      await summary.locator("code").innerText(),
+                      `${fieldAddress.slice(0, 6)}…${fieldAddress.slice(-4)}`,
+                    );
+                    const target = await summary.boundingBox();
+                    assert.ok(
+                      target && target.width >= 44 && target.height >= 44,
+                      `${role} keyboard target`,
+                    );
+                    assert.equal(await disclosure.getAttribute("open"), null);
+                    assert.equal(await fullAddress.isVisible(), false);
+                    await summary.focus();
+                    assert.equal(
+                      await summary.evaluate((node) => node === document.activeElement),
+                      true,
+                    );
+                    await page.keyboard.press("Enter");
+                    assert.equal(await disclosure.getAttribute("open"), "");
+                    assert.equal(await fullAddress.isVisible(), true);
+                    assert.equal(await fullAddress.innerText(), fieldAddress);
+                    await page.keyboard.press("Enter");
+                    assert.equal(await disclosure.getAttribute("open"), null);
+                    assert.equal(await fullAddress.isVisible(), false);
+                    assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
+                    assert.deepEqual(ledger, metadataLedger);
+                    assert.equal(reviewReads.length, 2);
+                    assert.deepEqual(reviewWalletCalls, []);
+                    assert.equal(
+                      await page.getByTestId("proposal-hash").innerText(),
+                      initialProposal.safeTxHash,
+                    );
+                    assert.equal(JSON.stringify(initialProposal), originalProposal);
+                    assert.equal(
+                      await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                      sourceBefore,
+                    );
+                  },
                 );
                 assert.deepEqual(reviewWalletCalls, []);
                 assert.deepEqual(ledger, metadataLedger);
@@ -883,12 +1465,27 @@ try {
       }
     },
   );
+}
+try {
+  if (transferVectors) await runTransferVectors();
+  else await runQueueCampaign();
   assert.deepEqual(errors, []);
 } finally {
   await writeFile(
     resolve(output, "report.json"),
-    JSON.stringify({ baseline, errors, reports, importedReviewStages }, null, 2),
+    JSON.stringify(
+      { baseline, transferVectors, errors, reports, importedReviewStages, transferVectorReports },
+      null,
+      2,
+    ),
   );
   server.close();
 }
-console.log(JSON.stringify({ baseline, cases: reports.length, errors: errors.length }));
+console.log(
+  JSON.stringify({
+    baseline,
+    transferVectors,
+    cases: transferVectors ? transferVectorReports.length : reports.length,
+    errors: errors.length,
+  }),
+);
