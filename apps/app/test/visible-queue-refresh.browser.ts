@@ -984,7 +984,11 @@ async function runLoadedQueueWindow(browser: Browser, engine: string) {
       })),
     });
   const initialHead = pending([9, 10], 0, new Date(now).toISOString());
-  const initialTail = pending([12, 13], 2, initialHead.retrievedAt);
+  const initialTail = safeImportPageSchema.parse({
+    ...pending([12, 13], 2, initialHead.retrievedAt),
+    hasMore: false,
+    nextOffset: null,
+  });
   const initialHistory = safeImportPageSchema.parse({
     ...history,
     retrievedAt: initialHead.retrievedAt,
@@ -1037,6 +1041,17 @@ async function runLoadedQueueWindow(browser: Browser, engine: string) {
     nonce: "9",
     owners: [owner],
     threshold: 1,
+  };
+  const assertNoImportFailure = async () => {
+    assert.equal(await tab.getByTestId("continue-activity-import").count(), 0);
+    assert.equal(
+      await tab
+        .getByTestId("activity-import-progress")
+        .filter({ hasText: "Transaction pages could not be imported." })
+        .count(),
+      0,
+      "This refresh-only profile must not enter an unsuccessful ordinary import",
+    );
   };
   try {
     tab.on("pageerror", (failure) => errors.push(failure.message));
@@ -1172,6 +1187,7 @@ async function runLoadedQueueWindow(browser: Browser, engine: string) {
       0,
     );
     assert.equal(ledger.length, 4, "Navigating to a still-fresh loaded Queue adds no reads");
+    await assertNoImportFailure();
     await context.clock.fastForward(60001);
     await waitForStoredPage(tab, tail);
     await waitForStoredPage(tab, freshHistory);
@@ -1240,6 +1256,7 @@ async function runLoadedQueueWindow(browser: Browser, engine: string) {
     assert.equal(tail.nextOffset, 4);
     assert.equal(active.size, 0);
     assert.equal(ledger.length, 12);
+    await assertNoImportFailure();
     await current.getByTestId("toggle-activity-summary").click();
     await current.getByText("Source-reported · unverified", { exact: true }).waitFor();
     await current.getByRole("button", { name: "Review" }).waitFor();
@@ -1294,6 +1311,7 @@ async function runLoadedQueueWindow(browser: Browser, engine: string) {
       assert.equal(wallets, 0);
       assert.equal(await tab.getByTestId("transaction-review").count(), 0);
       assert.equal(await tab.getByTestId("activity-recovery").count(), 0);
+      await assertNoImportFailure();
       assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), raw);
       presentation.push({ width, requests: ledger.length });
     }, Promise.resolve());

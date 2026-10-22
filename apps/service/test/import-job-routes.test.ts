@@ -227,6 +227,39 @@ it("forwards the exact pending floor outside the Safe scope and refuses history 
   expect(f.namespace.newUniqueId.mock.calls).toHaveLength(prior);
 });
 
+it("forwards a bounded pending window outside the Safe scope and refuses an unfiltered window before provisioning", async () => {
+  const f = fixture();
+  const response = await f.app.request(
+    "/api/import-jobs",
+    start({ ...scope, purpose: "visible-pending-refresh", nonceFloor: "0", pendingPageLimit: 2 }),
+    f.env,
+  );
+  expect(response.status).toBe(201);
+  const request = f.fetcher.mock.calls[0]?.[0];
+  if (!request) throw new Error("Missing forwarded pending-window start");
+  expect(request.url).toBe("https://import-job.internal/start");
+  expect(await request.clone().json()).toEqual({
+    scope,
+    prefix: "fixture",
+    capability: expect.any(String),
+    purpose: "visible-pending-refresh",
+    nonceFloor: "0",
+    pendingPageLimit: 2,
+  });
+  expect(
+    (
+      await f.app.request(
+        "/api/import-jobs",
+        start({ ...scope, purpose: "visible-pending-refresh", pendingPageLimit: 2 }),
+        f.env,
+      )
+    ).status,
+  ).toBe(400);
+  expect(f.namespace.newUniqueId).toHaveBeenCalledOnce();
+  expect(f.namespace.get).toHaveBeenCalledOnce();
+  expect(f.fetcher).toHaveBeenCalledOnce();
+});
+
 it("forwards bounded History checkpoint hints outside scope and refuses repeated hints before creating a job", async () => {
   const f = fixture();
   const historyAnchors = [`0x${"aa".repeat(32)}`];
