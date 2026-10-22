@@ -103,8 +103,8 @@ real SQLite, local development owners and synthetic inspection. It opens no
 listener and makes no network requests. The dependency is test-only.
 
 After `pnpm install --frozen-lockfile` and building core, supply fresh absolute
-report paths outside the repository. The existing CI checks job runs these two
-profiles separately:
+report paths outside the repository. The default and configured-Safe profiles
+have separate CI invocations:
 
 ```sh
 pnpm --filter @safu/core build
@@ -115,6 +115,43 @@ SAFU_NATIVE_COORDINATION_API_KIT_SAFE_SCOPE=1 \
   pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
 pnpm --filter @safu/service exec vitest run test/native-coordination-http.test.ts
 ```
+
+### Gateway rate-limit profile
+
+The separate opt-in profile passed local injected-transport qualification with
+exactly 32 requests, including the structured gateway refusal and explicit retry.
+The default and configured-Safe profiles also passed again with their original
+32- and four-request bounds. CI, actual Worker transport and production activation
+remain separate gates. Run this profile with a fresh report path:
+
+```sh
+SAFU_NATIVE_COORDINATION_API_KIT_RATE_LIMIT=1 \
+  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RATE_LIMIT_REPORT_PATH" \
+  pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+```
+
+The two opt-in profiles are mutually exclusive. This profile requires exactly
+32 transport requests within the existing 20-second cooperative deadline: one
+SDK proposal, 29 sequential native detail reads, one SDK confirmation refused
+with structured 429, then one caller-initiated exact-signature retry after the
+existing shared test clock advances exactly 60,000 ms. It uses the same app and
+controller throughout, with no fake client IP, rate-ledger seeding or restart.
+
+The refusal must be the actual outer gateway's `rate_limited` response, before
+binding, inspection, controller SQL or alarm work. It must not trigger a retry or
+hosted fallback. The native durable rate ledger remains at 30 attempts, and the
+explicit retry must receive 201 with a new window count of one. Exact record,
+owner signatures, observation and expiry must remain unchanged. Six bounded
+direct SQLite verification SELECTs are declared separately from HTTP and
+controller counters. This gateway refusal does not imply zero SQL for the
+separately tested controller-level `native_rate_limited` path.
+
+These results use injected transport; they do not establish Worker, socket,
+public-provider, activation, complete Transaction Service or execution acceptance.
+The original 32-request default and four-request configured-Safe profiles keep
+their original bodies and bounds.
+
+### Default and configured-Safe profiles
 
 The configured-Safe profile requires exactly four HTTP requests: SDK proposal
 creation under Safe A, a native Safe A read, an SDK hash-only confirmation under
