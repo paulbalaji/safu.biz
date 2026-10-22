@@ -97,7 +97,7 @@
   text-decoration: none;
   transition: background 120ms ease;
 }
-.overview-pending-row + .overview-pending-row::before {
+.overview-pending-row + .sr-only + .overview-pending-row::before {
   content: "";
   position: absolute;
   inset: 0 var(--space-3) auto;
@@ -108,7 +108,7 @@
   background: var(--surface-hover-soft);
 }
 .overview-pending-row:is(:hover, :focus-visible)::before,
-.overview-pending-row:is(:hover, :focus-visible) + .overview-pending-row::before {
+.overview-pending-row:is(:hover, :focus-visible) + .sr-only + .overview-pending-row::before {
   border-top-color: transparent;
 }
 .overview-pending-row > .tx-row {
@@ -129,6 +129,17 @@
     "nonce amount amount"
     "nonce context context"
     "nonce meta meta";
+}
+.overview-pending-row > .tx-row:not(:has(.tx-row-meta)) {
+  grid-template-areas:
+    "nonce title chevron"
+    "nonce context context";
+}
+.overview-pending-row > .tx-row:has(.overview-pending-amount):not(:has(.tx-row-meta)) {
+  grid-template-areas:
+    "nonce title chevron"
+    "nonce amount amount"
+    "nonce context context";
 }
 .overview-pending-row .tx-row-nonce {
   min-width: 0;
@@ -281,7 +292,7 @@
   .overview-pending-list {
     margin-inline: calc(-1 * var(--space-2));
   }
-  .overview-pending-row + .overview-pending-row::before {
+  .overview-pending-row + .sr-only + .overview-pending-row::before {
     inset-inline: var(--space-2);
   }
   .overview-pending-row > .tx-row {

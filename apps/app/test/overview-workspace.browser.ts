@@ -14,6 +14,7 @@ import {
   unsupportedTokenDiscoveryFixture,
 } from "./safe-import-fixture.js";
 import { openTransactionAction } from "./account-ui-fixture.js";
+import { loadSafeActivity, safeActivityEntrySchema } from "../src/safe-activity.js";
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
 const output = process.env.SAFU_OVERVIEW_SCREENSHOTS ?? "/tmp/safu-overview-proof";
@@ -307,6 +308,7 @@ try {
           await context.exposeFunction("__safuOverviewRecordWallet", (method: string) =>
             walletCalls.push(method),
           );
+          const quietMetadata: { sourceDescriptionId: string; dateOnly: boolean }[] = [];
           const errors: string[] = [],
             reads: string[] = [];
           const safeName = ["long", "review"].includes(nativeMode)
@@ -850,6 +852,59 @@ try {
               await page.locator(".overview-pending-row").nth(2).waitFor();
             await primaryRow.locator("time").filter({ hasText: "2m ago" }).waitFor();
             assert.equal(await primaryRow.locator("time").getAttribute("datetime"), submittedAt);
+            const metadata = await primaryRow.evaluate((element) => {
+              const ids = element.getAttribute("aria-describedby")?.trim().split(/\s+/) ?? [];
+              const id = ids[0];
+              const target = id ? document.getElementById(id) : null;
+              const meta = element.querySelector(".tx-row-meta");
+              return {
+                ids,
+                matches: id ? document.querySelectorAll(`#${CSS.escape(id)}`).length : 0,
+                outsideLink: target !== null && !element.contains(target),
+                sibling:
+                  target !== null &&
+                  element.nextElementSibling === target &&
+                  target.parentElement === element.parentElement,
+                description: target?.textContent?.trim().replace(/\s+/g, " "),
+                hidden: target?.hasAttribute("hidden"),
+                focusable: target?.matches(
+                  "a[href],button,input,select,textarea,summary,[tabindex]",
+                ),
+                metaText: meta?.textContent,
+                dateText: meta?.querySelector("time")?.textContent,
+                controls: element.querySelectorAll(
+                  "a,button,input,select,textarea,summary,[tabindex]",
+                ).length,
+              };
+            });
+            assert.equal(metadata.ids.length, 1);
+            const descriptionId = metadata.ids[0];
+            assert.ok(descriptionId);
+            assert.equal(metadata.matches, 1);
+            assert.equal(metadata.outsideLink && metadata.sibling, true);
+            assert.equal(metadata.hidden, false);
+            assert.equal(metadata.focusable, false);
+            assert.equal(metadata.controls, 0);
+            assert.equal(
+              metadata.description,
+              "0 imported approval candidates; not verified until Review. 0 invalid and 0 unsupported source records omitted.",
+            );
+            assert.equal(
+              metadata.metaText,
+              metadata.dateText,
+              "Clean-zero metadata is exactly its source date",
+            );
+            assert.equal(
+              await page
+                .locator(".overview-pending-list")
+                .getByRole("link", {
+                  name: /not verified until Review|source records omitted/,
+                })
+                .count(),
+              0,
+              "Source descriptions do not duplicate the preview link accessible name",
+            );
+            quietMetadata.push({ sourceDescriptionId: descriptionId, dateOnly: true });
             if (width <= 600) {
               const pending = await page.locator(".overview-pending-row").first().boundingBox();
               assert.ok(
@@ -994,6 +1049,7 @@ try {
               fullPage: true,
             });
             evidence.push({
+              quietMetadata,
               engine: engine.name(),
               nativeMode,
               width,
@@ -1205,6 +1261,7 @@ try {
             );
             assert.deepEqual(errors, []);
             evidence.push({
+              quietMetadata,
               engine: engine.name(),
               nativeMode,
               width,
@@ -1302,6 +1359,7 @@ try {
               [],
             );
             evidence.push({
+              quietMetadata,
               engine: engine.name(),
               nativeMode,
               width,
@@ -1425,11 +1483,172 @@ try {
               "Foreground refresh stays within existing asset reads; no proposal or decoding lookup",
             );
             evidence.push({
+              quietMetadata,
               engine: engine.name(),
               scenario: "source-clock",
               ageTickReads: 0,
               hiddenReads: 0,
               foregroundReads,
+            });
+            const beforeUnknownReads = [...reads];
+            const beforeUnknownStore = await page.evaluate(() =>
+              localStorage.getItem("safu.safe-activity.v1"),
+            );
+            assert.ok(beforeUnknownStore);
+            const stored: unknown = JSON.parse(beforeUnknownStore);
+            assert.ok(
+              stored &&
+                typeof stored === "object" &&
+                "schemaVersion" in stored &&
+                stored.schemaVersion === "safu.safe-activity.v7" &&
+                "entries" in stored &&
+                Array.isArray(stored.entries),
+            );
+            const loaded = loadSafeActivity({
+              getItem: () => beforeUnknownStore,
+              setItem: () => {
+                throw new Error("Read-only fixture validation must not write");
+              },
+            });
+            assert.equal(loaded.warning, undefined);
+            assert.equal(
+              loaded.scopes?.find((scope) => scope.chainId === 1 && scope.safe === safe)?.automatic,
+              false,
+            );
+            let changedRows = 0;
+            const storedEntries: unknown[] = stored.entries;
+            const entries = storedEntries.map((entry) => safeActivityEntrySchema.parse(entry));
+            const next = {
+              ...stored,
+              entries: entries.map((entry) =>
+                safeActivityEntrySchema.parse({
+                  ...entry,
+                  page: {
+                    ...entry.page,
+                    rows: entry.page.rows.map((row) => {
+                      if (
+                        entry.page.chainId !== 1 ||
+                        entry.page.safe !== safe ||
+                        entry.page.kind !== "pending" ||
+                        row.proposal.safeTxHash !== proposal.safeTxHash
+                      )
+                        return row;
+                      assert.equal(row.source.submissionDate, submittedAt);
+                      changedRows += 1;
+                      return { ...row, source: { ...row.source, submissionDate: null } };
+                    }),
+                  },
+                }),
+              ),
+            };
+            assert.ok(changedRows > 0, "Exact seeded source observation must be present");
+            assert.deepEqual(
+              next.entries.map((entry, index) => ({
+                ...entry,
+                page: {
+                  ...entry.page,
+                  rows: entry.page.rows.map((row, rowIndex) => ({
+                    ...row,
+                    source: {
+                      ...row.source,
+                      submissionDate: entries[index]?.page.rows[rowIndex]?.source.submissionDate,
+                    },
+                  })),
+                },
+              })),
+              entries,
+              "Only source submission dates change; canonical fields/candidates/provenance stay exact",
+            );
+            const nextRaw = JSON.stringify(next);
+            assert.equal(
+              loadSafeActivity({
+                getItem: () => nextRaw,
+                setItem: () => {
+                  throw new Error("Read-only fixture validation must not write");
+                },
+              }).warning,
+              undefined,
+            );
+            await page.evaluate((raw) => {
+              const key = "safu.safe-activity.v1";
+              localStorage.setItem(key, raw);
+              window.dispatchEvent(new StorageEvent("storage", { key }));
+            }, nextRaw);
+            await page.waitForFunction((hash) => {
+              const row = [...document.querySelectorAll(".overview-pending-row")].find((element) =>
+                element.getAttribute("href")?.endsWith(hash),
+              );
+              return row !== undefined && row.querySelector(".tx-row-meta") === null;
+            }, proposal.safeTxHash);
+            const unknownRow = page.locator(".overview-pending-row");
+            assert.equal(await unknownRow.count(), 1);
+            assert.equal(
+              await unknownRow.getAttribute("href"),
+              `/safes/1/${safe}/transactions/${proposal.safeTxHash}`,
+            );
+            assert.equal(await unknownRow.locator("time, .tx-row-meta").count(), 0);
+            const unknownDescriptionId = await unknownRow.getAttribute("aria-describedby");
+            assert.equal(unknownDescriptionId, quietMetadata[0]?.sourceDescriptionId);
+            const unknownDescription = page.locator(`[id="${unknownDescriptionId}"]`);
+            assert.equal(await unknownDescription.count(), 1);
+            assert.equal(
+              await unknownDescription.textContent(),
+              "0 imported approval candidates; not verified until Review. 0 invalid and 0 unsupported source records omitted.",
+            );
+            assert.equal(
+              await unknownRow.evaluate(
+                (element) =>
+                  element.nextElementSibling?.id === element.getAttribute("aria-describedby"),
+              ),
+              true,
+            );
+            await unknownRow.focus();
+            assert.equal(
+              await unknownRow.evaluate(
+                (element) =>
+                  element === document.activeElement && element.matches(":focus-visible"),
+              ),
+              true,
+            );
+            const unknownBox = await unknownRow.boundingBox();
+            assert.ok(
+              unknownBox &&
+                unknownBox.height >= 44 &&
+                unknownBox.x >= 0 &&
+                unknownBox.x + unknownBox.width <= width + 1,
+            );
+            assert.equal(
+              await page
+                .getByRole("link", { name: /not verified until Review|source records omitted/ })
+                .count(),
+              0,
+            );
+            assert.deepEqual(
+              reads,
+              beforeUnknownReads,
+              "A retained source-date edit adds no API reads",
+            );
+            assert.deepEqual(walletCalls, []);
+            assert.equal(
+              await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+              nextRaw,
+            );
+            assert.deepEqual(errors, []);
+            await page.screenshot({
+              path: `${output}/${engine.name()}-390-quiet-unknown-date.png`,
+              fullPage: true,
+            });
+            evidence.push({
+              engine: engine.name(),
+              scenario: "quiet-unknown-source-date",
+              width,
+              changedSourceObservations: changedRows,
+              sourceDescriptionId: unknownDescriptionId,
+              metaRows: 0,
+              canonicalFieldsPreserved: true,
+              additionalReads: 0,
+              walletCalls,
+              geometry: unknownBox,
             });
             await context.close();
             return;
@@ -1652,6 +1871,7 @@ try {
           }
           assert.deepEqual(errors, []);
           evidence.push({
+            quietMetadata,
             engine: engine.name(),
             nativeMode,
             width,
