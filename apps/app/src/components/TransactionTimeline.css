@@ -169,6 +169,10 @@
 .transaction-timeline-more > summary {
   color: var(--muted);
 }
+.transaction-timeline-note {
+  display: block;
+  margin-bottom: var(--space-2);
+}
 .transaction-timeline > .review-approval-status {
   margin: 0;
   padding: var(--space-3);
