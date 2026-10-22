@@ -1957,9 +1957,9 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
             assert.equal(item.labelLines, 1, "Every existing navigation label stays on one line");
             assert.ok(item.labelLeft >= item.left - 1 && item.labelRight <= item.right + 1);
             assert.ok(item.left >= 0 && item.right <= width);
-            const previous = navGeometry[index - 1];
-            if (previous)
-              assert.ok(item.left >= previous.right, "Navigation targets do not overlap");
+            const precedingNav = navGeometry[index - 1];
+            if (precedingNav)
+              assert.ok(item.left >= precedingNav.right, "Navigation targets do not overlap");
           });
           await page.getByTestId("account-assets-nav").focus();
           await page.keyboard.press(forwardTab);
