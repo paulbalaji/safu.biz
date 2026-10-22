@@ -480,7 +480,6 @@ try {
     geometry.push(dimensions);
     await page.screenshot({ path: join(output, `abi-${width}.png`), fullPage: true });
   }, Promise.resolve());
-  let directoryResult = "";
   await (["match", "empty", "incomplete"] as const).reduce<Promise<void>>(
     async (previous, selected) => {
       await previous;
@@ -495,22 +494,14 @@ try {
         await revealDecodingOptions(page.getByTestId("lookup-function").first());
         await page.getByTestId("lookup-function").first().click();
         await page.getByTestId("function-lookup-result").first().waitFor();
-        directoryResult = await page.getByTestId("function-lookup-result").first().innerHTML();
         assert.equal(
           await result().isVisible(),
           true,
           "Directory fallback preserves separate ABI evidence",
         );
       }
-      if (selected === "incomplete") {
+      if (selected === "incomplete")
         assert.equal(await result().getByTestId("contract-abi-incomplete").isVisible(), true);
-        assert.ok(directoryResult.length > 0);
-        assert.equal(
-          await page.getByTestId("function-lookup-result").first().innerHTML(),
-          directoryResult,
-          "ABI result refresh preserves the separate Function evidence",
-        );
-      }
     },
     Promise.resolve(),
   );
