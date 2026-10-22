@@ -11,10 +11,15 @@ import {
   getAddress,
   numberToHex,
   parseAbi,
+  parseUnits,
   zeroAddress,
   type Hex,
 } from "viem";
-import { summarizeTransaction, summarizeTransactionAnalysis } from "../src/transaction-summary.js";
+import {
+  observedTokenTransferAmount,
+  summarizeTransaction,
+  summarizeTransactionAnalysis,
+} from "../src/transaction-summary.js";
 
 const safe = "0x1111111111111111111111111111111111111111";
 const token = "0x2222222222222222222222222222222222222222";
@@ -65,6 +70,109 @@ function transfer(amount = 1234567890123456789n) {
   return encodeFunctionData({ abi: erc20, functionName: "transfer", args: [recipient, amount] });
 }
 afterEach(() => vi.unstubAllGlobals());
+
+describe("exact observed token transfer quantities", () => {
+  it("retains fractional digits in Review and details while compact summaries stay short", () => {
+    const analysis = analyzeTransaction(proposal(transfer(1500001n)));
+    const tokens = [{ ...metadata, decimals: 6, symbol: "UNIT" }];
+    const before = JSON.stringify({ analysis, tokens });
+    const fetcher = vi.fn(() => {
+      throw new Error("Display must not read metadata or inspect a Safe");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    expect(observedTokenTransferAmount(analysis, tokens)).toBe("1.500001 UNIT");
+    expect(summarizeTransactionAnalysis(analysis, { tokens }).amount).toBe("1.5 UNIT");
+    expect(
+      observedTokenTransferAmount(analyzeTransaction(proposal(transfer(2238455812345n))), tokens),
+    ).toBe("2,238,455.812345 UNIT");
+    expect(JSON.stringify({ analysis, tokens })).toBe(before);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("roundtrips exact uint256 quantities at every supported decimal count", () => {
+    // Deterministic boundary sweep, with a parsing inverse rather than a second formatter.
+    const quantities = [0n, 1n, 9n, 10n, 999n, 1500001n, 9007199254740993n, (1n << 256n) - 1n];
+    for (let decimals = 0; decimals <= 36; decimals += 1) {
+      for (const quantity of quantities) {
+        const analysis = analyzeTransaction(proposal(transfer(quantity)));
+        const displayed = observedTokenTransferAmount(analysis, [{ ...metadata, decimals }]);
+        expect(displayed).toBeDefined();
+        const numeric = displayed?.split(" ")[0] ?? "missing amount";
+        expect(numeric).toMatch(/^\d{1,3}(?:,\d{3})*(?:\.\d+)?$/u);
+        expect(parseUnits(numeric.replaceAll(",", ""), decimals)).toBe(quantity);
+      }
+    }
+  });
+
+  it.each<SafeTokenSnapshot[]>([
+    [],
+    [{ ...metadata, chainId: 1 }],
+    [{ ...metadata, safe: recipient }],
+    [{ ...metadata, token: recipient }],
+    [{ ...metadata, decimals: null }],
+    [{ ...metadata, decimals: -1 }],
+    [{ ...metadata, decimals: 37 }],
+    [{ ...metadata, decimals: 1.5 }],
+    [{ ...metadata, symbol: "bad\u202esymbol" }],
+    [{ ...metadata, blockHash: "0x00" }],
+    [metadata, { ...metadata, decimals: 6 }],
+    [metadata, { ...metadata, symbol: "OTHER" }],
+    Array.from({ length: 33 }, () => metadata),
+  ])("refuses missing, invalid, foreign, conflicting or over-budget metadata", (...tokens) => {
+    expect(
+      observedTokenTransferAmount(analyzeTransaction(proposal(transfer())), tokens),
+    ).toBeUndefined();
+  });
+
+  it("uses unnamed tokens only with scoped decimals and preserves attached native value", () => {
+    const analysis = analyzeTransaction(proposal(transfer(1500001n), "1000000000000000001"));
+    const tokens = [{ ...metadata, decimals: 6, symbol: null }];
+    expect(observedTokenTransferAmount(analysis, tokens)).toBe("1.500001 tokens");
+    expect(analysis.proposal.transaction.value).toBe("1000000000000000001");
+    expect(
+      summarizeTransactionAnalysis(analysis, { tokens, nativeCurrency: currency }).qualifiers,
+    ).toContain("Attached native value: 1 ETH");
+  });
+
+  it("refuses delegatecalls, incomplete calldata, ambiguous candidates and other token actions", () => {
+    const delegated = analyzeTransaction(proposal(transfer(), "1", 1));
+    const malformed = analyzeTransaction(proposal("0xa9059cbb"));
+    const transferAnalysis = analyzeTransaction(proposal(transfer()));
+    const ambiguous = {
+      ...transferAnalysis,
+      explanation: {
+        ...transferAnalysis.explanation,
+        root: {
+          ...transferAnalysis.explanation.root,
+          candidates: [
+            ...transferAnalysis.explanation.root.candidates,
+            ...transferAnalysis.explanation.root.candidates,
+          ],
+        },
+      },
+    };
+    const approve = analyzeTransaction(
+      proposal(
+        encodeFunctionData({
+          abi: erc20,
+          functionName: "approve",
+          args: [recipient, 123n],
+        }),
+      ),
+    );
+    const from = analyzeTransaction(
+      proposal(
+        encodeFunctionData({
+          abi: erc20,
+          functionName: "transferFrom",
+          args: [safe, recipient, 123n],
+        }),
+      ),
+    );
+    for (const analysis of [delegated, malformed, ambiguous, approve, from])
+      expect(observedTokenTransferAmount(analysis, [metadata])).toBeUndefined();
+  });
+});
 
 describe("compact canonical transaction summaries", () => {
   it("keeps retained summaries bound to canonical analysis after caller input changes", () => {

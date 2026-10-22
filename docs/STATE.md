@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #169](https://github.com/paulbalaji/safu.biz/pull/169), `eb04e20f03c8cd52c0f56c4bc8337f3b0c1b42b7`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #169](https://github.com/paulbalaji/safu.biz/pull/169), source `eb04e20f03c8cd52c0f56c4bc8337f3b0c1b42b7`, Worker `8b5d7532-0151-48df-9d0c-c8f8c3c645b2` at 100% traffic. |
+| Main      | [PR #171](https://github.com/paulbalaji/safu.biz/pull/171), `6594cf609542ea74dad4bb39d820cfece2ac036b`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #171](https://github.com/paulbalaji/safu.biz/pull/171), source `6594cf609542ea74dad4bb39d820cfece2ac036b`, Worker `400fbfab-7e78-4cf0-b469-c11df7cd4344` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -43,6 +43,21 @@ failure frames are desktop captures, while unavailable was also reviewed narrow.
 The fixture favicon correction preserves its earlier flawed captures separately.
 Its immutable release repeated the 140 static, three protected, two retained and
 four disabled-route readbacks above. Marketing remained unchanged.
+
+PR #170 separates the latest pending window from retained multisig History
+observations in the v5 browser snapshot. Four complete local UI campaigns produced
+140 captures; independent visual review covered selected affected states, not
+every capture. The local Worker import consumer also passed. These remain
+controlled local evidence, separate from live-account or physical-wallet acceptance.
+
+The merged PR #170 main, `6a498a5`, failed a refresh fixture's indexed logo lookup
+and was never deployed. PR #171 changes only that fixture to inspect the actual image
+nodes atomically, retaining decode, natural-size, request and timeout checks. Its
+whole 42-case refresh campaign passed in both engines; App, Core, Worker and
+marketing outputs matched the qualified PR #170 candidate byte for byte. The
+new PR #171 and exact-main checks passed before deployment. Its immutable release
+repeated the 140 static, three protected, two retained and four disabled-route
+readbacks above, with source bytes unchanged and marketing not redeployed.
 
 PR #168 changes only native-batch qualification tooling: it obtains the Worker's
 actual bound loopback port instead of selecting and releasing a port before
@@ -113,11 +128,17 @@ This is separate from native proposal/confirmation storage. Later successful
 retained reads do not explain earlier HTTP 504 failures; those remain unresolved
 historical availability evidence.
 
-Known gap: replacing a multisig History head can lose a previously observed row
-from the browser History view. Retaining qualified History observations within the
-existing storage limits is in progress. Refresh observes only a bounded recent
-head: an execution burst can leave previously unknown rows undiscovered. Neither
-retention work nor regular refresh establishes complete RTU or account parity.
+Deployed History retention preserves displaced source pages when needed to keep
+the last History observation for an already known canonical hash. History selects
+its newest History observation independently of newer pending data, while original
+source pages remain available. The existing twenty-page, forty-source-row per
+Safe and 2 MiB snapshot limits include these retained observations; the read and
+refresh budgets are unchanged. See [observed History](safe-activity.md#observed-history-and-pagination).
+
+Discovery remains incomplete: refresh observes only a bounded recent head, so an
+execution burst can leave previously unknown rows undiscovered. Retaining known
+observations does not discover missed rows or establish complete RTU or account
+parity.
 
 ## Coordination and compatibility boundaries
 
@@ -136,7 +157,8 @@ empty history. See [native coordination](native-coordination.md) and
 [the compatibility assessment](safe-transaction-service-compatibility.md).
 
 Onchain publication and reconstruction have owned local-chain/browser fixtures;
-no publisher is publicly deployed. Production diagnostics/logs/traces remain off.
+no publisher is publicly deployed. Production diagnostics, observability, logs and
+traces remain off; the unchanged invocation-logging flag is configured true.
 Platform-envelope privacy and actual refusal attribution are not qualified. Local
 functional evidence alone does not qualify native writes, publication or diagnostic
 activation.
@@ -147,8 +169,9 @@ activation.
   routes, dialogs, widths, themes and failures. The
   [route inventory](safe-route-parity/README.md) distinguishes source enumeration,
   partial/gated references and meaningful captures; it does not claim full parity.
-- Finish History observation retention, then separately qualify any additional
-  source-discovery profile against explicit read, latency and capacity budgets.
+- Separately qualify any additional source-discovery profile against explicit
+  read, latency and capacity budgets. Deployed retention does not discover
+  previously unobserved rows.
 - Complete native coordination's maximum-workload, billed runtime/cost, resource,
   disconnect/cancellation, durable two-browser consumer and activation/rollback
   gates. Broader API Kit/REST reads need an actual consumer contract and honest

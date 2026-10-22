@@ -481,12 +481,13 @@ try {
                     .getByTestId("toggle-activity-summary")
                     .getByText("1.5 UNIT", { exact: true })
                     .innerText();
+                  assert.equal(rowAmount, "1.5 UNIT");
                   const toggle = row.getByTestId("toggle-activity-details");
                   await toggle.click();
                   const details = row.getByTestId("activity-calldata-details");
                   const observedAmount = details.getByTestId("explanation-observed-token-amount");
                   await observedAmount.waitFor();
-                  assert.equal(await observedAmount.innerText(), rowAmount);
+                  assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
                   const units = details.locator(".explanation-observed-token-amount > details");
                   const unitsSummary = units.locator(":scope > summary");
                   const rawUnits = units.locator(":scope > code");
@@ -658,6 +659,8 @@ try {
                 );
                 const reviewText = await review.innerText();
                 assert.ok(reviewText.length <= 16_384, "Bounded synthetic Review diagnostic");
+                const presentationStates: { width: number; theme: string; overflow: boolean }[] =
+                  [];
                 const stage = {
                   engine,
                   width,
@@ -677,6 +680,7 @@ try {
                   reviewReads: [...reviewReads],
                   metadataReads: 8,
                   reviewText,
+                  presentationStates,
                   walletCalls: [...reviewWalletCalls],
                   desiredHumanAmountPresent:
                     (await review.getByTestId("explanation-observed-token-amount").count()) === 1,
@@ -748,6 +752,53 @@ try {
                 assert.ok(
                   await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
                 );
+                await transactionData.locator(":scope > summary").click();
+                assert.equal(await transactionData.getAttribute("open"), null);
+                await serial([1280, 320], async (reviewWidth) => {
+                  await page.setViewportSize({ width: reviewWidth, height: 900 });
+                  await serial(["dark", "light"] as const, async (theme) => {
+                    if ((await page.locator("html").getAttribute("data-theme")) !== theme)
+                      await page
+                        .getByRole("button", { name: `Use ${theme} theme`, exact: true })
+                        .click();
+                    await page.waitForFunction(
+                      (expected) => document.documentElement.dataset.theme === expected,
+                      theme,
+                    );
+                    await page.evaluate(
+                      () =>
+                        new Promise<void>((done) =>
+                          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                        ),
+                    );
+                    assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
+                    assert.equal(await rawUnits.isVisible(), false);
+                    const overflow = await page.evaluate(
+                      () => document.documentElement.scrollWidth > innerWidth + 1,
+                    );
+                    assert.equal(overflow, false);
+                    assert.deepEqual(ledger, metadataLedger);
+                    assert.equal(reviewReads.length, 2);
+                    assert.deepEqual(reviewWalletCalls, []);
+                    assert.equal(
+                      await page.getByTestId("proposal-hash").innerText(),
+                      initialProposal.safeTxHash,
+                    );
+                    assert.equal(JSON.stringify(initialProposal), originalProposal);
+                    assert.equal(
+                      await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                      sourceBefore,
+                    );
+                    await page.screenshot({
+                      path: resolve(
+                        output,
+                        `${engine}-${reviewWidth}-${theme}-imported-review.png`,
+                      ),
+                      fullPage: true,
+                    });
+                    presentationStates.push({ width: reviewWidth, theme, overflow });
+                  });
+                });
                 stage.afterAssertionsPassed = true;
               }
               release();
