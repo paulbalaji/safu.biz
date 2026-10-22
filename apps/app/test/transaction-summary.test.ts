@@ -349,6 +349,10 @@ describe("compact canonical transaction summaries", () => {
       title: "Add Safe owner",
       secondary: `Owner: ${recipient} · Threshold: 2`,
       compact: "Owner: 0x3333…3333 · Threshold: 2",
+      fields: [
+        { label: "Owner", address: recipient },
+        { label: "Threshold", value: "2" },
+      ],
     },
     {
       name: "removeOwner",
@@ -360,6 +364,10 @@ describe("compact canonical transaction summaries", () => {
       title: "Remove Safe owner",
       secondary: `Owner: ${recipient} · Threshold: 1`,
       compact: "Owner: 0x3333…3333 · Threshold: 1",
+      fields: [
+        { label: "Owner", address: recipient },
+        { label: "Threshold", value: "1" },
+      ],
     },
     {
       name: "swapOwner",
@@ -371,6 +379,10 @@ describe("compact canonical transaction summaries", () => {
       title: "Replace Safe owner",
       secondary: `Owner to replace: ${safe} · New owner: ${recipient}`,
       compact: "Owner to replace: 0x1111…1111 · New owner: 0x3333…3333",
+      fields: [
+        { label: "Owner to replace", address: safe },
+        { label: "New owner", address: recipient },
+      ],
     },
     {
       name: "disableModule",
@@ -382,10 +394,11 @@ describe("compact canonical transaction summaries", () => {
       title: "Disable Safe module",
       secondary: `Module: ${recipient}`,
       compact: "Module: 0x3333…3333",
+      fields: [{ label: "Module", address: recipient }],
     },
   ])(
     "summarizes $name from canonical semantic arguments without changing evidence",
-    ({ data, name, title, secondary, compact }) => {
+    ({ data, name, title, secondary, compact, fields }) => {
       const input = proposal(data, "1");
       const analysis = analyzeTransaction(input);
       const before = JSON.stringify(analysis);
@@ -394,6 +407,7 @@ describe("compact canonical transaction summaries", () => {
         title,
         secondary,
         secondaryCompact: compact,
+        secondaryFields: fields,
         status: "candidate",
         amount: "1 native base units",
         target: token,
@@ -423,6 +437,7 @@ describe("compact canonical transaction summaries", () => {
       const delegated = summarizeTransaction(proposal(data, "1", 1));
       expect(delegated.title).toBe("Delegatecall");
       expect(delegated.secondaryCompact).toBeUndefined();
+      expect(delegated.secondaryFields).toBeUndefined();
       expect(delegated.qualifiers).toContain("Runs target code in the Safe's context");
     },
   );

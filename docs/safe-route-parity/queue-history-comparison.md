@@ -197,6 +197,38 @@ device accessibility, signing, execution or hosted production behavior. The
 **26 page and 13 workflow cards without upstream screenshot references remain
 unchanged**.
 
+## Mixed History qualification (22 October 2026)
+
+Built candidate `54cdaba41ff4dd2bcdb0e06fe9855c9301ad2db7` passed the mixed
+History campaign in Chromium (13.243 seconds) and WebKit (13.395 seconds).
+Each covered four populated widths (1164, 1280, 390 and 320), both themes and
+exact 800/801 and 440/441 content-width boundaries, producing twenty screenshots.
+Incoming transfers, token sends, contract failures and owner changes share the
+same alignment. Saved labels can shorten visually; accessible descriptions and
+expanded details retain their full names and addresses. Quantities and units,
+unknown compact addresses and all original signed fields remain available.
+
+All eight mobile engine/theme cases required actual keyboard focus and an
+unobscured disclosure before a bounded scroll and real open/close clicks.
+Each engine made forty-four setup requests, with zero signing-Review detail
+reads, wallet calls, unexpected external requests, page errors or retained-source
+mutations. Earlier layout failures, incorrect fixture assumptions and the initial
+WebKit focus diagnostic remain preserved. The scroll helper's earlier occlusion
+did not reproduce with actual keyboard focus or user scrolling.
+
+The unchanged full Chromium campaign passed on preceding candidate `f2e4299` in
+128.328 seconds, producing forty-one screenshots and forty-eight measurements.
+Its campaign body and built App bytes match the final candidate. The report
+records 358 ordinary requests, twenty-one separately bounded Review detail reads
+and one token setup read. Fresh source recovery retained the original proposal
+and stored capture. All three owned runs exited naturally, left no process group
+and preserved source/output bytes. Independent review checked their artifacts and
+actual rendering.
+
+These are local synthetic results. Fresh hosted Safe captures were unavailable;
+the twenty-six page and thirteen workflow reference gaps remain. Complete route
+parity, physical-device behavior and production delivery remain separate gates.
+
 [safu-list]: https://github.com/paulbalaji/safu.biz/blob/e757f66ed8cddfb1d6af89add05493427ea7be4a/apps/app/src/components/SafeActivity.tsx
 [safu-css]: https://github.com/paulbalaji/safu.biz/blob/e757f66ed8cddfb1d6af89add05493427ea7be4a/apps/app/src/components/SafeActivity.css
 [safu-details]: https://github.com/paulbalaji/safu.biz/blob/e757f66ed8cddfb1d6af89add05493427ea7be4a/apps/app/src/components/SafeActivityDetails.tsx

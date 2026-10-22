@@ -121,8 +121,17 @@ describe("Safe activity account layouts", () => {
       expect(html).toContain(
         `id="${approvalsId}">0 imported approval candidates; not verified until Review.`,
       );
+      expect(html).toContain(`class="safe-activity-target" title="Owner: ${owner} · Threshold: 2"`);
+      const roleGroups = html.match(
+        /<span class="safe-activity-secondary-fields" aria-hidden="true">([\s\S]*?)<span class="sr-only"/,
+      )?.[1];
+      expect(roleGroups).toBeDefined();
+      expect(roleGroups?.match(/class="safe-activity-secondary-field"/g)).toHaveLength(2);
+      expect(roleGroups).toContain("<span>Owner:</span>");
+      expect(roleGroups).toContain("<code>0x3333…3333</code>");
+      expect(roleGroups).toContain("<span>Threshold:</span> <span>2</span>");
       expect(html).toContain(
-        `<span class="safe-activity-target" title="Owner: ${owner} · Threshold: 2"><span aria-hidden="true">Owner: 0x3333…3333 · Threshold: 2</span><span class="sr-only" id="${summaryId}">Owner: ${owner} · Threshold: 2</span></span>`,
+        `<span class="sr-only" id="${summaryId}">Owner: ${owner} · Threshold: 2</span>`,
       );
       expect(html).not.toContain("prevOwner:");
       expect(html).toContain("0 approval candidates");

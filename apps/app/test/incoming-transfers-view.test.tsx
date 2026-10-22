@@ -390,7 +390,7 @@ describe("unified received History summary", () => {
     );
     expect(known).toContain('src="/logos/tokens/hyper-ethereum.svg"');
     expect(known).not.toContain('src="/logos/tokens/dai.svg"');
-    expect(known).toContain(`Sender <code>${sender}</code>`);
+    expect(known).toContain(`data-testid="incoming-transfer-full-sender"><code>${sender}</code>`);
     expect(known).toContain(`Recipient <code>${safe}</code>`);
     expect(known).toContain("Exact raw value");
     const otherChain = renderToStaticMarkup(

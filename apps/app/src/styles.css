@@ -1633,7 +1633,7 @@ summary {
 .step-label {
   display: flex;
   gap: 21px;
-  font: var(--text-2xs) var(--mono);
+  font: var(--text-2xs) var(--sans);
   letter-spacing: 0.1px;
   color: var(--text-step);
   margin-bottom: 24px;
@@ -1672,7 +1672,8 @@ summary {
   width: 0;
   border: 0;
   background: none;
-  font: 27px var(--mono);
+  font: 27px var(--sans);
+  font-variant-numeric: tabular-nums lining-nums;
   padding: 15px 13px;
   min-width: 0;
 }

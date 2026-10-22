@@ -32,10 +32,17 @@ variants with current EOA signing scope. OpenZeppelin is explicitly under evalua
 no contract or product version is shipped yet. This is compatibility information,
 not a repository progress feed.
 
-The account illustration uses a 6px avatar corner. Marketing Worker
-`f3ef6a5b-c47a-4f70-b79a-8e265e558a43` serves this presentation change at 100%.
-Final live verification matched all nine served files across both origins through
-18 GETs, including all four routes, exact stylesheet bytes, MIME and security
-headers. The static site still has zero client scripts. Broader rendered/device
-behavior remains separately qualified; the root worklist tracks cache-policy
-measurement after observing the platform's combined header rules.
+PR #159 merged the App-aligned typography, restrained palette and simpler review
+example. Local Chromium/WebKit rendering passed all four routes at 1280/390 px,
+including keyboard focus, 44 px navigation targets, font loading and overflow
+checks. These static captures remain separate from hosted interaction/device proof.
+
+PR #160/#163 aligned panels, controls and the account illustration to 4 px corners,
+with 3 px chips. The PR #163 release `e757f66` passed all sixteen PR/exact-main
+checks and deployed marketing Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%.
+Both origins matched its thirteen served files through 26 exact-byte GETs,
+including all four routes; the fourteen-file build also contains deployment-only
+header metadata. PR #165's App-only release `557df6b` verified those same marketing
+bytes again, without another site deployment. The static site still has zero
+client scripts. Broader hosted interaction/device behavior and cold/warm asset
+cache measurement remain open in the root worklist.

@@ -1452,9 +1452,15 @@ async function runEnrichmentViewport(width: number) {
   assert.equal(await ownerRow.locator(".safe-activity-kind").innerText(), "Replace Safe owner");
   const ownerSummary = ownerRow.locator(".safe-activity-target");
   const ownerDescription = `Owner to replace: ${owner} · New owner: ${recipient}`;
-  assert.equal(
-    await ownerSummary.locator('[aria-hidden="true"]').innerText(),
-    "Owner to replace: 0x5555…5555 · New owner: 0x4444…4444",
+  const ownerFields = ownerSummary.locator(".safe-activity-secondary-field");
+  assert.equal(await ownerFields.count(), 2);
+  assert.deepEqual(await ownerFields.locator(":scope > span:first-child").allTextContents(), [
+    "Owner to replace:",
+    "New owner:",
+  ]);
+  assert.deepEqual(
+    await ownerFields.locator(":scope > .address-identity > code").allTextContents(),
+    ["0x5555…5555", "0x4444…4444"],
   );
   assert.equal(await ownerSummary.getAttribute("title"), ownerDescription);
   const ownerSummaryLink = ownerRow.getByTestId("toggle-activity-summary");

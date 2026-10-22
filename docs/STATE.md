@@ -1,5 +1,15 @@
 # Implementation state
 
+The next History presentation candidate aligns incoming and multisig rows, keeps
+compact addresses whole, and shortens long saved labels while retaining full
+identities in accessible descriptions and expanded details. Local Chromium and
+WebKit each passed four populated widths, both themes and the 440/441 and 800/801
+content-width boundaries: forty screenshots total, with real keyboard focus,
+scrolling and disclosure clicks. The unchanged full Chromium activity campaign
+also passed. Independent visual and artifact review passed; earlier layout and
+fixture failures remain preserved. Local rendering checks remain separate from
+release and live-account proof. See the [qualification scope](safe-route-parity/queue-history-comparison.md#mixed-history-qualification-22-october-2026).
+
 Selected-account synchronization is implemented. Foreground Overview and transaction
 lists refresh pending and multisig History heads sequentially, sixty seconds after
 a settled cycle; selected History also refreshes its separate recent incoming
@@ -30,8 +40,20 @@ available. A controlled before/after comparison covers four widths; final local
 activity and canonical-route fixtures passed with zero wallet or external browser
 requests. The deeper queued-row case recovered two fresh compatible signatures
 from a retained one-signature snapshot without changing storage. These are local
-synthetic results, not live account or physical-wallet proof. Exact-head CI and
-deployment remain separate gates. See the [comparison scope](safe-route-parity/queue-history-comparison.md).
+synthetic results, not live account or physical-wallet proof. See the
+[comparison scope](safe-route-parity/queue-history-comparison.md).
+
+[PR #165](https://github.com/paulbalaji/safu.biz/pull/165) passed all sixteen checks
+on both the PR and merged main `557df6b5ab8bea1be644cfc687283aaaf087f883`
+(tree `2dd9c3380c0548429e2c6119ad93ddfa4c3f1472`). The clean prebuilt App deployed
+as Worker `04de3337-bdb5-4198-a32a-8ff4f1113cdf` at 100% traffic. All 140 public
+asset GETs matched its 57 App files and the unchanged marketing build across each
+site's two origins. Protected readback preserved the 250 ms CPU limit, all three storage namespace
+identities and disabled native/compatibility/diagnostic configuration. Two retained
+GETs preserved the original capture bytes and observation; four native/compatibility
+GETs retained their disabled responses. One new detail-endpoint GET returned the
+exact original proposal with one source candidate. That read does not establish
+current owners, quorum, signing, execution or whole-account completeness.
 
 This document tracks the current source, supported behavior, and remaining
 verification gates. It does not attest a deployed public-chain account.
@@ -162,7 +184,7 @@ establish their original cause. These checks qualify installed rendering with
 synthetic APIs, not real-provider completeness, production Contacts data, signing,
 execution or full route parity.
 
-The marketing candidate now uses the App's typography and restrained palette,
+The marketing refresh uses the App's typography and restrained palette,
 keeping simple code-native examples and planned-publication boundaries. Full
 build/check passed. Root-executed local static rendering passed all four routes
 at 1280/390 px in Chromium/WebKit: sixteen full-page captures in 4.854 seconds,
@@ -170,9 +192,19 @@ at 1280/390 px in Chromium/WebKit: sixteen full-page captures in 4.854 seconds,
 screenshot diagnostics were recorded separately; all other errors remained fatal.
 Fonts, native keyboard focus, 44 px navigation targets and overflow checks passed;
 representative desktop/mobile captures from every route were reviewed. The
-same-tree rebase preserved all source and fourteen dist files. This is local
-light-theme marketing evidence; CI, merge, deployment and live asset readback
-remain open.
+same-tree rebase preserved all source and fourteen dist files. This remains local
+light-theme rendering evidence, separate from device and hosted interaction proof.
+
+[PR #159](https://github.com/paulbalaji/safu.biz/pull/159) merged the refresh as
+`f2090cbd7129aa8a80e0b017efe906dac0fc4b7e`. The later PR #160/#163 corner changes
+use 4 px panels/controls and 3 px chips, including the account illustration.
+After all sixteen PR/exact-main checks passed, the PR #163 release
+`e757f66ed8cddfb1d6af89add05493427ea7be4a` deployed marketing Worker
+`9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%. Its thirteen served files matched
+across both origins through 26 exact-byte GETs; the fourteenth build file is
+deployment-only header metadata. PR #165 deployed only the App and verified those
+same marketing bytes again. The refresh is shipped; the separate cold/warm cache
+measurement and broader device/interaction qualification remain open.
 
 The preceding verified App-only rollout includes
 [PR #153](https://github.com/paulbalaji/safu.biz/pull/153): main

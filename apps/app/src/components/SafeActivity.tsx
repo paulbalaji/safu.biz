@@ -1353,7 +1353,7 @@ function ScopedSafeActivity({
                         >
                           {counterparty ? (
                             <>
-                              <span aria-hidden="true">
+                              <span className="safe-activity-counterparty" aria-hidden="true">
                                 {counterparty.role === "recipient"
                                   ? "To"
                                   : transactionCounterpartyLabel(counterparty)}{" "}
@@ -1385,6 +1385,37 @@ function ScopedSafeActivity({
                                   address={row.proposal.transaction.to}
                                   compact
                                 />
+                              </span>
+                            </>
+                          ) : summary?.secondaryFields && layout === "transactions" ? (
+                            <>
+                              <span className="safe-activity-secondary-fields" aria-hidden="true">
+                                {summary.secondaryFields.map((field) => (
+                                  <span className="safe-activity-secondary-field" key={field.label}>
+                                    <span>{field.label}:</span>{" "}
+                                    {"address" in field ? (
+                                      <AddressIdentity
+                                        chainId={scope.chainId}
+                                        address={field.address}
+                                        compact
+                                      />
+                                    ) : (
+                                      <span>{field.value}</span>
+                                    )}
+                                  </span>
+                                ))}
+                              </span>
+                              <span className="sr-only" id={`${detailsId}-summary`}>
+                                {summary.secondary}
+                                {summary.secondaryFields.map((field) => {
+                                  const contact =
+                                    "address" in field
+                                      ? contactBook.resolve(scope.chainId, field.address)
+                                      : undefined;
+                                  return contact
+                                    ? ` · ${field.label} saved contact: ${contact.name}`
+                                    : undefined;
+                                })}
                               </span>
                             </>
                           ) : summary?.secondaryCompact &&
