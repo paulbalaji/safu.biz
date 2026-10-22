@@ -6106,6 +6106,17 @@ export function App() {
                           </dd>
                         </div>
                       </dl>
+                      <SafeGovernance
+                        state={accountSafe}
+                        networkName={selectedChain?.name}
+                        connectedOwner={wallet?.account}
+                        disabled={busy || walletBusy}
+                        onReview={reviewGovernanceChange}
+                      />
+                      <p className="field-note">
+                        Owners, threshold and nonce checked at block {accountSafe.blockNumber}. Safu
+                        rechecks them before signing and execution.
+                      </p>
                       <SettingsExtensions
                         reference={{
                           chainId: accountSafe.chainId,
@@ -6123,17 +6134,6 @@ export function App() {
                           !safePickerOpen
                         }
                       />
-                      <SafeGovernance
-                        state={accountSafe}
-                        networkName={selectedChain?.name}
-                        connectedOwner={wallet?.account}
-                        disabled={busy || walletBusy}
-                        onReview={reviewGovernanceChange}
-                      />
-                      <p className="field-note">
-                        Owners, threshold and nonce checked at block {accountSafe.blockNumber}. Safu
-                        rechecks them before signing and execution.
-                      </p>
                     </section>
                     {activeId && (
                       <details className="disclosure advanced-actions">

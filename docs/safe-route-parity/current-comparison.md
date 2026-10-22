@@ -106,17 +106,20 @@ picture.
 | ----------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/transactions/history` | Loaded chronological rows, closed and with one actual row expanded, at both widths: four frames. | The expanded contract-call row shows recipient/token identity, data bytes and an audit log with Created, two Signed entries and Executed. This is visible hosted evidence, not independent verification of signatures, quorum or execution. Nested Transaction details, Show more and audit controls were not operated. |
 | `/balances`             | Assets Tokens table on desktop and an asset card at narrow width: two frames.                    | The table shows Asset, Price, Balance, Weight, Value and Actions; the narrow card presents token identity, amount and value. Send/Swap were not used. The observed values do not establish onchain balances, price accuracy, valuation or a complete holdings inventory.                                                |
+| `/settings/setup`       | Populated Setup at both widths: two frames.                                                      | Nonce, contract version, members and required confirmations are visible. Edit, Manage owners, export, update and other Settings tabs were not operated. Indexed displays do not establish the current onchain owner set, quorum or contract state.                                                                      |
 
 Broken token logos remain visible. A blockchain-connection error toast appears in
 the narrow History frames and expanded desktop History frame. The Assets table
 also retains an unexplained trailing blank panel. These are limitations of the
 actual references; the captures were not repaired or substituted. The narrow
 Assets layout was confirmed from its actual card and DOM, even though the
-capture helper's table-only detector did not recognize that layout.
+capture helper's table-only detector did not recognize that layout. At narrow
+width, the hosted Setup spending-limit illustrations crowd their accompanying
+text; that layout limitation is retained as observed.
 
-These six frames add genuine hosted layout and read-only disclosure references.
+These eight frames add genuine hosted layout and read-only disclosure references.
 They do not establish matched Safu/Safe transaction parity, complete History or
-Assets coverage, filters, pagination, export, Send again, wallet behavior or a full
+Assets or Settings coverage, filters, pagination, export, Send again, wallet behavior or a full
 workflow. The frozen **26 page / 13 workflow** missing-reference counts below are
 unchanged; revising individual cards requires a separate scoped inventory review.
 Images and private qualification receipts remain outside this repository.

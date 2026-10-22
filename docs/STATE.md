@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #186](https://github.com/paulbalaji/safu.biz/pull/186), `744e63cff70648e5d82d017b3b6aaf58f38b5203`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #186](https://github.com/paulbalaji/safu.biz/pull/186), source `744e63cff70648e5d82d017b3b6aaf58f38b5203`, Worker `fb7504c2-ecc3-4109-bb05-f722db9f868d` at 100% traffic. |
+| Main      | [PR #187](https://github.com/paulbalaji/safu.biz/pull/187), `ea18d587a99e3f568bdbedce9bc5d1b9a379e426`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #187](https://github.com/paulbalaji/safu.biz/pull/187), source `ea18d587a99e3f568bdbedce9bc5d1b9a379e426`, Worker `3353c7ab-78ee-49d7-a97e-4479e780a79b` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -55,6 +55,16 @@ origins and the same three protected, two unchanged retained and four disabled-r
 checks before and after deployment. Original retained bytes and expiry were
 preserved; marketing assets were unchanged. Physical-wallet and complete workflow
 acceptance remain separate.
+
+PR #187 gives Overview pending rows border-only hover and focus while preserving
+keyboard outlines. Routine completed idle refresh text stays available to assistive
+technology; progress, failure and retention notices remain visible. Required checks,
+build and the full two-engine Overview campaign passed: 58 contexts, 60 state
+records and 66 captures. Independent review covered all artifact hashes and selected
+images. All sixteen PR and sixteen distinct main checks passed. The immutable App
+release passed all 140 exact-byte asset reads and the same before-and-after protected,
+retained and disabled-route checks. Retained bytes and expiry were preserved;
+marketing assets were unchanged.
 
 PR #167 aligned narrow activity controls, kept exact native Review quantities
 legible, preserved Source disclosure state and removed the misleading multisig-only
