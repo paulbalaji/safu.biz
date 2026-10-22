@@ -30,6 +30,9 @@
   justify-self: start;
   min-height: var(--target);
 }
+.safe-builder-import-tools:not([open]) > :not(summary) {
+  display: none;
+}
 .safe-builder-import :is(.safe-builder-import-tools, .safe-builder-paste) > summary {
   min-height: var(--target);
   border-radius: var(--radius-control);
