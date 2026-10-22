@@ -5033,7 +5033,11 @@ export function App() {
             <ActivityStorageRepair raw={activityUnreadable.raw} onReset={resetActivity} />
           )}
           {activityRecoveryPage && activityProtected && (
-            <section className="message" role="status" data-testid="activity-recovery">
+            <section
+              className="message activity-recovery"
+              role="status"
+              data-testid="activity-recovery"
+            >
               <p>
                 {activityWarning} The retained source observations belong to Safe{" "}
                 <code>{activityRecoveryPage.safe}</code> on{" "}

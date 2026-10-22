@@ -630,6 +630,22 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
             await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
             false,
           );
+          if (mode === "deadline") {
+            const [downloadBox, discardBox] = await Promise.all([
+              tab.getByTestId("download-activity-recovery").boundingBox(),
+              tab.getByTestId("discard-activity-recovery").boundingBox(),
+            ]);
+            assert.ok(downloadBox && discardBox, "Both recovery actions are visible");
+            for (const box of [downloadBox, discardBox]) {
+              assert.ok(box.width >= 44 && box.height >= 44, "Recovery targets are at least 44px");
+              assert.ok(box.x >= 0 && box.x + box.width <= width, "Recovery actions fit the view");
+            }
+            assert.ok(
+              discardBox.x >= downloadBox.x + downloadBox.width + 8 ||
+                discardBox.y >= downloadBox.y + downloadBox.height + 8,
+              "Recovery actions remain separated when they wrap",
+            );
+          }
           if (screenshots)
             await tab.screenshot({
               path: resolve(screenshots, `history-discovery-${engine}-${mode}-${width}.png`),

@@ -2010,6 +2010,22 @@ summary {
   line-height: var(--leading-normal);
   margin: 0 0 20px;
 }
+.activity-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.activity-recovery > p {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.activity-recovery > .text-button {
+  min-width: var(--target);
+  min-height: var(--target);
+  padding-inline: var(--space-2);
+}
 .message.error,
 .message.error-message {
   border-color: var(--border-danger);
