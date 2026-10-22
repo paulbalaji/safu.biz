@@ -376,6 +376,65 @@ describe("bounded History observations", () => {
     ).toEqual(pending);
   });
 
+  it("resolves a cold canonical hash to newer History instead of reopening its older pending copy", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    let result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+    const pending = observed("pending", [8, 7]);
+    result = await saveSafeActivityPage(result.accounts, pending, mutation(storage));
+    const source = observed("history", [8, 7], freshAt);
+    const history = {
+      ...source,
+      rows: source.rows.map((record) => ({
+        ...record,
+        source: { ...record.source, isSuccessful: true },
+      })),
+    };
+    result = await saveSafeActivityPage(result.accounts, history, refresh(storage));
+    const selected = history.rows[0];
+    if (!selected) throw new Error("Missing History fixture");
+    const route = parseRoute(
+      buildRoute(safeRoute(scope, "transactions", "history", selected.proposal.safeTxHash)),
+    );
+    if (route.kind !== "account") throw new Error("Missing canonical account route");
+    expect(route.transactionKind).toBe("pending");
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        scope={scope}
+        account={result.accounts[0]}
+        selectedKind={route.transactionKind}
+        selectedHash={route.hash}
+        layout="transactions"
+        currency={{ chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
+        busy={false}
+        paused
+        onReview={() => {}}
+        onSendAgain={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html.match(/data-testid="safe-activity-row"/g)).toHaveLength(1);
+    expect(html.match(/<section[^>]*data-testid="safe-activity-pending"[^>]*>/)?.[0]).toContain(
+      'hidden=""',
+    );
+    expect(html.match(/<section[^>]*data-testid="safe-activity-history"[^>]*>/)?.[0]).not.toContain(
+      'hidden=""',
+    );
+    expect(html).toContain("Source reports success.");
+    expect(html).toContain("Send again");
+    expect(html).not.toContain('data-testid="open-imported-proposal"');
+    expect(
+      result.accounts[0]?.entries.find((entry) => entry.page.kind === "pending")?.page,
+    ).toEqual(pending);
+    expect(
+      safeActivityRows(result.accounts[0]).find(
+        (item) => item.row.proposal.safeTxHash === route.hash,
+      )?.page,
+    ).toEqual(history);
+  });
+
   it.each([
     ["pending retained", { role: "retained-history", page: observed("pending", [8, 7]) }],
     ["pending head", { role: "latest-history-head", page: observed("pending", [8, 7]) }],

@@ -364,10 +364,12 @@ function ScopedSafeActivity({
   }, [current, localPage]);
   const displayed = useMemo(() => {
     if (selectedHash) {
-      const preferred = safeActivityRows(current, localPage, selectedKind);
-      if (preferred.some(({ row }) => row.proposal.safeTxHash === selectedHash)) return preferred;
-      // Canonical hash URLs omit category. Recover their actual retained source if the default
-      // Queue category has no observation, without showing two conflicting detail surfaces.
+      if (selectedKind === "history") {
+        const history = safeActivityRows(current, localPage, "history");
+        if (history.some(({ row }) => row.proposal.safeTxHash === selectedHash)) return history;
+      }
+      // Canonical hash URLs omit category and parse as pending. Preserve the latest global
+      // observation for that default instead of reopening an older pending copy of History.
       const fallback = safeActivityRows(current, localPage).find(
         ({ row }) => row.proposal.safeTxHash === selectedHash,
       );
