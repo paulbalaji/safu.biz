@@ -414,6 +414,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run app:safe-activity (WebKit)
         run: SAFU_ACTIVITY_BROWSER=webkit SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity-webkit" pnpm app:safe-activity
+      - name: Check mixed History rhythm and disclosures (WebKit)
+        run: SAFU_ACTIVITY_MIXED_HISTORY=1 SAFU_ACTIVITY_BROWSER=webkit SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-mixed-history-webkit" pnpm app:safe-activity
       - name: Format visible transaction amounts using bounded token observations
         run: SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-queue-token-metadata" pnpm app:queue-token-metadata
       - name: Run app:safe-import-worker
@@ -459,6 +461,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run app:safe-activity
         run: SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-safe-activity" pnpm app:safe-activity
+      - name: Check mixed History rhythm and disclosures
+        run: SAFU_ACTIVITY_MIXED_HISTORY=1 SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-mixed-history" pnpm app:safe-activity
       - name: Check guided owner and threshold changes, refusals and readback races
         run: SAFU_GOVERNANCE_SCREENSHOTS="$RUNNER_TEMP/safu-governance" pnpm app:safe-governance
       - name: Run app:quorum-actions

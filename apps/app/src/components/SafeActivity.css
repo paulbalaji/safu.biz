@@ -133,7 +133,6 @@
 }
 .safe-activity-details-toggle:hover {
   color: var(--ink);
-  background: var(--surface-highlight);
 }
 .safe-activity-details-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
@@ -345,7 +344,6 @@
 }
 @media (hover: hover) {
   .safe-activity-transactions .safe-activity-list > li:hover {
-    background: var(--surface-popup);
     border-color: var(--border-muted);
   }
 }
@@ -391,6 +389,60 @@
   white-space: nowrap;
   font-family: var(--sans);
 }
+.safe-activity-transactions .safe-activity-counterparty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+.safe-activity-transactions .safe-activity-counterparty > .address-identity {
+  flex: 1 1 0;
+}
+.safe-activity-transactions .safe-activity-target .address-identity.contact-match,
+.safe-activity-transactions .incoming-transfer-from > .address-identity.contact-match {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.safe-activity-transactions .safe-activity-target .address-identity.contact-match > strong,
+.safe-activity-transactions .incoming-transfer-from > .address-identity.contact-match > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.safe-activity-transactions .safe-activity-target .contact-provenance,
+.safe-activity-transactions .incoming-transfer-from .contact-provenance {
+  flex-shrink: 0;
+  font-family: var(--sans);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.safe-activity-transactions .safe-activity-target .address-identity.contact-match > code,
+.safe-activity-transactions .incoming-transfer-from > .address-identity.contact-match > code {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.safe-activity-secondary-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.safe-activity-secondary-field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.safe-activity-transactions .safe-activity-secondary-field > .address-identity.contact-match {
+  max-width: min(100%, 28ch);
+}
 .safe-activity-transactions .safe-activity-value {
   grid-column: 2;
   grid-row: 1 / span 2;
@@ -403,6 +455,9 @@
 .safe-activity-transactions .safe-activity-value > span:last-child {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.safe-activity-transactions [data-has-amount="false"] > .safe-activity-value {
+  display: none;
 }
 .safe-activity-transactions .safe-activity-row-meta {
   display: grid;
@@ -472,7 +527,7 @@
 }
 /* Incoming rows share chronological placement, not the proposal action grid. */
 .safe-activity-transactions .safe-activity-list > li.incoming-transfer-record {
-  display: block;
+  grid-template-columns: minmax(0, 1fr);
   padding-block: 0;
 }
 .safe-activity-transactions .safe-activity-page-actions:empty {
@@ -591,10 +646,16 @@
 .safe-activity-transactions .safe-activity-target {
   padding-left: 24px;
 }
+@container (min-width: 441px) {
+  .safe-activity-transactions [data-has-amount="false"] > .safe-activity-kind,
+  .safe-activity-transactions [data-has-amount="false"] > .safe-activity-target {
+    grid-column: 1 / span 2;
+  }
+}
 @container (max-width: 800px) {
   .safe-activity-transactions .safe-activity-summary-toggle,
   .safe-activity-transactions [data-kind="history"] .safe-activity-summary-toggle {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
   }
   .safe-activity-transactions .safe-activity-row-meta {
     display: flex;
@@ -646,9 +707,6 @@
     grid-row: 3;
     justify-self: start;
     text-align: left;
-  }
-  .safe-activity-transactions [data-has-amount="false"] > .safe-activity-value {
-    display: none;
   }
   .safe-activity-transactions .safe-activity-row-meta {
     grid-column: 1;

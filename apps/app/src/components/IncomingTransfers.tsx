@@ -139,7 +139,10 @@ export function IncomingTransferRow({
   const self = row.from === scope.safe;
   const senderIdentity = (
     <span className="incoming-transfer-from">
-      <span>{self ? "Self-transfer" : "Received from"}</span>
+      <span>
+        {layout === "transactions" && <Icon name="arrowDown" size={16} />}
+        {self ? "Self-transfer" : "Received from"}
+      </span>
       <AddressIdentity
         chainId={scope.chainId}
         address={row.from}
@@ -152,11 +155,6 @@ export function IncomingTransferRow({
     <li className="incoming-transfer-record" data-testid="incoming-transfer-row">
       <details className="incoming-transfer-details" ref={details} open={selected || undefined}>
         <summary className="incoming-transfer-summary">
-          {layout === "transactions" && (
-            <span className="incoming-transfer-direction" aria-hidden="true">
-              <Icon name="arrowDown" size={18} />
-            </span>
-          )}
           {layout === "transactions" && senderIdentity}
           <strong className="incoming-transfer-amount">
             {reference.success ? (
@@ -198,7 +196,16 @@ export function IncomingTransferRow({
           Source-reported execution: <time dateTime={row.executionDate}>{row.executionDate}</time>
         </p>
         <p>
-          Sender <code>{row.from}</code>
+          Sender{" "}
+          {layout === "transactions" ? (
+            <AddressIdentity
+              chainId={scope.chainId}
+              address={row.from}
+              testId="incoming-transfer-full-sender"
+            />
+          ) : (
+            <code>{row.from}</code>
+          )}
         </p>
         <p>
           Recipient <code>{row.to}</code>

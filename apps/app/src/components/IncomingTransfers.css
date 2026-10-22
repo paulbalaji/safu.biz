@@ -52,9 +52,6 @@
 .incoming-transfer-summary::-webkit-details-marker {
   display: none;
 }
-.incoming-transfer-record .incoming-transfer-summary:hover {
-  background: var(--surface-hover);
-}
 .incoming-transfer-summary > strong {
   min-width: 0;
   color: var(--ink);
@@ -184,17 +181,10 @@
 /* Unified History uses the same nonce/direction, meaning, amount, time and toggle
    tracks. Standalone incoming lists retain their dated amount-first summary. */
 .safe-activity-transactions .incoming-transfer-summary {
-  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.8fr) 108px var(--target);
-  min-height: 72px;
+  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.85fr) 108px var(--target);
+  min-height: 70px;
   margin-inline: 0;
   padding: 0;
-}
-.safe-activity-transactions .incoming-transfer-direction {
-  display: flex;
-  align-items: center;
-  min-height: var(--target);
-  grid-column: 1;
-  grid-row: 1;
 }
 .safe-activity-transactions .incoming-transfer-from {
   display: grid;
@@ -204,9 +194,15 @@
   gap: 2px;
 }
 .safe-activity-transactions .incoming-transfer-from > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 500;
+}
+.safe-activity-transactions .incoming-transfer-from > .address-identity {
+  padding-left: 24px;
 }
 .safe-activity-transactions .incoming-transfer-summary > strong {
   grid-column: 3;
@@ -235,13 +231,12 @@
 }
 @container (max-width: 800px) {
   .safe-activity-transactions .incoming-transfer-summary {
-    grid-template-columns: 56px minmax(0, 1fr) minmax(0, 0.7fr) var(--target);
+    grid-template-columns: 56px minmax(0, 1fr) fit-content(50%) var(--target);
   }
   .safe-activity-transactions .incoming-transfer-summary > time {
     grid-column: 2;
     grid-row: 2;
   }
-  .safe-activity-transactions .incoming-transfer-direction,
   .safe-activity-transactions .incoming-transfer-summary > strong {
     grid-row: 1 / span 2;
   }
@@ -253,10 +248,10 @@
 @container (max-width: 440px) {
   .safe-activity-transactions .incoming-transfer-summary {
     grid-template-columns: 44px minmax(0, 1fr) var(--target);
+    column-gap: var(--space-2);
   }
-  .safe-activity-transactions .incoming-transfer-direction {
-    grid-row: 1 / span 3;
-    align-self: start;
+  .safe-activity-transactions .incoming-transfer-from > .address-identity {
+    padding-left: 0;
   }
   .safe-activity-transactions .incoming-transfer-summary > strong {
     grid-column: 2;

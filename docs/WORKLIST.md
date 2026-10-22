@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-21. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-22. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -72,12 +72,29 @@ Existing pending items keep their scope.
       managed Node 24's exact patch level remains unknown. The original concurrent
       local timeout remains preserved. Activation, privacy and cost gates stay open.
 
-- [ ] Deliver the marketing refresh. App typography and a calmer palette retain
+- [x] Deliver the marketing refresh. App typography and a calmer palette retain
       simple code-native examples and explicit planned-publication boundaries.
       Local static Chromium/WebKit rendering passed four routes at 1280/390 px,
       sixteen captures, native keyboard focus, 44 px targets and overflow checks.
-      Earlier focus/adapter failures remain preserved. This light-theme candidate
-      still needs CI, merge, deployment and live static readback; it is not deployed.
+      PR #159 merged the refresh; PR #160/#163 applied the current 4 px panel/control
+      and 3 px chip corners. After all sixteen PR/exact-main checks passed, the
+      PR #163 rollout deployed marketing Worker
+      `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%. Both origins matched all
+      thirteen served files through 26 exact-byte GETs; the fourteen-file build
+      also contains deployment-only header metadata. PR #165's later readback
+      confirmed the same marketing bytes. Earlier focus/adapter failures remain
+      preserved; device behavior and the separate cache-policy measurement stay open.
+
+- [x] Deliver the Queue/History hierarchy and hash-bound pending Review refresh.
+      PR #165 passed all sixteen PR/exact-main checks and merged as `557df6b`.
+      App Worker `04de3337-bdb5-4198-a32a-8ff4f1113cdf` serves it at 100%.
+      Controlled activity, route and Details fixtures preserved exact fields,
+      accessible evidence, storage, refusal behavior and original request bounds.
+      All 140 App/unchanged-marketing asset GETs matched; protected settings and
+      three storage identities, two retained reads and four disabled-route reads
+      passed. One live detail GET matched the original proposal with one source
+      candidate; this does not establish current quorum or complete account history.
+      Broader presentation, upstream-reference and device gates remain open.
 
 ## Current backend priorities
 

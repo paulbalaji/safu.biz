@@ -51,6 +51,11 @@ Cloudflare secret; Cloudflare and Depot remain on personal accounts.
 - Use Conventional Commits. Preserve unrelated work and review the final diff.
 - When using parallel agents, assign disjoint write sets, keep shared manifests and
   lockfiles under one owner, and integrate/test the final tree.
+- For UI changes, iterate through implementation, fresh built screenshots,
+  independent visual and interaction review, and fixes before delivery. Review
+  populated desktop and narrow states; passing geometry alone is not visual
+  approval. Keep concrete findings open until fixed or explicitly scoped out,
+  and identify the next weak flow without waiting for user screenshots.
 - Keep local tests, CI, review, merge, deployment, activation, device tests, and live
   transaction proof distinct. Record only evidence that actually exists.
 - Cloudflare resources and tokens belong to the personal project. Untrusted PR

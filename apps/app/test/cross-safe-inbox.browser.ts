@@ -494,9 +494,21 @@ try {
             assert.equal(new URL(page.url()).pathname, exactPath);
             assert.equal(await page.getByTestId("safe-activity-row").count(), 1);
             const adminQueueRow = page.getByTestId("safe-activity-row");
+            const moduleField = adminQueueRow.locator(".safe-activity-secondary-field");
+            assert.equal(await moduleField.count(), 1);
             assert.equal(
-              await adminQueueRow.locator('.safe-activity-target [aria-hidden="true"]').innerText(),
-              "Module: 0x8888…8888",
+              await moduleField.locator(":scope > span:first-child").innerText(),
+              "Module:",
+            );
+            assert.equal(
+              await moduleField.locator(":scope > .address-identity > code").innerText(),
+              "0x8888…8888",
+            );
+            assert.ok(
+              (await adminQueueRow.getByTestId("toggle-activity-summary").ariaSnapshot()).includes(
+                `Module: ${disabledModule}`,
+              ),
+              "The summary retains the complete module address in its accessible basis",
             );
             const beforeRaw = ledger.slice();
             await page.getByTestId("activity-transaction-data").locator(":scope > summary").focus();

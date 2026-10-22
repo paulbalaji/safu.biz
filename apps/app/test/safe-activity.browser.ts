@@ -12,7 +12,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type BrowserContext, type Page } from "playwright";
+import {
+  chromium,
+  webkit,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "playwright";
 import {
   createProposal,
   createSafeCancellationProposal,
@@ -30,7 +37,14 @@ import {
   safeTransferActivityPageSchema,
   type SafeTransferActivityPage,
 } from "@safu/core/safe-transfer-activity";
-import { keccak256, numberToHex, zeroAddress } from "viem";
+import {
+  encodeFunctionData,
+  keccak256,
+  numberToHex,
+  parseAbi,
+  toFunctionSelector,
+  zeroAddress,
+} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   OBSERVED_HISTORY_EXPORT_MAX_BYTES,
@@ -41,15 +55,25 @@ import {
 // EOA signatures. Source claims and wallet absence are deliberate; no EVM proof.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_ACTIVITY_DIST ?? resolve(project, "apps/app/dist"));
-const output = process.env.SAFU_ACTIVITY_SCREENSHOTS;
+const outputArgument = process.env.SAFU_ACTIVITY_SCREENSHOTS;
 const engine = process.env.SAFU_ACTIVITY_BROWSER ?? "chromium";
+const mixedHistoryOnly = process.env.SAFU_ACTIVITY_MIXED_HISTORY === "1";
+assert.ok(
+  process.env.SAFU_ACTIVITY_MIXED_HISTORY === undefined || mixedHistoryOnly,
+  "The only additional campaign selector is SAFU_ACTIVITY_MIXED_HISTORY=1",
+);
 if (engine !== "chromium" && engine !== "webkit") throw new Error("Choose chromium or webkit");
 // Match the quorum fixture: macOS WebKit uses Option-Tab for all clickable controls.
 const forwardTab = engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
-if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+if (
+  !outputArgument ||
+  !isAbsolute(outputArgument) ||
+  !relative(project, outputArgument).startsWith("..")
+)
   throw new Error(
     "Set SAFU_ACTIVITY_SCREENSHOTS to an absolute scratch directory outside the repo",
   );
+const output = outputArgument;
 await mkdir(output, { recursive: true });
 const safe = "0x4444444444444444444444444444444444444444";
 const otherSafe = "0x6666666666666666666666666666666666666666";
@@ -287,6 +311,138 @@ function incomingPage(address: string, status: "ok" | "unavailable"): SafeTransf
     partial: true,
   });
 }
+// Exact chain/address artwork comes from the existing public DAI catalog. Every
+// balance, source row and contract interpretation below is a controlled fixture.
+const mixedAssetAddress = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
+const mixedTarget = "0x8888888888888888888888888888888888888888";
+const mixedContact = "International Treasury Settlement and Recovery Operations";
+const mixedClaimSignature = "claimRewards(uint256)";
+const mixedProposals = [
+  createProposal({
+    chainId: 1,
+    safe,
+    transaction: {
+      ...proposal.transaction,
+      nonce: "40",
+      to: mixedAssetAddress,
+      value: "0",
+      safeTxGas: "0",
+      baseGas: "0",
+      data: encodeFunctionData({
+        abi: parseAbi(["function transfer(address recipient,uint256 amount)"]),
+        functionName: "transfer",
+        args: [recipient, 47688190000000000000000n],
+      }),
+    },
+  }),
+  createProposal({
+    chainId: 1,
+    safe,
+    transaction: {
+      ...proposal.transaction,
+      nonce: "39",
+      to: mixedTarget,
+      value: "0",
+      safeTxGas: "0",
+      baseGas: "0",
+      data: encodeFunctionData({
+        abi: parseAbi([`function ${mixedClaimSignature}`]),
+        functionName: "claimRewards",
+        args: [7n],
+      }),
+    },
+  }),
+  ...["0", "1000000000000000000"].map((value, index) =>
+    createProposal({
+      chainId: 1,
+      safe,
+      transaction: {
+        ...proposal.transaction,
+        nonce: String(38 - index),
+        to: safe,
+        value,
+        safeTxGas: "0",
+        baseGas: "0",
+        data: encodeFunctionData({
+          abi: parseAbi([
+            "function swapOwner(address prevOwner,address oldOwner,address newOwner)",
+          ]),
+          functionName: "swapOwner",
+          args: [
+            numberToHex(1, { size: 20 }),
+            alice.address,
+            index === 0 ? bob.address : recipient,
+          ],
+        }),
+      },
+    }),
+  ),
+];
+const mixedRows: SafeImportRow[] = mixedProposals.map((item, index) => ({
+  proposal: item,
+  approvalCandidates: [],
+  examinedApprovals: 0,
+  invalidApprovals: 0,
+  unsupportedApprovals: 0,
+  source: {
+    isExecuted: true,
+    isSuccessful: index !== 1,
+    transactionHash: numberToHex(900 + index, { size: 32 }),
+    blockNumber: String(900 + index),
+    submissionDate: "2026-10-16T01:00:00Z",
+    executionDate: `2026-10-16T01:${String(10 - index).padStart(2, "0")}:00Z`,
+  },
+}));
+const mixedPages = [
+  safeImportPageSchema.parse({
+    ...sourcePage("pending"),
+    chainId: 1,
+    rows: [],
+    examined: 0,
+    hasMore: false,
+    nextOffset: null,
+  }),
+  ...[0, 2].map((offset) =>
+    safeImportPageSchema.parse({
+      ...sourcePage("history"),
+      chainId: 1,
+      offset,
+      rows: mixedRows.slice(offset, offset + 2),
+      examined: 2,
+      hasMore: offset === 0,
+      nextOffset: offset === 0 ? 2 : null,
+    }),
+  ),
+];
+const mixedIncoming = safeTransferActivityPageSchema.parse({
+  ...incomingPage(safe, "ok"),
+  chainId: 1,
+  sourceCount: 1,
+  examined: 1,
+  hasMore: false,
+  partial: false,
+  rows: [
+    {
+      type: "erc20",
+      transactionHash: numberToHex(9010, { size: 32 }),
+      executionDate: "2026-10-16T01:11:00Z",
+      blockNumber: "9010",
+      from: recipient,
+      to: safe,
+      value: "637383514000000000000000",
+      identity: { kind: "log", logIndex: 0 },
+      token: {
+        address: mixedAssetAddress,
+        metadata: {
+          source: "safe-transaction-service",
+          name: "Dai Stablecoin",
+          symbol: "DAI",
+          decimals: 18,
+        },
+      },
+    },
+  ],
+});
 const bookmark = { chainId: 31337, safe, name: "Treasury" };
 const otherBookmark = { ...bookmark, safe: otherSafe, name: "Operations" };
 const errors: string[] = [];
@@ -298,6 +454,7 @@ const tokenSetupReads: { scenario: string; document: string; chainId: number; sa
 const tokenSetupKeys = new Set<string>();
 const expandedWindowOffsets = [6, 8, 10, 12, 14, 16, 18];
 const expandedWindowReads = new Set<number>();
+const mixedScenarios = new Set([1164, 1280, 390, 320].map((width) => `mixed-history-${width}`));
 const matchedScenarios = new Set([1164, 1280, 390, 320].map((width) => `matched-scan-${width}`));
 const densityScenarios = new Set([390, 1280].map((width) => `review-density-${width}`));
 const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
@@ -350,6 +507,7 @@ interface Scenario {
   inspectAborted?: boolean;
   publications?: boolean;
   incoming?: "partial" | "unavailable";
+  mixedHistory?: boolean;
 }
 const sourceReads = (scenario: Scenario) =>
   ledger.filter((row) => row.scenario === scenario.name && row.path === "/api/safe-import");
@@ -408,6 +566,17 @@ async function waitForQuiet(page: Page) {
   });
   await frames(page);
 }
+function mixedHistoryStage(scenario: Scenario, stage: string) {
+  if (!scenario.mixedHistory) return;
+  console.log(
+    JSON.stringify({
+      scenario: scenario.name,
+      stage,
+      at: Date.now(),
+      reads: ledger.filter((entry) => entry.scenario === scenario.name),
+    }),
+  );
+}
 async function start(
   context: BrowserContext,
   scenario: Scenario,
@@ -415,6 +584,8 @@ async function start(
   seedPages: SafeImportPage[] = initialPages,
   automatic = false,
 ) {
+  const selectedChainId = scenario.mixedHistory ? 1 : 31337;
+  const selectedBookmark = scenario.mixedHistory ? { ...bookmark, chainId: 1 } : bookmark;
   const page = await context.newPage();
   if (scenario.clock !== undefined) await page.clock.install({ time: scenario.clock });
   const fixturePageId = ++fixturePage;
@@ -548,6 +719,48 @@ async function start(
         previous.filter((entry) => entry.path === url.pathname).length <
           (url.pathname === "/api/chains" ? 2 : 1),
       );
+    } else if (mixedScenarios.has(scenario.name)) {
+      const previous = ledger.filter((entry) => entry.scenario === scenario.name);
+      const requestDetails = JSON.stringify({
+        method: route.request().method(),
+        path: url.pathname,
+        query: url.search,
+        previousTotal: previous.length,
+        previousPath: previous.filter((entry) => entry.path === url.pathname).length,
+        previous,
+      });
+      const known = [
+        "/api/chains",
+        "/api/safe",
+        "/api/balance",
+        "/api/token-discovery",
+        "/api/token",
+        "/api/import-jobs",
+        "/api/contract-abi",
+        "/api/function-signatures",
+      ];
+      assert.ok(
+        known.includes(url.pathname) ||
+          /^\/api\/import-jobs\/[a-f0-9]{64}(?:\/transfers)?$/.test(url.pathname),
+        `Mixed History has only its named setup reads: ${requestDetails}`,
+      );
+      assert.ok(
+        previous.length < 12,
+        `Mixed History setup is bounded separately from the original campaign: ${requestDetails}`,
+      );
+      assert.ok(
+        previous.filter((entry) => entry.path === url.pathname).length <
+          (["/api/chains", "/api/contract-abi"].includes(url.pathname) ? 2 : 1),
+        `No repeated setup/evidence/source request: ${requestDetails}`,
+      );
+      assert.equal(
+        route.request().method(),
+        url.pathname === "/api/import-jobs"
+          ? "POST"
+          : /^\/api\/import-jobs\/[a-f0-9]{64}$/.test(url.pathname)
+            ? "DELETE"
+            : "GET",
+      );
     } else if (matchedScenarios.has(scenario.name)) {
       const previous = ledger.filter((entry) => entry.scenario === scenario.name);
       assert.ok(
@@ -670,6 +883,7 @@ async function start(
           !historyExportCaps.has(entry.scenario) &&
           !densityScenarios.has(entry.scenario) &&
           !matchedScenarios.has(entry.scenario) &&
+          !mixedScenarios.has(entry.scenario) &&
           entry.scenario !== "fresh-detail-review",
       ).length;
       assert.ok(
@@ -687,7 +901,7 @@ async function start(
         json: {
           chains: [
             {
-              chainId: 31337,
+              chainId: selectedChainId,
               name: "Local fixture",
               nativeCurrencySymbol: "ETH",
               nativeCurrencyDecimals: 18,
@@ -704,7 +918,7 @@ async function start(
           mode: "local-only",
           deployment: {
             schemaVersion: "safu.publishers.v1",
-            chainId: 31337,
+            chainId: selectedChainId,
             proposalPublisher: {
               address: "0x1111111111111111111111111111111111111111",
               runtimeHash: numberToHex(101, { size: 32 }),
@@ -726,11 +940,17 @@ async function start(
     }
     const requestedSafe = url.searchParams.get("address") ?? safe;
     const state = {
-      chainId: 31337,
+      chainId: selectedChainId,
       safe: requestedSafe,
       version: "1.5.0",
       blockNumber: "123",
-      nonce: scenario.mode === "future" ? "6" : scenario.mode === "consumed" ? "8" : "7",
+      nonce: scenario.mixedHistory
+        ? "41"
+        : scenario.mode === "future"
+          ? "6"
+          : scenario.mode === "consumed"
+            ? "8"
+            : "7",
       owners:
         scenario.mode === "removed"
           ? [alice.address, outsider.address]
@@ -741,12 +961,66 @@ async function start(
     if (url.pathname === "/api/balance")
       return route.fulfill({
         json: {
-          chainId: 31337,
+          chainId: selectedChainId,
           safe: requestedSafe,
           blockNumber: "123",
           balance: "3000000000000000000",
         },
       });
+    if (scenario.mixedHistory && url.pathname === "/api/token") {
+      assert.deepEqual([...url.searchParams.entries()].sort(), [
+        ["address", safe],
+        ["chainId", "1"],
+        ["token", mixedAssetAddress],
+      ]);
+      return route.fulfill({
+        json: {
+          chainId: 1,
+          safe,
+          token: mixedAssetAddress,
+          blockNumber: "123",
+          blockHash: numberToHex(123, { size: 32 }),
+          balance: "1000000000000000000000000",
+          decimals: 18,
+          symbol: "DAI",
+        },
+      });
+    }
+    if (scenario.mixedHistory && url.pathname === "/api/contract-abi") {
+      assert.equal(url.searchParams.get("chainId"), "1");
+      assert.equal(url.searchParams.get("address"), mixedTarget);
+      assert.deepEqual(
+        [...url.searchParams.keys()].sort(),
+        url.searchParams.has("mode") ? ["address", "chainId", "mode"] : ["address", "chainId"],
+      );
+      if (url.searchParams.has("mode"))
+        assert.equal(url.searchParams.get("mode"), "implementation");
+      return route.fulfill({
+        status: 404,
+        json: {
+          error: {
+            code: "contract_abi_unavailable",
+            message: "No source-associated ABI in this controlled fixture.",
+          },
+        },
+      });
+    }
+    if (scenario.mixedHistory && url.pathname === "/api/function-signatures") {
+      assert.deepEqual(
+        [...url.searchParams.entries()],
+        [["selector", toFunctionSelector(mixedClaimSignature)]],
+      );
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.function-signatures.v1",
+          selector: toFunctionSelector(mixedClaimSignature),
+          source: "4byte.directory",
+          retrievedAt: "2026-10-16T02:00:00Z",
+          complete: true,
+          signatures: [{ signature: mixedClaimSignature, sourceRecordId: "1" }],
+        },
+      });
+    }
     if (url.pathname === "/api/token-discovery")
       return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
     if (url.pathname === "/api/import-jobs") {
@@ -756,7 +1030,7 @@ async function start(
       assert.ok(input && typeof input === "object" && "safe" in input);
       const requested = String(input.safe);
       assert.deepEqual(input, {
-        chainId: 31337,
+        chainId: selectedChainId,
         safe: requested,
         purpose: "visible-incoming-transfers",
       });
@@ -769,7 +1043,7 @@ async function start(
         json: {
           jobId,
           capability: "11111111-1111-4111-8111-111111111111",
-          scope: { chainId: 31337, safe: requested },
+          scope: { chainId: selectedChainId, safe: requested },
           expiresAt,
         },
       });
@@ -784,14 +1058,13 @@ async function start(
       assert.ok(job && job.scenario === scenario);
       if (route.request().method() === "DELETE") return route.fulfill({ status: 204 });
       assert.equal(url.pathname.endsWith("/transfers"), true);
-      const transfersPage = incomingPage(
-        job.safe,
-        scenario.incoming === "unavailable" ? "unavailable" : "ok",
-      );
+      const transfersPage = scenario.mixedHistory
+        ? mixedIncoming
+        : incomingPage(job.safe, scenario.incoming === "unavailable" ? "unavailable" : "ok");
       return route.fulfill({
         json: {
           schemaVersion: "safu.import-job.v1",
-          scope: { chainId: 31337, safe: job.safe },
+          scope: { chainId: selectedChainId, safe: job.safe },
           state: "complete",
           expiresAt: job.expiresAt,
           page: transfersPage,
@@ -943,8 +1216,11 @@ async function start(
   const initialChains = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/chains" && response.ok(),
   );
+  mixedHistoryStage(scenario, "initial-navigation");
   await page.goto(origin);
+  mixedHistoryStage(scenario, "initial-chains-completion");
   await (await initialChains).finished();
+  mixedHistoryStage(scenario, "initial-chains-complete");
   if (seed !== "none") {
     await page.evaluate(
       (input) => {
@@ -971,15 +1247,25 @@ async function start(
               }),
         );
       },
-      { bookmarkKey, activityKey, bookmark, initialPages: seedPages, seed, automatic },
+      {
+        bookmarkKey,
+        activityKey,
+        bookmark: selectedBookmark,
+        initialPages: seedPages,
+        seed,
+        automatic,
+      },
     );
     const seededChains = automatic
       ? page.waitForResponse(
           (response) => new URL(response.url()).pathname === "/api/chains" && response.ok(),
         )
       : undefined;
+    mixedHistoryStage(scenario, "seeded-navigation");
     await page.reload();
+    mixedHistoryStage(scenario, "seeded-chains-completion");
     await (await seededChains)?.finished();
+    mixedHistoryStage(scenario, "seeded-chains-complete");
   }
   await page.getByTestId("home-view").waitFor();
   await frames(page);
@@ -1162,9 +1448,664 @@ async function activityReadFault(page: Page, enabled: boolean) {
   await frames(page);
 }
 
-try {
-  const activeBrowser = await (engine === "webkit" ? webkit : chromium).launch();
-  browser = activeBrowser;
+async function mixedHistoryGeometry(
+  page: Page,
+  checkpoint: {
+    scenario: string;
+    theme: "dark" | "light";
+    width?: number;
+    containerTarget?: number;
+    setupReads?: number;
+  },
+) {
+  const geometry = await page.getByTestId("safe-activity-history").evaluate((history) => {
+    const measure = {
+      box(node: Element | null) {
+        if (!node) throw new Error("Mixed History is missing a measured row part");
+        const rect = node.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      },
+      lines(node: Element) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()]
+          .filter((rect) => rect.width > 0 && rect.height > 0)
+          .map((rect) => ({
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+          }));
+      },
+    };
+    const panel = history.closest("[data-testid=safe-activity]");
+    if (!panel) throw new Error("Missing activity query container");
+    const panelStyle = getComputedStyle(panel);
+    const containerWidth =
+      panel.getBoundingClientRect().width -
+      parseFloat(panelStyle.paddingLeft) -
+      parseFloat(panelStyle.paddingRight) -
+      parseFloat(panelStyle.borderLeftWidth) -
+      parseFloat(panelStyle.borderRightWidth);
+    const rows = [
+      ...history.querySelectorAll(
+        "[data-testid=safe-activity-row], [data-testid=incoming-transfer-row]",
+      ),
+    ].map((row) => {
+      const incoming = row.getAttribute("data-testid") === "incoming-transfer-row";
+      const title = row.querySelector(
+        incoming ? ".incoming-transfer-from > span:first-child" : ".safe-activity-kind",
+      );
+      const amount = row.querySelector(
+        incoming ? ".incoming-transfer-amount" : ".safe-activity-value",
+      );
+      const amountText = row.querySelector(
+        incoming ? ".incoming-transfer-amount-label" : ".safe-activity-value > span:last-child",
+      );
+      const meta = row.querySelector(
+        incoming ? ".incoming-transfer-summary > time" : ".safe-activity-row-meta",
+      );
+      const toggle = row.querySelector(
+        incoming ? ".incoming-transfer-chevron" : "[data-testid=toggle-activity-details]",
+      );
+      const direction = title?.querySelector("svg");
+      const summary = row.querySelector(
+        incoming ? ".incoming-transfer-summary" : ".safe-activity-summary-toggle",
+      );
+      if (!title || !amountText || !direction || !summary)
+        throw new Error("Mixed History title, amount or direction is missing");
+      const titleWalker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      let titleText: Node | null = titleWalker.nextNode();
+      while (titleText && !(titleText.textContent ?? "").trim()) titleText = titleWalker.nextNode();
+      if (!titleText) throw new Error("Missing visible title text");
+      const titleRange = document.createRange();
+      titleRange.selectNodeContents(titleText);
+      const firstTitleRect = titleRange.getClientRects()[0];
+      if (!firstTitleRect) throw new Error("Missing painted title text");
+      return {
+        kind: incoming ? "incoming" : "multisig",
+        hash: row.getAttribute("data-proposal-hash"),
+        row: measure.box(row),
+        title: measure.box(title),
+        titleTextX: firstTitleRect.left,
+        direction: measure.box(direction),
+        amount: measure.box(amount),
+        amountText: amountText.textContent?.trim() ?? "",
+        amountRects: measure.lines(amountText),
+        meta: measure.box(meta),
+        toggle: measure.box(toggle),
+        interactive: measure.box(
+          incoming ? row.querySelector(".incoming-transfer-summary") : toggle,
+        ),
+        summaryColumns: getComputedStyle(summary).gridTemplateColumns,
+        addressTokens: [
+          ...row.querySelectorAll(
+            ".safe-activity-target .address-identity:not(.contact-match) > code, .incoming-transfer-from .address-identity:not(.contact-match) > code",
+          ),
+        ].map((node) => ({ text: node.textContent, rects: measure.lines(node) })),
+        contactLabels: [
+          ...row.querySelectorAll(
+            ".safe-activity-target .address-identity.contact-match > strong, .incoming-transfer-from .address-identity.contact-match > strong",
+          ),
+        ].map((node) => ({
+          text: node.textContent,
+          box: measure.box(node),
+          rects: measure.lines(node),
+          whiteSpace: getComputedStyle(node).whiteSpace,
+          overflow: getComputedStyle(node).overflowX,
+          textOverflow: getComputedStyle(node).textOverflow,
+        })),
+      };
+    });
+    return {
+      viewport: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      containerWidth,
+      cssBranch:
+        containerWidth > 800
+          ? "over-800"
+          : containerWidth >= 441
+            ? "441-800"
+            : containerWidth <= 440
+              ? "up-to-440"
+              : "between-440-and-441",
+      rows,
+    };
+  });
+  measurements.push({ ...checkpoint, geometry });
+  assert.equal(geometry.rows.length, 5);
+  assert.ok(
+    geometry.documentWidth <= geometry.viewport + 1,
+    `Mixed History document overflow: ${JSON.stringify(geometry)}`,
+  );
+  const incoming = geometry.rows.find((row) => row.kind === "incoming");
+  assert.ok(incoming);
+  assert.ok(incoming.row.height >= 72, "Incoming History keeps the shared72px row floor");
+  for (const row of geometry.rows) {
+    assert.ok(
+      row.row.left >= -1 && row.row.right <= geometry.viewport + 1,
+      "Every row fits the viewport",
+    );
+    assert.ok(
+      row.interactive.width >= 44 && row.interactive.height >= 44,
+      "The actual disclosure control keeps a 44px target",
+    );
+    if (row.amountText)
+      assert.equal(row.amountRects.length, 1, `Whole amount stays atomic: ${row.amountText}`);
+    for (const addressToken of row.addressTokens) {
+      assert.equal(
+        addressToken.rects.length,
+        1,
+        `Whole compact address stays atomic: ${addressToken.text}`,
+      );
+      assert.ok(
+        addressToken.rects.every((rect) => rect.left >= -1 && rect.right <= geometry.viewport + 1),
+      );
+    }
+    for (const label of row.contactLabels) {
+      assert.equal(label.text, mixedContact);
+      const firstRect = label.rects[0];
+      assert.ok(firstRect, "Collapsed contact name is rendered");
+      assert.ok(
+        label.rects.every(
+          (rect) =>
+            Math.abs(rect.top - firstRect.top) <= 1 &&
+            Math.abs(rect.bottom - firstRect.bottom) <= 1,
+        ),
+        "Collapsed contact name stays on one line",
+      );
+      assert.equal(label.whiteSpace, "nowrap");
+      assert.equal(label.overflow, "hidden");
+      assert.equal(label.textOverflow, "ellipsis");
+      assert.ok(label.box.left >= -1 && label.box.right <= geometry.viewport + 1);
+    }
+    assert.ok(
+      Math.abs(row.direction.left - incoming.direction.left) <= 2,
+      "Incoming and multisig direction columns align",
+    );
+    assert.ok(
+      Math.abs(row.titleTextX - incoming.titleTextX) <= 2,
+      "Incoming and multisig title text aligns",
+    );
+    assert.ok(
+      Math.abs(
+        (row.toggle.left + row.toggle.right) / 2 -
+          (incoming.toggle.left + incoming.toggle.right) / 2,
+      ) <= 2,
+      "Shared disclosure centers align",
+    );
+    if (geometry.containerWidth > 800) {
+      if (row.amountText)
+        assert.ok(
+          Math.abs(row.amount.right - incoming.amount.right) <= 2,
+          "Desktop amount slots share their right edge",
+        );
+      assert.ok(
+        Math.abs(row.meta.left - incoming.meta.left) <= 2,
+        "Desktop time/status slots share their left edge",
+      );
+    }
+  }
+  return geometry;
+}
+
+async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
+  await values.reduce<Promise<void>>(async (previous, value) => {
+    await previous;
+    await action(value);
+  }, Promise.resolve());
+}
+
+async function hoverPaint(row: Locator, selector: string) {
+  return row.evaluate((element, controlSelector) => {
+    const control = element.querySelector(controlSelector);
+    if (!control) throw new Error("Missing History hover control");
+    return {
+      rowFill: getComputedStyle(element).backgroundColor,
+      controlFill: getComputedStyle(control).backgroundColor,
+      border: getComputedStyle(element).borderTopColor,
+    };
+  }, selector);
+}
+
+async function runMixedHistoryCampaign(activeBrowser: Browser) {
+  await [1164, 1280, 390, 320].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    const context = await activeBrowser.newContext({
+      viewport: { width, height: 900 },
+      colorScheme: "dark",
+    });
+    try {
+      await context.addInitScript(
+        ({ token, contactAddress, label, bookmarkAddress }) => {
+          localStorage.setItem("safu.theme", "dark");
+          localStorage.setItem(
+            "safu.contacts.v1",
+            JSON.stringify({
+              schemaVersion: "safu.contacts.v1",
+              contacts: [{ chainId: 1, address: contactAddress, name: label }],
+            }),
+          );
+          localStorage.setItem(
+            "safu.tracked-tokens.v1",
+            JSON.stringify({
+              schemaVersion: "safu.tracked-tokens.v1",
+              tokens: [{ chainId: 1, safe: bookmarkAddress, token }],
+            }),
+          );
+        },
+        {
+          token: mixedAssetAddress,
+          contactAddress: recipient,
+          label: mixedContact,
+          bookmarkAddress: safe,
+        },
+      );
+      const scenario: Scenario = {
+        name: `mixed-history-${width}`,
+        mode: "current",
+        status: "ok",
+        incoming: "partial",
+        mixedHistory: true,
+      };
+      const retrievedAt = new Date().toISOString();
+      const currentMixedPages = mixedPages.map((page) => ({ ...page, retrievedAt }));
+      mixedHistoryStage(scenario, "start");
+      const page = await start(context, scenario, "saved", currentMixedPages, true);
+      mixedHistoryStage(scenario, "open-saved");
+      await openSaved(page);
+      mixedHistoryStage(scenario, "open-history-and-await-delete");
+      await Promise.all([
+        openActivityCategory(page, "history"),
+        page
+          .waitForResponse(
+            (response) =>
+              response.request().method() === "DELETE" &&
+              /^\/api\/import-jobs\/[a-f0-9]{64}$/.test(new URL(response.url()).pathname),
+          )
+          .then((response) => {
+            assert.equal(response.status(), 204, "The bounded incoming capture finishes cleanup");
+            mixedHistoryStage(scenario, "incoming-delete-observed");
+          }),
+      ]);
+      mixedHistoryStage(scenario, "history-and-delete-observed");
+      const history = page.getByTestId("safe-activity-history");
+      const tokenTransfer = history.locator(
+        `[data-proposal-hash="${mixedProposals[0]?.safeTxHash}"]`,
+      );
+      const tokenAmount = tokenTransfer.locator(".safe-activity-value > span:last-child");
+      await tokenAmount.filter({ hasText: "DAI" }).waitFor();
+      assert.equal(
+        await tokenAmount.innerText(),
+        "47,688.19 DAI",
+        "History consumes the actual token observation before measurement",
+      );
+      await history.getByTestId("incoming-transfer-row").waitFor();
+      const call = history.locator(`[data-proposal-hash="${mixedProposals[1]?.safeTxHash}"]`);
+      await call.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
+      await waitForQuiet(page);
+      mixedHistoryStage(scenario, "history-consumer-ready");
+      const setup = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.ok(
+        setup.length <= 12,
+        "Visible metadata/evidence and completed incoming capture stay within the original setup cap",
+      );
+      for (const [path, count] of [
+        ["/api/chains", 2],
+        ["/api/safe", 1],
+        ["/api/balance", 1],
+        ["/api/token", 1],
+        ["/api/contract-abi", 2],
+        ["/api/function-signatures", 1],
+        ["/api/import-jobs", 1],
+      ] as const)
+        assert.equal(
+          setup.filter((entry) => entry.path === path).length,
+          count,
+          `Required mixed History setup: ${path}`,
+        );
+      assert.equal(
+        setup.filter((entry) => /^\/api\/import-jobs\/[a-f0-9]{64}\/transfers$/.test(entry.path))
+          .length,
+        1,
+      );
+      assert.equal(
+        setup.filter((entry) => /^\/api\/import-jobs\/[a-f0-9]{64}$/.test(entry.path)).length,
+        1,
+      );
+      assert.ok(
+        setup.filter((entry) => entry.path === "/api/token-discovery").length <= 1,
+        "At most one optional visible-asset discovery read",
+      );
+      assert.equal(sourceReads(scenario).length, 0);
+      assert.equal(inspectReads(scenario).length, 0);
+      const retained = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+      const rows = history.getByTestId("safe-activity-row");
+      assert.equal(await rows.count(), 4);
+      assert.equal(
+        await history.getByTestId("open-imported-proposal").count(),
+        0,
+        "Source-reported History cannot open signing Review",
+      );
+      assert.equal(
+        await history.locator('.safe-activity-reported-status[data-outcome="failure"]').count(),
+        1,
+      );
+      assert.equal(
+        await call.locator(".safe-activity-reported-status").innerText(),
+        "Reported failure",
+      );
+      assert.equal(
+        await call.locator(".safe-activity-reported-status").getAttribute("title"),
+        "Source-reported outcome; not a checked receipt.",
+      );
+      await serial([...mixedProposals.entries()], async ([index, item]) => {
+        const row = history.locator(`[data-proposal-hash="${item.safeTxHash}"]`);
+        const summary = row.getByTestId("toggle-activity-summary");
+        assert.equal(
+          await summary.getAttribute("aria-label"),
+          `Show transaction #${item.transaction.nonce} details`,
+        );
+        if (index === 2 || index === 3) {
+          const newOwner = index === 2 ? bob.address : recipient;
+          assert.equal(
+            await row.locator(".safe-activity-secondary-field .address-identity > code").count(),
+            2,
+            "Owner replacement preserves two atomic address identities",
+          );
+          assert.match(await row.locator(".safe-activity-target").innerText(), /Owner to replace:/);
+          assert.match(await row.locator(".safe-activity-target").innerText(), /New owner:/);
+          if (index === 3)
+            assert.match(
+              await row.locator(".safe-activity-target").innerText(),
+              new RegExp(mixedContact),
+            );
+          else
+            assert.equal(
+              await row.locator(".safe-activity-target .contact-match").count(),
+              0,
+              "Zero-value replacement exercises two unknown address identities",
+            );
+          const description = await summary.evaluate((node) =>
+            (node.getAttribute("aria-describedby") ?? "")
+              .trim()
+              .split(/\s+/)
+              .map((id) => document.getElementById(id)?.textContent ?? "")
+              .join(" "),
+          );
+          assert.ok(
+            description.includes(alice.address) && description.includes(newOwner),
+            "Accessible owner basis keeps both exact addresses",
+          );
+          if (index === 3)
+            assert.ok(
+              description.includes(mixedContact),
+              "Accessible owner basis keeps the complete saved contact name",
+            );
+        }
+        assert.equal(
+          await summary.getAttribute("data-has-amount"),
+          index === 0 || index === 3 ? "true" : "false",
+        );
+      });
+      assert.equal(
+        await rows.first().locator('.safe-activity-value img[src="/logos/tokens/dai.svg"]').count(),
+        1,
+      );
+      await serial(["dark", "light"] as const, async (theme) => {
+        await page.setViewportSize({ width, height: 900 });
+        if ((await page.locator("html").getAttribute("data-theme")) !== theme)
+          await page.getByRole("button", { name: `Use ${theme} theme`, exact: true }).click();
+        await frames(page);
+        assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+        await page.screenshot({
+          path: resolve(output, `mixed-history-${width}-${theme}.png`),
+          fullPage: true,
+        });
+        await mixedHistoryGeometry(page, {
+          scenario: scenario.name,
+          width,
+          theme,
+          setupReads: setup.length,
+        });
+        if (width === 1164) {
+          assert.equal(await page.evaluate(() => matchMedia("(hover: hover)").matches), true);
+          await serial(
+            [
+              {
+                kind: "incoming",
+                row: history.getByTestId("incoming-transfer-row"),
+                selector: ".incoming-transfer-summary",
+              },
+              { kind: "multisig", row: tokenTransfer, selector: ".safe-activity-summary-toggle" },
+            ],
+            async ({ kind, row, selector }) => {
+              await serial(
+                [
+                  selector,
+                  kind === "incoming"
+                    ? ".incoming-transfer-chevron"
+                    : ".safe-activity-details-toggle",
+                ],
+                async (control) => {
+                  await page.mouse.move(0, 0);
+                  await frames(page);
+                  const before = await hoverPaint(row, control);
+                  await row.locator(control).hover();
+                  await frames(page);
+                  const after = await hoverPaint(row, control);
+                  measurements.push({
+                    scenario: scenario.name,
+                    theme,
+                    hover: { kind, control, before, after },
+                  });
+                  assert.equal(after.rowFill, before.rowFill, "Hover preserves the row fill");
+                  assert.equal(
+                    after.controlFill,
+                    before.controlFill,
+                    "Hover preserves the control fill",
+                  );
+                  assert.notEqual(after.border, before.border, "Hover changes the row border");
+                  if (control === selector)
+                    await page.screenshot({
+                      path: resolve(output, `mixed-history-${width}-${theme}-${kind}-hover.png`),
+                      fullPage: true,
+                    });
+                },
+              );
+            },
+          );
+          await page.mouse.move(0, 0);
+          await frames(page);
+        }
+        if (width <= 390) {
+          const lastToggle = rows.last().getByTestId("toggle-activity-details");
+          await lastToggle.scrollIntoViewIfNeeded();
+          await rows.last().getByTestId("toggle-activity-summary").focus();
+          await page.keyboard.press(forwardTab);
+          await frames(page);
+          const keyboardReachability = await lastToggle.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return {
+              focused: element === document.activeElement,
+              reachable: hit === element || element.contains(hit),
+              top: rect.top,
+              bottom: rect.bottom,
+              scrollY,
+            };
+          });
+          measurements.push({ scenario: scenario.name, theme, keyboardReachability });
+          assert.equal(keyboardReachability.focused, true, "Tab reaches the actual disclosure");
+          assert.equal(
+            keyboardReachability.reachable,
+            true,
+            "Focused disclosure is visible above the fixed navigation",
+          );
+          await page.mouse.move(width / 2, 450);
+          await page.mouse.wheel(0, 300);
+          await frames(page);
+          const reachability = await lastToggle.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            );
+            return {
+              reachable: hit === element || element.contains(hit),
+              target: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+              hit: hit?.outerHTML.slice(0, 1000) ?? null,
+              viewport: { width: innerWidth, height: innerHeight, scrollY },
+            };
+          });
+          measurements.push({ scenario: scenario.name, theme, reachability });
+          await page.screenshot({
+            path: resolve(output, `mixed-history-${width}-${theme}-viewport.png`),
+            fullPage: false,
+          });
+          assert.equal(
+            reachability.reachable,
+            true,
+            `User-scrolled disclosure remains reachable above fixed navigation: ${JSON.stringify(reachability)}`,
+          );
+          await lastToggle.click();
+          assert.equal(await lastToggle.getAttribute("aria-expanded"), "true");
+          await lastToggle.click();
+          assert.equal(await lastToggle.getAttribute("aria-expanded"), "false");
+        }
+        if (width === 1280) {
+          await serial([801, 800, 441, 440], async (target) => {
+            await serial([0, 1, 2, 3], async () => {
+              const current = await page.getByTestId("safe-activity").evaluate((element) => {
+                const style = getComputedStyle(element);
+                return {
+                  viewport: innerWidth,
+                  width:
+                    element.getBoundingClientRect().width -
+                    parseFloat(style.paddingLeft) -
+                    parseFloat(style.paddingRight) -
+                    parseFloat(style.borderLeftWidth) -
+                    parseFloat(style.borderRightWidth),
+                };
+              });
+              if (Math.abs(current.width - target) < 0.25) return;
+              const nextWidth = Math.round(current.viewport + target - current.width);
+              assert.ok(nextWidth >= 320 && nextWidth <= 1600);
+              await page.setViewportSize({ width: nextWidth, height: 900 });
+              await frames(page);
+            });
+            await page.screenshot({
+              path: resolve(output, `mixed-history-container-${target}-${theme}.png`),
+              fullPage: true,
+            });
+            const boundary = await mixedHistoryGeometry(page, {
+              scenario: scenario.name,
+              theme,
+              containerTarget: target,
+            });
+            assert.ok(
+              Math.abs(boundary.containerWidth - target) < 0.25,
+              `Exact query-container boundary${target}`,
+            );
+            assert.equal(boundary.containerWidth > 800, target > 800);
+            assert.equal(boundary.containerWidth >= 441, target >= 441);
+            assert.equal(boundary.containerWidth > 440, target > 440);
+          });
+        }
+      });
+      await page.setViewportSize({ width, height: 900 });
+      await serial(mixedProposals, async (item) => {
+        const row = history.locator(`[data-proposal-hash="${item.safeTxHash}"]`);
+        await row.getByTestId("toggle-activity-summary").click();
+        const data = row.getByTestId("activity-transaction-data");
+        await data.locator(":scope > summary").click();
+        assert.equal(await row.getByTestId("activity-details-chain").innerText(), "1");
+        assert.equal(await row.getByTestId("activity-details-safe").innerText(), safe);
+        assert.equal(await row.getByTestId("activity-details-hash").innerText(), item.safeTxHash);
+        await serial(Object.entries(item.transaction), async ([field, value]) => {
+          assert.equal(
+            field === "data"
+              ? await row.getByTestId("review-data").inputValue()
+              : await row
+                  .getByTestId(`review-${field}`)
+                  .locator(".transaction-copy-value")
+                  .textContent(),
+            String(value),
+            `Mixed History exact signed${field}`,
+          );
+        });
+        if (item.transaction.to === mixedTarget) assert.match(await row.innerText(), /unverified/i);
+        if (item.transaction.to === safe) {
+          const newOwner = item.transaction.value === "0" ? bob.address : recipient;
+          const disclosure = row.locator(
+            `.safe-activity-expanded .decoded-argument-address > summary[aria-label^="Show full address for ${newOwner}." i]`,
+          );
+          assert.equal(await disclosure.count(), 1);
+          await disclosure.click();
+          const exact = disclosure.locator("..").locator(":scope > pre");
+          assert.equal((await exact.innerText()).toLowerCase(), newOwner.toLowerCase());
+          if (newOwner === recipient)
+            assert.equal(
+              await disclosure.locator(".address-identity > strong").innerText(),
+              mixedContact,
+            );
+        }
+        await row.getByTestId("toggle-activity-summary").click();
+      });
+      const incoming = history.getByTestId("incoming-transfer-row");
+      await incoming.locator("summary").first().focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await incoming.locator("details").first().getAttribute("open"), "");
+      assert.match(
+        await incoming.innerText(),
+        /Source-reported transfer details are not a checked receipt, balance or finality proof/,
+      );
+      assert.match(await incoming.innerText(), /637383514000000000000000/);
+      const sender = incoming.locator(
+        ".incoming-transfer-details > p .address-identity.contact-match",
+      );
+      assert.equal(await sender.locator(":scope > strong").innerText(), mixedContact);
+      assert.equal(await sender.locator(":scope > code").innerText(), recipient);
+      assert.equal(
+        await incoming.getByRole("textbox").inputValue(),
+        mixedIncoming.rows[0]?.transactionHash,
+      );
+      await incoming.locator("summary").first().press("Enter");
+      assert.equal(
+        ledger.filter((entry) => entry.scenario === scenario.name).length,
+        setup.length,
+        "Themes, resize, keyboard disclosures and exact fields add no API work",
+      );
+      assert.equal(
+        reviewRefreshReads.filter((entry) => entry.scenario === scenario.name).length,
+        0,
+        "Read-only mixed History never refreshes signing Review approvals",
+      );
+      assert.equal(
+        await page.evaluate((key) => localStorage.getItem(key), activityKey),
+        retained,
+        "Mixed History preserves retained source bytes",
+      );
+      assert.deepEqual(wallet, []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
+}
+
+async function runFullActivityCampaign(activeBrowser: Browser) {
   await [1164, 1280, 390, 320].reduce<Promise<void>>(async (previous, width) => {
     await previous;
     const context = await activeBrowser.newContext({
@@ -4546,6 +5487,12 @@ try {
   console.log(
     "Safe activity browser checks passed (controlled API, genuine local EOA recovery; no EVM or source-entitlement claim).",
   );
+}
+try {
+  const activeBrowser = await (engine === "webkit" ? webkit : chromium).launch();
+  browser = activeBrowser;
+  if (mixedHistoryOnly) await runMixedHistoryCampaign(activeBrowser);
+  else await runFullActivityCampaign(activeBrowser);
 } finally {
   try {
     await browser?.close();
@@ -4558,6 +5505,7 @@ try {
     resolve(output, "results.json"),
     JSON.stringify(
       {
+        campaign: mixedHistoryOnly ? "mixed-history" : "full",
         measurements,
         ledger,
         tokenSetupReads,
