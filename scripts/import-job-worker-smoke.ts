@@ -136,7 +136,7 @@ const bridge = createServer(async (request, response) => {
       response.end('{"error":"synthetic-private-error"}');
       return;
     }
-    const more = [safeFor(1), safeFor(10), safeFor(11)].includes(safe) && offset < 18;
+    const more = [safeFor(1), safeFor(20), safeFor(21)].includes(safe) && offset < 18;
     const next = new URL(source);
     next.searchParams.set("offset", String(offset + 2));
     const results =
@@ -149,7 +149,7 @@ const bridge = createServer(async (request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
-        count: [safeFor(1), safeFor(10), safeFor(11)].includes(safe) ? 20 : 2,
+        count: [safeFor(1), safeFor(20), safeFor(21)].includes(safe) ? 20 : 2,
         next: more ? next.toString() : null,
         results,
       }),
@@ -1184,11 +1184,11 @@ try {
     outcome: string;
     deleted: boolean;
   }[] = [];
-  await ([10, 11] as const).reduce<Promise<void>>(async (previous, id) => {
+  await ([20, 21] as const).reduce<Promise<void>>(async (previous, id) => {
     await previous;
     const selected = safeFor(id);
-    const offsets = id === 10 ? [0, 2] : [0];
-    const anchor = proposal(selected, id === 10 ? 102 : 100).safeTxHash;
+    const offsets = id === 20 ? [0, 2] : [0];
+    const anchor = proposal(selected, id === 20 ? 102 : 100).safeTxHash;
     const discovery = await create(id, "visible-history-discovery", [anchor]);
     assert.deepEqual(discovery.scope, { chainId: 31337, safe: selected });
     const expiry = Date.parse(discovery.expiresAt) - Date.now();
@@ -1202,7 +1202,7 @@ try {
     assert.equal(refused.status, 404);
     await refused.arrayBuffer();
     const final = await eventually(async () => {
-      const captured = await page(discovery, "history", id === 10 ? 2 : 0);
+      const captured = await page(discovery, "history", id === 20 ? 2 : 0);
       assert.equal(captured.state, "complete");
       return captured;
     });
