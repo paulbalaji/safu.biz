@@ -307,6 +307,7 @@
 }
 .history-filter > .text-button {
   min-width: var(--target);
+  min-height: var(--target);
   justify-content: center;
 }
 .history-filter input {
