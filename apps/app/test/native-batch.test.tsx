@@ -146,6 +146,7 @@ describe("native batch form boundaries", () => {
     const html = renderToStaticMarkup(
       <BatchComposer
         draft={initial}
+        importInitiallyOpen={false}
         safe={{
           ...inspection,
           safe: batch.proposal.safe,

@@ -10,6 +10,7 @@ import { displayFileName } from "../presentation-text.js";
 import "./SafeBuilderImporter.css";
 
 interface Props {
+  initiallyOpen: boolean;
   safe: Pick<SafeStateSnapshot, "chainId" | "safe">;
   revision: number;
   disabled: boolean;
@@ -21,12 +22,21 @@ interface Props {
 export function SafeBuilderImporter(props: Props) {
   return <ScopedSafeBuilderImporter key={`${props.safe.chainId}:${props.safe.safe}`} {...props} />;
 }
-function ScopedSafeBuilderImporter({ safe, revision, disabled, onImport, onReadingChange }: Props) {
+function ScopedSafeBuilderImporter({
+  initiallyOpen,
+  safe,
+  revision,
+  disabled,
+  onImport,
+  onReadingChange,
+}: Props) {
   const [json, setJson] = useState("");
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string>();
   const pasteId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
+  const importTools = useRef<HTMLDetailsElement>(null);
+  const importSummary = useRef<HTMLElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const operation = useRef(0);
   const mounted = useRef(true);
@@ -44,10 +54,12 @@ function ScopedSafeBuilderImporter({ safe, revision, disabled, onImport, onReadi
       !value &&
       cancelButton.current &&
       cancelButton.current === document.activeElement &&
-      fileInput.current &&
-      !fileInput.current.disabled
-    )
-      fileInput.current.focus();
+      importSummary.current
+    ) {
+      if (importTools.current?.open && fileInput.current && !fileInput.current.disabled)
+        fileInput.current.focus();
+      else importSummary.current.focus();
+    }
     setReading(value);
     onReadingChange?.(value);
   }
@@ -104,84 +116,98 @@ function ScopedSafeBuilderImporter({ safe, revision, disabled, onImport, onReadi
         mounted.current = node !== null;
       }}
     >
-      <div
-        className="safe-builder-file"
-        onDragOver={(event) => {
-          if (event.dataTransfer.types.includes("Files")) event.preventDefault();
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          if (disabled) return;
-          if (event.dataTransfer.files.length !== 1) {
-            cancelRead();
-            failure(new Error("Choose one Safe Transaction Builder JSON file."));
-            return;
-          }
-          void importFile(event.dataTransfer.files[0]);
-        }}
+      <details
+        className="disclosure safe-builder-import-tools"
+        data-testid="safe-builder-import-tools"
+        ref={importTools}
+        open={initiallyOpen}
       >
-        <label>
-          <span>{reading ? "Reading Safe JSON…" : "Import Safe Transaction Builder JSON"}</span>
-          <input
-            ref={fileInput}
-            data-testid="batch-builder-file"
-            type="file"
-            accept=".json,application/json"
-            disabled={disabled}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              void importFile(file);
-            }}
-          />
-        </label>
-        <p className="field-note">
-          Choose or drop one v1.0 JSON file, up to 128 KiB. Calls remain in their original order.
-        </p>
-      </div>
-      {reading && (
-        <button ref={cancelButton} className="text-button" type="button" onClick={cancelRead}>
-          Cancel file read
-        </button>
-      )}
-      <details className="disclosure">
-        <summary>Paste JSON instead</summary>
-        <label htmlFor={pasteId}>Safe Transaction Builder JSON</label>
-        <textarea
-          id={pasteId}
-          data-testid="safe-builder-json"
-          value={json}
-          rows={6}
-          spellCheck={false}
-          disabled={disabled}
-          onChange={(event) => {
-            cancelRead();
-            const text = event.currentTarget.value;
-            if (text.length > SAFE_BUILDER_LIMITS.fileBytes) {
-              failure(new Error("Builder JSON must be at most 128 KiB."));
+        <summary ref={importSummary}>Import Safe Builder JSON</summary>
+        <div
+          className="safe-builder-file"
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (disabled) return;
+            if (event.dataTransfer.files.length !== 1) {
+              cancelRead();
+              failure(new Error("Choose one Safe Transaction Builder JSON file."));
               return;
             }
-            setJson(text);
-            setError(undefined);
-          }}
-        />
-        <button
-          className="button button-light"
-          type="button"
-          disabled={disabled || !json.trim()}
-          onClick={() => {
-            cancelRead();
-            setError(undefined);
-            try {
-              importText(json, "pasted-safe-builder.json");
-            } catch (cause) {
-              failure(cause);
-            }
+            void importFile(event.dataTransfer.files[0]);
           }}
         >
-          Import JSON
-        </button>
+          <label>
+            <span>{reading ? "Reading Safe JSON…" : "Import Safe Transaction Builder JSON"}</span>
+            <input
+              ref={fileInput}
+              data-testid="batch-builder-file"
+              type="file"
+              accept=".json,application/json"
+              disabled={disabled}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                void importFile(file);
+              }}
+            />
+          </label>
+          <p className="field-note">
+            Choose or drop one v1.0 JSON file, up to 128 KiB. Calls remain in their original order.
+          </p>
+        </div>
+        <details className="disclosure safe-builder-paste" data-testid="safe-builder-paste">
+          <summary>Paste JSON instead</summary>
+          <label htmlFor={pasteId}>Safe Transaction Builder JSON</label>
+          <textarea
+            id={pasteId}
+            data-testid="safe-builder-json"
+            value={json}
+            rows={6}
+            spellCheck={false}
+            disabled={disabled}
+            onChange={(event) => {
+              cancelRead();
+              const text = event.currentTarget.value;
+              if (text.length > SAFE_BUILDER_LIMITS.fileBytes) {
+                failure(new Error("Builder JSON must be at most 128 KiB."));
+                return;
+              }
+              setJson(text);
+              setError(undefined);
+            }}
+          />
+          <button
+            className="button button-light"
+            type="button"
+            disabled={disabled || !json.trim()}
+            onClick={() => {
+              cancelRead();
+              setError(undefined);
+              try {
+                importText(json, "pasted-safe-builder.json");
+              } catch (cause) {
+                failure(cause);
+              }
+            }}
+          >
+            Import JSON
+          </button>
+        </details>
+        <p className="field-note">A file with one call opens directly in Review.</p>
       </details>
+      {reading && (
+        <>
+          <p className="field-note" role="status">
+            Reading Safe JSON…
+          </p>
+          <button ref={cancelButton} className="text-button" type="button" onClick={cancelRead}>
+            Cancel file read
+          </button>
+        </>
+      )}
       {error && (
         <p className="inline-error" role="alert" data-testid="safe-builder-import-error">
           {error}

@@ -389,6 +389,7 @@ export function App() {
   const [draft, setDraft] = useState<CallDraft>(initialDraft);
   const [sendError, setSendError] = useState<string>();
   const [batchDraft, setBatchDraft] = useState<BatchDraft>(initialBatchDraft);
+  const [batchImportInitiallyOpen, setBatchImportInitiallyOpen] = useState(false);
   const batchDraftRef = useRef(batchDraft);
   const [batchDraftScope, setBatchDraftScope] = useState<string>();
   const activeBatchScope = useRef<string | undefined>(undefined);
@@ -730,6 +731,7 @@ export function App() {
   const mainElement = useRef<HTMLElement | null>(null);
   const transactionDataElement = useRef<HTMLDetailsElement | null>(null);
   const focusedView = useRef<string | undefined>(undefined);
+  const batchImportFocus = useRef(false);
   const sendReviewButton = useReviewFeedbackScroll(sendError);
   const managedNameInput = useRef<HTMLInputElement | null>(null);
   const previousSavedEdit = useRef<string | undefined>(undefined);
@@ -778,9 +780,19 @@ export function App() {
     const next = `${view}:${activeId ?? ""}`;
     const previous = focusedView.current;
     focusedView.current = next;
+    if (view === "batch" && !newTransactionOpen && batchImportFocus.current) {
+      batchImportFocus.current = false;
+      const file = mainElement.current?.querySelector<HTMLInputElement>(
+        '[data-testid="batch-builder-file"]',
+      );
+      const tools = file?.closest("details");
+      if (tools) tools.open = true;
+      file?.focus();
+      return;
+    }
     if (previous !== undefined && previous !== next)
       mainElement.current?.querySelector("h1")?.focus();
-  }, [view, activeId]);
+  }, [view, activeId, newTransactionOpen]);
 
   useEffect(() => {
     const intent = handoffRecoveryFocus.current;
@@ -2104,7 +2116,7 @@ export function App() {
       setHistoryFilter(undefined);
       setApprovalOwner(undefined);
     } else if (intent.kind === "new-transaction") {
-      navigate("overview");
+      if (view !== "batch") navigate("overview");
       setNewTransactionOpen(true);
     } else navigate(intent.destination);
   }
@@ -2123,7 +2135,7 @@ export function App() {
   function chooseTransaction(action: TransactionAction) {
     setNewTransactionOpen(false);
     if (action === "send") startNativeSend();
-    else if (action === "batch" || action === "builder") startNativeBatch();
+    else if (action === "batch" || action === "builder") startNativeBatch(action === "builder");
     else if (action === "contract") startContractInteraction();
     else openTransaction("overview");
   }
@@ -2202,7 +2214,9 @@ export function App() {
     setSendToken(undefined);
     navigate("send");
   }
-  function startNativeBatch() {
+  function startNativeBatch(importing: boolean) {
+    batchImportFocus.current = importing;
+    setBatchImportInitiallyOpen(importing);
     navigate("batch");
   }
   function changeBatchDraft(next: BatchDraft, expectedRevision: number, expectedScope: string) {
@@ -4745,7 +4759,7 @@ export function App() {
           }}
         />
       )}
-      {newTransactionOpen && accountSafe && view === "overview" && (
+      {newTransactionOpen && accountSafe && (view === "overview" || view === "batch") && (
         <NewTransactionDialog
           accountName={accountName}
           onChoose={chooseTransaction}
@@ -6207,6 +6221,7 @@ export function App() {
               </p>
               <BatchComposer
                 key={`${accountSafe.chainId}:${accountSafe.safe}`}
+                importInitiallyOpen={batchImportInitiallyOpen}
                 draft={
                   batchDraftScope === `${accountSafe.chainId}:${accountSafe.safe}`
                     ? batchDraft

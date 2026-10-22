@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #187](https://github.com/paulbalaji/safu.biz/pull/187), `ea18d587a99e3f568bdbedce9bc5d1b9a379e426`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #187](https://github.com/paulbalaji/safu.biz/pull/187), source `ea18d587a99e3f568bdbedce9bc5d1b9a379e426`, Worker `3353c7ab-78ee-49d7-a97e-4479e780a79b` at 100% traffic. |
+| Main      | [PR #189](https://github.com/paulbalaji/safu.biz/pull/189), `c131d65d6c5112a12f1f9c1c577a132e690f117e`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #188](https://github.com/paulbalaji/safu.biz/pull/188), source `0995901922de672d5db36dfac1ee9c2aa9aa841d`, Worker `fafea199-1067-42f1-a06c-6a0c0f08ed10` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -65,6 +65,18 @@ images. All sixteen PR and sixteen distinct main checks passed. The immutable Ap
 release passed all 140 exact-byte asset reads and the same before-and-after protected,
 retained and disabled-route checks. Retained bytes and expiry were preserved;
 marketing assets were unchanged.
+
+PR #188 puts Owners and their checked-block note before execution extensions,
+keeping the owner controls steady while extension results arrive. Required checks,
+all 1,665 App tests, three build-output tests and the full build passed. The complete
+two-engine Settings campaign passed 56 contexts and eight captures; all four
+held-read comparisons showed unchanged owner-control positions. The existing
+owner-change campaign passed eight scenarios per engine and six captures. Root
+and independent review inspected all fourteen images. All sixteen PR and sixteen
+distinct main checks passed. The immutable App release passed all 140 exact-byte
+asset reads and before-and-after protected, retained and disabled-route checks.
+Original retained bytes and expiry were preserved; marketing assets were unchanged.
+Controlled local wallet probes remain separate from physical-wallet acceptance.
 
 PR #167 aligned narrow activity controls, kept exact native Review quantities
 legible, preserved Source disclosure state and removed the misleading multisig-only

@@ -378,6 +378,11 @@ async function start(name: string, width: number): Promise<Fixture> {
   };
 }
 async function importFile(page: Page, text: string, name = "builder.json") {
+  const tools = page.getByTestId("safe-builder-import-tools");
+  if ((await tools.getAttribute("open")) === null) {
+    await tools.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+  }
   const firstId = await page
     .getByTestId("native-payment-row")
     .first()
@@ -457,11 +462,61 @@ async function campaign(engine: string, width: number) {
   try {
     await openTransactionAction(page, "create-native-batch");
     const initial = api().length;
+    const importPresentation: unknown[] = [];
+    const importer = page.getByTestId("safe-builder-import");
+    const tools = importer.getByTestId("safe-builder-import-tools");
+    const summary = tools.locator(":scope > summary");
+    const file = importer.getByTestId("batch-builder-file");
+    assert.equal(
+      await tools.getAttribute("open"),
+      null,
+      "Manual composition starts with import closed",
+    );
+    assert.equal(await file.count(), 1, "Closed import keeps its real file control mounted");
+    assert.equal(await file.isVisible(), false);
+    assert.equal(await page.getByTestId("native-payment-recipient").first().isVisible(), true);
+    const summaryBox = await summary.boundingBox();
+    assert.ok(summaryBox && summaryBox.height >= 44 && summaryBox.width <= width);
+    await page.mouse.move(0, 0);
+    const neutralSummary = await summary.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { background: style.backgroundColor, stroke: style.boxShadow };
+    });
+    await summary.hover();
+    const hoveredSummary = await summary.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { background: style.backgroundColor, stroke: style.boxShadow };
+    });
+    assert.equal(hoveredSummary.background, neutralSummary.background);
+    assert.notEqual(hoveredSummary.stroke, neutralSummary.stroke);
+    assert.match(hoveredSummary.stroke, /inset/);
+    await page.mouse.move(0, 0);
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    const focusedSummary = await summary.evaluate((node) => ({
+      focused: node === document.activeElement && node.matches(":focus-visible"),
+      outline: getComputedStyle(node).outlineWidth,
+    }));
+    assert.equal(focusedSummary.focused, true);
+    assert.equal(focusedSummary.outline, "2px");
+    assert.notEqual(await tools.getAttribute("open"), null);
+    assert.equal(await file.isVisible(), true);
+    assert.equal(api().length, initial, "Opening import adds no reads");
+    importPresentation.push({
+      stage: "manual-entry",
+      initiallyClosed: true,
+      mountedFile: true,
+      summaryHeight: summaryBox.height,
+      neutralSummary,
+      hoveredSummary,
+      focusedSummary,
+      toggleReads: 0,
+    });
     await importFile(page, originalFile);
     await page.getByTestId("native-payment-row").nth(7).waitFor();
     const importedRows = await readRows(page);
-    const importer = page.getByTestId("safe-builder-import");
-    await importer.locator(":scope > details > summary").click();
+    const pasteSummary = importer.getByTestId("safe-builder-paste").locator(":scope > summary");
+    await pasteSummary.click();
     await importer.getByTestId("safe-builder-json").fill("{");
     await importer.getByRole("button", { name: "Import JSON", exact: true }).click();
     await importer.getByTestId("safe-builder-import-error").waitFor();
@@ -470,10 +525,108 @@ async function campaign(engine: string, width: number) {
       importedRows,
       "Malformed pasted JSON preserves every row",
     );
+    const pasteIdentity = await importer
+      .getByTestId("safe-builder-json")
+      .evaluateHandle((node) => node);
+    const fileIdentity = await file.evaluateHandle((node) => node);
+    try {
+      await summary.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await tools.getAttribute("open"), null);
+      assert.equal(
+        await importer.getByTestId("safe-builder-import-error").isVisible(),
+        true,
+        "Import errors stay visible outside the fold",
+      );
+      assert.equal(await importer.getByTestId("safe-builder-json").isVisible(), false);
+      assert.equal(await importer.getByTestId("safe-builder-json").inputValue(), "{");
+      assert.equal(
+        await pasteIdentity.evaluate(
+          (node) =>
+            node.isConnected &&
+            node === document.querySelector('[data-testid="safe-builder-json"]'),
+        ),
+        true,
+      );
+      assert.deepEqual(await readRows(page), importedRows);
+      assert.equal(
+        await page.getByTestId("safe-builder-original").inputValue(),
+        originalFile,
+        "Folding keeps the exact original imported bytes",
+      );
+      assert.equal(
+        api().length,
+        initial,
+        "Closing a refused import keeps the local draft and adds no reads",
+      );
+      await [1, 2].reduce<Promise<void>>(async (previous, attempt) => {
+        await previous;
+        await page.getByTestId("new-transaction").focus();
+        await page.keyboard.press("Enter");
+        const chooser = page.getByTestId("new-transaction-dialog");
+        await chooser.waitFor();
+        await chooser.getByTestId("import-safe-json").focus();
+        await page.keyboard.press("Enter");
+        await chooser.waitFor({ state: "hidden" });
+        assert.notEqual(
+          await tools.getAttribute("open"),
+          null,
+          `Same-Batch import choice ${attempt} reopens the existing tools`,
+        );
+        assert.equal(
+          await file.evaluate((node) => node === document.activeElement),
+          true,
+          "Import choice owns focus after its chooser closes",
+        );
+        assert.equal(
+          await fileIdentity.evaluate(
+            (node) =>
+              node.isConnected &&
+              node === document.querySelector('[data-testid="batch-builder-file"]'),
+          ),
+          true,
+        );
+        assert.equal(
+          await pasteIdentity.evaluate(
+            (node) =>
+              node.isConnected &&
+              node === document.querySelector('[data-testid="safe-builder-json"]'),
+          ),
+          true,
+        );
+        assert.equal(await importer.getByTestId("safe-builder-json").inputValue(), "{");
+        assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
+        assert.equal(await importer.getByTestId("safe-builder-import-error").isVisible(), true);
+        assert.deepEqual(await readRows(page), importedRows);
+        assert.equal(
+          api().length,
+          initial,
+          "Repeated import entry is local and preserves the current draft",
+        );
+        await summary.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(await tools.getAttribute("open"), null);
+      }, Promise.resolve());
+      await page.keyboard.press("Enter");
+      assert.equal(await importer.getByTestId("safe-builder-json").isVisible(), true);
+      importPresentation.push({
+        stage: "refused-paste-fold",
+        errorVisible: true,
+        pasteMountedAndRetained: true,
+        draftPreserved: true,
+        sameBatchImportChoices: 2,
+        repeatedImportReopensAndFocuses: true,
+        fileMountedAndRetained: true,
+        toggleReads: 0,
+      });
+    } finally {
+      await pasteIdentity.dispose();
+      await fileIdentity.dispose();
+    }
     await importer.getByTestId("safe-builder-json").fill(originalFile);
     await importer.getByRole("button", { name: "Import JSON", exact: true }).click();
     assert.equal(await page.getByTestId("native-payment-row").count(), 8);
-    await importer.locator(":scope > details > summary").click();
+    await pasteSummary.click();
     const transfer = await page.evaluateHandle((text) => {
       const files = new DataTransfer();
       files.items.add(new File([text], "dropped-builder.json", { type: "application/json" }));
@@ -520,6 +673,10 @@ async function campaign(engine: string, width: number) {
       assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
       assert.equal(api().length, initial);
     }, Promise.resolve());
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await tools.getAttribute("open"), null);
+    assert.equal(await importer.getByTestId("safe-builder-import-error").isVisible(), true);
     await noOverflow(page, `${name}-eight-actions`);
     await page.getByTestId("review-native-batch").click();
     await page.getByTestId("transaction-review").waitFor();
@@ -753,21 +910,81 @@ async function campaign(engine: string, width: number) {
     await page.getByTestId("batch-back").click();
     await openTransactionAction(page, "import-safe-json");
     const singleImporter = page.getByTestId("safe-builder-import");
+    const singleTools = singleImporter.getByTestId("safe-builder-import-tools");
+    const singleSummary = singleTools.locator(":scope > summary");
     const nativeInput = singleImporter.getByTestId("batch-builder-file");
+    assert.notEqual(
+      await singleTools.getAttribute("open"),
+      null,
+      "Explicit Import Safe JSON opens its file tools",
+    );
+    assert.equal(
+      await nativeInput.evaluate((element) => document.activeElement === element),
+      true,
+      "Explicit import focuses its real file control",
+    );
     const fileBox = await nativeInput.boundingBox();
     assert.ok(fileBox && fileBox.height >= 44 && fileBox.width <= width);
+    const beforeHeldRows = await readRows(page);
     await importFile(page, originalFile, "held.json");
+    await page.waitForFunction(() => typeof Reflect.get(window, "releaseMixedFile") === "function");
     const cancelFile = singleImporter.getByRole("button", { name: "Cancel file read" });
+    await cancelFile.waitFor();
+    const heldInput = await nativeInput.evaluateHandle((node) => node);
+    await singleSummary.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await singleTools.getAttribute("open"), null);
+    assert.equal(await nativeInput.isVisible(), false);
+    assert.equal(
+      await cancelFile.isVisible(),
+      true,
+      "A held read keeps its cancel action outside the fold",
+    );
+    assert.equal(await singleImporter.getByRole("status").innerText(), "Reading Safe JSON…");
+    assert.equal(
+      await heldInput.evaluate(
+        (node) =>
+          node.isConnected && node === document.querySelector('[data-testid="batch-builder-file"]'),
+      ),
+      true,
+    );
     await cancelFile.focus();
     assert.equal(await cancelFile.evaluate((element) => document.activeElement === element), true);
     await page.keyboard.press("Enter");
-    assert.equal(await nativeInput.evaluate((element) => document.activeElement === element), true);
+    assert.equal(
+      await singleSummary.evaluate((element) => document.activeElement === element),
+      true,
+      "Cancel returns focus to the visible summary when tools are closed",
+    );
+    await page.keyboard.press("Enter");
+    assert.equal(await nativeInput.isVisible(), true);
+    assert.equal(
+      await heldInput.evaluate(
+        (node) =>
+          node.isConnected && node === document.querySelector('[data-testid="batch-builder-file"]'),
+      ),
+      true,
+    );
+    await heldInput.dispose();
+    importPresentation.push({
+      stage: "explicit-import-held-read",
+      initiallyOpenAndFileFocused: true,
+      readingAndCancelVisibleWhileClosed: true,
+      mountedFileRetained: true,
+      cancelledToVisibleSummary: true,
+      toggleReads: 0,
+    });
     await page.evaluate(() => {
       const release: unknown = Reflect.get(window, "releaseMixedFile");
       if (typeof release === "function") return release();
     });
     await frames(page);
     assert.equal(await page.getByTestId("native-payment-row").count(), 2);
+    assert.deepEqual(
+      await readRows(page),
+      beforeHeldRows,
+      "Closing and cancelling a held import preserves every existing row",
+    );
     assert.equal(api().length, beforeSingle, "Cancelled file admission remains local");
     const singleAction = { to: recipient, value: "9007199254740993000", data: "0x1234" };
     const singleFile = JSON.stringify({
@@ -830,6 +1047,7 @@ async function campaign(engine: string, width: number) {
     measurements.push({
       name,
       width,
+      importPresentation,
       initialRequests: initial,
       fileRefusals: refused.length,
       importedActions: 8,

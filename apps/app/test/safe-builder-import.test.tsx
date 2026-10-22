@@ -90,24 +90,38 @@ describe("Safe Builder ordinary review boundary", () => {
     });
     expect(decoded.functionName).toBe("multiSend");
   });
-  it("exposes native file, drop instructions and explicit paste import without SSR side effects", () => {
-    const unexpected = vi.fn(() => {
-      throw new Error("Unexpected import or network");
-    });
-    const network = vi.spyOn(globalThis, "fetch").mockImplementation(unexpected);
-    try {
-      const html = renderToStaticMarkup(
-        <SafeBuilderImporter safe={safe} revision={0} disabled={false} onImport={unexpected} />,
-      );
-      expect(html).toContain('type="file"');
-      expect(html).toContain('accept=".json,application/json"');
-      expect(html).toContain("Choose or drop");
-      expect(html).toContain("Paste JSON instead");
-      expect(html).toContain('data-testid="safe-builder-json"');
-      expect(html).toContain("Import JSON");
-      expect(unexpected).not.toHaveBeenCalled();
-    } finally {
-      network.mockRestore();
-    }
-  });
+  it.each([false, true])(
+    "keeps native import controls mounted with initial open=%s and no SSR side effects",
+    (initiallyOpen) => {
+      const unexpected = vi.fn(() => {
+        throw new Error("Unexpected import or network");
+      });
+      const network = vi.spyOn(globalThis, "fetch").mockImplementation(unexpected);
+      try {
+        const html = renderToStaticMarkup(
+          <SafeBuilderImporter
+            initiallyOpen={initiallyOpen}
+            safe={safe}
+            revision={0}
+            disabled={false}
+            onImport={unexpected}
+          />,
+        );
+        expect(html).toContain('type="file"');
+        expect(html).toContain('accept=".json,application/json"');
+        expect(html).toContain("Choose or drop");
+        expect(html).toContain("Paste JSON instead");
+        expect(html).toContain('data-testid="safe-builder-json"');
+        expect(html).toContain("Import JSON");
+        const tools = html.match(/<details[^>]*data-testid="safe-builder-import-tools"[^>]*>/)?.[0];
+        expect(tools).toBeDefined();
+        expect(tools?.includes('open=""')).toBe(initiallyOpen);
+        expect(html).toContain("Import Safe Builder JSON");
+        expect(html).toContain("A file with one call opens directly in Review.");
+        expect(unexpected).not.toHaveBeenCalled();
+      } finally {
+        network.mockRestore();
+      }
+    },
+  );
 });
