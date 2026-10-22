@@ -926,7 +926,12 @@ try {
             await warning
               .filter({ hasText: "Storage could not be updated; download it before continuing" })
               .waitFor();
-            assert.equal(await warning.getAttribute("class"), "message");
+            const warningClasses = (await warning.getAttribute("class"))?.split(/\s+/) ?? [];
+            assert.ok(warningClasses.includes("message"));
+            assert.ok(
+              !warningClasses.includes("error") && !warningClasses.includes("error-message"),
+              "Snapshot recovery retains warning severity",
+            );
             await warning.getByRole("button", { name: /download/i }).waitFor();
             assert(
               await warning.evaluate((element) => element.scrollHeight <= element.clientHeight),
