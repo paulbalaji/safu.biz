@@ -54,6 +54,52 @@ async function settle(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function settingsLayout(page: Page) {
+  return page.locator(".account-details").evaluate((element) => {
+    const facts = element.querySelector(":scope > .account-detail-list");
+    const governance = element.querySelector(":scope > .safe-governance");
+    const note = governance?.nextElementSibling;
+    const extensions = element.querySelector(":scope > .settings-extensions");
+    const heading = governance?.querySelector(".owners-heading");
+    const actions = governance?.querySelector(".owner-policy-primary-actions");
+    const refresh = extensions?.querySelector('button[aria-label="Refresh execution extensions"]');
+    if (
+      !(facts instanceof HTMLElement) ||
+      !(governance instanceof HTMLElement) ||
+      !(note instanceof HTMLParagraphElement) ||
+      !(extensions instanceof HTMLElement) ||
+      !(heading instanceof HTMLElement) ||
+      !(actions instanceof HTMLElement) ||
+      !(refresh instanceof HTMLButtonElement)
+    )
+      throw new Error("Missing Settings hierarchy or owner controls");
+    const governanceBox = governance.getBoundingClientRect();
+    const headingBox = heading.getBoundingClientRect();
+    const actionsBox = actions.getBoundingClientRect();
+    const noteBox = note.getBoundingClientRect();
+    const extensionsBox = extensions.getBoundingClientRect();
+    const refreshBox = refresh.getBoundingClientRect();
+    const extensionsStyle = getComputedStyle(extensions);
+    return {
+      ordered: facts.nextElementSibling === governance && note.nextElementSibling === extensions,
+      note: note.textContent?.replace(/\s+/g, " ").trim(),
+      ownerHeadingTop: headingBox.top + scrollY,
+      ownerActionsTop: actionsBox.top + scrollY,
+      ownersLeft: governanceBox.left,
+      ownersWidth: governanceBox.width,
+      noteBottom: noteBox.bottom + scrollY,
+      extensionsTop: extensionsBox.top + scrollY,
+      extensionsLeft: extensionsBox.left,
+      extensionsWidth: extensionsBox.width,
+      extensionsBorderTop: extensionsStyle.borderTopWidth,
+      extensionsMarginTop: Number.parseFloat(extensionsStyle.marginTop),
+      extensionsPaddingTop: Number.parseFloat(extensionsStyle.paddingTop),
+      refreshWidth: refreshBox.width,
+      refreshHeight: refreshBox.height,
+      refreshRadius: getComputedStyle(refresh).borderRadius,
+    };
+  });
+}
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -108,6 +154,8 @@ const reports: {
   errors: string[];
   external: string[];
   releaseResults: string[];
+  layout: Awaited<ReturnType<typeof settingsLayout>> | undefined;
+  pendingLayout: Awaited<ReturnType<typeof settingsLayout>> | undefined;
   failed?: boolean;
 }[] = [];
 try {
@@ -128,6 +176,8 @@ try {
             aborted = 0,
             held: Route | undefined;
           const releaseResults: string[] = [];
+          let layout: Awaited<ReturnType<typeof settingsLayout>> | undefined;
+          let pendingLayout: Awaited<ReturnType<typeof settingsLayout>> | undefined;
           let passed = false;
           await writeFile(
             resolve(output, "current-case.json"),
@@ -341,6 +391,12 @@ try {
             if (mode.startsWith("held-")) {
               await extensionRequested;
               assert(held);
+              if (mode === "held-hidden") {
+                await panel.getByText("Checking extensions…").waitFor();
+                await page.evaluate(() => document.fonts.ready.then(() => undefined));
+                await settle(page);
+                pendingLayout = await settingsLayout(page);
+              }
               const failed = page
                 .waitForEvent("requestfailed", {
                   predicate: (request) =>
@@ -454,6 +510,28 @@ try {
               }
             }
             await settle(page);
+            await page.getByTestId("safe-governance").waitFor();
+            const policyNote = page.locator(".account-details > .safe-governance + .field-note");
+            assert.equal(await policyNote.isVisible(), true);
+            assert.equal(await panel.isVisible(), true);
+            layout = await settingsLayout(page);
+            assert.equal(layout.ordered, true);
+            assert.equal(
+              layout.note,
+              "Owners, threshold and nonce checked at block 10. Safu rechecks them before signing and execution.",
+            );
+            assert.equal(layout.extensionsBorderTop, "0px");
+            assert(layout.extensionsMarginTop > 0 && layout.extensionsPaddingTop > 0);
+            assert(layout.extensionsTop >= layout.noteBottom);
+            assert(Math.abs(layout.extensionsLeft - layout.ownersLeft) <= 0.5);
+            assert(Math.abs(layout.extensionsWidth - layout.ownersWidth) <= 0.5);
+            assert(layout.refreshWidth >= 44 && layout.refreshHeight >= 44);
+            assert.equal(layout.refreshRadius, "4px");
+            if (mode === "held-hidden") {
+              assert(pendingLayout);
+              assert(Math.abs(layout.ownerHeadingTop - pendingLayout.ownerHeadingTop) <= 0.5);
+              assert(Math.abs(layout.ownerActionsTop - pendingLayout.ownerActionsTop) <= 0.5);
+            }
             const overflow = await page.evaluate(
               () => document.documentElement.scrollWidth > innerWidth,
             );
@@ -477,6 +555,8 @@ try {
               errors,
               external,
               releaseResults,
+              layout,
+              pendingLayout,
             });
             passed = true;
           } finally {
@@ -492,6 +572,8 @@ try {
                 errors,
                 external,
                 releaseResults,
+                layout,
+                pendingLayout,
                 failed: true,
               });
             await context.close();
