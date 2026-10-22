@@ -1558,11 +1558,34 @@ async function runLoadedQueueWindow(browser: Browser, engine: string, catchUp = 
       await final13.getByTestId("toggle-activity-summary").click();
       const finalRaw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
       assert.ok(finalRaw);
-      const finalPresentation: { width: number; requests: number }[] = [];
+      const finalPresentation: {
+        width: number;
+        requests: number;
+        scrollY: number;
+        viewportHeight: number;
+        row: { top: number; bottom: number };
+        navigation: { top: number; bottom: number } | null;
+        fullPage: boolean;
+      }[] = [];
       await [390, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
         await previousWidth;
         await tab.setViewportSize({ width, height: 900 });
+        if (width === 390)
+          await final13.evaluate((node) =>
+            node.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }),
+          );
+        else await tab.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
         await settle(tab);
+        const viewport = await tab.evaluate(() => ({ scrollY, viewportHeight: innerHeight }));
+        const rowBox = await final13.boundingBox();
+        assert.ok(rowBox);
+        const navigationBox =
+          width === 390 ? await tab.locator(".sidebar .account-navigation").boundingBox() : null;
+        if (width === 390) {
+          assert.ok(navigationBox);
+          assert.ok(rowBox.y >= 0 && rowBox.y + rowBox.height < navigationBox.y);
+          assert.ok(navigationBox.y + navigationBox.height <= viewport.viewportHeight + 1);
+        }
         assert.equal(
           await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
           false,
@@ -1570,7 +1593,7 @@ async function runLoadedQueueWindow(browser: Browser, engine: string, catchUp = 
         if (screenshots)
           await tab.screenshot({
             path: resolve(screenshots, `queue-window-catch-up-${engine}-${width}.png`),
-            fullPage: true,
+            fullPage: width !== 390,
           });
         assert.equal(ledger.length, 30);
         assert.equal(wallets, 0);
@@ -1578,7 +1601,16 @@ async function runLoadedQueueWindow(browser: Browser, engine: string, catchUp = 
         assert.equal(await tab.getByTestId("activity-recovery").count(), 0);
         await assertNoImportFailure();
         assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), finalRaw);
-        finalPresentation.push({ width, requests: ledger.length });
+        finalPresentation.push({
+          width,
+          requests: ledger.length,
+          ...viewport,
+          row: { top: rowBox.y, bottom: rowBox.y + rowBox.height },
+          navigation: navigationBox
+            ? { top: navigationBox.y, bottom: navigationBox.y + navigationBox.height }
+            : null,
+          fullPage: width !== 390,
+        });
       }, Promise.resolve());
       const expectedCatchUp = [
         "GET /api/chains",
