@@ -313,6 +313,32 @@
   gap: var(--space-2);
   padding-block: var(--space-2);
 }
+.review-page
+  .transaction-explanation
+  .explanation-meaning-grid:has(> .review-transfer-arguments)
+  > .facts
+  > div {
+  align-items: center;
+  padding-block: 0;
+}
+.review-page
+  .transaction-explanation
+  .explanation-meaning-grid:has(> .review-transfer-arguments)
+  > .facts
+  > div:not(.review-transfer-quantity)
+  > dt {
+  align-self: start;
+  min-height: var(--target);
+  align-content: center;
+}
+.review-page
+  .transaction-explanation
+  .explanation-meaning-grid:has(> .review-transfer-arguments)
+  > .facts
+  dd {
+  min-height: var(--target);
+  align-content: center;
+}
 .review-transfer-arguments .review-transfer-quantity > dd {
   font-weight: 600;
 }
@@ -432,6 +458,14 @@
   .review-page .transaction-explanation .explanation-meaning-grid .facts > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
+  }
+  .review-page
+    .transaction-explanation
+    .explanation-meaning-grid:has(> .review-transfer-arguments)
+    > .facts
+    > div:not(.review-transfer-quantity) {
+    grid-template-columns: minmax(64px, 80px) minmax(0, 1fr);
+    gap: var(--space-2);
   }
   .activity-explanation .explanation-meaning-grid .facts > div {
     grid-template-columns: minmax(64px, 80px) minmax(0, 1fr);

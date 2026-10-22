@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #177](https://github.com/paulbalaji/safu.biz/pull/177), `66d64dbc5d9a5b8e17989d8f4661cf77c13ae596`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #177](https://github.com/paulbalaji/safu.biz/pull/177), source `66d64dbc5d9a5b8e17989d8f4661cf77c13ae596`, Worker `87542d66-dcab-43bd-ad33-0f1a526d75d1` at 100% traffic. |
+| Main      | [PR #178](https://github.com/paulbalaji/safu.biz/pull/178), `1ec1dc9244a52cb666327b35af19357417854cb3`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #178](https://github.com/paulbalaji/safu.biz/pull/178), source `1ec1dc9244a52cb666327b35af19357417854cb3`, Worker `dea0cfa2-6beb-4c18-9b99-147cd51c9c80` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -120,6 +120,19 @@ App release passed 140 exact-byte static reads and the same protected, retained 
 disabled-route readbacks; marketing remained unchanged. Earlier failed CI and local
 verification attempts remain preserved. This does not establish complete RTU history
 or physical-wallet acceptance.
+
+PR #178 leads strictly recognized root transfer Review with quantity, then compact
+recipient and target identities with native exact-address disclosures. Encoded
+argument positions, raw units, native value and interpretation qualifications stay
+intact; ambiguous and delegatecall fallbacks keep their existing presentation. The
+original 44-case two-engine Queue campaign and a separate six-context quantity
+profile passed, including 36 neutral images and exact-value keyboard access at
+320/390/1280 px in both themes. Independent source, runtime and visual reviews, all
+sixteen PR and distinct main checks, immutable-build comparison and rollout
+readbacks passed. All 140 static reads matched; protected settings, retained bytes
+and disabled routes passed before and after the App-only deployment. Marketing
+remained unchanged. Earlier rejected images remain preserved; physical-device and
+complete workflow parity remain open.
 
 ## Supported user flows
 
