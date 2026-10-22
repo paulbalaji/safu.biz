@@ -547,6 +547,7 @@ async function runTransferVectors() {
                   path: resolve(output, `${engine}-${vector.name}-${width}-${theme}.png`),
                   fullPage: true,
                 });
+                const identities: unknown[] = [];
                 await serial(
                   [
                     { role: "Recipient", address: recipient, label: "Recipient, argument 1" },
@@ -571,6 +572,35 @@ async function runTransferVectors() {
                     assert.ok(target && target.width >= 44 && target.height >= 44);
                     assert.equal(await disclosure.getAttribute("open"), null);
                     assert.equal(await full.isVisible(), false);
+                    const measureIdentity = () =>
+                      field.evaluate((element) => {
+                        const labelElement = element.querySelector("dt");
+                        const code = element.querySelector(".explanation-address > div code");
+                        const container = code?.parentElement;
+                        if (!labelElement || !code || !container)
+                          throw new Error("Identity geometry requires its label and exact address");
+                        const identityBounds = element.getBoundingClientRect();
+                        const labelBounds = labelElement.getBoundingClientRect();
+                        const bounds = container.getBoundingClientRect();
+                        const range = document.createRange();
+                        range.selectNodeContents(code);
+                        return {
+                          labelTop: labelBounds.top - identityBounds.top,
+                          labelHeight: labelBounds.height,
+                          full: {
+                            left: bounds.left,
+                            right: bounds.right,
+                            clientWidth: container.clientWidth,
+                            scrollWidth: container.scrollWidth,
+                            fragments: [...range.getClientRects()].map((rect) => ({
+                              left: rect.left,
+                              right: rect.right,
+                            })),
+                          },
+                        };
+                      });
+                    const closed = await measureIdentity();
+                    assert.ok(closed.labelHeight >= 44);
                     await summary.focus();
                     assert.equal(
                       await summary.evaluate((node) => node === document.activeElement),
@@ -580,9 +610,33 @@ async function runTransferVectors() {
                     assert.equal(await disclosure.getAttribute("open"), "");
                     assert.equal(await full.isVisible(), true);
                     assert.equal(await full.innerText(), fieldAddress);
+                    const opened = await measureIdentity();
+                    assert.ok(Math.abs(opened.labelTop - closed.labelTop) <= 1);
+                    assert.ok(opened.labelHeight >= 44);
+                    assert.ok(opened.full.scrollWidth <= opened.full.clientWidth + 1);
+                    assert.ok(opened.full.fragments.length > 0);
+                    assert.ok(
+                      opened.full.fragments.every(
+                        (rect) =>
+                          rect.left >= Math.max(0, opened.full.left) - 1 &&
+                          rect.right <= Math.min(width, opened.full.right) + 1,
+                      ),
+                    );
+                    if (vector.known && theme === "dark" && (width === 320 || width === 1280))
+                      await page.screenshot({
+                        path: resolve(
+                          output,
+                          `${engine}-${vector.name}-${width}-${theme}-${role.toLowerCase()}-open.png`,
+                        ),
+                        fullPage: true,
+                      });
                     await page.keyboard.press("Enter");
                     assert.equal(await disclosure.getAttribute("open"), null);
                     assert.equal(await full.isVisible(), false);
+                    const closedAgain = await measureIdentity();
+                    assert.ok(Math.abs(closedAgain.labelTop - closed.labelTop) <= 1);
+                    assert.ok(closedAgain.labelHeight >= 44);
+                    identities.push({ role, closed, opened, closedAgain });
                   },
                 );
                 if (vector.known) assert.equal(await knownAmount.innerText(), "1.500001 UNIT");
@@ -640,6 +694,7 @@ async function runTransferVectors() {
                   overflow: false,
                   neutralCapture: true,
                   keyboardCopyVerifiedAfterCapture: !vector.known,
+                  identities,
                 });
               });
             });

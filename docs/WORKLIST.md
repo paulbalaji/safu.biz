@@ -106,6 +106,16 @@ Existing pending items keep their scope.
       passed. Unknown rows beyond that window, source omissions, physical wallets
       and complete RTU account parity remain unverified.
 
+- [x] Lead transfer Review with quantity and compact exact-address disclosures.
+      PR #178 passed all sixteen PR and distinct main checks and deployed main
+      `1ec1dc9`, App Worker `dea0cfa2-6beb-4c18-9b99-147cd51c9c80` at 100%.
+      Original Queue coverage and six two-engine quantity contexts preserved exact
+      fields, request bounds and keyboard access. All 36 final quantity images and
+      affected Queue frames passed independent visual review after preserving the
+      earlier rejected captures. Immutable files, 140 static GETs and before/after
+      protected, retained and disabled-route readbacks passed. Broader Review
+      simplification, device behavior and full upstream workflow parity remain open.
+
 ## Current backend priorities
 
 The [coordination inventory](safe-ui-parity.md#coordination-and-backend-source-recheck-20-october-2026)
