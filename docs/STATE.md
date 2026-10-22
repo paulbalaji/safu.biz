@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #174](https://github.com/paulbalaji/safu.biz/pull/174), `1aa8f41ce1dbb47101e64bda10be895fb423e912`; all sixteen PR and exact-main checks passed.                          |
+| Main      | [PR #175](https://github.com/paulbalaji/safu.biz/pull/175), `8ea8f823c4751555827a2a1d2440e038c16205d2`; all sixteen PR and exact-main checks passed.                          |
 | App       | [PR #174](https://github.com/paulbalaji/safu.biz/pull/174), source `1aa8f41ce1dbb47101e64bda10be895fb423e912`, Worker `888e7ed0-1b05-457d-af05-4da20f210ad7` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
@@ -90,6 +90,13 @@ disabled-route readbacks. Marketing remained unchanged. A first disabled-route
 verification attempt retained the previous Worker ID and refused before fetching;
 only that version binding changed before the successful four-request run.
 
+PR #175 adds the actual API Kit custom-host constructor without an API key to
+the local qualification fixture. All original 31 authenticated requests run first;
+the final unauthenticated read receives a structured 401 without binding, inspection,
+SQL, alarm work or a retry. The unchanged 32-request budget, 49 HTTP/store tests and
+all sixteen PR and exact-main checks passed. Only the fixture and qualification
+document changed; the deployed App remains PR #174.
+
 ## Supported user flows
 
 Existing Safes have Overview, Assets, Transactions, Contacts and Settings
@@ -106,6 +113,10 @@ explicit payer submission and receipt verification are separate operations. See
 [owner exchange](browser-handoff.md), [contract interaction](contract-interactions.md),
 [batches](native-batches.md), [governance](safe-governance.md) and
 [execution checks](browser-execution.md).
+
+Audit logs keep a lone missing timestamp beside its event. Repeated missing times
+share one note, leaving room for actor addresses beside the event labels. Reported
+events retain their source qualification and underlying evidence.
 
 Review retains every signed field and canonical hash. Approval accepts current or
 future nonces after current-owner checks; execution requires the current nonce,
