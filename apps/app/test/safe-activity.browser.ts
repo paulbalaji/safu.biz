@@ -564,6 +564,17 @@ async function frames(page: Page) {
   );
 }
 async function importFeedbackPresentation(control: Locator, quiet: boolean) {
+  if (quiet) {
+    await control
+      .getByText("Transaction import checks finished. Each category shows what was available.", {
+        exact: true,
+      })
+      .waitFor({ timeout: 10_000 });
+    await control
+      .locator('[data-testid="cancel-activity-import"], [data-testid="continue-activity-import"]')
+      .waitFor({ state: "detached", timeout: 10_000 });
+    await frames(control.page());
+  }
   const state = await control.evaluate((node) => {
     const style = getComputedStyle(node),
       box = node.getBoundingClientRect();
