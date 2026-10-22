@@ -6,8 +6,13 @@ import { createServer } from "node:http";
 import { dirname, extname, resolve, relative } from "node:path";
 import { chromium, webkit, type Page, type Route } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
-import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
+import {
+  SAFE_IMPORT_LIMITS,
+  safeImportPageSchema,
+  type SafeImportPage,
+} from "@safu/core/safe-import";
 import { zeroAddress } from "viem";
+import type { SafeActivityEntry } from "../src/safe-activity.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { startCiMemoryObservation } from "../../../scripts/ci-memory-observation.js";
@@ -75,6 +80,7 @@ const server = createServer(async (request, response) => {
       dist,
       path.startsWith("/assets/") ||
         path === "/favicon.svg" ||
+        path === "/logos/chains/ethereum.svg" ||
         [
           "/fonts/manrope-latin.woff2",
           "/fonts/manrope-latin-ext.woff2",
@@ -163,33 +169,109 @@ async function settle(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function readStoredEntries(page: Page, requireV5 = false): Promise<SafeActivityEntry[]> {
+  const stored: unknown = JSON.parse(
+    (await page.evaluate((key) => localStorage.getItem(key), activityKey)) ?? "null",
+  );
+  assert.ok(stored !== null && typeof stored === "object" && "schemaVersion" in stored);
+  if (stored.schemaVersion === "safu.safe-activity.v5") {
+    assert.ok("entries" in stored && Array.isArray(stored.entries));
+    assert.ok(stored.entries.length <= SAFE_IMPORT_LIMITS.pages * 2);
+    return stored.entries.map((entry: unknown) => {
+      assert.ok(entry !== null && typeof entry === "object" && "role" in entry && "page" in entry);
+      const role = entry.role;
+      assert.ok(
+        role === "ordinary" || role === "latest-history-head" || role === "retained-history",
+      );
+      return { role, page: safeImportPageSchema.parse(entry.page) };
+    });
+  }
+  assert.equal(requireV5, false, "A successful write must use the v5 envelope");
+  assert.equal(stored.schemaVersion, "safu.safe-activity.v3");
+  assert.ok("pages" in stored && Array.isArray(stored.pages));
+  assert.ok(stored.pages.length <= SAFE_IMPORT_LIMITS.pages * 2);
+  return stored.pages.map((item: unknown) => ({
+    role: "ordinary",
+    page: safeImportPageSchema.parse(item),
+  }));
+}
 async function readPage(page: Page) {
-  return page.evaluate((key) => {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
-    return value.pages
-      .filter(
-        (entry: { kind: string; offset: number }) => entry.kind === "pending" && entry.offset === 0,
-      )
-      .sort(
-        (left: SafeImportPage, right: SafeImportPage) =>
-          Date.parse(right.retrievedAt) - Date.parse(left.retrievedAt),
-      )[0];
-  }, activityKey);
+  const pending = (await readStoredEntries(page))
+    .map(({ page: snapshot }) => snapshot)
+    .filter((entry) => entry.kind === "pending" && entry.offset === 0)
+    .sort((left, right) => Date.parse(right.retrievedAt) - Date.parse(left.retrievedAt))[0];
+  assert.ok(pending, "The fixture retains a pending head");
+  return pending;
 }
 async function waitForStoredPage(page: Page, expectedPage: SafeImportPage) {
   await page.waitForFunction(
     ({ key, expected }) => {
-      const stored = JSON.parse(localStorage.getItem(key) ?? "null");
-      return stored?.pages.some(
-        (item: SafeImportPage) =>
-          item.kind === expected.kind &&
-          item.offset === 0 &&
-          JSON.stringify(item) === JSON.stringify(expected),
+      const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+      return (
+        stored !== null &&
+        typeof stored === "object" &&
+        "schemaVersion" in stored &&
+        stored.schemaVersion === "safu.safe-activity.v5" &&
+        "entries" in stored &&
+        Array.isArray(stored.entries) &&
+        stored.entries.some(
+          (entry: unknown) =>
+            entry !== null &&
+            typeof entry === "object" &&
+            "page" in entry &&
+            JSON.stringify(entry.page) === JSON.stringify(expected),
+        )
       );
     },
     { key: activityKey, expected: expectedPage },
     { polling: 50, timeout: 10000 },
   );
+}
+function replacePeerPending({ key, replacement }: { key: string; replacement: SafeImportPage }) {
+  const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+  if (stored === null || typeof stored !== "object" || !("schemaVersion" in stored))
+    throw new Error("Missing peer snapshot");
+  const predicates = {
+    ordinaryPending(page: unknown) {
+      return (
+        page !== null &&
+        typeof page === "object" &&
+        "kind" in page &&
+        page.kind === "pending" &&
+        "offset" in page &&
+        page.offset === 0 &&
+        !("nonceFloor" in page)
+      );
+    },
+  };
+  if (
+    stored.schemaVersion === "safu.safe-activity.v5" &&
+    "entries" in stored &&
+    Array.isArray(stored.entries)
+  ) {
+    const index = stored.entries.findIndex(
+      (entry: unknown) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        "role" in entry &&
+        entry.role === "ordinary" &&
+        "page" in entry &&
+        predicates.ordinaryPending(entry.page),
+    );
+    const entry: unknown = stored.entries[index];
+    if (index < 0 || entry === null || typeof entry !== "object")
+      throw new Error("Missing ordinary peer head");
+    stored.entries[index] = { ...entry, page: replacement };
+  } else if (
+    stored.schemaVersion === "safu.safe-activity.v3" &&
+    "pages" in stored &&
+    Array.isArray(stored.pages)
+  ) {
+    const index = stored.pages.findIndex(predicates.ordinaryPending);
+    if (index < 0) throw new Error("Missing legacy peer head");
+    stored.pages[index] = replacement;
+  } else throw new Error("Unexpected peer snapshot version");
+  localStorage.setItem(key, JSON.stringify(stored));
 }
 const memoryObservation = startCiMemoryObservation();
 try {
@@ -237,6 +319,7 @@ try {
           activeNonce: string;
           pendingAt: string;
           historyAt: string;
+          retainedHistoryHashes: string[];
         }[] = [];
         let held: Route | undefined;
         let heldPage: "primary" | "peer" | undefined;
@@ -299,6 +382,27 @@ try {
           safeImportPageSchema.parse({
             ...history,
             retrievedAt: new Date(sourceTime).toISOString(),
+            examined: 1,
+            rows: [
+              {
+                ...row,
+                proposal: createProposal({
+                  ...scope,
+                  transaction: {
+                    ...proposal.transaction,
+                    nonce: (BigInt(observedNonce) - 7n).toString(),
+                  },
+                }),
+                source: {
+                  ...row.source,
+                  isExecuted: true,
+                  isSuccessful: true,
+                  transactionHash: `0x${"11".repeat(32)}`,
+                  blockNumber: "1",
+                  executionDate: new Date(sourceTime).toISOString(),
+                },
+              },
+            ],
           });
         const handle = {
           jobId: "aa".repeat(32),
@@ -581,6 +685,23 @@ try {
         await tab.goto(origin + route);
         await Promise.all((await Promise.all(accountReady)).map((response) => response.finished()));
         await tab.getByTestId("safe-context").waitFor();
+        await tab.locator('.brand img[src="/favicon.svg"]').evaluate(async (image) => {
+          if (!(image instanceof HTMLImageElement)) throw new Error("Missing brand image");
+          await image.decode();
+          if (!image.complete || image.naturalWidth === 0 || image.naturalHeight === 0)
+            throw new Error("The visible brand image did not decode");
+        });
+        await Promise.all(
+          (await tab.locator('img[src="/logos/chains/ethereum.svg"]').all()).map((logo) =>
+            logo.evaluate(async (image) => {
+              if (!(image instanceof HTMLImageElement))
+                throw new Error("Unexpected native logo element");
+              await image.decode();
+              if (!image.complete || image.naturalWidth === 0 || image.naturalHeight === 0)
+                throw new Error("The rendered Ethereum logo did not decode");
+            }),
+          ),
+        );
         await settle(tab);
         if (mode === "foreground" || mode === "dialog" || mode === "wallet-dialog") {
           if (mode === "dialog") await tab.getByTestId("new-transaction").click();
@@ -645,6 +766,7 @@ try {
           assert.equal(safeReads, 1);
           // Advance the original context clock only after each observed render
           // and committed snapshot; no reload or wall-clock sleep drives either cycle.
+          const observedHistory = new Map<string, SafeImportPage>();
           const checkpoint = async (phase: string) => {
             const pending = regularPending();
             const historyPage = regularHistory();
@@ -666,17 +788,38 @@ try {
             );
             assert.deepEqual(await readPage(tab), pending);
             assert.deepEqual(
-              await tab.evaluate((key) => {
-                const stored = JSON.parse(localStorage.getItem(key) ?? "null");
-                return stored.pages.find(
-                  (entry: SafeImportPage) =>
-                    entry.kind === "pending" &&
-                    entry.offset === 0 &&
-                    entry.nonceFloor === undefined,
-                );
-              }, activityKey),
+              (await readStoredEntries(tab, true)).find(
+                ({ role, page }) =>
+                  role === "ordinary" &&
+                  page.kind === "pending" &&
+                  page.offset === 0 &&
+                  page.nonceFloor === undefined,
+              )?.page,
               initial,
               "The original ordinary page zero remains exact beside the newer filtered head",
+            );
+            const currentHistoryRow = historyPage.rows[0];
+            assert.ok(currentHistoryRow);
+            observedHistory.set(currentHistoryRow.proposal.safeTxHash, historyPage);
+            const historyEntries = (await readStoredEntries(tab, true)).filter(
+              ({ page }) => page.kind === "history",
+            );
+            for (const expectedHistory of observedHistory.values())
+              assert.ok(
+                historyEntries.some(
+                  ({ page }) => JSON.stringify(page) === JSON.stringify(expectedHistory),
+                ),
+                "Every previously observed History row retains its exact source page after later heads",
+              );
+            assert.deepEqual(
+              [
+                ...new Set(
+                  historyEntries.flatMap(({ page }) =>
+                    page.rows.map(({ proposal: observedProposal }) => observedProposal.safeTxHash),
+                  ),
+                ),
+              ].sort(),
+              [...observedHistory.keys()].sort(),
             );
             assert.equal(
               await tab.evaluate(() => sessionStorage.getItem("safu.import-job-handles.v1")),
@@ -688,6 +831,7 @@ try {
               activeNonce: observedNonce,
               pendingAt: pending.retrievedAt,
               historyAt: historyPage.retrievedAt,
+              retainedHistoryHashes: [...observedHistory.keys()],
             });
           };
           observedNonce = "8";
@@ -865,14 +1009,7 @@ try {
             );
             await peer.goto(origin + "/fixture-empty");
             await (await peerChains).finished();
-            await peer.evaluate(
-              ({ key, replacement }) => {
-                const stored = JSON.parse(localStorage.getItem(key) ?? "null");
-                stored.pages[0] = replacement;
-                localStorage.setItem(key, JSON.stringify(stored));
-              },
-              { key: activityKey, replacement: next },
-            );
+            await peer.evaluate(replacePeerPending, { key: activityKey, replacement: next });
             await settle(tab);
             assert.equal(await tab.getByTestId("transaction-review").innerText(), before);
             assert.equal(refreshReads, 0);
@@ -939,17 +1076,10 @@ try {
             if (mode === "two-tabs")
               await memoryObservation.mark(`${engine}/${mode}:peer-responses`);
             if (mode === "peer-replace")
-              await peer.evaluate(
-                ({ key, replacement }) => {
-                  const stored = JSON.parse(localStorage.getItem(key) ?? "null");
-                  stored.pages[0] = replacement;
-                  localStorage.setItem(key, JSON.stringify(stored));
-                },
-                {
-                  key: activityKey,
-                  replacement: { ...initial, retrievedAt: new Date(now - 100).toISOString() },
-                },
-              );
+              await peer.evaluate(replacePeerPending, {
+                key: activityKey,
+                replacement: { ...initial, retrievedAt: new Date(now - 100).toISOString() },
+              });
             await settle(peer);
             if (mode === "two-tabs") {
               await memoryObservation.mark(`${engine}/${mode}:peer-settled`);
@@ -982,11 +1112,17 @@ try {
                     if (
                       stored === null ||
                       typeof stored !== "object" ||
-                      !("pages" in stored) ||
-                      !Array.isArray(stored.pages)
+                      !("schemaVersion" in stored) ||
+                      stored.schemaVersion !== "safu.safe-activity.v5" ||
+                      !("entries" in stored) ||
+                      !Array.isArray(stored.entries)
                     )
                       return false;
-                    const pages: unknown[] = stored.pages;
+                    const pages: unknown[] = stored.entries.flatMap((entry: unknown) =>
+                      entry !== null && typeof entry === "object" && "page" in entry
+                        ? [entry.page]
+                        : [],
+                    );
                     const pending = pages.find(
                       (entry) =>
                         entry !== null &&

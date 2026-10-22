@@ -4,6 +4,7 @@ import {
   safeActivityRows,
   isActivePending,
   activityPage,
+  activityPages,
   type SafeActivityAccount,
   type ActivityGeneration,
   type ActivityScopeState,
@@ -112,13 +113,12 @@ export function OverviewPending({
       : undefined,
     firstGap?.start === observedNonce ? `observed nonce #${safe.nonce}` : undefined,
   ].filter((part): part is string => part !== undefined);
-  const importClockContext =
-    scopedAccount?.pages
-      .filter((page) => page.kind === "pending")
-      .map((page) => page.retrievedAt)
-      .join(",") ?? "";
+  const importClockContext = activityPages(scopedAccount)
+    .filter((page) => page.kind === "pending")
+    .map((page) => page.retrievedAt)
+    .join(",");
   const dateNow = useActivityDateNow(
-    scopedAccount?.pages.some((page) => page.kind === "pending" && page.status === "ok") === true ||
+    activityPages(scopedAccount).some((page) => page.kind === "pending" && page.status === "ok") ||
       visibleRows.some(({ row }) => row.source.submissionDate !== null),
     true,
     `${safe.chainId}:${safe.safe}:${importClockContext}:${refreshFailure?.checkedAt ?? refreshState?.pendingRefresh?.checkedAt ?? ""}`,
