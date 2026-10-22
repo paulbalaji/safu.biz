@@ -62,10 +62,12 @@ let database = new CoordinationSqlite(join(directory, "native.sqlite"));
 const key = Buffer.alloc(32, 7).toString("base64url");
 const scope = { chainId: 31337, safe: coordinationSafe };
 let alarm = null,
-  inspectionCount = 0;
+  inspectionCount = 0,
+  bindingCount = 0;
 const time = { now: 1_000_000 };
 const getByName = (name) => {
   assert.equal(name, NATIVE_COORDINATION_NAME);
+  bindingCount++;
   return { fetch: (request) => controller.fetch(request) };
 };
 const bindings = {
@@ -102,21 +104,30 @@ const captures = [];
 const started = performance.now();
 const signal = AbortSignal.timeout(20_000);
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+let missingCredentialRead = false;
 async function transport(input, init) {
   signal.throwIfAborted();
   assert.ok(captures.length < 32, "Fixture request budget exceeded");
   const request = new Request(input, { ...init, signal });
   const url = new URL(request.url);
   assert.equal(url.origin, origin, "No external transport is permitted");
-  assert.equal(
-    request.headers.get("authorization"),
-    `Bearer ${key}`,
-    "SDK custom-host Bearer must actually be present",
-  );
+  if (missingCredentialRead) {
+    assert.equal(request.headers.get("authorization"), null);
+    assert.equal(request.method, "GET");
+    assert.equal(url.pathname, `${new URL(ownerBase).pathname}/v1/safes/${scope.safe}/`);
+    assert.equal(url.search, "");
+  } else {
+    assert.equal(
+      request.headers.get("authorization"),
+      `Bearer ${key}`,
+      "SDK custom-host Bearer must actually be present",
+    );
+  }
   // Only this injected test transport consumes bytes before forwarding a fresh
   // synthetic Request. Production forwarding never clones or rereads POSTs.
   const text = await request.text();
   assert.ok(Buffer.byteLength(text) <= NATIVE_COORDINATION_LIMITS.requestBytes);
+  if (missingCredentialRead) assert.equal(text, "");
   const body = text ? JSON.parse(text) : undefined;
   const capture = {
     method: request.method,
@@ -126,7 +137,7 @@ async function transport(input, init) {
     bytes: Buffer.byteLength(text),
     bodySha256: digest(text),
     fields: body ? Object.keys(body).sort() : [],
-    authorizationPresent: true,
+    authorizationPresent: request.headers.has("authorization"),
   };
   captures.push(capture);
   const response = await app.request(
@@ -383,6 +394,64 @@ try {
   );
   assert.equal(captures.length, 31);
   assert.equal(inspectionCount, 7);
+
+  // A custom URL alone supplies no Safu credential. Exercise the actual SDK
+  // constructor omission without changing any authenticated request above.
+  const missingKeySdk = new SafeApiKit({ chainId: 31337n, txServiceUrl: ownerBase });
+  const beforeMissingKey = {
+    bindings: bindingCount,
+    inspections: inspectionCount,
+    statements: database.statements,
+    returnedRows: database.returnedRows,
+    commits: database.commits,
+    rollbacks: database.rollbacks,
+    alarm,
+  };
+  missingCredentialRead = true;
+  try {
+    await assert.rejects(
+      () => missingKeySdk.getSafeInfo(coordinationSafe),
+      (error) => {
+        assert.equal(error.name, "HttpError");
+        assert.equal(error.statusCode, 401);
+        assert.deepEqual(error.data, {
+          code: "native_unauthorized",
+          detail: "Native owner API request failed.",
+        });
+        assert.equal(error.message, error.data.detail);
+        return true;
+      },
+    );
+  } finally {
+    missingCredentialRead = false;
+  }
+  assert.deepEqual(
+    {
+      bindings: bindingCount,
+      inspections: inspectionCount,
+      statements: database.statements,
+      returnedRows: database.returnedRows,
+      commits: database.commits,
+      rollbacks: database.rollbacks,
+      alarm,
+    },
+    beforeMissingKey,
+    "Missing-key SDK read must refuse before binding, inspection, SQL or alarm work",
+  );
+  assert.equal(captures.length, 32, "Missing-key SDK read must not retry or fall back");
+  assert.deepEqual(captures.at(-1), {
+    method: "GET",
+    path: `${new URL(ownerBase).pathname}/v1/safes/${scope.safe}/`,
+    queryKeys: [],
+    query: {},
+    bytes: 0,
+    bodySha256: digest(""),
+    fields: [],
+    authorizationPresent: false,
+    status: 401,
+  });
+  assert.equal(captures.filter((entry) => entry.authorizationPresent).length, 31);
+  assert.equal(captures.filter((entry) => !entry.authorizationPresent).length, 1);
   signal.throwIfAborted();
   const report = {
     scope:
@@ -402,6 +471,10 @@ try {
       conflictPreservesRecordAndExpiry: true,
       explicitRetainedSignatureRetryAfterConflict: true,
       noAutomaticRetryAfterConflict: true,
+      sdkMissingCustomHostKeyRefused: true,
+      sdkUnauthorizedBeforeBindingInspectionSqlAndAlarm: true,
+      sdkUnauthorizedExactReadOnlyRequest: true,
+      sdkUnauthorizedNoRetryOrFallback: true,
       sdkOriginNullDataAndUnsafeNonceRefused: true,
       unsupportedMetadataDelegatesEstimationAndMixedHistoryRefused: true,
       exactTwoOwnerSignatures: true,
@@ -409,7 +482,8 @@ try {
       durableRestart: true,
       metadataOnly: true,
       externalRequests: 0,
-      authorizationHeaders: captures.length,
+      authorizationHeaders: captures.filter((entry) => entry.authorizationPresent).length,
+      unauthenticatedRequests: captures.filter((entry) => !entry.authorizationPresent).length,
       credentialValuesRecorded: false,
       requestLimit: 32,
       deadlineMs: 20000,

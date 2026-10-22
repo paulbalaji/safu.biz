@@ -1,10 +1,11 @@
 # Safe client qualification
 
 This qualification records the 2026-10-21 consumer checks and the 2026-10-22
-confirmation-conflict extension of the default-off
+confirmation-conflict and missing-key extensions of the default-off
 [owner-write profile](safe-transaction-service-compatibility.md). The original
 Safu base was `7b9336e7e4bcca34466586964ee6f1fe46803ac2`; the extension uses
-`f58b4f883502b70f747f05bb8fd760788f4f47b6`. It covers an unmodified public API
+`f58b4f883502b70f747f05bb8fd760788f4f47b6`; the missing-key extension uses
+`1aa8f41ce1dbb47101e64bda10be895fb423e912`. It covers an unmodified public API
 Kit 4.2.0 distribution and synthetic REST contracts. Concrete external consumers
 were inspected read-only to identify requirements; their implementations, data,
 credentials and dependencies are not included or executed here. There is no
@@ -51,6 +52,13 @@ constructors omit keys on custom hosts, so changing only their URL produces 401.
 Tests cover that refusal, the Bearer challenge and no storage access. No hosted
 key is an implied Safu credential and no credentials are forwarded elsewhere.
 
+The missing-key constructor case passed: an independently constructed API Kit
+client omits `apiKey` for the same custom host and calls `getSafeInfo` once. The
+actual gateway returns a structured 401 before binding, inspection, SQL or alarm
+work, with no request body, retry or fallback. All original 31-request assertions
+run first; the new case uses the final slot in the unchanged 32-request,
+20-second budget. This remains injected-transport evidence, not a Worker run.
+
 Decimal signed fields stay canonical uint256 strings. Only nonce additionally
 accepts an SDK numeric safe nonnegative integer. Tests independently sign a
 proposal containing maximum uint256 value, gas fields above `2^53`, empty `0x`
@@ -71,7 +79,7 @@ nonce, canonical hash and all transaction fields remain shared-core checks.
 Errors are `{ code, detail }` for this profile, with fixed redacted descriptions,
 `Cache-Control: no-store` and no write redirect. The SDK's actual `HttpError`
 retains `statusCode`, structured `data.code`, and the `detail` message for tested
-400/404/409/501 responses. Native errors retain their own envelope. Existing tests
+400/401/404/409/501 responses. Native errors retain their own envelope. Existing tests
 separately cover 401/403/405/422/429, unavailable dependencies and uncertain
 committed responses. A POST 5xx is potentially committed; exact retry does not
 renew identity or expiry. No automatic fallback or retry is added here.
@@ -106,7 +114,7 @@ SAFU_NATIVE_COORDINATION_API_KIT_DIR="$API_KIT_ROOT" \
 pnpm --filter @safu/service exec vitest run test/native-coordination-http.test.ts
 ```
 
-The current expanded SDK fixture passed 31 injected requests within the unchanged
+The current expanded SDK fixture passed 32 injected requests within the unchanged
 32-request, 20-second budget, with seven synthetic inspections and zero network
 calls. All original 27-request, five-inspection assertions run first. They check
 exact proposal fields, both operations, two owner confirmations,
@@ -117,10 +125,16 @@ calls prove a structured SDK 409 for a different valid same-owner signature,
 unchanged retained record and nonrenewed expiry, then an explicit retained-byte
 retry with actual HTTP 201 and the same unchanged record. The captured requests
 also prove there is no automatic retry after the conflict.
+The final request omits the custom-host key and proves the SDK's structured
+`HttpError` 401, with exactly 31 authenticated requests and one unauthenticated
+request overall. Binding, inspection, SQL counters and alarm state remain
+unchanged across that refusal.
 
-The 2026-10-22 focused run passed 49 tests: 38 HTTP and 11 store tests. Required
-format/lint/type/quality checks and the full eight-task build also passed without
-changing baselines or production code. The earlier 2026-10-21 qualification
+The missing-key extension reran all 49 focused tests: 38 HTTP and 11 store tests.
+Required format/lint/type/quality checks and the core build prerequisite passed
+without changing baselines or production code. The earlier confirmation-conflict
+extension also passed the full eight-task build; that build was not repeated for
+this fixture-only addition. The earlier 2026-10-21 qualification
 separately passed 38 HTTP tests, including three consumer-contract cases, and 55
 combined HTTP/store/limits tests. The limits suite was not rerun for this extension.
 
