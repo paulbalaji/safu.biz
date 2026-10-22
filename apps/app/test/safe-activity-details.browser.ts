@@ -1746,14 +1746,44 @@ async function runEnrichmentViewport(width: number) {
     await reviewIntent.getByTestId("intent-native-value").innerText(),
     /Attached native value.*1 ETH/,
   );
-  assert.match(
-    await review.locator(".review-source-note").innerText(),
-    /Source history is unverified/,
+  const sourceRefresh = review.getByTestId("activity-source-refresh");
+  assert.equal(await sourceRefresh.isVisible(), true);
+  assert.equal(
+    await sourceRefresh.innerText(),
+    "Source refresh unavailable. Reviewing a retained snapshot; it may be stale.",
   );
+  assert.equal(
+    await sourceRefresh.getAttribute("title"),
+    "Source observation: 2026-10-16T00:00:00Z. Original retained snapshot: 2026-10-16T00:00:00Z. Source records do not establish current owner quorum.",
+  );
+  const transactionData = review.getByTestId("transaction-data-disclosure");
+  const sourceProvenance = transactionData.getByTestId("imported-activity-review");
+  assert.equal(await transactionData.getAttribute("open"), null);
+  assert.equal(await sourceProvenance.count(), 1);
+  assert.equal(await sourceProvenance.isVisible(), false);
   const reviewEvidence = await openEvidence(reviewIntent, safe);
   await reviewEvidence.locator(":scope > summary").press("Enter");
   assert.equal(await reviewEvidence.getAttribute("open"), null);
   await revealExactTransactionFields(tab);
+  assert.equal(await transactionData.getAttribute("open"), "");
+  assert.equal(await sourceProvenance.isVisible(), true);
+  assert.equal(
+    (await sourceProvenance.innerText()).trim().replace(/\s+/g, " "),
+    "Imported from Safe Transaction Service at 2026-10-16T00:00:00Z. Original retained snapshot: 2026-10-16T00:00:00Z; unchanged. Source history is unverified. Compatible approvals were checked locally: 0 invalid and 0 unsupported records omitted. Current owner eligibility and nonce are checked separately.",
+  );
+  await Object.entries(ownerChange.transaction)
+    .filter(([field]) => field !== "data")
+    .reduce<Promise<void>>(async (previous, [field, value]) => {
+      await previous;
+      assert.equal(
+        await transactionData
+          .getByTestId(`review-${field}`)
+          .locator(".transaction-copy-value")
+          .textContent(),
+        String(value),
+        `Review preserves the exact signed ${field}`,
+      );
+    }, Promise.resolve());
   assert.equal(await tab.getByTestId("review-data").inputValue(), ownerChange.transaction.data);
   assert.equal(await tab.getByTestId("review-to").innerText(), safe);
   assert.equal(await tab.getByTestId("proposal-hash").innerText(), ownerChange.safeTxHash);
