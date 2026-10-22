@@ -24,9 +24,8 @@ export function TransactionTimeline({
 }) {
   const heading = useId();
   const events = transactionTimeline(input);
-  const singleEvent = events.length === 1;
   const missingTimeId = `${heading}-missing-time`;
-  const hasMissingTime = events.some((entry) => entry.date.kind === "unknown");
+  const repeatedMissingTimes = events.filter((entry) => entry.date.kind === "unknown").length > 1;
   function event(entry: TimelineEvent) {
     const actorlessSourceCreation =
       entry.kind === "proposal" && entry.actor === undefined && entry.detail === "Source record";
@@ -98,7 +97,7 @@ export function TransactionTimeline({
               </time>
             ) : entry.date.kind === "future" ? (
               <small>Future source date</small>
-            ) : singleEvent ? (
+            ) : !repeatedMissingTimes ? (
               <small id={missingTimeId}>Time unavailable</small>
             ) : null}
           </div>
@@ -139,7 +138,7 @@ export function TransactionTimeline({
           <ol start={5}>{events.slice(4).map(event)}</ol>
         </details>
       )}
-      {hasMissingTime && !singleEvent && (
+      {repeatedMissingTimes && (
         <small id={missingTimeId} className="transaction-timeline-note">
           Some event times are unavailable.
         </small>

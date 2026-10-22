@@ -83,7 +83,8 @@ describe("compact transaction timeline", () => {
     expect(mixed).toContain(`<time dateTime="${known}"`);
     expect(mixed).toContain(` · ${known}"`);
     expect(mixed).toContain("Future source date");
-    expect(mixed).toContain("Some event times are unavailable.");
+    expect(mixed).toContain("Time unavailable");
+    expect(mixed).not.toContain("Some event times are unavailable.");
     expect(mixed.match(/aria-describedby=/g)).toHaveLength(1);
     evidence.source.executionDate = known;
     evidence.source.approvalMetadata = [
@@ -128,6 +129,23 @@ describe("compact transaction timeline", () => {
       expect(markup).not.toContain("Some event times are unavailable.");
       expect(markup).not.toContain('class="transaction-timeline-note"');
     }
+  });
+
+  it("keeps a lone missing time beside its event in a mixed multi-event log", () => {
+    const evidence = source();
+    const known = "2026-10-21T12:34:56.000Z";
+    evidence.source.submissionDate = known;
+    evidence.source.executionDate = known;
+    evidence.candidates = [checked];
+    const markup = renderToStaticMarkup(
+      <TransactionTimeline input={{ proposal, source: evidence, now: Date.parse(known) }} />,
+    );
+    const inline = /<small id="([^"]+)">Time unavailable<\/small>/.exec(markup);
+    expect(inline).not.toBeNull();
+    expect(markup).toContain(`aria-describedby="${inline?.[1]}"`);
+    expect(markup.match(/<time dateTime=/g)).toHaveLength(2);
+    expect(markup).toContain("Approval reported");
+    expect(markup).not.toContain('class="transaction-timeline-note"');
   });
 
   it("keeps missing-time descriptions unique across logs and available to collapsed extra events", () => {
