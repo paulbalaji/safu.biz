@@ -305,6 +305,10 @@
   color: var(--muted);
   font-size: var(--text-xs);
 }
+.history-filter > .text-button {
+  min-width: var(--target);
+  justify-content: center;
+}
 .history-filter input {
   box-sizing: border-box;
   width: 100%;
