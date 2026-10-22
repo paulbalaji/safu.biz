@@ -595,10 +595,7 @@ async function campaign(engine: string, width: number) {
           true,
         );
         assert.equal(await importer.getByTestId("safe-builder-json").inputValue(), "{");
-        assert.equal(
-          await importer.getByTestId("safe-builder-original").inputValue(),
-          originalFile,
-        );
+        assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
         assert.equal(await importer.getByTestId("safe-builder-import-error").isVisible(), true);
         assert.deepEqual(await readRows(page), importedRows);
         assert.equal(
