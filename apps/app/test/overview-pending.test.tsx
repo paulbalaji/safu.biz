@@ -97,7 +97,11 @@ function render(
     <OverviewPending
       safe={selected}
       {...status}
-      account={{ chainId: 1, safe, pages }}
+      account={{
+        chainId: 1,
+        safe,
+        entries: pages.map((snapshot) => ({ role: "ordinary", page: snapshot })),
+      }}
       tokens={tokens}
       currency={{ nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
       importing={importing}

@@ -53,9 +53,11 @@ async function fields(page: Page, proposal: SafeProposal) {
   );
 }
 const storeSchema = z.strictObject({
-  schemaVersion: z.literal("safu.safe-activity.v4"),
+  schemaVersion: z.literal("safu.safe-activity.v5"),
   generation: z.union([z.literal("legacy"), z.uuid()]),
-  pages: z.array(safeImportPageSchema).length(2),
+  entries: z
+    .array(z.strictObject({ role: z.literal("ordinary"), page: safeImportPageSchema }))
+    .length(2),
   scopes: z
     .array(
       z.strictObject({
@@ -296,10 +298,10 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       "Only the imported Safe may have an unchanged automation scope",
     );
     assert.equal(
-      stored.pages.reduce((count, entry) => count + entry.rows.length, 0),
+      stored.entries.reduce((count, entry) => count + entry.page.rows.length, 0),
       3,
     );
-    const pending = stored.pages.find((entry) => entry.kind === "pending");
+    const pending = stored.entries.find((entry) => entry.page.kind === "pending")?.page;
     const row = pending?.rows.find(
       (entry) => entry.proposal.safeTxHash === input.proposal.safeTxHash,
     );

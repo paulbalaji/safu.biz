@@ -4,6 +4,7 @@ import {
   openActivityCategory,
   openActivityStorage,
 } from "./account-ui-fixture.js";
+import { MAX_SAFE_ACTIVITY_BYTES, safeActivityEntrySchema } from "../src/safe-activity.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
@@ -1393,8 +1394,22 @@ async function installPageQuota(page: Page) {
         const before: unknown = JSON.parse(originalGet.call(this, key) ?? '{"pages":[]}');
         const next: unknown = JSON.parse(value);
         const beforePages =
-          before && typeof before === "object" && "pages" in before ? before.pages : [];
-        const nextPages = next && typeof next === "object" && "pages" in next ? next.pages : [];
+          before &&
+          typeof before === "object" &&
+          "entries" in before &&
+          Array.isArray(before.entries)
+            ? before.entries.map((entry: unknown) =>
+                entry && typeof entry === "object" && "page" in entry ? entry.page : null,
+              )
+            : before && typeof before === "object" && "pages" in before
+              ? before.pages
+              : [];
+        const nextPages =
+          next && typeof next === "object" && "entries" in next && Array.isArray(next.entries)
+            ? next.entries.map((entry: unknown) =>
+                entry && typeof entry === "object" && "page" in entry ? entry.page : null,
+              )
+            : [];
         if (JSON.stringify(beforePages) !== JSON.stringify(nextPages))
           throw new DOMException("Controlled accepted-page quota", "QuotaExceededError");
       }
@@ -3401,7 +3416,14 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           try {
             const stored: unknown = JSON.parse(localStorage.getItem(input.activityKey) ?? "null");
             if (stored && typeof stored === "object") {
-              const pages = "pages" in stored && Array.isArray(stored.pages) ? stored.pages : [];
+              const pages =
+                "entries" in stored && Array.isArray(stored.entries)
+                  ? stored.entries.map((entry: unknown) =>
+                      entry && typeof entry === "object" && "page" in entry ? entry.page : null,
+                    )
+                  : "pages" in stored && Array.isArray(stored.pages)
+                    ? stored.pages
+                    : [];
               const pageKindCounts: Record<string, number> = {};
               for (const page of pages) {
                 const pageSafe =
@@ -3553,11 +3575,13 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
               !("generation" in stored) ||
               typeof stored.generation !== "string" ||
               stored.generation === "legacy" ||
-              !("pages" in stored) ||
-              !Array.isArray(stored.pages)
+              !("entries" in stored) ||
+              !Array.isArray(stored.entries)
             )
               return false;
-            const pages: unknown[] = stored.pages;
+            const pages: unknown[] = stored.entries.map((entry: unknown) =>
+              entry && typeof entry === "object" && "page" in entry ? entry.page : null,
+            );
             const preserved = pages.filter(
               (page) =>
                 page !== null &&
@@ -3604,11 +3628,11 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       activityKey,
     );
     assert.ok(
-      fenced && typeof fenced === "object" && "pages" in fenced && Array.isArray(fenced.pages),
+      fenced && typeof fenced === "object" && "entries" in fenced && Array.isArray(fenced.entries),
     );
     assert.deepEqual(
-      fenced.pages
-        .map((value: unknown) => safeImportPageSchema.parse(value))
+      fenced.entries
+        .map((value: unknown) => safeActivityEntrySchema.parse(value).page)
         .filter((page) => page.safe === otherSafe)
         .map((page) => page.kind),
       ["pending"],
@@ -3632,10 +3656,12 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
     assert.ok(
       preserved &&
         typeof preserved === "object" &&
-        "pages" in preserved &&
-        Array.isArray(preserved.pages),
+        "entries" in preserved &&
+        Array.isArray(preserved.entries),
     );
-    const pages = preserved.pages.map((item: unknown) => safeImportPageSchema.parse(item));
+    const pages = preserved.entries.map(
+      (item: unknown) => safeActivityEntrySchema.parse(item).page,
+    );
     assert.equal(
       pages.filter((page) => page.safe === safe).length,
       0,
@@ -3789,7 +3815,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       Reflect.set(window, "resetWritten", false);
     });
     const unconfirmed = await page.evaluate((key) => localStorage.getItem(key), activityKey);
-    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v4"'));
+    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v5"'));
     assert.equal(await page.getByTestId("activity-storage-repair").count(), 1);
     await fields(page);
     await page.getByTestId("cancel-activity-reset").click();
@@ -3837,11 +3863,11 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         typeof stored === "object" &&
         "generation" in stored &&
         typeof stored.generation === "string" &&
-        "pages" in stored &&
-        Array.isArray(stored.pages),
+        "entries" in stored &&
+        Array.isArray(stored.entries),
     );
     assert.match(stored.generation, /^[0-9a-f-]{36}$/);
-    assert.deepEqual(stored.pages, []);
+    assert.deepEqual(stored.entries, []);
     await fields(page);
     assert.equal((await page.getByTestId("approval-count").innerText()).trim(), "2 / 2");
     assert.match(
@@ -4322,17 +4348,21 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           return (
             stored !== null &&
             typeof stored === "object" &&
-            "pages" in stored &&
-            Array.isArray(stored.pages) &&
-            stored.pages.some(
-              (value: unknown) =>
-                value !== null &&
-                typeof value === "object" &&
-                "kind" in value &&
-                value.kind === "pending" &&
-                "offset" in value &&
-                value.offset === wantedOffset,
-            )
+            "entries" in stored &&
+            Array.isArray(stored.entries) &&
+            stored.entries
+              .map((entry: unknown) =>
+                entry && typeof entry === "object" && "page" in entry ? entry.page : null,
+              )
+              .some(
+                (value: unknown) =>
+                  value !== null &&
+                  typeof value === "object" &&
+                  "kind" in value &&
+                  value.kind === "pending" &&
+                  "offset" in value &&
+                  value.offset === wantedOffset,
+              )
           );
         },
         { key: activityKey, offset },
@@ -4344,17 +4374,21 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           return (
             stored !== null &&
             typeof stored === "object" &&
-            "pages" in stored &&
-            Array.isArray(stored.pages) &&
-            stored.pages.some(
-              (value: unknown) =>
-                value !== null &&
-                typeof value === "object" &&
-                "kind" in value &&
-                value.kind === "pending" &&
-                "offset" in value &&
-                value.offset === wantedOffset,
-            )
+            "entries" in stored &&
+            Array.isArray(stored.entries) &&
+            stored.entries
+              .map((entry: unknown) =>
+                entry && typeof entry === "object" && "page" in entry ? entry.page : null,
+              )
+              .some(
+                (value: unknown) =>
+                  value !== null &&
+                  typeof value === "object" &&
+                  "kind" in value &&
+                  value.kind === "pending" &&
+                  "offset" in value &&
+                  value.offset === wantedOffset,
+              )
           );
         },
         { key: activityKey, offset },
@@ -4654,11 +4688,11 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           assert.ok(
             parsed &&
               typeof parsed === "object" &&
-              "pages" in parsed &&
-              Array.isArray(parsed.pages),
+              "entries" in parsed &&
+              Array.isArray(parsed.entries),
           );
           assert.deepEqual(
-            parsed.pages.map((value: unknown) => safeImportPageSchema.parse(value)),
+            parsed.entries.map((value: unknown) => safeActivityEntrySchema.parse(value).page),
             initialPages,
           );
         } else
@@ -5056,19 +5090,21 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       assert.ok(
         retained &&
           typeof retained === "object" &&
-          "pages" in retained &&
-          Array.isArray(retained.pages),
+          "entries" in retained &&
+          Array.isArray(retained.entries),
       );
-      assert.equal(retained.pages.length, 2);
+      assert.equal(retained.entries.length, 2);
       assert.ok(
-        retained.pages.every(
-          (item: unknown) =>
-            item && typeof item === "object" && "safe" in item && item.safe === otherSafe,
-        ),
+        retained.entries
+          .map((entry: unknown) => safeActivityEntrySchema.parse(entry).page)
+          .every(
+            (item: unknown) =>
+              item && typeof item === "object" && "safe" in item && item.safe === otherSafe,
+          ),
       );
       measurements.push({
         deletedInflightSafeRequests: queries.length,
-        retainedPages: retained.pages.length,
+        retainedPages: retained.entries.length,
         genericReadWarning: readError,
       });
     } finally {
@@ -5403,6 +5439,269 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           0,
           "Transaction details never offers the list export",
         );
+
+        // Retained-state consumer proof, after all original source/filter/detail assertions.
+        // The separate refresh fixture proves actual acquisition/persistence. This stage injects
+        // four validated physical entries and exercises only the built History consumers.
+        const beforeRetainedStage = ledger.filter((entry) => entry.scenario === scenario.name);
+        const sourceBeforeRetainedStage = sourceReads(scenario).length;
+        const reviewBeforeRetainedStage = reviewRefreshReads.length;
+        const walletBeforeRetainedStage = wallet.length;
+        const submissionBeforeRetainedStage = await page.evaluate(() =>
+          sessionStorage.getItem("safu.submission.v1"),
+        );
+        const originalHistory = currentPages.find((snapshot) => snapshot.kind === "history");
+        const originalPending = currentPages.find((snapshot) => snapshot.kind === "pending");
+        assert.ok(originalHistory && originalPending);
+        const observedAt = await page.evaluate(() => Date.now());
+        assert.ok(Date.parse(originalHistory.retrievedAt) < observedAt - 1);
+        const ordinaryRow: SafeImportRow = {
+          ...historyRow,
+          proposal: createProposal({
+            chainId: historyRow.proposal.chainId,
+            safe,
+            transaction: { ...historyRow.proposal.transaction, nonce: "6" },
+          }),
+          source: {
+            ...historyRow.source,
+            transactionHash: numberToHex(43, { size: 32 }),
+            blockNumber: "43",
+            executionDate: "2026-10-16T01:02:00Z",
+          },
+        };
+        const latestRow: SafeImportRow = {
+          ...mainRow,
+          source: {
+            ...historyRow.source,
+            transactionHash: numberToHex(44, { size: 32 }),
+            blockNumber: "44",
+            executionDate: "2026-10-16T01:03:00Z",
+          },
+        };
+        assert.deepEqual(
+          latestRow.proposal,
+          proposal,
+          "History and the old pending copy share every signed byte",
+        );
+        const ordinaryHistory = safeImportPageSchema.parse({
+          ...originalHistory,
+          retrievedAt: new Date(observedAt - 1).toISOString(),
+          rows: [ordinaryRow],
+        });
+        const latestHistory = safeImportPageSchema.parse({
+          ...ordinaryHistory,
+          retrievedAt: new Date(observedAt).toISOString(),
+          rows: [latestRow],
+        });
+        const retainedEntries = [
+          { role: "ordinary", page: originalPending },
+          { role: "retained-history", page: originalHistory },
+          { role: "ordinary", page: ordinaryHistory },
+          { role: "latest-history-head", page: latestHistory },
+        ].map((entry) => safeActivityEntrySchema.parse(entry));
+        assert.equal(JSON.stringify(retainedEntries[0]?.page), JSON.stringify(originalPending));
+        assert.equal(JSON.stringify(retainedEntries[1]?.page), JSON.stringify(originalHistory));
+        const previousRaw = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+        assert.ok(previousRaw);
+        const previous: unknown = JSON.parse(previousRaw);
+        assert.ok(
+          previous &&
+            typeof previous === "object" &&
+            "generation" in previous &&
+            "scopes" in previous,
+        );
+        assert.equal(previous.generation, "legacy");
+        assert.deepEqual(previous.scopes, [
+          { chainId: 31337, safe, epoch: "legacy", automatic: true },
+        ]);
+        const retainedPacket = JSON.stringify({
+          schemaVersion: "safu.safe-activity.v5",
+          generation: previous.generation,
+          scopes: previous.scopes,
+          entries: retainedEntries,
+        });
+        assert.ok(Buffer.byteLength(retainedPacket, "utf8") <= MAX_SAFE_ACTIVITY_BYTES);
+        await page.evaluate(
+          ({ key, packet }) => {
+            localStorage.setItem(key, packet);
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+          },
+          { key: activityKey, packet: retainedPacket },
+        );
+        await openActivityCategory(page, "history");
+        const retainedHistoryView = page.getByTestId("safe-activity-history");
+        await retainedHistoryView
+          .locator(`[data-proposal-hash="${latestRow.proposal.safeTxHash}"]`)
+          .waitFor();
+        const historyFilterToggle = page.getByTestId("toggle-history-filter");
+        if ((await historyFilterToggle.getAttribute("aria-expanded")) === "false")
+          await historyFilterToggle.click();
+        await page
+          .getByRole("group", { name: "History record type", exact: true })
+          .getByRole("button", { name: "Multisig", exact: true })
+          .click();
+        await page.getByText("Showing 3 of 5 observed records.", { exact: true }).waitFor();
+        const expectedObservations = retainedEntries.filter(
+          ({ page: snapshot }) => snapshot.kind === "history",
+        );
+        assert.deepEqual(
+          (
+            await retainedHistoryView
+              .getByTestId("safe-activity-row")
+              .evaluateAll((rows) =>
+                rows.map((element) => element.getAttribute("data-proposal-hash")),
+              )
+          ).sort(),
+          expectedObservations
+            .flatMap(({ page: snapshot }) =>
+              snapshot.rows.map((record) => record.proposal.safeTxHash),
+            )
+            .sort(),
+        );
+        assert.equal(
+          await page.getByTestId("continue-safe-activity-history").count(),
+          0,
+          "Archived offsets cannot offer a continuation for the terminal latest head",
+        );
+        await page.screenshot({
+          path: resolve(output, "activity-retained-history-390.png"),
+          fullPage: true,
+        });
+        const observedExport = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(observedExport.filter, { kind: "multisig" });
+        assert.equal(observedExport.records.length, 3);
+        assert.equal(observedExport.completeAccountHistory, false);
+        assert.deepEqual(observedExport.coverage.incoming, downloaded.coverage.incoming);
+        assert.deepEqual(
+          observedExport.coverage.multisig.map(({ role, offset, retrievedAt: at }) => ({
+            role,
+            offset,
+            retrievedAt: at,
+          })),
+          expectedObservations.map(({ role, page: snapshot }) => ({
+            role,
+            offset: snapshot.offset,
+            retrievedAt: snapshot.retrievedAt,
+          })),
+        );
+        for (const observation of expectedObservations) {
+          const expectedRow = observation.page.rows[0];
+          assert.ok(expectedRow);
+          const record = observedExport.records.find(
+            (candidate) =>
+              candidate.kind === "multisig" &&
+              candidate.proposal.safeTxHash === expectedRow.proposal.safeTxHash,
+          );
+          assert.ok(record?.kind === "multisig");
+          assert.deepEqual(
+            record.proposal,
+            expectedRow.proposal,
+            "All ten signed fields and the canonical hash survive the built export",
+          );
+          assert.deepEqual(record.source, expectedRow.source);
+          assert.deepEqual(record.sourcePage, {
+            role: observation.role,
+            offset: observation.page.offset,
+            retrievedAt: observation.page.retrievedAt,
+          });
+        }
+        await page
+          .getByRole("searchbox", { name: "Search observed History", exact: true })
+          .fill(historyRow.proposal.safeTxHash);
+        await page
+          .getByTestId("history-filter")
+          .getByRole("button", { name: "Filter", exact: true })
+          .click();
+        await page.getByText("Showing 1 of 5 observed records.", { exact: true }).waitFor();
+        assert.equal(await retainedHistoryView.getByTestId("safe-activity-row").count(), 1);
+        assert.equal(
+          await retainedHistoryView
+            .getByTestId("safe-activity-row")
+            .getAttribute("data-proposal-hash"),
+          historyRow.proposal.safeTxHash,
+        );
+        const filteredRetainedExport = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(filteredRetainedExport.filter, {
+          kind: "multisig",
+          query: historyRow.proposal.safeTxHash,
+        });
+        assert.equal(filteredRetainedExport.records.length, 1);
+        assert.deepEqual(
+          filteredRetainedExport.records[0],
+          observedExport.records.find(
+            (record) =>
+              record.kind === "multisig" &&
+              record.proposal.safeTxHash === historyRow.proposal.safeTxHash,
+          ),
+        );
+        assert.deepEqual(filteredRetainedExport.coverage, observedExport.coverage);
+        assert.equal(JSON.stringify(filteredRetainedExport).includes("approvalCandidates"), false);
+        await page
+          .getByTestId("history-filter")
+          .getByRole("button", { name: "Clear", exact: true })
+          .click();
+        const latestLink = retainedHistoryView.locator(
+          `[data-proposal-hash="${proposal.safeTxHash}"] .safe-activity-nonce`,
+        );
+        const canonicalHref = await latestLink.getAttribute("href");
+        assert.equal(canonicalHref, `/safes/31337/${safe}/transactions/${proposal.safeTxHash}`);
+        await latestLink.click();
+        await page.locator(".transaction-back").waitFor();
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 1);
+        assert.equal(await page.getByTestId("safe-activity-history").isVisible(), true);
+        assert.equal(await page.getByTestId("safe-activity-pending").isVisible(), false);
+        assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+        await page.locator(".transaction-back").click();
+        await retainedHistoryView.getByTestId("safe-activity-row").first().waitFor();
+        // Native same-document Back reparses the canonical URL as pending; it must still
+        // resolve the newer History observation instead of reopening the older pending copy.
+        const canonicalBackResponse = await page.goBack();
+        assert.equal(canonicalBackResponse, null, "Canonical Back stays in the same document");
+        await page.waitForURL((url) => url.pathname === canonicalHref);
+        await page.locator(".transaction-back").waitFor();
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 1);
+        assert.equal(await page.getByTestId("safe-activity-history").isVisible(), true);
+        assert.equal(await page.getByTestId("safe-activity-pending").isVisible(), false);
+        assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+        const resolvedSource = page
+          .getByTestId("safe-activity-row")
+          .locator("details.safe-activity-row-details");
+        if ((await resolvedSource.getAttribute("open")) === null)
+          await resolvedSource.locator(":scope > summary").click();
+        const sourceQualification = (await resolvedSource.innerText()).replace(/\s+/g, " ");
+        assert.ok(sourceQualification.includes("Source reports success."));
+        assert.ok(
+          sourceQualification.includes(
+            "This is not a checked receipt, asset effect or finality proof.",
+          ),
+        );
+        assert.equal(
+          await page.evaluate((key) => localStorage.getItem(key), activityKey),
+          retainedPacket,
+        );
+        assert.equal(
+          await page.evaluate(() => sessionStorage.getItem("safu.submission.v1")),
+          submissionBeforeRetainedStage,
+        );
+        assert.deepEqual(
+          ledger.filter((entry) => entry.scenario === scenario.name),
+          beforeRetainedStage,
+          "Retained rows, filter/export and canonical Back add no API requests",
+        );
+        assert.equal(sourceReads(scenario).length, sourceBeforeRetainedStage);
+        assert.equal(reviewRefreshReads.length, reviewBeforeRetainedStage);
+        assert.equal(wallet.length, walletBeforeRetainedStage);
+        measurements.push({
+          scenario: scenario.name,
+          engine,
+          width: input.width,
+          stage: "injected-retained-history-consumer",
+          retainedHistoryHashes: expectedObservations.flatMap(({ page: snapshot }) =>
+            snapshot.rows.map((record) => record.proposal.safeTxHash),
+          ),
+          canonicalDetailHash: proposal.safeTxHash,
+          requestsAdded: 0,
+        });
       } else if (input.name === "history-export-empty-390") {
         await page.getByTestId("toggle-history-filter").click();
         await page
@@ -5594,21 +5893,23 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       activityKey,
     );
     assert.ok(
-      stored && typeof stored === "object" && "pages" in stored && Array.isArray(stored.pages),
+      stored && typeof stored === "object" && "entries" in stored && Array.isArray(stored.entries),
     );
     assert.equal(
-      stored.pages.length,
+      stored.entries.length,
       2,
       "Fresh clear preserves the other tab's unrelated snapshot",
     );
     assert.ok(
-      stored.pages.every(
-        (snapshot: unknown) =>
-          snapshot &&
-          typeof snapshot === "object" &&
-          "safe" in snapshot &&
-          snapshot.safe === otherSafe,
-      ),
+      stored.entries
+        .map((entry: unknown) => safeActivityEntrySchema.parse(entry).page)
+        .every(
+          (snapshot: unknown) =>
+            snapshot &&
+            typeof snapshot === "object" &&
+            "safe" in snapshot &&
+            snapshot.safe === otherSafe,
+        ),
     );
     await second.evaluate((key) => localStorage.removeItem(key), activityKey);
     await pause(100);

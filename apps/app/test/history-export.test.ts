@@ -165,7 +165,7 @@ function create(input: Awaited<ReturnType<typeof fixture>>, overrides = {}) {
     scope,
     filter: { kind: "incoming", query: transactionHash },
     browserExportedAt: exportedAt,
-    multisigPages: [input.page],
+    multisigObservations: [input.page].map((page) => ({ role: "ordinary" as const, page })),
     incomingState: { kind: "ready", page: input.incoming, stale: true, refreshing: false },
     records: input.records,
     ...overrides,
@@ -213,6 +213,76 @@ describe("observed History export", () => {
     expect(JSON.stringify(output)).not.toContain(itemAt(input.row.approvalCandidates, 0).signature);
     expect(JSON.stringify(output)).not.toContain("approvalCandidates");
     expect(JSON.stringify(input)).toBe(before);
+  });
+
+  it("binds repeated History offsets to their exact immutable observations and roles", async () => {
+    const input = await fixture();
+    const nextRow = await multisigRow(2);
+    const nextPage = { ...historyPage(0, [nextRow]), retrievedAt: "2026-10-18T02:00:00Z" };
+    const observations = [
+      { role: "retained-history" as const, page: input.page },
+      { role: "latest-history-head" as const, page: nextPage },
+    ];
+    const records: HistoryRecord[] = [
+      { kind: "multisig", row: input.row, page: input.page },
+      { kind: "multisig", row: nextRow, page: nextPage },
+    ];
+    const output = create(input, { multisigObservations: observations, records });
+    expect(output.schemaVersion).toBe("safu.observed-history.v2");
+    expect(output.records.map((record) => record.sourcePage)).toEqual(
+      observations.map(({ role, page }) => ({ role, offset: 0, retrievedAt: page.retrievedAt })),
+    );
+    expect(
+      output.coverage.multisig.map(({ role, retrievedAt }) => ({ role, retrievedAt })),
+    ).toEqual(observations.map(({ role, page }) => ({ role, retrievedAt: page.retrievedAt })));
+    expect(output.completeAccountHistory).toBe(false);
+    expect(() =>
+      create(input, {
+        multisigObservations: observations,
+        records: [{ kind: "multisig", row: nextRow, page: input.page }],
+      }),
+    ).toThrow("Observed History could not be exported.");
+    expect(() =>
+      create(input, {
+        multisigObservations: [...observations, { role: "ordinary", page: input.page }],
+        records,
+      }),
+    ).toThrow("Observed History could not be exported.");
+    const forged = structuredClone(output);
+    const record = forged.records[0];
+    if (record?.kind !== "multisig") throw new Error("Missing multisig export");
+    record.sourcePage.role = "ordinary";
+    expect(observedHistoryExportSchema.safeParse(forged).success).toBe(false);
+    expect(() =>
+      create(input, {
+        multisigObservations: [{ role: "latest-history-head", page: historyPage(2, [nextRow]) }],
+        records: [],
+      }),
+    ).toThrow("Observed History could not be exported.");
+  });
+
+  it("represents all twenty physical observations without enlarging the source-page or export-byte allowance", async () => {
+    const input = await fixture();
+    const observations = Array.from({ length: 20 }, (_, index) => ({
+      role: "retained-history" as const,
+      page: {
+        ...input.page,
+        retrievedAt: new Date(Date.parse(input.page.retrievedAt) + index * 1000).toISOString(),
+      },
+    }));
+    const output = create(input, { multisigObservations: observations, records: [] });
+    expect(output.coverage.multisig).toHaveLength(20);
+    expect(output.records).toEqual([]);
+    expect(OBSERVED_HISTORY_EXPORT_MAX_BYTES).toBe(8 * 1024 * 1024);
+    expect(() =>
+      create(input, {
+        multisigObservations: [
+          ...observations,
+          { role: "ordinary", page: { ...input.page, retrievedAt: exportedAt } },
+        ],
+        records: [],
+      }),
+    ).toThrow("Too many observed History source pages to export.");
   });
 
   it("records idle, loading, error and partial/stale source states without inventing rows", async () => {
@@ -277,9 +347,12 @@ describe("observed History export", () => {
         examinedApprovals: 0,
       })),
     });
-    expect(() => create(input, { multisigPages: [foreignPage], records: [] })).toThrow(
-      "Observed History could not be exported.",
-    );
+    expect(() =>
+      create(input, {
+        multisigObservations: [foreignPage].map((page) => ({ role: "ordinary" as const, page })),
+        records: [],
+      }),
+    ).toThrow("Observed History could not be exported.");
     expect(() => create(input, { records: [input.records[0], input.records[0]] })).toThrow(
       "Observed History could not be exported.",
     );
@@ -305,7 +378,7 @@ describe("observed History export", () => {
       createObservedHistoryExport({
         scope: accountSnapshot,
         browserExportedAt: exportedAt,
-        multisigPages: [input.page],
+        multisigObservations: [input.page].map((page) => ({ role: "ordinary" as const, page })),
         incomingState: { kind: "idle" },
         records: [],
       }),
@@ -314,7 +387,7 @@ describe("observed History export", () => {
       createObservedHistoryExport({
         scope: { chainId: accountSnapshot.chainId, safe: accountSnapshot.safe },
         browserExportedAt: exportedAt,
-        multisigPages: [input.page],
+        multisigObservations: [input.page].map((page) => ({ role: "ordinary" as const, page })),
         incomingState: { kind: "idle" },
         records: [],
       }).scope,
@@ -349,7 +422,7 @@ describe("observed History export", () => {
     const output = createObservedHistoryExport({
       scope,
       browserExportedAt: exportedAt,
-      multisigPages: pages,
+      multisigObservations: pages.map((page) => ({ role: "ordinary" as const, page })),
       incomingState: { kind: "idle" },
       records,
     });
@@ -357,5 +430,35 @@ describe("observed History export", () => {
     expect(records).toHaveLength(SAFE_IMPORT_LIMITS.pages * SAFE_IMPORT_LIMITS.pageSize);
     expect(bytes).toBeLessThanOrEqual(OBSERVED_HISTORY_EXPORT_MAX_BYTES);
     expect(observedHistoryExportSchema.parse(JSON.parse(JSON.stringify(output)))).toEqual(output);
+    const retained = await Promise.all(
+      pageFixtures.map(async ({ page }, index) => {
+        const rows = await Promise.all([
+          multisigRow(21 + index * 2, data),
+          multisigRow(22 + index * 2, data),
+        ]);
+        return {
+          ...page,
+          retrievedAt: new Date(Date.parse(page.retrievedAt) + 60_000).toISOString(),
+          rows,
+        };
+      }),
+    );
+    expect(() =>
+      createObservedHistoryExport({
+        scope,
+        browserExportedAt: exportedAt,
+        multisigObservations: [
+          ...pages.map((page) => ({ role: "ordinary" as const, page })),
+          ...retained.map((page) => ({ role: "retained-history" as const, page })),
+        ],
+        incomingState: { kind: "idle" },
+        records: [
+          ...records,
+          ...retained.flatMap((page) =>
+            page.rows.map((row) => ({ kind: "multisig" as const, row, page })),
+          ),
+        ],
+      }),
+    ).toThrow("Observed History exceeds the 8 MiB export limit.");
   });
 });

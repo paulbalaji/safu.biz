@@ -40,7 +40,10 @@ const summary = (
 ) =>
   summarizePendingPreview({
     scope,
-    account: { ...scope, pages },
+    account: {
+      ...scope,
+      entries: pages.map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+    },
     rowCount: 0,
     generation: "legacy",
     now,

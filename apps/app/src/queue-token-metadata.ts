@@ -16,16 +16,13 @@ export class QueueTokenTargets {
   }): SafeTokenReference[] {
     const matches = (scope: Pick<SafeTokenReference, "chainId" | "safe">) =>
       scope.chainId === input.scope.chainId && scope.safe === input.scope.safe;
-    const pages = [...(input.account && matches(input.account) ? input.account.pages : [])];
+    const account = input.account && matches(input.account) ? input.account : undefined;
     const transient = input.transient;
-    if (transient && matches(transient) && transient.status === "ok") {
-      const index = pages.findIndex(
-        (page) => page.kind === transient.kind && page.offset === transient.offset,
-      );
-      if (index < 0) pages.push(transient);
-      else pages[index] = transient;
-    }
-    const rows = safeActivityRows({ ...input.scope, pages })
+    const rows = safeActivityRows(
+      account,
+      transient && matches(transient) ? transient : undefined,
+      input.kind === "history" ? "history" : undefined,
+    )
       .filter(({ page, row }) =>
         input.hash ? row.proposal.safeTxHash === input.hash : page.kind === input.kind,
       )

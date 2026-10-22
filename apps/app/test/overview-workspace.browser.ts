@@ -1327,9 +1327,9 @@ try {
                 !stored ||
                 typeof stored !== "object" ||
                 !("schemaVersion" in stored) ||
-                stored.schemaVersion !== "safu.safe-activity.v4" ||
-                !("pages" in stored) ||
-                !Array.isArray(stored.pages) ||
+                stored.schemaVersion !== "safu.safe-activity.v5" ||
+                !("entries" in stored) ||
+                !Array.isArray(stored.entries) ||
                 !("scopes" in stored) ||
                 !Array.isArray(stored.scopes)
               )
@@ -1360,7 +1360,7 @@ try {
               window.dispatchEvent(new StorageEvent("storage", { key }));
               return {
                 automatic: preference.automatic,
-                preservedPages: JSON.stringify(next.pages) === JSON.stringify(stored.pages),
+                preservedPages: JSON.stringify(next.entries) === JSON.stringify(stored.entries),
               };
             }, safe);
             assert.deepEqual(clockPreference, { automatic: false, preservedPages: true });

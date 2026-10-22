@@ -3,6 +3,8 @@ import type { SafeStateSnapshot } from "@safu/core";
 import { loadSavedSafes } from "./saved-safes.js";
 import {
   activityScope,
+  activityPages,
+  activityRefreshFence,
   checkPendingRefreshFence,
   loadSafeActivity,
   activityPage,
@@ -33,8 +35,8 @@ type Scope = Pick<SafeImportQuery, "chainId" | "safe">;
 export interface RecordedQueueRefreshFailure extends Scope {
   generation: ActivityGeneration;
   scopeEpoch: ActivityGeneration;
-  /** Existing exact serialized page-zero fence, not a timestamp-only identity. */
-  basePage: string;
+  /** Exact head role/page and ordinary cursor observation identities. */
+  baseFence: string;
   checkedAt: number;
   outcome: NonNullable<ActivityScopeState["pendingRefresh"]>["outcome"];
 }
@@ -93,7 +95,11 @@ export class VisibleQueueRefresh {
             (item) => activityScope(item) === activityScope(scope),
           );
           // Initial missing-category work always gets priority.
-          if (!state.automatic || !page || !account?.pages.some((item) => item.kind !== kind))
+          if (
+            !state.automatic ||
+            !page ||
+            !activityPages(account).some((item) => item.kind !== kind)
+          )
             return undefined;
           const lastFailure = kind === "pending" ? state.pendingRefresh : state.historyRefresh;
           if (
@@ -104,7 +110,7 @@ export class VisibleQueueRefresh {
           const fence = {
             generation: stored.generation,
             scopeEpoch: state.epoch,
-            refreshPage: JSON.stringify(page),
+            refreshFence: activityRefreshFence(stored, scope, kind),
             ...(kind === "history" ? { refreshKind: kind } : {}),
           };
           const key = `${activityScope(scope)}:${kind}`;
@@ -142,7 +148,7 @@ export class VisibleQueueRefresh {
                 ...scope,
                 generation: fence.generation,
                 scopeEpoch: fence.scopeEpoch,
-                basePage: fence.refreshPage,
+                baseFence: fence.refreshFence,
                 ...failure,
               },
             };

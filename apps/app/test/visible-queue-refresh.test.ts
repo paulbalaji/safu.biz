@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SafeStateSnapshot } from "@safu/core";
+import { createProposal, type SafeStateSnapshot } from "@safu/core";
+import { zeroAddress } from "viem";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import {
   VisibleQueueRefresh,
@@ -12,6 +13,9 @@ import {
 import {
   SAFE_ACTIVITY_KEY,
   loadSafeActivity,
+  activityPage,
+  activityRefreshFence,
+  safeActivityRows,
   pendingActivityPage,
   removeSafeActivity,
   saveSafeActivityPage,
@@ -114,10 +118,87 @@ afterEach(() => {
 });
 
 describe("selected visible queue freshness", () => {
+  it("commits one nonempty History head while preserving known observations and the ordinary cursor", async () => {
+    const f = fixture();
+    function history(nonces: number[], at: number) {
+      return safeImportPageSchema.parse({
+        ...page("history", at),
+        examined: nonces.length,
+        hasMore: true,
+        nextOffset: 2,
+        rows: nonces.map((nonce) => ({
+          proposal: createProposal({
+            ...scope,
+            transaction: {
+              to: scope.safe,
+              value: "0",
+              data: "0x",
+              operation: 0,
+              safeTxGas: "0",
+              baseGas: "0",
+              gasPrice: "0",
+              gasToken: zeroAddress,
+              refundReceiver: zeroAddress,
+              nonce: String(nonce),
+            },
+          }),
+          approvalCandidates: [],
+          examinedApprovals: 0,
+          invalidApprovals: 0,
+          unsupportedApprovals: 0,
+          source: {
+            isExecuted: true,
+            isSuccessful: null,
+            transactionHash: null,
+            blockNumber: null,
+            submissionDate: null,
+            executionDate: new Date(at - 1000).toISOString(),
+          },
+        })),
+      });
+    }
+    const original = history([6, 5], now - VISIBLE_QUEUE_FRESH_MS);
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v4",
+        generation: "legacy",
+        scopes: [],
+        pages: [page(), original],
+      }),
+    );
+    const fresh = history([9, 8], now);
+    f.acquire.mockResolvedValue(fresh);
+    const queue = new VisibleQueueRefresh();
+    const writes = f.storage.setItem.mock.calls.length;
+    const result = await queue.run(scope, { ...f.options, kind: "history", recurrent: true });
+    expect(result?.kind).toBe("page");
+    if (result?.kind !== "page") throw new Error("Missing History result");
+    expect(result.result.persisted).toBe(true);
+    expect(
+      result.result.accounts[0]?.entries.filter((entry) => entry.page.kind === "history"),
+    ).toEqual([
+      { role: "ordinary", page: original },
+      { role: "latest-history-head", page: fresh },
+    ]);
+    expect(
+      safeActivityRows(result.result.accounts[0], undefined, "history")
+        .map(({ row }) => row.proposal.transaction.nonce)
+        .sort(),
+    ).toEqual(["5", "6", "8", "9"]);
+    expect(f.storage.setItem.mock.calls.length - writes).toBe(1);
+    expect(f.known).toHaveBeenCalledOnce();
+    expect(f.acquire).toHaveBeenCalledExactlyOnceWith(scope, expect.any(AbortSignal));
+    expect(
+      await queue.run(scope, { ...f.options, kind: "history", recurrent: true }),
+    ).toBeUndefined();
+    expect(f.acquire).toHaveBeenCalledOnce();
+  });
   it("returns fixed failure metadata only after one fenced persistence", async () => {
     const f = fixture();
     f.acquire.mockResolvedValue({ ...page("pending", now), status: "unavailable" });
     const writes = f.storage.setItem.mock.calls.length;
+    const baseFence = activityRefreshFence(loadSafeActivity(f.storage), scope, "pending");
     const result = await f.run();
     expect(result).toEqual({
       kind: "failure",
@@ -127,7 +208,7 @@ describe("selected visible queue freshness", () => {
         scopeEpoch: "legacy",
         checkedAt: now,
         outcome: "unavailable",
-        basePage: JSON.stringify(page()),
+        baseFence,
       },
     });
     expect(loadSafeActivity(f.storage).scopes?.[0]?.pendingRefresh).toEqual({
@@ -222,7 +303,9 @@ describe("selected visible queue freshness", () => {
                 change === "epoch"
                   ? [{ ...scope, epoch: "11111111-1111-4111-8111-111111111111", automatic: true }]
                   : stored.scopes,
-              pages: stored.accounts.flatMap((account) => account.pages),
+              pages: stored.accounts.flatMap((account) =>
+                account.entries.map(({ page: snapshot }) => snapshot),
+              ),
             }),
           );
         writesAfterChange = f.storage.setItem.mock.calls.length;
@@ -252,13 +335,11 @@ describe("selected visible queue freshness", () => {
     expect(f.acquire).toHaveBeenCalledWith(scope, expect.any(AbortSignal));
     expect(result).toMatchObject({ kind: "page", result: { persisted: true } });
     expect(f.acquire).toHaveBeenCalledTimes(1);
-    expect(loadSafeActivity(f.storage).accounts[0]?.pages).toEqual([
-      f.history,
-      f.continuation,
-      page("pending", now),
-    ]);
+    expect(
+      loadSafeActivity(f.storage).accounts[0]?.entries.map(({ page: snapshot }) => snapshot),
+    ).toEqual([f.history, f.continuation, page("pending", now)]);
     expect(JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
-      "safu.safe-activity.v4",
+      "safu.safe-activity.v5",
     );
     await f.run();
     expect(f.acquire).toHaveBeenCalledTimes(1);
@@ -437,14 +518,23 @@ describe("recurrent selected-account synchronization", () => {
       nextOffset: 2,
     };
     f.acquire.mockResolvedValue(fresh);
-    const before = loadSafeActivity(f.storage).accounts[0]?.pages.filter(
-      (p) => p.kind === "pending",
-    );
+    const before = loadSafeActivity(f.storage)
+      .accounts[0]?.entries.map(({ page: snapshot }) => snapshot)
+      .filter((p) => p.kind === "pending");
     const history = { ...f.options, kind: "history" as const, recurrent: true };
     await new VisibleQueueRefresh().run(scope, history);
     const stored = loadSafeActivity(f.storage);
-    expect(stored.accounts[0]?.pages.filter((p) => p.kind === "pending")).toEqual(before);
-    expect(stored.accounts[0]?.pages.find((p) => p.kind === "history")).toEqual(fresh);
+    expect(
+      stored.accounts[0]?.entries
+        .map(({ page: snapshot }) => snapshot)
+        .filter((p) => p.kind === "pending"),
+    ).toEqual(before);
+    expect(activityPage(stored, scope, "history")).toEqual(fresh);
+    expect(
+      stored.accounts[0]?.entries.find(
+        (entry) => entry.role === "ordinary" && entry.page.kind === "history",
+      )?.page,
+    ).toEqual(f.history);
     expect(f.acquire).toHaveBeenCalledOnce();
     // A new controller/tab must use persisted freshness, not an instance-only cache.
     await new VisibleQueueRefresh().run(scope, history);
@@ -491,7 +581,9 @@ describe("recurrent selected-account synchronization", () => {
     });
     expect(result).toMatchObject({ kind: "page", result: { discarded: "scope" } });
     expect(
-      loadSafeActivity(f.storage).accounts[0]?.pages.find((p) => p.kind === "history")?.retrievedAt,
+      loadSafeActivity(f.storage)
+        .accounts[0]?.entries.map(({ page: snapshot }) => snapshot)
+        .find((p) => p.kind === "history")?.retrievedAt,
     ).toBe(new Date(now - 1000).toISOString());
   });
 
@@ -568,7 +660,9 @@ describe("refresh admission observation and timeout ownership", () => {
     await vi.waitFor(() => expect(release).toBeDefined());
     expect(order).toEqual(["safe", "history"]);
     expect(
-      loadSafeActivity(f.storage).accounts[0]?.pages.find((p) => p.kind === "history")?.retrievedAt,
+      loadSafeActivity(f.storage)
+        .accounts[0]?.entries.map(({ page: snapshot }) => snapshot)
+        .find((p) => p.kind === "history")?.retrievedAt,
     ).not.toBe(new Date(now).toISOString());
     release?.();
     await expect(read).resolves.toMatchObject({ kind: "page", result: { persisted: true } });
@@ -654,8 +748,8 @@ it("does not reuse an unfiltered normal capture as evidence for a filtered head"
   });
   expect(f.acquire).toHaveBeenCalledWith(scope, expect.any(AbortSignal), "7");
   expect(
-    loadSafeActivity(f.storage).accounts[0]?.pages.filter(
-      (p) => p.kind === "pending" && p.offset === 0,
-    ),
+    loadSafeActivity(f.storage)
+      .accounts[0]?.entries.map(({ page: snapshot }) => snapshot)
+      .filter((p) => p.kind === "pending" && p.offset === 0),
   ).toHaveLength(2);
 });

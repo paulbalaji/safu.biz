@@ -68,9 +68,9 @@ function input(proposals: SafeProposal[]) {
     scope,
     account: {
       ...scope,
-      pages: Array.from({ length: Math.ceil(proposals.length / 2) }, (_, i) =>
+      entries: Array.from({ length: Math.ceil(proposals.length / 2) }, (_, i) =>
         page(proposals.slice(i * 2, i * 2 + 2), "pending", i * 2),
-      ),
+      ).map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
     },
     transient: undefined,
     kind: "pending" as const,
@@ -98,7 +98,13 @@ describe("finite visible Queue token targets", () => {
       history = proposal(2);
     const args = {
       ...input([pending]),
-      account: { ...scope, pages: [page([pending]), page([history], "history")] },
+      account: {
+        ...scope,
+        entries: [page([pending]), page([history], "history")].map((snapshot) => ({
+          role: "ordinary" as const,
+          page: snapshot,
+        })),
+      },
     };
     expect(new QueueTokenTargets().select(args).map((entry) => entry.token)).toEqual([
       pending.transaction.to,
@@ -138,9 +144,17 @@ describe("finite visible Queue token targets", () => {
     const args = input([original]);
     expect(
       new QueueTokenTargets()
-        .select({ ...args, transient: page([replacement]) })
+        .select({
+          ...args,
+          transient: { ...page([replacement]), retrievedAt: "2026-10-17T00:01:00Z" },
+        })
         .map((entry) => entry.token),
     ).toEqual([replacement.transaction.to]);
+    expect(
+      new QueueTokenTargets()
+        .select({ ...args, transient: page([replacement]) })
+        .map((entry) => entry.token),
+    ).toEqual([original.transaction.to]); // Same retrieval identity with changed bytes cannot replace evidence.
     expect(
       new QueueTokenTargets()
         .select({ ...args, transient: { ...page([replacement]), safe: zeroAddress } })

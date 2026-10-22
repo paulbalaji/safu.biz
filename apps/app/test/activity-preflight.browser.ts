@@ -1,3 +1,4 @@
+import { parseActivityFixtureStore } from "./safe-import-fixture.js";
 import { openActivityCategory, openActivityStorage } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -5,7 +6,6 @@ import { readFile } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 import { chromium, webkit, type Page } from "playwright";
 import { safeImportPageSchema } from "@safu/core/safe-import";
-import { z } from "zod";
 
 // Actual built App, native Web Locks/storage, controlled same-origin read APIs.
 // No RPC inclusion, live source, wallet acceptance or transaction effect is claimed.
@@ -186,6 +186,11 @@ try {
             });
             await ready;
           });
+          const beforeRaw = await page.evaluate(() =>
+            localStorage.getItem("safu.safe-activity.v1"),
+          );
+          assert.ok(beforeRaw);
+          parseActivityFixtureStore(beforeRaw);
           const before = calls.length;
           await page.getByTestId("continue-safe-activity-pending").click();
           if (action === "clear") {
@@ -231,9 +236,17 @@ try {
           );
           const raw = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
           assert.ok(raw);
-          const stored = z.object({ pages: z.array(safeImportPageSchema) }).parse(JSON.parse(raw));
+          const retained = parseActivityFixtureStore(raw);
+          if (action === "clear") assert.equal(retained.schemaVersion, "safu.safe-activity.v5");
+          else
+            assert.equal(
+              raw,
+              beforeRaw,
+              "Cancelled preflight navigation preserves the exact pre-action store",
+            );
+          const retainedPages = retained.entries.map(({ page: snapshot }) => snapshot);
           assert.deepEqual(
-            stored.pages,
+            retainedPages,
             action === "clear" ? [] : initial,
             "Clear stays cleared; navigation preserves the original pages exactly",
           );
@@ -244,7 +257,7 @@ try {
               engine,
               action,
               sourceRequests: 0,
-              retainedPages: stored.pages.length,
+              retainedPages: retainedPages.length,
             }),
           );
         } finally {
