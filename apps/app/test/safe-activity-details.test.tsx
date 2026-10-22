@@ -418,7 +418,10 @@ describe("offline imported calldata details", () => {
     );
     expect(markup.match(/data-testid="toggle-activity-details"/g)).toHaveLength(2);
     expect(markup.match(/data-testid="toggle-activity-summary"/g)).toHaveLength(2);
-    expect(markup.match(/aria-expanded="false"/g)).toHaveLength(4);
+    const rowControls =
+      markup.match(/<a\b[^>]*data-testid="toggle-activity-(?:summary|details)"[^>]*>/g) ?? [];
+    expect(rowControls).toHaveLength(4);
+    for (const control of rowControls) expect(control).toContain('aria-expanded="false"');
     expect(markup).not.toContain('data-testid="activity-calldata-details"');
     expect(markup).toContain("Source reports success");
     expect(markup).toContain("not a checked receipt, asset effect or finality proof");
