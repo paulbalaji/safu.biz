@@ -4,7 +4,7 @@ import {
   openActivityCategory,
   openActivityStorage,
 } from "./account-ui-fixture.js";
-import { safeActivityEntrySchema } from "../src/safe-activity.js";
+import { MAX_SAFE_ACTIVITY_BYTES, safeActivityEntrySchema } from "../src/safe-activity.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import assert from "node:assert/strict";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
@@ -5439,6 +5439,269 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           0,
           "Transaction details never offers the list export",
         );
+
+        // Retained-state consumer proof, after all original source/filter/detail assertions.
+        // The separate refresh fixture proves actual acquisition/persistence. This stage injects
+        // four validated physical entries and exercises only the built History consumers.
+        const beforeRetainedStage = ledger.filter((entry) => entry.scenario === scenario.name);
+        const sourceBeforeRetainedStage = sourceReads(scenario).length;
+        const reviewBeforeRetainedStage = reviewRefreshReads.length;
+        const walletBeforeRetainedStage = wallet.length;
+        const submissionBeforeRetainedStage = await page.evaluate(() =>
+          sessionStorage.getItem("safu.submission.v1"),
+        );
+        const originalHistory = currentPages.find((snapshot) => snapshot.kind === "history");
+        const originalPending = currentPages.find((snapshot) => snapshot.kind === "pending");
+        assert.ok(originalHistory && originalPending);
+        const observedAt = await page.evaluate(() => Date.now());
+        assert.ok(Date.parse(originalHistory.retrievedAt) < observedAt - 1);
+        const ordinaryRow: SafeImportRow = {
+          ...historyRow,
+          proposal: createProposal({
+            chainId: historyRow.proposal.chainId,
+            safe,
+            transaction: { ...historyRow.proposal.transaction, nonce: "6" },
+          }),
+          source: {
+            ...historyRow.source,
+            transactionHash: numberToHex(43, { size: 32 }),
+            blockNumber: "43",
+            executionDate: "2026-10-16T01:02:00Z",
+          },
+        };
+        const latestRow: SafeImportRow = {
+          ...mainRow,
+          source: {
+            ...historyRow.source,
+            transactionHash: numberToHex(44, { size: 32 }),
+            blockNumber: "44",
+            executionDate: "2026-10-16T01:03:00Z",
+          },
+        };
+        assert.deepEqual(
+          latestRow.proposal,
+          proposal,
+          "History and the old pending copy share every signed byte",
+        );
+        const ordinaryHistory = safeImportPageSchema.parse({
+          ...originalHistory,
+          retrievedAt: new Date(observedAt - 1).toISOString(),
+          rows: [ordinaryRow],
+        });
+        const latestHistory = safeImportPageSchema.parse({
+          ...ordinaryHistory,
+          retrievedAt: new Date(observedAt).toISOString(),
+          rows: [latestRow],
+        });
+        const retainedEntries = [
+          { role: "ordinary", page: originalPending },
+          { role: "retained-history", page: originalHistory },
+          { role: "ordinary", page: ordinaryHistory },
+          { role: "latest-history-head", page: latestHistory },
+        ].map((entry) => safeActivityEntrySchema.parse(entry));
+        assert.equal(JSON.stringify(retainedEntries[0]?.page), JSON.stringify(originalPending));
+        assert.equal(JSON.stringify(retainedEntries[1]?.page), JSON.stringify(originalHistory));
+        const previousRaw = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+        assert.ok(previousRaw);
+        const previous: unknown = JSON.parse(previousRaw);
+        assert.ok(
+          previous &&
+            typeof previous === "object" &&
+            "generation" in previous &&
+            "scopes" in previous,
+        );
+        assert.equal(previous.generation, "legacy");
+        assert.deepEqual(previous.scopes, [
+          { chainId: 31337, safe, epoch: "legacy", automatic: true },
+        ]);
+        const retainedPacket = JSON.stringify({
+          schemaVersion: "safu.safe-activity.v5",
+          generation: previous.generation,
+          scopes: previous.scopes,
+          entries: retainedEntries,
+        });
+        assert.ok(Buffer.byteLength(retainedPacket, "utf8") <= MAX_SAFE_ACTIVITY_BYTES);
+        await page.evaluate(
+          ({ key, packet }) => {
+            localStorage.setItem(key, packet);
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+          },
+          { key: activityKey, packet: retainedPacket },
+        );
+        await openActivityCategory(page, "history");
+        const retainedHistoryView = page.getByTestId("safe-activity-history");
+        await retainedHistoryView
+          .locator(`[data-proposal-hash="${latestRow.proposal.safeTxHash}"]`)
+          .waitFor();
+        const historyFilterToggle = page.getByTestId("toggle-history-filter");
+        if ((await historyFilterToggle.getAttribute("aria-expanded")) === "false")
+          await historyFilterToggle.click();
+        await page
+          .getByRole("group", { name: "History record type", exact: true })
+          .getByRole("button", { name: "Multisig", exact: true })
+          .click();
+        await page.getByText("Showing 3 of 5 observed records.", { exact: true }).waitFor();
+        const expectedObservations = retainedEntries.filter(
+          ({ page: snapshot }) => snapshot.kind === "history",
+        );
+        assert.deepEqual(
+          (
+            await retainedHistoryView
+              .getByTestId("safe-activity-row")
+              .evaluateAll((rows) =>
+                rows.map((element) => element.getAttribute("data-proposal-hash")),
+              )
+          ).sort(),
+          expectedObservations
+            .flatMap(({ page: snapshot }) =>
+              snapshot.rows.map((record) => record.proposal.safeTxHash),
+            )
+            .sort(),
+        );
+        assert.equal(
+          await page.getByTestId("continue-safe-activity-history").count(),
+          0,
+          "Archived offsets cannot offer a continuation for the terminal latest head",
+        );
+        await page.screenshot({
+          path: resolve(output, "activity-retained-history-390.png"),
+          fullPage: true,
+        });
+        const observedExport = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(observedExport.filter, { kind: "multisig" });
+        assert.equal(observedExport.records.length, 3);
+        assert.equal(observedExport.completeAccountHistory, false);
+        assert.deepEqual(observedExport.coverage.incoming, downloaded.coverage.incoming);
+        assert.deepEqual(
+          observedExport.coverage.multisig.map(({ role, offset, retrievedAt: at }) => ({
+            role,
+            offset,
+            retrievedAt: at,
+          })),
+          expectedObservations.map(({ role, page: snapshot }) => ({
+            role,
+            offset: snapshot.offset,
+            retrievedAt: snapshot.retrievedAt,
+          })),
+        );
+        for (const observation of expectedObservations) {
+          const expectedRow = observation.page.rows[0];
+          assert.ok(expectedRow);
+          const record = observedExport.records.find(
+            (candidate) =>
+              candidate.kind === "multisig" &&
+              candidate.proposal.safeTxHash === expectedRow.proposal.safeTxHash,
+          );
+          assert.ok(record?.kind === "multisig");
+          assert.deepEqual(
+            record.proposal,
+            expectedRow.proposal,
+            "All ten signed fields and the canonical hash survive the built export",
+          );
+          assert.deepEqual(record.source, expectedRow.source);
+          assert.deepEqual(record.sourcePage, {
+            role: observation.role,
+            offset: observation.page.offset,
+            retrievedAt: observation.page.retrievedAt,
+          });
+        }
+        await page
+          .getByRole("searchbox", { name: "Search observed History", exact: true })
+          .fill(historyRow.proposal.safeTxHash);
+        await page
+          .getByTestId("history-filter")
+          .getByRole("button", { name: "Filter", exact: true })
+          .click();
+        await page.getByText("Showing 1 of 5 observed records.", { exact: true }).waitFor();
+        assert.equal(await retainedHistoryView.getByTestId("safe-activity-row").count(), 1);
+        assert.equal(
+          await retainedHistoryView
+            .getByTestId("safe-activity-row")
+            .getAttribute("data-proposal-hash"),
+          historyRow.proposal.safeTxHash,
+        );
+        const filteredRetainedExport = await downloadObservedHistory(page, scenario);
+        assert.deepEqual(filteredRetainedExport.filter, {
+          kind: "multisig",
+          query: historyRow.proposal.safeTxHash,
+        });
+        assert.equal(filteredRetainedExport.records.length, 1);
+        assert.deepEqual(
+          filteredRetainedExport.records[0],
+          observedExport.records.find(
+            (record) =>
+              record.kind === "multisig" &&
+              record.proposal.safeTxHash === historyRow.proposal.safeTxHash,
+          ),
+        );
+        assert.deepEqual(filteredRetainedExport.coverage, observedExport.coverage);
+        assert.equal(JSON.stringify(filteredRetainedExport).includes("approvalCandidates"), false);
+        await page
+          .getByTestId("history-filter")
+          .getByRole("button", { name: "Clear", exact: true })
+          .click();
+        const latestLink = retainedHistoryView.locator(
+          `[data-proposal-hash="${proposal.safeTxHash}"] .safe-activity-nonce`,
+        );
+        const canonicalHref = await latestLink.getAttribute("href");
+        assert.equal(canonicalHref, `/safes/31337/${safe}/transactions/${proposal.safeTxHash}`);
+        await latestLink.click();
+        await page.locator(".transaction-back").waitFor();
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 1);
+        assert.equal(await page.getByTestId("safe-activity-history").isVisible(), true);
+        assert.equal(await page.getByTestId("safe-activity-pending").isVisible(), false);
+        assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+        await page.locator(".transaction-back").click();
+        await retainedHistoryView.getByTestId("safe-activity-row").first().waitFor();
+        // Native same-document Back reparses the canonical URL as pending; it must still
+        // resolve the newer History observation instead of reopening the older pending copy.
+        const canonicalBackResponse = await page.goBack();
+        assert.equal(canonicalBackResponse, null, "Canonical Back stays in the same document");
+        await page.waitForURL((url) => url.pathname === canonicalHref);
+        await page.locator(".transaction-back").waitFor();
+        assert.equal(await page.getByTestId("safe-activity-row").count(), 1);
+        assert.equal(await page.getByTestId("safe-activity-history").isVisible(), true);
+        assert.equal(await page.getByTestId("safe-activity-pending").isVisible(), false);
+        assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
+        const resolvedSource = page
+          .getByTestId("safe-activity-row")
+          .locator("details.safe-activity-row-details");
+        if ((await resolvedSource.getAttribute("open")) === null)
+          await resolvedSource.locator(":scope > summary").click();
+        const sourceQualification = (await resolvedSource.innerText()).replace(/\s+/g, " ");
+        assert.ok(sourceQualification.includes("Source reports success."));
+        assert.ok(
+          sourceQualification.includes(
+            "This is not a checked receipt, asset effect or finality proof.",
+          ),
+        );
+        assert.equal(
+          await page.evaluate((key) => localStorage.getItem(key), activityKey),
+          retainedPacket,
+        );
+        assert.equal(
+          await page.evaluate(() => sessionStorage.getItem("safu.submission.v1")),
+          submissionBeforeRetainedStage,
+        );
+        assert.deepEqual(
+          ledger.filter((entry) => entry.scenario === scenario.name),
+          beforeRetainedStage,
+          "Retained rows, filter/export and canonical Back add no API requests",
+        );
+        assert.equal(sourceReads(scenario).length, sourceBeforeRetainedStage);
+        assert.equal(reviewRefreshReads.length, reviewBeforeRetainedStage);
+        assert.equal(wallet.length, walletBeforeRetainedStage);
+        measurements.push({
+          scenario: scenario.name,
+          engine,
+          width: input.width,
+          stage: "injected-retained-history-consumer",
+          retainedHistoryHashes: expectedObservations.flatMap(({ page: snapshot }) =>
+            snapshot.rows.map((record) => record.proposal.safeTxHash),
+          ),
+          canonicalDetailHash: proposal.safeTxHash,
+          requestsAdded: 0,
+        });
       } else if (input.name === "history-export-empty-390") {
         await page.getByTestId("toggle-history-filter").click();
         await page
