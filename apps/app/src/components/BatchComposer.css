@@ -80,7 +80,8 @@
   text-align: left;
 }
 .batch-row-summary:hover:not(:disabled) {
-  background: var(--surface-hover);
+  background: var(--surface-1);
+  border-color: var(--border-focus-hover);
 }
 .batch-row-summary span,
 .batch-row-summary small {

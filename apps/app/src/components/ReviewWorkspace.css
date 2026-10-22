@@ -179,10 +179,24 @@
   min-height: var(--target);
   padding: var(--space-2) var(--space-4);
 }
-.review-page .review-transaction-data > summary:hover {
+.review-page
+  :is(
+    .review-transaction-data,
+    .batch-review-action,
+    .safe-builder-source,
+    .decoded-argument-disclosure
+  )
+  > summary:hover {
   background: transparent;
 }
-.review-page .review-transaction-data > summary:hover:not(:focus-visible) {
+.review-page
+  :is(
+    .review-transaction-data,
+    .batch-review-action,
+    .safe-builder-source,
+    .decoded-argument-disclosure
+  )
+  > summary:hover:not(:focus-visible) {
   outline: 1px solid var(--border-focus-hover);
   outline-offset: -1px;
 }
