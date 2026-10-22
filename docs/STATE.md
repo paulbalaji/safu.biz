@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #178](https://github.com/paulbalaji/safu.biz/pull/178), `1ec1dc9244a52cb666327b35af19357417854cb3`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #178](https://github.com/paulbalaji/safu.biz/pull/178), source `1ec1dc9244a52cb666327b35af19357417854cb3`, Worker `dea0cfa2-6beb-4c18-9b99-147cd51c9c80` at 100% traffic. |
+| Main      | [PR #181](https://github.com/paulbalaji/safu.biz/pull/181), `f015cc063a13a324cb65ea1d2c94d3282abc78e8`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #180](https://github.com/paulbalaji/safu.biz/pull/180), source `4c32be270ef90dfb863d43bd4039c6e09dad1491`, Worker `ee88ea00-8777-4d43-88cd-bf632de13075` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -173,8 +173,8 @@ and are never rewritten. See [contract provenance](contracts.md).
 ## Source observations and synchronization
 
 Background jobs import bounded public pending and multisig History pages.
-Foreground Overview and transaction lists refresh their heads sequentially,
-sixty seconds after a settled cycle. Active History separately observes recent
+Foreground Overview and transaction lists refresh selected source observations
+sequentially, sixty seconds after a settled cycle. Active History separately observes recent
 incoming transfers. Hidden views, Review, dialogs, wallet/application work and
 download protection pause acquisition. Cancellation fences late writes. No
 background scan of every saved Safe runs. See [background imports](background-imports.md)
@@ -225,6 +225,19 @@ navigation and stale fences still discard late work. The combined local browser,
 Worker, CI and stated rollout checks passed for PR #177. Bursts beyond
 twenty rows, source omissions and changing offsets can still leave unknown rows
 undiscovered; this does not establish complete RTU or account parity.
+
+The loaded-Queue extension refreshes its existing contiguous Pending prefix,
+up to ten two-row pages from one job, rather than refreshing only page zero.
+A validated partial window can grow by one page on the next cycle to catch up to
+already visible active Pending records displaced by new insertions, within that
+same limit; changed nonce floors first refresh the existing bound.
+Overview retains its one-page bound. The v7 envelope separates the latest atomic
+Pending window from retained source evidence, hydrates v1–v6 without writes, and
+keeps ordinary continuation cursors separate. Only a clean verified source end
+can establish absence within the admitted nonce-floor window; a loaded range or
+partial capture cannot. Local browser and real Worker cases prove a second-page
+approval update and preserved ordinary jobs. Combined UI tests, CI and deployment
+remain separate gates; this is not a current RTU or complete account-parity claim.
 
 ## Coordination and compatibility boundaries
 

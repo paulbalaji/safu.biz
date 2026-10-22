@@ -173,7 +173,7 @@ export class VisibleQueueRefresh {
             kind === "pending" && typeof observedNonce === "string" ? observedNonce : undefined;
           const pendingPageLimit =
             kind === "pending" && options.loadedPending && nonceFloor !== undefined
-              ? loadedPendingPageLimit(account)
+              ? loadedPendingPageLimit(account, nonceFloor)
               : 1;
           signal.throwIfAborted();
           await checkPendingRefreshFence(scope, mutation);

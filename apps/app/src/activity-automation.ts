@@ -3,12 +3,15 @@ import {
   safeImportQuerySchema,
   type SafeImportQuery,
 } from "@safu/core/safe-import";
+import { pendingRefreshStop } from "@safu/core/import-job";
 import { AppError } from "./api.js";
 import {
   activityScope,
   activityPage,
   ordinaryActivityPages,
   latestPendingWindow,
+  safeActivityRows,
+  isActivePending,
   safeActivityScopeState,
   type ActivityFence,
   type SafeActivityResult,
@@ -16,8 +19,11 @@ import {
 } from "./safe-activity.js";
 
 type Scope = Pick<SafeImportQuery, "chainId" | "safe">;
-/** The Queue may refresh only the prefix the user has already loaded, never a new crawl. */
-export function loadedPendingPageLimit(account: SafeActivityAccount | undefined) {
+/** Refresh the loaded prefix, advancing at most one page to cover a still-visible Pending tail. */
+export function loadedPendingPageLimit(
+  account: SafeActivityAccount | undefined,
+  freshNonceFloor?: string,
+) {
   const pages = ordinaryActivityPages(account).filter((page) => page.kind === "pending");
   let count = 0;
   while (count < SAFE_IMPORT_LIMITS.pages) {
@@ -28,10 +34,41 @@ export function loadedPendingPageLimit(account: SafeActivityAccount | undefined)
     count++;
     if (!page.hasMore || page.nextOffset !== count * SAFE_IMPORT_LIMITS.pageSize) break;
   }
-  return Math.min(
-    SAFE_IMPORT_LIMITS.pages,
-    Math.max(1, count, latestPendingWindow(account).length),
+  const window = latestPendingWindow(account);
+  const limit = Math.min(SAFE_IMPORT_LIMITS.pages, Math.max(1, count, window.length));
+  if (
+    limit === SAFE_IMPORT_LIMITS.pages ||
+    freshNonceFloor === undefined ||
+    window[0]?.nonceFloor !== freshNonceFloor
+  )
+    return limit;
+  try {
+    if (pendingRefreshStop(window, window.length, Date.now()) !== "loaded_range") return limit;
+  } catch {
+    // Incomplete or inconsistent evidence cannot justify extending the source window.
+    return limit;
+  }
+  const covered = new Set(
+    window.flatMap((page) => page.rows.map((row) => row.proposal.safeTxHash)),
   );
+  const eligible = new Set(
+    [
+      ...pages.filter((page) => page.offset < count * SAFE_IMPORT_LIMITS.pageSize),
+      ...(account?.entries
+        .filter(({ role }) => role === "retained-pending")
+        .map(({ page }) => page) ?? []),
+    ].flatMap((page) => page.rows.map((row) => row.proposal.safeTxHash)),
+  );
+  return safeActivityRows(account).some(
+    (item) =>
+      eligible.has(item.row.proposal.safeTxHash) &&
+      !covered.has(item.row.proposal.safeTxHash) &&
+      Number.isFinite(Date.parse(item.page.retrievedAt)) &&
+      Date.parse(item.page.retrievedAt) <= Date.now() &&
+      isActivePending(item, freshNonceFloor, window),
+  )
+    ? limit + 1
+    : limit;
 }
 export interface ActivityAutomationTask {
   query: SafeImportQuery;

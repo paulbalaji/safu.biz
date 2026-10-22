@@ -2,14 +2,16 @@
 
 The original event-driven pending refresh shipped in [PR #84](https://github.com/paulbalaji/safu.biz/pull/84).
 Regular selected-account synchronization is deployed. The History-discovery
-follow-up below has separate browser, CI and rollout gates recorded in
+and loaded-Queue follow-ups below have separate browser, CI and rollout gates recorded in
 [STATE](STATE.md).
 
 ## Visible account behavior
 
 A saved Safe's foreground Overview or transaction list checks pending and multisig
-History sequentially. Pending observes page zero; History can follow a bounded
-window to its previous successful checkpoint. The next check starts sixty seconds
+History sequentially. Overview observes one Pending page. Queue refreshes its
+already loaded contiguous Pending prefix and catches up to visible Pending records
+that a new insertion moves beyond that prefix, up to ten two-row pages; History can
+follow a bounded window to its previous successful checkpoint. The next check starts sixty seconds
 after the previous cycle settles; focus and returning to the view can check sooner when
 source freshness permits. A tab skips automatic acquisition while another tab
 owns the account's refresh lock; its next scheduled cycle checks freshness again.
@@ -32,14 +34,28 @@ state and pending updates do not wait for a held History read.
 
 Production background imports use separate capability-bound
 `visible-pending-refresh` and `visible-history-discovery` jobs. Pending captures
-one two-row page at offset zero. History captures at most ten two-row pages from
+one to ten two-row pages from the Queue's loaded ordinary prefix and latest filtered
+window (one on Overview).
+The client reads every requested offset from the same job, even if its metadata
+already reports completion. Pending hash overlap cannot stop the requested window
+early. History captures at most ten two-row pages from
 one job, stopping at the first overlap with its previous successful History head
 or the actual source end. Both share existing admission and source-start limits
 and do not create archive retention. Pending refresh uses
 `nonce__gte` from the admitted state observation when available. Its parsed page
 records the exact decimal `nonceFloor`; History floors and rows below that floor
 are refused. Ordinary jobs and the legacy direct-import query are unchanged.
-An unfiltered normal-job page cannot stand in for filtered-head evidence.
+An unfiltered normal-job page cannot stand in for filtered-window evidence.
+Detached or noncontiguous ordinary offsets cannot expand the admitted prefix.
+The next refresh also covers the existing latest filtered window, up to the same
+ten-page bound. When a validated partial window at the same freshly observed nonce
+floor still omits an already visible active Pending hash, the next cycle extends
+that window by one page, up to ten. Newer History observations, consumed nonces,
+executed rows and detached ordinary pages cannot trigger this catch-up. A changed
+nonce floor first refreshes the existing bound under the new filter. Once the known
+visible hashes are covered, the bound stops growing. A record beyond the ten-page
+limit remains earlier evidence; it is not represented as freshly checked. The
+initial bootstrap and ordinary pagination contracts remain unchanged.
 
 History sends at most two canonical hashes from a checkpoint established before
 the new capture. Pending rows cannot supply these hashes. The browser independently
@@ -69,22 +85,26 @@ It does not capture module activity or establish complete account history.
 
 Cooperating tabs share the per-account Web Lock. Commits recheck the original
 storage generation, account epoch, ordinary window, checkpoint and exact head
-identity. Only a strictly newer fully parsed `ok` page without rejected rows can
-replace its matching head.
+identity. Only a strictly newer fully parsed `ok` window without rejected rows can
+replace its matching latest Pending window. A failed or incomplete capture cannot
+partially replace that window or advance freshness.
 
-An ordinary pending-zero observation and the latest filtered pending-zero
-observation have distinct query identities. Refresh replaces only the previous
-filtered head; ordinary evidence and continuation bytes remain available. The
+Ordinary Pending observations and the latest filtered Pending window have
+distinct query identities. The v7 envelope stores the latest window separately
+from retained Pending evidence. Versions v1–v6 hydrate without writes; a v7 write
+keeps the new roles explicit. Older tabs refuse incompatible normal writes after
+rechecking storage under the existing lock. Refresh atomically replaces the
+latest window; original evidence and ordinary continuation bytes remain available. The
 existing limits still apply: twenty pages and forty source rows per Safe, thirty-two
 Safes, and a 2 MiB browser store. At capacity, a useful unsaved response follows the
 existing protected download path; earlier records are not silently evicted.
 
 Observed consumed nonces are excluded consistently from the active Queue, its
 count and Overview preview. Same-current-nonce competing hashes remain separate.
-A newer successful pending head with no rejected rows and no next source page
-also excludes older absent hashes from the active Queue within the same scope and
-nonce-floor window. Partial heads, newer records and records below that floor do
-not establish absence. This is current-capture membership, not a claim that a
+A newer successful Pending window with no rejected rows and a verified
+`source_end` also excludes older absent hashes from the active Queue within the same scope and
+nonce-floor window. A `loaded_range` result with more source pages, incomplete captures, newer
+records and records below that floor do not establish absence. This is current-capture membership, not a claim that a
 proposal was deleted or executed. Original records remain available through
 Source, canonical direct links and export. Indexed outcomes and imported approval
 candidates gain no authority.
@@ -102,15 +122,18 @@ separate five-second deadline so a late capability can still be deleted, using
 bounded cleanup after cancellation. Normal tab job handles and immutable captures
 are preserved. Existing interrupted-job recovery may spend its separately bounded
 second source attempt; ordinary synchronization adds no source retry loop.
-History shares one thirty-poll budget across its complete window; each additional
-page does not receive another thirty polls.
+Each Pending or History job shares one thirty-poll budget across its complete
+window; each additional page does not receive another thirty polls.
 
-A normal active cycle captures one pending source page and at most ten History
-source pages, makes one existing Safe-state HTTP observation and, only in active
-History, observes one incoming source page. Stable History overlap normally
-keeps the multisig total at two pages. History discovery explicitly increases
-that cycle's maximum capture from two to eleven multisig source pages; job polling
-and the bounded interrupted-attempt recovery described above are separate. These
-are selected-consumer bounds under existing admission,
-not a global account quota, provider entitlement, billed CPU measurement or billing
-cap. Browser, Worker, CI and production proof remain separate gates.
+A normal active Queue cycle captures at most ten Pending and ten History source
+pages; Overview keeps its one-page Pending bound. Each observes one existing
+Safe-state HTTP response and, only in active History, one incoming source page.
+A one-page Queue and stable History overlap still normally need two multisig
+source pages. The loaded-window extension raises the maximum multisig capture
+from eleven to twenty pages for a Queue whose admitted Pending window reaches ten
+pages, including bounded catch-up to already visible records.
+The shared cycle deadline, job polling, cancellation, storage limits and bounded
+interrupted-attempt recovery remain separate constraints. These are selected
+consumer bounds under existing admission, not a global account quota, provider
+entitlement, billed CPU measurement or billing cap. Browser, Worker, CI and
+production proof remain separate gates.

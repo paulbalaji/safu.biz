@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProposal, type SafeStateSnapshot } from "@safu/core";
+import { createProposal, safeTypedData, type SafeStateSnapshot } from "@safu/core";
 import { zeroAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import type { ActivityRefreshPages } from "@safu/core/import-job";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import {
@@ -18,10 +19,12 @@ import {
   activityRefreshFence,
   safeActivityRows,
   pendingActivityPage,
+  ordinaryActivityPages,
   removeSafeActivity,
   saveSafeActivityPage,
   type ActivityAccess,
 } from "../src/safe-activity.js";
+import { automaticContinuationQuery } from "../src/activity-automation.js";
 import { createImportJobClient } from "../src/import-job-client.js";
 import { saveSavedSafes, upsertSavedSafe } from "../src/saved-safes.js";
 
@@ -1258,6 +1261,139 @@ describe("loaded visible Queue window consumer", () => {
       expect(JSON.stringify(f.prior)).toBe(original);
     },
   );
+  it("catches up one visible displaced tail on the next cadence and keeps the achieved depth", async () => {
+    const f = setup();
+    const ordinary = JSON.stringify(ordinaryActivityPages(loadSafeActivity(f.storage).accounts[0]));
+    const owner = privateKeyToAccount(`0x${"11".repeat(32)}`);
+    const candidate = pending([13, 14], now, 4).rows[0];
+    if (!candidate) throw new Error("Missing tail proposal");
+    const approval = {
+      owner: owner.address,
+      signature: await owner.signTypedData(safeTypedData(candidate.proposal)),
+    };
+    let cycle = 0;
+    let limit = 0;
+    const limits: number[] = [];
+    const offsets: string[] = [];
+    const methods: string[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      const method = init?.method ?? "GET";
+      methods.push(method);
+      const at = now + cycle * VISIBLE_QUEUE_FRESH_MS;
+      const handle = { ...f.handle, expiresAt: new Date(at + 600000).toISOString() };
+      if (method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        expect(body).toEqual({
+          ...scope,
+          purpose: "visible-pending-refresh",
+          nonceFloor: "9",
+          pendingPageLimit: cycle === 0 ? 2 : 3,
+        });
+        limit = body.pendingPageLimit;
+        limits.push(limit);
+        return Response.json(handle);
+      }
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      const offset = new URL(String(input), "https://fixture.invalid").searchParams.get("offset");
+      offsets.push(`${cycle}:${offset}`);
+      const snapshot = {
+        ...pending(
+          offset === "0" ? [9, 10] : offset === "2" ? [11, 12] : [13, 14],
+          at,
+          Number(offset),
+        ),
+        nonceFloor: "9",
+      };
+      if (offset === "4")
+        snapshot.rows = snapshot.rows.map((row) =>
+          row.proposal.safeTxHash === candidate.proposal.safeTxHash
+            ? {
+                ...row,
+                approvalCandidates: [approval],
+                examinedApprovals: 1,
+              }
+            : row,
+        );
+      return Response.json({
+        schemaVersion: "safu.import-job.v1",
+        scope,
+        state: "complete",
+        expiresAt: handle.expiresAt,
+        pendingPageLimit: limit,
+        page: snapshot,
+      });
+    };
+    const client = createImportJobClient(fetcher, { storage: null });
+    const refresh = new VisibleQueueRefresh();
+    const options = {
+      ...f.options,
+      recurrent: true,
+      loadedPending: true,
+      now: Date.now,
+      monotonic: Date.now,
+      onAdmitted: async () => "9",
+      acquire: (
+        input: Parameters<typeof client.refreshActivityPages>[0],
+        signal: AbortSignal,
+        floor?: string,
+        anchors?: readonly string[],
+        caller?: AbortSignal,
+        pageLimit?: number,
+      ) => client.refreshActivityPages(input, signal, "pending", floor, anchors, caller, pageLimit),
+    };
+    expect(await refresh.run(scope, options)).toMatchObject({
+      kind: "page",
+      result: { persisted: true },
+    });
+    const first = loadSafeActivity(f.storage);
+    expect(
+      safeActivityRows(first.accounts[0]).find(
+        ({ row }) => row.proposal.safeTxHash === candidate.proposal.safeTxHash,
+      )?.row.approvalCandidates,
+    ).toEqual([]);
+    expect(automaticContinuationQuery(scope, "pending", first.accounts[0], first)).toBeUndefined();
+    cycle = 1;
+    vi.setSystemTime(now + VISIBLE_QUEUE_FRESH_MS);
+    expect(await refresh.run(scope, options)).toMatchObject({
+      kind: "page",
+      result: { persisted: true },
+    });
+    const second = loadSafeActivity(f.storage);
+    const tail = safeActivityRows(second.accounts[0]).find(
+      ({ row }) => row.proposal.safeTxHash === candidate.proposal.safeTxHash,
+    );
+    expect(tail?.row.proposal).toEqual(candidate.proposal);
+    expect(tail?.row.approvalCandidates).toEqual([approval]);
+    expect(tail?.page.offset).toBe(4);
+    expect(tail?.page.retrievedAt).toBe(new Date(now + VISIBLE_QUEUE_FRESH_MS).toISOString());
+    cycle = 2;
+    vi.setSystemTime(now + 2 * VISIBLE_QUEUE_FRESH_MS);
+    expect(await refresh.run(scope, options)).toMatchObject({
+      kind: "page",
+      result: { persisted: true },
+    });
+    const final = loadSafeActivity(f.storage);
+    expect(limits).toEqual([2, 3, 3]);
+    expect(methods).toEqual([
+      "POST",
+      "GET",
+      "GET",
+      "DELETE",
+      "POST",
+      "GET",
+      "GET",
+      "GET",
+      "DELETE",
+      "POST",
+      "GET",
+      "GET",
+      "GET",
+      "DELETE",
+    ]);
+    expect(offsets).toEqual(["0:0", "0:2", "1:0", "1:2", "1:4", "2:0", "2:2", "2:4"]);
+    expect(JSON.stringify(ordinaryActivityPages(final.accounts[0]))).toBe(ordinary);
+    expect(automaticContinuationQuery(scope, "pending", final.accounts[0], final)).toBeUndefined();
+  });
   it("preserves the whole old window and failure cooldown after a later source refusal", async () => {
     const f = setup();
     const before = JSON.stringify(loadSafeActivity(f.storage).accounts);
