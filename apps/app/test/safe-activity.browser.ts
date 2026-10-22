@@ -1926,6 +1926,132 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
           await frames(page);
         }
         if (width <= 390) {
+          const navigation = page.getByRole("navigation", { name: "Safe account", exact: true });
+          const navGeometry = await navigation.locator(":scope > a").evaluateAll((links) =>
+            links.map((link) => {
+              const label = link.querySelector(":scope > span");
+              if (!label) throw new Error("Missing visible account navigation label");
+              const rect = link.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const labelRect = range.getBoundingClientRect();
+              return {
+                label: label.textContent,
+                left: rect.left,
+                right: rect.right,
+                width: rect.width,
+                height: rect.height,
+                labelLeft: labelRect.left,
+                labelRight: labelRect.right,
+                labelLines: range.getClientRects().length,
+              };
+            }),
+          );
+          measurements.push({ scenario: scenario.name, theme, navGeometry });
+          assert.deepEqual(
+            navGeometry.map((item) => item.label),
+            ["Overview", "Assets", "Transactions", "Contacts", "Settings"],
+          );
+          navGeometry.forEach((item, index) => {
+            assert.ok(item.width >= 44 && item.height >= 44, "Navigation retains 44 px targets");
+            assert.equal(item.labelLines, 1, "Every existing navigation label stays on one line");
+            assert.ok(item.labelLeft >= item.left - 1 && item.labelRight <= item.right + 1);
+            assert.ok(item.left >= 0 && item.right <= width);
+            const previous = navGeometry[index - 1];
+            if (previous)
+              assert.ok(item.left >= previous.right, "Navigation targets do not overlap");
+          });
+          await page.getByTestId("account-assets-nav").focus();
+          await page.keyboard.press(forwardTab);
+          const transactionsNav = page.getByTestId("account-transactions-nav");
+          assert.equal(
+            await transactionsNav.evaluate((node) => node === document.activeElement),
+            true,
+          );
+          await transactionsNav.click();
+          assert.equal(await transactionsNav.getAttribute("aria-current"), "page");
+          assert.equal(await history.isVisible(), true);
+          const source = page.getByTestId("toggle-activity-source");
+          const sourcePanel = page.getByTestId("activity-source-panel");
+          const exportButton = page.getByTestId("download-observed-history");
+          await exportButton.focus();
+          await page.keyboard.press(forwardTab);
+          assert.equal(await source.evaluate((node) => node === document.activeElement), true);
+          assert.equal(
+            await source.getAttribute("aria-controls"),
+            await sourcePanel.getAttribute("id"),
+          );
+          assert.equal(await source.getAttribute("aria-expanded"), "false");
+          assert.equal(await sourcePanel.isVisible(), false);
+          const panelHandle = await sourcePanel.elementHandle();
+          assert.ok(panelHandle, "Source panel is mounted while closed");
+          const beforeSource = await source.boundingBox();
+          assert.ok(beforeSource && beforeSource.width >= 44 && beforeSource.height >= 44);
+          await source.press("Enter");
+          assert.equal(await source.getAttribute("aria-expanded"), "true");
+          await sourcePanel.waitFor({ state: "visible" });
+          await frames(page);
+          const openSource = await source.boundingBox();
+          assert.ok(openSource);
+          measurements.push({
+            scenario: scenario.name,
+            theme,
+            sourceTrigger: { closed: beforeSource, open: openSource },
+          });
+          assert.ok(
+            Math.abs(openSource.x - beforeSource.x) <= 1 &&
+              Math.abs(openSource.y - beforeSource.y) <= 1,
+            "Source trigger stays in place when opened",
+          );
+          const imports = sourcePanel.locator(".safe-activity-import-records");
+          await imports.locator(":scope > summary").focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await imports.getAttribute("open"), "");
+          await source.focus();
+          await frames(page);
+          await page.screenshot({
+            path: resolve(output, `mixed-history-${width}-${theme}-source-open.png`),
+            fullPage: false,
+          });
+          await source.press("Enter");
+          assert.equal(await sourcePanel.isVisible(), false);
+          assert.equal(
+            await imports.getAttribute("open"),
+            "",
+            "Closing Source preserves the child disclosure",
+          );
+          assert.equal(
+            await sourcePanel.evaluate((node, original) => node === original, panelHandle),
+            true,
+          );
+          assert.equal(await source.evaluate((node) => node === document.activeElement), true);
+          await source.press("Enter");
+          assert.equal(
+            await imports.getAttribute("open"),
+            "",
+            "Reopening Source retains its child state",
+          );
+          await imports.locator(":scope > summary").press("Enter");
+          assert.equal(await imports.getAttribute("open"), null);
+          await source.press("Enter");
+          await panelHandle.dispose();
+          const filter = page.getByTestId("toggle-history-filter");
+          await filter.click();
+          const filterPanel = page.getByTestId("history-filter");
+          await filterPanel.getByRole("button", { name: "Received", exact: true }).click();
+          assert.equal(await filter.getAttribute("aria-pressed"), "true");
+          assert.equal(await exportButton.isVisible(), true);
+          await filter.focus();
+          await frames(page);
+          await page.screenshot({
+            path: resolve(output, `mixed-history-${width}-${theme}-filter-active.png`),
+            fullPage: false,
+          });
+          await filterPanel.getByRole("button", { name: "Clear", exact: true }).click();
+          await filter.click();
+          assert.equal(await filter.getAttribute("aria-expanded"), "false");
+          assert.equal(await filter.getAttribute("aria-pressed"), "false");
+          assert.equal(await rows.count(), 4);
           const lastToggle = rows.last().getByTestId("toggle-activity-details");
           await lastToggle.scrollIntoViewIfNeeded();
           await rows.last().getByTestId("toggle-activity-summary").focus();
