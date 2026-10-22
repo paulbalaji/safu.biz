@@ -459,6 +459,9 @@ const mixedScenarios = new Set([1164, 1280, 390, 320].map((width) => `mixed-hist
 const matchedScenarios = new Set([1164, 1280, 390, 320].map((width) => `matched-scan-${width}`));
 const densityScenarios = new Set([390, 1280].map((width) => `review-density-${width}`));
 const dateScenarios = new Set([320, 390, 1280].map((width) => `source-dates-${width}`));
+const repeatedTimeScenarios = new Set(
+  [390, 1280].map((width) => `timeline-missing-times-${width}`),
+);
 const historyExportCaps = new Map([
   ["history-export-filter-390", 9],
   ["history-export-empty-390", 9],
@@ -662,6 +665,11 @@ async function start(
     )?.[1];
     if (refreshedHash) {
       assert.equal(
+        repeatedTimeScenarios.has(scenario.name),
+        false,
+        "Audit disclosures add no reads",
+      );
+      assert.equal(
         cancellationCaps.has(scenario.name),
         false,
         "Rejection does not refresh source approvals",
@@ -701,7 +709,29 @@ async function start(
       });
     }
     const cancellationCap = cancellationCaps.get(scenario.name);
-    if (scenario.name === "fresh-detail-review") {
+    if (repeatedTimeScenarios.has(scenario.name)) {
+      const setup = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.equal(route.request().method(), "GET");
+      assert.ok(
+        ["/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname),
+      );
+      assert.ok(setup.length < 5, "Each repeated-time context has five setup reads only");
+      assert.ok(ledger.filter((entry) => repeatedTimeScenarios.has(entry.scenario)).length < 10);
+      assert.ok(
+        setup.filter((entry) => entry.path === url.pathname).length <
+          (url.pathname === "/api/chains" ? 2 : 1),
+      );
+      if (url.pathname === "/api/chains") assert.equal(url.search, "");
+      else {
+        if (url.pathname === "/api/token-discovery") unsupportedTokenDiscoveryFixture(url);
+        else assert.deepEqual([...url.searchParams.keys()].sort(), ["address", "chainId"]);
+        assert.equal(url.searchParams.get("chainId"), "31337");
+        assert.equal(
+          url.searchParams.get(url.pathname === "/api/token-discovery" ? "safe" : "address"),
+          safe,
+        );
+      }
+    } else if (scenario.name === "fresh-detail-review") {
       const previous = ledger.filter((entry) => entry.scenario === scenario.name);
       assert.ok(
         [
@@ -880,6 +910,7 @@ async function start(
           entry.path !== "/api/safe-extensions" &&
           !expandedWindow(entry) &&
           !dateScenarios.has(entry.scenario) &&
+          !repeatedTimeScenarios.has(entry.scenario) &&
           !cancellationCaps.has(entry.scenario) &&
           !historyExportCaps.has(entry.scenario) &&
           !densityScenarios.has(entry.scenario) &&
@@ -5919,6 +5950,163 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
   } finally {
     await tabsContext.close();
   }
+  assert.equal(measurements.length, 49, "All original full-campaign measurements run first");
+  await serial([390, 1280], async (width) => {
+    const context = await activeBrowser.newContext({
+      viewport: { width, height: 900 },
+      timezoneId: "Europe/London",
+    });
+    try {
+      const scenario: Scenario = {
+        name: `timeline-missing-times-${width}`,
+        mode: "current",
+        status: "ok",
+        clock: Date.parse("2026-10-17T12:00:00Z"),
+      };
+      const pages = initialPages.map((snapshot) =>
+        safeImportPageSchema.parse({
+          ...snapshot,
+          hasMore: false,
+          nextOffset: null,
+          ...(snapshot.kind === "pending"
+            ? {
+                rows: [{ ...mainRow, source: { ...mainRow.source, approvalMetadata: [] } }],
+                examined: 1,
+              }
+            : {}),
+        }),
+      );
+      const page = await start(context, scenario, "saved", pages);
+      const setup = ["/api/balance", "/api/token-discovery"].map((path) =>
+        page.waitForResponse((response) => new URL(response.url()).pathname === path),
+      );
+      await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
+      await Promise.all(setup);
+      await openSaved(page);
+      await waitForQuiet(page);
+      const reads = ledger.filter((entry) => entry.scenario === scenario.name);
+      assert.deepEqual(
+        reads.map((entry) => entry.path).sort(),
+        ["/api/chains", "/api/chains", "/api/safe", "/api/balance", "/api/token-discovery"].sort(),
+      );
+      const stored = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+      const row = page
+        .getByTestId("safe-activity-pending")
+        .locator(`[data-proposal-hash="${proposal.safeTxHash}"]`);
+      await row.getByTestId("toggle-activity-summary").click();
+      const timeline = row.getByTestId("transaction-timeline");
+      const events = timeline.locator(":scope > ol > li");
+      assert.equal(await events.count(), 3);
+      assert.equal(
+        await timeline.getByRole("heading", { name: "Created", exact: true }).count(),
+        1,
+      );
+      assert.equal(
+        await timeline.getByRole("heading", { name: "Approval reported", exact: true }).count(),
+        2,
+      );
+      assert.equal(await timeline.getByTestId("timeline-verified-signature").count(), 0);
+      assert.equal(await timeline.locator("[aria-label$='current-owner approvals']").count(), 0);
+      assert.deepEqual(
+        await timeline
+          .locator("time")
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime"))),
+        ["2026-10-16T01:00:00Z"],
+      );
+      assert.equal(
+        await row.getByText("Source-reported · unverified", { exact: true }).isVisible(),
+        true,
+      );
+      await serial([0, 1, 2], async (index) => {
+        const actor = index === 2 ? bob.address : alice.address;
+        const disclosure = timeline.locator(".transaction-timeline-actor").nth(index);
+        const summary = disclosure.locator(":scope > summary");
+        await summary.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(await disclosure.locator(":scope > code").textContent(), actor);
+        assert.equal(
+          await disclosure
+            .getByText(index === 0 ? "Source record" : "Check in Review", { exact: true })
+            .isVisible(),
+          true,
+        );
+        await page.keyboard.press("Enter");
+        assert.equal(await disclosure.locator(":scope > code").isVisible(), false);
+      });
+      const unknown = events.filter({ hasText: "Approval reported" });
+      const inlineMissing = await timeline.getByText("Time unavailable", { exact: true }).count();
+      const shared = timeline.locator(".transaction-timeline-note");
+      const sharedNotes = await shared.count();
+      assert.ok(
+        (inlineMissing === 2 && sharedNotes === 0) || (inlineMissing === 0 && sharedNotes === 1),
+        "All missing times use exactly two inline labels or one shared note",
+      );
+      const describedBy = await unknown.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("aria-describedby")),
+      );
+      const noteId = sharedNotes === 1 ? await shared.getAttribute("id") : null;
+      if (sharedNotes === 1) {
+        assert.equal(await shared.isVisible(), true);
+        assert.equal(await shared.innerText(), "Some event times are unavailable.");
+        assert.ok(noteId);
+        assert.deepEqual(describedBy, [noteId, noteId]);
+      } else assert.equal(await unknown.getByText("Time unavailable", { exact: true }).count(), 2);
+      assert.equal(await events.first().getAttribute("aria-describedby"), null);
+      const data = row.getByTestId("activity-transaction-data");
+      await data.locator(":scope > summary").click();
+      assert.equal(await row.getByTestId("activity-details-chain").innerText(), "31337");
+      assert.equal(await row.getByTestId("activity-details-safe").innerText(), safe);
+      assert.equal(await row.getByTestId("activity-details-hash").innerText(), proposal.safeTxHash);
+      await serial(Object.entries(proposal.transaction), async ([field, value]) => {
+        assert.equal(
+          field === "data"
+            ? await row.getByTestId("review-data").inputValue()
+            : await row
+                .getByTestId(`review-${field}`)
+                .locator(".transaction-copy-value")
+                .textContent(),
+          String(value),
+        );
+      });
+      await data.locator(":scope > summary").click();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.equal(await page.evaluate((key) => localStorage.getItem(key), activityKey), stored);
+      assert.equal(
+        ledger.filter((entry) => entry.scenario === scenario.name).length,
+        reads.length,
+        "Audit, actor and exact-field disclosures add no requests",
+      );
+      assert.equal(sourceReads(scenario).length, 0);
+      assert.equal(inspectReads(scenario).length, 0);
+      assert.equal(
+        reviewRefreshReads.filter((entry) => entry.scenario === scenario.name).length,
+        0,
+      );
+      await page.screenshot({
+        path: resolve(output, `timeline-repeated-missing-${width}.png`),
+        fullPage: true,
+      });
+      measurements.push({
+        scenario: scenario.name,
+        width,
+        stage: "repeated-missing-timeline",
+        knownTimes: 1,
+        reportedApprovals: 2,
+        verifiedSignatures: 0,
+        inlineMissing,
+        sharedNotes,
+        noteId,
+        describedBy,
+        setupReads: reads.length,
+        interactionReads: 0,
+        sourceReads: 0,
+        inspectReads: 0,
+        storageUnchanged: true,
+      });
+    } finally {
+      await context.close();
+    }
+  });
   assert.deepEqual(wallet, [], "All source import/recovery/storage actions are wallet independent");
   assert.ok(discoveryWallet.length > 0);
   assert.ok(

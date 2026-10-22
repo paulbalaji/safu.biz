@@ -24,7 +24,11 @@ export function TransactionTimeline({
 }) {
   const heading = useId();
   const events = transactionTimeline(input);
+  const missingTimeId = `${heading}-missing-time`;
+  const repeatedMissingTimes = events.filter((entry) => entry.date.kind === "unknown").length > 1;
   function event(entry: TimelineEvent) {
+    const actorlessSourceCreation =
+      entry.kind === "proposal" && entry.actor === undefined && entry.detail === "Source record";
     const routineActorDetail =
       entry.actor !== undefined &&
       (entry.detail === "Source record" ||
@@ -39,6 +43,7 @@ export function TransactionTimeline({
         key={entry.id}
         className={`transaction-timeline-event${entry.ownApproval ? " approval-success" : ""}${entry.tone ? ` timeline-${entry.tone}` : ""}`}
         data-testid={entry.kind === "signed" ? "timeline-verified-signature" : "timeline-event"}
+        aria-describedby={entry.date.kind === "unknown" ? missingTimeId : undefined}
       >
         <span className="transaction-timeline-marker" aria-hidden="true">
           <Icon
@@ -58,7 +63,9 @@ export function TransactionTimeline({
         <div className="transaction-timeline-content">
           <div className="transaction-timeline-title">
             <div className="transaction-timeline-heading">
-              <h3 aria-label={ownLabel}>{entry.label}</h3>
+              <h3 aria-label={ownLabel}>
+                {actorlessSourceCreation ? "Creation reported" : entry.label}
+              </h3>
               {entry.actor && (
                 <details className="transaction-timeline-actor" title={entry.actor}>
                   <summary aria-label={`Show full address for ${entry.actor}`}>
@@ -88,13 +95,13 @@ export function TransactionTimeline({
               >
                 {eventTime.format(entry.date.milliseconds)}
               </time>
-            ) : (
-              <small>
-                {entry.date.kind === "future" ? "Future source date" : "Time unavailable"}
-              </small>
-            )}
+            ) : entry.date.kind === "future" ? (
+              <small>Future source date</small>
+            ) : !repeatedMissingTimes ? (
+              <small id={missingTimeId}>Time unavailable</small>
+            ) : null}
           </div>
-          {entry.detail && !routineActorDetail && (
+          {entry.detail && !routineActorDetail && !actorlessSourceCreation && (
             <small className="transaction-timeline-detail">{entry.detail}</small>
           )}
           {entry.transactionHash && (
@@ -130,6 +137,11 @@ export function TransactionTimeline({
           <summary>{events.length - 4} more events</summary>
           <ol start={5}>{events.slice(4).map(event)}</ol>
         </details>
+      )}
+      {repeatedMissingTimes && (
+        <small id={missingTimeId} className="transaction-timeline-note">
+          Some event times are unavailable.
+        </small>
       )}
       {children}
     </section>
