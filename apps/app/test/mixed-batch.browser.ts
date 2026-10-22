@@ -515,14 +515,19 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
     assert.equal(hovered.outlineOffset, "-1px");
     assert.notEqual(hovered.outlineColor, "rgba(0, 0, 0, 0)");
   }
+  // macOS WebKit uses Option+Tab to include native buttons in keyboard navigation.
+  const backwardKey =
+    process.platform === "darwin" && page.context().browser()?.browserType().name() === "webkit"
+      ? "Alt+Shift+Tab"
+      : "Shift+Tab";
   const focusTraversal: unknown[] = [];
   await Array.from({ length: 16 }).reduce<Promise<boolean>>(async (previous) => {
     if (await previous) return true;
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(backwardKey);
     await frames(page);
     const state = await measure();
     focusTraversal.push({
-      key: "Shift+Tab",
+      key: backwardKey,
       active: state.active,
       focusVisible: state.focusVisible,
       tag: state.activeTag,
