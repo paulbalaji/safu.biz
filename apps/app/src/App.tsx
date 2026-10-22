@@ -122,7 +122,10 @@ import { NewTransactionDialog, type TransactionAction } from "./components/NewTr
 import { ReceiveDialog } from "./components/ReceiveDialog.js";
 import { refreshActivityInput } from "./activity-input.js";
 import { recoverRetainedTransaction, type RetainedTransaction } from "./retained-import-client.js";
-import { summarizeTransactionAnalysis } from "./transaction-summary.js";
+import {
+  observedTokenTransferAmount,
+  summarizeTransactionAnalysis,
+} from "./transaction-summary.js";
 import { ActivityStorageRepair } from "./components/ActivityStorageRepair.js";
 import {
   type SafeImportPage,
@@ -4346,6 +4349,13 @@ export function App() {
     () => (proposal ? analyzeTransaction(proposal) : undefined),
     [proposal],
   );
+  const observedTokenAmount = useMemo(
+    () =>
+      transactionAnalysis
+        ? observedTokenTransferAmount(transactionAnalysis, knownTokenSnapshots)
+        : undefined,
+    [transactionAnalysis, knownTokenSnapshots],
+  );
   const explanation = transactionAnalysis?.explanation;
   const intentAnalysis = transactionAnalysis?.intents;
   const nestedReview = useReviewNestedEvidence({
@@ -6642,6 +6652,7 @@ export function App() {
                         nestedEvidence={nestedReview.evidence}
                         onNestedContract={nestedReview.recordContract}
                         nativeCurrency={proposalChain}
+                        observedTokenAmount={observedTokenAmount}
                         frozenContractEvidence={
                           contractReview?.hash === proposal.safeTxHash &&
                           contractReview.chainId === proposal.chainId &&

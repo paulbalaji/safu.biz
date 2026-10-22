@@ -1,4 +1,7 @@
-import { unsupportedSafeImportFixture } from "./safe-import-fixture.js";
+import {
+  unsupportedSafeImportFixture,
+  unavailablePendingReviewFixture,
+} from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -7,7 +10,7 @@ import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
-import { createProposal } from "@safu/core";
+import { createProposal, parseProposal, proposalInspectionSchema } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { encodeFunctionData, numberToHex, parseAbi, zeroAddress } from "viem";
 
@@ -144,6 +147,7 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const reports: unknown[] = [];
+const importedReviewStages: unknown[] = [];
 const errors: string[] = [];
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -186,6 +190,9 @@ try {
             async (mode) => {
               const context = await browser.newContext({ viewport: { width, height: 900 } });
               const ledger: string[] = [];
+              const reviewReads: { method: string; path: string }[] = [];
+              const reviewWalletCalls: unknown[] = [];
+              let reviewStageActive = false;
               let release: () => void = () => {};
               const held = new Promise<void>((complete) => {
                 release = complete;
@@ -241,6 +248,45 @@ try {
                 const url = new URL(route.request().url());
                 assert.equal(url.origin, origin, "No external requests");
                 if (!url.pathname.startsWith("/api/")) return route.continue();
+                if (
+                  reviewStageActive &&
+                  (url.pathname.startsWith("/api/safe-import/transactions/") ||
+                    url.pathname === "/api/proposal/inspect")
+                ) {
+                  assert.equal(mode, "normal");
+                  assert.equal(width, 390);
+                  assert.ok(
+                    reviewReads.length < 2,
+                    "One explicit detail read and one fresh inspection",
+                  );
+                  const request = route.request();
+                  if (url.pathname.startsWith("/api/safe-import/transactions/")) {
+                    assert.equal(reviewReads.length, 0);
+                    const observation = unavailablePendingReviewFixture(request, [initialProposal]);
+                    reviewReads.push({ method: request.method(), path: url.pathname + url.search });
+                    return route.fulfill({ json: observation });
+                  }
+                  assert.equal(reviewReads.length, 1);
+                  assert.equal(request.method(), "POST");
+                  assert.deepEqual([...url.searchParams.keys()], []);
+                  const inspected = parseProposal(request.postDataJSON());
+                  assert.deepEqual(inspected, initialProposal);
+                  assert.deepEqual(request.postDataJSON(), initialProposal);
+                  reviewReads.push({ method: request.method(), path: url.pathname });
+                  return route.fulfill({
+                    json: proposalInspectionSchema.parse({
+                      chainId: 31337,
+                      safe,
+                      version: "1.5.0",
+                      blockNumber: "123",
+                      nonce: "7",
+                      owners: [recipient],
+                      threshold: 1,
+                      contractHash: inspected.safeTxHash,
+                      nonceMatches: true,
+                    }),
+                  });
+                }
                 ledger.push(url.pathname + url.search);
                 assert.ok(
                   ledger.filter((path) => path.startsWith("/api/safe-extensions?")).length <= 1,
@@ -322,6 +368,30 @@ try {
                 }
                 throw new Error(`Unexpected request ${url.pathname}`);
               });
+              if (mode === "normal" && width === 390) {
+                await context.exposeFunction(
+                  "unexpectedImportedTokenReviewWallet",
+                  (input: unknown) => {
+                    reviewWalletCalls.push(input);
+                    throw new Error("Observed metadata Review must not request a wallet");
+                  },
+                );
+                await context.addInitScript(() => {
+                  Reflect.set(window, "ethereum", {
+                    on() {},
+                    removeListener() {},
+                    request(input: unknown) {
+                      const bridge: unknown = Reflect.get(
+                        window,
+                        "unexpectedImportedTokenReviewWallet",
+                      );
+                      if (typeof bridge !== "function")
+                        throw new Error("Missing wallet refusal ledger");
+                      return bridge(input);
+                    },
+                  });
+                });
+              }
               const page = await context.newPage();
               page.setDefaultTimeout(10_000);
               page.on("pageerror", (error) => errors.push(error.message));
@@ -411,12 +481,13 @@ try {
                     .getByTestId("toggle-activity-summary")
                     .getByText("1.5 UNIT", { exact: true })
                     .innerText();
+                  assert.equal(rowAmount, "1.5 UNIT");
                   const toggle = row.getByTestId("toggle-activity-details");
                   await toggle.click();
                   const details = row.getByTestId("activity-calldata-details");
                   const observedAmount = details.getByTestId("explanation-observed-token-amount");
                   await observedAmount.waitFor();
-                  assert.equal(await observedAmount.innerText(), rowAmount);
+                  assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
                   const units = details.locator(".explanation-observed-token-amount > details");
                   const unitsSummary = units.locator(":scope > summary");
                   const rawUnits = units.locator(":scope > code");
@@ -545,6 +616,191 @@ try {
                 fullPage: true,
               });
               reports.push({ engine, width, mode, maximum, ledger });
+              if (mode === "normal" && width === 390) {
+                // All original metadata/display assertions above finish before the
+                // necessary explicit Review reads enter their separate finite ledger.
+                const metadataLedger = [...ledger];
+                const originalProposal = JSON.stringify(initialProposal);
+                const activityAmount = await row
+                  .getByTestId("toggle-activity-summary")
+                  .getByText("1.5 UNIT", { exact: true })
+                  .innerText();
+                assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 8);
+                assert.equal(reviewReads.length, 0);
+                reviewStageActive = true;
+                await row.getByTestId("open-imported-proposal").click();
+                const review = page.getByTestId("transaction-review");
+                await review.waitFor();
+                const explanation = review.getByTestId("transaction-explanation");
+                await explanation.waitFor();
+                assert.equal(
+                  await page.getByTestId("proposal-hash").innerText(),
+                  initialProposal.safeTxHash,
+                );
+                assert.match((await explanation.textContent()) ?? "", /1500001/);
+                assert.deepEqual(
+                  reviewReads.map((read) => read.method),
+                  ["GET", "POST"],
+                );
+                assert.deepEqual(
+                  ledger,
+                  metadataLedger,
+                  "Review reuses the existing observed metadata",
+                );
+                assert.equal(
+                  await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                  sourceBefore,
+                );
+                await page.evaluate(
+                  () =>
+                    new Promise<void>((done) =>
+                      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                    ),
+                );
+                const reviewText = await review.innerText();
+                assert.ok(reviewText.length <= 16_384, "Bounded synthetic Review diagnostic");
+                const presentationStates: { width: number; theme: string; overflow: boolean }[] =
+                  [];
+                const stage = {
+                  engine,
+                  width,
+                  name: "imported-token-review",
+                  activityAmount,
+                  expectedReviewAmount: "1.500001 UNIT",
+                  canonicalProposal: initialProposal,
+                  observedMetadata: {
+                    chainId: 31337,
+                    safe,
+                    token: initialProposal.transaction.to,
+                    decimals: 6,
+                    symbol: "UNIT",
+                    blockNumber: "123",
+                  },
+                  exactBaseUnits: "1500001",
+                  reviewReads: [...reviewReads],
+                  metadataReads: 8,
+                  reviewText,
+                  presentationStates,
+                  walletCalls: [...reviewWalletCalls],
+                  desiredHumanAmountPresent:
+                    (await review.getByTestId("explanation-observed-token-amount").count()) === 1,
+                  afterAssertionsPassed: false,
+                };
+                importedReviewStages.push(stage);
+                // Preserve the actual built frame even when the following desired
+                // continuity assertion exposes the unchanged baseline's missing label.
+                await page.screenshot({
+                  path: resolve(output, `${engine}-${width}-normal-imported-review.png`),
+                  fullPage: true,
+                });
+                const observedAmount = review.getByTestId("explanation-observed-token-amount");
+                await observedAmount.waitFor();
+                assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
+                const units = explanation.locator(".explanation-observed-token-amount > details");
+                const unitsSummary = units.locator(":scope > summary");
+                const rawUnits = units.locator(":scope > code");
+                assert.equal(await units.getAttribute("open"), null);
+                assert.equal(await rawUnits.isVisible(), false);
+                await unitsSummary.focus();
+                await page.keyboard.press("Enter");
+                assert.equal(await units.getAttribute("open"), "");
+                assert.equal(await rawUnits.innerText(), "1500001");
+                assert.equal(await rawUnits.isVisible(), true);
+                assert.match(await units.innerText(), /Observed token symbol and decimals/);
+                await page.keyboard.press("Enter");
+                assert.equal(await units.getAttribute("open"), null);
+                assert.match(
+                  await explanation.innerText(),
+                  /Token type and behavior are unverified/,
+                );
+                const transactionData = review.getByTestId("transaction-data-disclosure");
+                assert.equal(await transactionData.getAttribute("open"), null);
+                await transactionData.locator(":scope > summary").click();
+                assert.equal(await transactionData.getAttribute("open"), "");
+                await Object.entries(initialProposal.transaction)
+                  .filter(([field]) => field !== "data")
+                  .reduce<Promise<void>>(async (previous, [field, value]) => {
+                    await previous;
+                    assert.equal(
+                      await transactionData
+                        .getByTestId(`review-${field}`)
+                        .locator(".transaction-copy-value")
+                        .textContent(),
+                      String(value),
+                    );
+                  }, Promise.resolve());
+                assert.equal(
+                  await page.getByTestId("review-data").inputValue(),
+                  initialProposal.transaction.data,
+                );
+                assert.equal(
+                  await review.getByTestId("review-safe-address-exact").textContent(),
+                  safe,
+                );
+                assert.match(
+                  await explanation.locator(".explanation-arguments").innerText(),
+                  new RegExp(recipient),
+                );
+                assert.deepEqual(reviewWalletCalls, []);
+                assert.deepEqual(ledger, metadataLedger);
+                assert.equal(reviewReads.length, 2);
+                assert.equal(JSON.stringify(initialProposal), originalProposal);
+                assert.equal(
+                  await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                  sourceBefore,
+                );
+                assert.ok(
+                  await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+                );
+                await transactionData.locator(":scope > summary").click();
+                assert.equal(await transactionData.getAttribute("open"), null);
+                await serial([1280, 320], async (reviewWidth) => {
+                  await page.setViewportSize({ width: reviewWidth, height: 900 });
+                  await serial(["dark", "light"] as const, async (theme) => {
+                    if ((await page.locator("html").getAttribute("data-theme")) !== theme)
+                      await page
+                        .getByRole("button", { name: `Use ${theme} theme`, exact: true })
+                        .click();
+                    await page.waitForFunction(
+                      (expected) => document.documentElement.dataset.theme === expected,
+                      theme,
+                    );
+                    await page.evaluate(
+                      () =>
+                        new Promise<void>((done) =>
+                          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                        ),
+                    );
+                    assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
+                    assert.equal(await rawUnits.isVisible(), false);
+                    const overflow = await page.evaluate(
+                      () => document.documentElement.scrollWidth > innerWidth + 1,
+                    );
+                    assert.equal(overflow, false);
+                    assert.deepEqual(ledger, metadataLedger);
+                    assert.equal(reviewReads.length, 2);
+                    assert.deepEqual(reviewWalletCalls, []);
+                    assert.equal(
+                      await page.getByTestId("proposal-hash").innerText(),
+                      initialProposal.safeTxHash,
+                    );
+                    assert.equal(JSON.stringify(initialProposal), originalProposal);
+                    assert.equal(
+                      await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                      sourceBefore,
+                    );
+                    await page.screenshot({
+                      path: resolve(
+                        output,
+                        `${engine}-${reviewWidth}-${theme}-imported-review.png`,
+                      ),
+                      fullPage: true,
+                    });
+                    presentationStates.push({ width: reviewWidth, theme, overflow });
+                  });
+                });
+                stage.afterAssertionsPassed = true;
+              }
               release();
               await context.close();
             },
@@ -559,7 +815,7 @@ try {
 } finally {
   await writeFile(
     resolve(output, "report.json"),
-    JSON.stringify({ baseline, errors, reports }, null, 2),
+    JSON.stringify({ baseline, errors, reports, importedReviewStages }, null, 2),
   );
   server.close();
 }

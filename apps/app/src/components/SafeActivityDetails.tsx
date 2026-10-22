@@ -15,7 +15,7 @@ import {
   activityFunctionCandidate,
   type ActivityCallEvidence,
 } from "../activity-interpretation.js";
-import { summarizeTransactionAnalysis } from "../transaction-summary.js";
+import { observedTokenTransferAmount } from "../transaction-summary.js";
 import { TransactionIntentActions } from "./TransactionIntentActions.js";
 import { TransactionExplanation } from "./TransactionExplanation.js";
 import { selectExactValue, TransactionFields } from "./TransactionFields.js";
@@ -162,15 +162,10 @@ export function SafeActivityDetails({
     isAdministrativeIntentKind(intent?.kind) ||
     (canonical && activityFunctionCandidate(canonical, functionEvidence)),
   );
-  const observedTokenAmount = useMemo(() => {
-    if (!analysis || !tokenSnapshots) return undefined;
-    const summary = summarizeTransactionAnalysis(analysis, { tokens: tokenSnapshots });
-    return summary.title === "Token transfer" &&
-      summary.amount !== undefined &&
-      !summary.amount.endsWith(" token base units")
-      ? summary.amount
-      : undefined;
-  }, [analysis, tokenSnapshots]);
+  const observedTokenAmount = useMemo(
+    () => (analysis ? observedTokenTransferAmount(analysis, tokenSnapshots) : undefined),
+    [analysis, tokenSnapshots],
+  );
   const key = canonical
     ? `${canonical.chainId}:${canonical.safe}:${canonical.safeTxHash}`
     : undefined;

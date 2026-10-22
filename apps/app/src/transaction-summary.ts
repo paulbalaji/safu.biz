@@ -7,7 +7,7 @@ import {
   type SafeProposal,
   type SafeTokenSnapshot,
 } from "@safu/core";
-import { getAddress, isAddress, type Address } from "viem";
+import { formatUnits, getAddress, isAddress, type Address } from "viem";
 import { activityFunctionCandidate, type ActivityCallEvidence } from "./activity-interpretation.js";
 import { assetBalanceLabel } from "./asset-format.js";
 import type { NativeCurrency } from "./proposals.js";
@@ -80,6 +80,30 @@ function stringArgument(
 ) {
   const value = candidate.arguments[index]?.value;
   return typeof value === "string" ? value : undefined;
+}
+
+/** Exact display units from observed metadata; neither token behavior nor effects are verified. */
+export function observedTokenTransferAmount(
+  analysis: TransactionAnalysis,
+  tokens: readonly SafeTokenSnapshot[] = [],
+): string | undefined {
+  const { proposal, explanation } = analysis;
+  const root = explanation.root;
+  const candidate = root.candidates[0];
+  if (
+    root.operation !== 0 ||
+    root.status === "incomplete" ||
+    root.candidates.length !== 1 ||
+    candidate?.signature !== "transfer(address,uint256)"
+  )
+    return undefined;
+  const quantity = stringArgument(candidate, 1);
+  const metadata = tokenMetadata(proposal, tokens);
+  if (quantity === undefined || metadata?.decimals === undefined || metadata.decimals === null)
+    return undefined;
+  const [integer = "0", fraction] = formatUnits(BigInt(quantity), metadata.decimals).split(".");
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${grouped}${fraction ? `.${fraction}` : ""} ${metadata.symbol ?? "tokens"}`;
 }
 
 function counterpartyArgument(
