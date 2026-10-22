@@ -323,7 +323,7 @@ it.each([
       layout: "transactions" as const,
       selectedKind: "history" as const,
       scope,
-      account: { ...scope, pages: stored ? [multisig] : [] },
+      account: { ...scope, entries: stored ? [{ role: "ordinary" as const, page: multisig }] : [] },
       busy: false,
       paused: false,
       onContinue() {},

@@ -7,6 +7,7 @@ import { AppError } from "./api.js";
 import {
   activityScope,
   activityPage,
+  ordinaryActivityPages,
   safeActivityScopeState,
   type ActivityFence,
   type SafeActivityResult,
@@ -63,7 +64,11 @@ export class ActivityAutomation {
         const sameAttempt =
           previous?.fence.generation === task.fence.generation &&
           previous.fence.scopeEpoch === task.fence.scopeEpoch;
-        if (!state.automatic || account?.pages.some((page) => page.kind === kind) || sameAttempt) {
+        if (
+          !state.automatic ||
+          ordinaryActivityPages(account).some((page) => page.kind === kind) ||
+          sameAttempt
+        ) {
           this.queued.delete(key);
           continue;
         }
@@ -180,10 +185,12 @@ export function automaticContinuationQuery(
     activityScope(account) !== activityScope(scope)
   )
     return undefined;
-  const pages = account.pages.filter((page) => page.kind === kind);
+  const pages = ordinaryActivityPages(account).filter((page) => page.kind === kind);
   // A filtered head's offset belongs to its nonce-filtered source window, not the ordinary job.
   if (activityPage({ accounts: [account] }, scope, kind)?.nonceFloor !== undefined)
     return undefined;
+  if (kind === "history" && account.entries.some(({ role }) => role === "latest-history-head"))
+    return undefined; // A fresh head has its own offset window; restart an ordinary import explicitly.
   if (
     pages.length === 0 ||
     pages.length >= SAFE_IMPORT_LIMITS.pages ||

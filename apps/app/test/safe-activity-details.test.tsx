@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createProposal, decodeProposal, analyzeTransaction, type SafeProposal } from "@safu/core";
-import { safeImportPageSchema, type SafeImportRow } from "@safu/core/safe-import";
+import {
+  safeImportPageSchema,
+  type SafeImportPage,
+  type SafeImportRow,
+} from "@safu/core/safe-import";
 import { zeroAddress, type Hex } from "viem";
 import {
   SafeActivityDetails,
@@ -385,33 +389,35 @@ describe("offline imported calldata details", () => {
         account={{
           chainId: proposal.chainId,
           safe,
-          pages: ["pending", "history"].map((kind, index) => ({
-            schemaVersion: "safu.safe-import.v1",
-            chainId: proposal.chainId,
-            safe,
-            kind: kind === "pending" ? "pending" : "history",
-            offset: 0,
-            source: "safe-transaction-service",
-            retrievedAt: "2026-10-16T00:00:00Z",
-            status: "ok",
-            coverage: "source-page",
-            rows: [
-              {
-                ...row,
-                proposal: index === 0 ? proposal : make("0x"),
-                source: {
-                  ...row.source,
-                  isExecuted: kind === "history",
-                  isSuccessful: kind === "history" ? true : null,
+          entries: ["pending", "history"]
+            .map<SafeImportPage>((kind, index) => ({
+              schemaVersion: "safu.safe-import.v1",
+              chainId: proposal.chainId,
+              safe,
+              kind: kind === "pending" ? "pending" : "history",
+              offset: 0,
+              source: "safe-transaction-service",
+              retrievedAt: "2026-10-16T00:00:00Z",
+              status: "ok",
+              coverage: "source-page",
+              rows: [
+                {
+                  ...row,
+                  proposal: index === 0 ? proposal : make("0x"),
+                  source: {
+                    ...row.source,
+                    isExecuted: kind === "history",
+                    isSuccessful: kind === "history" ? true : null,
+                  },
                 },
-              },
-            ],
-            examined: 1,
-            rejected: 0,
-            duplicates: 0,
-            nextOffset: null,
-            hasMore: false,
-          })),
+              ],
+              examined: 1,
+              rejected: 0,
+              duplicates: 0,
+              nextOffset: null,
+              hasMore: false,
+            }))
+            .map((page) => ({ role: "ordinary" as const, page })),
         }}
         {...callbacks}
       />,
@@ -502,7 +508,10 @@ describe("Activity expansion explanation admission", () => {
         account={{
           chainId: proposal.chainId,
           safe: proposal.safe,
-          pages: [safeImportPageSchema.parse(imported)],
+          entries: [safeImportPageSchema.parse(imported)].map((page) => ({
+            role: "ordinary" as const,
+            page,
+          })),
         }}
         busy={false}
         paused={false}

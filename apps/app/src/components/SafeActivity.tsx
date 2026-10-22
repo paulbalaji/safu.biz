@@ -16,7 +16,9 @@ import {
 import {
   activityScope,
   activityPage,
-  activityPageKey,
+  activityPages,
+  ordinaryActivityPages,
+  activityObservationKey,
   safeActivityRows,
   isActivePending,
   type ActivityScopeState,
@@ -352,25 +354,37 @@ function ScopedSafeActivity({
   const localPage =
     transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
   const pages = useMemo(() => {
-    let retained = [...(current?.pages ?? [])];
-    if (localPage?.status === "ok") {
-      if (localPage.nonceFloor !== undefined)
-        retained = retained.filter((page) => page.nonceFloor === undefined);
-      const index = retained.findIndex(
-        (page) => activityPageKey(page) === activityPageKey(localPage),
-      );
-      if (index < 0) retained.push(localPage);
-      else retained[index] = localPage;
-    }
+    const retained = activityPages(current);
+    if (
+      localPage?.status === "ok" &&
+      !retained.some((page) => activityObservationKey(page) === activityObservationKey(localPage))
+    )
+      retained.push(localPage);
     return retained;
   }, [current, localPage]);
-  const displayed = useMemo(
-    () => safeActivityRows({ ...scope, pages }),
-    [scope.chainId, scope.safe, pages],
-  );
+  const displayed = useMemo(() => {
+    if (selectedHash) {
+      const preferred = safeActivityRows(current, localPage, selectedKind);
+      if (preferred.some(({ row }) => row.proposal.safeTxHash === selectedHash)) return preferred;
+      // Canonical hash URLs omit category. Recover their actual retained source if the default
+      // Queue category has no observation, without showing two conflicting detail surfaces.
+      const fallback = safeActivityRows(current, localPage).find(
+        ({ row }) => row.proposal.safeTxHash === selectedHash,
+      );
+      return fallback ? safeActivityRows(current, localPage, fallback.page.kind) : [];
+    }
+    return [
+      ...safeActivityRows(current, localPage).filter(({ page }) => page.kind === "pending"),
+      ...safeActivityRows(current, localPage, "history"),
+    ];
+  }, [current, localPage, selectedKind, selectedHash]);
+  const detailKind = selectedHash
+    ? (displayed.find(({ row }) => row.proposal.safeTxHash === selectedHash)?.page.kind ??
+      selectedKind)
+    : selectedKind;
   const pendingHead = useMemo(
-    () => activityPage({ accounts: [{ ...scope, pages }] }, scope, "pending"),
-    [scope.chainId, scope.safe, pages],
+    () => activityPage({ accounts: current ? [current] : [] }, scope, "pending", localPage),
+    [scope.chainId, scope.safe, current, localPage],
   );
   const cancellationNonces = useMemo(
     () =>
@@ -391,7 +405,7 @@ function ScopedSafeActivity({
     if (selectedIncoming) return [];
     const rows = displayed.filter(({ row, page }) =>
       selectedHash
-        ? row.proposal.safeTxHash === selectedHash
+        ? row.proposal.safeTxHash === selectedHash && page.kind === detailKind
         : selectedKind === "pending"
           ? isActivePending({ row, page }, currentNonce, pendingHead)
           : page.kind === selectedKind,
@@ -412,6 +426,7 @@ function ScopedSafeActivity({
   }, [
     displayed,
     selectedKind,
+    detailKind,
     selectedHash,
     currentNonce,
     pendingHead,
@@ -451,10 +466,6 @@ function ScopedSafeActivity({
       ),
     [active, displayed, currency, scope.chainId, tokenSnapshots, functionEvidence],
   );
-  const detailKind = selectedHash
-    ? (displayed.find((item) => item.row.proposal.safeTxHash === selectedHash)?.page.kind ??
-      selectedKind)
-    : selectedKind;
   useEffect(() => {
     if (!selectedHash || !selectedOwner) return;
     const element = document.getElementById(`approval-${selectedOwner}`);
@@ -535,7 +546,10 @@ function ScopedSafeActivity({
         scope: { chainId: scope.chainId, safe: scope.safe },
         filter: selectedHistoryFilter,
         browserExportedAt: new Date().toISOString(),
-        multisigPages: historySourcePages,
+        multisigObservations: historySourcePages.map(
+          (page) =>
+            current?.entries.find((entry) => entry.page === page) ?? { role: "transient", page },
+        ),
         multisigLatestAttempt:
           localPage?.kind === "history" && localPage.status !== "ok" ? localPage : undefined,
         incomingState,
@@ -636,9 +650,15 @@ function ScopedSafeActivity({
                 <li
                   className="safe-activity-source"
                   data-testid="safe-activity-source"
-                  key={activityPageKey(page)}
+                  key={activityObservationKey(page)}
                 >
                   {page.kind === "pending" ? "Queue" : "History"} · offset {page.offset} ·{" "}
+                  {current?.entries.some(
+                    (entry) => entry.page === page && entry.role === "retained-history",
+                  ) && <>retained observation · </>}
+                  {current?.entries.some(
+                    (entry) => entry.page === page && entry.role === "latest-history-head",
+                  ) && <>latest head · separate source window · </>}
                   {page.nonceFloor !== undefined && (
                     <>nonce ≥ {page.nonceFloor} · filtered page only · </>
                   )}
@@ -724,21 +744,26 @@ function ScopedSafeActivity({
           ← All transactions
         </a>
       )}
-      {selectedHash && !displayed.some((item) => item.row.proposal.safeTxHash === selectedHash) && (
-        <div
-          className="transaction-unavailable"
-          data-testid="transaction-unavailable"
-          role="status"
-        >
-          <h3>{importing ? "Looking for this transaction…" : "Transaction not available here"}</h3>
-          <p>
-            {importing
-              ? "Checking the imported pages for this Safe."
-              : "This browser has no retained proposal matching this Safe and transaction hash. Import its transaction file, or return to the queue to load more records."}
-          </p>
-          <code>{selectedHash}</code>
-        </div>
-      )}
+      {selectedHash &&
+        !displayed.some(
+          (item) => item.row.proposal.safeTxHash === selectedHash && item.page.kind === detailKind,
+        ) && (
+          <div
+            className="transaction-unavailable"
+            data-testid="transaction-unavailable"
+            role="status"
+          >
+            <h3>
+              {importing ? "Looking for this transaction…" : "Transaction not available here"}
+            </h3>
+            <p>
+              {importing
+                ? "Checking the imported pages for this Safe."
+                : "This browser has no retained proposal matching this Safe and transaction hash. Import its transaction file, or return to the queue to load more records."}
+            </p>
+            <code>{selectedHash}</code>
+          </div>
+        )}
       <div className="safe-activity-toolbar">
         {layout === "transactions" && !selectedHash && !selectedIncoming && (
           <div className="safe-activity-tabs" role="tablist" aria-label="Transaction categories">
@@ -824,13 +849,17 @@ function ScopedSafeActivity({
         </p>
       )}
       {(["pending", "history"] as const).map((kind) => {
-        const sourcePages =
-          kind === "history"
-            ? historySourcePages
-            : pages.filter((page) => page.kind === kind).sort((a, b) => a.offset - b.offset);
-        const head = activityPage({ accounts: [{ ...scope, pages }] }, scope, kind);
+        const sourcePages = ordinaryActivityPages(current)
+          .filter((page) => page.kind === kind)
+          .sort((a, b) => a.offset - b.offset);
+        const head = activityPage({ accounts: current ? [current] : [] }, scope, kind, localPage);
         const filteredHead = head?.nonceFloor !== undefined ? head : undefined;
-        const latest = filteredHead ?? sourcePages.filter((page) => page.status === "ok").at(-1);
+        const separateHistoryHead =
+          kind === "history" && head && !sourcePages.includes(head) ? head : undefined;
+        const latest =
+          filteredHead ??
+          separateHistoryHead ??
+          sourcePages.filter((page) => page.status === "ok").at(-1);
         const lastAttempt = sourcePages.at(-1);
         const failure =
           localPage?.kind === kind && localPage.status !== "ok"
@@ -882,11 +911,16 @@ function ScopedSafeActivity({
             : unfilteredFeed.filter(({ row }) => matchingRecords.has(row));
         const rows = orderedRows;
         const datedRows = feed;
-        const rejected = sourcePages.reduce((count, page) => count + page.rejected, 0);
-        const duplicates = sourcePages.reduce((count, page) => count + page.duplicates, 0);
+        const observations = pages.filter((page) => page.kind === kind);
+        const rejected = observations.reduce((count, page) => count + page.rejected, 0);
+        const duplicates = observations.reduce((count, page) => count + page.duplicates, 0);
         const next = filteredHead
           ? 0
-          : (failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0));
+          : separateHistoryHead
+            ? separateHistoryHead.hasMore
+              ? 0
+              : null
+            : (failure?.offset ?? latest?.nextOffset ?? (sourcePages.length ? null : 0));
         return (
           <section
             className="safe-activity-category"
@@ -894,7 +928,7 @@ function ScopedSafeActivity({
             data-testid={`safe-activity-${kind}`}
             hidden={
               layout === "transactions" &&
-              (selectedHash ? rows.length === 0 : selectedKind !== kind)
+              (selectedHash ? detailKind !== kind || rows.length === 0 : selectedKind !== kind)
             }
             id={hasTabs ? `${tabsId}-panel-${kind}` : undefined}
             role={hasTabs ? "tabpanel" : undefined}
@@ -1789,7 +1823,7 @@ function ScopedSafeActivity({
                     disabled={busy || importing || paused}
                     onClick={() => onContinue(kind, next)}
                   >
-                    {filteredHead ? "Import" : latest ? "More" : "Import"}{" "}
+                    {filteredHead || separateHistoryHead ? "Import" : latest ? "More" : "Import"}{" "}
                     {kind === "pending" ? "proposals" : "multisig history"}
                   </button>
                 )}

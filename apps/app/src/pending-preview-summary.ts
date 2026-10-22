@@ -5,10 +5,11 @@ import {
   type ActivityScopeState,
   type SafeActivityAccount,
   activityPage,
+  ordinaryActivityPages,
 } from "./safe-activity.js";
 import type { RecordedQueueRefreshFailure } from "./visible-queue-refresh.js";
 
-export interface PendingPreviewFailure extends Omit<RecordedQueueRefreshFailure, "basePage"> {
+export interface PendingPreviewFailure extends Omit<RecordedQueueRefreshFailure, "baseFence"> {
   /** Exact currently displayed parsed page, bound after its serialized fence matched. */
   page: SafeImportPage;
 }
@@ -33,7 +34,7 @@ export function summarizePendingPreview(input: {
   const { scope, account, now } = input;
   const matching = account?.chainId === scope.chainId && account.safe === scope.safe;
   const pages = matching
-    ? account.pages
+    ? ordinaryActivityPages(account)
         .filter(
           (page) =>
             page.kind === "pending" && page.chainId === scope.chainId && page.safe === scope.safe,

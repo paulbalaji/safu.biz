@@ -67,7 +67,15 @@ describe("finite initial activity scheduling", () => {
     const paused = queue.take();
     queue.defer(paused);
     const updated = stored();
-    updated.accounts = [{ ...scope, pages: [sourcePage({ kind: "pending" })] }];
+    updated.accounts = [
+      {
+        ...scope,
+        entries: [sourcePage({ kind: "pending" })].map((page) => ({
+          role: "ordinary" as const,
+          page,
+        })),
+      },
+    ];
     queue.enqueueInitial([scope], updated);
     expect(queue.take().map((task) => task.query.kind)).toEqual(["history"]);
     queue.settle(true);
@@ -115,14 +123,14 @@ describe("finite initial activity scheduling", () => {
     snapshot.accounts = [
       {
         ...scope,
-        pages: [
+        entries: [
           sourcePage({
             kind: "pending",
             status: "auth_required",
             nextOffset: null,
             hasMore: false,
           }),
-        ],
+        ].map((page) => ({ role: "ordinary" as const, page })),
       },
     ];
     const fresh = new ActivityAutomation();
@@ -151,7 +159,12 @@ describe("finite initial activity scheduling", () => {
   it("never refreshes a retained category, including a continuation without page zero", () => {
     const queue = new ActivityAutomation(),
       snapshot = stored();
-    snapshot.accounts = [{ ...scope, pages: [sourcePage({ offset: 2 })] }];
+    snapshot.accounts = [
+      {
+        ...scope,
+        entries: [sourcePage({ offset: 2 })].map((page) => ({ role: "ordinary" as const, page })),
+      },
+    ];
     queue.enqueueInitial([scope], snapshot);
     expect(queue.take().map((task) => task.query.kind)).toEqual(["pending"]);
   });
@@ -180,7 +193,12 @@ describe("bounded scroll continuation", () => {
                 : null,
           }),
         );
-        const next = automaticContinuationQuery(scope, kind, { ...scope, pages }, stored());
+        const next = automaticContinuationQuery(
+          scope,
+          kind,
+          { ...scope, entries: pages.map((page) => ({ role: "ordinary" as const, page })) },
+          stored(),
+        );
         expect(next?.offset).toBe(
           index + 1 < SAFE_IMPORT_LIMITS.pages
             ? (index + 1) * SAFE_IMPORT_LIMITS.pageSize
@@ -190,7 +208,10 @@ describe("bounded scroll continuation", () => {
     },
   );
   it("stops on a failure, cleared scope, unknown fence, other scope or cursor repetition", () => {
-    const account = { ...scope, pages: [sourcePage()] };
+    const account = {
+      ...scope,
+      entries: [sourcePage()].map((page) => ({ role: "ordinary" as const, page })),
+    };
     const cleared = stored();
     cleared.scopes = [{ ...scope, epoch: "legacy", automatic: false }];
     expect(automaticContinuationQuery(scope, "history", account, cleared)).toBeUndefined();
@@ -204,10 +225,10 @@ describe("bounded scroll continuation", () => {
         "history",
         {
           ...scope,
-          pages: [
-            ...account.pages,
+          entries: [
+            ...account.entries.map(({ page }) => page),
             sourcePage({ offset: 2, status: "rate_limited", nextOffset: null, hasMore: false }),
-          ],
+          ].map((page) => ({ role: "ordinary" as const, page })),
         },
         stored(),
       ),
@@ -215,8 +236,45 @@ describe("bounded scroll continuation", () => {
     const repeated = sourcePage();
     Reflect.set(repeated, "nextOffset", 0);
     expect(
-      automaticContinuationQuery(scope, "history", { ...scope, pages: [repeated] }, stored()),
+      automaticContinuationQuery(
+        scope,
+        "history",
+        { ...scope, entries: [repeated].map((page) => ({ role: "ordinary" as const, page })) },
+        stored(),
+      ),
     ).toBeUndefined();
+  });
+});
+
+describe("History head cursor isolation", () => {
+  it("never continues an old ordinary window from a separately observed History head", () => {
+    const original = sourcePage({ rejected: 0, duplicates: 2 });
+    const continuation = sourcePage({ offset: 2, rejected: 0, duplicates: 2 });
+    const head = sourcePage({ rejected: 0, duplicates: 2, retrievedAt: "2026-10-17T00:00:00Z" });
+    const account = {
+      ...scope,
+      entries: [
+        { role: "ordinary" as const, page: original },
+        { role: "ordinary" as const, page: continuation },
+        { role: "latest-history-head" as const, page: head },
+      ],
+    };
+    expect(automaticContinuationQuery(scope, "history", account, stored())).toBeUndefined();
+    expect(
+      automaticContinuationQuery(
+        scope,
+        "history",
+        {
+          ...scope,
+          entries: [
+            { role: "retained-history", page: original },
+            { role: "retained-history", page: continuation },
+            { role: "ordinary", page: head },
+          ],
+        },
+        stored(),
+      ),
+    ).toEqual({ ...scope, kind: "history", offset: 2 });
   });
 });
 
@@ -230,14 +288,20 @@ describe("nonce-filtered head cursor isolation", () => {
       duplicates: 2,
       retrievedAt: "2026-10-17T00:00:00Z",
     });
-    const account = { ...scope, pages: [ordinary, filtered] };
+    const account = {
+      ...scope,
+      entries: [ordinary, filtered].map((page) => ({ role: "ordinary" as const, page })),
+    };
     expect(automaticContinuationQuery(scope, "pending", account, stored())).toBeUndefined();
     const resumed = { ...ordinary, retrievedAt: filtered.retrievedAt };
     expect(
       automaticContinuationQuery(
         scope,
         "pending",
-        { ...scope, pages: [filtered, resumed] },
+        {
+          ...scope,
+          entries: [filtered, resumed].map((page) => ({ role: "ordinary" as const, page })),
+        },
         stored(),
       ),
     ).toEqual({ ...scope, kind: "pending", offset: 2 });

@@ -133,6 +133,8 @@ import {
   SAFE_ACTIVITY_KEY,
   ActivityStorageError,
   captureSafeActivityFence,
+  captureSafeActivityWindow,
+  checkSafeActivityWindow,
   checkSafeActivityFence,
   admitSafeActivityScope,
   enableSafeActivityAutomation,
@@ -140,6 +142,8 @@ import {
   type ActivityFence,
   resetUnreadableSafeActivity,
   activityScope,
+  activityPages,
+  activityRefreshFence,
   loadSafeActivity,
   safeActivityRows,
   isActivePending,
@@ -1362,31 +1366,31 @@ export function App() {
     let sourceSucceeded = true;
     let discardedPage: "generation" | "removed" | "scope" | undefined;
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(30_000)]);
-    const fences = new Map<string, ActivityFence>();
+    const fences = new Map<string, ActivityFence & { ordinaryWindow: string }>();
     let activeQuery: SafeImportQuery | undefined;
     try {
       await batch.reduce<Promise<void>>(async (previous, query) => {
         await previous;
-        const scope = activityScope(query);
-        if (fences.has(scope)) return;
+        const key = activityQueryKey(query);
+        if (fences.has(key)) return;
         const fence =
-          automatic?.find((task) => activityScope(task.query) === scope)?.fence ??
+          automatic?.find((task) => activityScope(task.query) === activityScope(query))?.fence ??
           (await captureSafeActivityFence(query, { signal }));
         if (signal.aborted || token !== activityRevision.current) return;
         if (fence.generation !== activityGenerationRef.current) {
           discardObsoleteActivity();
           return;
         }
-        fences.set(scope, fence);
+        fences.set(key, await captureSafeActivityWindow(query, fence, { signal }));
       }, Promise.resolve());
       signal.throwIfAborted();
       if (token !== activityRevision.current) return;
       await readSafeActivityPages(batch, {
         signal,
         onStart: async (query) => {
-          const fence = fences.get(activityScope(query));
+          const fence = fences.get(activityQueryKey(query));
           if (!fence) throw new AppError("Snapshot context is unavailable.");
-          await checkSafeActivityFence(query, fence, { signal });
+          await checkSafeActivityWindow(query, fence, { signal });
           if (signal.aborted || token !== activityRevision.current)
             throw signal.reason ?? new AppError("Transaction import stopped.");
           const bookmarks = loadSavedSafes();
@@ -1411,7 +1415,7 @@ export function App() {
         },
         onPage: async (page) => {
           if (signal.aborted || token !== activityRevision.current) return false;
-          const fence = fences.get(activityScope(page));
+          const fence = fences.get(activityQueryKey(page));
           if (!fence) throw new AppError("Snapshot context is unavailable.");
           const result = await saveSafeActivityPage(activityAccountsRef.current, page, {
             ...fence,
@@ -1744,7 +1748,7 @@ export function App() {
         !stored.accounts.some(
           (account) =>
             activityScope(account) === activityScope(safe) &&
-            account.pages.some(
+            activityPages(account).some(
               (candidate) =>
                 candidate.kind === selectedPage.kind &&
                 candidate.offset === selectedPage.offset &&
@@ -3651,7 +3655,8 @@ export function App() {
       );
     return (
       stored.accounts.some(
-        (account) => activityScope(account) === activityScope(safe) && account.pages.some(matches),
+        (account) =>
+          activityScope(account) === activityScope(safe) && activityPages(account).some(matches),
       ) ||
       (activityTransientRef.current !== undefined &&
         !activityRetentionRef.current?.downloadOnly &&
@@ -3770,7 +3775,7 @@ export function App() {
     [
       ...activityAccounts
         .filter((account) => activityScope(account) === activityScope(exactRetainedScope))
-        .flatMap((account) => account.pages),
+        .flatMap(activityPages),
       ...(activityTransient &&
       activityScope(activityTransient) === activityScope(exactRetainedScope)
         ? [activityTransient]
@@ -4015,7 +4020,11 @@ export function App() {
               activityAccountsRef.current.find(
                 (account) => activityScope(account) === activityScope(safe),
               ) !== previewAccount ||
-              JSON.stringify(previewPage) !== failure.basePage
+              activityRefreshFence(
+                { accounts: previewAccount ? [previewAccount] : [] },
+                safe,
+                kind,
+              ) !== failure.baseFence
             )
               return true;
             setPendingPreviewFailure({
@@ -4191,7 +4200,7 @@ export function App() {
       failure.safe === safe.safe &&
       failure.generation === currentActivityStore.generation &&
       failure.scopeEpoch === currentActivityState?.epoch &&
-      currentActivityAccount?.pages.includes(failure.page)
+      activityPages(currentActivityAccount).includes(failure.page)
         ? failure
         : undefined,
     );

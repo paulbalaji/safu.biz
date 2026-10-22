@@ -9,15 +9,17 @@ Initial importing and opening an older saved Safe automatically fill missing
 pending/history categories. A finite scheduler handles up to four accounts per
 browser group, then continues remaining imported accounts. Each page has two
 records. Visible continuation controls load the next successful page automatically;
-More and Retry remain available. Ten pages per category retain at most forty source
-observations per account. Overlapping pages can duplicate records; pagination is not
+More and Retry remain available. Each import window has ten pages per category. Browser retention shares twenty
+physical pages and at most forty source rows per account, including retained
+History observations. Overlapping pages can duplicate records; pagination is not
 a consistent historical snapshot. Incoming transfers and module transactions are
 outside these multisig pages.
 
 [Background Worker jobs](background-imports.md) continue bounded fetching and
 parsing across navigation. Returning resumes available pages from the same job.
-Retained initial pages are not silently replaced or continuously refreshed. Cancel
-and source failures stop automatic continuation. Clear suppresses automatic
+The selected visible Queue or History view can refresh its two-row head on the
+existing bounded foreground/focus cadence. Deeper Queue confirmations refresh only
+on explicit Review. Cancel and source failures stop automatic continuation. Clear suppresses automatic
 importing for that Safe across reload; explicit Import resumes it. Unsupported,
 authentication, quota and availability states remain separate. File and manual
 proposal workflows do not require this source.
@@ -81,10 +83,12 @@ asset delivery, current ownership or quorum, and does not admit a proposal to Re
 
 Bookmarks retain network, address and alias under the existing bookmark key.
 Snapshots use the separate `safu.safe-activity.v1` key, capped at 2 MiB, 32 accounts,
-640 pages and forty source rows per account. Hydration accepts earlier v1/v2
-formats without writes. It checks bounded structure and context, without signature
-recovery or account RPC. Mutations preserve readable earlier pages in a v3 envelope
-with global generation and per-Safe import epochs/automatic-import preferences.
+640 physical pages and forty source rows per account. Hydration accepts earlier
+v1–v4 formats as ordinary source windows without writes. It checks bounded
+structure and context, without signature recovery or account RPC. Mutations use a
+v5 envelope with one canonical array of role/page entries, global generation and
+per-Safe import epochs/automatic-import preferences. Original source page fields
+and retrieval dates survive migration.
 
 Updated tabs order snapshot writes, cleanup, reset and final indexed-transaction
 admission with one short Web Lock. Source work captures a store generation before
@@ -101,6 +105,56 @@ Snapshots can contain public approvals that are executable capabilities. They
 remain until Clear snapshot or removing the Safe. Those actions affect local
 retention, not onchain transactions. A failed cleanup warns that saved data may
 remain after reload. Unreadable data is preserved rather than silently overwritten.
+
+### Observed History and pagination
+
+The browser distinguishes three roles within the same retention owner:
+
+| Role                | Display evidence                                           | Ordinary pagination cursor      |
+| ------------------- | ---------------------------------------------------------- | ------------------------------- |
+| Ordinary            | Exact imported page                                        | Yes, within its ordinary window |
+| Latest History head | Exact clean offset-zero refresh                            | No                              |
+| Retained History    | Exact displaced page preserving previously observed hashes | No                              |
+
+Replacing a head preserves a displaced History page when dropping it would remove
+the last History observation for an already known canonical transaction hash. A
+pending copy cannot substitute for that History evidence. The History view selects
+the newest History observation for each hash independently of a newer pending
+observation. Both original pages keep their source qualifications. Indexed
+execution, success and approvals remain unverified source claims; current Safe
+nonce, quorum and execution checks retain their separate authority.
+
+A separately refreshed head never contributes its next offset to an older ordinary
+window. Explicit Import restarts offset zero; accepting that new ordinary head
+retires the earlier History window's cursor pages, retaining their unique History
+observations where capacity permits. A byte-identical ordinary page shared by the
+display and cursor projections is stored once. Repeated unchanged refresh heads do
+not accumulate versions merely because their retrieval time changed. This retains
+known observed hashes, not every historical version or unknown transactions from
+a burst larger than the two-row head. No additional source requests or catch-up
+pagination are introduced.
+
+Ordinary imports can contain partial or future-dated source evidence; archiving
+preserves those qualifications. A fresh-head operation accepts only a successful,
+unrejected offset-zero page with a newer, nonfuture retrieval date at that operation.
+Stored dates are not reclassified as invalid merely because a later browser clock
+moves backward. A changed body using the same source observation identity refuses
+atomically. Role/cursor changes also invalidate a late head refresh.
+
+The existing twenty-page, forty-row and 2 MiB limits include retained observations.
+A full store can refuse the next head; old bytes and persisted source age remain
+unchanged. The new page stays explicitly unsaved in the protected tab recovery
+flow until downloaded or discarded. A successful source fetch does not imply a
+successful storage update or complete History.
+
+Observed History downloads use `safu.observed-history.v2`. Each record identifies
+its exact source role, offset and retrieval date, including repeated offsets from
+different observations. Coverage remains per original page; rows are never merged
+into a synthetic source page. Downloads admit at most twenty multisig observations
+and forty multisig rows plus the existing eight incoming rows, within the unchanged
+8 MiB byte limit. Oversized or unbound observations refuse instead of truncating.
+The file continues to state `completeAccountHistory: false`, excludes candidate
+signatures and establishes no current authority or receipt proof.
 
 ### Repairing unreadable snapshots
 

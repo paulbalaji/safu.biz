@@ -79,7 +79,10 @@ const base: ComponentProps<typeof SafeActivity> = {
   automaticEvidence: true,
   selectedKind: "history",
   scope,
-  account: { ...scope, pages },
+  account: {
+    ...scope,
+    entries: pages.map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+  },
   automationEpoch: "generation:1",
   busy: false,
   paused: false,
@@ -193,7 +196,10 @@ describe("History summary hierarchy", () => {
         recover: () => {},
       });
       const { html } = render({
-        account: { ...scope, pages: [sourcePage] },
+        account: {
+          ...scope,
+          entries: [sourcePage].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+        },
         currency: { chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 },
       });
       const amountLane =

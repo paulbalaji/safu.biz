@@ -65,7 +65,14 @@ function markup(layout?: "embedded" | "transactions") {
     <SafeActivity
       {...(layout ? { layout } : {})}
       scope={{ chainId: 1, safe }}
-      account={{ chainId: 1, safe, pages: [page("pending"), page("history")] }}
+      account={{
+        chainId: 1,
+        safe,
+        entries: [page("pending"), page("history")].map((snapshot) => ({
+          role: "ordinary" as const,
+          page: snapshot,
+        })),
+      }}
       busy={false}
       paused={false}
       onContinue={() => {}}
@@ -105,7 +112,11 @@ describe("Safe activity account layouts", () => {
         <SafeActivity
           layout="transactions"
           scope={{ chainId: 1, safe }}
-          account={{ chainId: 1, safe, pages: [pending] }}
+          account={{
+            chainId: 1,
+            safe,
+            entries: [pending].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+          }}
           busy={false}
           paused={false}
           onContinue={() => {}}
@@ -177,7 +188,11 @@ describe("Safe activity account layouts", () => {
           selectedKind="history"
           selectedHistoryFilter={kind ? { kind } : undefined}
           scope={{ chainId: 1, safe }}
-          account={{ chainId: 1, safe, pages: [history] }}
+          account={{
+            chainId: 1,
+            safe,
+            entries: [history].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+          }}
           busy={false}
           paused={false}
           onHistoryFilterChange={unexpected}
@@ -237,7 +252,11 @@ describe("Addressable transaction evidence", () => {
         layout="transactions"
         scope={{ chainId: 1, safe }}
         currentNonce="7"
-        account={{ chainId: 1, safe, pages }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: pages.map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+        }}
         busy={false}
         paused={false}
         onContinue={() => {}}
@@ -279,7 +298,11 @@ describe("Addressable transaction evidence", () => {
         scope={{ chainId: 1, safe }}
         selectedHash={proposal.safeTxHash}
         currentNonce={state.currentNonce}
-        account={{ chainId: 1, safe, pages: [pending] }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [pending].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+        }}
         busy={state.busy}
         paused={false}
         onReject={reject}
@@ -330,7 +353,11 @@ describe("Addressable transaction evidence", () => {
         scope={{ chainId: 1, safe }}
         selectedHash={proposal?.safeTxHash}
         selectedOwner={target}
-        account={{ chainId: 1, safe, pages: [imported] }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [imported].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+        }}
         busy={false}
         paused={false}
         onContinue={() => {}}

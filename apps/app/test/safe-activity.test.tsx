@@ -22,6 +22,11 @@ import {
   saveSafeActivityPage,
   removeSafeActivity,
   safeActivityRows,
+  activityPage,
+  activityRefreshFence,
+  captureSafeActivityWindow,
+  checkSafeActivityWindow,
+  ordinaryActivityPages,
   isActivePending,
   SAFE_ACTIVITY_KEY,
   MAX_SAFE_ACTIVITY_BYTES,
@@ -34,6 +39,7 @@ import {
   type SafeActivityAccount,
 } from "../src/safe-activity.js";
 import { saveSavedSafes, upsertSavedSafe, type SavedSafe } from "../src/saved-safes.js";
+import { buildRoute, parseRoute, safeRoute } from "../src/account-routes.js";
 import { api } from "../src/api.js";
 import { SafeActivity } from "../src/components/SafeActivity.js";
 
@@ -135,6 +141,620 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("bounded History observations", () => {
+  const scope = { chainId: 1, safe };
+  const oldAt = "2026-10-16T00:00:00Z";
+  const freshAt = "2026-10-17T12:00:00Z";
+  function observed(
+    kind: "pending" | "history",
+    nonces: number[],
+    retrievedAt = oldAt,
+    offset = 0,
+  ) {
+    return page({
+      kind,
+      offset,
+      retrievedAt,
+      hasMore: nonces.length === 2,
+      nextOffset: nonces.length === 2 && offset < 18 ? offset + 2 : null,
+      rows: nonces.map((nonce) => {
+        const original = row({}, String(nonce));
+        return {
+          ...original,
+          proposal: createProposal({
+            ...scope,
+            transaction: { ...original.proposal.transaction, nonce: String(nonce) },
+          }),
+          source: {
+            ...original.source,
+            isExecuted: kind === "history",
+            executionDate:
+              kind === "history"
+                ? retrievedAt === oldAt
+                  ? "2026-10-15T12:00:00Z"
+                  : "2026-10-17T11:59:00Z"
+                : null,
+          },
+        };
+      }),
+    });
+  }
+  function refresh(storage: ReturnType<typeof memory>["storage"]) {
+    return {
+      ...mutation(storage),
+      refreshKind: "history" as const,
+      refreshFence: activityRefreshFence(loadSafeActivity(storage), scope, "history"),
+    };
+  }
+
+  it.each([true, false])(
+    "keeps known History after a three-execution burst without discovering unobserved rows (pending seventh: %s)",
+    async (pendingSeventh) => {
+      const { storage } = memory();
+      bookmarks(storage);
+      const original = [
+        observed("history", [6, 5]),
+        observed("history", [4, 3], oldAt, 2),
+        observed("pending", [9, 8]),
+        ...(pendingSeventh ? [observed("pending", [7], oldAt, 2)] : []),
+      ];
+      let result = await original.reduce(
+        async (previous, source) =>
+          saveSafeActivityPage((await previous).accounts, source, mutation(storage)),
+        Promise.resolve({ accounts: [], persisted: false } as Awaited<
+          ReturnType<typeof saveSafeActivityPage>
+        >),
+      );
+      const originalBytes = original.map((source) => JSON.stringify(source));
+      const fresh = observed("history", [9, 8], freshAt);
+      result = await saveSafeActivityPage(result.accounts, fresh, refresh(storage));
+      expect(result.persisted).toBe(true);
+      const account = result.accounts[0];
+      expect(account?.entries.filter(({ role }) => role === "latest-history-head")).toEqual([
+        { role: "latest-history-head", page: fresh },
+      ]);
+      expect(ordinaryActivityPages(account).map((source) => JSON.stringify(source))).toEqual(
+        originalBytes,
+      );
+      expect(
+        safeActivityRows(account)
+          .filter(({ page: snapshot }) => snapshot.kind === "history")
+          .map(({ row: record }) => record.proposal.transaction.nonce)
+          .sort(),
+      ).toEqual(["3", "4", "5", "6", "8", "9"]);
+      const seventh = safeActivityRows(account).find(
+        ({ row: record }) => record.proposal.transaction.nonce === "7",
+      );
+      if (pendingSeventh) {
+        expect(seventh?.page.kind).toBe("pending");
+        expect(seventh?.row.source.isExecuted).toBe(false);
+        if (!seventh) throw new Error("Missing retained pending evidence");
+        expect(isActivePending(seventh, "10")).toBe(false);
+      } else expect(seventh).toBeUndefined();
+      expect(fresh.rows.map((record) => record.proposal.transaction.nonce)).toEqual(["9", "8"]);
+      expect(original.map((source) => JSON.stringify(source))).toEqual(originalBytes);
+    },
+  );
+
+  it("retains the last History observation when only a pending copy survives, without accumulating unchanged heads", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    let result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+    result = await saveSafeActivityPage(
+      result.accounts,
+      observed("pending", [8, 7]),
+      mutation(storage),
+    );
+    const firstHead = observed("history", [8, 7], freshAt);
+    result = await saveSafeActivityPage(result.accounts, firstHead, refresh(storage));
+    const next = observed("history", [10, 9], "2026-10-17T12:01:00Z");
+    result = await saveSafeActivityPage(result.accounts, next, refresh(storage));
+    expect(result.accounts[0]?.entries.find(({ role }) => role === "retained-history")).toEqual({
+      role: "retained-history",
+      page: firstHead,
+    });
+    const count = result.accounts[0]?.entries.length;
+    expect(count).toBeDefined();
+    if (count === undefined) throw new Error("Missing retained account");
+    result = await ["2026-10-17T12:02:00Z", "2026-10-17T12:03:00Z"].reduce(async (previous, at) => {
+      const saved = await previous;
+      return saveSafeActivityPage(saved.accounts, { ...next, retrievedAt: at }, refresh(storage));
+    }, Promise.resolve(result));
+    expect(result.accounts[0]?.entries).toHaveLength(count);
+    expect(
+      safeActivityRows(result.accounts[0]).find(
+        ({ row: record }) => record.proposal.transaction.nonce === "7",
+      )?.page.kind,
+    ).toBe("history");
+    expect(
+      result.accounts[0]?.entries.find(({ role }) => role === "retained-history")?.page,
+    ).toEqual(firstHead);
+  });
+
+  it("keeps a retained History observation visible when a newer pending page reports the same exact hash", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    let result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+    const head = observed("history", [8, 7], freshAt);
+    result = await saveSafeActivityPage(result.accounts, head, refresh(storage));
+    result = await saveSafeActivityPage(
+      result.accounts,
+      observed("history", [10, 9], "2026-10-17T12:01:00Z"),
+      refresh(storage),
+    );
+    const pending = observed("pending", [8, 7], "2026-10-17T12:02:00Z");
+    result = await saveSafeActivityPage(result.accounts, pending, mutation(storage));
+    const account = result.accounts[0];
+    const hash = head.rows[0]?.proposal.safeTxHash;
+    expect(hash).toBeDefined();
+    expect(
+      safeActivityRows(account).find(({ row: record }) => record.proposal.safeTxHash === hash)
+        ?.page,
+    ).toEqual(pending);
+    const history = safeActivityRows(account, undefined, "history").find(
+      ({ row: record }) => record.proposal.safeTxHash === hash,
+    );
+    expect(history?.page).toEqual(head);
+    expect(history?.row.source.isExecuted).toBe(true);
+    expect(pending.rows[0]?.source.isExecuted).toBe(false);
+    expect(account?.entries.find(({ role }) => role === "retained-history")?.page).toEqual(head);
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        scope={scope}
+        account={account}
+        selectedKind="history"
+        selectedHash={hash}
+        layout="transactions"
+        busy={false}
+        paused
+        currentNonce="11"
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html).toContain(hash);
+    expect(html).toContain("Source reports");
+    expect(html.match(/data-testid="safe-activity-row"/g)).toHaveLength(1);
+    expect(html.match(/<section[^>]*data-testid="safe-activity-pending"[^>]*>/)?.[0]).toContain(
+      'hidden=""',
+    );
+    expect(html.match(/<section[^>]*data-testid="safe-activity-history"[^>]*>/)?.[0]).not.toContain(
+      'hidden=""',
+    );
+    expect(html).not.toContain('data-testid="open-imported-proposal"');
+    const canonical = buildRoute(safeRoute(scope, "transactions", "history", hash));
+    const cold = parseRoute(canonical);
+    expect(cold).toMatchObject({ kind: "account", transactionKind: "pending", hash });
+    const historyOnly = {
+      ...scope,
+      entries: account?.entries.filter((entry) => entry.page.kind === "history") ?? [],
+    };
+    const coldHtml = renderToStaticMarkup(
+      <SafeActivity
+        scope={scope}
+        account={historyOnly}
+        selectedKind="pending"
+        selectedHash={hash}
+        layout="transactions"
+        busy={false}
+        paused
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(coldHtml).not.toContain('data-testid="transaction-unavailable"');
+    expect(coldHtml.match(/data-testid="safe-activity-row"/g)).toHaveLength(1);
+    expect(
+      coldHtml.match(/<section[^>]*data-testid="safe-activity-history"[^>]*>/)?.[0],
+    ).not.toContain('hidden=""');
+    const pendingHtml = renderToStaticMarkup(
+      <SafeActivity
+        scope={scope}
+        account={account}
+        selectedKind="pending"
+        selectedHash={hash}
+        layout="transactions"
+        busy={false}
+        paused
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(pendingHtml.match(/data-testid="safe-activity-row"/g)).toHaveLength(1);
+    expect(
+      pendingHtml.match(/<section[^>]*data-testid="safe-activity-history"[^>]*>/)?.[0],
+    ).toContain('hidden=""');
+    expect(pendingHtml).toContain('data-testid="open-imported-proposal"');
+    expect(
+      account?.entries.find(({ page: snapshot }) => snapshot.kind === "pending")?.page,
+    ).toEqual(pending);
+  });
+
+  it.each([
+    ["pending retained", { role: "retained-history", page: observed("pending", [8, 7]) }],
+    ["pending head", { role: "latest-history-head", page: observed("pending", [8, 7]) }],
+    ["offset head", { role: "latest-history-head", page: observed("history", [8, 7], freshAt, 2) }],
+    [
+      "partial head",
+      {
+        role: "latest-history-head",
+        page: page({
+          kind: "history",
+          rows: observed("history", [8]).rows,
+          examined: 2,
+          rejected: 1,
+        }),
+      },
+    ],
+    [
+      "unavailable archive",
+      {
+        role: "retained-history",
+        page: page({ kind: "history", status: "unavailable", rows: [], examined: 0 }),
+      },
+    ],
+  ])("refuses invalid v5 role context without changing recoverable bytes (%s)", (_name, entry) => {
+    const { storage, data } = memory();
+    const raw = JSON.stringify({
+      schemaVersion: "safu.safe-activity.v5",
+      generation: "legacy",
+      scopes: [],
+      entries: [entry],
+    });
+    data.set(SAFE_ACTIVITY_KEY, raw);
+    expect(loadSafeActivity(storage)).toMatchObject({ accounts: [], unreadable: { raw } });
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(raw);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("preserves partial ordinary History evidence when archived, but refuses a future or partial refresh head", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const partial = page({
+      kind: "history",
+      rows: observed("history", [6]).rows,
+      examined: 2,
+      rejected: 1,
+    });
+    let result = await saveSafeActivityPage([], partial, mutation(storage));
+    const original = data.get(SAFE_ACTIVITY_KEY);
+    await [
+      observed("history", [8, 7], "2099-01-01T00:00:00Z"),
+      { ...partial, retrievedAt: freshAt },
+    ].reduce(async (previous, candidate) => {
+      await previous;
+      const refused = await saveSafeActivityPage(result.accounts, candidate, refresh(storage));
+      expect(refused.persisted).toBe(false);
+      expect(refused.skipped).toBe("existing");
+      expect(data.get(SAFE_ACTIVITY_KEY)).toBe(original);
+    }, Promise.resolve());
+    result = await saveSafeActivityPage(
+      result.accounts,
+      observed("history", [8, 7], freshAt),
+      mutation(storage),
+    );
+    expect(result.persisted).toBe(true);
+    expect(
+      result.accounts[0]?.entries.find(({ role }) => role === "retained-history")?.page,
+    ).toEqual(partial);
+    expect(loadSafeActivity(storage).unreadable).toBeUndefined();
+  });
+
+  it("charges an identical ordinary/head observation once and fences a late refresh across role promotion", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    let result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+    const head = observed("history", [9, 8], freshAt);
+    result = await saveSafeActivityPage(result.accounts, head, refresh(storage));
+    const staleFence = refresh(storage);
+    result = await saveSafeActivityPage(result.accounts, head, mutation(storage));
+    expect(result.persisted).toBe(true);
+    expect(
+      result.accounts[0]?.entries.filter(({ page: snapshot }) => snapshot.retrievedAt === freshAt),
+    ).toEqual([{ role: "ordinary", page: head }]);
+    expect(result.accounts[0]?.entries.some(({ role }) => role === "latest-history-head")).toBe(
+      false,
+    );
+    expect(activityPage(result, scope, "history")).toEqual(head);
+    expect(
+      result.accounts[0]?.entries
+        .find(({ role }) => role === "retained-history")
+        ?.page.rows.map(({ proposal }) => proposal.transaction.nonce),
+    ).toEqual(["6", "5"]);
+    const bytes = data.get(SAFE_ACTIVITY_KEY);
+    const late = await saveSafeActivityPage(
+      result.accounts,
+      observed("history", [11, 10], "2026-10-17T12:02:00Z"),
+      staleFence,
+    );
+    expect(late.discarded).toBe("scope");
+    expect(late.persisted).toBe(false);
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
+  });
+
+  it("preserves an identical already ordinary head and its continuation without duplicate storage charges", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    const head = observed("history", [6, 5]);
+    const continuation = observed("history", [4, 3], oldAt, 2);
+    let result = await saveSafeActivityPage([], head, mutation(storage));
+    result = await saveSafeActivityPage(result.accounts, continuation, mutation(storage));
+    const fence = activityRefreshFence(result, scope, "history");
+    result = await saveSafeActivityPage(result.accounts, head, mutation(storage));
+    expect(result.persisted).toBe(true);
+    expect(result.accounts[0]?.entries).toHaveLength(2);
+    expect(ordinaryActivityPages(result.accounts[0])).toEqual([continuation, head]);
+    expect(activityRefreshFence(result, scope, "history")).toBe(fence);
+  });
+
+  it("starts a new ordinary History window without stitching old continuation offsets", async () => {
+    const { storage } = memory();
+    bookmarks(storage);
+    const original = [observed("history", [6, 5]), observed("history", [4, 3], oldAt, 2)];
+    let result = await saveSafeActivityPage([], original[0], mutation(storage));
+    result = await saveSafeActivityPage(result.accounts, original[1], mutation(storage));
+    const head = observed("history", [9, 8], freshAt);
+    result = await saveSafeActivityPage(result.accounts, head, mutation(storage));
+    expect(result.persisted).toBe(true);
+    expect(ordinaryActivityPages(result.accounts[0])).toEqual([head]);
+    expect(
+      result.accounts[0]?.entries
+        .filter(({ role }) => role === "retained-history")
+        .map(({ page: snapshot }) => snapshot),
+    ).toEqual(original);
+    expect(
+      safeActivityRows(result.accounts[0], undefined, "history")
+        .map(({ row: record }) => record.proposal.transaction.nonce)
+        .sort(),
+    ).toEqual(["3", "4", "5", "6", "8", "9"]);
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        scope={scope}
+        account={result.accounts[0]}
+        layout="transactions"
+        selectedKind="history"
+        busy={false}
+        paused
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html).toContain("More");
+    expect(html).toContain("multisig history");
+    expect(original.map((source) => source.offset)).toEqual([0, 2]);
+  });
+
+  it("discards an old ordinary continuation response after another tab restarts History", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    let result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+    const query = { ...scope, kind: "history" as const, offset: 2 };
+    const scopeFence = await captureSafeActivityFence(scope, mutation(storage));
+    const admitted = await captureSafeActivityWindow(query, scopeFence, mutation(storage));
+    result = await saveSafeActivityPage(
+      result.accounts,
+      observed("history", [9, 8], freshAt),
+      mutation(storage),
+    );
+    const bytes = data.get(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockClear();
+    const late = await saveSafeActivityPage(
+      result.accounts,
+      observed("history", [4, 3], oldAt, 2),
+      { ...mutation(storage), ...admitted },
+    );
+    expect(late).toMatchObject({ persisted: false, discarded: "scope" });
+    expect(late.transient).toBeUndefined();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
+    expect(ordinaryActivityPages(late.accounts[0]).map((source) => source.offset)).toEqual([0]);
+    await expect(checkSafeActivityWindow(query, admitted, mutation(storage))).rejects.toThrow(
+      "ordinary import window changed",
+    );
+  });
+
+  it.each(["clear", "reset"] as const)(
+    "preserves %s classification when an ordinary continuation is obsolete",
+    async (operation) => {
+      const { storage, data } = memory();
+      bookmarks(storage);
+      const result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+      const query = { ...scope, kind: "history" as const };
+      const admitted = await captureSafeActivityWindow(
+        query,
+        await captureSafeActivityFence(scope, mutation(storage)),
+        mutation(storage),
+      );
+      if (operation === "clear")
+        await removeSafeActivity(result.accounts, scope, mutation(storage));
+      else
+        data.set(
+          SAFE_ACTIVITY_KEY,
+          JSON.stringify({
+            schemaVersion: "safu.safe-activity.v5",
+            generation: "11111111-1111-4111-8111-111111111111",
+            entries: [],
+            scopes: [],
+          }),
+        );
+      const bytes = data.get(SAFE_ACTIVITY_KEY);
+      storage.setItem.mockClear();
+      const late = await saveSafeActivityPage(
+        result.accounts,
+        observed("history", [4, 3], oldAt, 2),
+        { ...mutation(storage), ...admitted },
+      );
+      expect(late.discarded).toBe(operation === "clear" ? "scope" : "generation");
+      expect(late.persisted).toBe(false);
+      expect(late.transient).toBeUndefined();
+      expect(late.accounts).toEqual([]);
+      expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
+      expect(storage.setItem).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stops a queued old continuation before source work when History changes during the original pace", async () => {
+    vi.useFakeTimers();
+    const { storage } = memory();
+    bookmarks(storage);
+    let result = await saveSafeActivityPage([], observed("history", [6, 5]), mutation(storage));
+    const query = { ...scope, kind: "history" as const, offset: 2 };
+    const admitted = await captureSafeActivityWindow(
+      query,
+      await captureSafeActivityFence(scope, mutation(storage)),
+      mutation(storage),
+    );
+    const source = vi.spyOn(api, "safeImport");
+    const onPage = vi.fn(() => true);
+    const pending = readSafeActivityPages([query], {
+      signal: new AbortController().signal,
+      onStart: () => checkSafeActivityWindow(query, admitted, mutation(storage)),
+      onPage,
+    });
+    const refused = expect(pending).rejects.toThrow("ordinary import window changed");
+    await vi.advanceTimersByTimeAsync(599);
+    result = await saveSafeActivityPage(
+      result.accounts,
+      observed("history", [9, 8], freshAt),
+      mutation(storage),
+    );
+    expect(result.persisted).toBe(true);
+    expect(source).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await refused;
+    expect(source).not.toHaveBeenCalled();
+    expect(onPage).not.toHaveBeenCalled();
+  });
+
+  it("refuses a changed body with the same observation identity atomically", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const original = observed("history", [6, 5]);
+    const first = await saveSafeActivityPage([], original, mutation(storage));
+    const bytes = data.get(SAFE_ACTIVITY_KEY);
+    storage.setItem.mockClear();
+    const changed = observed("history", [99, 98]);
+    const result = await saveSafeActivityPage(first.accounts, changed, mutation(storage));
+    expect(result.persisted).toBe(false);
+    expect(result.transient).toEqual(changed);
+    expect(result.warning).toContain("changed without a new retrieval identity");
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
+    expect(
+      safeActivityRows(result.accounts[0], changed).map(
+        ({ row: record }) => record.proposal.transaction.nonce,
+      ),
+    ).toEqual(["6", "5"]);
+  });
+
+  it("preserves all old bytes and persisted age on repeated full-capacity head refusal, while exposing an unsaved recovery page", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const sources = (["pending", "history"] as const).flatMap((kind, group) =>
+      Array.from({ length: 10 }, (_, index) =>
+        observed(kind, [group * 20 + index * 2, group * 20 + index * 2 + 1], oldAt, index * 2),
+      ),
+    );
+    let result = await sources.reduce(
+      async (previous, source) =>
+        saveSafeActivityPage((await previous).accounts, source, mutation(storage)),
+      Promise.resolve({ accounts: [], persisted: false } as Awaited<
+        ReturnType<typeof saveSafeActivityPage>
+      >),
+    );
+    const bytes = data.get(SAFE_ACTIVITY_KEY);
+    const original = JSON.stringify(result.accounts);
+    storage.setItem.mockClear();
+    const fresh = observed("history", [41, 40], freshAt);
+    await [freshAt, "2026-10-17T12:01:00Z"].reduce(async (previous, at) => {
+      await previous;
+      result = await saveSafeActivityPage(
+        result.accounts,
+        { ...fresh, retrievedAt: at },
+        refresh(storage),
+      );
+      expect(result.persisted).toBe(false);
+      expect(result.transient?.retrievedAt).toBe(at);
+      expect(result.warning).toContain("download it before continuing");
+      expect(JSON.stringify(result.accounts)).toBe(original);
+      expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
+      expect(activityPage(loadSafeActivity(storage), scope, "history")?.retrievedAt).toBe(oldAt);
+    }, Promise.resolve());
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(result.accounts[0]?.entries).toHaveLength(20);
+    expect(safeActivityRows(result.accounts[0], fresh)).toHaveLength(42);
+    const html = renderToStaticMarkup(
+      <SafeActivity
+        scope={scope}
+        account={result.accounts[0]}
+        transient={fresh}
+        warning={result.warning}
+        busy={false}
+        paused
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(html).toContain("kept only in this tab");
+    expect(html).toContain("Download source snapshot");
+  });
+
+  it("hydrates v4 without writes and migrates exact source fields, epochs and ordinary cursors on the next mutation", async () => {
+    const { storage, data } = memory();
+    bookmarks(storage);
+    const pages = [observed("history", [6, 5]), observed("history", [4, 3], oldAt, 2)];
+    const scopes = [
+      {
+        ...scope,
+        epoch: "11111111-1111-4111-8111-111111111111",
+        automatic: false,
+        historyRefresh: { checkedAt: Date.parse(freshAt), outcome: "unavailable" },
+      },
+    ];
+    const text = JSON.stringify({
+      schemaVersion: "safu.safe-activity.v4",
+      generation: "11111111-1111-4111-8111-111111111111",
+      scopes,
+      pages,
+    });
+    data.set(SAFE_ACTIVITY_KEY, text);
+    storage.setItem.mockClear();
+    const loaded = loadSafeActivity(storage);
+    expect(loaded.accounts[0]?.entries).toEqual(
+      pages.map((snapshot) => ({ role: "ordinary", page: snapshot })),
+    );
+    expect(loaded.scopes).toEqual(scopes);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(data.get(SAFE_ACTIVITY_KEY)).toBe(text);
+    const fence = await captureSafeActivityFence(scope, mutation(storage));
+    const saved = await saveSafeActivityPage(
+      loaded.accounts,
+      observed("pending", [9, 8], freshAt),
+      { ...mutation(storage), ...fence },
+    );
+    expect(saved.persisted).toBe(true);
+    expect(saved.scopes).toEqual(scopes);
+    expect(
+      ordinaryActivityPages(saved.accounts[0])
+        .filter((snapshot) => snapshot.kind === "history")
+        .map((snapshot) => JSON.stringify(snapshot)),
+    ).toEqual(pages.map((snapshot) => JSON.stringify(snapshot)));
+    expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
+      "safu.safe-activity.v5",
+    );
+  });
+});
+
 describe("scope-fenced automatic import", () => {
   it.each(["safu.safe-activity.v1", "safu.safe-activity.v2"])(
     "hydrates %s without migration writes",
@@ -149,7 +769,9 @@ describe("scope-fenced automatic import", () => {
           ...(schemaVersion.endsWith("v2") ? { generation: "legacy" } : {}),
         }),
       );
-      expect(loadSafeActivity(storage).accounts[0]?.pages).toEqual(pages);
+      expect(
+        loadSafeActivity(storage).accounts[0]?.entries.map(({ page: snapshot }) => snapshot),
+      ).toEqual(pages);
       expect(loadSafeActivity(storage).scopes).toEqual([]);
       expect(storage.setItem).not.toHaveBeenCalled();
     },
@@ -319,7 +941,7 @@ describe("retained import snapshots", () => {
       schemaVersion: "safu.saved-safes.v1",
       safes: [{ chainId: 1, safe, name: "Treasury" }],
     });
-    expect(result.accounts[0]?.pages[0]).toEqual(source);
+    expect(result.accounts[0]?.entries.map(({ page: snapshot }) => snapshot)[0]).toEqual(source);
   });
   it("rereads persisted scopes before writes/removals without resurrecting another tab's deletion", async () => {
     const { storage } = memory();
@@ -440,7 +1062,7 @@ describe("retained import snapshots", () => {
     release?.();
     const result = await pending;
     expect(result.accounts).toEqual(fresh.accounts);
-    expect(result.accounts[0]?.pages).toHaveLength(2);
+    expect(result.accounts[0]?.entries.map(({ page: snapshot }) => snapshot)).toHaveLength(2);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
     expect(storage.setItem).not.toHaveBeenCalled();
     const explicit = await removeSafeActivity(
@@ -639,10 +1261,10 @@ describe("source page boundary and presentation", () => {
     const account = {
       chainId: 1,
       safe,
-      pages: [
+      entries: [
         page({ rows: [later, older] }),
         page({ offset: 2, rows: [competing, latest], retrievedAt: "2026-10-17T12:00:00Z" }),
-      ],
+      ].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
     };
     const markup = renderToStaticMarkup(
       <SafeActivity
@@ -683,7 +1305,10 @@ describe("source page boundary and presentation", () => {
     const account = {
       chainId: 1,
       safe,
-      pages: [page({ kind: "history", rows: [unknown, known] })],
+      entries: [page({ kind: "history", rows: [unknown, known] })].map((snapshot) => ({
+        role: "ordinary" as const,
+        page: snapshot,
+      })),
     };
     const render = (detail: boolean, embedded: boolean) =>
       renderToStaticMarkup(
@@ -737,7 +1362,11 @@ describe("source page boundary and presentation", () => {
     expect(markup).not.toContain("No proposals in the retained");
   });
   it("formats signed native values only using the matching configured chain", async () => {
-    const account: SafeActivityAccount = { chainId: 1, safe, pages: [page()] };
+    const account: SafeActivityAccount = {
+      chainId: 1,
+      safe,
+      entries: [page()].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+    };
     const render = (chainId: number) =>
       renderToStaticMarkup(
         <SafeActivity
@@ -803,7 +1432,11 @@ describe("source page boundary and presentation", () => {
     const markup = renderToStaticMarkup(
       <SafeActivity
         scope={{ chainId: 1, safe }}
-        account={{ chainId: 1, safe, pages: [history] }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [history].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+        }}
         busy={false}
         paused={false}
         onReview={unexpected}
@@ -830,7 +1463,11 @@ describe("source page boundary and presentation", () => {
       renderToStaticMarkup(
         <SafeActivity
           scope={{ chainId: 1, safe: scopeSafe }}
-          account={{ chainId: 1, safe, pages: [source] }}
+          account={{
+            chainId: 1,
+            safe,
+            entries: [source].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+          }}
           busy={false}
           paused={false}
           onReview={() => {}}
@@ -944,7 +1581,7 @@ describe("explicit source import work", () => {
 });
 
 describe("generation-fenced snapshot repair", () => {
-  it("hydrates valid v1 without writes, then preserves every page in stable legacy v4", async () => {
+  it("hydrates valid v1 without writes, then preserves every page in explicit v5 roles", async () => {
     const { storage, data } = memory();
     bookmarks(storage, [
       { chainId: 1, safe },
@@ -956,7 +1593,9 @@ describe("generation-fenced snapshot repair", () => {
     storage.setItem.mockClear();
     const loaded = loadSafeActivity(storage);
     expect(loaded.generation).toBe("legacy");
-    expect(loaded.accounts.flatMap((account) => account.pages)).toEqual(original);
+    expect(
+      loaded.accounts.flatMap((account) => account.entries.map(({ page: snapshot }) => snapshot)),
+    ).toEqual(original);
     expect(storage.setItem).not.toHaveBeenCalled();
     const options = mutation(storage);
     expect(await captureActivityGeneration(options)).toBe("legacy");
@@ -965,10 +1604,13 @@ describe("generation-fenced snapshot repair", () => {
     const result = await saveSafeActivityPage(loaded.accounts, page({ kind: "history" }), options);
     expect(result.persisted).toBe(true);
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null")).toEqual({
-      schemaVersion: "safu.safe-activity.v4",
+      schemaVersion: "safu.safe-activity.v5",
       generation: "legacy",
       scopes: [],
-      pages: [original[0], page({ kind: "history" }), original[1]],
+      entries: [original[0], page({ kind: "history" }), original[1]].map((snapshot) => ({
+        role: "ordinary",
+        page: snapshot,
+      })),
     });
     expect(await captureActivityGeneration(options)).toBe("legacy");
   });
@@ -1208,7 +1850,11 @@ describe("Activity action placement", () => {
           selectedKind={kind}
           selectedHash={record.proposal.safeTxHash}
           scope={{ chainId: 1, safe }}
-          account={{ chainId: 1, safe, pages: [observed] }}
+          account={{
+            chainId: 1,
+            safe,
+            entries: [observed].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+          }}
           busy={busy}
           paused={false}
           currentNonce={currentNonce}
@@ -1258,7 +1904,14 @@ describe("transaction presentation authority", () => {
         layout="transactions"
         selectedKind="history"
         scope={{ chainId: 1, safe }}
-        account={{ chainId: 1, safe, pages: [page({ kind: "history", rows: [record] })] }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [page({ kind: "history", rows: [record] })].map((snapshot) => ({
+            role: "ordinary" as const,
+            page: snapshot,
+          })),
+        }}
         busy={false}
         paused={false}
         onReview={() => {}}
@@ -1291,7 +1944,14 @@ describe("transaction presentation authority", () => {
         selectedHash={record.proposal.safeTxHash}
         scope={{ chainId: 1, safe }}
         currentNonce="7"
-        account={{ chainId: 1, safe, pages: [page({ rows: [record] })] }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [page({ rows: [record] })].map((snapshot) => ({
+            role: "ordinary" as const,
+            page: snapshot,
+          })),
+        }}
         busy={true}
         paused={false}
         onReview={onReview}
@@ -1325,7 +1985,14 @@ describe("Transaction summary hierarchy", () => {
       <SafeActivity
         layout="transactions"
         scope={{ chainId: 1, safe }}
-        account={{ chainId: 1, safe, pages: [page({ rows: [record] })] }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [page({ rows: [record] })].map((snapshot) => ({
+            role: "ordinary" as const,
+            page: snapshot,
+          })),
+        }}
         busy={false}
         paused={false}
         onReview={() => {}}
@@ -1358,7 +2025,12 @@ describe("Transaction summary hierarchy", () => {
             account={{
               chainId: 1,
               safe: address,
-              pages: [page({ safe: address, rows: [row({ safe: address })] })],
+              entries: [page({ safe: address, rows: [row({ safe: address })] })].map(
+                (snapshot) => ({
+                  role: "ordinary" as const,
+                  page: snapshot,
+                }),
+              ),
             }}
             busy={false}
             paused={false}
@@ -1405,7 +2077,14 @@ describe("Transaction summary hierarchy", () => {
           selectedHistoryFilter={filter}
           onHistoryFilterChange={() => {}}
           scope={{ chainId: 1, safe }}
-          account={{ chainId: 1, safe, pages: [page({ kind: "history" })] }}
+          account={{
+            chainId: 1,
+            safe,
+            entries: [page({ kind: "history" })].map((snapshot) => ({
+              role: "ordinary" as const,
+              page: snapshot,
+            })),
+          }}
           busy={false}
           paused={false}
           onReview={() => {}}
@@ -1459,7 +2138,14 @@ describe("label-first transaction counterparties", () => {
           layout={layout}
           selectedKind={kind}
           scope={{ chainId: 1, safe }}
-          account={{ chainId: 1, safe, pages: [page({ kind, rows: [record] })] }}
+          account={{
+            chainId: 1,
+            safe,
+            entries: [page({ kind, rows: [record] })].map((snapshot) => ({
+              role: "ordinary" as const,
+              page: snapshot,
+            })),
+          }}
           busy={false}
           paused={false}
           onReview={() => {}}
@@ -1622,11 +2308,11 @@ describe("observed-nonce active Queue", () => {
     const account = {
       chainId: 1,
       safe,
-      pages: [
+      entries: [
         page({ rows: [old, current] }),
         page({ offset: 2, rows: [competitor] }),
         page({ kind: "history", rows: [executedCompetitor], retrievedAt: "2026-10-17T00:00:00Z" }),
-      ],
+      ].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
     };
     const exact = JSON.stringify(account);
     expect(
@@ -1691,22 +2377,33 @@ describe("ordinary and nonce-filtered query identities", () => {
       filtered("8", "2026-10-17T00:00:00Z"),
       mutation(storage),
     );
-    expect(stored.accounts[0]?.pages).toHaveLength(2);
+    expect(stored.accounts[0]?.entries.map(({ page: snapshot }) => snapshot)).toHaveLength(2);
     stored = await saveSafeActivityPage(
       stored.accounts,
       filtered("9", "2026-10-18T00:00:00Z"),
       mutation(storage),
     );
-    expect(stored.accounts[0]?.pages).toHaveLength(2);
+    expect(stored.accounts[0]?.entries.map(({ page: snapshot }) => snapshot)).toHaveLength(2);
     expect(
-      stored.accounts[0]?.pages.filter((p) => p.nonceFloor !== undefined).map((p) => p.nonceFloor),
+      stored.accounts[0]?.entries
+        .map(({ page: snapshot }) => snapshot)
+        .filter((p) => p.nonceFloor !== undefined)
+        .map((p) => p.nonceFloor),
     ).toEqual(["9"]);
-    expect(JSON.stringify(stored.accounts[0]?.pages.find((p) => p.nonceFloor === undefined))).toBe(
-      original,
-    );
+    expect(
+      JSON.stringify(
+        stored.accounts[0]?.entries
+          .map(({ page: snapshot }) => snapshot)
+          .find((p) => p.nonceFloor === undefined),
+      ),
+    ).toBe(original);
     const resumed = { ...ordinary, retrievedAt: "2026-10-18T00:00:00Z" };
     stored = await saveSafeActivityPage(stored.accounts, resumed, mutation(storage));
-    expect(stored.accounts[0]?.pages.filter((p) => p.nonceFloor === undefined)).toEqual([resumed]);
+    expect(
+      stored.accounts[0]?.entries
+        .map(({ page: snapshot }) => snapshot)
+        .filter((p) => p.nonceFloor === undefined),
+    ).toEqual([resumed]);
     expect(JSON.stringify(ordinary)).toBe(original);
   });
   it("keeps the existing twenty-page quota and recovers an unsaved filtered response without erasing evidence", async () => {
@@ -1729,7 +2426,9 @@ describe("ordinary and nonce-filtered query identities", () => {
     expect(result.transient).toEqual(fresh);
     expect(result.warning).toMatch(/kept only in this tab/);
     expect(JSON.stringify(loadSafeActivity(storage))).toBe(before);
-    expect(loadSafeActivity(storage).accounts[0]?.pages).toHaveLength(20);
+    expect(
+      loadSafeActivity(storage).accounts[0]?.entries.map(({ page: snapshot }) => snapshot),
+    ).toHaveLength(20);
   });
 });
 
@@ -1780,7 +2479,11 @@ it.each(["absent", "present", "partial"] as const)(
       hasMore: membership === "partial",
       nextOffset: membership === "partial" ? 2 : null,
     });
-    const account = { chainId: 1, safe, pages: [ordinary, head] };
+    const account = {
+      chainId: 1,
+      safe,
+      entries: [ordinary, head].map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+    };
     const before = JSON.stringify(account);
     const html = renderToStaticMarkup(
       <SafeActivity

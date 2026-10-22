@@ -17,10 +17,16 @@ import {
 import { z } from "zod";
 import type { HistoryRecord } from "./history-feed.js";
 import { normalizeHistoryFilter, type HistoryFilter } from "./history-filter.js";
+import {
+  activityObservationKey,
+  safeActivityEntrySchema,
+  type SafeActivityEntry,
+} from "./safe-activity.js";
 
-export const OBSERVED_HISTORY_EXPORT_VERSION = "safu.observed-history.v1";
+export const OBSERVED_HISTORY_EXPORT_VERSION = "safu.observed-history.v2";
 export const OBSERVED_HISTORY_EXPORT_MAX_RECORDS =
-  SAFE_IMPORT_LIMITS.pages * SAFE_IMPORT_LIMITS.pageSize + SAFE_TRANSFER_ACTIVITY_LIMITS.pageSize;
+  SAFE_IMPORT_LIMITS.pages * 2 * SAFE_IMPORT_LIMITS.pageSize +
+  SAFE_TRANSFER_ACTIVITY_LIMITS.pageSize;
 export const OBSERVED_HISTORY_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
 
 const date = z
@@ -32,6 +38,13 @@ const uint = safeTransactionSchema.shape.nonce;
 const address = safeTransactionSchema.shape.to;
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const pageStatus = z.enum(["ok", "unsupported", "unavailable", "rate_limited", "auth_required"]);
+const observationRole = z.enum([
+  "ordinary",
+  "latest-history-head",
+  "retained-history",
+  "transient",
+]);
+type HistoryExportObservation = SafeActivityEntry | { role: "transient"; page: SafeImportPage };
 
 const filterSchema = z
   .strictObject({
@@ -41,6 +54,7 @@ const filterSchema = z
   .refine((filter) => filter.kind !== undefined || filter.query !== undefined);
 
 const multisigCoverageSchema = z.strictObject({
+  role: observationRole,
   kind: z.literal("history"),
   offset: z.number().int().min(0).max(SAFE_IMPORT_LIMITS.maxOffset),
   source: z.literal("safe-transaction-service"),
@@ -113,7 +127,11 @@ const multisigRecordSchema = z.strictObject({
     invalid: z.number().int().min(0).max(SAFE_IMPORT_LIMITS.confirmations),
     unsupported: z.number().int().min(0).max(SAFE_IMPORT_LIMITS.confirmations),
   }),
-  sourcePage: z.strictObject({ offset: multisigCoverageSchema.shape.offset, retrievedAt: date }),
+  sourcePage: z.strictObject({
+    role: observationRole,
+    offset: multisigCoverageSchema.shape.offset,
+    retrievedAt: date,
+  }),
 });
 
 const incomingRecordSchema = z.strictObject({
@@ -144,25 +162,40 @@ export const observedHistoryExportSchema = z
     browserExportedAtAuthority: z.literal("untrusted-browser-clock"),
     completeAccountHistory: z.literal(false),
     coverage: z.strictObject({
-      multisig: z.array(multisigCoverageSchema).max(SAFE_IMPORT_LIMITS.pages),
+      multisig: z.array(multisigCoverageSchema).max(SAFE_IMPORT_LIMITS.pages * 2),
       multisigLatestAttempt: multisigCoverageSchema.nullable(),
       incoming: incomingCoverageSchema,
     }),
     records: z.array(recordSchema).max(OBSERVED_HISTORY_EXPORT_MAX_RECORDS),
   })
   .superRefine((output, context) => {
-    const offsets = new Set<number>();
+    const observations = new Set<string>();
     for (const page of output.coverage.multisig) {
-      if (offsets.has(page.offset))
+      const identity = `${page.offset}:${page.retrievedAt}`;
+      if (observations.has(identity))
         context.addIssue({
           code: "custom",
           path: ["coverage", "multisig"],
-          message: "Duplicate page",
+          message: "Duplicate observation",
         });
-      offsets.add(page.offset);
+      observations.add(identity);
     }
     const identities = new Set<string>();
     for (const [index, record] of output.records.entries()) {
+      if (
+        record.kind === "multisig" &&
+        !output.coverage.multisig.some(
+          (page) =>
+            page.role === record.sourcePage.role &&
+            page.offset === record.sourcePage.offset &&
+            page.retrievedAt === record.sourcePage.retrievedAt,
+        )
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["records", index],
+          message: "Unobserved source page",
+        });
       if (
         record.kind === "multisig" &&
         (record.proposal.chainId !== output.scope.chainId ||
@@ -206,7 +239,10 @@ function same(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function multisigCoverage(page: SafeImportPage) {
+function multisigCoverage(
+  page: SafeImportPage,
+  role: z.infer<typeof observationRole> = "transient",
+) {
   const {
     kind,
     offset,
@@ -221,6 +257,7 @@ function multisigCoverage(page: SafeImportPage) {
     hasMore,
   } = page;
   return {
+    role,
     kind,
     offset,
     source,
@@ -281,17 +318,24 @@ export function createObservedHistoryExport(input: {
   scope: SafeTransferActivityQuery;
   filter?: HistoryFilter | undefined;
   browserExportedAt: string;
-  multisigPages: readonly SafeImportPage[];
+  multisigObservations: readonly HistoryExportObservation[];
   multisigLatestAttempt?: SafeImportPage | undefined;
   incomingState: HistoryExportIncomingState;
   records: readonly HistoryRecord[];
 }): ObservedHistoryExport {
   if (input.records.length > OBSERVED_HISTORY_EXPORT_MAX_RECORDS)
     throw new ObservedHistoryExportError("Too many observed History records to export.");
+  if (input.multisigObservations.length > SAFE_IMPORT_LIMITS.pages * 2)
+    throw new ObservedHistoryExportError("Too many observed History source pages to export.");
   try {
     const scope = safeTransferActivityQuerySchema.parse(input.scope);
     const filter = normalizeHistoryFilter(input.filter) ?? null;
-    const pages = input.multisigPages.map((page) => safeImportPageSchema.parse(page));
+    const observations = input.multisigObservations.map((entry) =>
+      entry.role === "transient"
+        ? z.strictObject({ role: z.literal("transient"), page: safeImportPageSchema }).parse(entry)
+        : safeActivityEntrySchema.parse(entry),
+    );
+    const pages = observations.map(({ page }) => page);
     if (
       pages.some(
         (page) =>
@@ -299,8 +343,10 @@ export function createObservedHistoryExport(input: {
       )
     )
       throw new ObservedHistoryExportError();
-    const pageByOffset = new Map(pages.map((page) => [page.offset, page]));
-    if (pageByOffset.size !== pages.length) throw new ObservedHistoryExportError();
+    const pageByIdentity = new Map(
+      observations.map((entry) => [activityObservationKey(entry.page), entry]),
+    );
+    if (pageByIdentity.size !== pages.length) throw new ObservedHistoryExportError();
     const latestAttempt = input.multisigLatestAttempt
       ? safeImportPageSchema.parse(input.multisigLatestAttempt)
       : undefined;
@@ -327,11 +373,18 @@ export function createObservedHistoryExport(input: {
       if (record.kind === "multisig") {
         const page = safeImportPageSchema.parse(record.page);
         const row = safeImportRowSchema.parse(record.row);
-        const currentPage = pageByOffset.get(page.offset);
+        const current = pageByIdentity.get(activityObservationKey(page));
+        const currentPage = current?.page;
         const observed = currentPage?.rows.find(
           (candidate) => candidate.proposal.safeTxHash === row.proposal.safeTxHash,
         );
-        if (!currentPage || !same(currentPage, page) || !observed || !same(observed, row))
+        if (
+          !current ||
+          !currentPage ||
+          !same(currentPage, page) ||
+          !observed ||
+          !same(observed, row)
+        )
           throw new ObservedHistoryExportError();
         return {
           kind: "multisig" as const,
@@ -346,7 +399,7 @@ export function createObservedHistoryExport(input: {
             invalid: row.invalidApprovals,
             unsupported: row.unsupportedApprovals,
           },
-          sourcePage: { offset: page.offset, retrievedAt: page.retrievedAt },
+          sourcePage: { role: current.role, offset: page.offset, retrievedAt: page.retrievedAt },
         };
       }
       const transfer = safeTransferActivityRowSchema.parse(record.transfer);
@@ -385,7 +438,7 @@ export function createObservedHistoryExport(input: {
       browserExportedAtAuthority: "untrusted-browser-clock",
       completeAccountHistory: false,
       coverage: {
-        multisig: pages.map(multisigCoverage),
+        multisig: observations.map(({ page, role }) => multisigCoverage(page, role)),
         multisigLatestAttempt: latestAttempt ? multisigCoverage(latestAttempt) : null,
         incoming: canonicalIncomingState(input.incomingState),
       },

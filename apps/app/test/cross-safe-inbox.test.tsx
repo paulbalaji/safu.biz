@@ -44,7 +44,10 @@ describe("local cross-Safe observations", () => {
     const stale = {
       chainId: a.chainId,
       safe: a.safe,
-      pages: [inboxPage(a, [original, alternative])],
+      entries: [inboxPage(a, [original, alternative])].map((page) => ({
+        role: "ordinary" as const,
+        page,
+      })),
     };
     expect(crossSafeInbox([a], [stale]).rows.map((entry) => entry.alternatives)).toEqual([2, 2]);
   });

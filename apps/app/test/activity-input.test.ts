@@ -84,7 +84,10 @@ describe("explicit pending Review source refresh", () => {
       { ...scope, kind: "pending", offset: 2 },
       retainedAt,
     );
-    const account = { ...scope, pages: [first, second] };
+    const account = {
+      ...scope,
+      entries: [first, second].map((page) => ({ role: "ordinary" as const, page })),
+    };
     const before = JSON.stringify(account);
     const target = safeActivityRows(account)[2];
     if (!target) throw new Error("Missing third retained row");

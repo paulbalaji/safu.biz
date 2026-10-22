@@ -1,3 +1,4 @@
+import { safeActivityEntrySchema } from "../src/safe-activity.js";
 import { openActivityCategory, openActivityStorage } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -231,9 +232,23 @@ try {
           );
           const raw = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
           assert.ok(raw);
-          const stored = z.object({ pages: z.array(safeImportPageSchema) }).parse(JSON.parse(raw));
+          const retainedPages =
+            action === "clear"
+              ? z
+                  .object({
+                    schemaVersion: z.literal("safu.safe-activity.v5"),
+                    entries: z.array(safeActivityEntrySchema),
+                  })
+                  .parse(JSON.parse(raw))
+                  .entries.map(({ page: snapshot }) => snapshot)
+              : z
+                  .object({
+                    schemaVersion: z.literal("safu.safe-activity.v3"),
+                    pages: z.array(safeImportPageSchema),
+                  })
+                  .parse(JSON.parse(raw)).pages;
           assert.deepEqual(
-            stored.pages,
+            retainedPages,
             action === "clear" ? [] : initial,
             "Clear stays cleared; navigation preserves the original pages exactly",
           );
@@ -244,7 +259,7 @@ try {
               engine,
               action,
               sourceRequests: 0,
-              retainedPages: stored.pages.length,
+              retainedPages: retainedPages.length,
             }),
           );
         } finally {

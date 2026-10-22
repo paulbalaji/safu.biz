@@ -4,7 +4,12 @@ import {
   type SafeImportPage,
   type SafeImportRow,
 } from "@safu/core/safe-import";
-import { activityScope, safeActivityRows, type SafeActivityAccount } from "./safe-activity.js";
+import {
+  activityScope,
+  activityPages,
+  safeActivityRows,
+  type SafeActivityAccount,
+} from "./safe-activity.js";
 import type { SavedSafe } from "./saved-safes.js";
 import { summarizeTransaction, type TransactionSummary } from "./transaction-summary.js";
 
@@ -70,7 +75,7 @@ export function crossSafeInbox(
         key: `${scope}:${entry.row.proposal.safeTxHash}`,
         alternatives: nonces.get(entry.row.proposal.transaction.nonce) ?? 1,
       });
-    const pages = (account?.pages ?? [])
+    const pages = activityPages(account)
       .filter((page) => page.kind === "pending")
       .toSorted((a, b) => a.offset - b.offset);
     const latest = pages.toSorted(
