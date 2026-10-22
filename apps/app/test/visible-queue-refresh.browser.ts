@@ -931,8 +931,26 @@ try {
           assert.equal(await discoveryError.textContent(), discoveryFailure);
           await tab.getByTestId("account-transactions-nav").click();
           await tab.waitForFunction(
-            () => document.querySelectorAll('[data-testid="safe-activity-row"]').length === 1,
-            undefined,
+            ({ hash }) => {
+              const pendingSection = document.querySelector(
+                '[data-testid="safe-activity-pending"]',
+              );
+              const historySection = document.querySelector(
+                '[data-testid="safe-activity-history"]',
+              );
+              const pendingRows = pendingSection?.querySelectorAll(
+                '[data-testid="safe-activity-row"]',
+              );
+              return (
+                pendingSection instanceof HTMLElement &&
+                !pendingSection.hidden &&
+                historySection instanceof HTMLElement &&
+                historySection.hidden &&
+                pendingRows?.length === 1 &&
+                pendingRows[0]?.getAttribute("data-proposal-hash") === hash
+              );
+            },
+            { hash: regularPending().rows[0]?.proposal.safeTxHash },
             { polling: 50, timeout: 10000 },
           );
           await tab.getByTestId("toggle-activity-source").click();

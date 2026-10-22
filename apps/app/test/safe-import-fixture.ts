@@ -1,9 +1,49 @@
 import assert from "node:assert/strict";
+import { z } from "zod";
+import {
+  MAX_SAFE_ACTIVITY_BYTES,
+  SAFE_ACTIVITY_KEY,
+  loadSafeActivity,
+} from "../src/safe-activity.js";
 import {
   safeImportPageSchema,
   safeImportQuerySchema,
   safeImportTransactionSchema,
 } from "@safu/core/safe-import";
+
+/** Validate raw legacy/current stores through the actual read-only production boundary. */
+export function parseActivityFixtureStore(raw: string) {
+  assert.ok(Buffer.byteLength(raw) <= MAX_SAFE_ACTIVITY_BYTES);
+  const { schemaVersion } = z
+    .object({
+      schemaVersion: z.enum([
+        "safu.safe-activity.v1",
+        "safu.safe-activity.v2",
+        "safu.safe-activity.v3",
+        "safu.safe-activity.v4",
+        "safu.safe-activity.v5",
+      ]),
+    })
+    .parse(JSON.parse(raw));
+  const stored = loadSafeActivity({
+    getItem(key) {
+      assert.equal(key, SAFE_ACTIVITY_KEY);
+      return raw;
+    },
+    setItem() {
+      assert.fail("Fixture validation must not migrate or write stored activity");
+    },
+  });
+  assert.equal(stored.warning, undefined);
+  assert.equal(stored.unreadable, undefined);
+  assert.ok(stored.generation !== undefined);
+  return {
+    schemaVersion,
+    generation: stored.generation,
+    entries: stored.accounts.flatMap((account) => account.entries),
+    scopes: stored.scopes ?? [],
+  };
+}
 
 /** Controlled older-UI fixtures have no source index; never fabricate empty success. */
 export function unsupportedSafeImportFixture(url: URL) {
@@ -72,7 +112,31 @@ export async function settleAutomaticAccountReads(page: import("playwright").Pag
           value.automatic === false
         )
           return true;
-    const pages = "pages" in stored ? stored.pages : undefined;
+    const pages =
+      "schemaVersion" in stored &&
+      stored.schemaVersion === "safu.safe-activity.v5" &&
+      "entries" in stored &&
+      Array.isArray(stored.entries)
+        ? stored.entries.flatMap((entry: unknown) =>
+            entry &&
+            typeof entry === "object" &&
+            "role" in entry &&
+            entry.role === "ordinary" &&
+            "page" in entry
+              ? [entry.page]
+              : [],
+          )
+        : "schemaVersion" in stored &&
+            typeof stored.schemaVersion === "string" &&
+            [
+              "safu.safe-activity.v1",
+              "safu.safe-activity.v2",
+              "safu.safe-activity.v3",
+              "safu.safe-activity.v4",
+            ].includes(stored.schemaVersion) &&
+            "pages" in stored
+          ? stored.pages
+          : undefined;
     if (!Array.isArray(pages)) return false;
     let pending = false,
       history = false;
@@ -94,6 +158,9 @@ export async function settleAutomaticAccountReads(page: import("playwright").Pag
     }
     return pending && history;
   });
+  const raw = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
+  assert.ok(raw);
+  parseActivityFixtureStore(raw);
 }
 
 /** A named Review may read only its original pending proposal, without changing its snapshot. */

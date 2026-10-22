@@ -1,3 +1,4 @@
+import { parseActivityFixtureStore } from "../apps/app/test/safe-import-fixture.js";
 import {
   revealTokenReviewDetails,
   revealDecodingOptions,
@@ -420,18 +421,39 @@ async function settleAutomaticAccountReads(page: Page, address: Address) {
           const raw = localStorage.getItem("safu.safe-activity.v1");
           if (!raw) return false;
           const value: unknown = JSON.parse(raw);
-          return (
-            value !== null &&
-            typeof value === "object" &&
-            "pages" in value &&
-            Array.isArray(value.pages) &&
-            value.pages.some(
-              (entry: unknown) =>
-                entry !== null &&
-                typeof entry === "object" &&
-                "safe" in entry &&
-                entry.safe === expected,
-            )
+          if (!value || typeof value !== "object") return false;
+          const pages =
+            "schemaVersion" in value &&
+            value.schemaVersion === "safu.safe-activity.v5" &&
+            "entries" in value &&
+            Array.isArray(value.entries)
+              ? value.entries.flatMap((entry: unknown) =>
+                  entry &&
+                  typeof entry === "object" &&
+                  "role" in entry &&
+                  entry.role === "ordinary" &&
+                  "page" in entry
+                    ? [entry.page]
+                    : [],
+                )
+              : "schemaVersion" in value &&
+                  typeof value.schemaVersion === "string" &&
+                  [
+                    "safu.safe-activity.v1",
+                    "safu.safe-activity.v2",
+                    "safu.safe-activity.v3",
+                    "safu.safe-activity.v4",
+                  ].includes(value.schemaVersion) &&
+                  "pages" in value &&
+                  Array.isArray(value.pages)
+                ? value.pages
+                : [];
+          return pages.some(
+            (entry: unknown) =>
+              entry !== null &&
+              typeof entry === "object" &&
+              "safe" in entry &&
+              entry.safe === expected,
           );
         }, address)),
     );
@@ -451,17 +473,37 @@ async function settleAutomaticAccountReads(page: Page, address: Address) {
             ?.textContent?.includes("Background import could not finish. Try again.") ?? false
         );
       const stored: unknown = JSON.parse(raw);
-      if (
-        !stored ||
-        typeof stored !== "object" ||
-        !("pages" in stored) ||
-        !Array.isArray(stored.pages)
-      )
-        return false;
+      if (!stored || typeof stored !== "object") return false;
+      const pages =
+        "schemaVersion" in stored &&
+        stored.schemaVersion === "safu.safe-activity.v5" &&
+        "entries" in stored &&
+        Array.isArray(stored.entries)
+          ? stored.entries.flatMap((entry: unknown) =>
+              entry &&
+              typeof entry === "object" &&
+              "role" in entry &&
+              entry.role === "ordinary" &&
+              "page" in entry
+                ? [entry.page]
+                : [],
+            )
+          : "schemaVersion" in stored &&
+              typeof stored.schemaVersion === "string" &&
+              [
+                "safu.safe-activity.v1",
+                "safu.safe-activity.v2",
+                "safu.safe-activity.v3",
+                "safu.safe-activity.v4",
+              ].includes(stored.schemaVersion) &&
+              "pages" in stored &&
+              Array.isArray(stored.pages)
+            ? stored.pages
+            : [];
       let pending = false,
         history = false,
         refused = false;
-      for (const value of stored.pages) {
+      for (const value of pages) {
         if (
           !value ||
           typeof value !== "object" ||
@@ -490,6 +532,8 @@ async function settleAutomaticAccountReads(page: Page, address: Address) {
     },
     { expected: address, sourceRefused },
   );
+  const raw = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
+  if (raw !== null) parseActivityFixtureStore(raw);
   await page.evaluate(
     () =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),

@@ -1,3 +1,4 @@
+import { parseActivityFixtureStore } from "../apps/app/test/safe-import-fixture.js";
 import { openActivityCategory, openActivityStorage } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -922,15 +923,9 @@ async function browserConsumer() {
     });
     const storeText = await tab.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storeText);
-    const store = z
-      .object({
-        pages: z.array(z.unknown()),
-        scopes: z.array(
-          z.object({ chainId: z.number(), safe: z.string(), automatic: z.boolean() }),
-        ),
-      })
-      .parse(JSON.parse(storeText));
-    assert.equal(store.pages.length, 0);
+    const store = parseActivityFixtureStore(storeText);
+    assert.equal(store.schemaVersion, "safu.safe-activity.v5");
+    assert.equal(store.entries.length, 0);
     assert.equal(
       store.scopes.find((entry) => entry.chainId === 31337 && entry.safe === selected)?.automatic,
       false,
