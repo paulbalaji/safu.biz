@@ -327,34 +327,10 @@ h1 {
   font-size: 11px;
   margin-left: auto;
 }
-.tx-fields {
-  margin: 0 20px;
-  border-block: 1px solid var(--line);
-  padding-block: 12px;
-  display: grid;
-  gap: 11px;
-}
-.tx-fields > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 11px;
-}
-.tx-fields dt {
-  color: var(--muted);
-}
-.tx-fields dd {
-  max-width: 60%;
-  overflow-wrap: anywhere;
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 10px;
-  text-align: right;
-}
 .approval-heading {
   display: flex;
   justify-content: space-between;
-  margin: 21px 20px 10px;
+  margin: 0 20px 10px;
   font-size: 12px;
 }
 .approval-heading strong {
@@ -881,9 +857,6 @@ h2 {
   }
   .tx-action {
     padding: 20px 16px;
-  }
-  .tx-fields {
-    margin-inline: 16px;
   }
   .tx-action > p {
     font-size: 26px;
