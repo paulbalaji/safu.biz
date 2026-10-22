@@ -128,7 +128,12 @@ describe("Safe activity account layouts", () => {
       expect(html).toContain("Remove Safe owner");
       const summaryId = `activity-calldata-1-${safe}-${proposal.safeTxHash}-summary`;
       const approvalsId = `activity-calldata-1-${safe}-${proposal.safeTxHash}-approvals`;
-      expect(html).toContain(`aria-describedby="${summaryId} ${approvalsId}"`);
+      const sourceDateId = `activity-calldata-1-${safe}-${proposal.safeTxHash}-source-date`;
+      expect(html).toContain(`aria-describedby="${summaryId} ${approvalsId} ${sourceDateId}"`);
+      for (const id of [summaryId, approvalsId, sourceDateId]) {
+        expect(html.split(`id="${id}"`)).toHaveLength(2);
+      }
+      expect(html).toContain(`id="${sourceDateId}">Source-reported submission date unavailable.`);
       expect(html).toContain(
         `id="${approvalsId}">0 imported approval candidates; not verified until Review.`,
       );

@@ -1467,7 +1467,11 @@ async function runEnrichmentViewport(width: number) {
   const describedBy = await ownerSummaryLink.getAttribute("aria-describedby");
   assert.ok(describedBy);
   const descriptionIds = describedBy.trim().split(/\s+/);
-  assert.equal(descriptionIds.length, 2, "Summary and imported-approval qualifiers are described");
+  assert.equal(
+    descriptionIds.length,
+    3,
+    "Summary, imported approvals and unavailable source date are described",
+  );
   assert.equal(new Set(descriptionIds).size, descriptionIds.length);
   const descriptions = await tab.evaluate(
     (ids) => ids.map((id) => document.getElementById(id)?.textContent ?? null),
@@ -1479,7 +1483,7 @@ async function runEnrichmentViewport(width: number) {
   );
   assert.equal(
     descriptions.join(" "),
-    `${ownerDescription} 0 imported approval candidates; not verified until Review. 0 invalid and 0 unsupported source records omitted.`,
+    `${ownerDescription} 0 imported approval candidates; not verified until Review. 0 invalid and 0 unsupported source records omitted. Source-reported submission date unavailable.`,
   );
   assert.equal(
     await ownerSummaryLink.locator("button, input, select, textarea, summary, a").count(),
