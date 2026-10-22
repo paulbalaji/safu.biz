@@ -136,7 +136,7 @@ const bridge = createServer(async (request, response) => {
       response.end('{"error":"synthetic-private-error"}');
       return;
     }
-    const more = safe === safeFor(1) && offset < 18;
+    const more = [safeFor(1), safeFor(20), safeFor(21)].includes(safe) && offset < 18;
     const next = new URL(source);
     next.searchParams.set("offset", String(offset + 2));
     const results =
@@ -149,7 +149,7 @@ const bridge = createServer(async (request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
-        count: safe === safeFor(1) ? 20 : 2,
+        count: [safeFor(1), safeFor(20), safeFor(21)].includes(safe) ? 20 : 2,
         next: more ? next.toString() : null,
         results,
       }),
@@ -283,11 +283,20 @@ export default {fetch(request,env,ctx){if(new URL(request.url).pathname==="/fixt
     assert.equal((await fetch(`${origin}/api/health`)).status, 200);
   });
 }
-async function create(id: number, purpose?: "visible-pending-refresh") {
+async function create(
+  id: number,
+  purpose?: "visible-pending-refresh" | "visible-history-discovery",
+  historyAnchors?: readonly string[],
+) {
   const response = await fetch(`${origin}/api/import-jobs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chainId: 31337, safe: safeFor(id), ...(purpose ? { purpose } : {}) }),
+    body: JSON.stringify({
+      chainId: 31337,
+      safe: safeFor(id),
+      ...(purpose ? { purpose } : {}),
+      ...(historyAnchors !== undefined ? { historyAnchors } : {}),
+    }),
   });
   assert.equal(response.status, 201);
   return importJobHandleSchema.parse(await response.json());
@@ -924,7 +933,7 @@ async function browserConsumer() {
     const storeText = await tab.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storeText);
     const store = parseActivityFixtureStore(storeText);
-    assert.equal(store.schemaVersion, "safu.safe-activity.v5");
+    assert.equal(store.schemaVersion, "safu.safe-activity.v6");
     assert.equal(store.entries.length, 0);
     assert.equal(
       store.scopes.find((entry) => entry.chainId === 31337 && entry.safe === selected)?.automatic,
@@ -1169,6 +1178,87 @@ try {
     first,
     "Deleting ephemeral refresh preserves the normal immutable job",
   );
+  const historyDiscoveryProof: {
+    safe: string;
+    offsets: number[];
+    outcome: string;
+    deleted: boolean;
+  }[] = [];
+  await ([20, 21] as const).reduce<Promise<void>>(async (previous, id) => {
+    await previous;
+    const selected = safeFor(id);
+    const offsets = id === 20 ? [0, 2] : [0];
+    const anchor = proposal(selected, id === 20 ? 102 : 100).safeTxHash;
+    const discovery = await create(id, "visible-history-discovery", [anchor]);
+    assert.deepEqual(discovery.scope, { chainId: 31337, safe: selected });
+    const expiry = Date.parse(discovery.expiresAt) - Date.now();
+    assert.ok(expiry > 0 && expiry <= IMPORT_JOB_LIMITS.ttlMs + 5000);
+    const refusedCapability = "00000000-0000-4000-8000-000000000000";
+    assert.notEqual(refusedCapability, discovery.capability);
+    const refused = await fetch(
+      `${origin}/api/import-jobs/${discovery.jobId}/pages?kind=history&offset=0`,
+      {
+        headers: { Authorization: `Bearer ${refusedCapability}` },
+      },
+    );
+    assert.equal(refused.status, 404);
+    await refused.arrayBuffer();
+    const final = await eventually(async () => {
+      const captured = await page(discovery, "history", id === 20 ? 2 : 0);
+      assert.equal(captured.state, "complete");
+      return captured;
+    });
+    assert.equal(final.expiresAt, discovery.expiresAt);
+    assert.ok(final.discovery === "checkpoint_overlap");
+    await offsets.reduce<Promise<void>>(async (prior, offset) => {
+      await prior;
+      const captured = await page(discovery, "history", offset);
+      assert.equal(captured.state, "complete");
+      assert.equal(captured.discovery, "checkpoint_overlap");
+      assert.equal(captured.expiresAt, discovery.expiresAt);
+      assert.equal(captured.page?.kind, "history");
+      assert.equal(captured.page?.offset, offset);
+      assert.equal(
+        captured.page?.hasMore,
+        true,
+        "Overlap stops before genuine upstream continuation",
+      );
+      assert.deepEqual(
+        captured.page?.rows.map((item) => item.proposal),
+        [proposal(selected, 100 + offset), proposal(selected, 101 + offset)],
+      );
+    }, Promise.resolve());
+    assert.deepEqual(
+      sourceLedger
+        .filter((item) => item.safe === selected)
+        .map(({ kind, offset }) => ({ kind, offset })),
+      offsets.map((offset) => ({ kind: "history", offset })),
+    );
+    const removed = await fetch(`${origin}/api/import-jobs/${discovery.jobId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${discovery.capability}` },
+    });
+    assert.equal(removed.status, 204);
+    const cancelled = await page(discovery, "history");
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.page, undefined);
+    assert.deepEqual(
+      await page(handle, "pending"),
+      first,
+      "History discovery/delete leaves ordinary capture unchanged",
+    );
+    assert.equal(
+      (await page(refreshed, "pending")).state,
+      "cancelled",
+      "History discovery does not revive the deleted pending refresh",
+    );
+    historyDiscoveryProof.push({
+      safe: selected,
+      offsets,
+      outcome: final.discovery,
+      deleted: true,
+    });
+  }, Promise.resolve());
   const parallel: ImportJobHandle[] = [];
   async function addParallel(id: number): Promise<void> {
     if (id > 5) return;
@@ -1336,6 +1426,7 @@ try {
     restartPreserves: true,
     cancelDropsLate: true,
     sourceFailureReads: 1,
+    historyDiscovery: historyDiscoveryProof,
     visibleRefresh: {
       sourceReads: refreshLedger.length,
       pendingOffset: 0,

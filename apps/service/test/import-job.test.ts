@@ -73,7 +73,7 @@ function fixture(
       now = value;
     },
     alarm: () => alarmAt,
-    start: (purpose?: string, nonceFloor?: string) =>
+    start: (purpose?: string, nonceFloor?: string, historyAnchors: readonly string[] = []) =>
       controller.fetch(
         new Request("https://job/start", {
           method: "POST",
@@ -83,6 +83,7 @@ function fixture(
             prefix: "eth",
             ...(purpose ? { purpose } : {}),
             ...(nonceFloor !== undefined ? { nonceFloor } : {}),
+            ...(purpose === "visible-history-discovery" ? { historyAnchors } : {}),
           }),
         }),
       ),
@@ -487,8 +488,8 @@ it("charges source attempts only after admission and clears retained payloads on
   expect(f.record()?.generation).toBe(1);
 });
 
-describe("one-page visible refresh job", () => {
-  it("captures only history zero through shared admission without crawling or creating retention", async () => {
+describe("bounded selected-view import jobs", () => {
+  it("stops History at an actual checkpoint overlap through shared admission without creating retention", async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = new URL(String(input));
       expect(url.searchParams.get("executed")).toBe("true");
@@ -504,7 +505,10 @@ describe("one-page visible refresh job", () => {
     const f = fixture(fetcher);
     const register = vi.spyOn(f.admission, "register");
     const source = vi.spyOn(f.admission, "source");
-    expect((await f.start("visible-history-refresh")).status).toBe(200);
+    expect(
+      (await f.start("visible-history-discovery", undefined, [sourceRow("0", true).safeTxHash]))
+        .status,
+    ).toBe(200);
     expect(f.record()?.queue).toEqual([{ kind: "history", offset: 0 }]);
     await f.controller.alarm();
     expect(register).toHaveBeenCalledOnce();
@@ -633,6 +637,190 @@ it("binds one filtered pending capture to its original nonce floor and fixed exp
   expect(f.record()?.expires).toBe(expires);
   const other = fixture(fetcher);
   const register = vi.spyOn(other.admission, "register");
-  expect((await other.start("visible-history-refresh", "3")).status).toBe(400);
+  expect((await other.start("visible-history-discovery", "3")).status).toBe(400);
   expect(register).not.toHaveBeenCalled();
+});
+
+it.each([2, 10])(
+  "follows at most %i History source pages in the same capability and stops at its pre-window checkpoint",
+  async (count) => {
+    const offsets: number[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      const offset = Number(url.searchParams.get("offset"));
+      expect(url.searchParams.get("executed")).toBe("true");
+      offsets.push(offset);
+      url.searchParams.set("offset", String(offset + 2));
+      return Response.json({
+        count: 100,
+        next: url.toString(),
+        results: [sourceRow(String(30 - offset), true), sourceRow(String(29 - offset), true)],
+      });
+    });
+    const f = fixture(fetcher);
+    const anchor = sourceRow(String(30 - (count - 1) * 2), true).safeTxHash;
+    expect((await f.start("visible-history-discovery", undefined, [anchor])).status).toBe(200);
+    async function step(remaining: number): Promise<void> {
+      await f.controller.alarm();
+      if (remaining > 1) {
+        f.next();
+        await step(remaining - 1);
+      }
+    }
+    await step(count);
+    expect(offsets).toEqual(Array.from({ length: count }, (_, index) => index * 2));
+    expect(f.record()).toMatchObject({
+      state: "complete",
+      discovery: "checkpoint_overlap",
+      queue: [],
+      historyAnchors: [anchor],
+    });
+    expect(f.record()?.pages).toHaveLength(count);
+    expect(f.record()?.pages.every((page) => page.kind === "history")).toBe(true);
+    expect(f.record()?.retention).toBeUndefined();
+    await f.controller.alarm();
+    expect(fetcher).toHaveBeenCalledTimes(count);
+    const packet = await f.controller.fetch(
+      new Request("https://job/pages?kind=history&offset=0", {
+        headers: { authorization: `Bearer ${capability}` },
+      }),
+    );
+    expect(await packet.json()).toMatchObject({
+      state: "complete",
+      discovery: "checkpoint_overlap",
+      page: { kind: "history", offset: 0 },
+    });
+    expect(
+      (await f.start("visible-history-discovery", undefined, [sourceRow("999", true).safeTxHash]))
+        .status,
+    ).toBe(409);
+    expect((await f.cancel()).status).toBe(204);
+    expect(f.record()?.pages).toEqual([]);
+  },
+);
+
+it("reports a bounded incomplete window at ten pages despite the local terminal offset, without a hidden continuation", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    const offset = Number(url.searchParams.get("offset"));
+    url.searchParams.set("offset", String(offset + 2));
+    return Response.json({
+      count: 100,
+      next: url.toString(),
+      results: [sourceRow(String(100 - offset), true), sourceRow(String(99 - offset), true)],
+    });
+  });
+  const f = fixture(fetcher);
+  expect((await f.start("visible-history-discovery")).status).toBe(200);
+  async function step(index: number): Promise<void> {
+    await f.controller.alarm();
+    if (index < 9) {
+      f.next();
+      await step(index + 1);
+    }
+  }
+  await step(0);
+  expect(fetcher).toHaveBeenCalledTimes(10);
+  expect(f.record()).toMatchObject({
+    state: "complete",
+    discovery: "bounded_incomplete",
+    queue: [],
+  });
+  expect(f.record()?.pages.at(-1)).toMatchObject({ offset: 18, hasMore: true, nextOffset: null });
+  await f.controller.alarm();
+  expect(fetcher).toHaveBeenCalledTimes(10);
+});
+
+it("stops shifted duplicate History evidence after the validated head and exposes a failure rather than completion", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    url.searchParams.set("offset", String(Number(url.searchParams.get("offset")) + 2));
+    return Response.json({
+      count: 100,
+      next: url.toString(),
+      results: [sourceRow("9", true), sourceRow("8", true)],
+    });
+  });
+  const f = fixture(fetcher);
+  expect((await f.start("visible-history-discovery")).status).toBe(200);
+  await f.controller.alarm();
+  const head = structuredClone(f.record()?.pages[0]);
+  f.next();
+  await f.controller.alarm();
+  expect(f.record()).toMatchObject({ state: "stopped", reason: "interrupted", queue: [] });
+  expect(f.record()?.pages).toEqual([head]);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const packet = await f.controller.fetch(
+    new Request("https://job/pages?kind=history&offset=2", {
+      headers: { authorization: `Bearer ${capability}` },
+    }),
+  );
+  expect(await packet.json()).toMatchObject({ state: "stopped", discovery: "failure" });
+  await f.controller.alarm();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("finishes a persisted legacy one-page History job without expanding its source work after rollout", async () => {
+  let release: ((response: Response) => void) | undefined;
+  let requested: URL | undefined;
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    requested = new URL(String(input));
+    return new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+  });
+  const f = fixture(fetcher);
+  const register = vi.spyOn(f.admission, "register");
+  expect((await f.start()).status).toBe(200);
+  const existing = f.record();
+  if (!existing) throw new Error("Missing persisted job");
+  const expires = existing.expires;
+  // Model exactly the old worker's durable record, then let the new controller
+  // resume it. New requests still cannot create this retired purpose.
+  await f.storage.write({
+    ...existing,
+    purpose: "visible-history-refresh",
+    queue: [{ kind: "history", offset: 0 }],
+  });
+  const resumed = new ImportJobController(f.storage, {}, fetcher, Date.now, f.admission);
+  const running = resumed.alarm();
+  await vi.waitFor(() => expect(release).toBeDefined());
+  expect(f.record()?.purpose).toBe("visible-history-refresh");
+  expect(requested?.searchParams.get("executed")).toBe("true");
+  expect(requested?.searchParams.get("offset")).toBe("0");
+  if (!requested || !release) throw new Error("Missing held legacy source request");
+  const next = new URL(requested);
+  next.searchParams.set("offset", "2");
+  release(
+    Response.json({
+      count: 20,
+      next: next.toString(),
+      results: [sourceRow("9", true), sourceRow("8", true)],
+    }),
+  );
+  await running;
+  expect(f.record()).toMatchObject({
+    purpose: "visible-history-refresh",
+    state: "complete",
+    expires,
+    queue: [],
+  });
+  expect(f.record()?.pages).toHaveLength(1);
+  expect(f.record()?.pages[0]).toMatchObject({
+    kind: "history",
+    offset: 0,
+    hasMore: true,
+    nextOffset: 2,
+    status: "ok",
+  });
+  expect(f.record()?.pages[0]?.rows.map((record) => record.proposal.safeTxHash)).toEqual([
+    sourceRow("9", true).safeTxHash,
+    sourceRow("8", true).safeTxHash,
+  ]);
+  await resumed.alarm();
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect((await f.start("visible-history-refresh")).status).toBe(400);
+  expect(register).toHaveBeenCalledOnce();
+  expect(f.record()?.expires).toBe(expires);
+  expect(f.record()?.pages).toHaveLength(1);
 });

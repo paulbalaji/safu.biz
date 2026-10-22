@@ -9,6 +9,12 @@ import {
 } from "@safu/core/safe-import";
 import { loadSavedSafes } from "./saved-safes.js";
 import { api, AppError } from "./api.js";
+import {
+  historyDiscoveryAnchorsSchema,
+  historyDiscoveryStop,
+  IMPORT_JOB_LIMITS,
+  type ActivityRefreshPages,
+} from "@safu/core/import-job";
 
 export const SAFE_ACTIVITY_KEY = "safu.safe-activity.v1";
 export const SAFE_ACTIVITY_LOCK = "safu.safe-activity";
@@ -23,8 +29,10 @@ export type ActivityGeneration = z.infer<typeof generationSchema>;
 interface ActivityLocks {
   request<T>(
     name: string,
-    options: { mode: "exclusive"; signal: AbortSignal },
-    action: () => T,
+    options:
+      | { mode: "exclusive"; signal: AbortSignal; ifAvailable?: never }
+      | { mode: "exclusive"; ifAvailable: true; signal?: never },
+    action: (lock: Lock | null) => T,
   ): Promise<T>;
 }
 export interface ActivityAccess {
@@ -57,6 +65,15 @@ export interface ActivityScopeState extends Scope {
       }
     | undefined;
   historyRefresh?: ActivityScopeState["pendingRefresh"];
+  historyDiscovery?:
+    | {
+        checkpoint: {
+          hashes: string[];
+          observation: { kind: "history"; offset: 0; retrievedAt: string };
+        } | null;
+        gap?: { checkedAt: number; outcome: "bounded_incomplete" | "failure" } | undefined;
+      }
+    | undefined;
 }
 export interface SafeActivityAccount extends Scope {
   entries: SafeActivityEntry[];
@@ -74,7 +91,9 @@ export interface SafeActivityResult {
 }
 export interface SafeActivityWriteResult extends SafeActivityResult {
   persisted: boolean;
-  transient?: SafeImportPage;
+  transientPages?: SafeImportPage[];
+  downloadOnly?: true;
+  recoveryFence?: ActivityFence & { refreshFence: string };
   discarded?: "generation" | "removed" | "scope";
   skipped?: "existing";
 }
@@ -143,7 +162,43 @@ const refreshScopesSchema = z
     (scopes) => new Set(scopes.map(activityScope)).size === scopes.length,
     "Repeated snapshot automation scope",
   );
+const discoveryScopeSchema = refreshScopeSchema.extend({
+  historyRefresh: refreshScopeSchema.shape.pendingRefresh,
+  historyDiscovery: z
+    .strictObject({
+      checkpoint: z
+        .strictObject({
+          hashes: historyDiscoveryAnchorsSchema,
+          observation: z.strictObject({
+            kind: z.literal("history"),
+            offset: z.literal(0),
+            retrievedAt: safeImportPageSchema.shape.retrievedAt,
+          }),
+        })
+        .nullable(),
+      gap: z
+        .strictObject({
+          checkedAt: z.number().finite().nonnegative(),
+          outcome: z.enum(["bounded_incomplete", "failure"]),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+const discoveryScopesSchema = z
+  .array(discoveryScopeSchema)
+  .max(MAX_SAFE_ACTIVITY_ACCOUNTS)
+  .refine(
+    (scopes) => new Set(scopes.map(activityScope)).size === scopes.length,
+    "Repeated snapshot automation scope",
+  );
 const storedSchema = z.discriminatedUnion("schemaVersion", [
+  z.strictObject({
+    schemaVersion: z.literal("safu.safe-activity.v6"),
+    generation: generationSchema,
+    entries: entriesSchema,
+    scopes: discoveryScopesSchema,
+  }),
   z.strictObject({
     schemaVersion: z.literal("safu.safe-activity.v5"),
     generation: generationSchema,
@@ -251,12 +306,12 @@ function serialized(
   scopes: readonly ActivityScopeState[] = [],
 ) {
   const value = storedSchema.parse({
-    schemaVersion: "safu.safe-activity.v5",
+    schemaVersion: "safu.safe-activity.v6",
     generation: generationSchema.parse(generation),
     scopes,
     entries: accounts.flatMap((account) => account.entries),
   });
-  if (value.schemaVersion !== "safu.safe-activity.v5") throw new Error("Invalid activity version");
+  if (value.schemaVersion !== "safu.safe-activity.v6") throw new Error("Invalid activity version");
   grouped(value.entries);
   const text = JSON.stringify(value);
   if (text.length > MAX_SAFE_ACTIVITY_BYTES || bytes(text) > MAX_SAFE_ACTIVITY_BYTES)
@@ -270,7 +325,7 @@ function parsedStore(text: string | null): SafeActivityResult {
   const stored = storedSchema.parse(JSON.parse(text));
   return {
     accounts: grouped(
-      stored.schemaVersion === "safu.safe-activity.v5"
+      "entries" in stored
         ? stored.entries
         : stored.pages.map((page) => ({ role: "ordinary", page })),
     ),
@@ -393,6 +448,55 @@ export function activityRefreshFence(
       .filter((page) => page.kind === kind)
       .map(activityObservationKey)
       .sort(),
+    ...(kind === "history"
+      ? { discovery: safeActivityScopeState(stored, scope).historyDiscovery ?? null }
+      : {}),
+  });
+}
+function historyCheckpoint(page: SafeImportPage) {
+  return {
+    hashes: page.rows.map((row) => row.proposal.safeTxHash),
+    observation: { kind: "history" as const, offset: 0 as const, retrievedAt: page.retrievedAt },
+  };
+}
+/** Initialize only at admitted source work, never during hydration or from an incomplete head. */
+export function admitHistoryDiscovery(
+  scope: Scope,
+  options: ActivityMutation & { refreshFence: string },
+) {
+  return lockedActivity(options, () => {
+    const stored = checkedStore(options, options.generation);
+    checkedScope(stored, scope, options.scopeEpoch ?? "legacy");
+    checkRefreshFence(stored, scope, options.refreshFence, "history");
+    const state = safeActivityScopeState(stored, scope);
+    if (!state.automatic)
+      throw new ActivityStorageError("generation", "Automatic import is paused.");
+    if (!state.historyDiscovery) {
+      const account = stored.accounts.find((item) => activityScope(item) === activityScope(scope));
+      const seed = ordinaryActivityPages(account).find(
+        (page) =>
+          page.kind === "history" &&
+          page.offset === 0 &&
+          page.status === "ok" &&
+          page.rejected === 0 &&
+          page.duplicates === 0 &&
+          Date.parse(page.retrievedAt) <= Date.now(),
+      );
+      const scopes = [
+        ...(stored.scopes ?? []).filter((item) => activityScope(item) !== activityScope(scope)),
+        { ...state, historyDiscovery: { checkpoint: seed ? historyCheckpoint(seed) : null } },
+      ];
+      const saved = serialized(stored.accounts, stored.generation, scopes);
+      storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
+      return {
+        hashes: seed ? historyCheckpoint(seed).hashes : [],
+        refreshFence: activityRefreshFence({ ...stored, scopes: saved.scopes }, scope, "history"),
+      };
+    }
+    return {
+      hashes: state.historyDiscovery.checkpoint?.hashes ?? [],
+      refreshFence: options.refreshFence,
+    };
   });
 }
 function ordinaryWindow(stored: SafeActivityResult, scope: Scope, kind: SafeImportQuery["kind"]) {
@@ -480,6 +584,14 @@ export function recordPendingRefreshFailure(
       {
         ...state,
         [options.refreshKind === "history" ? "historyRefresh" : "pendingRefresh"]: pendingRefresh,
+        ...(options.refreshKind === "history" && state.historyDiscovery
+          ? {
+              historyDiscovery: {
+                ...state.historyDiscovery,
+                gap: { checkedAt: pendingRefresh.checkedAt, outcome: "failure" as const },
+              },
+            }
+          : {}),
       },
     ];
     const saved = serialized(stored.accounts, stored.generation, scopes);
@@ -636,14 +748,58 @@ function replaceActivityEntry(
   }
   return next;
 }
+function retainHistoryReferences(entries: SafeActivityEntry[], window: readonly SafeImportPage[]) {
+  const current = new Set(window.map(activityObservationKey));
+  const fixed = entries.filter(
+    (entry) => entry.role !== "retained-history" || current.has(activityObservationKey(entry.page)),
+  );
+  const seen = new Set(
+    fixed
+      .filter(({ page }) => page.kind === "history")
+      .flatMap(({ page }) => page.rows.map((row) => row.proposal.safeTxHash)),
+  );
+  for (const entry of entries
+    .filter((candidateValue) => !fixed.includes(candidateValue))
+    .toSorted((a, b) => Date.parse(b.page.retrievedAt) - Date.parse(a.page.retrievedAt))) {
+    if (entry.page.rows.some((row) => !seen.has(row.proposal.safeTxHash))) {
+      fixed.push(entry);
+      for (const row of entry.page.rows) seen.add(row.proposal.safeTxHash);
+    }
+  }
+  return fixed;
+}
 /** Cooperating mutations share a lock; old bundles/external storage writes do not. */
 export async function saveSafeActivityPage(
   session: readonly SafeActivityAccount[],
   input: unknown,
   options: ActivityMutation,
 ): Promise<SafeActivityWriteResult> {
-  const page = safeImportPageSchema.parse(input);
-  if (bytes(JSON.stringify(page)) > SAFE_IMPORT_LIMITS.responseBytes)
+  return saveActivityObservations(session, [safeImportPageSchema.parse(input)], options);
+}
+export async function saveHistoryDiscoveryPages(
+  session: readonly SafeActivityAccount[],
+  window: ActivityRefreshPages,
+  options: ActivityMutation & { refreshFence: string },
+): Promise<SafeActivityWriteResult> {
+  if (
+    !window.discovery ||
+    window.pages.length === 0 ||
+    window.pages.length > IMPORT_JOB_LIMITS.pagesPerKind
+  )
+    throw new AppError("History discovery did not return a bounded source window.");
+  const pages = window.pages.map((input) => safeImportPageSchema.parse(input));
+  historyDiscoveryStop(pages, [], Date.now());
+  return saveActivityObservations(session, pages, options, window.discovery);
+}
+async function saveActivityObservations(
+  session: readonly SafeActivityAccount[],
+  pages: SafeImportPage[],
+  options: ActivityMutation,
+  discovery?: NonNullable<ActivityRefreshPages["discovery"]>,
+): Promise<SafeActivityWriteResult> {
+  const page = pages[0];
+  if (!page) throw new AppError("A source observation is required.");
+  if (pages.some((item) => bytes(JSON.stringify(item)) > SAFE_IMPORT_LIMITS.responseBytes))
     throw new AppError("This transaction page is too large to retain.");
   const fallback = () => serialized(session, options.generation).accounts;
   try {
@@ -703,6 +859,38 @@ export async function saveSafeActivityPage(
         )
           return { ...stored, persisted: false, skipped: "existing" as const };
       }
+      let discoveryState = safeActivityScopeState(stored, page).historyDiscovery;
+      if (discovery) {
+        if (
+          !discoveryState ||
+          options.refreshKind !== "history" ||
+          options.refreshFence === undefined
+        )
+          throw new AppError("History discovery requires its admitted checkpoint fence.");
+        const stop = historyDiscoveryStop(
+          pages,
+          discoveryState.checkpoint?.hashes ?? [],
+          Date.now(),
+        );
+        if (
+          (discovery.outcome === "checkpoint_overlap" || discovery.outcome === "source_end") &&
+          stop !== discovery.outcome
+        )
+          throw new AppError("History discovery completion disagrees with its exact source pages.");
+        if (
+          discovery.outcome === "bounded_incomplete" &&
+          discovery.transport === "job" &&
+          pages.length !== IMPORT_JOB_LIMITS.pagesPerKind
+        )
+          throw new AppError("History discovery stopped before its stated page bound.");
+        discoveryState =
+          discovery.outcome === "checkpoint_overlap" || discovery.outcome === "source_end"
+            ? { checkpoint: historyCheckpoint(page) }
+            : {
+                checkpoint: discoveryState.checkpoint,
+                gap: { checkedAt: Date.now(), outcome: discovery.outcome },
+              };
+      }
       if (options.initialOnly) {
         if (page.offset !== 0)
           throw new AppError("Only initial pages can use initial-only retention.");
@@ -733,7 +921,7 @@ export async function saveSafeActivityPage(
             ),
         )
       )
-        return { ...stored, transient: page, persisted: false };
+        return { ...stored, transientPages: pages, persisted: false };
       const next = stored.accounts.map((account) => ({
         ...account,
         entries: [...account.entries],
@@ -743,14 +931,27 @@ export async function saveSafeActivityPage(
         options.refreshFence !== undefined && page.kind === "history"
           ? "latest-history-head"
           : "ordinary";
-      if (account) account.entries = replaceActivityEntry(account.entries, page, role);
-      else next.push({ chainId: page.chainId, safe: page.safe, entries: [{ role, page }] });
+      if (account) {
+        account.entries = replaceActivityEntry(account.entries, page, role);
+        for (const continuation of pages.slice(1))
+          account.entries = replaceActivityEntry(account.entries, continuation, "retained-history");
+        if (discovery) account.entries = retainHistoryReferences(account.entries, pages);
+      } else next.push({ chainId: page.chainId, safe: page.safe, entries: [{ role, page }] });
       const scopes =
         page.offset === 0 && page.status === "ok"
           ? stored.scopes?.map((state) => {
               if (activityScope(state) !== activityScope(page)) return state;
               const rest = { ...state };
-              delete rest[page.kind === "history" ? "historyRefresh" : "pendingRefresh"];
+              if (discovery?.outcome === "failure")
+                rest.historyRefresh = {
+                  checkedAt: Date.now(),
+                  outcome: discovery.refusal ?? "unavailable",
+                };
+              else delete rest[page.kind === "history" ? "historyRefresh" : "pendingRefresh"];
+              if (discoveryState) rest.historyDiscovery = discoveryState;
+              // A new ordinary History window invalidates the old discovery anchor.
+              if (!discovery && page.kind === "history" && role === "ordinary")
+                delete rest.historyDiscovery;
               return rest;
             })
           : stored.scopes;
@@ -812,10 +1013,10 @@ export async function saveSafeActivityPage(
       };
     return {
       accounts: fallback(),
-      transient: page,
+      transientPages: pages,
       persisted: false,
       warning:
-        page.rows.length > 0
+        discovery !== undefined || page.rows.length > 0
           ? failure instanceof AppError && !(failure instanceof ActivityStorageError)
             ? `${failure.message} This page is kept only in this tab; download it before continuing.`
             : "This page is kept only in this tab. Storage could not be updated; download it before continuing."
@@ -981,26 +1182,39 @@ export async function resetUnreadableSafeActivity(
   }
 }
 
+/** A download may release protection only for the complete still-owned observation set. */
+export function matchesRetainedActivityPages(
+  retained: readonly SafeImportPage[],
+  downloaded: readonly SafeImportPage[],
+) {
+  return (
+    retained.length > 0 &&
+    retained.length === downloaded.length &&
+    retained.every((page, index) => page === downloaded[index])
+  );
+}
+
 /** Latest observation within the requested view wins display only, never Safe authority.
  * Omitting kind preserves the cross-category pending/reconciliation projection. */
 export function safeActivityRows(
   account: SafeActivityAccount | undefined,
-  transient?: SafeImportPage,
+  transient?: readonly SafeImportPage[],
   kind?: SafeImportQuery["kind"],
 ) {
   const unique = new Map<string, { row: SafeImportRow; page: SafeImportPage }>();
   let pages = activityPages(account);
-  if (
-    transient?.status === "ok" &&
-    (!account || activityScope(account) === activityScope(transient)) &&
-    !pages.some((page) => activityObservationKey(page) === activityObservationKey(transient))
-  ) {
-    // A transient pending page has the same query-slot replacement semantics as persistence.
-    // History instead preserves prior observations; it never manufactures one unioned source page.
-    if (transient.kind === "pending")
-      pages = pages.filter((page) => activityPageKey(page) !== activityPageKey(transient));
-    pages.push(transient);
-  }
+  for (const page of transient ?? [])
+    if (
+      page.status === "ok" &&
+      (!account || activityScope(account) === activityScope(page)) &&
+      !pages.some((previous) => activityObservationKey(previous) === activityObservationKey(page))
+    ) {
+      // A transient pending page has the same query-slot replacement semantics as persistence.
+      // History instead preserves prior observations; it never manufactures one unioned source page.
+      if (page.kind === "pending")
+        pages = pages.filter((previous) => activityPageKey(previous) !== activityPageKey(page));
+      pages.push(page);
+    }
   for (const page of pages.filter((snapshot) => kind === undefined || snapshot.kind === kind))
     for (const row of page.rows) {
       const hash = row.proposal.safeTxHash;

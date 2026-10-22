@@ -3846,7 +3846,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       Reflect.set(window, "resetWritten", false);
     });
     const unconfirmed = await page.evaluate((key) => localStorage.getItem(key), activityKey);
-    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v5"'));
+    assert.ok(unconfirmed?.includes('"schemaVersion":"safu.safe-activity.v6"'));
     assert.equal(await page.getByTestId("activity-storage-repair").count(), 1);
     await fields(page);
     await page.getByTestId("cancel-activity-reset").click();

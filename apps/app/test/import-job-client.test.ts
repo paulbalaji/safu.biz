@@ -3,6 +3,7 @@ import { createProposal, decodeProposal } from "@safu/core";
 import { importJobScopeSchema } from "@safu/core/import-job";
 import {
   safeImportQuerySchema,
+  safeImportPageSchema,
   safeImportTransactionSchema,
   safeImportTransactionQuerySchema,
 } from "@safu/core/safe-import";
@@ -449,15 +450,19 @@ describe("visible refresh capabilities", () => {
     f.fetcher.mockImplementationOnce(async (_input, init) => {
       expect(JSON.parse(String(init?.body))).toEqual({
         ...scope,
-        purpose: "visible-history-refresh",
+        purpose: "visible-history-discovery",
+        historyAnchors: [],
       });
       return Response.json(ephemeral, { status: 201 });
     });
     f.fetcher.mockImplementationOnce(async (input) => {
       expect(String(input)).toBe(`/api/import-jobs/${ephemeral.jobId}/pages?kind=history&offset=0`);
-      return Response.json({ ...f.status, page: history });
+      return Response.json({ ...f.status, page: history, discovery: "source_end" });
     });
-    expect(await f.client.refreshPendingPage(scope, signal, "history")).toEqual(history);
+    expect(await f.client.refreshActivityPages(scope, signal, "history")).toEqual({
+      pages: [history],
+      discovery: { outcome: "source_end", transport: "job" },
+    });
     expect(f.saved()).toBe(saved);
     expect(f.ledger.at(-1)?.path).toBe(`/api/import-jobs/${ephemeral.jobId}`);
     expect(f.ledger.at(-1)?.method).toBe("DELETE");
@@ -467,8 +472,8 @@ describe("visible refresh capabilities", () => {
   it("refuses a pending response in a history capture and still deletes the exact capability", async () => {
     const f = fixture();
     await expect(
-      f.client.refreshPendingPage(scope, new AbortController().signal, "history"),
-    ).rejects.toThrow();
+      f.client.refreshActivityPages(scope, new AbortController().signal, "history"),
+    ).resolves.toEqual({ pages: [], discovery: { outcome: "failure", transport: "job" } });
     expect(f.ledger.map(({ method }) => method)).toEqual(["POST", "GET", "DELETE"]);
     expect(f.saved()).toBeNull();
   });
@@ -482,7 +487,7 @@ describe("visible refresh capabilities", () => {
         }),
     );
     const controller = new AbortController();
-    const read = f.client.refreshPendingPage(scope, controller.signal, "history");
+    const read = f.client.refreshActivityPages(scope, controller.signal, "history");
     const rejected = expect(read).rejects.toThrow();
     await vi.waitFor(() => expect(release).toBeDefined());
     controller.abort();
@@ -510,7 +515,7 @@ describe("visible refresh capabilities", () => {
       });
       return Response.json(ephemeral, { status: 201 });
     });
-    expect(await f.client.refreshPendingPage(scope, signal)).toEqual(f.page);
+    expect(await f.client.refreshActivityPages(scope, signal)).toEqual({ pages: [f.page] });
     expect(f.saved()).toBe(saved);
     expect(f.ledger.at(-1)?.path).toBe(`/api/import-jobs/${ephemeral.jobId}`);
     expect(f.ledger.at(-1)?.method).toBe("DELETE");
@@ -527,7 +532,7 @@ describe("visible refresh capabilities", () => {
         }),
     );
     const controller = new AbortController();
-    const pending = f.client.refreshPendingPage(scope, controller.signal);
+    const pending = f.client.refreshActivityPages(scope, controller.signal);
     const refused = expect(pending).rejects.toThrow();
     await vi.waitFor(() => expect(release).toBeDefined());
     controller.abort();
@@ -592,17 +597,226 @@ it("requires exact filtered capture evidence and never sends a floor on History 
     Response.json({ ...f.status, page: { ...f.page, nonceFloor: floor } }),
   );
   expect(
-    await f.client.refreshPendingPage(scope, new AbortController().signal, "pending", floor),
-  ).toEqual({ ...f.page, nonceFloor: floor });
+    await f.client.refreshActivityPages(scope, new AbortController().signal, "pending", floor),
+  ).toEqual({ pages: [{ ...f.page, nonceFloor: floor }] });
   expect(f.ledger.map(({ method }) => method)).toEqual(["DELETE"]);
   const missing = fixture();
   await expect(
-    missing.client.refreshPendingPage(scope, new AbortController().signal, "pending", floor),
+    missing.client.refreshActivityPages(scope, new AbortController().signal, "pending", floor),
   ).rejects.toThrow();
   expect(missing.ledger.map(({ method }) => method)).toEqual(["POST", "GET", "DELETE"]);
   const invalid = fixture();
   await expect(
-    invalid.client.refreshPendingPage(scope, new AbortController().signal, "history", floor),
+    invalid.client.refreshActivityPages(scope, new AbortController().signal, "history", floor),
   ).rejects.toThrow();
   expect(invalid.ledger).toEqual([]);
+});
+
+it.each([
+  "overlap",
+  "precompleted",
+  "changed-stop",
+  "rejected-continuation",
+  "rate_limited",
+  "auth_required",
+  "unavailable",
+  "shifted",
+  "foreign",
+  "future",
+] as const)("reads one bounded disposable History job with %s settlement", async (mode) => {
+  const f = fixture();
+  const at = new Date().toISOString();
+  const source = (offset: number, nonces: number[]) =>
+    safeImportPageSchema.parse({
+      ...f.page,
+      kind: "history",
+      offset,
+      retrievedAt: at,
+      hasMore: true,
+      nextOffset: offset + 2,
+      examined: nonces.length,
+      rows: nonces.map((nonce) => ({
+        proposal: createProposal({
+          ...scope,
+          transaction: {
+            to: scope.safe,
+            value: "9007199254740993",
+            data: "0x",
+            operation: 0,
+            safeTxGas: "0",
+            baseGas: "0",
+            gasPrice: "0",
+            gasToken: scope.safe,
+            refundReceiver: scope.safe,
+            nonce: String(nonce),
+          },
+        }),
+        approvalCandidates: [],
+        examinedApprovals: 0,
+        invalidApprovals: 0,
+        unsupportedApprovals: 0,
+        source: {
+          isExecuted: true,
+          isSuccessful: null,
+          transactionHash: null,
+          blockNumber: null,
+          submissionDate: null,
+          executionDate: "2099-01-01T00:00:00Z",
+        },
+      })),
+    });
+  const head = source(0, [9, 8]);
+  const tail = source(2, [7, 6]);
+  const anchor = tail.rows[1]?.proposal.safeTxHash;
+  if (!anchor) throw new Error("Missing anchor");
+  const calls: { method: string; path: string }[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const method = init?.method ?? "GET";
+    const path = String(input);
+    calls.push({ method, path });
+    if (method === "POST") {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...scope,
+        purpose: "visible-history-discovery",
+        historyAnchors: [anchor],
+      });
+      return Response.json(f.handle);
+    }
+    if (method === "DELETE") return new Response(null, { status: 204 });
+    const url = new URL(path, "https://fixture.invalid");
+    expect(url.pathname).toBe(`/api/import-jobs/${f.handle.jobId}/pages`);
+    if (url.searchParams.get("offset") === "0")
+      return Response.json({
+        ...f.status,
+        page: head,
+        ...(mode === "precompleted" || mode === "changed-stop"
+          ? { state: "complete", discovery: "checkpoint_overlap" }
+          : { state: "running" }),
+      });
+    expect(url.search).toBe("?kind=history&offset=2");
+    const candidate =
+      mode === "shifted"
+        ? { ...tail, rows: head.rows }
+        : mode === "foreign"
+          ? { ...tail, chainId: 2 }
+          : mode === "future"
+            ? { ...tail, retrievedAt: "2099-01-01T00:00:00Z" }
+            : mode === "rejected-continuation"
+              ? { ...tail, rows: [], rejected: 2 }
+              : tail;
+    const refused = mode === "rate_limited" || mode === "auth_required" || mode === "unavailable";
+    return Response.json({
+      ...f.status,
+      ...(refused ? { state: "stopped" } : {}),
+      page: refused
+        ? { ...tail, status: mode, rows: [], examined: 0, hasMore: false, nextOffset: null }
+        : candidate,
+      discovery: refused
+        ? "failure"
+        : mode === "changed-stop"
+          ? "source_end"
+          : "checkpoint_overlap",
+    });
+  };
+  const client = createImportJobClient(fetcher, { storage: f.storage });
+  const result = await client.refreshActivityPages(
+    scope,
+    new AbortController().signal,
+    "history",
+    undefined,
+    [anchor],
+  );
+  expect(result).toEqual(
+    mode === "overlap" || mode === "precompleted"
+      ? { pages: [head, tail], discovery: { outcome: "checkpoint_overlap", transport: "job" } }
+      : {
+          pages: [head],
+          discovery: {
+            outcome: "failure",
+            transport: "job",
+            ...(mode === "rate_limited" || mode === "auth_required" || mode === "unavailable"
+              ? { refusal: mode }
+              : {}),
+          },
+        },
+  );
+  expect(calls).toEqual([
+    { method: "POST", path: "/api/import-jobs" },
+    { method: "GET", path: `/api/import-jobs/${f.handle.jobId}/pages?kind=history&offset=0` },
+    { method: "GET", path: `/api/import-jobs/${f.handle.jobId}/pages?kind=history&offset=2` },
+    { method: "DELETE", path: `/api/import-jobs/${f.handle.jobId}` },
+  ]);
+  expect(f.saved()).toBeNull();
+  expect(head.rows[0]?.proposal.transaction.value).toBe("9007199254740993");
+});
+
+it("shares the original thirty-poll budget across the whole window and deletes the capability on exhaustion", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const calls: string[] = [];
+  const head = safeImportPageSchema.parse({
+    ...f.page,
+    kind: "history",
+    hasMore: true,
+    nextOffset: 2,
+    examined: 2,
+    rejected: 2,
+  });
+  // A clean head with two genuine canonical rows precedes the held continuation.
+  const rows = [9, 8].map((nonce) => ({
+    proposal: createProposal({
+      ...scope,
+      transaction: {
+        to: scope.safe,
+        value: "0",
+        data: "0x",
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: scope.safe,
+        refundReceiver: scope.safe,
+        nonce: String(nonce),
+      },
+    }),
+    approvalCandidates: [],
+    examinedApprovals: 0,
+    invalidApprovals: 0,
+    unsupportedApprovals: 0,
+    source: {
+      isExecuted: true,
+      isSuccessful: null,
+      transactionHash: null,
+      blockNumber: null,
+      submissionDate: null,
+      executionDate: null,
+    },
+  }));
+  const clean = safeImportPageSchema.parse({ ...head, rejected: 0, rows });
+  const client = createImportJobClient(
+    async (input, init) => {
+      const method = init?.method ?? "GET";
+      const path = String(input);
+      calls.push(`${method} ${path}`);
+      if (method === "POST") return Response.json(f.handle);
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      return Response.json({
+        ...f.status,
+        state: "running",
+        ...(path.endsWith("offset=0") ? { page: clean } : {}),
+      });
+    },
+    { storage: f.storage },
+  );
+  const read = client.refreshActivityPages(scope, new AbortController().signal, "history");
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await read).toEqual({
+    pages: [clean],
+    discovery: { outcome: "failure", transport: "job" },
+  });
+  expect(calls.filter((path) => path.startsWith("GET "))).toHaveLength(30);
+  expect(calls.filter((path) => path.endsWith("offset=0"))).toHaveLength(1);
+  expect(calls.filter((path) => path.endsWith("offset=2"))).toHaveLength(29);
+  expect(calls.at(-1)).toBe(`DELETE /api/import-jobs/${f.handle.jobId}`);
+  expect(f.saved()).toBeNull();
 });

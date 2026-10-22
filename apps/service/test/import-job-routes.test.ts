@@ -220,9 +220,37 @@ it("forwards the exact pending floor outside the Safe scope and refuses history 
   const prior = f.namespace.newUniqueId.mock.calls.length;
   const rejected = await f.app.request(
     "/api/import-jobs",
-    start({ ...scope, purpose: "visible-history-refresh", nonceFloor: "3" }),
+    start({ ...scope, purpose: "visible-history-discovery", historyAnchors: [], nonceFloor: "3" }),
     f.env,
   );
   expect(rejected.status).toBe(400);
+  expect(f.namespace.newUniqueId.mock.calls).toHaveLength(prior);
+});
+
+it("forwards bounded History checkpoint hints outside scope and refuses repeated hints before creating a job", async () => {
+  const f = fixture();
+  const historyAnchors = [`0x${"aa".repeat(32)}`];
+  const response = await f.app.request(
+    "/api/import-jobs",
+    start({ ...scope, purpose: "visible-history-discovery", historyAnchors }),
+    f.env,
+  );
+  expect(response.status).toBe(201);
+  expect(await f.fetcher.mock.calls[0]?.[0].clone().json()).toMatchObject({
+    scope,
+    purpose: "visible-history-discovery",
+    historyAnchors,
+  });
+  const prior = f.namespace.newUniqueId.mock.calls.length;
+  const refused = await f.app.request(
+    "/api/import-jobs",
+    start({
+      ...scope,
+      purpose: "visible-history-discovery",
+      historyAnchors: [...historyAnchors, ...historyAnchors],
+    }),
+    f.env,
+  );
+  expect(refused.status).toBe(400);
   expect(f.namespace.newUniqueId.mock.calls).toHaveLength(prior);
 });

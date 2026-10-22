@@ -4,15 +4,17 @@ import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, resolve, relative } from "node:path";
-import { chromium, webkit, type Page, type Route } from "playwright";
+import { chromium, webkit, type Browser, type Page, type Route } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
   safeImportPageSchema,
   type SafeImportPage,
 } from "@safu/core/safe-import";
+import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
 import { zeroAddress } from "viem";
-import type { SafeActivityEntry } from "../src/safe-activity.js";
+import { observedHistoryExportSchema } from "../src/history-export.js";
+import { loadSafeActivity, type SafeActivityEntry } from "../src/safe-activity.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { startCiMemoryObservation } from "../../../scripts/ci-memory-observation.js";
@@ -169,12 +171,12 @@ async function settle(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
-async function readStoredEntries(page: Page, requireV5 = false): Promise<SafeActivityEntry[]> {
+async function readStoredEntries(page: Page, requireV6 = false): Promise<SafeActivityEntry[]> {
   const stored: unknown = JSON.parse(
     (await page.evaluate((key) => localStorage.getItem(key), activityKey)) ?? "null",
   );
   assert.ok(stored !== null && typeof stored === "object" && "schemaVersion" in stored);
-  if (stored.schemaVersion === "safu.safe-activity.v5") {
+  if (stored.schemaVersion === "safu.safe-activity.v6") {
     assert.ok("entries" in stored && Array.isArray(stored.entries));
     assert.ok(stored.entries.length <= SAFE_IMPORT_LIMITS.pages * 2);
     return stored.entries.map((entry: unknown) => {
@@ -186,7 +188,7 @@ async function readStoredEntries(page: Page, requireV5 = false): Promise<SafeAct
       return { role, page: safeImportPageSchema.parse(entry.page) };
     });
   }
-  assert.equal(requireV5, false, "A successful write must use the v5 envelope");
+  assert.equal(requireV6, false, "A successful write must use the v6 envelope");
   assert.equal(stored.schemaVersion, "safu.safe-activity.v3");
   assert.ok("pages" in stored && Array.isArray(stored.pages));
   assert.ok(stored.pages.length <= SAFE_IMPORT_LIMITS.pages * 2);
@@ -211,7 +213,7 @@ async function waitForStoredPage(page: Page, expectedPage: SafeImportPage) {
         stored !== null &&
         typeof stored === "object" &&
         "schemaVersion" in stored &&
-        stored.schemaVersion === "safu.safe-activity.v5" &&
+        stored.schemaVersion === "safu.safe-activity.v6" &&
         "entries" in stored &&
         Array.isArray(stored.entries) &&
         stored.entries.some(
@@ -245,7 +247,7 @@ function replacePeerPending({ key, replacement }: { key: string; replacement: Sa
     },
   };
   if (
-    stored.schemaVersion === "safu.safe-activity.v5" &&
+    stored.schemaVersion === "safu.safe-activity.v6" &&
     "entries" in stored &&
     Array.isArray(stored.entries)
   ) {
@@ -273,6 +275,684 @@ function replacePeerPending({ key, replacement }: { key: string; replacement: Sa
   } else throw new Error("Unexpected peer snapshot version");
   localStorage.setItem(key, JSON.stringify(stored));
 }
+const discoveryCampaign = process.env.SAFU_VISIBLE_HISTORY_DISCOVERY;
+assert.ok(discoveryCampaign === undefined || discoveryCampaign === "1");
+async function runHistoryDiscovery(browser: Browser, engine: string) {
+  await (["burst", "deadline", "quota"] as const).reduce<Promise<void>>(async (previous, mode) => {
+    await previous;
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 900 },
+      colorScheme: "dark",
+    });
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(10000);
+    const ledger: { method: string; path: string }[] = [];
+    const errors: string[] = [],
+      external: string[] = [];
+    let wallets = 0;
+    let held: Route | undefined;
+    const at = Date.now();
+    const observedAt = new Date(at).toISOString();
+    const oldAt = new Date(at - 900000).toISOString();
+    const old = (nonces: number[], offset: number, more: boolean, retrieval = oldAt) =>
+      safeImportPageSchema.parse({
+        ...history,
+        offset,
+        retrievedAt: retrieval,
+        hasMore: more,
+        nextOffset: more ? offset + 2 : null,
+        examined: nonces.length,
+        rows: nonces.map((nonce) => ({
+          ...row,
+          proposal: createProposal({
+            ...scope,
+            transaction: { ...proposal.transaction, nonce: String(nonce) },
+          }),
+          source: {
+            ...row.source,
+            isExecuted: true,
+            executionDate: new Date(at - 1000000 + nonce).toISOString(),
+          },
+        })),
+      });
+    const oldHead = old([6, 5], 0, true);
+    const oldTail = old([4, 3], 2, false);
+    const pending = safeImportPageSchema.parse({
+      ...old([9, 8], 0, false),
+      kind: "pending",
+      rows: [9, 8].map((nonce) => ({
+        ...row,
+        proposal: createProposal({
+          ...scope,
+          transaction: { ...proposal.transaction, nonce: String(nonce) },
+        }),
+      })),
+    });
+    const head = old([9, 8], 0, true, observedAt);
+    const tail = old([7, 6], 2, true, observedAt);
+    const unknown = tail.rows[0];
+    assert.ok(unknown);
+    const seed = {
+      schemaVersion: "safu.safe-activity.v3",
+      generation: "legacy",
+      scopes: [],
+      pages: [pending, oldHead, oldTail],
+    };
+    assert.ok(
+      seed.pages.every((snapshot) =>
+        snapshot.rows.every((record) => record.proposal.safeTxHash !== unknown.proposal.safeTxHash),
+      ),
+      "The seventh transaction was genuinely unknown before this cycle",
+    );
+    const refreshedPending = safeImportPageSchema.parse({
+      ...pageZero(true),
+      retrievedAt: observedAt,
+      nonceFloor: "10",
+      rows: [],
+      examined: 0,
+    });
+    const handle = {
+      jobId: "cc".repeat(32),
+      capability: "a0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(at + 600000).toISOString(),
+    };
+    const historyHandle = {
+      ...handle,
+      jobId: "dd".repeat(32),
+      capability: "b0dd0792-fd54-4215-bd1f-a3955725883c",
+    };
+    const incomingHandle = {
+      ...handle,
+      jobId: "ee".repeat(32),
+      capability: "c0dd0792-fd54-4215-bd1f-a3955725883c",
+    };
+    const active = new Set<string>();
+    let incomingDeleteDone: (() => void) | undefined;
+    const incomingDeleted = new Promise<void>((done) => {
+      incomingDeleteDone = done;
+    });
+    const waitForIncomingCleanup = async () => {
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          incomingDeleted,
+          new Promise<never>((_, reject) => {
+            deadline = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `Incoming DELETE 204 did not settle: ${JSON.stringify({ ledger, active: [...active] })}`,
+                  ),
+                ),
+              10000,
+            );
+          }),
+        ]);
+      } finally {
+        if (deadline !== undefined) clearTimeout(deadline);
+      }
+      assert.equal(
+        active.size,
+        0,
+        `Live capabilities remain: ${JSON.stringify({ ledger, active: [...active] })}`,
+      );
+    };
+    const state = {
+      ...scope,
+      blockNumber: "10",
+      nonce: "10",
+      version: "1.5.0",
+      owners: [owner],
+      threshold: 1,
+    };
+    try {
+      tab.on("pageerror", (failure) => errors.push(failure.message));
+      tab.on("request", (request) => {
+        if (new URL(request.url()).origin !== origin) external.push(request.url());
+      });
+      await context.exposeFunction("discoveryWallet", () => {
+        wallets++;
+        throw new Error("No wallet");
+      });
+      await context.addInitScript(
+        ({ key, initial, account, fixtureOrigin }) => {
+          if (location.origin !== fixtureOrigin) return;
+          if (!localStorage.getItem(key)) {
+            localStorage.setItem(key, JSON.stringify(initial));
+            localStorage.setItem(
+              "safu.saved-safes.v1",
+              JSON.stringify({
+                schemaVersion: "safu.saved-safes.v1",
+                safes: [{ ...account, name: "Treasury" }],
+              }),
+            );
+          }
+          Reflect.set(window, "ethereum", {
+            async request() {
+              const reject = Reflect.get(window, "discoveryWallet");
+              if (typeof reject !== "function") throw new Error("Missing refusal");
+              return reject();
+            },
+          });
+        },
+        { key: activityKey, initial: seed, account: scope, fixtureOrigin: origin },
+      );
+      await context.route("**/api/**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        ledger.push({ method: request.method(), path: url.pathname + url.search });
+        assert.ok(
+          ledger.length <= (mode === "deadline" ? 12 : 15),
+          `${engine}/${mode}: ${JSON.stringify(ledger)}`,
+        );
+        if (url.pathname === "/api/chains") {
+          assert.equal(request.method(), "GET");
+          assert.equal(url.search, "");
+          return route.fulfill({
+            headers: { "X-Safu-Background-Imports": "1" },
+            json: {
+              chains: [
+                {
+                  chainId: 1,
+                  name: "Fixture",
+                  nativeCurrencySymbol: "ETH",
+                  nativeCurrencyDecimals: 18,
+                },
+              ],
+            },
+          });
+        }
+        if (["/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname)) {
+          assert.equal(request.method(), "GET");
+          assert.deepEqual(Object.fromEntries(url.searchParams), {
+            chainId: "1",
+            ...(url.pathname === "/api/token-discovery"
+              ? { safe: scope.safe }
+              : { address: scope.safe }),
+          });
+          if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+          if (url.pathname === "/api/balance")
+            return route.fulfill({ json: { ...scope, blockNumber: "10", balance: "100" } });
+          return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+        }
+        if (url.pathname === "/api/import-jobs") {
+          assert.equal(request.method(), "POST");
+          assert.equal(url.search, "");
+          const body: unknown = request.postDataJSON();
+          assert.ok(body && typeof body === "object" && "purpose" in body);
+          const selected =
+            body.purpose === "visible-pending-refresh"
+              ? handle
+              : body.purpose === "visible-history-discovery"
+                ? historyHandle
+                : incomingHandle;
+          assert.deepEqual(body, {
+            ...scope,
+            purpose:
+              selected === handle
+                ? "visible-pending-refresh"
+                : selected === historyHandle
+                  ? "visible-history-discovery"
+                  : "visible-incoming-transfers",
+            ...(selected === handle
+              ? { nonceFloor: "10" }
+              : selected === historyHandle
+                ? { historyAnchors: oldHead.rows.map((record) => record.proposal.safeTxHash) }
+                : {}),
+          });
+          assert.equal(active.has(selected.jobId), false);
+          active.add(selected.jobId);
+          return route.fulfill({ status: 201, json: selected });
+        }
+        const id = url.pathname.split("/")[3];
+        assert.ok(
+          id && active.has(id),
+          `Only a live fixture capability may be used: ${url.pathname}`,
+        );
+        const selectedHandle = [handle, historyHandle, incomingHandle].find(
+          (candidate) => candidate.jobId === id,
+        );
+        assert.ok(selectedHandle);
+        assert.equal(request.headers().authorization, `Bearer ${selectedHandle.capability}`);
+        if (request.method() === "DELETE") {
+          assert.equal(url.pathname, `/api/import-jobs/${id}`);
+          assert.equal(url.search, "");
+          active.delete(id);
+          await route.fulfill({ status: 204 });
+          if (id === incomingHandle.jobId) incomingDeleteDone?.();
+          return;
+        }
+        assert.equal(request.method(), "GET");
+        if (id === incomingHandle.jobId) {
+          assert.ok(mode === "burst" || mode === "quota");
+          assert.equal(url.pathname + url.search, `/api/import-jobs/${id}/transfers`);
+          return route.fulfill({
+            json: {
+              schemaVersion: "safu.import-job.v1",
+              scope,
+              expiresAt: handle.expiresAt,
+              state: "complete",
+              page: safeTransferActivityPageSchema.parse({
+                schemaVersion: "safu.safe-transfer-activity.v1",
+                ...scope,
+                source: "safe-transaction-service",
+                retrievedAt: observedAt,
+                status: "unavailable",
+                coverage: "newest-source-page",
+                sourceCount: null,
+                rows: [],
+                examined: 0,
+                rejected: 0,
+                unsupported: 0,
+                duplicates: 0,
+                conflicts: 0,
+                hasMore: false,
+                partial: true,
+              }),
+            },
+          });
+        }
+        const kind = id === handle.jobId ? "pending" : "history";
+        assert.equal(url.pathname, `/api/import-jobs/${id}/pages`);
+        const offset = url.searchParams.get("offset");
+        assert.deepEqual(Object.fromEntries(url.searchParams), { kind, offset });
+        assert.ok(offset === "0" || (kind === "history" && offset === "2"));
+        if (kind === "history" && offset === "2") {
+          assert.equal(held, undefined);
+          held = route;
+          return;
+        }
+        return route.fulfill({
+          json: {
+            schemaVersion: "safu.import-job.v1",
+            scope,
+            expiresAt: handle.expiresAt,
+            state: kind === "pending" ? "complete" : "running",
+            page: kind === "pending" ? refreshedPending : head,
+          },
+        });
+      });
+      await tab.goto(origin + base);
+      await tab.getByTestId("safe-context").waitFor();
+      await new Promise<void>((resolveHeld, reject) => {
+        const finishAt = Date.now() + 10000;
+        const check = () => {
+          if (held) resolveHeld();
+          else if (Date.now() >= finishAt) reject(new Error("History continuation did not enter"));
+          else setTimeout(check, 20);
+        };
+        check();
+      });
+      assert.ok(held);
+      // Overview's optional display read has a real quiet period. Observe its
+      // result before History navigation can legitimately cancel that read.
+      await tab.getByTestId("token-discovery-error").waitFor();
+      assert.equal(
+        ledger.filter((entry) => entry.path.startsWith("/api/token-discovery?")).length,
+        1,
+        "The planned Overview token discovery settled exactly once",
+      );
+      const before = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+      assert.ok(before);
+      const prior = loadSafeActivity({
+        getItem: (key) => (key === activityKey ? before : null),
+        setItem() {
+          throw new Error("Read only");
+        },
+      });
+      assert.equal(prior.warning, undefined);
+      const checkpoint = prior.scopes?.[0]?.historyDiscovery?.checkpoint;
+      assert.deepEqual(
+        checkpoint?.hashes,
+        oldHead.rows.map((record) => record.proposal.safeTxHash),
+      );
+      assert.ok(
+        prior.accounts.every((account) =>
+          account.entries.every(({ page: snapshot }) =>
+            snapshot.rows.every(
+              (record) => record.proposal.safeTxHash !== unknown.proposal.safeTxHash,
+            ),
+          ),
+        ),
+      );
+      assert.ok(
+        (await tab.locator(`[data-proposal-hash="${unknown.proposal.safeTxHash}"]`).count()) === 0,
+      );
+      const presentation: { width: number; requests: number }[] = [];
+      const capture = async () => {
+        const terminalReads = ledger.length;
+        await [390, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+          await previousWidth;
+          await tab.setViewportSize({ width, height: 900 });
+          await settle(tab);
+          assert.equal(
+            await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+            false,
+          );
+          if (mode === "deadline") {
+            const [downloadBox, discardBox] = await Promise.all([
+              tab.getByTestId("download-activity-recovery").boundingBox(),
+              tab.getByTestId("discard-activity-recovery").boundingBox(),
+            ]);
+            assert.ok(downloadBox && discardBox, "Both recovery actions are visible");
+            for (const box of [downloadBox, discardBox]) {
+              assert.ok(box.width >= 44 && box.height >= 44, "Recovery targets are at least 44px");
+              assert.ok(box.x >= 0 && box.x + box.width <= width, "Recovery actions fit the view");
+            }
+            assert.ok(
+              discardBox.x >= downloadBox.x + downloadBox.width + 8 ||
+                discardBox.y >= downloadBox.y + downloadBox.height + 8,
+              "Recovery actions remain separated when they wrap",
+            );
+          }
+          if (screenshots)
+            await tab.screenshot({
+              path: resolve(screenshots, `history-discovery-${engine}-${mode}-${width}.png`),
+              fullPage: true,
+            });
+          assert.equal(ledger.length, terminalReads);
+          assert.equal(wallets, 0);
+          assert.equal(await tab.getByTestId("transaction-review").count(), 0);
+          presentation.push({ width, requests: ledger.length });
+        }, Promise.resolve());
+      };
+      if (mode === "deadline") {
+        await tab
+          .getByTestId("activity-recovery")
+          .getByText("History refresh timed out.", { exact: false })
+          .waitFor({ timeout: 35000 });
+        assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+        assert.equal(active.size, 0, "Expired source work deletes both ephemeral capabilities");
+        assert.equal(await tab.getByTestId("transaction-review").count(), 0);
+        const note = await tab.getByTestId("activity-recovery").innerText();
+        assert.ok(note.includes("download only; it cannot be opened or saved"));
+        await capture();
+        const pendingDownload = tab.waitForEvent("download");
+        await tab.getByTestId("download-activity-recovery").click();
+        const download = await pendingDownload;
+        const path = await download.path();
+        assert.ok(path);
+        const bytes = await readFile(path);
+        assert.ok(bytes.byteLength <= 2 * 1024 * 1024);
+        assert.deepEqual(safeImportPageSchema.parse(JSON.parse(bytes.toString("utf8"))), head);
+        assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+        assert.equal(ledger.length, 12);
+        await held.abort();
+        held = undefined;
+      } else {
+        if (mode === "quota")
+          await tab.evaluate((key) => {
+            const write = Storage.prototype.setItem;
+            const quota = {
+              setItem(this: Storage, name: string, value: string) {
+                if (name === key)
+                  throw new DOMException("Controlled History window quota", "QuotaExceededError");
+                return write.call(this, name, value);
+              },
+            };
+            Storage.prototype.setItem = quota.setItem;
+          }, activityKey);
+        await held.fulfill({
+          json: {
+            schemaVersion: "safu.import-job.v1",
+            scope,
+            expiresAt: handle.expiresAt,
+            state: "complete",
+            discovery: "checkpoint_overlap",
+            page: tail,
+          },
+        });
+        held = undefined;
+        if (mode === "quota") {
+          await tab.getByTestId("activity-recovery").waitFor();
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+          assert.equal(ledger.length, 12);
+          await tab.getByTestId("account-transactions-nav").click();
+          await tab.getByTestId("activity-tab-history").click();
+          const snapshot = tab.getByRole("button", {
+            name: "Download source snapshot",
+            exact: true,
+          });
+          await snapshot.waitFor();
+          await tab.evaluate(() => {
+            const original = URL.createObjectURL;
+            Reflect.set(window, "__restoreDiscoveryDownload", {
+              restore() {
+                URL.createObjectURL = original;
+              },
+            });
+            const fault = {
+              create(): string {
+                throw new Error("Controlled download preparation failure");
+              },
+            };
+            URL.createObjectURL = fault.create;
+          });
+          await snapshot.click();
+          await tab
+            .getByText("Could not start the source snapshot download. Please try again.", {
+              exact: true,
+            })
+            .waitFor();
+          assert.equal(
+            await tab.getByTestId("activity-recovery").count(),
+            1,
+            "Failed download preparation never acknowledges the protected set",
+          );
+          assert.equal(ledger.length, 12, "Failed export cannot release incoming/source work");
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+          await tab.evaluate(() => {
+            const control: unknown = Reflect.get(window, "__restoreDiscoveryDownload");
+            if (
+              !control ||
+              typeof control !== "object" ||
+              !("restore" in control) ||
+              typeof control.restore !== "function"
+            )
+              throw new Error("Missing download fault cleanup");
+            control.restore();
+            Reflect.deleteProperty(window, "__restoreDiscoveryDownload");
+          });
+          const pendingDownload = tab.waitForEvent("download");
+          await snapshot.click();
+          const download = await pendingDownload;
+          const path = await download.path();
+          assert.ok(path);
+          const bytes = await readFile(path);
+          assert.ok(bytes.byteLength <= 2 * 1024 * 1024);
+          const packet: unknown = JSON.parse(bytes.toString("utf8"));
+          assert.ok(Array.isArray(packet));
+          assert.deepEqual(
+            packet.map((entry: unknown) => safeImportPageSchema.parse(entry)),
+            [head, tail],
+          );
+          await tab.getByTestId("activity-recovery").waitFor({ state: "detached" });
+          await tab
+            .getByText(
+              "The incoming-transfer source is unavailable. Existing History is unchanged.",
+              { exact: true },
+            )
+            .first()
+            .waitFor();
+          await waitForIncomingCleanup();
+          assert.equal(
+            ledger.length,
+            15,
+            "Only the independently resumed incoming capture adds three HTTP requests",
+          );
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), before);
+          const stillRetained = loadSafeActivity({
+            getItem: (key) => (key === activityKey ? before : null),
+            setItem() {
+              throw new Error("Read only");
+            },
+          });
+          assert.deepEqual(stillRetained.scopes?.[0]?.historyDiscovery?.checkpoint, checkpoint);
+          assert.ok(
+            stillRetained.accounts.every((account) =>
+              account.entries.every(
+                ({ page: retained }) =>
+                  retained.retrievedAt !== observedAt || retained.kind !== "history",
+              ),
+            ),
+          );
+          await capture();
+        } else {
+          await waitForStoredPage(tab, tail);
+          const raw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+          assert.ok(raw);
+          const accepted = loadSafeActivity({
+            getItem: (key) => (key === activityKey ? raw : null),
+            setItem() {
+              throw new Error("Read only");
+            },
+          });
+          assert.deepEqual(accepted.scopes?.[0]?.historyDiscovery, {
+            checkpoint: {
+              hashes: head.rows.map((record) => record.proposal.safeTxHash),
+              observation: { kind: "history", offset: 0, retrievedAt: observedAt },
+            },
+          });
+          const entries = accepted.accounts[0]?.entries;
+          assert.ok(entries);
+          assert.ok(
+            entries.some(
+              (entry) =>
+                entry.role === "retained-history" &&
+                JSON.stringify(entry.page) === JSON.stringify(tail),
+            ),
+          );
+          for (const original of [pending, oldHead, oldTail])
+            assert.ok(
+              entries.some(
+                (entry) =>
+                  entry.role === "ordinary" &&
+                  JSON.stringify(entry.page) === JSON.stringify(original),
+              ),
+            );
+          await tab.getByTestId("account-transactions-nav").click();
+          await tab.getByTestId("activity-tab-history").click();
+          const section = tab.getByTestId("safe-activity-history");
+          await section.locator(`[data-proposal-hash="${unknown.proposal.safeTxHash}"]`).waitFor();
+          await tab
+            .getByText(
+              "The incoming-transfer source is unavailable. Existing History is unchanged.",
+              { exact: true },
+            )
+            .first()
+            .waitFor();
+          await waitForIncomingCleanup();
+          assert.equal(ledger.length, 15);
+          const snapshots = entries.filter((entry) => entry.page.kind === "history");
+          assert.equal(await section.getByTestId("safe-activity-row").count(), 7);
+          assert.equal(await tab.getByTestId("history-discovery-gap").count(), 0);
+          assert.equal(await section.getByTestId("open-imported-proposal").count(), 0);
+          await capture();
+          await tab.getByTestId("toggle-history-filter").click();
+          await tab.getByRole("searchbox", { name: "Search observed History" }).fill("#7");
+          await tab.getByRole("searchbox", { name: "Search observed History" }).press("Enter");
+          await tab.waitForFunction(
+            () =>
+              document
+                .querySelector('[data-testid="safe-activity-history"]')
+                ?.querySelectorAll('[data-testid="safe-activity-row"]').length === 1,
+          );
+          const pendingExport = tab.waitForEvent("download");
+          await tab.getByTestId("download-observed-history").click();
+          const exported = await pendingExport;
+          const path = await exported.path();
+          assert.ok(path);
+          const text = await readFile(path, "utf8");
+          assert.ok(Buffer.byteLength(text) <= 8 * 1024 * 1024);
+          const packet = observedHistoryExportSchema.parse(JSON.parse(text));
+          assert.equal(packet.completeAccountHistory, false);
+          assert.equal(packet.records.length, 1);
+          const seventh = packet.records[0];
+          assert.ok(seventh?.kind === "multisig");
+          assert.deepEqual(seventh.proposal, unknown.proposal);
+          assert.deepEqual(seventh.source, unknown.source);
+          assert.deepEqual(seventh.sourcePage, {
+            role: "retained-history",
+            offset: 2,
+            retrievedAt: observedAt,
+          });
+          assert.equal(packet.coverage.multisig.length, snapshots.length);
+          const selectedRow = section.locator(
+            `[data-proposal-hash="${unknown.proposal.safeTxHash}"]`,
+          );
+          const reported = selectedRow.locator(".safe-activity-reported-status");
+          assert.equal(await reported.innerText(), "Reported execution");
+          assert.equal(
+            await reported.getAttribute("title"),
+            "Source-reported outcome; not a checked receipt.",
+          );
+          await selectedRow.locator("a.safe-activity-nonce").click();
+          await tab.waitForURL(
+            (url) => url.pathname === `${base}/transactions/${unknown.proposal.safeTxHash}`,
+          );
+          assert.equal(
+            await tab.getByTestId("safe-activity-row").count(),
+            1,
+            "A canonical hash detail has exactly one History surface",
+          );
+          await tab.getByText("Source-reported · unverified", { exact: true }).waitFor();
+          assert.equal(await tab.getByTestId("open-imported-proposal").count(), 0);
+          assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), raw);
+        }
+      }
+      assert.equal(ledger.length, mode === "deadline" ? 12 : 15);
+      assert.equal(active.size, 0);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+      const expected = [
+        "GET /api/chains",
+        `GET /api/safe?chainId=1&address=${scope.safe}`,
+        `GET /api/balance?chainId=1&address=${scope.safe}`,
+        `GET /api/token-discovery?chainId=1&safe=${scope.safe}`,
+        `GET /api/safe?chainId=1&address=${scope.safe}`,
+        ...[handle, historyHandle, ...(mode !== "deadline" ? [incomingHandle] : [])].flatMap(
+          (selected) => [
+            "POST /api/import-jobs",
+            `GET /api/import-jobs/${selected.jobId}/${selected === incomingHandle ? "transfers" : `pages?kind=${selected === handle ? "pending" : "history"}&offset=0`}`,
+            `DELETE /api/import-jobs/${selected.jobId}`,
+          ],
+        ),
+        `GET /api/import-jobs/${historyHandle.jobId}/pages?kind=history&offset=2`,
+      ];
+      assert.deepEqual(ledger.map((item) => `${item.method} ${item.path}`).sort(), expected.sort());
+      reports.push({
+        engine,
+        mode: `history-discovery-${mode}`,
+        ledger,
+        unknownHash: unknown.proposal.safeTxHash,
+        checkpoint,
+        presentation,
+        wallets,
+        deadlineMs: mode === "deadline" ? 30000 : undefined,
+      });
+    } catch (failure) {
+      console.error(
+        JSON.stringify({
+          phase: "history-discovery-failure",
+          engine,
+          mode,
+          ledger,
+          active: [...active],
+          held: held !== undefined,
+          wallets,
+          errors,
+          external,
+        }),
+      );
+      throw failure;
+    } finally {
+      if (held) await held.abort().catch(() => undefined);
+      await context.close();
+    }
+  }, Promise.resolve());
+}
+
 const memoryObservation = startCiMemoryObservation();
 try {
   await memoryObservation.mark("fixture:start");
@@ -286,7 +966,9 @@ try {
     await memoryObservation.mark(`${engine}:launch`);
     const browser = await launcher.launch();
     try {
-      await modes.reduce<Promise<void>>(async (previousMode, mode) => {
+      if (discoveryCampaign === "1") await runHistoryDiscovery(browser, engine);
+      const selectedModes = discoveryCampaign === "1" ? [] : modes;
+      await selectedModes.reduce<Promise<void>>(async (previousMode, mode) => {
         await previousMode;
         await memoryObservation.mark(`${engine}/${mode}:start`);
         const context = await browser.newContext();
@@ -305,6 +987,7 @@ try {
         let sourceTime = now;
         let observedNonce = "7";
         let historyHeld: Route | undefined;
+        let historyCheckpointHashes: string[] = [];
         let historyReady: (() => void) | undefined;
         let jobCreates = 0;
         const activeHandles = new Map<
@@ -548,13 +1231,15 @@ try {
             assert.ok(body && typeof body === "object" && "purpose" in body);
             assert.ok(
               body.purpose === "visible-pending-refresh" ||
-                body.purpose === "visible-history-refresh",
+                body.purpose === "visible-history-discovery",
             );
             const kind = body.purpose === "visible-pending-refresh" ? "pending" : "history";
             assert.deepEqual(request.postDataJSON(), {
               ...scope,
               purpose: body.purpose,
-              ...(kind === "pending" ? { nonceFloor: observedNonce } : {}),
+              ...(kind === "pending"
+                ? { nonceFloor: observedNonce }
+                : { historyAnchors: historyCheckpointHashes }),
             });
             if (kind === "pending") requestedFloors.push(observedNonce);
             refreshKinds.push(kind);
@@ -610,15 +1295,21 @@ try {
               historyReady?.();
               return;
             }
-            return route.fulfill({
+            await route.fulfill({
               json: {
                 schemaVersion: "safu.import-job.v1",
                 scope,
                 state: "complete",
                 expiresAt: handle.expiresAt,
                 page,
+                ...(kind === "history" ? { discovery: "source_end" } : {}),
               },
             });
+            if (kind === "history")
+              historyCheckpointHashes = page.rows.map(
+                (recordValue) => recordValue.proposal.safeTxHash,
+              );
+            return;
           }
           if (url.pathname === "/api/safe-import") {
             assert.equal(jobs, false);
@@ -879,8 +1570,12 @@ try {
               state: "complete",
               expiresAt: handle.expiresAt,
               page: regularHistory(),
+              discovery: "source_end",
             },
           });
+          historyCheckpointHashes = regularHistory().rows.map(
+            (recordValue) => recordValue.proposal.safeTxHash,
+          );
           await checkpoint("idle-cycle-2-held-history");
           assert.equal(ledger.length, 18);
           await tab.evaluate(() => {
@@ -1132,7 +1827,7 @@ try {
                       stored === null ||
                       typeof stored !== "object" ||
                       !("schemaVersion" in stored) ||
-                      stored.schemaVersion !== "safu.safe-activity.v5" ||
+                      stored.schemaVersion !== "safu.safe-activity.v6" ||
                       !("entries" in stored) ||
                       !Array.isArray(stored.entries)
                     )
@@ -1248,7 +1943,11 @@ try {
               await coverage.locator("time").getAttribute("datetime"),
               initial.retrievedAt,
             );
-            overviewQueueChecks.push({ state: mode, count: retainedCount, sourcePreserved: true });
+            overviewQueueChecks.push({
+              state: mode,
+              count: retainedCount,
+              sourcePreserved: true,
+            });
             if (screenshots)
               await tab.screenshot({
                 path: resolve(screenshots, `overview-queue-${engine}-${mode}.png`),
@@ -1373,7 +2072,7 @@ try {
       await memoryObservation.mark(`${engine}:browser-closed`);
     }
   }, Promise.resolve());
-  assert.equal(reports.length, modes.length * 2);
+  assert.equal(reports.length, discoveryCampaign === "1" ? 6 : modes.length * 2);
   const text = JSON.stringify(reports);
   assert.ok(
     Buffer.byteLength(text) <= 60 * 1024,

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { zeroAddress } from "viem";
+import { safeImportPageSchema } from "../src/safe-import.js";
 import { createProposal, decodeProposal } from "../src/index.js";
 import {
   importJobCreateSchema,
@@ -8,6 +9,7 @@ import {
   importJobExplanationResponseSchema,
   importJobTransferResponseSchema,
   importJobPageQuerySchema,
+  historyDiscoveryStop,
 } from "../src/import-job.js";
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" };
 const status = {
@@ -92,11 +94,15 @@ it("binds a typed explanation to the requested Safe/hash and availability", () =
     );
 });
 
-it("accepts only the exact one-page refresh purpose without weakening ordinary job scope", () => {
+it("binds explicit refresh purposes without weakening ordinary job scope", () => {
   expect(importJobCreateSchema.parse(scope)).toEqual(scope);
   expect(
-    importJobCreateSchema.parse({ ...scope, purpose: "visible-history-refresh" }).purpose,
-  ).toBe("visible-history-refresh");
+    importJobCreateSchema.parse({
+      ...scope,
+      purpose: "visible-history-discovery",
+      historyAnchors: [],
+    }).purpose,
+  ).toBe("visible-history-discovery");
   expect(
     importJobCreateSchema.parse({ ...scope, purpose: "visible-pending-refresh" }).purpose,
   ).toBe("visible-pending-refresh");
@@ -142,10 +148,15 @@ it("keeps nonce-floor precision and confines filtered evidence to pending page z
   for (const nonceFloor of floors) {
     const input = { ...scope, purpose: "visible-pending-refresh", nonceFloor };
     expect(importJobCreateSchema.parse(JSON.parse(JSON.stringify(input)))).toEqual(input);
-    for (const purpose of [undefined, "visible-history-refresh", "visible-incoming-transfers"])
-      expect(importJobCreateSchema.safeParse({ ...scope, purpose, nonceFloor }).success).toBe(
-        false,
-      );
+    for (const purpose of [undefined, "visible-history-discovery", "visible-incoming-transfers"])
+      expect(
+        importJobCreateSchema.safeParse({
+          ...scope,
+          purpose,
+          nonceFloor,
+          ...(purpose === "visible-history-discovery" ? { historyAnchors: [] } : {}),
+        }).success,
+      ).toBe(false);
     for (const kind of ["pending", "history"])
       for (let offset = 0; offset <= 18; offset += 2) {
         const page = {
@@ -175,4 +186,101 @@ it("keeps nonce-floor precision and confines filtered evidence to pending page z
       importJobCreateSchema.safeParse({ ...scope, purpose: "visible-pending-refresh", nonceFloor })
         .success,
     ).toBe(false);
+});
+
+it("validates a same-job History overlap, genuine end and bounded gap without changing evidence", () => {
+  const at = "2026-10-17T12:00:00Z";
+  function source(offset: number, nonces: number[], hasMore = true) {
+    return safeImportPageSchema.parse({
+      schemaVersion: "safu.safe-import.v1",
+      ...scope,
+      kind: "history",
+      offset,
+      source: "safe-transaction-service",
+      retrievedAt: at,
+      status: "ok",
+      coverage: "source-page",
+      rows: nonces.map((nonce) => ({
+        proposal: createProposal({
+          ...scope,
+          transaction: {
+            to: zeroAddress,
+            value: "9007199254740993",
+            data: "0x",
+            operation: 0,
+            safeTxGas: "0",
+            baseGas: "0",
+            gasPrice: "0",
+            gasToken: zeroAddress,
+            refundReceiver: zeroAddress,
+            nonce: String(nonce),
+          },
+        }),
+        approvalCandidates: [],
+        examinedApprovals: 0,
+        invalidApprovals: 0,
+        unsupportedApprovals: 0,
+        source: {
+          isExecuted: true,
+          isSuccessful: null,
+          transactionHash: null,
+          blockNumber: null,
+          submissionDate: null,
+          executionDate: "2099-01-01T00:00:00Z",
+        },
+      })),
+      examined: nonces.length,
+      rejected: 0,
+      duplicates: 0,
+      hasMore,
+      nextOffset: hasMore && offset < 18 ? offset + 2 : null,
+    });
+  }
+  const head = source(0, [9, 8]);
+  const tail = source(2, [7, 6]);
+  const anchor = tail.rows[1]?.proposal.safeTxHash;
+  if (!anchor) throw new Error("Missing canonical anchor");
+  const original = JSON.stringify([head, tail]);
+  const now = Date.parse(at);
+  expect(historyDiscoveryStop([head], [anchor], now)).toBeUndefined();
+  expect(historyDiscoveryStop([head, tail], [anchor], now)).toBe("checkpoint_overlap");
+  expect(JSON.stringify([head, tail])).toBe(original); // Future source-event dates remain qualified evidence.
+  expect(historyDiscoveryStop([source(0, [9], false)], [], now)).toBe("source_end");
+  const ten = Array.from({ length: 10 }, (_, index) =>
+    source(index * 2, [30 - index * 2, 29 - index * 2]),
+  );
+  expect(ten.at(-1)).toMatchObject({ offset: 18, hasMore: true, nextOffset: null });
+  expect(historyDiscoveryStop(ten, [], now)).toBe("bounded_incomplete");
+  for (const invalid of [
+    [head, { ...tail, chainId: 2 }],
+    [head, { ...tail, offset: 4 }],
+    [head, { ...tail, retrievedAt: "2026-10-17T11:59:00Z" }],
+    [{ ...head, retrievedAt: "2026-10-17T12:00:01Z" }],
+    [{ ...head, rejected: 1 }],
+    [{ ...head, duplicates: 1 }],
+    [head, source(2, [8, 7])],
+    [...ten, source(18, [1], false)],
+  ])
+    expect(() => historyDiscoveryStop(invalid, [anchor], now)).toThrow();
+  expect(() =>
+    historyDiscoveryStop([head, tail], [head.rows[0]?.proposal.safeTxHash ?? anchor], now),
+  ).toThrow();
+});
+
+it("refuses unbound, duplicated or oversized History stop hints and running completion claims", () => {
+  const hash = `0x${"aa".repeat(32)}`;
+  for (const data of [
+    { purpose: "visible-history-discovery" },
+    { purpose: "visible-history-discovery", historyAnchors: [hash, hash] },
+    {
+      purpose: "visible-history-discovery",
+      historyAnchors: [hash, `0x${"bb".repeat(32)}`, `0x${"cc".repeat(32)}`],
+    },
+    { purpose: "visible-pending-refresh", historyAnchors: [] },
+    { historyAnchors: [] },
+  ])
+    expect(importJobCreateSchema.safeParse({ ...scope, ...data }).success).toBe(false);
+  expect(
+    importJobPageResponseSchema.safeParse({ ...status, discovery: "source_end" }).success,
+  ).toBe(false);
 });

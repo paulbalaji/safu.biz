@@ -598,7 +598,7 @@ export function createApp(options: AppOptions = {}) {
           throw new ApiError(400, "invalid_request", "Request origin is invalid.");
         if (Object.keys(context.req.queries()).length)
           throw new ApiError(400, "invalid_request", "Request data is invalid.");
-        const { purpose, nonceFloor, ...scope } = importJobCreateSchema.parse(
+        const { purpose, nonceFloor, historyAnchors, ...scope } = importJobCreateSchema.parse(
           await readJson(context.req.raw),
         );
         selectedChain(context, scope.chainId);
@@ -622,6 +622,7 @@ export function createApp(options: AppOptions = {}) {
               capability,
               ...(purpose ? { purpose } : {}),
               ...(nonceFloor !== undefined ? { nonceFloor } : {}),
+              ...(historyAnchors !== undefined ? { historyAnchors } : {}),
             }),
             signal,
           }),

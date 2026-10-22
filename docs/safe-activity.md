@@ -17,8 +17,10 @@ outside these multisig pages.
 
 [Background Worker jobs](background-imports.md) continue bounded fetching and
 parsing across navigation. Returning resumes available pages from the same job.
-The selected visible Queue or History view can refresh its two-row head on the
-existing bounded foreground/focus cadence. Deeper Queue confirmations refresh only
+The selected visible Queue or History view can refresh its two-row pending head
+and discover up to ten two-row History pages on the existing bounded
+foreground/focus cadence. History stops when it reaches its previous successful
+checkpoint or the source end. Deeper Queue confirmations refresh only
 on explicit Review. Cancel and source failures stop automatic continuation. Clear suppresses automatic
 importing for that Safe across reload; explicit Import resumes it. Unsupported,
 authentication, quota and availability states remain separate. File and manual
@@ -84,11 +86,17 @@ asset delivery, current ownership or quorum, and does not admit a proposal to Re
 Bookmarks retain network, address and alias under the existing bookmark key.
 Snapshots use the separate `safu.safe-activity.v1` key, capped at 2 MiB, 32 accounts,
 640 physical pages and forty source rows per account. Hydration accepts earlier
-v1–v4 formats as ordinary source windows without writes. It checks bounded
-structure and context, without signature recovery or account RPC. Mutations use a
-v5 envelope with one canonical array of role/page entries, global generation and
-per-Safe import epochs/automatic-import preferences. Original source page fields
-and retrieval dates survive migration.
+v1–v5 formats without writes, preserving the source roles already present. It checks
+bounded structure and context, without signature recovery or account RPC. Mutations use a
+v6 envelope with one canonical array of role/page entries, global generation,
+per-Safe import epochs/automatic-import preferences and a separate History
+checkpoint/gap. Original source page fields and retrieval dates survive migration.
+
+History initializes its checkpoint only when refresh work is admitted, from a
+clean ordinary History head when one exists. Hydration alone writes nothing; a
+partial refreshed head cannot seed a checkpoint. Older clients that cannot read
+the v6 envelope refuse normal mutations and need a reload. An explicitly confirmed
+reset of unreadable data remains destructive; it is not a migration path.
 
 Updated tabs order snapshot writes, cleanup, reset and final indexed-transaction
 admission with one short Web Lock. Source work captures a store generation before
@@ -110,11 +118,11 @@ remain after reload. Unreadable data is preserved rather than silently overwritt
 
 The browser distinguishes three roles within the same retention owner:
 
-| Role                | Display evidence                                           | Ordinary pagination cursor      |
-| ------------------- | ---------------------------------------------------------- | ------------------------------- |
-| Ordinary            | Exact imported page                                        | Yes, within its ordinary window |
-| Latest History head | Exact clean offset-zero refresh                            | No                              |
-| Retained History    | Exact displaced page preserving previously observed hashes | No                              |
+| Role                | Display evidence                                        | Ordinary pagination cursor      |
+| ------------------- | ------------------------------------------------------- | ------------------------------- |
+| Ordinary            | Exact imported page                                     | Yes, within its ordinary window |
+| Latest History head | Exact clean offset-zero refresh                         | No                              |
+| Retained History    | Exact displaced or same-job discovery continuation page | No                              |
 
 Replacing a head preserves a displaced History page when dropping it would remove
 the last History observation for an already known canonical transaction hash. A
@@ -130,9 +138,17 @@ retires the earlier History window's cursor pages, retaining their unique Histor
 observations where capacity permits. A byte-identical ordinary page shared by the
 display and cursor projections is stored once. Repeated unchanged refresh heads do
 not accumulate versions merely because their retrieval time changed. This retains
-known observed hashes, not every historical version or unknown transactions from
-a burst larger than the two-row head. No additional source requests or catch-up
-pagination are introduced.
+known observed hashes, not every historical version.
+
+Foreground History discovery can follow at most ten two-row pages from one new
+job to the previous successful History checkpoint. Pending hashes never establish
+that checkpoint. The exact head and continuation pages are admitted atomically;
+the head remains separate from ordinary pagination, and continuations use the
+existing retained-History role. A checkpoint advances only after the browser
+verifies overlap or the actual source end. A partial capture keeps the previous
+checkpoint and an explicit gap, so its own new head cannot hide a missed burst
+on the next cycle. Bursts beyond twenty source rows, changing source offsets and
+upstream omissions can still leave unknown transactions undiscovered.
 
 Ordinary imports can contain partial or future-dated source evidence; archiving
 preserves those qualifications. A fresh-head operation accepts only a successful,
@@ -142,8 +158,8 @@ moves backward. A changed body using the same source observation identity refuse
 atomically. Role/cursor changes also invalidate a late head refresh.
 
 The existing twenty-page, forty-row and 2 MiB limits include retained observations.
-A full store can refuse the next head; old bytes and persisted source age remain
-unchanged. The new page stays explicitly unsaved in the protected tab recovery
+A full store can refuse the next window; old bytes and persisted checkpoint remain
+unchanged. The new exact pages stay explicitly unsaved in the protected tab recovery
 flow until downloaded or discarded. A successful source fetch does not imply a
 successful storage update or complete History.
 

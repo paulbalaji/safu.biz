@@ -74,9 +74,13 @@ There is no public RPC fallback.
 ## Independent recovery
 
 Ordinary jobs remain immutable captures. A selected foreground Overview or
-transaction list separately refreshes pending and History heads through bounded,
-disposable one-page jobs. Pending can carry an explicit observed-nonce floor;
-History cannot. Filtered offsets never enter ordinary continuation, and the
+transaction list separately refreshes pending through a disposable one-page job
+and discovers newer History through a disposable window of at most ten two-row
+pages. History stops at its previous successful checkpoint or the actual source
+end; a bounded or failed capture keeps the old checkpoint and an explicit gap.
+Its browser observer shares one thirty-poll, thirty-second budget across all
+pages. Pending can carry an explicit observed-nonce floor; History cannot.
+Filtered and discovery offsets never enter ordinary continuation, and the
 original capture and its capability are preserved. See
 [selected-account synchronization](visible-queue-refresh.md) for cadence, refusal
 cooldowns, query identities and remaining qualification gates. Scroll continuation

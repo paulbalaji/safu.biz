@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { safeImportQuerySchema, safeImportPageSchema } from "./safe-import.js";
+import { safeImportQuerySchema, safeImportPageSchema, type SafeImportPage } from "./safe-import.js";
 import { decodingEvidenceSchema } from "./decoding-evidence.js";
 import { safeTransferActivityPageSchema } from "./safe-transfer-activity.js";
 
@@ -16,18 +16,90 @@ export type ImportJobScope = z.infer<typeof importJobScopeSchema>;
 /** Omission preserves the ordinary bounded full capture. */
 export const importJobPurposeSchema = z.enum([
   "visible-pending-refresh",
-  "visible-history-refresh",
+  "visible-history-discovery",
   "visible-incoming-transfers",
 ]);
 export type ImportJobPurpose = z.infer<typeof importJobPurposeSchema>;
+export const historyDiscoveryAnchorsSchema = z
+  .array(z.string().regex(/^0x[0-9a-f]{64}$/))
+  .max(2)
+  .refine((hashes) => new Set(hashes).size === hashes.length, "Repeated History checkpoint hash");
+export const historyDiscoveryOutcomeSchema = z.enum([
+  "checkpoint_overlap",
+  "source_end",
+  "bounded_incomplete",
+  "failure",
+]);
+export type HistoryDiscoveryOutcome = z.infer<typeof historyDiscoveryOutcomeSchema>;
+export interface ActivityRefreshPages {
+  pages: SafeImportPage[];
+  discovery?: {
+    outcome: HistoryDiscoveryOutcome;
+    transport: "job" | "direct";
+    refusal?: Exclude<SafeImportPage["status"], "ok">;
+  };
+}
+/** Exact same-window evidence only. A stop hint never verifies execution or quorum. */
+export function historyDiscoveryStop(
+  pages: readonly SafeImportPage[],
+  anchors: readonly string[],
+  now: number,
+): Exclude<HistoryDiscoveryOutcome, "failure"> | undefined {
+  historyDiscoveryAnchorsSchema.parse(anchors);
+  if (pages.length > IMPORT_JOB_LIMITS.pagesPerKind)
+    throw new Error("History discovery page limit");
+  if (new TextEncoder().encode(JSON.stringify(pages)).byteLength > IMPORT_JOB_LIMITS.storedBytes)
+    throw new Error("History discovery byte limit");
+  const hashes = new Set<string>();
+  for (const [index, page] of pages.entries()) {
+    const previous = pages[index - 1];
+    if (
+      page.kind !== "history" ||
+      page.status !== "ok" ||
+      page.rejected !== 0 ||
+      page.duplicates !== 0 ||
+      page.nonceFloor !== undefined ||
+      !Number.isFinite(Date.parse(page.retrievedAt)) ||
+      Date.parse(page.retrievedAt) > now ||
+      (index === 0
+        ? page.offset !== 0
+        : !previous ||
+          previous.nextOffset !== page.offset ||
+          previous.chainId !== page.chainId ||
+          previous.safe !== page.safe ||
+          Date.parse(page.retrievedAt) < Date.parse(previous.retrievedAt))
+    )
+      throw new Error("History discovery context changed");
+    for (const row of page.rows) {
+      if (hashes.has(row.proposal.safeTxHash)) throw new Error("History discovery source shifted");
+      hashes.add(row.proposal.safeTxHash);
+    }
+    const stop = page.rows.some((row) => anchors.includes(row.proposal.safeTxHash))
+      ? "checkpoint_overlap"
+      : !page.hasMore && page.nextOffset === null
+        ? "source_end"
+        : undefined;
+    if (stop) {
+      if (index !== pages.length - 1) throw new Error("History discovery continued beyond stop");
+      return stop;
+    }
+  }
+  return pages.length === IMPORT_JOB_LIMITS.pagesPerKind ? "bounded_incomplete" : undefined;
+}
 export const importJobCreateSchema = importJobScopeSchema
   .extend({
     purpose: importJobPurposeSchema.optional(),
     nonceFloor: safeImportPageSchema.shape.nonceFloor,
+    historyAnchors: historyDiscoveryAnchorsSchema.optional(),
   })
   .refine(
     (value) => value.nonceFloor === undefined || value.purpose === "visible-pending-refresh",
     "A nonce floor requires a visible pending refresh",
+  )
+  .refine(
+    (value) =>
+      (value.purpose === "visible-history-discovery") === (value.historyAnchors !== undefined),
+    "History discovery requires its explicit checkpoint hashes",
   );
 export const importJobIdSchema = z
   .string()
@@ -69,8 +141,13 @@ const status = z.strictObject({
 });
 export const importJobPageQuerySchema = safeImportQuerySchema.pick({ kind: true, offset: true });
 export const importJobPageResponseSchema = status
-  .extend({ page: safeImportPageSchema.optional() })
+  .extend({
+    page: safeImportPageSchema.optional(),
+    discovery: historyDiscoveryOutcomeSchema.optional(),
+  })
   .superRefine((value, context) => {
+    if (value.discovery && value.state === "running")
+      context.addIssue({ code: "custom", message: "Running discovery cannot claim a stop" });
     if (
       value.page &&
       (value.page.chainId !== value.scope.chainId || value.page.safe !== value.scope.safe)

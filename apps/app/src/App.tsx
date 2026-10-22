@@ -146,6 +146,7 @@ import {
   resetUnreadableSafeActivity,
   activityScope,
   activityPages,
+  matchesRetainedActivityPages,
   activityRefreshFence,
   loadSafeActivity,
   safeActivityRows,
@@ -515,19 +516,21 @@ export function App() {
   const activityGenerationRef = useRef(restoredActivity.generation);
   const activityCleanup = useRef<AbortController | undefined>(undefined);
   const [activityRetention, setActivityRetention] = useState<{
-    page: SafeImportPage;
+    pages: readonly SafeImportPage[];
     needsDownload: boolean;
     downloadOnly: boolean;
   }>();
   const activityRetentionRef = useRef(activityRetention);
-  const activityTransient = activityRetention?.downloadOnly ? undefined : activityRetention?.page;
-  const activityTransientRef = useRef(activityTransient);
-  activityTransientRef.current = activityTransient;
-  const activityRecoveryPage = activityRetention?.page;
+  const activityTransientPages = activityRetention?.downloadOnly
+    ? undefined
+    : activityRetention?.pages;
+  const activityTransient = activityTransientPages?.[0];
+  const activityRecoveryPages = activityRetention?.pages;
+  const activityRecoveryPage = activityRecoveryPages?.[0];
   const activityProtected = activityRetention?.needsDownload === true;
   const rememberActivityRetention = useCallback(
-    (page: SafeImportPage | undefined, needsDownload = false, downloadOnly = false) => {
-      const retained = page ? { page, needsDownload, downloadOnly } : undefined;
+    (pages: readonly SafeImportPage[] | undefined, needsDownload = false, downloadOnly = false) => {
+      const retained = pages?.length ? { pages, needsDownload, downloadOnly } : undefined;
       activityRetentionRef.current = retained;
       setActivityRetention(retained);
     },
@@ -535,7 +538,7 @@ export function App() {
   );
   const fenceActivityRetention = useCallback(() => {
     const retained = activityRetentionRef.current;
-    if (retained?.needsDownload) rememberActivityRetention(retained.page, true, true);
+    if (retained?.needsDownload) rememberActivityRetention(retained.pages, true, true);
     else rememberActivityRetention(undefined);
   }, [rememberActivityRetention]);
   const [activityBusy, setActivityBusy] = useState(false);
@@ -1057,7 +1060,7 @@ export function App() {
       activityQueueRef.current = remaining;
       setActivityQueue(remaining);
       const retained = activityRetentionRef.current;
-      if (retained && !allowed.has(activityScope(retained.page))) {
+      if (retained && !retained.pages.every((page) => allowed.has(activityScope(page)))) {
         rememberActivityRetention(undefined);
         if (!current.warning) setActivityWarning(undefined);
       }
@@ -1445,10 +1448,13 @@ export function App() {
             return false;
           }
           rememberActivityRetention(
-            result.transient,
+            result.transientPages,
             result.warning !== undefined &&
-              result.transient?.status === "ok" &&
-              result.transient.rows.length > 0,
+              result.transientPages?.some(
+                (snapshotValue) =>
+                  snapshotValue.status === "ok" &&
+                  (snapshotValue.rows.length > 0 || snapshotValue.kind === "history"),
+              ) === true,
           );
           setActivityWarning(result.warning ?? api.activityImportWarning());
           if (result.warning) {
@@ -1594,13 +1600,14 @@ export function App() {
       .slice(0, 8);
     void runActivityBatch(batch);
   }
-  function activityDownloadRequested(page: SafeImportPage) {
+  function activityDownloadRequested(pages: readonly SafeImportPage[]) {
     const retained = activityRetentionRef.current;
-    if (!retained || retained.page !== page) return;
+    const page = pages[0];
+    if (!retained || !page || !matchesRetainedActivityPages(retained.pages, pages)) return;
     const remaining = activityQueueRef.current.filter(
-      (query) => activityQueryKey(query) !== activityQueryKey(retained.page),
+      (query) => activityQueryKey(query) !== activityQueryKey(page),
     );
-    rememberActivityRetention(retained.downloadOnly ? undefined : retained.page);
+    rememberActivityRetention(retained.downloadOnly ? undefined : retained.pages);
     activityQueueRef.current = remaining;
     setActivityQueue(remaining);
     setActivityWarning(undefined);
@@ -1616,7 +1623,7 @@ export function App() {
     if (activityReviewFeedback && activityScope(activityReviewFeedback) === activityScope(scope))
       setActivityReviewFeedback(undefined);
     const retained = activityRetentionRef.current;
-    if (retained && activityScope(retained.page) === activityScope(scope))
+    if (retained && retained.pages.some((page) => activityScope(page) === activityScope(scope)))
       rememberActivityRetention(undefined);
     const remaining = activityQueueRef.current.filter(
       (query) => activityScope(query) !== activityScope(scope),
@@ -1745,7 +1752,9 @@ export function App() {
         return;
       }
       const stored = loadSafeActivity();
-      const retained = activityTransient === page && !activityRetentionRef.current?.downloadOnly;
+      const retained =
+        activityRetentionRef.current?.pages.includes(page) &&
+        !activityRetentionRef.current?.downloadOnly;
       if (
         !retained &&
         !stored.accounts.some(
@@ -3661,10 +3670,10 @@ export function App() {
         (account) =>
           activityScope(account) === activityScope(safe) && activityPages(account).some(matches),
       ) ||
-      (activityTransientRef.current !== undefined &&
-        !activityRetentionRef.current?.downloadOnly &&
-        activityScope(activityTransientRef.current) === activityScope(safe) &&
-        matches(activityTransientRef.current))
+      (!activityRetentionRef.current?.downloadOnly &&
+        activityRetentionRef.current?.pages.some(
+          (page) => activityScope(page) === activityScope(safe) && matches(page),
+        ) === true)
     );
   }
   function startSendAgain(row: SafeImportRow, page: SafeImportPage) {
@@ -3779,10 +3788,9 @@ export function App() {
       ...activityAccounts
         .filter((account) => activityScope(account) === activityScope(exactRetainedScope))
         .flatMap(activityPages),
-      ...(activityTransient &&
-      activityScope(activityTransient) === activityScope(exactRetainedScope)
-        ? [activityTransient]
-        : []),
+      ...(activityTransientPages?.filter(
+        (page) => activityScope(page) === activityScope(exactRetainedScope),
+      ) ?? []),
     ].some((page) => page.rows.some((row) => row.proposal.safeTxHash === exactRetainedScope.hash));
   const retainedFirst = Boolean(
     exactRetainedKey &&
@@ -3955,7 +3963,9 @@ export function App() {
     const refresh = async () => {
       if (lifetime.signal.aborted || visibleQueueControl.current) return;
       const control = new AbortController();
-      const signal = AbortSignal.any([lifetime.signal, control.signal, AbortSignal.timeout(30000)]);
+      const caller = AbortSignal.any([lifetime.signal, control.signal]);
+      const deadline = AbortSignal.timeout(30000);
+      const signal = AbortSignal.any([caller, deadline]);
       visibleQueueControl.current = control;
       let observed = false;
       let nonceFloor: string | undefined;
@@ -4004,14 +4014,49 @@ export function App() {
             kind,
           );
           const outcome = await visibleQueueRefresh.run(safe, {
-            signal,
+            signal: caller,
+            deadline,
             kind,
             recurrent: true,
             onAdmitted: observe,
             known: kind === "pending" ? api.knownPendingPage : async () => undefined,
-            acquire: (scope, operationSignal, floor) =>
-              api.refreshPendingPage(scope, operationSignal, kind, floor),
+            acquire: (scope, operationSignal, floor, anchors, originalCaller) =>
+              api.refreshActivityPages(
+                scope,
+                operationSignal,
+                kind,
+                floor,
+                anchors,
+                originalCaller,
+              ),
           });
+          if (outcome?.kind === "page" && outcome.result.downloadOnly) {
+            const recovery = outcome.result.recoveryFence;
+            const current = loadSafeActivity();
+            const saved = loadSavedSafes();
+            const state = safeActivityScopeState(current, safe);
+            if (
+              caller.aborted ||
+              !deadline.aborted ||
+              !(deadline.reason instanceof DOMException) ||
+              deadline.reason.name !== "TimeoutError" ||
+              visibleQueueControl.current !== control ||
+              selectedScopeRevision !== scopeRevision.current ||
+              !recovery ||
+              current.warning ||
+              saved.warning ||
+              current.generation !== recovery.generation ||
+              state.epoch !== recovery.scopeEpoch ||
+              !state.automatic ||
+              !saved.safes.some((item) => activityScope(item) === activityScope(safe)) ||
+              activityRefreshFence(current, safe, "history") !== recovery.refreshFence
+            )
+              return false;
+            // Download-only evidence never replaces newer accounts or enters Review.
+            rememberActivityRetention(outcome.result.transientPages, true, true);
+            setActivityWarning(outcome.result.warning);
+            return false;
+          }
           if (signal.aborted || visibleQueueControl.current !== control) return false;
           if (!outcome) return true;
           if (outcome.kind === "failure") {
@@ -4046,13 +4091,14 @@ export function App() {
           if (kind === "pending") setPendingPreviewFailure(undefined);
           rememberActivityAccounts(result.accounts);
           rememberActivityRetention(
-            result.transient,
+            result.transientPages,
             result.warning !== undefined &&
-              result.transient?.status === "ok" &&
-              result.transient.rows.length > 0,
+              result.transientPages?.some(
+                (page) => page.status === "ok" && (page.rows.length > 0 || page.kind === "history"),
+              ) === true,
           );
           if (result.warning) setActivityWarning(result.warning);
-          if (result.warning || result.transient) return false;
+          if (result.warning || result.transientPages) return false;
           return true;
         }, Promise.resolve(true));
       } catch (failure: unknown) {
@@ -4987,28 +5033,35 @@ export function App() {
             <ActivityStorageRepair raw={activityUnreadable.raw} onReset={resetActivity} />
           )}
           {activityRecoveryPage && activityProtected && (
-            <section className="message" role="status" data-testid="activity-recovery">
+            <section
+              className="message activity-recovery"
+              role="status"
+              data-testid="activity-recovery"
+            >
               <p>
-                {activityWarning} The retained page belongs to Safe{" "}
+                {activityWarning} The retained source observations belong to Safe{" "}
                 <code>{activityRecoveryPage.safe}</code> on{" "}
                 {chains.find((chain) => chain.chainId === activityRecoveryPage.chainId)?.name ??
                   `network ${activityRecoveryPage.chainId}`}
                 .
                 {activityRetention?.downloadOnly
-                  ? " Snapshots changed in another tab. This copy is available for download only; it cannot be opened or saved. New imports remain paused until you request its download, discard this tab's copy or remove that Safe."
+                  ? " This copy is available for download only; it cannot be opened or saved. New imports remain paused until you request its download, discard this tab's copy or remove that Safe."
                   : " New transaction imports are paused until you request its download or clear that Safe's snapshot or remove that Safe."}
               </p>
               <button
                 className="text-button"
                 data-testid="download-activity-recovery"
                 onClick={() => {
+                  if (!activityRecoveryPages) return;
                   try {
                     downloadJson(
                       `safu-source-${activityRecoveryPage.chainId}-${activityRecoveryPage.safe}-${activityRecoveryPage.kind}-${activityRecoveryPage.offset}.json`,
-                      activityRecoveryPage,
+                      activityRecoveryPages.length > 1
+                        ? activityRecoveryPages
+                        : activityRecoveryPage,
                       0,
                     );
-                    activityDownloadRequested(activityRecoveryPage);
+                    activityDownloadRequested(activityRecoveryPages);
                   } catch {
                     setActivityMessage(
                       "Could not start the source snapshot download. The page is still kept in this tab; please try again.",
@@ -5932,7 +5985,7 @@ export function App() {
                           account={activityAccounts.find(
                             (account) => activityScope(account) === activityScope(accountSafe),
                           )}
-                          transient={activityTransient}
+                          transient={activityTransientPages}
                           currency={selectedChain}
                           busy={busy || walletBusy}
                           importing={activityBusy}
