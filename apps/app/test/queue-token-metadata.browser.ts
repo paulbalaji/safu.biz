@@ -1273,6 +1273,18 @@ async function runQueueCampaign() {
                 );
                 const decoding = explanation.getByTestId("review-decoding-details");
                 const decodingSummary = decoding.locator(":scope > summary");
+                const encoding = decoding.getByTestId("review-decoding-encoding");
+                const explanationHeader = explanation.locator(":scope > .explanation-heading");
+                assert.doesNotMatch(
+                  await explanationHeader.innerText(),
+                  /0xa9059cbb|calldata bytes/,
+                );
+                assert.equal(
+                  await explanationHeader.locator(".explanation-operation").innerText(),
+                  "CALL",
+                );
+                assert.equal(await encoding.count(), 1);
+                assert.equal(await encoding.isVisible(), false);
                 assert.equal(await decoding.count(), 1);
                 assert.equal(await decodingSummary.innerText(), "Decoding details");
                 assert.equal(await decoding.getAttribute("open"), null);
@@ -1299,6 +1311,8 @@ async function runQueueCampaign() {
                 await decodingSummary.focus();
                 await page.keyboard.press("Enter");
                 assert.equal(await decoding.getAttribute("open"), "");
+                assert.equal(await encoding.isVisible(), true);
+                assert.equal(await encoding.innerText(), "0xa9059cbb · 68 calldata bytes");
                 assert.deepEqual(await decoding.getByRole("heading").allTextContents(), [
                   "Calldata interpretation",
                   "Function decode options",
@@ -1309,6 +1323,7 @@ async function runQueueCampaign() {
                 assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
                 await page.keyboard.press("Enter");
                 assert.equal(await decoding.getAttribute("open"), null);
+                assert.equal(await encoding.isVisible(), false);
                 assert.equal(await decoding.getByTestId("lookup-function").isVisible(), false);
                 assert.equal(await decoding.getByTestId("lookup-contract-abi").isVisible(), false);
                 assert.deepEqual(ledger, metadataLedger);

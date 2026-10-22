@@ -10,10 +10,38 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #181](https://github.com/paulbalaji/safu.biz/pull/181), `f015cc063a13a324cb65ea1d2c94d3282abc78e8`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #180](https://github.com/paulbalaji/safu.biz/pull/180), source `4c32be270ef90dfb863d43bd4039c6e09dad1491`, Worker `ee88ea00-8777-4d43-88cd-bf632de13075` at 100% traffic. |
-| Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
+| Main      | [PR #185](https://github.com/paulbalaji/safu.biz/pull/185), `41d1295e0170a317fd6ace452e63d29224127168`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #185](https://github.com/paulbalaji/safu.biz/pull/185), source `41d1295e0170a317fd6ace452e63d29224127168`, Worker `88ab2222-d0d9-4a00-b031-60393acfa4fe` at 100% traffic. |
+| Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #182 added bounded catch-up for the visible pending window, preserving raw
+source observations and current-account fences. PR #183 quieted clean-zero
+candidate labels and missing source dates without removing their accessible
+source descriptions. Both releases passed sixteen PR and sixteen exact-main
+checks and App deployment readback.
+
+PR #184 simplified the marketing transaction illustration. All four pages were
+captured at desktop and narrow widths in Chromium and WebKit; all sixteen
+captures were visually reviewed. The integrated and immutable site outputs
+matched those captures byte for byte. Its production deployment passed 26 exact
+asset GETs across both marketing origins and preserved the App version, settings
+and disabled-route responses. The fourteen-file build includes deployment-only
+header metadata; thirteen files are served. These checks do not establish device
+or complete workflow acceptance.
+
+PR #185 simplified Overview pending previews, preserving source dates and omitted
+record indicators while quieting clean-zero labels and empty metadata rows.
+The full Chromium/WebKit campaign passed 58 contexts, 60 state records and
+66 captures, including keyboard focus and both new unknown-date states.
+Independent review checked all artifact hashes and selected images; not every
+image received manual review. Required checks, build and 1,665 App tests passed,
+and all sixteen PR and sixteen exact-main checks passed. The immutable App
+release repeated all 140 asset GETs across four origins, three protected settings
+reads, two unchanged retained reads and four disabled-route refusals. Original
+retained bytes and expiry remained intact. Marketing assets were unchanged.
+These controlled local and deployment checks do not establish physical-wallet
+acceptance or complete account history.
 
 PR #167 aligned narrow activity controls, kept exact native Review quantities
 legible, preserved Source disclosure state and removed the misleading multisig-only

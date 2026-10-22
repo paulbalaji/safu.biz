@@ -46,3 +46,13 @@ header metadata. PR #165's App-only release `557df6b` verified those same market
 bytes again, without another site deployment. The static site still has zero
 client scripts. Broader hosted interaction/device behavior and cold/warm asset
 cache measurement remain open in the root worklist.
+
+PR #184 simplified the transaction illustration to its recipient, amount and owner
+approvals and an “Exact fields and portable approvals” caption. All four pages
+passed desktop/narrow capture in Chromium and WebKit, with all sixteen captures
+visually reviewed. The source integration and immutable production build retained
+identical fourteen-file output. After sixteen PR and sixteen exact-main checks,
+Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` deployed at 100%. Both origins
+matched all thirteen served files through 26 exact-byte GETs. The App version,
+storage identities and disabled features remained unchanged. Earlier release
+records above remain historical; broader device and workflow gates remain open.
