@@ -251,25 +251,60 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     );
   }
 
+  const exportControls = (
+    <div className="collection-actions">
+      <button
+        className="button button-light"
+        data-testid="export-handoff"
+        type="button"
+        disabled={disabled || busy || !available || included.length === 0}
+        onClick={() => void exportApprovals("handoff")}
+      >
+        Download transaction
+        <Icon name="arrowDown" />
+      </button>
+      <button
+        className="text-button"
+        data-testid="export-signature"
+        type="button"
+        disabled={disabled || busy || !available || included.length === 0}
+        onClick={() => void exportApprovals("approvals")}
+      >
+        Approval files only
+        <Icon name="arrowDown" />
+      </button>
+      <p>
+        Includes this transaction and checked current-owner approvals. Download before leaving;
+        ownership can change.
+      </p>
+    </div>
+  );
   return (
-    <section className="approval-collection panel" aria-labelledby="approval-collection-heading">
-      <div className="collection-heading">
-        <h2 id="approval-collection-heading">
-          {quorumCollected ? "Approval files" : "Collect approvals"}
-        </h2>
-        <span
-          className="collection-count badge badge-numeric"
-          role="group"
-          aria-label={
-            available
-              ? `Collected current-owner approvals: ${included.length}; required: ${current.threshold}`
-              : `Saved approvals: ${combined.length}; current quorum unknown`
-          }
-          data-testid="approval-count"
-        >
-          {available ? `${included.length} / ${current.threshold}` : `${combined.length} saved`}
-        </span>
-      </div>
+    <section
+      className={`approval-collection panel${props.compact ? " approval-collection-compact" : ""}`}
+      aria-labelledby={props.compact ? undefined : "approval-collection-heading"}
+      aria-label={props.compact ? "Approval files and owners" : undefined}
+      aria-busy={busy}
+    >
+      {!props.compact && (
+        <div className="collection-heading">
+          <h2 id="approval-collection-heading">
+            {quorumCollected ? "Approval files" : "Collect approvals"}
+          </h2>
+          <span
+            className="collection-count badge badge-numeric"
+            role="group"
+            aria-label={
+              available
+                ? `Collected current-owner approvals: ${included.length}; required: ${current.threshold}`
+                : `Saved approvals: ${combined.length}; current quorum unknown`
+            }
+            data-testid="approval-count"
+          >
+            {available ? `${included.length} / ${current.threshold}` : `${combined.length} saved`}
+          </span>
+        </div>
+      )}
       {nonceRelation === "queued" && current && (
         <p className="collection-stale" data-testid="approval-queued">
           Queued nonce {proposal.transaction.nonce}; the Safe is currently at {current.nonce}.
@@ -315,11 +350,18 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           </ul>
         </div>
       )}
-      <p className="collection-context" data-testid="approval-snapshot">
-        {current
-          ? `Current owners checked at block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
-          : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
-      </p>
+      {(!props.compact || !current || !nonceCurrent) && (
+        <p className="collection-context" data-testid="approval-snapshot">
+          {current
+            ? `Current owners checked at block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
+            : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
+        </p>
+      )}
+      {busy && (
+        <p className="collection-context" role="status">
+          Processing approval files…
+        </p>
+      )}
       <details
         className="disclosure collection-manage"
         data-testid="collection-manage"
@@ -382,6 +424,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
             </ul>
           </details>
         )}
+        {props.compact && included.length === 0 && exportControls}
       </details>
       {error && (
         <p className="message error-message" role="alert" data-testid="approval-error">
@@ -393,32 +436,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           {message}
         </p>
       )}
-      <div className="collection-actions">
-        <button
-          className="button button-light"
-          data-testid="export-handoff"
-          type="button"
-          disabled={disabled || busy || !available || included.length === 0}
-          onClick={() => void exportApprovals("handoff")}
-        >
-          Download transaction
-          <Icon name="arrowDown" />
-        </button>
-        <button
-          className="text-button"
-          data-testid="export-signature"
-          type="button"
-          disabled={disabled || busy || !available || included.length === 0}
-          onClick={() => void exportApprovals("approvals")}
-        >
-          Approval files only
-          <Icon name="arrowDown" />
-        </button>
-        <p>
-          Includes this transaction and checked current-owner approvals. Download before leaving;
-          ownership can change.
-        </p>
-      </div>
+      {(!props.compact || included.length > 0) && exportControls}
       {combined.length > 0 && (
         <details className="disclosure collection-raw" data-testid="collection-raw">
           <summary>View collected signature data</summary>

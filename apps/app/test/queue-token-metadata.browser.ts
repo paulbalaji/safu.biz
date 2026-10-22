@@ -162,6 +162,7 @@ assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const reports: unknown[] = [];
 const importedReviewStages: unknown[] = [];
+const importedReviewHoverStates: unknown[] = [];
 const transferVectorReports: unknown[] = [];
 const errors: string[] = [];
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
@@ -1505,6 +1506,95 @@ async function runQueueCampaign() {
                       await page.keyboard.press("Enter");
                       assert.equal(await decoding.getAttribute("open"), null);
                     }
+                    const transactionDataSummary = transactionData.locator(":scope > summary");
+                    const measureDisclosure = () =>
+                      transactionDataSummary.evaluate((node) => {
+                        const style = getComputedStyle(node);
+                        const rect = node.getBoundingClientRect();
+                        return {
+                          background: style.backgroundColor,
+                          outline: {
+                            width: style.outlineWidth,
+                            style: style.outlineStyle,
+                            color: style.outlineColor,
+                            offset: style.outlineOffset,
+                          },
+                          border: [
+                            style.borderTopWidth,
+                            style.borderRightWidth,
+                            style.borderBottomWidth,
+                            style.borderLeftWidth,
+                          ],
+                          focused: node === document.activeElement,
+                          focusVisible: node.matches(":focus-visible"),
+                          hovered: node.matches(":hover"),
+                          x: rect.x,
+                          width: rect.width,
+                          height: rect.height,
+                        };
+                      });
+                    const refreshAccount = review.getByRole("button", {
+                      name: "Refresh account check",
+                      exact: true,
+                    });
+                    await refreshAccount.focus();
+                    await page.mouse.move(0, 0);
+                    assert.equal(await transactionData.getAttribute("open"), null);
+                    const neutral = await measureDisclosure();
+                    await transactionDataSummary.hover();
+                    const hovered = await measureDisclosure();
+                    assert.equal(hovered.hovered, true);
+                    assert.equal(hovered.focusVisible, false);
+                    assert.equal(hovered.outline.width, "1px");
+                    assert.equal(hovered.outline.style, "solid");
+                    assert.notEqual(hovered.outline.color, "rgba(0, 0, 0, 0)");
+                    assert.equal(hovered.outline.offset, "-1px");
+                    await page.keyboard.press(
+                      engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+                    );
+                    const focused = await measureDisclosure();
+                    assert.equal(focused.focused, true);
+                    assert.equal(focused.focusVisible, true);
+                    assert.equal(focused.outline.width, "2px");
+                    assert.equal(focused.outline.style, "solid");
+                    assert.equal(focused.outline.offset, "2px");
+                    await page.keyboard.press("Enter");
+                    assert.equal(await transactionData.getAttribute("open"), "");
+                    assert.equal(await transactionData.getByTestId("review-to").isVisible(), true);
+                    const opened = await measureDisclosure();
+                    await page.keyboard.press("Enter");
+                    assert.equal(await transactionData.getAttribute("open"), null);
+                    const closed = await measureDisclosure();
+                    for (const state of [hovered, focused, opened, closed]) {
+                      assert.equal(state.background, neutral.background);
+                      assert.deepEqual(state.border, neutral.border);
+                      assert.ok(Math.abs(state.x - neutral.x) <= 0.5);
+                      assert.ok(Math.abs(state.width - neutral.width) <= 0.5);
+                      assert.ok(Math.abs(state.height - neutral.height) <= 0.5);
+                    }
+                    assert.equal(opened.focused && closed.focused, true);
+                    assert.equal(opened.focusVisible && closed.focusVisible, true);
+                    assert.equal(opened.outline.width, "2px");
+                    assert.equal(closed.outline.width, "2px");
+                    assert.deepEqual(ledger, metadataLedger);
+                    assert.equal(reviewReads.length, 2);
+                    assert.deepEqual(reviewWalletCalls, []);
+                    assert.equal(JSON.stringify(initialProposal), originalProposal);
+                    assert.equal(
+                      await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                      sourceBefore,
+                    );
+                    importedReviewHoverStates.push({
+                      engine,
+                      width: reviewWidth,
+                      theme,
+                      neutral,
+                      hovered,
+                      focused,
+                      opened,
+                      closed,
+                    });
+                    await page.mouse.move(0, 0);
                     presentationStates.push({ width: reviewWidth, theme, overflow });
                   });
                 });
@@ -1524,12 +1614,21 @@ async function runQueueCampaign() {
 try {
   if (transferVectors) await runTransferVectors();
   else await runQueueCampaign();
+  assert.equal(importedReviewHoverStates.length, transferVectors ? 0 : 8);
   assert.deepEqual(errors, []);
 } finally {
   await writeFile(
     resolve(output, "report.json"),
     JSON.stringify(
-      { baseline, transferVectors, errors, reports, importedReviewStages, transferVectorReports },
+      {
+        baseline,
+        transferVectors,
+        errors,
+        reports,
+        importedReviewStages,
+        importedReviewHoverStates,
+        transferVectorReports,
+      },
       null,
       2,
     ),

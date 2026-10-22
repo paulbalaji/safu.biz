@@ -46,26 +46,6 @@
 .review-page > .review-identity > .review-safe-address-disclosure {
   display: none;
 }
-.review-page > .review-identity .approval-rule {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-  margin-left: auto;
-  max-width: none;
-  border: 0;
-  padding: 0;
-}
-.review-page > .review-identity .approval-rule > span {
-  flex-shrink: 0;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-}
-.review-page > .review-identity .approval-rule > p {
-  display: inline;
-  margin: 0;
-  font-size: var(--text-xs);
-}
 .review-page .review-grid {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
   grid-template-areas: "meaning actions" "secondary actions" "preview actions";
@@ -139,20 +119,20 @@
 .review-page .review-actions > .transaction-timeline {
   padding: var(--space-4);
 }
-.review-page .transaction-timeline > .review-approval-status {
+.review-page .review-approvals > .review-approval-status {
   margin-top: 2px;
 }
-.review-page .transaction-timeline > .execution-actions {
+.review-page .review-approvals > .execution-actions {
   margin-top: var(--space-3);
   padding: var(--space-3) 0 0;
   border: 0;
   border-radius: 0;
   background: transparent;
 }
-.review-page .transaction-timeline > .owner-approval-disclosure {
+.review-page .review-approvals > .owner-approval-disclosure {
   margin-top: var(--space-3);
 }
-.review-page .transaction-timeline > .owner-approval-disclosure > .owner-approval {
+.review-page .review-approvals > .owner-approval-disclosure > .owner-approval {
   padding: var(--space-3) 0 0;
   border: 0;
 }
@@ -199,6 +179,13 @@
   min-height: var(--target);
   padding: var(--space-2) var(--space-4);
 }
+.review-page .review-transaction-data > summary:hover {
+  background: transparent;
+}
+.review-page .review-transaction-data > summary:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-focus-hover);
+  outline-offset: -1px;
+}
 @media (max-width: 1049px) {
   .review-page .review-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -213,13 +200,6 @@
   .review-page > .review-identity > .review-safe-address {
     order: 1;
     flex-basis: 100%;
-  }
-  .review-page > .review-identity .approval-rule {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-  .review-page > .review-identity .approval-rule > p {
-    white-space: nowrap;
   }
 }
 @media (max-width: 600px) {
@@ -284,16 +264,37 @@
   .review-page > .review-identity > .review-safe-address-disclosure[open] > summary > .ui-icon {
     transform: rotate(180deg);
   }
-  .review-page > .review-identity .approval-rule {
-    flex: none;
-    margin-left: auto;
-    white-space: nowrap;
-  }
-  .review-page > .review-identity .approval-rule > p {
-    display: none;
-  }
   .review-page .review-main > .transaction-explanation,
   .review-page .review-main .exact-fields {
     padding: var(--space-3);
   }
+}
+
+.review-page .review-approvals {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+}
+.review-approvals-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.review-approvals-heading h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+.review-approvals > .review-approval-status {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+.review-page .review-actions > .approval-collection-compact,
+.review-page .review-secondary > .execution-actions-deferred {
+  padding: 0;
 }

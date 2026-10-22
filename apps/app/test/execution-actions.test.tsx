@@ -161,3 +161,65 @@ describe("deferred execution disclosure", () => {
     expect(markup.indexOf('data-testid="execution-connect-wallet"')).toBeGreaterThan(details);
   });
 });
+
+describe("compact Review execution hierarchy", () => {
+  it("defers idle execution furniture while keeping the actual controls mounted", () => {
+    const markup = render({
+      compact: true,
+      deferred: true,
+      disabledReason: "Collect the current owner quorum before simulating execution.",
+    });
+    const details = markup.indexOf('data-testid="execution-details"');
+
+    expect(markup).toContain("execution-actions-deferred");
+    expect(markup).toContain("Execution after owner approvals");
+    expect(markup).toContain("Owner approvals and transaction submission are separate actions.");
+    expect(markup.indexOf("Collect the current owner quorum")).toBeGreaterThan(details);
+    expect(markup).toContain('data-testid="simulate-execution"');
+    expect(markup).toContain('data-testid="execute-transaction"');
+    expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
+  });
+
+  it.each([
+    ["policy refusal", { disabledReason: "This transaction cannot be executed by this browser." }],
+    [
+      "unknown inspection",
+      { disabledReason: "Refresh the account check before simulating execution." },
+    ],
+    [
+      "consumed nonce",
+      { disabledReason: "Safe nonce 7 has been consumed. This proposal cannot execute." },
+    ],
+  ])("keeps an explicitly nondeferred %s visible", (_state, overrides) => {
+    const markup = render({ compact: true, deferred: false, ...overrides });
+    const details = markup.indexOf('data-testid="execution-details"');
+
+    expect(markup).not.toContain("execution-actions-deferred");
+    expect(markup.indexOf(overrides.disabledReason)).toBeLessThan(details);
+    expect(markup).toMatch(/<details[^>]*\bopen(?:[ =>])/);
+  });
+
+  it.each([
+    ["checking", { phase: "checking" as const }],
+    ["wallet pending", { phase: "waiting-wallet" as const }],
+    ["checked", { phase: "checked" as const, canExecute: true }],
+    ["error", { error: "Execution check failed." }],
+    [
+      "result",
+      {
+        simulation: {
+          blockNumber: "123",
+          blockHash: `0x${"11".repeat(32)}`,
+          gas: "300000",
+          gasPrice: "1",
+          sender: "0x1111111111111111111111111111111111111111",
+        },
+      },
+    ],
+  ])("forces compact %s evidence open", (_state, overrides) => {
+    const markup = render({ compact: true, deferred: true, ...overrides });
+
+    expect(markup).not.toContain("execution-actions-deferred");
+    expect(markup).toMatch(/<details[^>]*\bopen(?:[ =>])/);
+  });
+});

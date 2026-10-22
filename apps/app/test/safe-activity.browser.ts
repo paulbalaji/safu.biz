@@ -1365,14 +1365,21 @@ async function review(page: Page) {
     ["2026-10-16T01:00:00Z", "2026-10-16T01:00:01.000Z", "2026-10-16T01:00:02.000Z"],
   );
   assert.equal(await timeline.getByText("Approval reported", { exact: true }).count(), 0);
-  assert.equal(await timeline.getByTestId("execution-actions").count(), 1);
+  assert.equal(await page.locator(".review-approvals").getByTestId("execution-actions").count(), 1);
+  assert.equal(await timeline.getByTestId("execution-actions").count(), 0);
   assert.equal(await timeline.getByTestId("owner-approval").count(), 0);
-  assert.match(await timeline.getByTestId("review-approval-status").innerText(), /block 123/);
   assert.match(
-    await timeline.getByTestId("review-approval-status").innerText(),
+    await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
+    /block 123/,
+  );
+  assert.match(
+    await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
     /current threshold is reached/,
   );
-  assert.doesNotMatch(await timeline.getByTestId("review-approval-status").innerText(), /2 \/ 2/);
+  assert.doesNotMatch(
+    await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
+    /2 \/ 2/,
+  );
   assert.equal(
     await timeline.getByTitle(alice.address, { exact: true }).count(),
     2,
@@ -2607,10 +2614,17 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
             );
             assert.equal(await page.getByTestId("approval-queued").count(), 1);
             assert.match(
-              await timeline.getByTestId("review-approval-status").innerText(),
+              await page
+                .locator(".review-approvals")
+                .getByTestId("review-approval-status")
+                .innerText(),
               /is queued behind current Safe nonce/,
             );
-            assert.equal(await timeline.getByTestId("owner-approval").count(), 1);
+            assert.equal(
+              await page.locator(".review-approvals").getByTestId("owner-approval").count(),
+              1,
+            );
+            assert.equal(await timeline.getByTestId("owner-approval").count(), 0);
             assert.equal(await timeline.getByTestId("execution-actions").count(), 0);
           }
           await revealExactTransactionFields(page);
@@ -2737,10 +2751,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       assert.equal(await page.getByText(/Custom gas or refund settings/).isVisible(), true);
       assert.equal(await page.getByTestId("submitted-transaction").count(), 0);
       assert.equal(await page.getByTestId("export-signature").isVisible(), true);
-      assert.equal(
-        await page.getByRole("heading", { name: "Approval files", exact: true }).count(),
-        1,
-      );
+      assert.equal(await page.getByRole("heading", { name: "Approvals", exact: true }).count(), 1);
       assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
       assert.equal(await page.getByTestId("execution-connect-wallet").isVisible(), true);
       assert.equal(
@@ -2752,21 +2763,44 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           .isVisible(),
         true,
       );
-      // The secondary region follows the primary rail in DOM/tab order at either width.
+      // File tools stay beside the decision, before mounted historical evidence.
       const secondary = page.getByTestId("review-secondary");
-      assert.equal(await secondary.locator(".approval-collection").count(), 1);
-      await secondary.getByTestId("export-handoff").focus();
+      const approvalFiles = page.getByTestId("review-actions").locator(".approval-collection");
+      assert.equal(await approvalFiles.count(), 1);
+      assert.equal(await secondary.locator(".approval-collection").count(), 0);
+      await approvalFiles.getByTestId("export-handoff").focus();
       await page.keyboard.press(forwardTab);
       assert.equal(
-        await secondary
+        await approvalFiles
           .getByTestId("export-signature")
           .evaluate((node) => node === document.activeElement),
         true,
       );
       await page.keyboard.press(forwardTab);
       assert.equal(
-        await secondary
+        await approvalFiles
           .locator(".collection-raw > summary")
+          .evaluate((node) => node === document.activeElement),
+        true,
+      );
+      const auditTriggers = await page
+        .getByTestId("transaction-timeline")
+        .locator(".transaction-timeline-actor > summary")
+        .all();
+      assert.equal(
+        auditTriggers.length,
+        3,
+        "Creator and both checked signatures keep their own accessible identities",
+      );
+      await serial(auditTriggers, async (trigger) => {
+        await page.keyboard.press(forwardTab);
+        assert.equal(await trigger.evaluate((node) => node === document.activeElement), true);
+      });
+      await page.keyboard.press(forwardTab);
+      assert.equal(
+        await page
+          .getByTestId("owner-approval-disclosure")
+          .locator(":scope > summary")
           .evaluate((node) => node === document.activeElement),
         true,
       );
@@ -2808,7 +2842,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         const secondaryRegion = document.querySelector("[data-testid=review-secondary]");
         const collection = document.querySelector(".approval-collection");
         const download = document.querySelector("[data-testid=export-handoff]");
-        const snapshot = document.querySelector("[data-testid=approval-snapshot]");
+        const decision = document.querySelector(".review-approvals");
         const rail = document.querySelector("[data-testid=review-actions]");
         if (
           !status ||
@@ -2820,7 +2854,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           !secondaryRegion ||
           !collection ||
           !download ||
-          !snapshot ||
+          !decision ||
           !rail
         )
           throw new Error("Missing review regions");
@@ -2829,6 +2863,14 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           actionY: actions.getBoundingClientRect().top + scrollY,
           primaryY: primary.getBoundingClientRect().top + scrollY,
           timelineY: timeline.getBoundingClientRect().top + scrollY,
+          decisionY: decision.getBoundingClientRect().top + scrollY,
+          decisionContainsAction: decision.contains(actions),
+          decisionBeforeFiles: Boolean(
+            decision.compareDocumentPosition(collection) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+          filesBeforeAudit: Boolean(
+            collection.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
           publicationY: publication.getBoundingClientRect().top + scrollY,
           statusBeforeAction: Boolean(
             status.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -2843,28 +2885,32 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           meaningX: meaning.getBoundingClientRect().left,
           railWidth: rail.getBoundingClientRect().width,
           railBottom: rail.getBoundingClientRect().bottom + scrollY,
-          secondaryContainsFilesAndSharing:
-            secondaryRegion.contains(collection) && secondaryRegion.contains(publication),
+          railContainsFilesAndAudit: rail.contains(collection) && rail.contains(timeline),
+          secondaryContainsSharing: secondaryRegion.contains(publication),
           railBeforeSecondary: Boolean(
             rail.compareDocumentPosition(secondaryRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
           ),
           downloadHeight: download.getBoundingClientRect().height,
-          snapshotFontSize: Number.parseFloat(getComputedStyle(snapshot).fontSize),
+          approvalStatusFontSize: Number.parseFloat(getComputedStyle(status).fontSize),
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       });
       assert.equal(geometry.overflow, false);
       assert.equal(geometry.statusBeforeAction, true);
       assert.equal(geometry.actionBeforePublication, true);
-      assert.equal(geometry.timelineContainsAction, true);
-      assert.equal(geometry.secondaryContainsFilesAndSharing, true);
+      assert.equal(geometry.decisionContainsAction, true);
+      assert.equal(geometry.timelineContainsAction, false);
+      assert.equal(geometry.decisionBeforeFiles, true);
+      assert.equal(geometry.filesBeforeAudit, true);
+      assert.equal(geometry.railContainsFilesAndAudit, true);
+      assert.equal(geometry.secondaryContainsSharing, true);
       assert.equal(geometry.railBeforeSecondary, true);
       assert.ok(geometry.downloadHeight >= 44, "Primary export retains a touch-sized target");
-      assert.ok(geometry.snapshotFontSize >= 12, "Ownership context remains readable");
+      assert.ok(geometry.approvalStatusFontSize >= 12, "Ownership context remains readable");
       if (width === 1280) {
         assert.ok(
           geometry.secondaryWidth > geometry.railWidth,
-          "Files and sharing use the wider column",
+          "Auxiliary sharing uses the wider column",
         );
         assert.ok(
           Math.abs(geometry.secondaryX - geometry.meaningX) <= 2,
@@ -2881,16 +2927,16 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         "The primary Safe action precedes auxiliary onchain publication",
       );
       assert.ok(
-        geometry.timelineY < geometry.actionY,
-        "Audit and readiness precede the primary action in one panel",
+        geometry.actionY < geometry.timelineY,
+        "The current approval decision precedes the historical audit",
       );
       assert.ok(
-        geometry.timelineY <= (width === 390 ? 900 : 470),
-        `Audit begins next to the reviewed transaction before secondary controls: ${JSON.stringify({ width, timelineY: geometry.timelineY, primaryY: geometry.primaryY })}`,
+        geometry.decisionY <= (width === 390 ? 900 : 470),
+        `The approval decision begins next to the reviewed transaction before secondary controls: ${JSON.stringify({ width, decisionY: geometry.decisionY, primaryY: geometry.primaryY })}`,
       );
       assert.ok(
         geometry.primaryY <= (width === 390 ? 1325 : 900),
-        "The primary action remains close to the audit evidence",
+        "The primary action remains close to the reviewed transaction",
       );
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
@@ -2929,20 +2975,22 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       assert.equal(await roster.getAttribute("open"), "");
       await page.getByTestId("remove-approval").last().click();
       await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
-      assert.equal(
-        await page.getByRole("heading", { name: "Collect approvals", exact: true }).count(),
-        1,
-      );
+      assert.equal(await page.getByRole("heading", { name: "Approvals", exact: true }).count(), 1);
       assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
       assert.equal(
-        await page.getByTestId("execution-actions").locator(".execution-refusal").isVisible(),
+        await page.getByTestId("execution-actions").locator(".execution-refusal").count(),
+        1,
+        "Incomplete approvals keep the exact deferred condition mounted without a duplicate idle status",
+      );
+      assert.equal(await page.getByTestId("review-approval-status").isVisible(), true);
+      assert.equal(
+        await page.getByRole("heading", { name: "Approvals", exact: true }).isVisible(),
         true,
-        "Incomplete approvals keep the execution blocker visible without a duplicate idle status",
       );
       assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
       assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
       assert.equal(
-        await page.getByTestId("transaction-timeline").getByTestId("owner-approval").count(),
+        await page.locator(".review-approvals").getByTestId("owner-approval").count(),
         1,
       );
       assert.equal(
@@ -2961,13 +3009,10 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         buffer: Buffer.from(JSON.stringify(signatures)),
       });
       await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
-      assert.equal(
-        await page.getByRole("heading", { name: "Approval files", exact: true }).count(),
-        1,
-      );
+      assert.equal(await page.getByRole("heading", { name: "Approvals", exact: true }).count(), 1);
       assert.equal(await page.getByTestId("automatic-execution-status").count(), 0);
       assert.equal(
-        await page.getByTestId("transaction-timeline").getByTestId("execution-actions").count(),
+        await page.locator(".review-approvals").getByTestId("execution-actions").count(),
         1,
       );
       assert.equal(

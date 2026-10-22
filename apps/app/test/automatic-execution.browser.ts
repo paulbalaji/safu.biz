@@ -528,6 +528,42 @@ async function ready(f: Awaited<ReturnType<typeof start>>) {
     false,
   );
 }
+async function toggleApprovalTools(f: Awaited<ReturnType<typeof start>>) {
+  await exact(f.page);
+  const manage = f.page.getByTestId("collection-manage");
+  const summary = manage.locator(":scope > summary");
+  const wasOpen = (await manage.getAttribute("open")) !== null;
+  const input = f.page.getByTestId("approval-files");
+  const inputNode = await input.elementHandle();
+  assert.ok(inputNode);
+  const roster = f.page.getByTestId("owner-checklist");
+  const rosterOpen = await roster.getAttribute("open");
+  const snapshot = async () => ({
+    requests: f.requests.length,
+    wallet: JSON.stringify(f.calls),
+    hash: await f.page.getByTestId("proposal-hash").textContent(),
+    count: await f.page.getByTestId("approval-count").textContent(),
+    approvals: await f.page.getByTestId("signature-output").inputValue(),
+    disabled: await input.isDisabled(),
+    storage: await f.page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort())),
+  });
+  const before = await snapshot();
+  await [!wasOpen, wasOpen].reduce<Promise<void>>(async (previous, opened) => {
+    await previous;
+    await summary.focus();
+    await summary.press("Enter");
+    assert.equal(await manage.getAttribute("open"), opened ? "" : null);
+    assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+    assert.equal(await inputNode.evaluate((node) => node.isConnected), true);
+    assert.equal(await roster.getAttribute("open"), rosterOpen);
+    await exact(f.page);
+    assert.deepEqual(
+      await snapshot(),
+      before,
+      "File-tool toggles preserve the held operation, exact data and transport ledgers",
+    );
+  }, Promise.resolve());
+}
 async function exact(page: Page) {
   await revealExactTransactionFields(page);
   assert.equal(
@@ -654,8 +690,8 @@ try {
                 const payerWarning = deferredPanel.getByTestId("execution-payer-role");
                 assert.equal(
                   await exactRefusal.locator("xpath=ancestor::details").count(),
-                  0,
-                  "The exact below-quorum refusal stays outside the collapsed disclosure",
+                  1,
+                  "The ordinary below-quorum condition remains mounted in quiet execution controls",
                 );
                 assert.equal(
                   await payerWarning.locator("xpath=ancestor::details").count(),
@@ -665,6 +701,19 @@ try {
                 assert.equal(
                   await deferredDetails.evaluate((node) => (node as HTMLDetailsElement).open),
                   false,
+                );
+                assert.equal(await exactRefusal.isVisible(), false);
+                assert.equal(
+                  await f.page.getByRole("heading", { name: "Approvals", exact: true }).count(),
+                  1,
+                );
+                assert.equal(
+                  (await f.page.getByTestId("approval-count").textContent())?.trim(),
+                  "1 / 2",
+                );
+                assert.match(
+                  (await f.page.getByTestId("review-approval-status").textContent()) ?? "",
+                  /1 more current-owner approval/,
                 );
                 const requestCount = f.requests.length;
                 const walletCount = f.calls.length;
@@ -683,6 +732,7 @@ try {
                   true,
                   "The native disclosure opens from the keyboard",
                 );
+                assert.equal(await exactRefusal.isVisible(), true);
                 assert.equal(
                   await deferredSummary.evaluate((node) => node === document.activeElement),
                   true,
@@ -745,6 +795,8 @@ try {
                   true,
                   "The automatic check does not move disclosure focus",
                 );
+                await toggleApprovalTools(f);
+                await readySummary.focus();
 
                 f.setMode("refuse");
                 f.releaseSimulation();
@@ -766,6 +818,8 @@ try {
                   true,
                   "A failed check does not move focus to the document body",
                 );
+                await toggleApprovalTools(f);
+                await readySummary.focus();
 
                 f.setMode("good");
                 await readyPanel.getByTestId("simulate-execution").click();
@@ -796,6 +850,8 @@ try {
                   0,
                   "The checked status remains visible outside the disclosure",
                 );
+                await toggleApprovalTools(f);
+                await readySummary.focus();
 
                 f.holdWallet();
                 await readyPanel.getByTestId("execute-transaction").click();
@@ -830,6 +886,8 @@ try {
                   0,
                   "The wallet-waiting status remains visible outside the disclosure",
                 );
+                await toggleApprovalTools(f);
+                await readySummary.focus();
                 f.releaseSend();
                 await pump(
                   f.page,

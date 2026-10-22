@@ -294,3 +294,57 @@ describe("approval file presentation", () => {
     expect(rawDisclosure).not.toMatch(/\bopen=/);
   });
 });
+
+describe("compact Review approval tools", () => {
+  it("keeps empty file actions mounted inside management without a second quorum summary", () => {
+    const markup = render({ inspection: snapshot, compact: true });
+    const manage = markup.indexOf('data-testid="collection-manage"');
+    const rosterEnd = markup.indexOf("</details>", markup.indexOf('data-testid="owner-checklist"'));
+    const end = markup.indexOf("</details>", rosterEnd + "</details>".length);
+
+    expect(markup).toContain('aria-label="Approval files and owners"');
+    expect(markup).not.toContain('data-testid="approval-count"');
+    expect(markup).not.toContain('data-testid="approval-snapshot"');
+    expect(markup).not.toContain('id="approval-collection-heading"');
+    expect(markup).not.toMatch(/data-testid="collection-manage"[^>]*open=/);
+    expect(markup.indexOf('data-testid="approval-files"')).toBeGreaterThan(manage);
+    expect(markup.indexOf('data-testid="export-handoff"')).toBeGreaterThan(manage);
+    expect(markup.indexOf('data-testid="export-handoff"')).toBeLessThan(end);
+    expect(markup).toContain('data-testid="export-handoff" type="button" disabled=""');
+    expect(markup).toContain('data-testid="owner-checklist"');
+  });
+
+  it.each([false, true])(
+    "keeps collected exports discoverable when quorum reached=%s",
+    (reached) => {
+      const markup = render({
+        inspection: snapshot,
+        compact: true,
+        ownSignature: own,
+        entries: reached ? [peer] : [],
+      });
+      const rosterEnd = markup.indexOf(
+        "</details>",
+        markup.indexOf('data-testid="owner-checklist"'),
+      );
+      const managementEnd = markup.indexOf("</details>", rosterEnd + "</details>".length);
+
+      expect(markup.indexOf('data-testid="export-handoff"')).toBeGreaterThan(managementEnd);
+      expect(markup).not.toContain('data-testid="export-handoff" type="button" disabled=""');
+      expect(markup).toContain("Download before leaving");
+      expect(markup).toContain('data-testid="collection-raw"');
+      expect(markup).not.toContain('data-testid="approval-count"');
+    },
+  );
+
+  it("keeps unavailable ownership and retained exclusions visible ahead of optional controls", () => {
+    const markup = render({ compact: true, ownSignature: own, entries: [peer] });
+    const manage = markup.indexOf('data-testid="collection-manage"');
+
+    expect(markup.indexOf('data-testid="approval-snapshot"')).toBeLessThan(manage);
+    expect(markup.indexOf('data-testid="retained-approvals"')).toBeLessThan(manage);
+    expect(markup).toContain("current ownership and threshold are unknown");
+    expect(markup).toContain("Ownership unknown");
+    expect(markup).not.toContain("0 / 2");
+  });
+});

@@ -55,6 +55,7 @@ export function ExecutionActions({
     automatic &&
     (!deferred || material) &&
     (!needsWallet || checking || error !== undefined || executionChecked);
+  const quietDeferred = compact && deferred && !material && !busy;
   const mustOpen = !deferred || material;
   const [detailsOpen, setDetailsOpen] = useState(mustOpen);
 
@@ -64,12 +65,12 @@ export function ExecutionActions({
 
   return (
     <section
-      className={`execution-actions panel${compact ? " execution-actions-compact" : ""}`}
+      className={`execution-actions panel${compact ? " execution-actions-compact" : ""}${quietDeferred ? " execution-actions-deferred" : ""}`}
       data-testid="execution-actions"
       aria-labelledby="execution-heading"
       aria-busy={busy || checking || waiting}
     >
-      <div className="execution-heading">
+      <div className={`execution-heading${quietDeferred ? " sr-only" : ""}`}>
         <h2 id="execution-heading">Execute with collected approvals</h2>
         {!compact && (
           <span className="execution-step">
@@ -82,7 +83,7 @@ export function ExecutionActions({
           This wallet pays network fees. It does not need to be a Safe owner.
         </p>
       )}
-      {disabledReason && <p className="execution-refusal">{disabledReason}</p>}
+      {disabledReason && !quietDeferred && <p className="execution-refusal">{disabledReason}</p>}
       {showAutomaticStatus && (
         <p className="execution-description" role="status" data-testid="automatic-execution-status">
           {checking
@@ -112,11 +113,22 @@ export function ExecutionActions({
         }}
       >
         <summary data-testid="execution-details-summary">
-          {deferred && !material
-            ? "Available after the checks above pass."
-            : "Execution controls and checked conditions"}
+          {quietDeferred
+            ? "Execution after owner approvals"
+            : deferred && !material
+              ? "Available after the checks above pass."
+              : "Execution controls and checked conditions"}
         </summary>
         <div className="execution-details-body">
+          {quietDeferred && (
+            <>
+              <p className="execution-description">
+                Owner approvals and transaction submission are separate actions. Execution still
+                requires its own checks and wallet submission.
+              </p>
+              {disabledReason && <p className="execution-refusal">{disabledReason}</p>}
+            </>
+          )}
           {!automatic && (
             <p className="execution-description">
               Check the exact transaction before asking your wallet to submit it. Owner approvals
