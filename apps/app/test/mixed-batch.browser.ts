@@ -10,7 +10,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Browser, type BrowserContext, type Page } from "playwright";
+import {
+  chromium,
+  webkit,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Locator,
+} from "playwright";
 import { createProposal, parseProposal, normalizeContractAbi, type SafeProposal } from "@safu/core";
 import { NATIVE_BATCH_HELPER } from "@safu/core/native-batch";
 import { getAddress, numberToHex, zeroAddress, encodeFunctionData, parseAbi, type Hex } from "viem";
@@ -454,6 +461,79 @@ async function noOverflow(page: Page, name: string) {
   assert.ok(size.scroll <= size.width, `${name}: ${JSON.stringify(size)}`);
   await page.screenshot({ path: resolve(reportDirectory, `${name}.png`), fullPage: true });
 }
+async function borderFeedback(page: Page, control: Locator, stage: string, raw = false) {
+  const measure = () =>
+    control.evaluate((node) => {
+      const style = getComputedStyle(node),
+        box = node.getBoundingClientRect();
+      const parent = node.parentElement;
+      return {
+        x: box.x,
+        top: box.top - (parent?.getBoundingClientRect().top ?? 0),
+        width: box.width,
+        height: box.height,
+        radius: style.borderRadius,
+        background: style.backgroundColor,
+        border: style.borderColor,
+        borderWidth: style.borderWidth,
+        borderStyle: style.borderStyle,
+        outline: style.outlineWidth,
+        outlineStyle: style.outlineStyle,
+        outlineColor: style.outlineColor,
+        outlineOffset: style.outlineOffset,
+        focused: document.activeElement === node && node.matches(":focus-visible"),
+        open:
+          node instanceof HTMLButtonElement
+            ? node.getAttribute("aria-expanded") === "true"
+            : parent instanceof HTMLDetailsElement && parent.open,
+      };
+    });
+  await control.focus();
+  await page.keyboard.press("Tab");
+  await page.mouse.move(0, 0);
+  await frames(page);
+  const neutral = await measure();
+  assert.equal(neutral.open, false, `${stage}: starts closed`);
+  assert.ok(neutral.height >= 44);
+  assert.equal(neutral.radius, "4px");
+  await control.hover();
+  const hovered = await measure();
+  assert.equal(hovered.background, neutral.background, `${stage}: hover does not fill`);
+  if (raw) {
+    assert.notEqual(hovered.border, neutral.border, `${stage}: border feedback`);
+    assert.equal(hovered.borderWidth, "1px");
+    assert.equal(hovered.borderStyle, "solid");
+  } else {
+    assert.equal(hovered.background, "rgba(0, 0, 0, 0)");
+    assert.equal(hovered.outline, "1px");
+    assert.equal(hovered.outlineStyle, "solid");
+    assert.equal(hovered.outlineOffset, "-1px");
+    assert.notEqual(hovered.outlineColor, "rgba(0, 0, 0, 0)");
+  }
+  await page.keyboard.press("Shift+Tab");
+  const focused = await measure();
+  assert.equal(focused.focused, true, `${stage}: real keyboard focus returns to control`);
+  assert.equal(focused.outline, "2px");
+  assert.equal(focused.outlineStyle, "solid");
+  assert.equal(focused.outlineOffset, "2px");
+  assert.equal(focused.background, neutral.background);
+  await page.keyboard.press("Enter");
+  await frames(page);
+  const opened = await measure();
+  assert.equal(opened.open, true, `${stage}: native Enter opens`);
+  assert.equal(opened.focused, true);
+  await page.keyboard.press("Enter");
+  await frames(page);
+  const closed = await measure();
+  assert.equal(closed.open, false, `${stage}: native Enter closes`);
+  assert.equal(closed.focused, true);
+  for (const state of [hovered, focused, opened, closed]) {
+    for (const key of ["x", "top", "width", "height"] as const)
+      assert.ok(Math.abs(state[key] - neutral[key]) <= 1, `${stage}: stable ${key}`);
+  }
+  await page.mouse.move(0, 0);
+  return { stage, neutral, hovered, focused, opened, closed };
+}
 async function campaign(engine: string, width: number) {
   const name = `${engine}-${width}`,
     fixture = await start(name, width),
@@ -463,6 +543,7 @@ async function campaign(engine: string, width: number) {
     await openTransactionAction(page, "create-native-batch");
     const initial = api().length;
     const importPresentation: unknown[] = [];
+    const borderFeedbackStates: unknown[] = [];
     const importer = page.getByTestId("safe-builder-import");
     const tools = importer.getByTestId("safe-builder-import-tools");
     const summary = tools.locator(":scope > summary");
@@ -695,6 +776,15 @@ async function campaign(engine: string, width: number) {
     assert.equal(api().length, initial + 1, "Exactly one full proposal inspection");
     assert.equal(await page.getByTestId("native-batch-payment").count(), 8);
     assert.match(await page.getByTestId("batch-review-source").innerText(), /original actions/);
+    borderFeedbackStates.push(
+      await borderFeedback(
+        page,
+        page.locator(".batch-review-action > summary").nth(4),
+        "review-action-5",
+      ),
+    );
+    await exactReview(page, manualProposal());
+    assert.equal(api().length, initial + 1, "Action disclosure feedback adds no reads");
     const raw = page.locator(".batch-action-raw");
     await actions.reduce<Promise<void>>(async (previous, action, index) => {
       await previous;
@@ -714,6 +804,13 @@ async function campaign(engine: string, width: number) {
       }),
       ["12px", "0px", "0px"],
       "Saved decoded contact labels retain the shared compact styling",
+    );
+    borderFeedbackStates.push(
+      await borderFeedback(page, decodedRecipient.locator(":scope > summary"), "decoded-recipient"),
+    );
+    assert.equal(
+      (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      manualProposal().safeTxHash,
     );
     await decodedRecipient.locator(":scope > summary").focus();
     await page.keyboard.press("Enter");
@@ -735,6 +832,21 @@ async function campaign(engine: string, width: number) {
     );
     assert.equal(api().length, initial + 1, "Move/remove/duplicate are local");
     assert.equal(await page.getByTestId("transaction-review").count(), 0);
+    borderFeedbackStates.push(
+      await borderFeedback(
+        page,
+        page.locator(".batch-row-summary").first(),
+        "raw-action-editor",
+        true,
+      ),
+    );
+    assert.deepEqual(
+      await readRows(page),
+      changed,
+      "Raw feedback preserves draft identities/order/base units",
+    );
+    assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
+    assert.equal(api().length, initial + 1, "Raw feedback adds no reads");
     // One focused token editor; applying exact observed units starts no additional request.
     await page.getByTestId("batch-action-type").nth(1).selectOption("token");
     const firstToken = fixture.hold("/api/token");
@@ -1029,6 +1141,15 @@ async function campaign(engine: string, width: number) {
     assert.equal(await page.getByTestId("native-batch-review").count(), 0);
     assert.equal(await page.getByTestId("review-delegate-warning").count(), 0);
     const source = page.getByTestId("safe-builder-source");
+    borderFeedbackStates.push(
+      await borderFeedback(page, source.locator(":scope > summary"), "single-import-source"),
+    );
+    assert.equal(
+      (await page.getByTestId("proposal-hash").textContent())?.trim(),
+      singleProposal.safeTxHash,
+    );
+    assert.deepEqual(inspected.at(-1), singleProposal);
+    assert.equal(api().length, beforeSingle + 1, "Source feedback adds no reads");
     await source.locator(":scope > summary").click();
     assert.equal(await source.getByTestId("safe-builder-original").inputValue(), singleFile);
     await noOverflow(page, `${name}-single-import-review`);
@@ -1048,6 +1169,7 @@ async function campaign(engine: string, width: number) {
       name,
       width,
       importPresentation,
+      borderFeedbackStates,
       initialRequests: initial,
       fileRefusals: refused.length,
       importedActions: 8,
