@@ -2007,6 +2007,15 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
           await imports.locator(":scope > summary").focus();
           await page.keyboard.press("Enter");
           assert.equal(await imports.getAttribute("open"), "");
+          const sourceClearTarget = await sourcePanel
+            .getByTestId("clear-safe-activity")
+            .boundingBox();
+          assert.ok(sourceClearTarget);
+          measurements.push({ scenario: scenario.name, theme, sourceClearTarget });
+          assert.ok(
+            sourceClearTarget.width >= 44 && sourceClearTarget.height >= 44,
+            "Clear snapshot retains a 44 px target in both dimensions",
+          );
           await source.focus();
           await frames(page);
           await page.screenshot({
