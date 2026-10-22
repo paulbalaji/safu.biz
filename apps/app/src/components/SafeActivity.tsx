@@ -667,6 +667,9 @@ function ScopedSafeActivity({
       </div>
     </div>
   );
+  const queueCount = displayed.filter((item) =>
+    isActivePending(item, currentNonce, pendingHead),
+  ).length;
   return (
     <section
       className={`safe-activity${layout === "transactions" ? " safe-activity-transactions" : ""}`}
@@ -771,17 +774,9 @@ function ScopedSafeActivity({
                 }}
               >
                 {kind === "pending" ? "Queue" : "History"}
-                <span
-                  aria-label={`${displayed.filter((item) => item.page.kind === kind && (kind === "history" || isActivePending(item, currentNonce, pendingHead))).length} ${kind === "history" ? "retained multisig records" : "active imported proposals"}`}
-                >
-                  {
-                    displayed.filter(
-                      (item) =>
-                        item.page.kind === kind &&
-                        (kind === "history" || isActivePending(item, currentNonce, pendingHead)),
-                    ).length
-                  }
-                </span>
+                {kind === "pending" && (
+                  <span aria-label={`${queueCount} active imported proposals`}>{queueCount}</span>
+                )}
               </button>
             ))}
           </div>
@@ -1010,7 +1005,7 @@ function ScopedSafeActivity({
                       type="search"
                       value={historyQueryDraft}
                       maxLength={80}
-                      placeholder="#nonce, hash, address or contact"
+                      placeholder="Search History"
                       onChange={(event) => {
                         setHistoryQueryDraft(event.currentTarget.value);
                         setHistoryFilterError(undefined);

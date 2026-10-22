@@ -807,10 +807,7 @@ try {
         if (unified) {
           await waitForEvidence(0);
           assert.deepEqual(evidenceLedger, expectedEvidence);
-          assert.equal(
-            await page.getByTestId("activity-tab-history").locator("span").innerText(),
-            "3",
-          );
+          assert.equal(await page.getByTestId("activity-tab-history").innerText(), "History");
           await page.getByTestId("incoming-transfer-row").first().waitFor();
           const order = await page
             .locator(

@@ -4745,7 +4745,7 @@ export function App() {
                     <Icon name={section.icon} size={19} />
                     <span>{section.label}</span>
                     {section.id === "transactions" && importedPendingCount > 0 && (
-                      <small className="account-nav-count" title="Proposals pending when imported">
+                      <small className="account-nav-count" title="Queued transactions">
                         {importedPendingCount}
                       </small>
                     )}

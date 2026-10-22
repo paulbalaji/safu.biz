@@ -1752,6 +1752,7 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
       await call.locator(".safe-activity-kind").filter({ hasText: "claimRewards" }).waitFor();
       await waitForQuiet(page);
       mixedHistoryStage(scenario, "history-consumer-ready");
+      assert.equal(await page.getByTestId("activity-tab-history").innerText(), "History");
       const setup = ledger.filter((entry) => entry.scenario === scenario.name);
       assert.ok(
         setup.length <= 12,
