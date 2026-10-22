@@ -691,17 +691,18 @@ try {
           if (!image.complete || image.naturalWidth === 0 || image.naturalHeight === 0)
             throw new Error("The visible brand image did not decode");
         });
-        await Promise.all(
-          (await tab.locator('img[src="/logos/chains/ethereum.svg"]').all()).map((logo) =>
-            logo.evaluate(async (image) => {
+        await tab.locator('img[src="/logos/chains/ethereum.svg"]').evaluateAll(async (images) => {
+          if (images.length === 0) throw new Error("Missing rendered Ethereum logo");
+          await Promise.all(
+            images.map(async (image) => {
               if (!(image instanceof HTMLImageElement))
                 throw new Error("Unexpected native logo element");
               await image.decode();
               if (!image.complete || image.naturalWidth === 0 || image.naturalHeight === 0)
                 throw new Error("The rendered Ethereum logo did not decode");
             }),
-          ),
-        );
+          );
+        });
         await settle(tab);
         if (mode === "foreground" || mode === "dialog" || mode === "wallet-dialog") {
           if (mode === "dialog") await tab.getByTestId("new-transaction").click();
