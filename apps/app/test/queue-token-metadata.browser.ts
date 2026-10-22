@@ -711,8 +711,51 @@ try {
                 assert.equal(await units.getAttribute("open"), null);
                 assert.match(
                   await explanation.innerText(),
-                  /Token type and behavior are unverified/,
+                  /Token type, behavior and effects are unverified/,
                 );
+                const decoding = explanation.getByTestId("review-decoding-details");
+                const decodingSummary = decoding.locator(":scope > summary");
+                assert.equal(await decoding.count(), 1);
+                assert.equal(await decodingSummary.innerText(), "Decoding details");
+                assert.equal(await decoding.getAttribute("open"), null);
+                assert.equal(await decoding.getByRole("heading").first().isVisible(), false);
+                assert.deepEqual(
+                  await explanation
+                    .locator(":scope .function-lookup, :scope .contract-abi-lookup")
+                    .evaluateAll((elements) =>
+                      elements.map((element) => {
+                        const style = getComputedStyle(element);
+                        return {
+                          marginTop: style.marginTop,
+                          paddingTop: style.paddingTop,
+                          borderTopWidth: style.borderTopWidth,
+                        };
+                      }),
+                    ),
+                  Array.from({ length: 2 }, () => ({
+                    marginTop: "0px",
+                    paddingTop: "0px",
+                    borderTopWidth: "0px",
+                  })),
+                );
+                await decodingSummary.focus();
+                await page.keyboard.press("Enter");
+                assert.equal(await decoding.getAttribute("open"), "");
+                assert.deepEqual(await decoding.getByRole("heading").allTextContents(), [
+                  "Calldata interpretation",
+                  "Function decode options",
+                  "ABI decode options",
+                ]);
+                assert.equal(await decoding.getByTestId("lookup-function").isVisible(), true);
+                assert.equal(await decoding.getByTestId("lookup-contract-abi").isVisible(), true);
+                assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
+                await page.keyboard.press("Enter");
+                assert.equal(await decoding.getAttribute("open"), null);
+                assert.equal(await decoding.getByTestId("lookup-function").isVisible(), false);
+                assert.equal(await decoding.getByTestId("lookup-contract-abi").isVisible(), false);
+                assert.deepEqual(ledger, metadataLedger);
+                assert.equal(reviewReads.length, 2);
+                assert.deepEqual(reviewWalletCalls, []);
                 const transactionData = review.getByTestId("transaction-data-disclosure");
                 assert.equal(await transactionData.getAttribute("open"), null);
                 await transactionData.locator(":scope > summary").click();
@@ -796,6 +839,35 @@ try {
                       ),
                       fullPage: true,
                     });
+                    if (theme === "dark") {
+                      await decodingSummary.focus();
+                      await page.keyboard.press("Enter");
+                      assert.equal(await decoding.getAttribute("open"), "");
+                      assert.equal(await observedAmount.innerText(), "1.500001 UNIT");
+                      assert.equal(await rawUnits.isVisible(), false);
+                      assert.deepEqual(ledger, metadataLedger);
+                      assert.equal(reviewReads.length, 2);
+                      assert.deepEqual(reviewWalletCalls, []);
+                      assert.equal(
+                        await page.getByTestId("proposal-hash").innerText(),
+                        initialProposal.safeTxHash,
+                      );
+                      assert.equal(
+                        await page.evaluate(
+                          () => document.documentElement.scrollWidth > innerWidth + 1,
+                        ),
+                        false,
+                      );
+                      await page.screenshot({
+                        path: resolve(
+                          output,
+                          `${engine}-${reviewWidth}-${theme}-imported-review-decoding-open.png`,
+                        ),
+                        fullPage: true,
+                      });
+                      await page.keyboard.press("Enter");
+                      assert.equal(await decoding.getAttribute("open"), null);
+                    }
                     presentationStates.push({ width: reviewWidth, theme, overflow });
                   });
                 });

@@ -493,6 +493,16 @@ try {
   assert.match(await implementationResult().innerText(), /2 compatible ABI interpretations/);
   assert.match(await implementationResult().innerText(), /transfer\(address,uint256\)/);
   assert.match(await implementationResult().innerText(), /workMyDirefulOwner\(uint256,uint256\)/);
+  const decoding = page.getByTestId("review-decoding-details");
+  const requestsBeforeResultCollapse = requests.length;
+  await decoding.locator(":scope > summary").click();
+  assert.equal(await decoding.getAttribute("open"), null);
+  assert.equal(await implementationResult().isVisible(), true);
+  assert.equal(
+    await implementationResult().getByTestId("implementation-abi-candidate").first().isVisible(),
+    true,
+  );
+  assert.equal(requests.length, requestsBeforeResultCollapse);
   mode = "ordinary";
 
   // Both modes share one active action; cancellation never clears the other evidence.

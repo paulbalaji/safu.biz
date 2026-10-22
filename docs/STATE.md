@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #171](https://github.com/paulbalaji/safu.biz/pull/171), `6594cf609542ea74dad4bb39d820cfece2ac036b`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #171](https://github.com/paulbalaji/safu.biz/pull/171), source `6594cf609542ea74dad4bb39d820cfece2ac036b`, Worker `400fbfab-7e78-4cf0-b469-c11df7cd4344` at 100% traffic. |
+| Main      | [PR #173](https://github.com/paulbalaji/safu.biz/pull/173), `6a6521703f8f267de8a6797db1af9c94ab8cba06`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #172](https://github.com/paulbalaji/safu.biz/pull/172), source `f58b4f883502b70f747f05bb8fd760788f4f47b6`, Worker `9b7d0f82-5c90-49f4-9de8-733d20f2f7bb` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -64,6 +64,21 @@ actual bound loopback port instead of selecting and releasing a port before
 startup. Thirteen focused refusal/lifecycle tests and the original local native,
 mixed-batch and rollback fixture passed. At that merge its App, service, core and contract source
 matched the deployed PR #167 source; no production redeploy was required for PR #168.
+
+PR #172 preserves the full observed token quantity in expanded imported details
+and Review while retaining the compact list amount and exact base units. Its
+44-case browser campaign passed in Chromium and WebKit, with eight closed Review
+captures across desktop/narrow and dark/light states. Independent visual review
+covered those eight Review captures. The immutable App release repeated the 140
+static, three protected, two retained and four disabled-route readbacks above.
+Marketing remained unchanged.
+
+PR #173 changes only the API Kit qualification fixture and its documentation.
+It verifies that the unmodified pinned SDK receives a structured conflict for a
+different supported signature encoding from an already retained owner, performs
+no automatic retry, and accepts an explicit idempotent retry without extending
+expiry. The local opt-in fixture passed; all sixteen PR and exact-main checks
+passed. Product source matches deployed PR #172, so no redeploy was needed.
 
 ## Supported user flows
 

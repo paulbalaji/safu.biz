@@ -71,6 +71,21 @@ function heading(
   return { action: "Contract call" };
 }
 
+function recognizedRootTransfer(call: Call) {
+  const candidate = call.candidates[0];
+  return (
+    call.path.length === 0 &&
+    call.operation === 0 &&
+    call.status === "candidate" &&
+    call.selector !== null &&
+    call.children === undefined &&
+    call.candidates.length === 1 &&
+    candidate?.kind === "standard_candidate" &&
+    candidate.standard === "ERC-20" &&
+    candidate.signature === "transfer(address,uint256)"
+  );
+}
+
 function argumentLabel(argument: Argument, signature: string, index: number) {
   if (signature === "approve(address,uint256)")
     return index === 0 ? "Spender / approved address" : "Amount or token ID";
@@ -360,6 +375,8 @@ function CallDetails({
     commonArguments &&
     first.signature === "transfer(address,uint256)" &&
     call.operation === 0;
+  const knownTransfer = !activity && recognizedRootTransfer(call);
+  const groupedDecoding = knownTransfer && allowLookups;
   const argumentsBlock = commonArguments ? (
     <CandidateArguments
       candidate={first}
@@ -369,6 +386,53 @@ function CallDetails({
       prominentQuantity={transferLead}
     />
   ) : null;
+  const functionLookupProps = {
+    data: call.data,
+    chainId: explanation.chainId,
+    evidence:
+      nested && "kind" in nested
+        ? nested.kind === "directory"
+          ? nested.evidence
+          : nested.kind === "contract"
+            ? nested.directoryEvidence
+            : undefined
+        : undefined,
+  };
+  const abiLookupProps = {
+    chainId: explanation.chainId,
+    proposalHash: explanation.safeTxHash,
+    call,
+    allowImplementationLookup: call.path.length === 0 && call.operation === 0,
+    frozenEvidence: call.path.length === 0 ? frozenContractEvidence : undefined,
+    observedEvidence:
+      nested && "kind" in nested && nested.kind === "contract" ? nested.evidence : undefined,
+    automatic,
+    onEvidence:
+      call.path.length > 0 && onNestedContract
+        ? (evidence: ContractAbiEvidence | undefined) =>
+            onNestedContract(nestedCallEvidenceKey(explanation, call), evidence)
+        : undefined,
+  };
+  const interpretations = (
+    <ul>
+      {call.candidates.map((candidate) => (
+        <li
+          key={`${candidate.standard}:${candidate.signature}`}
+          data-testid="explanation-candidate"
+        >
+          <span>{candidate.standard} candidate</span>
+          <code>{candidate.signature}</code>
+          {!commonArguments && (
+            <CandidateArguments
+              candidate={candidate}
+              chainId={explanation.chainId}
+              discloseAddresses={activity}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
   const children = call.children !== undefined && (
     <ol className="explanation-calls" aria-label="Possible batch calls in order">
       {call.children.map((child, index) => (
@@ -415,7 +479,9 @@ function CallDetails({
         <p className="explanation-evidence">
           {call.candidates.some((candidate) => candidate.kind === "batch_candidate")
             ? "Matches a Safe MultiSend encoding. The target implementation is unverified."
-            : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}
+            : knownTransfer
+              ? "Possible ERC-20 call. Token type, behavior and effects are unverified."
+              : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}
         </p>
       )}
       {first?.signature === "setApprovalForAll(address,bool)" && (
@@ -430,7 +496,7 @@ function CallDetails({
             For ERC-20, this is the maximum allowance. For ERC-721, it is a token ID.
           </p>
         )}
-      {(call.candidates.length > 0 || activity) && (
+      {!groupedDecoding && (call.candidates.length > 0 || activity) && (
         <details
           className={`explanation-candidates${activity ? " explanation-decoding-information" : ""}`}
         >
@@ -450,24 +516,7 @@ function CallDetails({
               current approvals are unverified. Exact fields: Transaction data.
             </p>
           )}
-          <ul>
-            {call.candidates.map((candidate) => (
-              <li
-                key={`${candidate.standard}:${candidate.signature}`}
-                data-testid="explanation-candidate"
-              >
-                <span>{candidate.standard} candidate</span>
-                <code>{candidate.signature}</code>
-                {!commonArguments && (
-                  <CandidateArguments
-                    candidate={candidate}
-                    chainId={explanation.chainId}
-                    discloseAddresses={activity}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
+          {interpretations}
         </details>
       )}
       {issues.length > 0 && (
@@ -479,39 +528,52 @@ function CallDetails({
           ))}
         </ul>
       )}
-      {allowLookups && call.selector !== null && !automatic && (
+      {groupedDecoding && (
         <FunctionSignatureCandidates
           key={call.data}
-          data={call.data}
-          chainId={explanation.chainId}
-          evidence={
-            nested && "kind" in nested
-              ? nested.kind === "directory"
-                ? nested.evidence
-                : nested.kind === "contract"
-                  ? nested.directoryEvidence
-                  : undefined
-              : undefined
-          }
+          {...functionLookupProps}
+          render={({ options: functionOptions, status: functionStatus }) => (
+            <ContractAbiCandidates
+              {...abiLookupProps}
+              render={({ options: abiOptions, status: abiStatus, optionsSummary }) => (
+                <>
+                  <details
+                    className="disclosure explanation-decode-options"
+                    data-testid="review-decoding-details"
+                  >
+                    <summary ref={optionsSummary}>Decoding details</summary>
+                    <div className="explanation-decoding-details-body">
+                      <section className="explanation-candidates">
+                        <h3>Calldata interpretation</h3>
+                        {interpretations}
+                      </section>
+                      <section data-testid="function-decode-options">
+                        <h3>Function decode options</h3>
+                        {functionOptions}
+                      </section>
+                      <section data-testid="abi-decode-options">
+                        <h3>ABI decode options</h3>
+                        {abiOptions}
+                      </section>
+                    </div>
+                  </details>
+                  <div className="function-lookup" data-testid="function-lookup">
+                    {functionStatus}
+                  </div>
+                  <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
+                    {abiStatus}
+                  </div>
+                </>
+              )}
+            />
+          )}
         />
       )}
-      {allowLookups && call.selector !== null && (
-        <ContractAbiCandidates
-          chainId={explanation.chainId}
-          proposalHash={explanation.safeTxHash}
-          call={call}
-          allowImplementationLookup={call.path.length === 0 && call.operation === 0}
-          frozenEvidence={call.path.length === 0 ? frozenContractEvidence : undefined}
-          observedEvidence={
-            nested && "kind" in nested && nested.kind === "contract" ? nested.evidence : undefined
-          }
-          automatic={automatic}
-          onEvidence={
-            call.path.length > 0 && onNestedContract
-              ? (evidence) => onNestedContract(nestedCallEvidenceKey(explanation, call), evidence)
-              : undefined
-          }
-        />
+      {!groupedDecoding && allowLookups && call.selector !== null && !automatic && (
+        <FunctionSignatureCandidates key={call.data} {...functionLookupProps} />
+      )}
+      {!groupedDecoding && allowLookups && call.selector !== null && (
+        <ContractAbiCandidates {...abiLookupProps} />
       )}
       {activity && call.children !== undefined ? (
         <details className="explanation-encoded-calls" data-testid="explanation-encoded-calls">
@@ -598,7 +660,7 @@ export function TransactionExplanation({
         activity={activity}
         observedTokenAmount={observedTokenAmount}
       />
-      {!activity && (
+      {!activity && !recognizedRootTransfer(call) && (
         <p className="explanation-footnote">
           This explains the calldata, not an execution result. The exact signed fields follow below.
         </p>
