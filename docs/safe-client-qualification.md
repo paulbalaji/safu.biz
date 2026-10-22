@@ -1,8 +1,10 @@
 # Safe client qualification
 
-This 2026-10-21 qualification extends the default-off
-[owner-write profile](safe-transaction-service-compatibility.md), using Safu base
-`7b9336e7e4bcca34466586964ee6f1fe46803ac2`. It covers an unmodified public API
+This qualification records the 2026-10-21 consumer checks and the 2026-10-22
+confirmation-conflict extension of the default-off
+[owner-write profile](safe-transaction-service-compatibility.md). The original
+Safu base was `7b9336e7e4bcca34466586964ee6f1fe46803ac2`; the extension uses
+`f58b4f883502b70f747f05bb8fd760788f4f47b6`. It covers an unmodified public API
 Kit 4.2.0 distribution and synthetic REST contracts. Concrete external consumers
 were inspected read-only to identify requirements; their implementations, data,
 credentials and dependencies are not included or executed here. There is no
@@ -59,14 +61,17 @@ Null calldata is deliberately refused; no null-to-empty conversion is inferred.
 
 EOA typed signatures retain `v=27/28`; Safe personal-sign retains `v=31/32`.
 Successful confirmation returns the checked supplied signature, normalized only
-for hex case. Contract-owner, approved-hash and malformed encodings are refused.
+for hex case. A second valid signature from the same owner returns 409 without
+changing the retained canonical record or expiry. An explicit retry of the
+retained signature returns 201 and preserves that record and expiry.
+Contract-owner, approved-hash and malformed encodings are refused.
 There is no signing-method fallback or server authority. Current membership,
 nonce, canonical hash and all transaction fields remain shared-core checks.
 
 Errors are `{ code, detail }` for this profile, with fixed redacted descriptions,
 `Cache-Control: no-store` and no write redirect. The SDK's actual `HttpError`
 retains `statusCode`, structured `data.code`, and the `detail` message for tested
-400/404/501 responses. Native errors retain their own envelope. Existing tests
+400/404/409/501 responses. Native errors retain their own envelope. Existing tests
 separately cover 401/403/405/422/429, unavailable dependencies and uncertain
 committed responses. A POST 5xx is potentially committed; exact retry does not
 renew identity or expiry. No automatic fallback or retry is added here.
@@ -90,7 +95,8 @@ SQLite, local development owners and synthetic inspection. It opens no listener
 and makes no network requests. No SDK dependency or manifest was added to Safu.
 
 After building core, with an isolated pinned installation at `API_KIT_ROOT` and
-a new absolute report path outside the repository:
+a new absolute report path outside the repository, run this opt-in local
+qualification; the SDK fixture is not part of default CI execution:
 
 ```sh
 pnpm --filter @safu/core build
@@ -100,16 +106,23 @@ SAFU_NATIVE_COORDINATION_API_KIT_DIR="$API_KIT_ROOT" \
 pnpm --filter @safu/service exec vitest run test/native-coordination-http.test.ts
 ```
 
-The expanded SDK fixture passed 27 injected requests within a 32-request,
-20-second budget, with five synthetic inspections and zero network calls. It
-checked exact proposal fields, both operations, two owner confirmations,
+The current expanded SDK fixture passed 31 injected requests within the unchanged
+32-request, 20-second budget, with seven synthetic inspections and zero network
+calls. All original 27-request, five-inspection assertions run first. They check
+exact proposal fields, both operations, two owner confirmations,
 restart persistence, native metadata-only reads, pending query serialization,
 SDK structured errors and unsupported metadata/delegate/estimation/history reads.
-Origin, null data and unsafe nonce refusals did not inspect. The 38 HTTP tests
-passed, including three new consumer-contract cases; the combined native
-HTTP/store/limits run passed all 55 tests. Service and dependency builds and the
-full format/lint/type/quality checks passed against the original merge base,
-without changing baselines or production code.
+Origin, null data and unsafe nonce refusals did not inspect. The four appended
+calls prove a structured SDK 409 for a different valid same-owner signature,
+unchanged retained record and nonrenewed expiry, then an explicit retained-byte
+retry with actual HTTP 201 and the same unchanged record. The captured requests
+also prove there is no automatic retry after the conflict.
+
+The 2026-10-22 focused run passed 49 tests: 38 HTTP and 11 store tests. Required
+format/lint/type/quality checks and the full eight-task build also passed without
+changing baselines or production code. The earlier 2026-10-21 qualification
+separately passed 38 HTTP tests, including three consumer-contract cases, and 55
+combined HTTP/store/limits tests. The limits suite was not rerun for this extension.
 
 This new result is SDK serialization/controller/SQLite evidence. The earlier
 normal Node transport against actual Worker HTTP remains separately recorded in
