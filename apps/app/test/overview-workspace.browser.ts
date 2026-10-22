@@ -2058,7 +2058,9 @@ try {
     [],
     "Review identity and New reserve disjoint hit targets at every width",
   );
-  console.log(JSON.stringify(evidence, null, 2));
+  console.log(
+    JSON.stringify({ report: resolve(output, "results.json"), records: evidence.length }),
+  );
 } catch (failure) {
   fixtureFailed = true;
   fixtureFailure = failure;
