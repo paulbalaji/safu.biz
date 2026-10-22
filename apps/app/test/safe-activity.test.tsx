@@ -1355,7 +1355,7 @@ describe("source page boundary and presentation", () => {
     expect(markup).toContain("1m ago");
     expect(markup).toMatch(/datetime="2026-10-17T11:59:00Z"/i);
     expect(markup).toContain("Source-reported submission time");
-    expect(markup).toContain("Submission date unavailable");
+    expect(markup).toContain("Source-reported submission date unavailable.");
   });
 
   it("groups source History dates, keeping unknown dates separate without inventing an execution date", () => {
@@ -1395,6 +1395,7 @@ describe("source page boundary and presentation", () => {
     const markup = render(false, false);
     expect(markup).toContain("Source dates · local time");
     expect(markup).toContain("Execution date unavailable");
+    expect(markup).toContain("Source-reported execution date unavailable.");
     expect(markup.indexOf(`data-proposal-hash="${known.proposal.safeTxHash}"`)).toBeLessThan(
       markup.indexOf(`data-proposal-hash="${unknown.proposal.safeTxHash}"`),
     );
@@ -1404,6 +1405,109 @@ describe("source page boundary and presentation", () => {
     expect(render(false, true)).not.toContain("Source dates · local time");
   });
 
+  it.each(["clean-zero", "nonzero", "omitted-zero"] as const)(
+    "keeps exact accessible source evidence while quieting only %s metadata",
+    (mode) => {
+      const candidate: SafeImportRow["approvalCandidates"][number] = {
+        owner: other,
+        signature: `0x${"01".repeat(64)}1b`,
+      };
+      const record = {
+        ...row(),
+        approvalCandidates: mode === "nonzero" ? [candidate] : [],
+        examinedApprovals: mode === "clean-zero" ? 0 : 1,
+        unsupportedApprovals: mode === "omitted-zero" ? 1 : 0,
+      };
+      const source = page({ rows: [record] });
+      const before = JSON.stringify(source);
+      const fetcher = vi.spyOn(globalThis, "fetch");
+      const markup = renderToStaticMarkup(
+        <SafeActivity
+          layout="transactions"
+          scope={{ chainId: 1, safe }}
+          account={{ chainId: 1, safe, entries: [{ role: "ordinary", page: source }] }}
+          busy={false}
+          paused={false}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+        />,
+      );
+      const badge = markup.match(/<span class="safe-activity-candidates[^>]*>/)?.[0];
+      expect(badge).toBeDefined();
+      expect(badge).toContain(`data-empty="${mode === "clean-zero"}"`);
+      expect(badge).toContain(`data-omitted="${mode === "omitted-zero"}"`);
+      if (mode === "clean-zero") expect(badge).toContain('aria-hidden="true"');
+      else expect(badge).not.toContain('aria-hidden="true"');
+      expect(markup).toContain(
+        `${mode === "nonzero" ? 1 : 0} imported approval candidates; not verified until Review.`,
+      );
+      expect(markup).toContain(
+        `${mode === "omitted-zero" ? 1 : 0} unsupported source records omitted.`,
+      );
+      expect(markup).toContain("Source-reported submission date unavailable.");
+      expect(markup).toContain('<span aria-hidden="true">—</span>');
+      const described = markup.match(
+        /data-testid="toggle-activity-summary" aria-describedby="([^"]+)"/,
+      )?.[1];
+      expect(described).toBeDefined();
+      expect(described).toContain("-approvals");
+      expect(described).toContain("-source-date");
+      for (const id of described?.split(" ") ?? []) {
+        expect(markup.split(`id="${id}"`)).toHaveLength(2);
+      }
+      // The referenced description remains outside the visually hidden badge.
+      expect(markup).toMatch(
+        /<span>[01]<\/span><\/span><span class="sr-only" id="[^"]+-approvals">/,
+      );
+      expect(markup).toContain("Signatures, current owners and quorum are checked in Review.");
+      expect(JSON.stringify(source)).toBe(before);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+  it("keeps known and future source dates distinct with unique unknown descriptions", () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:00:00Z"));
+    const records = [null, "2026-10-17T11:59:00Z", "2026-10-18T12:00:00Z", null].map(
+      (date, index) => ({
+        ...row({}, String(index + 1)),
+        source: { ...row().source, submissionDate: date },
+      }),
+    );
+    const snapshots = [
+      page({ rows: records.slice(0, 2), hasMore: true, nextOffset: 2 }),
+      page({ rows: records.slice(2), offset: 2 }),
+    ];
+    const markup = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: snapshots.map((snapshot) => ({ role: "ordinary", page: snapshot })),
+        }}
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(markup).toMatch(/datetime="2026-10-17T11:59:00Z"/i);
+    expect(markup).toMatch(/datetime="2026-10-18T12:00:00Z"/i);
+    expect(markup).toContain("Future source date");
+    expect(markup).toContain("1m ago");
+    const descriptions = [...markup.matchAll(/id="([^"]+-source-date)"/g)].map((match) => match[1]);
+    expect(descriptions).toHaveLength(2);
+    expect(new Set(descriptions).size).toBe(2);
+    const summaryDescriptions = [
+      ...markup.matchAll(/data-testid="toggle-activity-summary" aria-describedby="([^"]+)"/g),
+    ].flatMap((match) => match[1]?.split(" ") ?? []);
+    for (const id of descriptions) expect(summaryDescriptions).toContain(id);
+    expect(markup.match(/Source-reported submission date unavailable\./g)).toHaveLength(2);
+  });
   it("retains failed category status across reload without fabricating an empty successful import", async () => {
     const { storage } = memory();
     bookmarks(storage);
@@ -2309,7 +2413,7 @@ describe("label-first transaction counterparties", () => {
       expect(html).toContain(quantity);
       if (!quantity.endsWith("operator")) expect(visible).toContain(quantity);
       expect(html).toContain(`${label}: ${recipient}`);
-      expect(html).toContain("0 approval candidates");
+      expect(html).toContain("0 imported approval candidates; not verified until Review.");
       expect(fetcher).not.toHaveBeenCalled();
     },
   );

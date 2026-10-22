@@ -1264,6 +1264,9 @@ function ScopedSafeActivity({
                   kind === "history" ? row.source.executionDate : row.source.submissionDate,
                   dateNow,
                 );
+                const cleanCandidates =
+                  row.approvalCandidates.length === 0 &&
+                  row.invalidApprovals + row.unsupportedApprovals === 0;
                 const reviewAction = kind === "pending" && (
                   <div className="safe-activity-review-action">
                     {feedback && (
@@ -1371,6 +1374,9 @@ function ScopedSafeActivity({
                               : undefined,
                             layout === "transactions" && kind === "pending"
                               ? `${detailsId}-approvals`
+                              : undefined,
+                            layout === "transactions" && sourceTime.kind === "unknown"
+                              ? `${detailsId}-source-date`
                               : undefined,
                           ]
                             .filter(Boolean)
@@ -1508,20 +1514,24 @@ function ScopedSafeActivity({
                         {layout === "transactions" && (
                           <>
                             {kind === "pending" && (
-                              <span
-                                className="safe-activity-candidates quiet-badge badge-numeric"
-                                aria-label={`${row.approvalCandidates.length} approval ${row.approvalCandidates.length === 1 ? "candidate" : "candidates"}, imported and not verified until Review`}
-                                data-omitted={row.invalidApprovals + row.unsupportedApprovals > 0}
-                                title={`${row.examinedApprovals} source approvals examined; ${row.invalidApprovals} invalid, ${row.unsupportedApprovals} unsupported. Imported ${page.retrievedAt}. Signatures, current owners and quorum are checked in Review.`}
-                              >
-                                <Icon name="import" size={12} />
-                                <span>{row.approvalCandidates.length}</span>
+                              <>
+                                <span
+                                  className="safe-activity-candidates quiet-badge badge-numeric"
+                                  aria-hidden={cleanCandidates || undefined}
+                                  aria-label={`${row.approvalCandidates.length} approval ${row.approvalCandidates.length === 1 ? "candidate" : "candidates"}, imported and not verified until Review`}
+                                  data-empty={cleanCandidates}
+                                  data-omitted={row.invalidApprovals + row.unsupportedApprovals > 0}
+                                  title={`${row.examinedApprovals} source approvals examined; ${row.invalidApprovals} invalid, ${row.unsupportedApprovals} unsupported. Imported ${page.retrievedAt}. Signatures, current owners and quorum are checked in Review.`}
+                                >
+                                  <Icon name="import" size={12} />
+                                  <span>{row.approvalCandidates.length}</span>
+                                </span>
                                 <span className="sr-only" id={`${detailsId}-approvals`}>
                                   {row.approvalCandidates.length} imported approval candidates; not
                                   verified until Review. {row.invalidApprovals} invalid and{" "}
                                   {row.unsupportedApprovals} unsupported source records omitted.
                                 </span>
-                              </span>
+                              </>
                             )}
                             <span
                               className="safe-activity-row-meta"
@@ -1529,10 +1539,14 @@ function ScopedSafeActivity({
                             >
                               <span className="safe-activity-time tx-row-meta">
                                 {sourceTime.kind === "unknown" ? (
-                                  <span>
-                                    {kind === "pending" ? "Submission" : "Execution"} date
-                                    unavailable
-                                  </span>
+                                  <>
+                                    <span aria-hidden="true">—</span>
+                                    <span className="sr-only" id={`${detailsId}-source-date`}>
+                                      Source-reported{" "}
+                                      {kind === "pending" ? "submission" : "execution"} date
+                                      unavailable.
+                                    </span>
+                                  </>
                                 ) : (
                                   <time
                                     className="safe-activity-age"
