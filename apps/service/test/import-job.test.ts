@@ -759,3 +759,68 @@ it("stops shifted duplicate History evidence after the validated head and expose
   await f.controller.alarm();
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it("finishes a persisted legacy one-page History job without expanding its source work after rollout", async () => {
+  let release: ((response: Response) => void) | undefined;
+  let requested: URL | undefined;
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    requested = new URL(String(input));
+    return new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+  });
+  const f = fixture(fetcher);
+  const register = vi.spyOn(f.admission, "register");
+  expect((await f.start()).status).toBe(200);
+  const existing = f.record();
+  if (!existing) throw new Error("Missing persisted job");
+  const expires = existing.expires;
+  // Model exactly the old worker's durable record, then let the new controller
+  // resume it. New requests still cannot create this retired purpose.
+  await f.storage.write({
+    ...existing,
+    purpose: "visible-history-refresh",
+    queue: [{ kind: "history", offset: 0 }],
+  });
+  const resumed = new ImportJobController(f.storage, {}, fetcher, Date.now, f.admission);
+  const running = resumed.alarm();
+  await vi.waitFor(() => expect(release).toBeDefined());
+  expect(f.record()?.purpose).toBe("visible-history-refresh");
+  expect(requested?.searchParams.get("executed")).toBe("true");
+  expect(requested?.searchParams.get("offset")).toBe("0");
+  if (!requested || !release) throw new Error("Missing held legacy source request");
+  const next = new URL(requested);
+  next.searchParams.set("offset", "2");
+  release(
+    Response.json({
+      count: 20,
+      next: next.toString(),
+      results: [sourceRow("9", true), sourceRow("8", true)],
+    }),
+  );
+  await running;
+  expect(f.record()).toMatchObject({
+    purpose: "visible-history-refresh",
+    state: "complete",
+    expires,
+    queue: [],
+  });
+  expect(f.record()?.pages).toHaveLength(1);
+  expect(f.record()?.pages[0]).toMatchObject({
+    kind: "history",
+    offset: 0,
+    hasMore: true,
+    nextOffset: 2,
+    status: "ok",
+  });
+  expect(f.record()?.pages[0]?.rows.map((record) => record.proposal.safeTxHash)).toEqual([
+    sourceRow("9", true).safeTxHash,
+    sourceRow("8", true).safeTxHash,
+  ]);
+  await resumed.alarm();
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect((await f.start("visible-history-refresh")).status).toBe(400);
+  expect(register).toHaveBeenCalledOnce();
+  expect(f.record()?.expires).toBe(expires);
+  expect(f.record()?.pages).toHaveLength(1);
+});

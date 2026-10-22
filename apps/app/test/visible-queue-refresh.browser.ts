@@ -368,6 +368,36 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
       capability: "c0dd0792-fd54-4215-bd1f-a3955725883c",
     };
     const active = new Set<string>();
+    let incomingDeleteDone: (() => void) | undefined;
+    const incomingDeleted = new Promise<void>((done) => {
+      incomingDeleteDone = done;
+    });
+    const waitForIncomingCleanup = async () => {
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          incomingDeleted,
+          new Promise<never>((_, reject) => {
+            deadline = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `Incoming DELETE 204 did not settle: ${JSON.stringify({ ledger, active: [...active] })}`,
+                  ),
+                ),
+              10000,
+            );
+          }),
+        ]);
+      } finally {
+        if (deadline !== undefined) clearTimeout(deadline);
+      }
+      assert.equal(
+        active.size,
+        0,
+        `Live capabilities remain: ${JSON.stringify({ ledger, active: [...active] })}`,
+      );
+    };
     const state = {
       ...scope,
       blockNumber: "10",
@@ -489,7 +519,9 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
           assert.equal(url.pathname, `/api/import-jobs/${id}`);
           assert.equal(url.search, "");
           active.delete(id);
-          return route.fulfill({ status: 204 });
+          await route.fulfill({ status: 204 });
+          if (id === incomingHandle.jobId) incomingDeleteDone?.();
+          return;
         }
         assert.equal(request.method(), "GET");
         if (id === incomingHandle.jobId) {
@@ -719,6 +751,7 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
             )
             .first()
             .waitFor();
+          await waitForIncomingCleanup();
           assert.equal(
             ledger.length,
             15,
@@ -785,6 +818,7 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
             )
             .first()
             .waitFor();
+          await waitForIncomingCleanup();
           assert.equal(ledger.length, 15);
           const snapshots = entries.filter((entry) => entry.page.kind === "history");
           assert.equal(await section.getByTestId("safe-activity-row").count(), 7);

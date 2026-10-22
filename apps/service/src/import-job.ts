@@ -46,7 +46,8 @@ type State = ImportJobPageResponse["state"];
 type Reason = ImportJobPageResponse["reason"];
 export interface ImportJobRecord {
   scope: ImportJobScope;
-  purpose?: ImportJobPurpose | undefined;
+  /** Existing TTL-bound records only; the create schema never admits the retired purpose. */
+  purpose?: ImportJobPurpose | "visible-history-refresh" | undefined;
   nonceFloor?: string | undefined;
   historyAnchors?: string[] | undefined;
   discovery?: HistoryDiscoveryOutcome | undefined;
@@ -544,8 +545,8 @@ export class ImportJobController {
             : undefined;
         if (
           page.schemaVersion === "safu.safe-import.v1" &&
-          latest.purpose !== "visible-pending-refresh" &&
-          (latest.purpose !== "visible-history-discovery" || discovery === undefined) &&
+          (latest.purpose === undefined ||
+            (latest.purpose === "visible-history-discovery" && discovery === undefined)) &&
           page.status === "ok" &&
           page.nextOffset !== null &&
           page.offset < (IMPORT_JOB_LIMITS.pagesPerKind - 1) * 2
